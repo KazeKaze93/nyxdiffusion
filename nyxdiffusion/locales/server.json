@@ -1091,6 +1091,7 @@
  "There is no 3D model named {0} here.",
  "There is no audio model here: put one in the diffusion_models or checkpoints folder.",
  "There is no audio model named {0} here.",
+ "This model takes seeds up to {0}.",
  "There is no block {0}.",
  "There is no colouring model {0}.",
  "There is no deleted page to bring back.",

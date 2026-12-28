@@ -39,6 +39,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, PngImagePlugin
 
+from . import seeds
 from .shared import Guard
 
 THUMB_SIDE = 448           # the longer side of a sheet picture
@@ -1163,6 +1164,8 @@ def read_parameters(text, other=None):
                     found[key] = kind(value)
                 except ValueError:
                     pass
+                if key == "seed" and found.get(key, 0) > seeds.MOST:
+                    del found[key]  # no seed at all: another would be another picture
             elif other is not None and name.strip():
                 other.append({"key": name.strip(), "value": value})
     prompt, negative, target = [], [], None

@@ -4,6 +4,7 @@ import { Copy, CopyPlus } from 'lucide-react'
 import { active } from '@/components/Shell'
 import { ICON_GHOST } from '@/components/ui/button'
 import { t } from '@/lib/i18n'
+import { isSet } from '@/lib/seeds'
 import { copyText, parametersOf } from '@/lib/parameters'
 import { cn } from '@/lib/utils'
 import { useShownSheets } from '@/components/Sheet'
@@ -72,7 +73,7 @@ export function FinalPrompt({ composed, requestKey, named }: { composed: Compose
     if (shown) return parametersOf(shown)
     if (!request) return ''
     const { seed, ...rest } = request
-    return parametersOf({ params: { ...rest, prompt, negative, model: request.model || model, ...(seed >= 0 ? { seed } : {}) }, width: request.width, height: request.height })
+    return parametersOf({ params: { ...rest, prompt, negative, model: request.model || model, ...(isSet(seed) ? { seed } : {}) }, width: request.width, height: request.height })
   }
   const copyAll = prompt && (
     <CopyButton

@@ -4,7 +4,8 @@ import { Check, ListPlus, MoveHorizontal, X } from 'lucide-react'
 
 import { SMALL_OUTLINE } from '@/components/ui/button'
 import { FIELD } from '@/components/Sheet'
-import { numbersOf, rangeOf } from '@/lib/axes'
+import { MOST_RANGE, numbersOf, rangeOf } from '@/lib/axes'
+import { largeRange } from '@/lib/seeds'
 import { holding } from '@/lib/found'
 import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
@@ -136,7 +137,7 @@ export function ValueChips({
 function Range({ label, step, whole, limits, onAdd }: { label: string; step: number; whole?: boolean; limits?: [number, number]; onAdd: (values: string[]) => void }) {
   const [typed, setTyped] = useState({ from: '', to: '', step: String(step) })
   const number = (text: string) => (text.trim() === '' ? NaN : Number(text.replace(',', '.')))
-  const made = rangeOf(number(typed.from), number(typed.to), number(typed.step)).filter((value) => !whole || /^-?\d+$/.test(value))
+  const made = (largeRange(typed.from, typed.to, typed.step, MOST_RANGE) ?? rangeOf(number(typed.from), number(typed.to), number(typed.step))).filter((value) => !whole || /^-?\d+$/.test(value))
   const inside = made.filter((value) => !limits || (Number(value) >= limits[0] && Number(value) <= limits[1]))
   const part = (key: 'from' | 'to' | 'step', name: string) => (
     <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-2xs text-muted-foreground">

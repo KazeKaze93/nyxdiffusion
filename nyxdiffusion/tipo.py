@@ -290,7 +290,7 @@ class Tipo(object):
 
         model = self._load()
         ids = torch.tensor([self._tokenizer.encode(prompt)], dtype=torch.long)
-        torch.manual_seed(int(seed) % (2 ** 32))
+        torch.manual_seed(int(seed))
         with torch.inference_mode():
             made = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids), do_sample=True, max_new_tokens=MOST_TOKENS,
                                   min_new_tokens=2, use_cache=True, eos_token_id=self._tokenizer.eos,

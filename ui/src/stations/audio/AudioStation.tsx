@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/empty'
 import { Button, QUIET_LINK } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { lastSeedOf } from '@/lib/numbers'
+import type { Seed } from '@/lib/seeds'
 import { Field, Select, SliderField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStationChoice } from '@/components/ModelPart'
@@ -69,7 +70,7 @@ interface Form {
   prompt: string
   lyrics: string
   seconds: number
-  seed: number
+  seed: Seed
   bpm: number
   key: string
   language: string

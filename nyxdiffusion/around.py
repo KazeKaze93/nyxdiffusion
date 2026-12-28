@@ -14,6 +14,8 @@ the equations; see SOURCES.md. Each turn is one more run of the model.
 """
 import math
 
+from . import seeds
+
 # How many turns before each step, by family (comfy.FAMILIES): only those where the spot fits its
 # surroundings plainly better than by the ordinary pass. Not Z-Image: tried on five pictures, at
 # three times the time the seams stayed and things nobody asked for came.
@@ -40,7 +42,7 @@ class Around(object):
         self.masked = masked
         self.turns = int(turns)
         self.last = float(masked.sigmas[-2]) if len(masked.sigmas) > 1 else 0.0
-        self.random = torch.Generator(device="cpu").manual_seed((int(seed) + 1) % (2 ** 63))
+        self.random = torch.Generator(device="cpu").manual_seed(seeds.after(seed, 1))
 
     def __getattr__(self, name):
         return getattr(self.masked, name)

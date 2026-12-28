@@ -46,7 +46,7 @@ import random
 import re
 from typing import Any, Dict, Iterable, List, Optional
 
-from . import speech_cpp
+from . import seeds, speech_cpp
 from .speech_language import language_of, written
 
 FAMILIES = {
@@ -97,6 +97,7 @@ FAMILIES = {
                     "lyrics": False, "seconds": (0.0, 0.0), "defaults": {"steps": 8, "seconds": 0.0}},
 }  # type: Dict[str, Dict[str, Any]]
 FAMILIES.update(speech_cpp.FAMILIES)
+MOST_APART = 2 ** 32 - 1  # the largest seed of those with an engine of their own ("apart")
 HEARING = "hearing"  # the name of the one that writes down what is said (speech_cpp.HEARING)
 
 MAX_COUNT = 64           # sounds of one sheet
@@ -167,6 +168,7 @@ def clean(body, family, seed=None):
     given_seed = body.get("seed")
     if isinstance(given_seed, bool) or not isinstance(given_seed, int) or given_seed < 0:
         given_seed = random.randrange(0, 2 ** 31) if seed is None else seed
+    given_seed = min(given_seed, seeds.MOST)
     low, high = parts["seconds"]
     if parts.get("speech"):
         sample = str(body.get("sample") or "") if parts["hears"] else ""

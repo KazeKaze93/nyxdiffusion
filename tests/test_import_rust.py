@@ -355,11 +355,31 @@ class ImportTest(Both):
         model = "sub\\harbour_xl.safetensors"
         with_ = lambda **more: dict(plain, **{key[1:]: value for key, value in more.items()})  # noqa: E731
         again = {str(n): {"class_type": "ConditioningCombine", "inputs": {"a": [str(n + 1), 0], "b": [str(n + 1), 0]}} for n in range(100, 119)}
+        # As today's workflows of Flux, Krea and Qwen are built: the noise, the guider, the sampler and the sigmas apart.
+        flux = {"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "flux1-dev.safetensors"}}, "2": {"class_type": "LoraLoaderModelOnly", "inputs": {"lora_name": "Glow.safetensors", "strength_model": 0.8, "model": ["1", 0]}},
+                "4": {"class_type": "FluxGuidance", "inputs": {"guidance": 3.5, "conditioning": ["9", 0]}}, "9": {"class_type": "CLIPTextEncodeFlux", "inputs": {"clip_l": "A quiet harbour.", "t5xxl": "A quiet harbour.", "guidance": 3.5}},
+                "6": {"class_type": "EmptySD3LatentImage", "inputs": {"width": 832, "height": 1216}}, "21": {"class_type": "RandomNoise", "inputs": {"noise_seed": 12345678901234567891}},
+                "22": {"class_type": "BasicGuider", "inputs": {"model": ["2", 0], "conditioning": ["4", 0]}}, "23": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
+                "24": {"class_type": "BasicScheduler", "inputs": {"model": ["2", 0], "scheduler": "karras", "steps": 24, "denoise": 1}},
+                "25": {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["21", 0], "guider": ["22", 0], "sampler": ["23", 0], "sigmas": ["24", 0], "latent_image": ["6", 0]}}}
+        parts = lambda **more: dict(flux, **{key[1:]: value for key, value in more.items()})  # noqa: E731
         second = with_(_9={"class_type": "LatentUpscaleBy", "inputs": {"samples": ["7", 0], "scale_by": 2}}, _10=sampler(seed=8, steps=9, cfg=2, latent_image=["9", 0]))
         return [
             ("plain", plain, words + ", " + tags, "blurry", settings, model, True),
             ("a seed as ComfyUI rolls it", with_(_7=sampler(seed=873214569871234)), words + ", " + tags, "blurry", dict(settings, seed=873214569871234), model, True),
-            ("a seed no page can count", with_(_7=sampler(seed=2 ** 64 - 1)), words + ", " + tags, "blurry", dict(settings, seed=None), model, True),
+            ("the largest seed", with_(_7=sampler(seed=2 ** 64 - 1)), words + ", " + tags, "blurry", dict(settings, seed=2 ** 64 - 1), model, True),
+            ("past the largest seed", with_(_7=sampler(seed=2 ** 64)), words + ", " + tags, "blurry", dict(settings, seed=None), model, True),
+            ("Flux in parts", parts(), "A quiet harbour., <lora:Glow:0.8>", "", dict(settings, cfg=1, seed=12345678901234567891, sampler="Euler"), "flux1-dev.safetensors", True),
+            ("Qwen in parts, its numbers in boxes", parts(_22={"class_type": "CFGGuider", "inputs": {"model": ["2", 0], "positive": ["9", 0], "negative": ["5", 0], "cfg": ["31", 0]}},
+                                                          _5=text("blurry"), _31={"class_type": "PrimitiveFloat", "inputs": {"value": 2.5}}, _21={"class_type": "RandomNoise", "inputs": {"noise_seed": ["32", 0]}},
+                                                          _32={"class_type": "PrimitiveInt", "inputs": {"value": 9007199254740993}},
+                                                          _6={"class_type": "EmptySD3LatentImage", "inputs": {"width": ["33", 0], "height": 1216}}, _33={"class_type": "PrimitiveInt", "inputs": {"value": 832}}),
+             "A quiet harbour., <lora:Glow:0.8>", "blurry", dict(settings, cfg=2.5, seed=9007199254740993, sampler="Euler"), "flux1-dev.safetensors", True),
+            ("parts nobody knows", parts(_21={"class_type": "DisableNoise", "inputs": {}}, _22={"class_type": "OddGuider", "inputs": {"model": ["2", 0], "cond": ["9", 0]}},
+                                         _23={"class_type": "OddSampler", "inputs": {"sampler_name": "euler"}}, _24={"class_type": "ManualSigmas", "inputs": {"steps": 5}}),
+             "<lora:Glow:0.8>", "", {"width": 832, "height": 1216, "seed": None}, "flux1-dev.safetensors", True),
+            ("parts that go in a circle", parts(_21=["21", 0], _22={"class_type": "BasicGuider", "inputs": {"model": ["22", 0], "conditioning": ["22", 0]}}, _23=None), "", "",
+             dict(cfg=1, steps=24, width=832, height=1216, seed=None), "", True),
             ("a second pass", second, words + ", " + tags, "blurry", settings, model, True),
             ("the tag is in the words", with_(_4=text("ship <LORA:glow:0.8>")), "ship <LORA:glow:0.8>, <lora:Ink:1>", "blurry", settings, model, True),
             ("words of another node", with_(_4=text(["11", 0]), _11={"class_type": "Wildcards", "inputs": {}}), tags, "blurry", settings, model, True),
@@ -378,7 +398,7 @@ class ImportTest(Both):
         ]
 
     def test_pictures_of_comfyui(self):
-        """[GEN-085] The words, LoRAs, model and settings a ComfyUI graph says come in with its
+        """[GEN-085] [GEN-094] The words, LoRAs, model and settings a ComfyUI graph says come in with its
         picture, and only those are written into the kept file."""
         self.build()
         self.start()
@@ -396,11 +416,11 @@ class ImportTest(Both):
                     self.assertEqual(params[key], -1 if value is None else value, key)
                 if not settings:
                     self.assertEqual({key: params[key] for key in ("steps", "cfg", "sampler", "seed")}, dict({key: usual[key] for key in ("steps", "cfg", "sampler")}, seed=-1))
-                self.assertEqual(request["seed"], params["seed"] if params["seed"] < 2 ** 32 else -1)
+                self.assertEqual(request["seed"], params["seed"], "[GEN-093]")
                 for folder, answer in ((self.engine_folder, engine[1]), (self.server_folder, server[1])):
                     with Image.open(os.path.join(folder, "images", answer["picture"]["id"] + ".png")) as kept:
                         said = kept.info.get("parameters", "")
-                    self.assertEqual("Steps:" in said, bool(settings), said)
+                    self.assertEqual("Steps:" in said, "steps" in settings, said)
                     self.assertEqual("Seed:" in said, settings.get("seed") is not None, said)
                     self.assertTrue(said.startswith(words), said)
                     self.assertEqual("Model: " + model in said, bool(model), said)
@@ -432,9 +452,9 @@ class ImportTest(Both):
         self.assertEqual(list(server[1]["picture"]["params"]), list(engine[1]["picture"]["params"]))
 
     def test_known_differences_in_the_words(self):
-        """The A1111 line with a seed past 64 bits and a NaN CFG: known (troubles log, "Huge
-        numbers in the A1111 line"). The server holds the seed at i64 and leaves a NaN CFG out,
-        so the cleaner's default applies; the rest is the engine's."""
+        """The A1111 line with a seed past 64 bits, which is none, and a NaN CFG: known (troubles
+        log, "Huge numbers in the A1111 line"). The server leaves a NaN CFG out, so the cleaner's
+        default applies; the rest is the engine's."""
         self.build()
         self.start()
         words = "a cat\nSteps: 12, CFG scale: nan, Seed: 99999999999999999999, Size: 8x8"
@@ -446,9 +466,8 @@ class ImportTest(Both):
         self.assertEqual(request["prompt"], "a cat")
         self.assertEqual(request["steps"], 12)
         self.assertEqual(request["cfg"], self.works.clean({})["cfg"], "a NaN CFG is left out: the default")
-        self.assertIsInstance(request["seed"], int)
-        self.assertLessEqual(abs(request["seed"]), 2 ** 63)
-        for key in set(request) - {"seed", "cfg"}:
+        self.assertEqual(request["seed"], -1)
+        for key in set(request) - {"cfg"}:
             self.assertEqual(request[key], engine[1]["request"][key], key)
 
     def test_choosing_a_variant(self):

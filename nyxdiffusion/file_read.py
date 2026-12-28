@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
+from . import seeds
 from .library import read_parameters
 
 CHUNK = "nyxdiffusion"
@@ -186,7 +187,54 @@ def _empty_start(graph, node_id):
 MAX_GRAPH = 8 * 1024 * 1024
 MAX_SAMPLERS = 100
 MAX_WORDS_COST = 1000000
-MAX_SEED = 2 ** 53 - 1
+# The words of an encoder: one text, or one for each of its models (SDXL, Flux, SD 3).
+TEXTS = ("text", "text_g", "text_l", "clip_l", "clip_g", "t5xxl")
+
+
+def _node(graph, value):
+    # type: (Dict[str, Any], Any) -> Tuple[str, Dict[str, Any]]
+    """The node a graph input comes from: its class and its inputs, ("", {}) for none."""
+    node = graph.get(_link(value))
+    if not isinstance(node, dict):
+        return "", {}
+    inputs = node.get("inputs")
+    return str(node.get("class_type") or ""), inputs if isinstance(inputs, dict) else {}
+
+
+def _said(graph, value):
+    # type: (Dict[str, Any], Any) -> Any
+    """An input as written, or as a box of ComfyUI's own joined to it says (PrimitiveInt)."""
+    kind, inputs = _node(graph, value)
+    return inputs.get("value") if kind.startswith("Primitive") else value
+
+
+def _sampled(graph, node):
+    # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
+    """The inputs of a sampler as KSampler has them. SamplerCustom and SamplerCustomAdvanced have
+    theirs in nodes of their own: the noise, the guider, the sampler and the sigmas."""
+    inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+    made = dict(inputs)
+    if str(node.get("class_type") or "").startswith("SamplerCustom"):
+        kind, noise = _node(graph, inputs.get("noise"))
+        if kind == "RandomNoise":
+            made["noise_seed"] = noise.get("noise_seed")
+        kind, guider = _node(graph, inputs.get("guider"))
+        if kind:
+            made["model"] = guider.get("model")
+        if kind == "CFGGuider":
+            made.update((key, guider.get(key)) for key in ("positive", "negative", "cfg"))
+        elif kind == "BasicGuider":  # the words alone, as a CFG of 1 has them
+            made.update(positive=guider.get("conditioning"), cfg=1)
+        kind, sampler = _node(graph, inputs.get("sampler"))
+        if kind == "KSamplerSelect":
+            made["sampler_name"] = sampler.get("sampler_name")
+        kind, sigmas = _node(graph, inputs.get("sigmas"))
+        if kind.endswith("Scheduler"):
+            made.update((key, sigmas.get(key)) for key in ("steps", "scheduler"))
+    for key in ("steps", "cfg", "sampler_name", "scheduler", "seed", "noise_seed"):
+        if key in made:
+            made[key] = _said(graph, made[key])
+    return made
 
 
 def _words(graph, node_id, left, depth=0):
@@ -198,11 +246,11 @@ def _words(graph, node_id, left, depth=0):
         return None, "nothing"
     kind = str(node.get("class_type") or "")
     inputs = node.get("inputs") or {}
-    left[0] -= 100 + len(inputs) + sum(len(inputs[key]) for key in ("text", "text_g", "text_l") if isinstance(inputs, dict) and isinstance(inputs.get(key), str))
+    left[0] -= 100 + len(inputs) + sum(len(inputs[key]) for key in TEXTS if isinstance(inputs, dict) and isinstance(inputs.get(key), str))
     if left[0] < 0:
         return None, "nothing"
     if kind.startswith("CLIPTextEncode"):
-        texts = [inputs.get(key) for key in ("text", "text_g", "text_l") if key in inputs]
+        texts = [inputs.get(key) for key in TEXTS if key in inputs]
         if texts and all(isinstance(text, str) for text in texts):
             unique = []
             for text in texts:
@@ -290,7 +338,7 @@ def read_graph(graph):
     node_id, node, start = first[0]
     kind = str(node.get("class_type") or "")
     comfy["read_from"] = "%s · %s" % (node_id, kind)
-    inputs = node.get("inputs") or {}
+    inputs = _sampled(graph, node)
     empty = graph[start].get("inputs") or {}
     settings = {}  # type: Dict[str, Any]
     for key, name in (("steps", "steps"), ("cfg", "cfg"), ("sampler", "sampler_name"), ("scheduler", "scheduler")):
@@ -300,8 +348,9 @@ def read_graph(graph):
     if isinstance(seed, int) and not isinstance(seed, bool):
         settings["seed"] = seed
     for key in ("width", "height"):
-        if isinstance(empty.get(key), int):
-            settings[key] = empty[key]
+        side = _said(graph, empty.get(key))
+        if isinstance(side, int):
+            settings[key] = side
     model, loras = _model(graph, _link(inputs.get("model")))
     if model:
         settings["model"] = model
@@ -348,7 +397,7 @@ def params_of_graph(text, named, longest):
             found[key] = named(key, value) or value
         elif key == "model":
             found[key] = value
-        elif key == "seed" and whole and 0 <= value <= MAX_SEED:
+        elif key == "seed" and whole and 0 <= value <= seeds.MOST:
             found[key] = value
         elif key in ("steps", "width", "height") and whole and value > 0:
             found[key] = value

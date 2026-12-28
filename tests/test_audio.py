@@ -245,6 +245,16 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(works.library.sheets(), [])
         self.assertEqual(works.answer_library_search({})[1]["total"], 0)
 
+    def test_an_engine_of_its_own_says_which_seeds_it_takes(self):
+        """[GEN-093] Those that run apart cut a larger seed short: it is refused, not changed."""
+        works = self.works(FakeHost())
+        body = {"model": "OmniVoice", "prompt": "Good evening."}
+        apart = [name for name, family in works.host.audio_models().items() if audio.FAMILIES[family].get("apart")]
+        self.assertTrue(apart)
+        for name in apart:
+            self.assertEqual(works.answer_audio(dict(body, model=name, seed=2 ** 32)), (400, {"error": "This model takes seeds up to 4294967295."}))
+            self.assertNotEqual(works.answer_audio(dict(body, model=name, seed=2 ** 32 - 1))[1].get("error"), "This model takes seeds up to 4294967295.")
+
     def said(self, works, **body):
         """One text said, waited for: its record."""
         status, answer = works.answer_audio(dict({"model": "VoxCPM2", "prompt": "Good evening."}, **body))

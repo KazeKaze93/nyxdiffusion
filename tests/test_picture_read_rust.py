@@ -540,15 +540,14 @@ class PictureRead(unittest.TestCase):
         self.assertEqual(server[1]["format"], "a1111")
         self.assertEqual(server[1]["words"], "w")
 
-    def test_seed_past_i64(self):
-        """Troubles log, "Huge numbers in the A1111 line": Python's int() keeps a seed of any
-        size, the server holds it at i64. Within i64 they agree; past it the server does not
-        keep the engine's number."""
-        self.same("seed at i64", png(parameters="w\nSteps: 2, Seed: %d" % (2 ** 63 - 1)))
-        engine, server = self.both(png(parameters="w\nSteps: 2, Seed: %d" % (2 ** 70)))
-        self.assertEqual(engine[1]["settings"]["seed"], 2 ** 70)
-        self.assertNotEqual(server[1]["settings"].get("seed"), 2 ** 70)
-        self.assertEqual(server[1]["words"], engine[1]["words"])
+    def test_the_largest_seeds(self):
+        """[GEN-093] A seed is read digit for digit up to 2^64 - 1; a longer number is no seed."""
+        for seed in (2 ** 53 + 1, 2 ** 63 - 1, 2 ** 63, 2 ** 64 - 1):
+            for said in (str(seed), "+%d" % seed, "0%d" % seed):
+                self.assertEqual(self.same(said, png(parameters="w\nSteps: 2, Seed: " + said))[1]["take"]["seed"], seed)
+        for said in (str(2 ** 64), str(2 ** 70), "9" * 400):
+            self.assertNotIn("seed", self.same(said, png(parameters="w\nSteps: 2, Seed: " + said))[1]["settings"])
+        self.assertEqual(self.same("-1", png(parameters="w\nSteps: 2, Seed: -1"))[1]["take"]["seed"], -1)
 
     def test_nan_cfg(self):
         """Troubles log: a NaN CFG is left out by the server, so the cleaner's default applies;

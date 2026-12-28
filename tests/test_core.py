@@ -1578,10 +1578,13 @@ class AxesTest(Temp):
         pictures = self.matrix(works, x={"kind": "scheduler", "values": names + ["nope"]}, y={"kind": "model", "values": "fake-b\nfake-a\nfake-b"})
         self.assertEqual([(p["params"]["scheduler"], p["params"]["model"]) for p in pictures],
                          [(names[0], "fake-b"), (names[1], "fake-b"), (names[0], "fake-a"), (names[1], "fake-a")])
-        pictures = self.matrix(works, x={"kind": "seed", "values": "5\n-1\n5\n99999999999"})
+        pictures = self.matrix(works, x={"kind": "seed", "values": "5\n-1\n5\n99999999999999999999"})
         seeds = [p["params"]["seed"] for p in pictures]
-        self.assertEqual((len(seeds), seeds[0], seeds[2]), (3, 5, 2 ** 32 - 1))
+        self.assertEqual((len(seeds), seeds[0], seeds[2]), (3, 5, 2 ** 64 - 1))
         self.assertEqual(pictures[1]["params"]["matrix"]["xs"][1], str(seeds[1]))
+        # [GEN-093] Digit for digit, as text and as a number: a float would end in 9551488 and 616.
+        pictures = self.matrix(works, x={"kind": "seed", "values": ["12345678901234567890", 18446744073709551557, " 9007199254740993 ", "9" * 5000]})
+        self.assertEqual([p["params"]["seed"] for p in pictures], [12345678901234567890, 18446744073709551557, 9007199254740993])
         self.assertGreaterEqual(seeds[1], 0)
 
     def test_the_pictures_a_plot_lacks_are_made_into_it(self):

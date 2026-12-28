@@ -2789,6 +2789,7 @@
   "There is no audio model here: put one in the diffusion_models or checkpoints folder.": "这里没有音频模型：请放一个到 diffusion_models 或 checkpoints 文件夹。",
   "There is no audio model here. Put one in the diffusion models or checkpoints folder, with its text encoder beside it.": "这里没有音频模型。请将其与文本编码器一起放入扩散模型或大模型文件夹。",
   "There is no audio model named {0} here.": "这里没有名为 {0} 的音频模型。",
+  "This model takes seeds up to {0}.": "该模型的种子最大为 {0}。",
   "Write what the sound should be.": "写出声音应该是什么样的。",
   "[verse]\nMorning light across the river\n\n[chorus]\nLet the day go easy now": "[verse]\n晨光洒在河面上\n\n[chorus]\n让这一天轻轻走过",
   "Audio": "音频",

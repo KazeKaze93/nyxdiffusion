@@ -17,6 +17,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFilter
 
+from . import seeds
+
 # What is gone over, in this order, each with the first detector file whose name has one of
 # the words of "match". The numbers are those of a chain that has served well with ADetailer
 # on anime checkpoints: how sure the detector must be, how many places at most (0: all, up to
@@ -196,7 +198,7 @@ def run(image, params, repaint, steps, finder=find, stopped=lambda: False, on_st
                 prompt, negative = regional.words_for(given, number, str(params.get("prompt") or ""), str(params.get("negative") or ""))
                 mine = dict(params, prompt=prompt, negative=negative)
                 entry.setdefault("regions", []).append(number)
-            how = repaint_how(step, mine, seed + turn, image.size)
+            how = repaint_how(step, mine, seeds.after(seed, turn), image.size)
             if followed:
                 how.update(looks=followed, looks_own=True)
             image = repaint(image, grown(mask, step["grow"]), mine, how)[0]

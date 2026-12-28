@@ -4225,7 +4225,7 @@ async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -
     .await?;
     let (source, picture, params, closed, aside) = opened.map_err(|(status, answer)| answered(status, answer))?;
     // The particles follow the picture's own seed: a preview and its Keep show the same ones.
-    settings.seed = params.get("seed").and_then(Value::as_i64).unwrap_or(0) as u64;
+    settings.seed = params.get("seed").and_then(|seed| seed.as_u64().or(seed.as_i64().map(|seed| seed as u64))).unwrap_or(0);
     let depth = if settings.moving.by_depth() {
         if let Err(why) = ensure_depth(shared, &source).await {
             let why = if why == grade::NO_DEPTH { motion::NO_DEPTH.to_string() } else { why };
@@ -5073,7 +5073,7 @@ async fn library_webm(State(shared): State<Shared>, axum::extract::Path(id): axu
     .await;
     match made {
         Ok(data) => {
-            let seed = record.get("params").and_then(|params| params.get("seed")).and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+            let seed = record.get("params").and_then(|params| params.get("seed")).filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
             let disposition = format!("attachment; filename=\"film{seed}.webm\"");
             ([(header::CONTENT_TYPE, "video/webm".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
                 .into_response()
@@ -5102,7 +5102,7 @@ async fn library_gif(State(shared): State<Shared>, axum::extract::Path(id): axum
     .await;
     match made {
         Ok(data) => {
-            let seed = record.get("params").and_then(|params| params.get("seed")).and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+            let seed = record.get("params").and_then(|params| params.get("seed")).filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
             let disposition = format!("attachment; filename=\"film{seed}.gif\"");
             ([(header::CONTENT_TYPE, "image/gif".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
                 .into_response()
@@ -5883,7 +5883,7 @@ async fn library_wallpaper(State(shared): State<Shared>, axum::extract::Path(id)
     };
     let code = shared.config.code.clone();
     let title = wallpaper::title(&params);
-    let seed = params.get("seed").and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+    let seed = params.get("seed").filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
     let name = format!("wallpaper{seed}");
     let folder = name.clone();
     let made = on_files(move || {
@@ -5925,7 +5925,7 @@ async fn library_scene_wallpaper(State(shared): State<Shared>, axum::extract::Pa
     }
     let Some(depth) = depth_map(shared.library.folder(), &id) else { return answered(400, json!({"error": scene_wallpaper::NO_DEPTH})) };
     let title = wallpaper::title(&params);
-    let seed = params.get("seed").and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+    let seed = params.get("seed").filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
     let name = format!("scene-wallpaper{seed}");
     let folder = name.clone();
     match on_files(move || scene_wallpaper::package(&picture, &depth, &title, &folder)).await {

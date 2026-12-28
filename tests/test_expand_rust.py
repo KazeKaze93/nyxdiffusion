@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from test_library_rust import BINARY, REPO, free_port, setUpModule  # noqa: E402,F401
 from test_host_facts import Engine  # noqa: E402
 
-from nyxdiffusion import jobs, web, wildcards  # noqa: E402
+from nyxdiffusion import jobs, seeds, web, wildcards  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 
 KEY = "k" * 32
@@ -99,7 +99,7 @@ WORDS = [
 FRAGMENTS = ["{sg:hair}", "{sgd:hair}", "{sg:scene}", "{sg:hair:b*}", "{sgd:hair:-red}", "{sg:pose}", "{sg:none}", "{red|blue}",
              "{2$$a|b|c}", "{1-2$$ and $$x|y|z}", "{3::p|q}", "__pets__", "__colours__", "__season__", "__people/*__", "{__pets__}",
              "\\{", "{", "}", "|", "__", "word", ", ", " "]
-SEEDS = [0, 7, 50, 2 ** 31 - 1, 2 ** 40 + 3]
+SEEDS = [0, 7, 50, 2 ** 31 - 1, 2 ** 40 + 3, 2 ** 53 + 1, 2 ** 64 - 2]
 
 
 def has_tokens(request):
@@ -153,7 +153,7 @@ def engine_job(works, kind, request, total):
         return dict(request, cells=[engine_drawn(works, cell, int(cell["seed"]), place_of(cell, number)) for number, cell in enumerate(request["cells"])])
     if kind in ("sheet", "like") and has_tokens(request):
         seed = int(request["seed"])
-        return dict(request, cells=[engine_drawn(works, dict(request, seed=seed + index), seed, index) for index in range(total)])
+        return dict(request, cells=[engine_drawn(works, dict(request, seed=seeds.after(seed, index)), seed, index) for index in range(total)])
     return request
 
 
@@ -244,7 +244,7 @@ class SheetTest(Both):
                 # Seven pictures: past a deck of four, so its second run (and the seam rule) is met.
                 made = self.same("sheet", sheet(prompt, negative, seed), 7, (prompt, negative, seed))
                 if has_tokens(sheet(prompt, negative, seed)):
-                    self.assertEqual([cell["seed"] for cell in made["cells"]], [seed + index for index in range(7)])
+                    self.assertEqual([cell["seed"] for cell in made["cells"]], [seeds.after(seed, index) for index in range(7)])
                     self.assertTrue(all("{sg" not in cell["prompt"].lower() for cell in made["cells"]), prompt)
                 else:
                     self.assertNotIn("cells", made)

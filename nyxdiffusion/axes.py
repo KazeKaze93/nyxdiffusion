@@ -158,6 +158,17 @@ def _number(value):
     return number if number == number and abs(number) != float("inf") else None
 
 
+def _seed(value):
+    # type: (Any) -> Optional[int]
+    """A seed as given, digit for digit: a float has only the first sixteen of them."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str) and re.match(r"^\s*[+-]?[0-9]{1,30}\s*$", value):
+        return int(value)
+    number = _number(value)
+    return None if number is None or abs(number) == float("inf") else int(number)
+
+
 def same(axis, other):
     # type: (Dict[str, Any], Dict[str, Any]) -> bool
     """Two axes that would change the same thing."""
@@ -267,9 +278,9 @@ def clean_axis(given, request, card_of, limits, samplers, loras=(), schedulers=(
                 if isinstance(raw, str) and raw.strip() in have:
                     add(raw.strip(), {"label": raw.strip(), kind: raw.strip()})
             elif kind == "seed":
-                number = _number(raw)
+                number = _seed(raw)
                 if number is not None:
-                    number = random.randrange(0, 2 ** 31) if number < 0 else int(min(number, limits["seed"][1]))
+                    number = random.randrange(0, 2 ** 31) if number < 0 else min(number, limits["seed"][1])
                     add(number, {"label": "%d" % number, "seed": number})
             else:
                 number = _number(raw)

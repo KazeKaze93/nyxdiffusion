@@ -1,4 +1,5 @@
 import { t } from '@/lib/i18n'
+import { largeRange, MOST_SEED } from '@/lib/seeds'
 import type { AxisForm, CardRef, LoraChip, Matrix, SamplingRequest, Sheet, SheetRequest } from '@/types'
 
 /* The axes of an X/Y/Z plot as the page works with them. What the server takes of an axis is in
@@ -45,7 +46,9 @@ export function numbersOf(text: string): string[] {
   for (const part of text.split(/[\n,;]+/)) {
     const piece = part.trim()
     const range = RANGE.exec(piece)
-    if (range) {
+    const large = range && largeRange(range[1], range[2], (range[3] ?? '1').replace(/^[+-]/, ''), MOST_RANGE, range[4] === undefined ? undefined : Number(range[4]))
+    if (large) found.push(...large)
+    else if (range) {
       const [from, to] = [Number(range[1]), Number(range[2])]
       const many = Math.min(MOST_RANGE, Number(range[4]))
       if (range[4] !== undefined) found.push(...(many > 1 ? Array.from({ length: many }, (_, index) => tidy(from + ((to - from) * index) / (many - 1))) : many === 1 ? [tidy(from)] : []))
@@ -60,6 +63,8 @@ export function numberProblem(text: string, limits?: [number, number], words: st
   if (words.includes(text.toLowerCase())) return ''
   const value = Number(text)
   if (!Number.isFinite(value)) return t('“{0}” is not a number.', text)
+  // A seed goes past what is counted as a number.
+  if (limits && limits[1] > Number.MAX_SAFE_INTEGER && /^\d+$/.test(text)) return BigInt(text) > BigInt(MOST_SEED) ? t('{0} is outside {1} to {2}.', text, limits[0], MOST_SEED) : ''
   if (limits && (value < limits[0] || value > limits[1])) return t('{0} is outside {1} to {2}.', text, limits[0], limits[1])
   return ''
 }

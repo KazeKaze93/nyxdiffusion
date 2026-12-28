@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Dices, RotateCcw } from 'lucide-react'
 
 import { t } from '@/lib/i18n'
 import { keepIn, readNumber, showNumber, stepFrom } from '@/lib/numbers'
+import { isSet, typedSeed, type Seed } from '@/lib/seeds'
 import { cn } from '@/lib/utils'
 
 const BOX =
@@ -185,9 +186,6 @@ export function NumberStepper({
   )
 }
 
-/** The largest seed the server takes (request.rs). */
-const MOST_SEED = 2 ** 32 - 1
-
 /** The seed: −1 is a random one and is said so; beside it a new random seed for each picture
  * and the seed of the last one. */
 export function SeedField({
@@ -200,13 +198,13 @@ export function SeedField({
   least = -1,
   className,
 }: {
-  value: number
-  onChange: (value: number) => void
+  value: Seed
+  onChange: (value: Seed) => void
   id?: string
   /** 0 where the seed must be a number: no random one. */
   least?: -1 | 0
   /** The seed of the last picture, when there is one. */
-  last?: number
+  last?: Seed
   small?: boolean
   disabled?: boolean
   className?: string
@@ -215,16 +213,15 @@ export function SeedField({
   const before = React.useRef(value)
   const take = () => {
     if (text === null) return
-    const typed = readNumber(text)
     setText(null)
-    const next = !text.trim() ? least : typed === null ? value : keepIn(Math.trunc(typed), least, MOST_SEED)
+    const next = !text.trim() ? least : (typedSeed(text, least) ?? value)
     if (next !== value) onChange(next)
   }
   const type = (next: string) => {
     if (text === null) before.current = value
     setText(next)
-    const typed = readNumber(next)
-    if (typed !== null && Number.isInteger(typed) && typed >= least && typed <= MOST_SEED && typed !== value) onChange(typed)
+    const typed = typedSeed(next, least)
+    if (typed !== null && typed !== value) onChange(typed)
   }
   return (
     <span data-slot="seed" className={cn(BOX, small ? 'h-7 text-xs' : 'h-8 text-sm', disabled && BOX_OFF, className)}>
@@ -235,7 +232,7 @@ export function SeedField({
         aria-label={t('Seed')}
         placeholder={t('Random')}
         disabled={disabled}
-        value={text ?? (value < 0 ? '' : String(value))}
+        value={text ?? (isSet(value) ? String(value) : '')}
         onFocus={(event) => event.target.select()}
         onChange={(event) => type(event.target.value)}
         onBlur={take}
@@ -249,7 +246,7 @@ export function SeedField({
         }}
         className={cn(TEXT, 'px-2.5 text-left')}
       />
-      {least < 0 && <button type="button" aria-label={t('Random seed')} title={t('Random seed')} disabled={disabled || value < 0} onClick={() => onChange(-1)} className={SIDE}>
+      {least < 0 && <button type="button" aria-label={t('Random seed')} title={t('Random seed')} disabled={disabled || !isSet(value)} onClick={() => onChange(-1)} className={SIDE}>
         <Dices aria-hidden />
       </button>}
       {last !== undefined && <button

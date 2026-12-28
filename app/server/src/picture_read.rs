@@ -296,6 +296,68 @@ const MAX_GRAPH: usize = 8 * 1024 * 1024;
 const MAX_SAMPLERS: usize = 100;
 /// How much looking for the words of one side may cost: a node 100, each input and letter 1.
 const MAX_WORDS_COST: usize = 1_000_000;
+/// The words of an encoder: one text, or one for each of its models (SDXL, Flux, SD 3).
+const TEXTS: [&str; 6] = ["text", "text_g", "text_l", "clip_l", "clip_g", "t5xxl"];
+
+/// `_node`: the node a graph input comes from.
+fn node_of<'a>(graph: &'a Map<String, Value>, value: Option<&Value>) -> Option<(String, &'a Map<String, Value>)> {
+    let node = graph.get(&link(value)?)?.as_object()?;
+    Some((kind_of(node), inputs_of(node)))
+}
+
+/// `_said`: an input as written, or as a box of ComfyUI's own joined to it says (PrimitiveInt).
+fn said<'a>(graph: &'a Map<String, Value>, value: Option<&'a Value>) -> Option<&'a Value> {
+    match node_of(graph, value) {
+        Some((kind, inputs)) if kind.starts_with("Primitive") => inputs.get("value"),
+        _ => value,
+    }
+}
+
+/// `_sampled`: the inputs of a sampler as KSampler has them. SamplerCustom and
+/// SamplerCustomAdvanced have theirs in nodes of their own: the noise, the guider, the sampler
+/// and the sigmas.
+fn sampled(graph: &Map<String, Value>, node: &Map<String, Value>) -> Map<String, Value> {
+    let inputs = inputs_of(node);
+    let mut made = inputs.clone();
+    let mut take = |from: &Map<String, Value>, keys: &[(&str, &str)]| {
+        for (key, name) in keys {
+            made.insert((*key).into(), from.get(*name).cloned().unwrap_or(Value::Null));
+        }
+    };
+    if kind_of(node).starts_with("SamplerCustom") {
+        if let Some((kind, noise)) = node_of(graph, inputs.get("noise")) {
+            if kind == "RandomNoise" {
+                take(noise, &[("noise_seed", "noise_seed")]);
+            }
+        }
+        if let Some((kind, guider)) = node_of(graph, inputs.get("guider")).filter(|(kind, _)| !kind.is_empty()) {
+            take(guider, &[("model", "model")]);
+            if kind == "CFGGuider" {
+                take(guider, &[("positive", "positive"), ("negative", "negative"), ("cfg", "cfg")]);
+            } else if kind == "BasicGuider" {
+                // The words alone, as a CFG of 1 has them.
+                take(guider, &[("positive", "conditioning")]);
+                take(json!({"cfg": 1}).as_object().expect("an object"), &[("cfg", "cfg")]);
+            }
+        }
+        if let Some((kind, sampler)) = node_of(graph, inputs.get("sampler")) {
+            if kind == "KSamplerSelect" {
+                take(sampler, &[("sampler_name", "sampler_name")]);
+            }
+        }
+        if let Some((kind, sigmas)) = node_of(graph, inputs.get("sigmas")) {
+            if kind.ends_with("Scheduler") {
+                take(sigmas, &[("steps", "steps"), ("scheduler", "scheduler")]);
+            }
+        }
+    }
+    for key in ["steps", "cfg", "sampler_name", "scheduler", "seed", "noise_seed"] {
+        if let Some(value) = made.get(key).cloned() {
+            made.insert(key.into(), said(graph, Some(&value)).cloned().unwrap_or(Value::Null));
+        }
+    }
+    made
+}
 
 fn is_sampler(kind: &str) -> bool {
     SAMPLERS.contains(&kind) || kind.starts_with("SamplerCustom")
@@ -337,10 +399,10 @@ fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize, left: 
     let kind = kind_of(node);
     let inputs = inputs_of(node);
     // Two inputs from one node, twenty times over, are a million ways to the same words.
-    let letters: usize = ["text", "text_g", "text_l"].iter().filter_map(|key| inputs.get(*key)?.as_str()).map(|text| text.chars().count()).sum();
+    let letters: usize = TEXTS.iter().filter_map(|key| inputs.get(*key)?.as_str()).map(|text| text.chars().count()).sum();
     *left = left.checked_sub(100 + inputs.len() + letters).ok_or("nothing")?;
     if kind.starts_with("CLIPTextEncode") {
-        let texts: Vec<&Value> = ["text", "text_g", "text_l"].iter().filter_map(|key| inputs.get(*key)).collect();
+        let texts: Vec<&Value> = TEXTS.iter().filter_map(|key| inputs.get(*key)).collect();
         if !texts.is_empty() && texts.iter().all(|text| text.is_string()) {
             let mut unique: Vec<&str> = Vec::new();
             for text in &texts {
@@ -451,7 +513,7 @@ fn read_graph(graph: &Map<String, Value>, found: &mut Map<String, Value>) {
     let (id, node, start) = &first[0];
     let kind = kind_of(node);
     comfy["read_from"] = json!(format!("{id} · {kind}"));
-    let inputs = inputs_of(node);
+    let inputs = &sampled(graph, node);
     let empty = graph.get(start).and_then(Value::as_object).map(inputs_of);
     let mut settings = Map::new();
     for (key, name) in [("steps", "steps"), ("cfg", "cfg"), ("sampler", "sampler_name"), ("scheduler", "scheduler")] {
@@ -466,7 +528,7 @@ fn read_graph(graph: &Map<String, Value>, found: &mut Map<String, Value>) {
         }
     }
     for key in ["width", "height"] {
-        if let Some(value @ Value::Number(number)) = empty.and_then(|empty| empty.get(key)) {
+        if let Some(value @ Value::Number(number)) = said(graph, empty.and_then(|empty| empty.get(key))) {
             if number.is_i64() || number.is_u64() {
                 settings.insert(key.into(), value.clone());
             }
@@ -525,8 +587,7 @@ pub fn params_of_graph(text: &str, named: &dyn Fn(&str, &Value) -> Option<String
         let known = match key.as_str() {
             "sampler" | "scheduler" if value.is_string() => Some(json!(named(key, value).unwrap_or_else(|| text_of(Some(value))))),
             "model" => Some(value.clone()),
-            // Past what the page can count exactly there is no telling it: better none.
-            "seed" => value.as_u64().filter(|seed| *seed <= MAX_SEED).map(Value::from),
+            "seed" => value.as_u64().map(Value::from),
             "steps" | "width" | "height" if value.as_u64().is_some_and(|number| number > 0) => Some(value.clone()),
             "cfg" if value.as_f64().is_some_and(|number| number > 0.0) => Some(value.clone()),
             _ => None,
@@ -552,9 +613,6 @@ pub fn params_of_graph(text: &str, named: &dyn Fn(&str, &Value) -> Option<String
     }
     (found, tags)
 }
-
-/// The largest whole number a page counts exactly (2^53 - 1); ComfyUI's own seeds stay below it.
-const MAX_SEED: u64 = 9_007_199_254_740_991;
 
 // ------------------------------------------------------------------ the file
 
