@@ -1080,6 +1080,8 @@ export interface Picture {
   relettering?: boolean
   /** In the tray: when Adjust made the clean version, what it was graded from ('' when gone) and the grade. */
   adjusted?: { from: string; stack: unknown }
+  /** In the tray: the newest version's prompt, when it was drawn with other words than the picture's. */
+  words?: string
 }
 
 export interface VideoFamily {

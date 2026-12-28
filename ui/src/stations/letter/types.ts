@@ -307,6 +307,8 @@ export interface Slot {
   flags: Record<string, Flags>
   /** Which image of which generation this is, when the host knows; an image opened again keeps its slot. */
   origin?: string
+  /** The picture of the library it was opened for; none for a file of one's own. */
+  of?: string
   /** A comic page: counts the times the page itself (not its lettering) was built, so its picture is fetched again. */
   revision?: number
 }

@@ -723,6 +723,16 @@ def rate_of(fps):
     return max(Fraction(1), Fraction(fps).limit_denominator(1001))
 
 
+def upright(picture, turn):
+    # type: (Any, int) -> Any
+    """A film's frame (PIL) as a player shows it. A phone held upright writes its film lying, with
+    `turn` beside it: the degrees counterclockwise, by quarters."""
+    from PIL import Image
+
+    how = {1: Image.Transpose.ROTATE_90, 2: Image.Transpose.ROTATE_180, 3: Image.Transpose.ROTATE_270}.get(int(round(turn / 90.0)) % 4)
+    return picture if how is None else picture.transpose(how)
+
+
 def taken_in(source, path, most_seconds):
     # type: (str, str, float) -> Dict[str, Any]
     """A film from outside (a phone's, a camera's: any file PyAV reads) written again as H.264
@@ -748,7 +758,7 @@ def taken_in(source, path, most_seconds):
             for frame in opened.decode(stream):
                 if count >= int(most_seconds * fps):
                     break
-                picture = frame.to_image().convert("RGB")
+                picture = upright(frame.to_image().convert("RGB"), frame.rotation)
                 if made is None:
                     width, height = picture.width - picture.width % 2, picture.height - picture.height % 2
                     made = out.add_stream("libx264", rate=rate_of(fps))

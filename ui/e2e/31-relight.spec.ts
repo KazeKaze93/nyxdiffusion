@@ -208,7 +208,7 @@ test('Relight: finished by the edit model, a variant kept', async ({ page, reque
   await finish.click()
   expect((await kept).ok()).toBe(true)
   const body = (await asked).postDataJSON()
-  expect(body).toEqual({ id, words: expect.stringMatching(/^Make the lighting look natural and believable, as it is lit now: an orange light coming from the upper left\. Keep everything else as it is\.$/), model: 'fake-edit.safetensors', count: 2, seed: -1 })
+  expect(body).toEqual({ id, words: expect.stringMatching(/^Make the lighting look natural and believable, as it is lit now: an orange light coming from the upper left\. Keep everything else as it is\.$/), model: 'fake-edit.safetensors', count: 2, seed: -1, tool: 'light' })
   await settled(request)
   const strip = page.getByRole('button', { name: /^Variant \d$/ })
   await expect(strip).toHaveCount(2)
@@ -236,7 +236,7 @@ test('Relight: finished by IC-Light, which reads the picture before the light', 
   const asked = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/instruct'))
   const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/fix/instruct'))
   await side.getByRole('button', { name: 'Apply light · 1 variant' }).click()
-  expect((await asked).postDataJSON()).toEqual({ id, words: expect.stringMatching(/^[a-z ,]*blue light coming from [a-z ,]+$/), model: 'iclight_sd15_fc.safetensors', count: 1, seed: -1 })
+  expect((await asked).postDataJSON()).toEqual({ id, words: expect.stringMatching(/^[a-z ,]*blue light coming from [a-z ,]+$/), model: 'iclight_sd15_fc.safetensors', count: 1, seed: -1, tool: 'light' })
   const job = (await (await answered).json()).job.id as string
   await settled(request)
   const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()
@@ -280,7 +280,7 @@ test('Relight: IC-Light lit by a background picked from the tray', async ({ page
   const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/fix/instruct'))
   await finish.click()
   const body = (await asked).postDataJSON()
-  expect(body).toEqual({ id, words: expect.any(String), model: 'iclight_sd15_fbc.safetensors', count: 1, seed: -1, references: [expect.any(String)] })
+  expect(body).toEqual({ id, words: expect.any(String), model: 'iclight_sd15_fbc.safetensors', count: 1, seed: -1, tool: 'light', references: [expect.any(String)] })
   const job = (await (await answered).json()).job.id as string
   await settled(request)
   const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()

@@ -179,7 +179,7 @@ export function InstructStation() {
   }
 
   const keep = async () => {
-    if (shown) await useStore.getState().promote(shown, 'changed')
+    if (shown) await useStore.getState().promote(shown, t('changed'))
   }
 
   useUnkept(t('Change has unsaved variants'), variants.length ? `${jobId}:${shown ?? ''}` : '')

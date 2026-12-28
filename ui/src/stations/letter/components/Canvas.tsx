@@ -9,6 +9,7 @@ import { Button } from './controls'
 import { PagePanels } from './PagePanels'
 import { Typing } from './TextBox'
 import { t } from '@/lib/i18n'
+import { useStore as useWorks } from '@/store'
 
 /** The least a bubble put on the image is across, in image pixels. */
 const MIN_BUBBLE = 24
@@ -1104,13 +1105,13 @@ function Picture({ slot }: { slot: Slot }) {
   )
 }
 
-/** Where an image is chosen: a click opens the file picker, a drop takes the file. */
+/** Where an image is chosen: a click opens the file picker, a drop takes the file. It comes into
+ * the program as any other, so that what is lettered on it can be kept. */
 function DropZone() {
-  const loadFile = useStore((state) => state.loadFile)
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   const take = (file: File | undefined) => {
-    if (file && file.type.startsWith('image/')) void loadFile(file, file.name)
+    if (file && file.type.startsWith('image/')) void useWorks.getState().readFiles([file])
   }
   const drop = (event: DragEvent) => {
     event.preventDefault()

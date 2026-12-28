@@ -899,6 +899,7 @@ fn made_by(params: &Map<String, Value>) -> &'static str {
 fn tray(state: &State) -> Vec<Value> {
     let mut finals: HashMap<String, String> = HashMap::new();
     let mut lasts: HashMap<String, &str> = HashMap::new();
+    let mut words: HashMap<String, String> = HashMap::new();
     let mut cleans: HashMap<String, String> = HashMap::new();
     let mut reached: HashMap<String, &str> = HashMap::new();
     let mut lettered: HashSet<String> = HashSet::new();
@@ -915,6 +916,7 @@ fn tray(state: &State) -> Vec<Value> {
         let is_lettered = fixed == Some(&Value::String(LETTERED.into()));
         let last = made_by(params);
         lasts.insert(parent.clone(), last);
+        words.insert(parent.clone(), text_or_empty(params.get("prompt")));
         if !is_lettered {
             cleans.insert(parent.clone(), id.clone());
             reached.insert(parent.clone(), last);
@@ -944,6 +946,10 @@ fn tray(state: &State) -> Vec<Value> {
             record.insert("relettering".into(), Value::Bool(lettered.contains(id) && lasts.get(id).copied() != Some("lettered")));
             if let Some(adjusted) = graded.get(id) {
                 record.insert("adjusted".into(), adjusted.clone());
+            }
+            // The newest version's prompt, when img2img drew it with other words than the picture's.
+            if let Some(words) = words.get(id).filter(|words| **words != text_or_empty(rec.params().unwrap_or(&empty).get("prompt"))) {
+                record.insert("words".into(), Value::String(words.clone()));
             }
             Value::Object(record)
         })

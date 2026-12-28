@@ -83,6 +83,69 @@ class CommitTest(unittest.TestCase):
             self.room = need * GB
             self.assertEqual(host.make_video(dict(film), None, None, "x.mp4", lambda: False), {"frames": 9})
 
+    def long_film(self, size, frames):
+        """A host, and the core's modules with a film of `size` and `frames` in the place of any file:
+        reading its pictures, or loading a model, is noted in self.done."""
+        import torch  # noqa: F401 - before sys.modules is patched: what is imported meanwhile is dropped after
+
+        self.done, self.asked = [], []
+
+        def film(path, duration=0.0):
+            self.asked.append((path, duration))
+            return types.SimpleNamespace(get_dimensions=lambda: size, get_frame_count=lambda: min(frames, int(duration * 24) or frames),
+                                         get_components=lambda: self.done.append("read") or self.fail("read"))
+
+        host = object.__new__(comfy.ComfyHost)
+        host._lock, host._video = mock.MagicMock(), None
+        host._on_queue = lambda work, stopped: work()
+        host._let_go_of_seconds = lambda: self.done.append("let go")
+        host._video_models = lambda *_: self.done.append("loaded") or self.fail("loaded")
+        names = ("comfy", "comfy.model_management", "comfy.samplers", "comfy.utils", "nodes", "comfy_api", "comfy_api.latest", "comfy_extras")
+        stubs = {name: mock.MagicMock() for name in names}
+        stubs["comfy_api.latest"].InputImpl.VideoFromFile = film
+        patch = mock.patch.dict(sys.modules, stubs)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return host
+
+    def refused(self, need, make):
+        with self.assertRaisesRegex(RuntimeError, "^This video needs about %d GB of memory from Windows, the page file included, and 20 GB are left" % need):
+            make()
+        self.assertEqual(self.done, [])
+
+    def test_a_long_film_to_enlarge_is_refused_before_it_is_read(self):
+        """[VIDEO-062] 30 s of 1344 x 768 enlarged twice: 36 GB of frames, three times over."""
+        host, self.room = self.long_film((1344, 768), 720), 20 * GB
+        self.refused(100, lambda: host.upscale_video({"model": "seedvr2.safetensors", "width": 2688, "height": 1536}, "in.mp4", "x.mp4", lambda: False))
+
+    def test_a_long_film_to_smooth_is_refused_before_it_is_read(self):
+        """[VIDEO-063]"""
+        host, self.room = self.long_film((1920, 1080), 700), 20 * GB
+        self.refused(49, lambda: host.smooth_video({"model": "rife.safetensors", "times": 2}, "in.mp4", "x.mp4", lambda: False))
+
+    def test_of_a_long_film_of_motion_only_what_is_followed_is_read(self):
+        """[VIDEO-064] A minute at 1920 x 1080 filled the memory for a film of 5 seconds."""
+        host = self.long_film((1920, 1080), 1440)
+        film = {"family": "wan_animate2", "model": "wan", "width": 832, "height": 480, "frames": 121, "fps": 24, "prompt": ""}
+        make = lambda: host.make_video(film, None, None, "x.mp4", lambda: False, motion="motion.mp4")  # noqa: E731
+        self.room = 4 * GB
+        self.assertRaisesRegex(RuntimeError, "^This video needs about 5 GB", make)
+        self.assertEqual(self.done, [])
+        self.room = 20 * GB  # there is enough for those: it goes on to its model
+        self.assertRaisesRegex(AssertionError, "loaded", make)
+        for path, duration in self.asked:
+            self.assertEqual(path, "motion.mp4")
+            self.assertAlmostEqual(duration, 121 / 24.0 + 1)
+
+    def test_a_full_card_is_said_in_plain_words_when_a_film_is_enlarged_or_smoothed(self):
+        """[VIDEO-065]"""
+        host = self.long_film((64, 64), 9)
+        for name in ("_upscaled_video", "_smoothed_video"):
+            setattr(host, name, mock.Mock(side_effect=RuntimeError("CUDA out of memory. Tried to allocate 2 GiB")))
+        for make in (host.upscale_video, host.smooth_video):
+            with self.assertRaisesRegex(RuntimeError, "^The graphics card ran out of memory"):
+                make({}, "in.mp4", "x.mp4", lambda: False)
+
 
 class ThisComputerTest(unittest.TestCase):
     def test_windows_is_asked(self):

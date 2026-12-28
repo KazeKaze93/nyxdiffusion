@@ -87,7 +87,12 @@ interface State {
   start:(embedded: boolean) => Promise<void>
   setSource: (source: Source) => void
   hostOpened: (image: HostImage, node?: NodeState) => Promise<void>
-  loadFile: (file: Blob, name: string) => Promise<void>
+  /** Open a file; `of`: the picture of the library it is. False when it could not be opened: Letter then holds none. */
+  loadFile: (file: Blob, name: string, of?: string) => Promise<boolean>
+  /** Letter lets go of the picture it holds, one that is not the picture asked for any more. */
+  dropOwn: () => void
+  /** Read the list of fonts again: some may have been installed since. */
+  readFonts: () => Promise<void>
   setField: (field: 'text' | 'caption' | 'sfx', value: string) => void
   setSetting: (key: string, value: string | number | boolean, render?: boolean) => void
   setAuto: (value: boolean) => void
@@ -338,6 +343,13 @@ export type PendingPage =
 /** A project's folder name, as the tool's export names it (web._slug). */
 export const folderName = (project: string) => Array.from(project.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '')).slice(0, 60).join('') || 'comic'
 
+/** The comic a name stands for: one that is there, whatever its case (on Windows "book" is the folder of "Book"), else a new one. */
+export const comicNamed = (comics: { project: string }[], name: string) => {
+  const project = folderName(name)
+  const there = comics.map((entry) => entry.project)
+  return there.includes(project) ? project : there.find((entry) => entry.toLowerCase() === project.toLowerCase()) ?? project
+}
+
 /** Which picture a panel shows: its file. One with no file yet is known by its session, and is not opened again under another. */
 const pictureOf = (fill: PanelFill) => fill.kept ?? fill.path ?? fill.session
 
@@ -498,6 +510,8 @@ export const chosenKey = (state: State) => (state.region ? areaKey(state.region)
 export const worded = (region: Region) => !textless(region) && region.kind !== 'mark'
 
 /** The picture lettered, to give it to the server again when that has let go of it. */
+let opening = 0 // the files opened, counted: only the last one asked for is shown
+let fontsRead: Promise<void> = Promise.resolve() // the reading of the fonts that is on its way
 let ownFile: { session: string; file: Blob; name: string } | null = null
 
 /** A panel's view the wheel is still changing: put on the page when the wheel rests, or before the page is left. */
@@ -750,6 +764,7 @@ export const useStore = create<State>((set, get) => {
   /** A page opened from a file replaces the one being built: a new start, with nothing to take back. */
   /** `saved`: it is a saved page. Said at once, not after the page is built: what is changed meanwhile is a change. */
   const openPage = async (opened: OpenedPage, place: boolean, undoable = false, saved = false) => {
+    await fontsRead // a font installed a moment ago is one of the editor's
     const now = get()
     const doc: PageDoc = { ...NEW_PAGE, ...opened.page, tray: withTray(now.page.tray, opened.tray) } as PageDoc
     // A font this editor does not have would draw nothing different: the editor's own is used then.
@@ -816,10 +831,42 @@ export const useStore = create<State>((set, get) => {
     }
   }
 
-  /** The number after the last saved page of a comic. */
-  const nextNumber = async (project: string) => {
+  /** The place after the last saved page of a comic, and the comic's name as it is there. */
+  const nextPlace = async (name: string) => {
     const { pages } = await api.savedPages()
-    return Math.max(0, ...pages.filter((entry) => entry.project === folderName(project)).map((entry) => entry.number)) + 1
+    const project = comicNamed(pages, name)
+    return { project, number: Math.max(0, ...pages.filter((entry) => entry.project === project).map((entry) => entry.number)) + 1 }
+  }
+
+  /** Save the open page into its comic. */
+  let saving: Promise<unknown> = Promise.resolve()
+  const savePage = async () => {
+    await settled()
+    const { page } = get()
+    let { savedAs } = get()
+    const was = savedAs
+    try {
+      // Without pictures its saved copy still has, it is a page of its own.
+      if (await poorer()) savedAs = null
+    } catch (error) {
+      fail(error)
+      return false
+    }
+    if (!savedAs) {
+      // A page's place is after the last one of its comic. Not a step of the page: nothing is drawn anew.
+      const { project, number } = await nextPlace(page.project)
+      if (number > MOST_PAGES) {
+        set({ error: t('A comic holds up to {0} pages.', MOST_PAGES) })
+        return false
+      }
+      set((state) => ({ page: { ...state.page, project, number } }))
+    }
+    if (!(await get().exportPage())) return false
+    if (was && !savedAs) {
+      useWorks.setState({ notice: t('Page {0} stays as it was saved: this one lacks some of its pictures and became page {1}.', was.number, get().page.number), noticeUndo: null })
+    }
+    await get().loadComics()
+    return true
   }
 
   /** The changes of the strip go one after another, so that a quick second click finds the pages as the first left them. */
@@ -1063,15 +1110,36 @@ export const useStore = create<State>((set, get) => {
       }
     },
 
-    loadFile:async (file, name) => {
+    dropOwn: () => {
+      opening += 1
+      ownFile = null
+      set((state) => ({ region: null, selected: null, editing: null, draft: null, live: null, slots: { ...state.slots, own: null } }))
+    },
+
+    readFonts: () => {
+      fontsRead = api.options().then(
+        (options) => set({ options }),
+        () => undefined, // the list that is there stays
+      )
+      return fontsRead
+    },
+
+    loadFile: async (file, name, of) => {
+      opening += 1
+      const mine = opening
       set({ busy: true, error: null })
       try {
         const created = await api.upload(file, name)
+        if (mine !== opening) return false
         ownFile = { session: created.session, file, name }
-        set((state) => ({ busy: false, region: null, selected: null, editing: null, draft: null, live: null, slots: { ...state.slots, own: slotOf(created) } }))
+        set((state) => ({ busy: false, region: null, selected: null, editing: null, draft: null, live: null, slots: { ...state.slots, own: { ...slotOf(created), of } } }))
         await get().render({ record: false })
+        return true
       } catch (error) {
+        if (mine !== opening) return false
+        get().dropOwn()
         fail(error)
+        return false
       }
     },
 
@@ -1948,7 +2016,7 @@ export const useStore = create<State>((set, get) => {
       set({ busy: false, panel: null, region: null, selected: null, savedAs: null })
       savedLettering = null
       set((state) => ({ slots: state.slots.page ? { ...state.slots, page: { ...state.slots.page, pins: {}, regions: [], flags: {} } } : state.slots }))
-      changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added), font: undefined, lost: undefined, number: await nextNumber(page.project) }, before)
+      changePageDoc({ layout: template.layout, panels, tray: withTray(page.tray, added), font: undefined, lost: undefined, ...(await nextPlace(page.project)) }, before)
       // Nor with the words of the picture Letter held: the step above keeps them for Undo.
       set({ text: '', caption: '', sfx: '' })
       persist()
@@ -1969,38 +2037,18 @@ export const useStore = create<State>((set, get) => {
       }
     },
 
-    savePage: async () => {
-      await settled()
-      const { page } = get()
-      let { savedAs } = get()
-      const was = savedAs
-      try {
-        // Without pictures its saved copy still has, it is a page of its own.
-        if (await poorer()) savedAs = null
-      } catch (error) {
+    savePage: () => {
+      // One after another: a second press finds the page as the first left it, with its number.
+      const mine = saving.then(savePage).catch((error: unknown) => {
         fail(error)
         return false
-      }
-      if (!savedAs) {
-        // A page's place is after the last one of its comic. Not a step of the page: nothing is drawn anew.
-        const project = folderName(page.project)
-        const number = await nextNumber(project)
-        if (number > MOST_PAGES) {
-          set({ error: t('A comic holds up to {0} pages.', MOST_PAGES) })
-          return false
-        }
-        set((state) => ({ page: { ...state.page, project, number } }))
-      }
-      if (!(await get().exportPage())) return false
-      if (was && !savedAs) {
-        useWorks.setState({ notice: t('Page {0} stays as it was saved: this one lacks some of its pictures and became page {1}.', was.number, get().page.number), noticeUndo: null })
-      }
-      await get().loadComics()
-      return true
+      })
+      saving = mine
+      return mine
     },
-
     keepOpen: async () => {
       if (get().source !== 'page') return true
+      await saving
       await settled()
       if (!pageChanged(get())) return true
       try {
@@ -2019,7 +2067,8 @@ export const useStore = create<State>((set, get) => {
       inTurn(async () => {
         if (!(await get().keepOpen())) return
         const { page } = get()
-        await blankPage(page.project, await nextNumber(page.project))
+        const { project, number } = await nextPlace(page.project)
+        await blankPage(project, number)
         if (await get().savePage()) set({ status: t('Page {0} is new and empty.', get().page.number), warning: false })
       }),
 
@@ -2070,14 +2119,14 @@ export const useStore = create<State>((set, get) => {
 
     chooseComic: (name) =>
       inTurn(async () => {
-        const project = folderName(name)
         const state = get()
         // A page not saved yet goes into the comic chosen; else the comic opens at its first page.
         if (!state.savedAs && pageChanged(state)) {
-          const number = await nextNumber(project)
-          set((now) => ({ page: { ...now.page, project, number } }))
+          const place = await nextPlace(name)
+          set((now) => ({ page: { ...now.page, ...place } }))
           return
         }
+        const project = comicNamed(state.comics ?? [], name)
         const first = (state.comics ?? []).find((entry) => entry.project === project)
         if (first) await get().openSaved(project, first.number)
         else if (await get().keepOpen()) await blankPage(project, 1)
@@ -2099,11 +2148,12 @@ export const useStore = create<State>((set, get) => {
       if (!slot) return false
       const drawnState = get()
       const { page } = drawnState
-      const { project, number } = page
+      // Not the page saved there before: a new one, which takes no other's place.
+      const fresh = drawnState.savedAs?.project !== page.project || drawnState.savedAs.number !== page.number
       const debug = window.localStorage.getItem(DEBUG_KEY) === '1'
       try {
         // The page itself, and what the editor needs to open it again.
-        const saved = await api.exportPage(slot.session, project, number, debug, get().page, {
+        const saved = await api.exportPage(slot.session, page.project, page.number, fresh, debug, get().page, {
           pins: slot.pins,
           regions: slot.regions,
           flags: slot.flags,
@@ -2112,7 +2162,7 @@ export const useStore = create<State>((set, get) => {
         const told = saved.warnings.filter(untold)
         const extra = saved.files.length > 1 ? t(', debug files in _debug') : ''
         const notes = told.length ? ` · ${told.join(' · ')}` : ''
-        const at = { project, number }
+        const at = { project: saved.project, number: saved.number }
         // Where the comic keeps the pictures of the panels, of those that are still the ones saved.
         const withKept = (panels: PageDoc['panels']) =>
           Object.fromEntries(
@@ -2130,6 +2180,7 @@ export const useStore = create<State>((set, get) => {
           signs: { ...state.signs, [pageKey(at)]: sign },
           page: {
             ...state.page,
+            ...(state.page.project === page.project && state.page.number === page.number ? at : {}),
             lost: undefined,
             panels: withKept(state.page.panels),
           },

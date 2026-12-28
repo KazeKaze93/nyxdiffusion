@@ -92,11 +92,13 @@ export const api = {
   thumbUrl: (image: PageImage) => `${BASE}/thumb/${image.session}`,
 
   /** Write the page into the host's outputs: comic-pages/<project>/page_NN.png. */
-  exportPage: (session: string, project: string, number: number, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts }) =>
-    post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string; kept?: Record<string, string> }>('/page/export', {
+  /** `fresh`: a page not in the comic yet. It never takes the place of another: the answer says its comic and number. */
+  exportPage: (session: string, project: string, number: number, fresh: boolean, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts }) =>
+    post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string; kept?: Record<string, string>; project: string; number: number }>('/page/export', {
       session,
       project,
       number,
+      fresh,
       debug,
       doc: doc && { ...doc, tray: undefined },
       lettering,

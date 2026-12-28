@@ -498,3 +498,53 @@ test('[LETTER-019] the eraser and the brush leave a locked and a hidden area alo
   await named(page, 'Kept').getByRole('button', { name: 'Show' }).click()
   await expect.poll(() => asked.regions[0]?.shapes.length).toBe(shapes)
 })
+
+test('[LETTER-032] a font installed since Letter was opened is in its lists', async ({ page }) => {
+  await stationTo(page, 'Library')
+  await page.route('**/letter/options', async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { fonts: string[] }
+    await route.fulfill({ json: { ...body, fonts: [...body.fonts, 'Installed Just Now'] } })
+  })
+  await stationTo(page, 'Letter')
+  await bubble(page, [230, 220, 380, 300], 'In the new font')
+  await panel(page).getByRole('combobox', { name: 'Font', exact: true }).first().click()
+  await expect(page.getByRole('option', { name: 'Installed Just Now' })).toHaveCount(1)
+})
+
+test('[LETTER-033] a picture that cannot be opened leaves none of the former one under its name', async ({ page, request }) => {
+  await makeSheet(request, 'a third harbour', 1)
+  const [sheet] = await sheets(request)
+  const id = sheet.pictures[0].id
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await page.reload()
+  await expect(rows(page)).toHaveCount(2)
+  await bubble(page, [230, 220, 380, 300], 'Of the first')
+  const keep = page.locator('header').getByRole('button', { name: 'Keep', exact: true })
+  await expect(keep).toBeEnabled()
+
+  let fail = () => {}
+  const waiting = new Promise<void>((resolve) => (fail = resolve))
+  await page.route('**/letter/session?*', async (route) => {
+    await waiting
+    await route.fulfill({ status: 400, json: { error: 'The image is too large.' } })
+  })
+  const second = page.locator('footer').getByRole('button', { name: /^Seed/ }).filter({ has: page.locator(`img[src*="${id}"]`) })
+  await second.hover()
+  await page.locator('[data-tray-panel]').getByRole('button', { name: 'Letter', exact: true }).click()
+  // While it is on its way the former one is still seen, and is not to be kept as this one.
+  await expect(keep).toBeDisabled()
+  fail()
+  await expect(page.getByText('The image is too large.')).toBeVisible()
+  await expect(picture(page)).toHaveCount(0)
+  await expect(keep).toBeDisabled()
+  await page.waitForTimeout(700)
+  expect(await page.evaluate(`localStorage.getItem('nyxdiffusion.letter.${id}')`)).toBeNull()
+
+  // Coming back tries again, with nothing of the first on it.
+  await page.unroute('**/letter/session?*')
+  await stationTo(page, 'Library')
+  await stationTo(page, 'Letter')
+  await expect(rows(page)).toHaveCount(2)
+  await expect(named(page, 'Of the first')).toHaveCount(0)
+})

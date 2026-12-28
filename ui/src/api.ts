@@ -303,7 +303,7 @@ export const api = {
   fixAddon: (body: { id: string; tool: string; settings: Record<string, unknown>; words: string; strokes: Stroke[]; count: number; seed: Seed }) =>
     post<{ job: Job }>('/fix/addon', body),
   /** The picture changed as the words say, by an edit model (FLUX.2 Klein, Qwen-Image-Edit, FLUX.1 Kontext): variants, as Redraw's. */
-  instruct: (body: { id: string; words: string; model: string; count: number; seed: Seed; references?: string[]; each?: string[]; outfit?: Outfit }) =>
+  instruct: (body: { id: string; words: string; model: string; count: number; seed: Seed; references?: string[]; each?: string[]; outfit?: Outfit; tool?: 'colour' | 'light' }) =>
     post<{ job: Job }>('/fix/instruct', body),
   /** The views of a character sheet, each with the words Change tells an edit model for it. */
   characterViews: () => get<{ views: { key: string; label: string; words: string }[] }>('/character/views'),

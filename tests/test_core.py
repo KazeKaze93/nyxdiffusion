@@ -1121,6 +1121,73 @@ class FixTest(Temp):
         self.assertEqual(chosen["tray"][0]["final"], variants[0]["id"])
         self.assertEqual(works.answer_options()[1]["redraw"]["limits"]["strength"], [0.1, 1.0])
 
+    def test_a_picture_redrawn_with_new_words_says_those(self):
+        """[FIX-034] Its file told the words and the styles of the picture it was drawn over."""
+        works = Works(FakeHost(), self.folder)
+        cards = [{"name": "Torchlight", "category": "light", "title": "Torchlight", "prompt": "torchlight", "negative": ""}]
+        first = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat, torchlight", "negative": "blurry", "seed": 5, "steps": 4, "drawn": [cards[0]],
+                                                              "own": {"prompt": "a cat", "negative": "blurry"}, "cards": cards}, "s1")
+        works.answer_mark({"id": first["id"], "picked": True})
+
+        def redrawn(**asked):
+            status, _ = works.answer_redraw(dict({"id": first["id"], "count": 1, "seed": 1}, **asked))
+            self.assertEqual(status, 200)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            return works.library.get(works.answer_jobs()[1]["jobs"][-1]["pictures"][0])
+
+        same = redrawn(prompt="a cat, torchlight")["params"]
+        self.assertEqual((same["own"]["prompt"], same["cards"]), ("a cat", cards))
+        for asked in ({"prompt": "a dog"}, {"prompt": "a cat"}, {"prompt": "a cat, torchlight", "negative": "dark"}):
+            made = redrawn(**asked)
+            self.assertEqual(made["params"]["prompt"], asked["prompt"])
+            self.assertEqual([key for key in ("own", "cards", "drawn") if key in made["params"]], [], asked)
+            with Image.open(works.library.path(made["id"])) as kept:
+                self.assertNotIn("nyxdiffusion", kept.info)
+        # The tray says the words of the newest version, where they are not the picture's own.
+        self.assertNotIn("words", works.library.tray()[0])
+        made = redrawn(prompt="a dog")
+        self.assertEqual(works.answer_promote({"id": first["id"], "variant": made["id"]})[0], 200)
+        self.assertEqual(works.library.tray()[0]["words"], "a dog")
+
+    def test_a_run_of_one_tool_leaves_the_variants_of_the_others(self):
+        """[FIX-035]"""
+        works = Works(FakeHost(), self.folder)
+        first = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat", "seed": 5, "steps": 4}, "s1")["id"]
+        works.answer_mark({"id": first, "picked": True})
+        stale = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "x"}, "s1", parent=first, kind="variant")["id"]
+
+        def run(ask, **body):
+            status, answer = ask(dict({"id": first, "count": 2}, **body))
+            self.assertEqual(status, 200, answer)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            return works.answer_jobs()[1]["jobs"][-1]["pictures"]
+
+        def there(ids):
+            return [works.library.get(one) is not None for one in ids]
+
+        inpaint = run(works.answer_repaint, strokes=[{"points": [[10, 10], [40, 40]], "width": 20}], prompt="a hat")
+        self.assertEqual((there(inpaint), there([stale])), ([True, True], [False]))
+        redraw = run(works.answer_redraw, prompt="a dog")
+        extend = run(works.answer_extend, sides={"left": 64})
+        self.assertEqual(there(inpaint + redraw + extend), [True] * 6)
+        again = run(works.answer_redraw, prompt="a bird")
+        self.assertEqual((there(inpaint + extend + again), there(redraw)), ([True] * 6, [False, False]))
+        # While something else is being made only the tool's own go.
+        works.queue.busy = lambda: True
+        works._make_way("extend", {"picture": first})
+        del works.queue.busy
+        self.assertEqual((there(inpaint + again), there(extend)), ([True] * 4, [False, False]))
+        # One of them kept: the rest go, whoever made them.
+        self.assertEqual(works.answer_promote({"id": first, "variant": inpaint[1]})[0], 200)
+        self.assertEqual(there(inpaint + again), [False, True, False, False])
+
+    def test_one_model_behind_three_tools_makes_variants_of_each(self):
+        """[FIX-035] Change, Colorize and Relight ask the same edit model."""
+        from nyxdiffusion.web import tool_of
+
+        self.assertEqual(len({tool_of("instruct", {"tool": tool} if tool else {}) for tool in ("", "colour", "light")}), 3)
+        self.assertNotEqual(tool_of("addon_tool", {"tool": "a:one"}), tool_of("addon_tool", {"tool": "a:two"}))
+
     def test_colour_hints_are_painted_on_the_spot_before_the_repaint(self):
         asked = []
 
