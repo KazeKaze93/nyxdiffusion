@@ -59,11 +59,11 @@
 | **速度** | 步数过半就显示图片，其余在后台完成；同一大模型和尺寸的批次可用 Turbo（TensorRT）。 |
 | **参考图与 ControlNet** | 从参考图取姿势、人物或画风；最多四个 ControlNet 单元，每个都能看到模型所见。 |
 | **Regional Prompter** | 二到四个人物各有自己的提示词：分列、分行、2 × 2 网格、手绘蒙版，或按姿势里的人物分区。 |
-| **修复** | 十五个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、局部重绘、扩图、图生图、用文字说明修改、重新打光、上色、LivePortrait、色彩与影调、裁剪、动态、图钉变形和像素画。也可以在 Photoshop、Krita 或 GIMP 中打开，每次保存都会作为新版本回来。 |
+| **修复** | 十五个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、局部重绘、修饰、扩图、图生图、用文字说明修改、重新打光、上色、LivePortrait、色彩与影调、裁剪、动态、图钉变形和像素画。也可以在 Photoshop、Krita 或 GIMP 中打开，每次保存都会作为新版本回来。 |
 | **前后对比** | 图片的任一旧版本可与最新版并排，或放在同一条分割线下。 |
 | **文字** | 对话气泡、说明文字、拟声词和整页漫画，不需要模型（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)）。 |
 | **视频** | 文生视频、图生视频、首尾帧、关键帧、会说话的图片、取自另一段视频的动作：MiniMax H3、Wan 2.1 和 2.2、Wan Animate 2、LTX-Video、带声音的 LTX-2.5。放大、插帧、循环、剪辑、导出到 Wallpaper Engine。 |
-| **音频** | 由文字生成声音和歌曲：Stable Audio Open、ACE-Step 1.5、ACE Music V1 Flash。 |
+| **音频** | 由文字生成声音和歌曲：Stable Audio Open、ACE-Step 1.5、ACE Music V1 Flash。用现成的声音或录音中的声音朗读：VoxCPM2、Qwen3-TTS、OmniVoice、Supertonic 3 等。 |
 | **3D** | 由一张图片生成物体模型：Hunyuan 3D 2.1 和 TRELLIS.2，保存为 `.glb`。 |
 | **X/Y/Z plot** | 同一种子上最多三个轴：以表格显示、一起缩放、带标题存为一张 PNG。 |
 | **图库、配方、统计** | 所有图片可按提示词、样式、模型和日期查找；整套设置存成一个 `.nyxd.json` 文件；哪些样式和设置常被挑中，哪些从未被挑中。 |
@@ -111,6 +111,8 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 3. 单击值得留下的图片。它们会进入底部的工作区，重启后仍在。
 4. 在工作区中按 `高清修复`。每张挑中的草稿会被放大并补细节，结果取代原来的草稿。
 5. 指向工作区里的图片，把它送到 `修复`，做漫画则送到 `文字`。顶栏的 `保留` 把结果放回工作区。
+
+在任何位置按 `Ctrl+K` 打开快速查找：输入页面、`修复` 中的工具、操作或设置的几个字母，按 Enter 即可前往。
 
 左侧是页面栏：`生成` 和 `修复`，然后是 `X/Y/Z plot`、`文字`、`视频`、`音频` 和 `3D`；下方是 `图库`、`配方`、`统计`、`模型库`、`合并` 和 `附加组件`；最底部是 `设置`。窗口较矮时，下方一组收进 `更多`。顶部的标志打开布局列表。顶栏显示当前位置和已加载的大模型。
 
@@ -162,6 +164,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 - 最新一批在最上面，页面会自动滚动过去。`自动` 尺寸让图片适应空间：一张就放大，多张排成网格。
 - 单击或 `Space` 挑选，`X` 淘汰，`M` 生成更多相似的（同一种子，各有自己的 variation seed），`V` 或双击放大查看。`?` 列出按键。
+- 批次菜单中的 `以选中的图片生成新批次` 用相同的设置和新的种子生成一批贴近你所挑图片的新图：挑中的图片作为人物参考，最多三张，每张新图依次跟随其中一张。画面先构好图，再开始跟随，所以这一批仍有变化。模型或批次不支持时，菜单会说明原因。
 - 保留最新的 12 批。开始新的一批时，最旧一批中未挑中的草稿会被删除；`批次历史` 会提前提醒。挑中的图片永远不会删除。
 - 批次标题行上的图钉会让这一批保持放大显示，新批次出现在它旁边，例如把一个 LoRA 的十种权重与第一种对比。一次只能固定一批。重启后仍然保留，也不受 12 批的限制；取消固定之前，其中的草稿不会被删除。
 - 任务一次运行一个，其余排队。每张图都是 PNG，参数按 A1111 系列的写法保存。
@@ -212,7 +215,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 ![使用中的参考图：参考它的什么、权重多少](docs/images/references.jpg)
 
-参考图是让模型跟随的图片。在 `参考图` 中从磁盘添加，或在大图查看中按 `用作参考图`。同时最多使用三张，各有权重。
+参考图是让模型跟随的图片。在 `参考图` 中从磁盘添加，或在大图查看中按 `用作参考图`。同时最多使用三张；模型支持时，每张各有权重。
 
 `在 Openverse 上查找` 搜索开放许可的图片，标明每张的许可（NC：不得用于商业用途，ND：不得分享改动版本）并可按许可筛选，还会随所选图片保存作者、许可和页面：许可要求署名时请署名。
 
@@ -220,19 +223,22 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 |---|---|
 | 姿势 | 身体的姿势。人物是谁、在哪里，由提示词决定 |
 | 人物 | 图中是谁：头发、脸、画法。场景由词决定 |
+| 面部 | 图中找到的脸和周围的头发。场景由提示词决定，写明衣服时衣服也由它决定。相似度很高，但不完全一致 |
 | 风格 | 配色和光线 |
 
 模型能跟随什么、靠什么实现：
 
-| | 姿势 | 人物 | 风格 |
-|---|---|---|---|
-| SD 和 SDXL | DWPose 配 `openpose` ControlNet | 模型自身的注意力，无需模型 | 不提供 |
-| Anima | 参考图的轮廓，配 Anima 的控制补丁 | Anima 的 IP-Adapter 配 SigLIP2 | 不提供 |
-| FLUX.2 klein 和 Qwen-Image 2.1 | 不提供 | 模型自己读取图片 | 不提供 |
-| Krea 2 | DWPose 配 LoRA `krea2_turbo_openpose_controlnet` | LoRA `krea2_identity_edit_v2_r64` | 不提供 |
-| Z-Image | 不提供 | 不提供 | 不提供 |
+| | 姿势 | 人物 | 面部 | 风格 |
+|---|---|---|---|---|
+| SD 和 SDXL | DWPose 配 `openpose` ControlNet | 模型自身的注意力，无需模型 | 不提供 | 不提供 |
+| Anima | 参考图的轮廓，配 Anima 的控制补丁 | Anima 的 IP-Adapter 配 SigLIP2 | 不提供 | 不提供 |
+| FLUX.2 klein 和 Qwen-Image 2.1 | 不提供 | 模型自己读取图片 | 模型自己读取面部 | 不提供 |
+| Krea 2 | DWPose 配 LoRA `krea2_turbo_openpose_controlnet` | LoRA `krea2_identity_edit_v2_r64` | 同一个 LoRA，给它面部 | 不提供 |
+| Z-Image | 不提供 | 不提供 | 不提供 | 不提供 |
 
 模型做不到的不会提供，页面会说明每张参考图是靠什么来跟随的。不会下载任何东西：模型必须已在磁盘上。需要哪些文件、放在哪里、每种组合试下来的效果，见 [docs/REFERENCES.md](docs/REFERENCES.md)（英文）。
+
+参考图中有多张脸时，页面会显示出来由你选择一张。找不到脸时会说明，并提供使用整张图片。
 
 ### ControlNet
 
@@ -240,7 +246,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 预处理器是 `comfyui_controlnet_aux` 中对应部分的副本（DWPose、Lineart、Anime lineart、Depth Anything V2、Tile）以及核心自带的 Canny。只有文件在 `Engine/preprocessors` 中时才会提供。Union 模型会用于它支持的每一种类型。Anima、Z-Image 和 FLUX.2 在这里不能使用 ControlNet。
 
-参考图中的 `二维码` 可由链接生成二维码。用二维码 ControlNet（SD 1.5 的 QR Code Monster），权重 1.1 时试过的图片全部可以扫描，0.8 时一张也不行。二维码的白边要保持明亮。
+参考图中的 `二维码` 可由链接生成二维码。用二维码 ControlNet（QR Code Monster）时，试过的图片在 SD 1.5 上权重 1.1 起、在 SDXL 上权重 1.6 到 2 可以扫描。图片会说明二维码能否读出以及内容；`生成方式` 中的 `重新检查` 会再查一次，修复之后也可以。二维码的白边要保持明亮。
 
 ### Regional Prompter
 
@@ -249,6 +255,8 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 `区域提示词强度` 和 `区域隔离` 防止区域互相混淆。样式上方的 `样式放入` 决定单击的样式进入哪个区域。区域提示词中的 `<lora:…>` 只在该区域生效（SDXL）。区域可与姿势参考同用，不能与人物或画风参考同用。磁盘上有打标器时，每张图都会检查，若某个区域拿了另一个区域的外观会提示。
 
 **手动设定姿势。** 姿势参考上的 `手动调整姿势` 把骨架叠在图片上：拖动关节和骨骼、镜像人物、最多添加到四个，然后按 `保留这个姿势`。只需要 `openpose` ControlNet；Anima 依据轮廓，所以不提供。
+
+**现成姿势。** 参考图或 ControlNet 的图片旁边有 `现成姿势`：二十多个人物，站、走、跑、坐、跪、躺等。可以转到任意一侧，从上方或下方看，左右镜像，再按你的画幅比例取为骨架或深度图。它们在本机即时算出，不下载图片。
 
 ## 工作区与大图查看
 
@@ -290,6 +298,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 - `保留姿势` 会再次跟随姿势参考和姿势 ControlNet。
 - 当 Kandinsky ImageSR 2.0 的文件在扩散模型中、FLUX.1 的 `ae.safetensors` 在 VAE 中时，它会作为放大算法提供：一步放大 2 或 4 倍，并补回细节。
 - `高清修复文件夹…` 对文件夹中的每张图做同样的处理。
+- `监视文件夹中的新图片…`（在 `对文件夹执行高清修复…` 下方，以及把调整预设用于文件夹的地方）会持续处理：进入文件夹的每张新图片都会在你自己的任务之后经过高清修复或该预设。顶栏的标志显示进展，也可以暂停。原图只会被读取；结果在图库的 `生成方式` › `监视文件夹` 中，不会把你的批次挤出保留范围。如果这里没有图片所用的大模型，就用开启监视时正在使用的那个，并会在该处说明；你正在用的大模型不变。NyxDiffusion 自己保存文件的文件夹（系统的“下载”，除非在 `设置` › `存储` 中另选）不能监视。重启后监视处于暂停状态。
 
 `细节` 与 ADetailer 相同：检测器找到位置，再用图片的提示词把每一处放大重画。
 
@@ -307,7 +316,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 | **修饰** | 用画笔修复斑点、不均色调和粗糙皮肤，无需模型：色调与纹理分开处理。 |
 | **Outpaint** | 任意一侧增加画面，每侧最多 1024 px，总边长最多 4096 px。 |
 | **img2img** | 按提示词重画整张图。约 0.4 保留原图而改变光线和色彩，约 0.75 重新绘制场景。 |
-| **更改** | 用平常的话（`make it night`）告诉编辑模型要改什么：FLUX.2 klein、Qwen-Image 2.1、Qwen-Image-Edit 或 FLUX.1 Kontext。提示词中还可以引用两张图，也可以画出人物四个方向的设定图。 |
+| **更改** | 用平常的话（`make it night`）告诉编辑模型要改什么：FLUX.2 klein、Qwen-Image 2.1、Qwen-Image-Edit 或 FLUX.1 Kontext。提示词中还可以引用两张图，可以让人物穿上一张图中的衣服、摆出另一张图中的姿势，也可以画出角色设定图：四个方向、摊开的服装、主要颜色。 |
 | **重新打光** | 在球面上设置最多三个光源，或手绘光线，立即可见；再由编辑模型或 IC-Light 使其自然。 |
 | **上色** | 用 DDColor 给黑白照片上色。线稿可用几笔颜色填充（无需模型），或由编辑模型参照另一张图片上色。 |
 | **调整** | 不用模型的色彩、影调和锐度，见[下文](#调整)。 |
@@ -316,6 +325,8 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 | **动效** | 不用视频模型，由静态图做循环视频：按深度运镜、手绘流动、粒子、光线、眨眼。 |
 | **操控变形** | 用图钉弯曲图片的一部分，用于改姿势或做循环。 |
 | **LivePortrait** | 面部跟随视频中的表情。 |
+
+一个模型都没有时，`生成` 会提供五个入门模型：动漫、照片、细节与文字、用文字编辑、较弱的显卡；按一个按钮即可下载并填好设置。也可以勾选几个一起下载：共用的文件只下载一次，事先显示总大小和剩余空间，停止或因关闭程序而中断的下载会从原处继续。`关于模型` 说明架构、适合的尺寸、显存、可用的 LoRA 以及提示词的写法。同一份列表也在 `模型库` 的 `从这里开始` 中。
 
 缺少模型的工具会提供安装：显示大小和许可，校验文件，无需重启。所有这类文件也集中在 `设置` › `可选模型`。
 
@@ -326,7 +337,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 - 描述这一处，而不是整张图：`red balloon`。`点选物体` 用 Segment Anything 选中物体（`sams` 中的 SAM 或 SAM 2 文件夹），`自动查找` 选中脸、手或身体。`颜色` 先涂上颜色：红色笔触加上 `a bush of red roses`，强度高时会变成玫瑰。
 - `去掉它` 去掉物体：先用周围内容填充（`inpaint` 文件夹中有 `big-lama.pt` 时用 LaMa），再由模型抹平。
 - `换脸`（SD 1.5 和 SDXL）把参考图中的脸放到涂抹处。
-- `与周围相融` 跟随局部重绘 ControlNet，`羽化` 柔化边缘。
+- `与周围相融` 让新内容贴合周围：SDXL 用局部重绘 ControlNet（union ProMax），Anima、FLUX.2 klein 和 Krea 2 用额外的步数，耗时为两到三倍。只在有效时提供。`羽化` 柔化边缘。
 
 **大图查看中还有：** 去背景保存（`background_removal` 中的 BiRefNet 文件）和样机：海报、画框、手机、书、马克杯。
 
@@ -397,18 +408,31 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 ## Audio
 
-音频页用 ComfyUI 核心中的音频模型，由文字生成声音和歌曲，做法与 ComfyUI 为该模型提供的官方模板相同。磁盘上有音频模型时，它会出现在左侧栏中。
+音频页用 ComfyUI 核心中的音频模型，由文字生成声音和歌曲，做法与 ComfyUI 为该模型提供的官方模板相同；它也能朗读文字。磁盘上有音频模型时，它会出现在左侧栏中。
 
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
 | Stable Audio Open 1.0 | `checkpoints` 中的 `stable-audio-open-1.0`，VAE 在文件内 | `text_encoders` 中的 `t5-base` | 由文字生成声音和音乐，1 到 47 秒；50 步，CFG 5 |
 | ACE-Step 1.5 | `diffusion_models` 中的 `acestep_v1.5_...` | `text_encoders` 中的 `qwen_0.6b_ace15` 和 `qwen_1.7b_ace15`（或 `_4b_`）；`vae` 中的 `ace_1.5_vae` | 带歌词或纯音乐的歌曲，10 到 240 秒；速度、调性、拍号和语言；8 步 |
 | ACE Music V1 Flash | `checkpoints` 中的 `ace_music_v1_flash_...`，文本编码器和 VAE 在其中 | 无 | 带歌词或纯音乐的歌曲，最长 10 分钟，48 kHz 立体声；模型根据风格描述自行决定速度、调性和语言（可在描述中写明），先写乐谱再生成音乐；长度是上限，歌曲可能提前结束；15 步 |
+| VoxCPM2 | `voxcpm` 中的四个文件，5 GB；在 `设置` › `可选模型` › `音频` 或音频页下载 | 无 | 语音，48 kHz，长度随文字；10 步，CFG 2 |
+| Supertonic 3 | `speech` 中的文件，0.4 GB；同样下载 | 无 | 语音，44.1 kHz，十个现成声音，在处理器上运行；8 步 |
+| OmniVoice | `speech` 中的文件，3 GB；同样下载 | 无 | 语音，24 kHz，600 多种语言；权重不可用于商业用途；32 步 |
+| Qwen3-TTS 1.7B，现成声音 | `speech` 中的文件，4.2 GB；同样下载 | 无 | 语音，24 kHz，10 种语言，九个声音，可用文字说明怎么说 |
+| Qwen3-TTS 1.7B，样本声音 | `speech` 中的文件，4.2 GB；同样下载 | 无 | 语音，24 kHz，10 种语言 |
+| MOSS-SoundEffect v2 | `speech` 中的一个文件，4 GB；同样下载 | 无 | 由英文或中文文字生成声音，1 到 30 秒，48 kHz；50 步 |
+| KittenTTS 2 Mini、GigaEdge、Kokoro 82M、PocketTTS | `speech` 中的一个文件，0.3 到 1 GB；同样下载 | 无 | 语音，24 kHz，现成声音：依次为 16 种语言、俄语、7 种语言、英语 |
+| Ming 3.0 TTS、Zonos 3 Mini、CosyVoice 3、Chatterbox、VibeVoice 1.5B、dots.tts、IndexTTS 2.5 | `speech` 中的一到三个文件，1.2 到 3.5 GB；同样下载 | 无 | 用样本的声音朗读；Ming 还能用文字描述的声音，dots.tts 还能自己选声音；IndexTTS 使用 bilibili 自己的许可 |
+| MOSS-TTS-Local v1.5 | `speech` 中的一个文件，7.5 GB；同样下载 | 无 | 17 种语言的语音，包括俄语，48 kHz，用样本的声音或模型自己选的声音 |
+| Higgs Audio v3、Fish Audio S2 Pro、Kitten TTS 2、Voxtral TTS、Breeze TTS 2 | `speech` 中的一个文件，3.3 到 6.3 GB；同样下载 | 无 | 用样本的声音朗读，前三个支持俄语；Kitten 还有 92 个现成声音，Voxtral 只有自带的 20 个，Breeze 还能用文字描述的声音。权重不可用于商业用途，Kitten 除外：年收入低于一百万美元时免费 |
 
+- `语音` 把文字读出来。VoxCPM2 会 30 种语言：用你描述的声音（`an old man, warm and slow`）、录音中的声音（`声音样本`，取前 30 秒），或模型按种子选的声音。长文字分段朗读，声音不变。模型没读完的句子会单独重读，仍未读完时会指出。Supertonic 3 会 31 种语言，不含中文，使用现成声音，不占用显卡。OmniVoice 按性别、年龄、音高和口音选声音，或用不超过 30 秒的样本，样本中的话需要告诉它（`识别所说内容` 可以代劳，与字幕用同一个下载）；Qwen3-TTS 知道这些话时模仿得更像。在这里生成的样本，其文字已经知道。
+- OmniVoice、Qwen3-TTS 和最后三行的引擎在自己的进程中运行，使用各自文件夹中的软件包；显卡要用于别的事情时该进程就会结束。最后三行基于 [audio.cpp](https://github.com/0xShug0/audio.cpp)，40 MB，随其中第一个一起下载：可用于任何支持 Vulkan 的显卡，Apple 显卡用 Metal。
+- 文字下方列出引擎适用的语言，也就是试听效果好的那些。引擎不认识的文字会被拒绝并说明原因。需要指明语言的引擎有 `语言` 一项；`根据文本` 会自动判断。
 - 写明想要的声音，歌曲则写歌词；然后是时长和种子，ACE-Step 还有速度、每小节拍数、调和语言。
 - 声音排成一行行，带播放器和波形，最新的在上，保存为 `.flac`。`添加音频文件` 加入你自己的文件，最大 256 MB。
 - 视频页的 `使用这个声音` 把声音配到视频上。
-- 在 16 GB 显卡上：Stable Audio，10 秒雨声用 10 秒；ACE-Step 1.5，40 秒歌曲用 13 秒；ACE Music V1 Flash，40 秒歌曲用 34 秒。
+- 在 16 GB 显卡上：Stable Audio，10 秒雨声用 10 秒；ACE-Step 1.5，40 秒歌曲用 13 秒；ACE Music V1 Flash，40 秒歌曲用 34 秒；VoxCPM2，33 秒语音用 19 秒。Supertonic 3 在处理器上，42 秒语音用 4 秒。
 
 ## 3D
 
@@ -526,7 +550,8 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 | 你对模型的备注 | 数据文件夹的 `model-notes.json` |
 | 在页面上粘贴的 Civitai 密钥 | 数据文件夹的 `civitai-key.json` |
 | 在页面上粘贴的 Hugging Face 令牌 | 数据文件夹的 `hf-token.json` |
-| 导出到文件夹的图片，以及水印图片 | 数据文件夹的 `exports/<date>` 和 `marks/` |
+| 你保存和导出的文件 | 系统的“下载”，或在“设置”的 `存储` 中为每种文件选定的文件夹（数据文件夹的 `save-folders.json`） |
+| 水印图片 | 数据文件夹的 `marks/` |
 | 获取的字体和 HDRI、标签列表 | 数据文件夹的 `fonts/`、`hdri/` 和 `tags/` |
 
 图片是完整的 PNG，SDXL 尺寸下每张约 1.3 MB。`结果` 显示最新的 12 批；开始新的一批时，更旧批次中未挑中的草稿会被删除。你挑中的图片以及由它制作的所有图片永远不会删除。`统计` › `磁盘占用` 显示占用的空间。卸载程序时 `Library` 保持不变，无论它在哪里。
@@ -536,7 +561,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 ## 限制
 
 - 这里不能编辑样式包。
-- 参考图：没有风格参考；Z-Image 不支持；Krea 2 使用姿势时不能同时使用区域和其他参考图；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
+- 参考图：没有风格参考；单独参考面部仅限 FLUX.2 klein、Qwen-Image 2.1 和 Krea 2；Z-Image 不支持；Krea 2 使用姿势时不能同时使用区域和其他参考图；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
 - 不组装以下模型：FLUX.2 dev、FLUX.1（只有 Kontext，用于编辑）、Lumina Image 2.0、Qwen Image（Qwen-Image 2.1，以及用于编辑的 Qwen-Image-Edit）。它们不会被列出。
 - 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 14B、5B 和 S2V、Wan Animate 2、LTX-Video 0.9.x 以及 LTX-2.5 distilled；不支持 LTX-2、完整版 LTX-2.5（dev）、HunyuanVideo、Wan VACE、Wan Fun 和 AnimateDiff。SeedVR2 是唯一的视频放大器。
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
