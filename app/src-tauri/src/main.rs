@@ -972,6 +972,7 @@ fn main() {
                 downloads: downloads.clone(),
                 code: places.code.clone(),
                 data: places.library.clone(),
+                root: places.root.clone(),
                 worker_key: worker_key.clone(),
                 styles: Some(places.styles()),
                 style_grid: Some(places.tool_folders().style_grid),
@@ -1060,6 +1061,7 @@ fn main() {
             library::library_place,
             library::library_look,
             library::library_move,
+            library::library_open,
             library::library_remove_old
         ])
         .run(tauri::generate_context!())

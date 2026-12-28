@@ -28,6 +28,10 @@ use crate::{py, recycle, storage};
 const WISH: &str = "library-move.json";
 const PLACE: &str = "library-place.json";
 const LIST: &str = "library-moved.json";
+/// The library used before another was begun or opened (`Place`): it is offered again when it is there.
+const BEFORE: &str = "library-place.before.json";
+/// The half-made copy of a move that could not be cleared away, for the page to name (`Mark`).
+const UNFINISHED: &str = "library-unfinished.json";
 const LOCK: &str = "library-move.lock";
 const ID: &str = "library-id.json";
 const COPY: &str = "library-copy.json";
@@ -147,8 +151,9 @@ pub fn find(root: &Path) -> Found {
     }
 }
 
-/// The move to be made at this start. One that was switched already is only finished; a wish that
-/// cannot be read is dropped, as the old library is in use.
+/// The move to be made at this start. One that was switched already is only finished. A wish that
+/// cannot be read is dropped, as the old library is in use; so is one of a library that is not the one
+/// in use any more: another was chosen or begun since.
 pub fn wish(root: &Path) -> Option<Wish> {
     let wish = match read::<Wish>(&root.join(WISH)) {
         Ok(found) => found?,
@@ -161,7 +166,31 @@ pub fn wish(root: &Path) -> Option<Wish> {
         finish(root, &wish);
         return None;
     }
+    if matches!(find(root), Found::Here(now) if !same(&now, &wish.from)) {
+        let _ = give_up(root, &wish);
+        return None;
+    }
     Some(wish)
+}
+
+/// The wish dropped with nothing cleared away: what was copied may be all that is left of a library
+/// whose disk is gone. The page names the folder.
+fn give_up(root: &Path, wish: &Wish) -> std::io::Result<()> {
+    if is_copy_of(&wish.to, &wish.id) {
+        write(&root.join(UNFINISHED), &Mark { id: wish.id.clone(), to: Some(wish.to.clone()) })?;
+    }
+    std::fs::remove_file(root.join(WISH))
+}
+
+/// Whether a folder holds the half-made copy of this very move.
+fn is_copy_of(folder: &Path, id: &str) -> bool {
+    read::<Mark>(&folder.join(COPY)).ok().flatten().is_some_and(|mark| mark.id == id)
+}
+
+/// The half-made copy that stayed, while it is there.
+pub fn unfinished(root: &Path) -> Option<PathBuf> {
+    let mark = read::<Mark>(&root.join(UNFINISHED)).ok().flatten()?;
+    mark.to.filter(|folder| is_copy_of(folder, &mark.id))
 }
 
 // ---- paths ---------------------------------------------------------------------------------
@@ -229,6 +258,44 @@ fn on_network(path: &Path) -> bool {
     }
 }
 
+/// The service that copies this folder to other computers, by its own word or by the usual name of its
+/// folder: the library's database and its journal go there one by one.
+fn synced(path: &Path) -> Option<&'static str> {
+    let mut known: Vec<(&'static str, PathBuf)> = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"].iter()
+        .filter_map(|name| std::env::var_os(name)).filter(|folder| !folder.is_empty()).map(|folder| ("OneDrive", folder.into())).collect();
+    let home = std::env::var_os("HOME").map(|home| Path::new(&home).join(".dropbox"));
+    for told in ["APPDATA", "LOCALAPPDATA"].iter().filter_map(|name| std::env::var_os(name)).map(|folder| Path::new(&folder).join("Dropbox")).chain(home) {
+        known.extend(dropbox_folders(&told.join("info.json")).into_iter().map(|folder| ("Dropbox", folder)));
+    }
+    synced_by(path, &known)
+}
+
+/// Dropbox's own list of its folders: {"personal": {"path": ...}, "business": {"path": ...}}.
+fn dropbox_folders(info: &Path) -> Vec<PathBuf> {
+    let told = read::<HashMap<String, serde_json::Value>>(info).ok().flatten().unwrap_or_default();
+    told.values().filter_map(|one| one.get("path")?.as_str()).filter(|path| !path.is_empty()).map(PathBuf::from).collect()
+}
+
+fn synced_by(path: &Path, known: &[(&'static str, PathBuf)]) -> Option<&'static str> {
+    if let Some((name, _)) = known.iter().find(|(_, folder)| within(path, folder)) {
+        return Some(name);
+    }
+    whole(path).components().find_map(|part| {
+        let part = part.as_os_str().to_string_lossy().to_lowercase();
+        match part.as_str() {
+            "onedrive" => Some("OneDrive"),
+            "dropbox" => Some("Dropbox"),
+            "google drive" | "googledrive" | "my drive" | "мой диск" => Some("Google Drive"),
+            "iclouddrive" | "icloud drive" => Some("iCloud Drive"),
+            "yandex.disk" | "yandexdisk" => Some("Yandex Disk"),
+            "nextcloud" => Some("Nextcloud"),
+            _ if part.starts_with("onedrive - ") => Some("OneDrive"),
+            _ if part.starts_with("dropbox (") => Some("Dropbox"),
+            _ => None,
+        }
+    })
+}
+
 fn length(path: &Path) -> usize {
     path.to_string_lossy().encode_utf16().count()
 }
@@ -283,6 +350,8 @@ pub struct Look {
     pub files: usize,
     pub bytes: u64,
     pub free: Option<u64>,
+    /// The service that syncs that folder: the page warns of it.
+    pub synced: Option<&'static str>,
 }
 
 /// Why a move has to wait, by what is at work in the window; the page says them in its language.
@@ -328,7 +397,7 @@ pub fn look(root: &Path, code: &Path, chosen: &Path) -> Result<Look, String> {
     if free.is_some_and(|free| free < bytes + SPARE) {
         return Err(format!("There is not enough room: the library needs {} GB, and the disk has {} GB free.", gb(bytes + SPARE), gb(free.unwrap_or(0))));
     }
-    Ok(Look { to, files: files.len(), bytes, free })
+    Ok(Look { synced: synced(&to), to, files: files.len(), bytes, free })
 }
 
 fn gb(bytes: u64) -> String {
@@ -429,8 +498,7 @@ fn run_with(root: &Path, going: &Going, before: Before) -> Result<PathBuf, Strin
 
     // The folder may have been filled since it was chosen; a copy of ours is gone on with.
     let copy = wish.to.join(COPY);
-    let ours = read::<Mark>(&copy).ok().flatten().is_some_and(|mark| mark.id == wish.id);
-    if !ours && wish.to.exists() && !is_empty(&wish.to) {
+    if !is_copy_of(&wish.to, &wish.id) && wish.to.exists() && !is_empty(&wish.to) {
         return Err(format!("The folder {} is not empty. Choose another one.", wish.to.display()));
     }
     let here: u64 = files.iter().filter(|file| std::fs::metadata(wish.to.join(&file.name)).is_ok_and(|about| about.len() == file.size)).map(|file| file.size).sum();
@@ -640,16 +708,17 @@ fn copy_one(wish: &Wish, file: &Entry, going: &Going, before: Before) -> Result<
 }
 
 /// The move given up: the half-made copy is taken away, the library stays where it is. Only files
-/// the library has under the same names go, from a folder with the mark of this very move.
+/// the library has under the same names go, from a folder with the mark of this very move. When the
+/// library cannot be read, all of the copy stays.
 pub fn stay(root: &Path) -> Result<(), String> {
     let lock = std::fs::File::create(root.join(LOCK)).map_err(|error| format!("The folder of the program could not be written to: {error}"))?;
     if lock.try_lock().is_err() {
         return Err(ALREADY.into());
     }
     let Some(wish) = wish(root) else { return Ok(()) };
-    let ours = read::<Mark>(&wish.to.join(COPY)).ok().flatten().is_some_and(|mark| mark.id == wish.id);
-    if ours && !within(&wish.to, &wish.from) && !within(&wish.from, &wish.to) {
-        let (files, folders) = listed(&wish.from)?;
+    let own = |error: std::io::Error| format!("The folder of the program could not be written to: {error}");
+    if is_copy_of(&wish.to, &wish.id) && !within(&wish.to, &wish.from) && !within(&wish.from, &wish.to) {
+        let Ok((files, folders)) = listed(&wish.from) else { return give_up(root, &wish).map_err(own) };
         for file in &files {
             let copy = wish.to.join(&file.name);
             let _ = std::fs::remove_file(half(&copy));
@@ -662,7 +731,7 @@ pub fn stay(root: &Path) -> Result<(), String> {
     if wish.made {
         let _ = std::fs::remove_dir(&wish.to);
     }
-    std::fs::remove_file(root.join(WISH)).map_err(|error| format!("The folder of the program could not be written to: {error}"))
+    std::fs::remove_file(root.join(WISH)).map_err(own)
 }
 
 /// The empty ones of these folders removed, the inner before the outer.
@@ -771,24 +840,72 @@ pub fn tell(root: &Path) -> bool {
 
 // ---- the place gone at a start -------------------------------------------------------------
 
-/// The library is in this folder from now on: chosen by the user when it was not found.
-pub fn choose(root: &Path, folder: &Path) -> Result<(), String> {
+/// The library in the folder the user chose; the folder that one lies in will do.
+fn library_in(folder: &Path) -> Result<PathBuf, String> {
     let folder = whole(folder);
-    // The folder the library's own lies in will do.
     let folder = if has_library(&folder) || folder.join(ID).is_file() { folder } else { folder.join(FOLDER) };
     if folder.join(COPY).is_file() {
         return Err("This copy of the library was not finished. Choose the folder it was copied from.".into());
     }
-    let known = read::<Mark>(&folder.join(ID)).ok().flatten();
-    if known.is_none() && !has_library(&folder) {
+    if read::<Mark>(&folder.join(ID)).ok().flatten().is_none() && !has_library(&folder) {
         return Err("There is no library of NyxDiffusion in this folder.".into());
     }
+    Ok(folder)
+}
+
+/// The library is in this folder from now on: chosen by the user when it was not found.
+pub fn choose(root: &Path, folder: &Path) -> Result<(), String> {
+    let folder = library_in(folder)?;
+    let known = read::<Mark>(&folder.join(ID)).ok().flatten();
     let own = |error: std::io::Error| format!("Nothing can be written into {}: {error}", folder.display());
     let id = known.map_or_else(crate::new_id, |mark| mark.id);
     write(&folder.join(ID), &Mark { id: id.clone(), to: None }).map_err(own)?;
     write(&root.join(PLACE), &Place { folder: folder.clone(), id, old: None, told: true }).map_err(own)?;
     let _ = std::fs::remove_file(folder.join(MOVED_TO));
     Ok(())
+}
+
+/// Another library opened in place of the one in use, which stays as it is and is offered again.
+/// Without `sure` nothing is changed: only the folder of it is told, or why it cannot be opened.
+pub fn open(root: &Path, folder: &Path, sure: bool) -> Result<PathBuf, String> {
+    let Found::Here(now) = find(root) else { return Err("The library is not where it was.".into()) };
+    if let Some(old) = place_of(root).and_then(|place| place.old).filter(|old| has_library(old)) {
+        return Err(format!("The old copy of the library is still in {}. Remove it first.", old.display()));
+    }
+    let to = library_in(folder)?;
+    if same(&to, &now) {
+        return Err("The library in this folder is open already.".into());
+    }
+    if on_network(&to) {
+        return Err("The library cannot be kept on another computer or a network drive: its database may be damaged there.".into());
+    }
+    if !sure {
+        return Ok(to);
+    }
+    let own = |error: std::io::Error| format!("The folder of the program could not be written to: {error}");
+    let id = match read::<Mark>(&now.join(ID)).ok().flatten() {
+        Some(mark) => mark.id,
+        None => {
+            let id = crate::new_id();
+            write(&now.join(ID), &Mark { id: id.clone(), to: None }).map_err(own)?;
+            id
+        }
+    };
+    let left = Place { folder: now.clone(), id: id.clone(), old: None, told: true };
+    choose(root, &to)?;
+    write(&root.join(BEFORE), &left).map_err(own)?;
+    if same(&now, &usual(root)) {
+        // As after a move: with library-place.json lost, a start asks and does not open this one unsaid.
+        let _ = write(&now.join(MOVED_TO), &Mark { id, to: Some(to.clone()) });
+    }
+    Ok(to)
+}
+
+/// The library used before this one, while it is in its place.
+pub fn earlier(root: &Path) -> Option<PathBuf> {
+    let before = read::<Place>(&root.join(BEFORE)).ok().flatten()?;
+    let in_use = matches!(find(root), Found::Here(now) if same(&now, &before.folder));
+    (!in_use && is_the(&before.folder, &before.id)).then_some(before.folder)
 }
 
 /// An empty library in the usual place, asked for in so many words: the moved one is lost. Where it
@@ -801,7 +918,9 @@ pub fn begin_anew(root: &Path) -> Result<(), String> {
     let own = |error: std::io::Error| format!("The folder of the program could not be written to: {error}");
     let place = root.join(PLACE);
     if place.exists() {
-        std::fs::rename(&place, root.join("library-place.before.json")).map_err(own)?;
+        std::fs::rename(&place, root.join(BEFORE)).map_err(own)?;
+    } else if let Ok(Some(Mark { id, to: Some(folder) })) = read::<Mark>(&usual.join(MOVED_TO)) {
+        write(&root.join(BEFORE), &Place { folder, id, old: None, told: true }).map_err(own)?;
     }
     match std::fs::remove_file(usual.join(MOVED_TO)) {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(own(error)),

@@ -5770,6 +5770,16 @@ def lettering_routes(lettering, works):
         names = os.listdir(comics) if os.path.isdir(comics) else []
         return [works.library.images] + [os.path.join(comics, name, "_edit", "sources") for name in names]
 
+    def of_now(path):
+        """A picture of the library by its path of now: a page left open names it by the folder the
+        library was in before it was moved."""
+        parts = str(path or "").replace("\\", "/").split("/")
+        found = [os.path.join(works.library.images, parts[-1])] if parts[-2:-1] == ["images"] else []
+        if "comic-pages" in parts:
+            last = len(parts) - 1 - parts[::-1].index("comic-pages")
+            found.append(os.path.join(pages_root, *parts[last:]))
+        return next((one for one in found if os.path.isfile(one)), path)
+
     def export(body):
         """The page written, and where the comic keeps the picture of each panel: {"kept": {panel: path}}."""
         status, done = lettering.answer_page_export(body, pages_root)
@@ -5815,7 +5825,7 @@ def lettering_routes(lettering, works):
         ("POST", "/letter/page/load", "json", lambda body: lettering.answer_page_load(body, pages_root)),
         ("GET", "/letter/page/specs", "json", here_only(lambda query: lettering.answer_page_specs(query.get("folder", "")))),
         ("POST", "/letter/page/import", "json", here_only(lettering.answer_page_import)),
-        ("POST", "/letter/page/open", "json", lambda body: lettering.answer_page_open(body, folders())),
+        ("POST", "/letter/page/open", "json", lambda body: lettering.answer_page_open(dict(body, path=of_now(body.get("path"))), folders())),
         ("POST", "/letter/page/keep", "json", lambda body: works.answer_keep_page(body, lettering.result_image)),
     ]
 

@@ -513,7 +513,7 @@ Files go to a `NyxDiffusion` folder beside the models they were made from, with 
 - **Tag suggestions**: the tag lists, each switched on or off, one of them offered before the others if you like; add a tagcomplete `.csv` or fetch Danbooru's tags. Which goes first, tags, trigger words or styles, after how many letters they come, how many, and whether a tag is put in with spaces and a comma.
 - **Fonts**: Google's fonts shown in their own letters, with your own sample text and a filter for Cyrillic, and the weights and italics each family has. `Favourites` shows the ones you starred in one style, and only the ticked of them, to compare them; installed for Letter and Text.
 - **Sounds**: off at first; the volume, and each event by itself.
-- **Storage**: how much room each kind of file takes, where what you save goes, `Move to another folder…` for the whole library, and `Clear all of it…` for what the program makes again by itself: small copies of pictures, temporary files, samples of fonts.
+- **Storage**: how much room each kind of file takes, where what you save goes, `Move to another folder…` for the whole library, `Use another library…`, and `Clear all of it…` for what the program makes again by itself: small copies of pictures, temporary files, samples of fonts.
 
 ### Themes
 
@@ -557,7 +557,7 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 
 Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the newest 12 batches; the unpicked drafts of older ones are deleted when a new batch starts. What you picked, and every picture made from it, is never deleted; nor are videos, sounds, 3D models and pictures you added, which you delete yourself in `Settings` › `Storage`. `Statistics` › `On disk` says how much room they take. Uninstalling leaves `Library` as it is, wherever it is.
 
-The library can be moved to another folder or disk in Settings, `Storage`, with everything in it. The program restarts, copies it, compares every file, and only then uses the new place; the old copy stays until you remove it there. If the move is broken off, by a full disk, a disk pulled out or the power, the library is whole in its old folder, and the next start offers to go on. If the folder is not there at a start, the program says so and begins no empty library in its stead. A network drive is refused: the database could be damaged there.
+The library can be moved to another folder or disk in Settings, `Storage`, with everything in it. The program restarts, copies it, compares every file, and only then uses the new place; the old copy stays until you remove it there. A folder synced by OneDrive, Dropbox or the like is warned of: syncing can damage the database. `Use another library…` opens one that lies elsewhere, such as the one you left for an empty library while its disk was away; the one in use stays as it is. If the move is broken off, by a full disk, a disk pulled out or the power, the library is whole in its old folder, and the next start offers to go on. If the folder is not there at a start, the program says so and begins no empty library in its stead. A network drive is refused: the database could be damaged there.
 
 ## Limits
 

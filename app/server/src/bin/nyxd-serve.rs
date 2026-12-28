@@ -33,6 +33,8 @@ async fn main() {
     }
     let (Some(port), Some(worker_port), Some(data)) = (port, worker, data) else { usage() };
     let code = code.unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join(".."));
+    // As in the app before the library is moved.
+    let root = data.parent().map(PathBuf::from).unwrap_or_default();
     let worker = nyxd_server::Worker::default();
     worker.set(worker_port);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap_or_else(|error| {
@@ -40,7 +42,7 @@ async fn main() {
         std::process::exit(1)
     });
     println!("nyxd-serve: http://127.0.0.1:{port}/ in front of the engine on {worker_port}");
-    if let Err(error) = nyxd_server::serve(listener, nyxd_server::Config { code, downloads: std::sync::Arc::new(nyxd_server::downloads::Downloads::new(&data)), data, worker_key: std::env::var("NYXD_WORKER_KEY").unwrap_or_default(), styles, style_grid }, worker).await {
+    if let Err(error) = nyxd_server::serve(listener, nyxd_server::Config { code, downloads: std::sync::Arc::new(nyxd_server::downloads::Downloads::new(&data)), root, data, worker_key: std::env::var("NYXD_WORKER_KEY").unwrap_or_default(), styles, style_grid }, worker).await {
         eprintln!("nyxd-serve: {error}");
         std::process::exit(1);
     }
