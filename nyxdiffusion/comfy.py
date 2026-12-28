@@ -2577,15 +2577,12 @@ class ComfyHost(Host):
     S2V_PIECE = 77
 
     def _heard(self, one):
-        """The sound of a file (a film's sound, or a sound as ComfyUI's LoadAudio reads it)."""
-        from comfy_api.latest import InputImpl
+        """The sound of a sound or of a film as ComfyUI takes one, a second longer than the
+        longest film there is to be made of it."""
+        import torch
 
-        if one.lower().endswith(".mp4"):
-            return InputImpl.VideoFromFile(one).get_components().audio
-        from comfy_extras import nodes_audio
-
-        wave, rate = nodes_audio.load(one)
-        return {"waveform": wave.unsqueeze(0), "sample_rate": rate}
+        wave, rate = audio.sound_in(one, video.SECONDS[1] + 1)
+        return {"waveform": torch.from_numpy(wave).unsqueeze(0), "sample_rate": rate}
 
     def _sound_video(self, request, first, voice, path):
         """A picture moved by a voice with Wan 2.2 S2V: ComfyUI's template "video_wan2_2_14B_s2v",
