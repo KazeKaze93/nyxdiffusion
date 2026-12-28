@@ -711,7 +711,10 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     const plainList = !query && !favourites && !order
     const timer = window.setTimeout(
       () => {
-        const asking = plainList ? readModels(kind, true) : (favourites ? notesKept() : Promise.resolve()).then(() => api.models(kind, { q: query, favourites, sort: order })).then((answer) => answer.models)
+        const asking = plainList ? readModels(kind, true) : (favourites ? notesKept() : Promise.resolve()).then(() => api.models(kind, { q: query, favourites, sort: order })).then((answer) => {
+          useStore.getState().sawModels(kind, answer.models, true)
+          return answer.models
+        })
         asking
           .then((models) => {
             if (mine === asked.current) setFound(models)

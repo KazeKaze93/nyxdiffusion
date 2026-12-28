@@ -3362,8 +3362,10 @@ class ComfyHost(Host):
                     raise RuntimeError("The audio model %s needs %s named %s, in the %s folder." % (name, what, " or ".join(words), kind))
                 return found
 
-            encoders = [beside("text_encoders", words, "a text encoder") for words in parts["encoders"]]
-            if parts.get("checkpoint"):
+            # A family of parts may come as one file too, everything inside: it lies among the checkpoints.
+            whole = bool(parts.get("checkpoint")) or (bool(parts.get("whole")) and name not in _files("diffusion_models"))
+            encoders = [] if parts.get("whole") and whole else [beside("text_encoders", words, "a text encoder") for words in parts["encoders"]]
+            if whole:
                 model, clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
             else:
                 vae = nodes.VAELoader().load_vae(beside("vae", parts["vae"], "a VAE"))[0]

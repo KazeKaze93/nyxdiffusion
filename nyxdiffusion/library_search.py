@@ -125,7 +125,7 @@ def search(records, query, title_of=None):
         if not _matches(record, query):
             continue
         if record.get("gone"):
-            gone += 1
+            gone += not record.get("binned")  # deleted by the user: nothing to tell of
         else:
             found.append(record)
     found.sort(key=lambda record: -float(record.get("created") or 0))

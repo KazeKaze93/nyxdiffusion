@@ -263,7 +263,7 @@ test('[STORAGE-006] every row has its bin, and nothing goes without a yes', asyn
   await storage(page, 'pictures').getByRole('button', { name: /^Delete: / }).click()
   await asks.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(asks).toHaveCount(0)
-  await expect(notice(page)).toContainText('Freed ')
+  await expect(notice(page)).toContainText('moved to the Recycle Bin.')
   await expect(storage(page, 'pictures')).toContainText('0 files')
   // No picture is left in the library without its file; the statistics still count them; the rest stays.
   expect(await sheets(request)).toEqual([])

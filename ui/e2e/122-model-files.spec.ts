@@ -9,7 +9,10 @@ import { chooseFolder, goTo, inApp, open } from './helpers'
 // the folders they are read from, and what of the sites' models does not run here.
 
 const PORT = process.env.NYXD_E2E_PORT ?? '7871'
-const MODELS = join(process.env.NYXD_E2E_RUN ?? resolve('e2e', PORT === '7871' ? '.run' : `.run-${PORT}`), 'models')
+const RUN = process.env.NYXD_E2E_RUN ?? resolve('e2e', PORT === '7871' ? '.run' : `.run-${PORT}`)
+const MODELS = join(RUN, 'models')
+/** The folder in the place of the Recycle Bin (serve.mjs). A file there instead: this disk has no bin. */
+const BIN = join(RUN, 'bin')
 /** A file with a safetensors header and nothing after it. */
 const put = (path: string, tensors: string[]) => {
   const header = Buffer.from(JSON.stringify(Object.fromEntries(tensors.map((name) => [name, { dtype: 'F16', shape: [1], data_offsets: [0, 0] }]))))
@@ -33,9 +36,14 @@ const shelf = async (page: Page, kind = 'LoRAs') => {
 }
 const focused = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')))
 
-test.beforeEach(() => mine.slice(0, 3).forEach((name) => put(lora(name), LORA)))
+test.beforeEach(() => {
+  mine.slice(0, 3).forEach((name) => put(lora(name), LORA))
+  fs.rmSync(BIN, { recursive: true, force: true })
+  fs.writeFileSync(BIN, '')
+})
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
+  fs.rmSync(BIN, { recursive: true, force: true })
   for (const name of mine) for (const end of ['safetensors', 'json', 'png']) fs.rmSync(join(MODELS, 'loras', `${name}.${end}`), { force: true })
 })
 
@@ -55,6 +63,28 @@ test('[MODEL-075] a model copied into its folder while the program is open is on
     await focused(page)
     await expect(tile(page, 'came_later')).toHaveCount(0, { timeout: 1000 })
   }).toPass({ timeout: 20000 })
+})
+
+test('[MODEL-098] a model that came and went between two looks at the folders does not stay on the shelf', async ({ page }) => {
+  // The look never meets the file: only the list of the shelf was read while it was there.
+  await page.route('**/nyxdiffusion/models/rev', (route) => route.fulfill({ json: { rev: 'the same' } }))
+  const search = page.getByLabel(/^Find /).first()
+  for (const searched of [false, true]) {
+    await open(page)
+    await shelf(page)
+    await expect(tile(page, 'gone_a')).toBeVisible()
+    put(lora('came_later'), LORA)
+    if (searched) await search.fill('came')
+    else {
+      for (const kind of [/^Embeddings/, /^LoRAs/]) await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: kind }).click()
+    }
+    await expect(tile(page, 'came_later')).toBeVisible()
+    fs.rmSync(lora('came_later'))
+    await expect(async () => {
+      await focused(page)
+      await expect(tile(page, 'came_later')).toHaveCount(0, { timeout: 1000 })
+    }).toPass({ timeout: 15000 })
+  }
 })
 
 test('[MODEL-087] a new LoRA and a new checkpoint are known to the chip of the prompt and to the list of models too, with no reload', async ({ page }) => {

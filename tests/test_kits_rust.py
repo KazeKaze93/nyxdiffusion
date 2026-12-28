@@ -431,6 +431,11 @@ class FoldersTest(unittest.TestCase):
                 self.assertIn(file["folder"].split("/")[0], self.ALL, file["path"])
         self.assertEqual(sorted(names["face"]), sorted(portrait.FILES + ("face_yolov8m.pt",)))
         self.assertEqual(sorted(names["transparent"]), sorted([layers.ATTN, layers.DECODER]))
+        # [KITS-014] The set of 3D brings the cut of the background with it, the same file as the set of cut-outs.
+        shape, cut = kits["mesh-picture"]["files"]
+        self.assertEqual((shape["folder"], shape["size"]), ("checkpoints", 7365943290))
+        self.assertEqual(cut, kits["cutout"]["files"][0])
+        self.assertTrue(kits["mesh-picture"]["license_url"].startswith("https://"))
         self.assertEqual(colour.ordered(list(names["colour"])), list(names["colour"]))
         for choice, needs in neural.NEEDS.items():
             self.assertEqual(dict((name, file["size"]) for name, file in names["text-" + choice].items()),

@@ -182,7 +182,7 @@ function Keeping({ state, onKept }: { state: StorageState; onKept: () => void })
     <section className="flex flex-col gap-2">
       <h3 className="text-sm font-semibold">{t('Keep the drafts of')}</h3>
       <p className="text-xs leading-snug text-muted-foreground">
-        {t('Drafts of older batches are deleted from the disk when a new batch starts. Pictures you picked, finished or fixed stay whatever is chosen here.')}{' '}{t('Pictures you added, videos, sounds and 3D models are never deleted by themselves: delete them below.')}</p>
+        {t('Drafts of older batches are deleted from the disk when a new batch starts. Pictures you picked, finished or fixed stay whatever is chosen here.')}{' '}{t('X/Y/Z plots and comparisons of Merge are counted apart, as many of them.')}{' '}{t('Pictures you added, videos, sounds and 3D models are never deleted by themselves: delete them below.')}</p>
       <div className="max-w-md">
         <Choices
           label={t('Keep the drafts of')}

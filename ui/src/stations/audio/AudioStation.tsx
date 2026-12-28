@@ -15,6 +15,7 @@ import { useStationChoice } from '@/components/ModelPart'
 import { useDeleteMade, useMade } from '@/lib/deleteMade'
 import { t } from '@/lib/i18n'
 import { SPEECH_KITS } from '@/lib/kits'
+import { goneOf, paramsOf, saidTaken } from '@/lib/made'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { AudioOptions, Picture, Sheet } from '@/types'
@@ -223,6 +224,42 @@ export function AudioStation() {
   const hearing = modelsOf(sound, 'speech').filter((one) => sound.families[one.family].hears)
   const takeVoice = (one: Picture) =>
     setForm({ mode: 'speech', sample: one.id, ...(hearing.some((engine) => engine.name === form.speaker) ? {} : { speaker: hearing[0].name }) })
+  const speaks = (one: Picture) => {
+    const { family, seconds } = paramsOf(one)
+    return sound.families[family ?? '']?.speech ?? seconds === undefined
+  }
+  const whyNotUse = (one: Picture) => (modelsOf(sound, speaks(one) ? 'speech' : 'sound').length ? ''
+    : speaks(one) ? t('There is no speech engine here to use them with.') : t('There is no audio model here to use them with.'))
+  /** The words and settings of a sound in the form, with what stood in it before kept for Undo. */
+  const use = async (one: Picture) => {
+    const made = paramsOf(one)
+    const speech = speaks(one)
+    const gone = await goneOf([made.sample])
+    const name = String(made.model)
+    const known = modelsOf(sound, speech ? 'speech' : 'sound').some((other) => other.name === name)
+    const of = sound.families[made.family ?? '']
+    const missing = [!known && name, made.sample && gone.has(made.sample) && t('Voice sample')].filter((lost): lost is string => !!lost)
+    const from = made.sample && !gone.has(made.sample) ? made.sample : ''
+    const instrumental = made.lyrics?.trim().toLowerCase() === '[instrumental]'
+    setForm((was) => ({
+      mode: speech ? 'speech' : 'sound', seed: made.seed ?? -1,
+      ...(speech ? {
+        text: made.prompt ?? '', ...(known ? { speaker: name } : {}), sample: from, spoken: made.language ?? '',
+        voice: of?.traits.length ? was.voice : made.voice ?? '', traits: of?.traits.length ? (made.voice ?? '').split(', ').filter(Boolean) : was.traits,
+        ...(made.speaker && made.family ? { ready: { ...was.ready, [made.family]: made.speaker } } : {}),
+        ...(from && made.words ? { words: { ...was.words, [from]: made.words } } : {}),
+      } : {
+        prompt: made.prompt ?? '', ...(known ? { model: name } : {}), seconds: made.seconds ?? was.seconds,
+        ...(made.lyrics !== undefined ? { lyrics: instrumental ? '' : made.lyrics } : {}),
+        ...(made.bpm ? { bpm: made.bpm, key: made.key ?? was.key, language: made.language ?? was.language, meter: made.meter ?? was.meter } : {}),
+      }),
+    }))
+    const kept = form
+    saidTaken(missing, () => {
+      localStorage.setItem(FORM_KEY, JSON.stringify(kept))
+      setFormState(kept)
+    })
+  }
   const soundJobs = jobs.filter((job) => job.kind === 'audio' && (job.state === 'waiting' || job.state === 'running'))
   const now = soundJobs.find((job) => job.state === 'running') ?? soundJobs[0]
   const make = async () => {
@@ -262,7 +299,8 @@ export function AudioStation() {
             <div className="flex flex-col gap-2 text-xs text-muted-foreground">
               <p>{t('There is no audio model here. Put one in the diffusion models or checkpoints folder, with its text encoder beside it.')}</p>
               <p>{t('Made here: Stable Audio Open for sounds and ambience, ACE-Step 1.5 for songs.')}</p>
-              <NoModel purpose="text-to-audio" folder="diffusion_models" className="py-1" />
+              <KitInstall id="sound-effects" />
+              <NoModel second purpose="text-to-audio" folder="diffusion_models" className="py-1" />
             </div>
           )
         ) : (
@@ -420,7 +458,7 @@ export function AudioStation() {
           <EmptyState icon={AudioLines} title={t('No sounds yet')}>{t('The sounds you make come here, newest first.')}</EmptyState>
         ) : (
           sheets.map((sheet, index) => <SoundBatch key={sheet.id} sheet={sheet} newest={index === 0} player={player} deleting={deleting}
-            onVoice={hearing.length ? takeVoice : undefined} voiceOf={nameOf} />)
+            onVoice={hearing.length ? takeVoice : undefined} voiceOf={nameOf} onUse={(one) => void use(one)} whyNotUse={whyNotUse} />)
         )}
         <audio ref={player.element} hidden />
         {deleting.dialog}

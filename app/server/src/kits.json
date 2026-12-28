@@ -2391,5 +2391,35 @@
     "sha256": "0ddc3aafce4abdf7af3309b2f00c1bacdf15df1f2b4fb7adc9ff71795da90ecf"
    }
   ]
+ },
+ {
+  "id": "mesh-picture",
+  "name": "Hunyuan 3D 2.1",
+  "memory": 10,
+  "license": "Tencent Hunyuan 3D 2.1 Community License",
+  "license_url": "https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1/blob/main/LICENSE",
+  "mirror": true,
+  "facts": {
+   "architecture": "Hunyuan 3D 2.1, shape",
+   "card": "https://huggingface.co/tencent/Hunyuan3D-2.1"
+  },
+  "files": [
+   {
+    "repo": "Comfy-Org/Hunyuan-3D-2.1",
+    "rev": "d28dcff0eb85a3740955e24cb1d53def66591278",
+    "path": "hunyuan_3d_v2.1.safetensors",
+    "folder": "checkpoints",
+    "size": 7365943290,
+    "sha256": "5f21e98a6cb99b13b5e224abaee33929570fff7af2b6a0060001559a04ba9d72"
+   },
+   {
+    "repo": "Comfy-Org/BiRefNet",
+    "rev": "884af709e9b795d89dafbf97f29c8d6a2386f5c6",
+    "path": "background_removal/birefnet.safetensors",
+    "folder": "background_removal",
+    "size": 444473596,
+    "sha256": "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154"
+   }
+  ]
  }
 ]

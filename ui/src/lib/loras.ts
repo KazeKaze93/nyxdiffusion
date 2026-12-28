@@ -316,6 +316,12 @@ export function ownFormValues(own: CheckpointDefaults, options: Options): Partia
   return made
 }
 
+/** The size a model draws whole: its family's, or the usual one of what it was made for. */
+export function modelSize(options: Options, model: string): { width: number; height: number } {
+  const { width, height } = options.modelDefaults?.[model] ?? { ...options.defaults, ...options.usualSizes?.[model] }
+  return { width, height }
+}
+
 /** The settings to make a picture with this checkpoint: its own over its family's, or over the usual ones
  * with the size it was made for. `whose`: the strongest of them that says anything. */
 export function recommendedOf(options: Options, model: string): { values: CheckpointDefaults; whose: 'own' | 'family' | 'usual' } {

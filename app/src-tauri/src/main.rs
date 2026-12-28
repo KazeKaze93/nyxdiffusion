@@ -546,6 +546,24 @@ fn show_saved(app: AppHandle, downloads: tauri::State<downloads::Downloads>, num
     app.opener().reveal_item_in_dir(&path).map_err(|error| error.to_string())
 }
 
+/// The file of a picture of the library, by its id: 32 letters and digits, so that no path is ever named.
+fn picture_of(library: &std::path::Path, id: &str) -> Option<PathBuf> {
+    let known = id.len() == 32 && id.bytes().all(|one| matches!(one, b'0'..=b'9' | b'a'..=b'f'));
+    known.then(|| library.join("images").join(format!("{id}.png"))).filter(|file| file.is_file())
+}
+
+/// A picture of the library shown in its folder; where the file manager cannot point at a file, the
+/// folder is opened.
+#[tauri::command]
+fn show_picture(app: AppHandle, state: tauri::State<AppState>, id: String) -> Result<(), String> {
+    let path = picture_of(&state.places.library, &id).ok_or("no such picture")?;
+    if app.opener().reveal_item_in_dir(&path).is_ok() {
+        return Ok(());
+    }
+    let folder = state.places.library.join("images");
+    app.opener().open_path(folder.to_string_lossy(), None::<&str>).map_err(|error| error.to_string())
+}
+
 /// A report kept as a file in Logs/reports, shown in its folder.
 #[tauri::command]
 fn save_report(app: AppHandle, state: tauri::State<AppState>, text: String) -> Result<String, String> {
@@ -1045,6 +1063,7 @@ fn main() {
             pick_folder,
             open_folder,
             show_saved,
+            show_picture,
             save_folders,
             save_place,
             save_report,
@@ -1079,7 +1098,24 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{fitted, install_trouble, look_of, repairing, update, zoom_of, AtWork, Loss, PageState, Phase};
+    use super::{fitted, install_trouble, look_of, picture_of, repairing, update, zoom_of, AtWork, Loss, PageState, Phase};
+
+    /// [SHELL-032] Only a picture that is there is shown, and nothing that names a way out of the folder.
+    #[test]
+    fn shell_032_a_picture_is_known_by_its_id_alone() {
+        let library = std::env::temp_dir().join(format!("nyx-show-{}", std::process::id()));
+        std::fs::create_dir_all(library.join("images")).unwrap();
+        let id = "0a".repeat(16);
+        assert_eq!(picture_of(&library, &id), None);
+        let file = library.join("images").join(format!("{id}.png"));
+        std::fs::write(&file, b"x").unwrap();
+        std::fs::write(library.join("settings.png"), b"x").unwrap();
+        assert_eq!(picture_of(&library, &id), Some(file));
+        for wrong in ["", "../settings", "0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A", &format!("{id}0"), "..\\..\\0a0a0a0a0a0a0a0a0a0a0a0a0a"] {
+            assert_eq!(picture_of(&library, wrong), None, "{wrong}");
+        }
+        std::fs::remove_dir_all(&library).unwrap();
+    }
 
     #[test]
     fn shell_009_what_stopping_the_engine_loses_is_asked_about() {

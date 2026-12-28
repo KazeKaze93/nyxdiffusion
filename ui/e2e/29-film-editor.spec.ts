@@ -68,11 +68,11 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
     await expect(clip).toContainText('0.8 s')
   }
   // Reordered by the buttons and back.
-  const firstId = await clips.nth(0).locator('img').getAttribute('src')
+  const firstId = await clips.nth(0).locator('video').getAttribute('src')
   await clips.nth(0).getByRole('button', { name: 'Move later' }).click()
-  await expect(clips.nth(1).locator('img')).toHaveAttribute('src', firstId!)
+  await expect(clips.nth(1).locator('video')).toHaveAttribute('src', firstId!)
   await clips.nth(1).getByRole('button', { name: 'Move earlier' }).click()
-  await expect(clips.nth(0).locator('img')).toHaveAttribute('src', firstId!)
+  await expect(clips.nth(0).locator('video')).toHaveAttribute('src', firstId!)
 
   // A crossfade between them, as long as it may be: half a clip.
   const join = line.getByRole('listitem', { name: 'Between clips 1 and 2' })

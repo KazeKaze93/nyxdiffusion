@@ -7,7 +7,8 @@ import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { Button, SMALL_OUTLINE } from '@/components/ui/button'
-import { SliderField } from '@/components/ui/controls'
+import { SliderField, ToggleGroup } from '@/components/ui/controls'
+import { modelSize } from '@/lib/loras'
 import { cardTitle, tokensOf } from '@/lib/tokens'
 import { categoryName } from '@/lib/category'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
@@ -51,6 +52,13 @@ function drawnLine(picture: Picture | undefined) {
 /** The strengths one starts from: from light and colours alone to a scene drawn anew. */
 const PRESETS = [0.25, 0.4, 0.6, 0.75]
 
+/** As the server rounds it: to whole eights. */
+const near8 = (value: number) => Math.max(64, Math.round(value / 8) * 8)
+/** From this many times the model's own area on the choice of a working size stands in the panel, and from the second
+ * on the model's is chosen: what Hires fix at 2× makes is still gone over at full size. */
+const LARGER = 1.5
+const MUCH_LARGER = 4.2
+
 /** What the picture was made with that img2img does not take over: said by what it has. */
 function leftOut(picture: Picture | undefined) {
   const { regions, refs, controls } = (picture?.params ?? {}) as Partial<SheetRequest>
@@ -79,6 +87,12 @@ export function RedrawStation() {
   const [prompt, setPrompt] = useWork('redraw.prompt', source, own)
   const [strength, setStrength] = useWork('redraw.strength', '', limits?.strength ?? 0.5)
   const [count, setCount] = useVariants('redraw')
+  const options = useStore((state) => state.options)
+  const usual = options && modelSize(options, String(picture?.params.model ?? ''))
+  const times = size && usual ? (size.width * size.height) / (usual.width * usual.height) : 1
+  const [chosen, setChosen] = useWork<'' | 'model' | 'full'>('redraw.size', source, '')
+  const worked = times <= LARGER ? 'full' : chosen || (times > MUCH_LARGER ? 'model' : 'full')
+  const small = size && `${near8(size.width / Math.sqrt(times))} × ${near8(size.height / Math.sqrt(times))}`
   const [jobId, setJobId] = useWork<string | null>('redraw.job', source, null)
   // How many variants the last press asked for; 0 before the first. The strip stands from then on.
   const [asked, setAsked] = useWork('redraw.asked', source, 0)
@@ -120,7 +134,7 @@ export function RedrawStation() {
     // The server throws away the variants not kept: the strip starts again.
     setShown(null)
     setAsked(count)
-    const started = await useStore.getState().redraw(prompt, strength, count)
+    const started = await useStore.getState().redraw(prompt, strength, count, worked)
     setJobId(started)
     if (started === null) setAsked(0) // it could not be asked for: the page says why
   }
@@ -154,7 +168,7 @@ export function RedrawStation() {
     return () => window.removeEventListener('keydown', onKey)
     // `run` reads the state of this render: the listener is set anew when that changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, prompt, strength, count])
+  }, [ready, prompt, strength, count, worked])
 
   const compare = useCompare(!!shown)
   const view = useCanvasView(size, { columns: compare.columns, grab: true })
@@ -210,6 +224,20 @@ export function RedrawStation() {
             ))}
           </div>
         </div>
+        {size && times > LARGER && (
+          <div data-working-size className="flex flex-col gap-1.5">
+            <span className="text-xs text-muted-foreground">{t('Working resolution')}</span>
+            <ToggleGroup label={t('Working resolution')} columns={2} value={worked} onValueChange={setChosen}
+              items={[{ value: 'model', label: t('The model’s') }, { value: 'full', label: t('Full') }]} />
+            <p className={cn('text-2xs leading-snug', worked === 'full' && times > MUCH_LARGER ? 'text-warning' : 'text-muted-foreground')}>
+              {worked === 'model'
+                ? t('Drawn at {0}, then brought back to {1}: whole and quick, but fine details come out softer.', small, `${size.width} × ${size.height}`)
+                : times > MUCH_LARGER
+                  ? t('Drawn at {0}, much larger than the model draws whole: things may come out twice, and it takes far more time and memory.', `${size.width} × ${size.height}`)
+                  : t('Drawn at {0}, the picture’s own size.', `${size.width} × ${size.height}`)}
+            </p>
+          </div>
+        )}
         {left.length > 0 && <p data-left-out className="text-2xs leading-snug text-warning">{t('Not used here from how the picture was made: {0}.', left.join(', '))}</p>}
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (

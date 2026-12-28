@@ -209,6 +209,13 @@ def build_rich(folder):
     library.keep_early(early, b"state")
     # Taken in from outside: not counted by Statistics.
     imported = library.add(picture(), {"prompt": "", "imported": True, "width": 40, "height": 48}, "sheet-import")["id"]
+    # Plots and comparisons, counted apart: the oldest go past the limit, one of a plot is kept.
+    for number in range(KEEP_SHEETS + 2):
+        for place in range(2):
+            where = {"compare": {"at": place, "labels": ["A", "B"]}} if number % 2 else {"matrix": {"x": place, "y": 1, "z": 2, "xs": ["1", "2"], "ys": ["3", "4"]}}
+            record = library.add(picture(), dict(base, prompt="trial", **where), "trial-%02d" % number)
+            if number == 0 and place == 0:
+                library.mark(record["id"], {"picked": True})
     # Films, sounds, meshes, each with a finished version for one.
     media = {}
     for key, add, ending in (("video", library.add_video, ".mp4"), ("audio", library.add_sound, ".flac"), ("mesh", library.add_mesh, ".glb")):
@@ -407,6 +414,61 @@ class SameAnswersTest(Both):
         self.same((200, works.answer_library()[1]), "GET", "/library")
         self.same(self.stats(), "GET", "/stats")
         self.same(works.answer_library_search({"mark": "rejected"}), "POST", "/library/search", {"mark": "rejected"})
+
+    def test_an_older_version_on_top_again(self):
+        """[FIX-037] The version chosen is the newest one again, as a copy of it: nothing is deleted."""
+        ids = build_rich(self.engine_folder)
+        self.start()
+        draft = ids["draft"]
+
+        def current(picture_id):
+            status, _headers, data = self.ask("POST", "/picture/current", {"id": picture_id})
+            return status, json.loads(data.decode("utf-8"))
+
+        def seen():
+            # Both read what the app wrote alike.
+            library = Library(self.server_folder)
+            try:
+                said = json.loads(self.ask("GET", "/picture/versions?id=" + draft)[2].decode("utf-8"))["versions"]
+                tray = [one for one in json.loads(self.ask("GET", "/library")[2].decode("utf-8"))["tray"] if one["id"] == draft][0]
+                self.assertEqual(json.loads(json.dumps(library.versions(draft)[1])), said)
+                self.assertEqual(json.loads(json.dumps([one for one in library.tray() if one["id"] == draft][0])), tray)
+                return said, tray
+            finally:
+                library.close()
+
+        first, before = seen()
+        self.assertEqual([one["made"] for one in first], ["draft", "finished", "fixed", "adjusted", "lettered"])
+        self.assertEqual((before["last"], before["clean"]), ("lettered", ids["adjusted"]))
+        # The newest is left as it is.
+        status, answer = current(ids["lettered"])
+        self.assertEqual((status, answer["made"], answer["picture"]["id"]), (200, False, ids["lettered"]))
+        was = first
+        for name, made, last, reached in (("adjusted", "adjusted", "fixed", "fixed"), ("lettered", "lettered", "lettered", "fixed"),
+                                          ("draft", "draft", "draft", "draft"), ("finished", "finished", "finished", "finished"),
+                                          ("repainted", "fixed", "fixed", "fixed")):
+            status, answer = current(ids[name])
+            self.assertEqual((status, answer["made"]), (200, True), name)
+            top = answer["picture"]["id"]
+            versions, tray = seen()
+            self.assertEqual([one["id"] for one in versions], [one["id"] for one in was] + [top], "nothing is deleted: " + name)
+            self.assertEqual((versions[-1]["made"], versions[-1]["again"], versions[-1]["tool"]), (made, True, {one["id"]: one["tool"] for one in first}[ids[name]]))
+            self.assertEqual((tray["final"], tray["last"], tray["reached"]), (top, last, reached), name)
+            self.assertEqual(tray["clean"], ids["adjusted"] if name == "lettered" else top, name)
+            self.assertEqual(tray.get("adjusted"), before["adjusted"] if name in ("adjusted", "lettered") else None, name)
+            for ending in (".png", "-thumb.jpg"):
+                with io.open(os.path.join(self.server_folder, "images", ids[name] + ending), "rb") as one, io.open(os.path.join(self.server_folder, "images", top + ending), "rb") as other:
+                    self.assertEqual(one.read(), other.read())
+            was = versions
+        # A copy put on top again says what it was as well; the picture itself and a version not there, or not chosen, too.
+        self.assertEqual(current([one["id"] for one in was if one.get("again")][2])[1]["picture"]["restored"]["made"], "draft")
+        gone = next(record["id"] for record in self.works.library.records() if record.get("gone"))
+        variant = next(record["id"] for record in self.works.library.records() if record.get("kind") == "variant")
+        for odd in (gone, variant, "nope", "", None, 5):
+            self.assertEqual(current(odd)[0], 404, odd)
+        # A picture with no versions is its own newest.
+        alone = ids["early"]
+        self.assertEqual((current(alone)[0], current(alone)[1]["made"]), (200, False))
 
     def test_a_pinned_sheet_on_both(self):
         library = Library(self.engine_folder)

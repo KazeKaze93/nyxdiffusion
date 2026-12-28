@@ -1,38 +1,41 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { Box, Check, Copy, CopyPlus, Download, Film, FileOutput, Maximize2, MessageSquare, Undo2, Wand2, X } from 'lucide-react'
+import { Box, Check, Copy, CopyPlus, Download, Film, FileOutput, FolderOpen, Image as ImageIcon, Maximize2, MessageSquare, Sparkles, Trash2, Undo2, Wand2, X } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 
 import { openExport } from '@/components/ExportDialog'
 import { t } from '@/lib/i18n'
+import { deletePictures } from '@/lib/deletePictures'
 import { copyText, parametersOf } from '@/lib/parameters'
-import { newestOf, savePictures } from '@/lib/saving'
-import { useStore } from '@/store'
+import { canShow, copyPicture, newestOf, savePictures, showPicture } from '@/lib/saving'
+import { unfinished, useStore } from '@/store'
+import type { Picture } from '@/types'
 
-/** Open the picture's menu where the right button was pressed. */
-export const menuOf = (id: string) => (event: MouseEvent) => {
+/** Open the picture's menu where the right button was pressed. `tray`: on the tray. `picture`: one of the library. */
+export const menuOf = (id: string, { tray, picture }: { tray?: boolean; picture?: Picture & { final?: string } } = {}) => (event: MouseEvent) => {
   event.preventDefault()
   event.stopPropagation()
   // The menu key of the keyboard gives no place of the pointer: the menu stands on the picture.
   const box = event.currentTarget.getBoundingClientRect()
   const byKey = event.clientX === 0 && event.clientY === 0
-  useStore.setState({ pictureMenu: { id, x: byKey ? box.left + 16 : event.clientX, y: byKey ? box.top + 16 : event.clientY } })
+  useStore.setState({ pictureMenu: { id, tray, picture, x: byKey ? box.left + 16 : event.clientX, y: byKey ? box.top + 16 : event.clientY } })
 }
 
+const DELETE = t('Del')
 const ROW =
-  'flex h-8 cursor-default select-none items-center gap-2.5 rounded-md px-2 text-sm outline-none data-[disabled]:text-disabled-foreground data-[highlighted]:bg-accent'
+  'flex h-8 shrink-0 cursor-default select-none items-center gap-2.5 rounded-md px-2 text-sm outline-none data-[disabled]:text-disabled-foreground data-[highlighted]:bg-accent'
 
-/** What can be done with one picture, on the right button: on a tile of Results, in the large
- * view and in the tray. One for the page; `pictureMenu` of the store says whose it is and where. */
+/** What can be done with one picture, on the right button: on a tile of Results, in the
+ * library and in the tray. One for the page; `pictureMenu` of the store says whose it is and where. */
 export function PictureMenu() {
   const at = useStore((state) => state.pictureMenu)
   const picture = useStore((state) => {
     const id = state.pictureMenu?.id
     // The tray first: what was made of a picture in work is told there at once.
-    return id === undefined ? undefined : (state.tray.find((one) => one.id === id) ?? state.find(id))
+    return id === undefined ? undefined : (state.tray.find((one) => one.id === id) ?? state.find(id) ?? state.pictureMenu?.picture)
   })
   const films = useStore((state) => (state.options?.video?.models.length ?? 0) > 0)
   const shapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
-  const { mark, moreLike, sendTo, view } = useStore.getState()
+  const { mark, openFinish, moreLike, sendTo, view } = useStore.getState()
   const close = () => useStore.setState({ pictureMenu: null })
   const row = (icon: ReactNode, label: string, run: () => void, key?: string) => (
     <DropdownMenu.Item className={ROW} onSelect={run}>
@@ -40,10 +43,11 @@ export function PictureMenu() {
         {icon}
       </span>
       <span className="flex-1">{label}</span>
-      {key && <span className="text-xs text-muted-foreground">{key}</span>}
+      {/* Of the library's keys only Delete does the same. */}
+      {key && (!at?.picture || key === DELETE) && <span className="text-xs text-muted-foreground">{key}</span>}
     </DropdownMenu.Item>
   )
-  const line = <DropdownMenu.Separator className="mx-1 my-1 h-px bg-border" />
+  const line = <DropdownMenu.Separator className="mx-1 my-1 h-px shrink-0 bg-border" />
   const page = !!picture?.params.page
   const prompt = String(picture?.params.prompt ?? '')
   const negative = String(picture?.params.negative ?? '')
@@ -57,6 +61,8 @@ export function PictureMenu() {
           <DropdownMenu.Content
             aria-label={t('Picture')}
             data-picture-menu
+            // Beside the pointer, not under it: so it moves up as a whole where the window ends.
+            side="right"
             align="start"
             sideOffset={2}
             collisionPadding={8}
@@ -64,7 +70,7 @@ export function PictureMenu() {
             onKeyDown={(event) => event.stopPropagation()}
             onContextMenu={(event) => event.preventDefault()}
             onCloseAutoFocus={(event) => event.preventDefault()}
-            className="z-[70] flex w-60 flex-col rounded-panel border bg-popover p-1 shadow-elevation-3 outline-none"
+            className="z-[70] flex max-h-[calc(100vh-16px)] w-60 flex-col overflow-y-auto rounded-panel border bg-popover p-1 shadow-elevation-3 outline-none"
           >
             {row(<Maximize2 />, t('View large'), () => view({ ids: [picture.final || picture.id], index: 0, beside: null }), 'V')}
             {row(picture.picked ? <Undo2 /> : <Check />, picture.picked ? t('Remove from tray') : t('Pick'), () => void mark(picture.id, { picked: !picture.picked }))}
@@ -72,7 +78,10 @@ export function PictureMenu() {
             {line}
             {!picture.early && row(<Download />, t('Download'), () => void savePictures([picture]))}
             {!picture.early && row(<FileOutput />, t('Export…'), () => openExport([newestOf(picture)]))}
+            {!picture.early && row(<ImageIcon />, t('Copy picture'), () => void copyPicture(newestOf(picture)))}
+            {!picture.early && canShow() && row(<FolderOpen />, t('Show in folder'), () => showPicture(newestOf(picture)))}
             {line}
+            {!page && !picture.early && row(<Sparkles />, unfinished(picture) ? t('Hires fix…') : t('Hires fix again…'), () => openFinish(picture.id))}
             {row(<Wand2 />, t('Send to Fix'), () => void sendTo(picture.id, 'fix'), 'F')}
             {!page && row(<MessageSquare />, t('Send to Letter'), () => void sendTo(picture.id, 'letter'))}
             {films && row(<Film />, t('Animate'), () => void sendTo(picture.id, 'video'))}
@@ -83,6 +92,9 @@ export function PictureMenu() {
             {prompt && row(<Copy />, t('Copy all metadata'), () => void copyText(parametersOf(picture), t('All metadata copied.')))}
             {!picture.picked && line}
             {!picture.picked && row(picture.rejected ? <Undo2 /> : <X />, picture.rejected ? t('Undo rejection') : t('Reject'), () => void mark(picture.id, { rejected: !picture.rejected }), 'X')}
+            {/* The tray takes off, it does not delete. */}
+            {!at.tray && line}
+            {!at.tray && row(<Trash2 className="text-destructive" />, t('Delete'), () => deletePictures([picture.id]), at.picture ? DELETE : undefined)}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       )}

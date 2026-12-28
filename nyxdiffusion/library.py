@@ -463,7 +463,10 @@ class Library(object):
         drafts = [record for record in self._records.values()
                   if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and not taken(record) and medium_of(record) == "picture"]
         pinned = pinned_sheet(self.folder)
-        older = [pictures for sheet, pictures in newest_first(drafts)[kept:] if not pinned or sheet != pinned]
+        # Plots and comparisons are counted apart: as many of them, and none pushes a batch of Generate out.
+        ranked = newest_first(drafts)
+        older = [pictures for apart in (False, True) for sheet, pictures in [one for one in ranked if trial(one[1][0]) == apart][kept:]
+                 if not pinned or sheet != pinned]
         if not older:
             return 0
         parents = self._parents()
@@ -726,6 +729,7 @@ class Library(object):
         """(the draft, its versions in the order they were made) of a draft or of any of its
         versions: the draft first, then each live final; variants not chosen are left out. Each
         says what made it ("made", "tool", "look") and in "from" the version it was made from.
+        One put on top again ("again") says what it was made by then.
         A record that names none, or names one taken back since, gets the adjusted version's
         own source when that is there, else the newest version made before it. None for an
         id that is not in the library."""
@@ -752,14 +756,17 @@ class Library(object):
                     if not (named in place and place[named] < index):
                         named = records[index - 1]["id"]
                 source = named
+            was = restored(entry)
+            if was is not None:
+                # An older version put on top again: what it was made by then.
+                made = was.get("made") if was.get("made") in ("finished", "fixed", "adjusted", "lettered") else "draft"
+                tool, look = str(was.get("tool") or ""), str(was.get("look") or "")
+                finish = params.get("finish") if isinstance(params.get("finish"), dict) else {}
+            elif index:
                 fixed = params.get("fixed")
-                marks = [mark for mark in ("repaint", "redraw", "instruct", "extend", "addon_tool") if mark in params]
+                marks = own_marks(params, records[place[source]].get("params") or {})
                 if marks:
-                    # A tool of Fix carries the marks of what it was made from: its own is the one
-                    # that version does not have as it is.
-                    before = records[place[source]].get("params") or {}
-                    own = [mark for mark in marks if before.get(mark) != params.get(mark)]
-                    made, tool = "fixed", (own or marks)[-1]
+                    made, tool = "fixed", marks[-1]
                 elif fixed == LETTERED:
                     made = "lettered"
                 elif fixed == ADJUSTED:
@@ -776,6 +783,8 @@ class Library(object):
                 version["finish"] = dict(finish)
             if entry.get("took"):
                 version["took"] = entry["took"]
+            if was is not None:
+                version["again"] = True
             listed.append(version)
         return draft_id, listed
 
@@ -810,7 +819,7 @@ class Library(object):
         with self._lock:
             found = None
             for record in self._records.values():
-                if record.get("kind") == "final" and record.get("parent") == picture_id and "finish" in record["params"]:
+                if record.get("kind") == "final" and record.get("parent") == picture_id and not record.get("gone") and "finish" in record["params"]:
                     found = record
             return dict(found) if found else None
 
@@ -872,7 +881,8 @@ class Library(object):
         KEEP_SHEETS, as the Library finds the older ones; of the others, which have no other list, all), each with
         its pictures in the order they were made, in "deletes" which and in "deletable" how many of them the pruning
         would throw away once the sheet is no longer among the newest KEEP_SHEETS
-        (survives_pruning(), as the pruning itself). A film or a sound has "finished": the id of
+        (survives_pruning(), as the pruning itself). Plots and comparisons ("trial") are ranked apart, as
+        the pruning does; "gone" has the places of theirs that were deleted. A film or a sound has "finished": the id of
         its newest finished version ("" for none); a picture has it in "final", and in "last"
         what made it, as in tray(). Sheets of pictures brought in from outside ("taken") are counted
         apart, as many of them at most, and nothing of them is thrown away."""
@@ -880,6 +890,10 @@ class Library(object):
             records = [dict(record) for record in self._records.values()
                        if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and medium_of(record) == medium]
             parents = self._parents()
+            lost = {}  # type: Dict[str, List[List[int]]]
+            for record in self._records.values():
+                if record.get("kind", "draft") == "draft" and record.get("gone") and trial(record):
+                    lost.setdefault(record["sheet"], []).append(place_of(record))
             finished = {}  # type: Dict[str, Dict[str, Any]]
             for record in self._records.values():
                 if record.get("kind") == "final" and medium_of(record) == medium and record.get("parent") and not record.get("gone"):
@@ -887,7 +901,7 @@ class Library(object):
             for record in records:
                 newest = finished.get(record["id"])
                 if medium == "picture":
-                    record["final"], record["last"] = (newest["id"], made_by(newest["params"])) if newest else ("", "")
+                    record["final"], record["last"] = (newest["id"], made_by(newest, self._live(str(newest.get("from") or "")))) if newest else ("", "")
                 else:
                     record["finished"] = newest["id"] if newest else ""
         if limit is None:
@@ -895,9 +909,9 @@ class Library(object):
         pinned = pinned_sheet(self.folder)
         ranked = newest_first(records)
         # The pinned one stands after them where it is older than they are.
-        latest, ranks = [], {True: 0, False: 0}
+        latest, ranks = [], {"": 0, "taken": 0, "trial": 0}
         for sheet, pictures in ranked:
-            of = all(taken(picture) for picture in pictures)
+            of = "taken" if all(taken(picture) for picture in pictures) else "trial" if trial(pictures[0]) else ""
             ranks[of] += 1
             if ranks[of] <= max(1, int(limit)) or (pinned and sheet == pinned):
                 latest.append((sheet, pictures, of))
@@ -907,7 +921,9 @@ class Library(object):
             deletes = [picture["id"] for picture in pictures if not (medium != "picture" or held(sheet) or taken(picture) or survives_pruning(picture, parents))]
             found.append({"id": sheet, "created": pictures[0]["created"], "pictures": pictures, "deletable": len(deletes), "deletes": deletes})
             if of:
-                found[-1]["taken"] = True
+                found[-1][of] = True
+            if of == "trial" and lost.get(sheet):
+                found[-1]["gone"] = lost[sheet]
         return found
 
     def cleared(self, picture_id):
@@ -945,24 +961,28 @@ class Library(object):
             lettered = set()  # type: set
             graded = {}  # type: Dict[str, Any]
             for record in self._records.values():
-                if record.get("kind") == "final" and record.get("parent"):
+                if record.get("kind") == "final" and record.get("parent") and not record.get("gone"):
                     finals[record["parent"]] = record["id"]  # the index is in the order of making: the last one wins
                     fixed = record["params"].get("fixed")
                     # A repainted, redrawn or extended picture carries the marks of the version it
                     # was made from, so its own mark is looked at first: all three are tools of Fix.
-                    lasts[record["parent"]] = made_by(record["params"])
+                    lasts[record["parent"]] = made_by(record, self._live(str(record.get("from") or "")))
                     words[record["parent"]] = str(record["params"].get("prompt") or "")
-                    if fixed != LETTERED:
-                        cleans[record["parent"]] = record["id"]
-                        reached[record["parent"]] = lasts[record["parent"]]
-                        made = record["params"].get("adjust")
-                        if fixed == ADJUSTED and isinstance(made, dict):
+                    # An older lettered version put on top again: what it was lettered from is what is lettered anew.
+                    under = self._live(str(record.get("from") or "")) if fixed == LETTERED and restored(record) else None
+                    if fixed == LETTERED:
+                        lettered.add(record["parent"])
+                    clean = under if fixed == LETTERED else record
+                    if clean is not None:
+                        itself = clean.get("kind", "draft") == "draft"
+                        cleans[record["parent"]] = clean["id"]
+                        reached[record["parent"]] = "draft" if itself else made_by(clean, self._live(str(clean.get("from") or "")))
+                        made = None if itself else graded_of(clean)
+                        if made is not None:
                             source = str(made.get("from") or "")
                             graded[record["parent"]] = {"from": source if self._live(source) else "", "stack": made.get("stack")}
                         else:
                             graded.pop(record["parent"], None)
-                    else:
-                        lettered.add(record["parent"])
             return [dict(record, final=finals.get(record["id"], ""), last=lasts.get(record["id"], ""),
                          clean=cleans.get(record["id"], record["id"]), reached=reached.get(record["id"], "draft"),
                          relettering=record["id"] in lettered and lasts.get(record["id"]) != "lettered",
@@ -981,7 +1001,7 @@ class Library(object):
                 return None
             newest = picture_id
             for other in self._records.values():
-                if other.get("kind") == "final" and other.get("parent") == picture_id:
+                if other.get("kind") == "final" and other.get("parent") == picture_id and not other.get("gone"):
                     newest = other["id"]
             return newest
 
@@ -1073,11 +1093,40 @@ def own_prompt(record):
     return str(record["params"].get("prompt") or "")
 
 
-def made_by(params):
-    # type: (Dict[str, Any]) -> str
-    """What a version was made by last: "fixed", "lettered" or "finished" (Hires fix)."""
+def graded_of(record):
+    # type: (Dict[str, Any]) -> Optional[Dict[str, Any]]
+    """What Adjust made a version with, or None for one of anything else."""
+    made = record["params"].get("adjust")
+    return made if record["params"].get("fixed") == ADJUSTED and isinstance(made, dict) else None
+
+
+def restored(record):
+    # type: (Dict[str, Any]) -> Optional[Dict[str, Any]]
+    """What an older version was made by, when this record is that version put on top again (make_current of the
+    app's library.rs), else None."""
+    was = record.get("restored")
+    return was if isinstance(was, dict) else None
+
+
+def own_marks(params, before):
+    # type: (Dict[str, Any], Optional[Dict[str, Any]]) -> List[str]
+    """The marks of the tools of Fix that are a version's own: one carries those of the version it was made from,
+    whose params are `before` (None when that is not known). Nothing for one made by another tool since, which
+    its "fixed" names."""
+    marks = [mark for mark in ("repaint", "redraw", "instruct", "extend", "addon_tool") if mark in params]
+    own = [mark for mark in marks if (before or {}).get(mark) != params.get(mark)]
+    return own or ([] if params.get("fixed") and before is not None else marks)
+
+
+def made_by(record, before=None):
+    # type: (Dict[str, Any], Optional[Dict[str, Any]]) -> str
+    """What a version was made by last: "fixed", "lettered" or "finished" (Hires fix); "draft" for the picture
+    itself put on top again. `before`: the version it was made from."""
+    if (restored(record) or {}).get("made") == "draft":
+        return "draft"
+    params = record["params"]
     fixed = params.get("fixed")
-    return "fixed" if FIX_MARKS.intersection(params) else "lettered" if fixed == LETTERED else "fixed" if fixed else "finished"
+    return "fixed" if own_marks(params, before["params"] if before else None) else "lettered" if fixed == LETTERED else "fixed" if fixed else "finished"
 
 
 def survives_pruning(record, parents):
@@ -1093,6 +1142,23 @@ def taken(record):
     """Whether this picture was brought in from outside: it takes no place among the sheets made here
     and is never thrown away by itself."""
     return "imported" in (record.get("params") or {})
+
+
+def trial(record):
+    # type: (Dict[str, Any]) -> bool
+    """Whether this picture is of an X/Y/Z plot or a comparison of Merge: they are kept apart from the
+    batches of Generate, as many of them."""
+    params = record.get("params") or {}
+    return bool(params.get("matrix") or params.get("compare"))
+
+
+def place_of(record):
+    # type: (Dict[str, Any]) -> List[int]
+    """Where on its plot, or in its row of a comparison, a picture stands: [x, y, z]."""
+    params = record.get("params") or {}
+    matrix, compare = params.get("matrix"), params.get("compare")
+    given = [matrix.get(key) for key in ("x", "y", "z")] if isinstance(matrix, dict) and matrix else [compare.get("at"), 0, 0] if isinstance(compare, dict) else []
+    return [at if isinstance(at, int) and not isinstance(at, bool) else 0 for at in (given + [0, 0, 0])[:3]]
 
 
 def watched(record):

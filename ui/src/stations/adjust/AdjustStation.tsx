@@ -11,7 +11,7 @@ import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { keptAway, useUnkept } from '@/lib/unkept'
 import { keyOf } from '@/lib/keyOf'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { keptAs, useStore } from '@/store'
 import type { Picture } from '@/types'
 
 import { LINK } from './controls'
@@ -674,7 +674,7 @@ function Adjusting({ picture }: { picture: Picture }) {
         // What was changed since, or on another picture opened since, is not kept by this.
         ...(here && all ? { unkept: '', kept: useStore.getState().kept + 1 } : {}),
         notice,
-        noticeUndo: lettered ? { notice, label: t('Open Letter'), run: () => useStore.getState().openLetter(picture.id) } : null,
+        noticeUndo: lettered ? { notice, label: t('Open Letter'), run: () => useStore.getState().openLetter(picture.id) } : keptAs(picture, tray, notice).noticeUndo,
       })
     } catch (error) {
       useStore.setState({ error: said(error) })

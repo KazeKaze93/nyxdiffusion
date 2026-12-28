@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useFamilies } from '@/lib/families'
 import { NO_BASE } from '@/lib/loras'
 import { Popover } from 'radix-ui'
-import { Check, ChevronDown, FileSearch, Layers, Library, SlidersHorizontal, X } from 'lucide-react'
+import { Check, ChevronDown, FileSearch, Layers, Library, SlidersHorizontal, Trash2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { MoreOnScroll } from '@/components/ui/more'
@@ -18,7 +18,10 @@ import { storedLanguage, t } from '@/lib/i18n'
 import { withMore } from '@/components/PicturePicker'
 import { arrive } from '@/lib/motion'
 import { useWatching } from '@/lib/watching'
-import { useStore } from '@/store'
+import { deletePictures } from '@/lib/deletePictures'
+import { useMade } from '@/lib/deleteMade'
+import { menuOf } from '@/components/PictureMenu'
+import { fail, useStore } from '@/store'
 import type { LibraryFound, LibraryQuery } from '@/types'
 import { TILE_WIDTH, TILES, useLibraryLook } from './libraryLook'
 import { ReadAnew, useReadAnew } from './ReadAnew'
@@ -149,6 +152,14 @@ export function LibraryView() {
   const moved = useRef(0) // how many marks were made since the search
   const marks = useStore((state) => state.marks)
   useEffect(() => void (moved.current += 1), [marks])
+  // Marked in the menu, or in the large view: shown so here too.
+  const marked = useStore((state) => state.marked)
+  useEffect(() => {
+    if (marked) setFound((now) => (now ? { ...now, pictures: now.pictures.map((one) => (one.id === marked.id ? { ...one, picked: marked.picked, rejected: marked.rejected } : one)) } : now))
+  }, [marked])
+  // The large view and the menu know the pictures shown here, whatever their batch.
+  useEffect(() => useStore.setState({ shelf: found?.pictures ?? [] }), [found])
+  useEffect(() => () => useStore.setState({ shelf: [] }), [])
   const scroll = useRef<HTMLDivElement>(null)
   const change = (next: Partial<Filters>) => setFilters((was) => ({ ...was, ...next }))
   const changeMore = (key: MoreKey, value: string) => setFilters((was) => ({ ...was, more: { ...was.more, [key]: value || undefined } }))
@@ -184,6 +195,7 @@ export function LibraryView() {
     setFailed('')
     setStopped(false)
     setSelected(new Set())
+    before.current = []
     api
       .searchLibrary(query(0))
       .then((answer) => number === asking.current && setFound(answer))
@@ -207,14 +219,32 @@ export function LibraryView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrived])
 
-  // Their data read anew, or put back: those shown get it, each in its place, and what is selected stays.
+  /** Where the page stood before each deletion, for its Undo. */
+  const before = useRef<{ top: number; many: number }[]>([])
+  /** The picture the keys go to once the list is there anew. */
+  const focus = useRef('')
+  // Their data read anew or put back, or some deleted or brought back: those shown are asked for again,
+  // each in its place, and what is selected and is still there stays.
   const reread = useReadAnew((state) => state.changed)
-  const seen = useRef(reread)
+  const made = useMade((state) => state.changed)
+  const seen = useRef(`${reread} ${made}`)
   useEffect(() => {
-    if (reread === seen.current) return
-    seen.current = reread
+    if (`${reread} ${made}` === seen.current) return
+    const deleted = !seen.current.endsWith(` ${made}`)
+    seen.current = `${reread} ${made}`
     const number = asking.current
-    const many = found?.pictures.length ?? 0
+    const { back, gone } = useMade.getState()
+    let many = found?.pictures.length ?? 0
+    let top: number | null = null
+    if (deleted && back) {
+      const was = before.current.pop()
+      if (was) [many, top] = [Math.max(many, was.many), was.top]
+    } else if (deleted) {
+      before.current.push({ top: scroll.current?.scrollTop ?? 0, many })
+      const away = new Set(gone)
+      setSelected((now) => new Set([...now].filter((id) => !away.has(id))))
+      setFound((now) => (now ? { ...now, pictures: now.pictures.filter((one) => !away.has(one.id)), total: now.total - now.pictures.filter((one) => away.has(one.id)).length } : now))
+    }
     void (async () => {
       const fresh: Found[] = []
       let answer: LibraryFound
@@ -222,10 +252,18 @@ export function LibraryView() {
         answer = await api.searchLibrary({ ...query(fresh.length), limit: 200 })
         fresh.push(...answer.pictures)
       } while (fresh.length < many && fresh.length < answer.total && answer.pictures.length > 0)
-      if (number === asking.current) setFound({ ...answer, pictures: withMore([], fresh) })
+      if (number !== asking.current) return
+      setFound({ ...answer, pictures: withMore([], fresh) })
+      if (top !== null) requestAnimationFrame(() => scroll.current?.scrollTo({ top: top! }))
     })().catch((error: Error) => useStore.setState({ error: error.message }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reread])
+  }, [reread, made])
+  useEffect(() => {
+    if (!focus.current || (document.activeElement && document.activeElement !== document.body)) return
+    const next = document.querySelector<HTMLElement>(`[data-found="${focus.current}"] button`)
+    focus.current = ''
+    next?.focus({ preventScroll: true })
+  }, [found])
   /** Whose data is read anew: the ids chosen, or 'all'; null while it is not asked for. */
   const [readAnew, setReadAnew] = useState<string[] | 'all' | null>(null)
   const closeReadAnew = useCallback(() => setReadAnew(null), [])
@@ -290,16 +328,43 @@ export function LibraryView() {
     last.current = id
     setSelected(next)
   }
+  /** All that is found, once it was selected: also those further down than are shown. */
+  const every = useRef<{ id: string; shown: string; imported: boolean }[]>([])
+  const selectEvery = () => {
+    const number = asking.current
+    api.libraryIds(query(0)).then((answer) => {
+      if (number !== asking.current) return
+      const imported = new Set(answer.imported)
+      every.current = answer.drafts.map((id, at) => ({ id, shown: answer.ids[at], imported: imported.has(at) }))
+      setSelected(new Set(answer.drafts))
+    }, fail)
+  }
+  const here = new Set(inOrder.map((one) => one.id))
+  const known = [...selected].every((id) => here.has(id)) ? inOrder.map((one) => ({ id: one.id, shown: one.final || one.id, imported: one.params.imported !== undefined })) : every.current
+  /** Those selected, in the order they stand. */
+  const chosen = known.filter((one) => selected.has(one.id))
+  /** The selected ones, or the one with the keys; the next one takes the keys after it. */
+  const remove = (ids: string[]) =>
+    deletePictures(ids, (gone) => {
+      const away = new Set(gone)
+      const last = inOrder.findLastIndex((one) => away.has(one.id))
+      focus.current = (inOrder.slice(last + 1).find((one) => !away.has(one.id)) ?? inOrder.slice(0, Math.max(0, last)).findLast((one) => !away.has(one.id)))?.id ?? ''
+    })
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined)
   keys.current = (event) => {
     const at = event.target as HTMLElement
-    if (event.defaultPrevented || at.closest?.('input, textarea, [contenteditable], [role="dialog"], [role="listbox"]') || useStore.getState().viewing || document.querySelector('[role="dialog"]')) return
+    if (event.defaultPrevented || at.closest?.('input, textarea, [contenteditable], [role="dialog"], [role="alertdialog"], [role="listbox"]') || useStore.getState().viewing || document.querySelector('[role="dialog"], [role="alertdialog"]')) return
     if ((event.ctrlKey || event.metaKey) && event.code === 'KeyA') {
       event.preventDefault()
       setSelected(new Set(inOrder.map((one) => one.id)))
     } else if (event.key === 'Escape' && selected.size) {
       event.preventDefault()
       setSelected(new Set())
+    } else if (event.key === 'Delete' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !event.repeat) {
+      const one = at.closest?.<HTMLElement>('[data-found]')?.dataset.found
+      if (!selected.size && !one) return
+      event.preventDefault()
+      remove(selected.size ? chosen.map((each) => each.id) : [one!])
     }
   }
   useEffect(() => {
@@ -328,7 +393,7 @@ export function LibraryView() {
   }, [])
 
   const ids = inOrder.map(shown)
-  const imported = inOrder.filter((one) => selected.has(one.id) && one.params.imported !== undefined).map((one) => one.id)
+  const imported = chosen.filter((one) => one.imported).map((one) => one.id)
   let index = 0
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -477,12 +542,16 @@ export function LibraryView() {
         )}
       </div>
       {selected.size > 0 && (
-        <div role="toolbar" aria-label={t('Selected pictures')} className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-panel border bg-popover p-2 shadow-elevation-3">
+        <div role="toolbar" data-selection-bar aria-label={t('Selected pictures')} className="absolute bottom-4 left-1/2 flex w-max max-w-[calc(100%-32px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 whitespace-nowrap rounded-panel border bg-popover p-2 shadow-elevation-3">
           <Button variant="ghost" size="sm" className="h-8" onClick={() => setSelected(new Set())}>
             {t('Clear the selection')}</Button>
+          {found && found.total > selected.size && (
+            <Button variant="ghost" size="sm" className="h-8" onClick={selectEvery} title={t('Select every picture found, also those further down')}>
+              {t('Select all ({0})', found.total)}</Button>
+          )}
           <ExportDialog
-            ids={inOrder.filter((one) => selected.has(one.id)).map(shown)}
-            label={t('Export selected ({0})', selected.size)}
+            ids={chosen.slice(0, MOST).map((one) => one.shown)}
+            label={chosen.length > MOST ? t('Export the first {0} selected', MOST) : t('Export selected ({0})', selected.size)}
             hint={t('Export the newest version of each selected picture')}
             row={cn(EXPORT, 'border-foreground/60 font-semibold')}
           />
@@ -490,6 +559,10 @@ export function LibraryView() {
             <Button variant="outline" size="sm" className="h-8" onClick={() => setReadAnew(imported)} title={t('Read the prompt, sampler, schedule type and the rest from the files of the selected imported pictures anew')}>
               {t('Read data anew ({0})', imported.length)}</Button>
           )}
+          <span aria-hidden className="mx-1 h-5 w-px bg-divider" />
+          <Button variant="outline" size="sm" className="h-8" onClick={() => remove(chosen.map((one) => one.id))} title={t('Delete the selected pictures with all their versions. The Delete key does the same.')}>
+            <Trash2 className="size-3.5 text-destructive" aria-hidden />
+            {t('Delete ({0})', selected.size)}</Button>
         </div>
       )}
       </div>
@@ -624,7 +697,7 @@ function FoundTile({
   const made = picture.made ?? []
   const whole = captionOf(picture, CAPTION_FIELDS.map((field) => field.value))
   return (
-    <div className="group relative" data-found={picture.id}>
+    <div className="group relative" data-found={picture.id} onContextMenu={menuOf(picture.id, { picture })}>
       <button
         type="button"
         title={`${whole}\n${picture.params.prompt ?? ''}`.trim()}
@@ -652,7 +725,7 @@ function FoundTile({
         role="checkbox"
         aria-checked={selected}
         aria-label={t('Select')}
-        title={t('Select it, to export several at once (also Ctrl+click, Shift+click)')}
+        title={t('Select it, to export or delete several at once (also Ctrl+click, Shift+click)')}
         onClick={(event) => onSelect(event.shiftKey)}
         className={cn(
           'absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded border outline-none focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:opacity-100',

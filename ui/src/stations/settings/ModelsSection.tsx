@@ -6,7 +6,7 @@ import { fileSize } from '@/lib/fileSize'
 import { holding } from '@/lib/found'
 import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
-import { KIT_WORDS, SPEECH_KITS, STARTERS, VIDEO_KITS, kitState } from '@/lib/kits'
+import { KIT_WORDS, SPEECH_KITS, MESH_KITS, STARTERS, VIDEO_KITS, kitState } from '@/lib/kits'
 import { cn } from '@/lib/utils'
 import { QUIET_LINK } from '@/stations/civitai/CivitaiStation'
 import { useStore } from '@/store'
@@ -18,6 +18,7 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Recognition'), note: t('Of the two that find text, one is enough.'), ids: ['text-light', 'text-full', 'tags', 'faces'] },
   { title: t('Animation'), ids: ['face'] },
   { title: t('Video'), note: t('The two sets of Wan share a text encoder and a VAE, which are downloaded once.'), ids: [...VIDEO_KITS] },
+  { title: t('3D'), ids: [...MESH_KITS] },
   { title: t('Generation'), ids: ['control', 'transparent', 'krea-look', 'krea-pose'] },
   { title: t('Audio'), ids: [...SPEECH_KITS, 'speech-words', 'sound-effects'] },
 ]

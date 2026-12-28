@@ -22,7 +22,7 @@ import { ModelTile, TilePlaces, WIDE_GRID, columnsOf } from './ModelTile'
 /* The Hugging Face tab of the Catalog: repositories as tiles that say whether they fit this
  * computer; a repository's page advises which of its files to take, and what goes with it. */
 
-const HUB_KINDS: HubKind[] = ['checkpoints', 'loras', 'embeddings', 'diffusion_models', 'text_encoders', 'vae', 'controlnet', 'upscale_models']
+const HUB_KINDS: HubKind[] = ['checkpoints', 'loras', 'embeddings', 'diffusion_models', 'text_encoders', 'clip_vision', 'vae', 'controlnet', 'upscale_models']
 /** What a model makes, by the Hub's own names: these are the ones that run here. */
 const PURPOSES: Record<string, string> = {
   'text-to-image': t('Text to image'),

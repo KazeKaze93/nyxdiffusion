@@ -15,6 +15,7 @@ import { LORA_WEIGHTS, blocksProblem, lasting, numberProblem, paceOf, valuesOfAx
 import { useClosing } from '@/lib/closing'
 import { t } from '@/lib/i18n'
 import { settingsSentence } from '@/lib/loras'
+import { lastSeedOf } from '@/lib/numbers'
 import { listedOptions, samplingAxisName, samplingAxisProblem } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
 import { useWork } from '@/lib/work'
@@ -93,6 +94,7 @@ export function CompareStation() {
   const axisX = useStore((state) => state.axisX)
   const axisY = useStore((state) => state.axisY)
   const axisZ = useStore((state) => state.axisZ)
+  const cleared = useStore((state) => state.clearedSheets)
   const { makeMatrix, goTo, cancel, setRequest, swapAxes } = useStore.getState()
   const [composed, setComposed] = useState<Composed | null>(null)
   const [size, setSize] = useState<Size>(storedSize)
@@ -199,7 +201,9 @@ export function CompareStation() {
           : '')
   const problem =
     wrong || (!composed?.prompt.trim() && !forms.some((form) => form.kind === 'text') ? t('Write a prompt or choose styles.') : empty >= 0 ? t('{0}: add a value.', AXES[empty].label) : '')
-  const matrices = sheets.filter((sheet) => sheet.pictures[0]?.params.matrix)
+  const every = sheets.filter((sheet) => sheet.pictures[0]?.params.matrix)
+  const matrices = every.filter((sheet) => !cleared.includes(sheet.id))
+  const off = every.filter((sheet) => cleared.includes(sheet.id)).map((sheet) => sheet.id)
   const seenSheet = matrices.find((sheet) => sheet.pictures.some((picture) => picture.id === seen))
   const seenPicture = seenSheet?.pictures.find((picture) => picture.id === seen)
   const foundPicture = seenSheet && seenPicture ? { sheet: seenSheet, picture: seenPicture } : null
@@ -217,7 +221,7 @@ export function CompareStation() {
   const stepsAxis = forms.find((one) => one.kind === 'steps')
   const steps = stepsAxis ? valuesOfAxis(stepsAxis).reduce((all, one) => all + Number(one), 0) / Math.max(1, valuesOfAxis(stepsAxis).length) : request.steps
   const seconds = total * paceOf(sheets) * ((request.width * request.height * steps) / 1e6)
-  const lastSeed = matrices[0]?.pictures[0]?.params.seed ?? sheets[0]?.pictures[0]?.params.seed
+  const lastSeed = lastSeedOf(sheets) ?? matrices[0]?.pictures[0]?.params.seed
   const choose = (next: Size) => {
     try {
       window.localStorage.setItem(SIZE_KEY, next)
@@ -285,6 +289,12 @@ export function CompareStation() {
     ...coming.map((entry) => ({ id: entry.sheet, sheet: { id: entry.sheet, created: 0, pictures: [] }, shape: asked[entry.sheet], preview: false })),
     ...matrices.map((sheet) => ({ id: sheet.id, sheet, shape: undefined, preview: false })),
   ]
+
+  const back = off.length > 0 && (
+    <button type="button" className={cn(LINK, 'mt-4 self-center underline')} onClick={() => useStore.getState().showCleared(off)}>
+      {t('Show the {0} cleared {0|batch|batches} again', off.length)}
+    </button>
+  )
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
@@ -382,7 +392,7 @@ export function CompareStation() {
       <main className="relative flex min-w-0 flex-1 flex-col">
         <div ref={area} className="flex min-h-0 flex-1 flex-col">
           {shown.length === 0 ? (
-            <EmptyState icon={Grid3x3} title={t('Compare settings on one seed')}>
+            <EmptyState icon={Grid3x3} title={t('Compare settings on one seed')} action={back || undefined}>
               {t('Choose what changes along X and add its values: the plot shows here before it is made.')}
             </EmptyState>
           ) : (
@@ -392,6 +402,7 @@ export function CompareStation() {
               {shown.map((entry, index) => (
                 <PlotBlock key={entry.id} sheet={entry.sheet} shape={entry.shape} preview={entry.preview} room={room} size={size} tools={index === 0 ? tools : undefined} seen={beside ? seen : undefined} onSee={setSeen} />
               ))}
+              {back}
             </div>
           )}
         </div>

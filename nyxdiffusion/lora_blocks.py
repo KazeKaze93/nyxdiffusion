@@ -20,7 +20,7 @@ again). The text encoder keeps the LoRA in every preset but NONE, so its words a
 Plain Python, nothing of a host.
 """
 import re
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 
 KINDS = ("sd15", "sdxl")
 MOST = 2.0   # a block's weight, either way
@@ -48,6 +48,31 @@ PRESETS = {
 WORDS = {"NOSTYLE": "Without its style", "STYLE": "Its style only", "ALL": "All of it"}
 PART = re.compile(r"^\s*lbw\s*=\s*(.*?)\s*$", re.IGNORECASE)
 TAG = re.compile(r"<lora:([^:>]+)((?::[^:>]*)*)>", re.IGNORECASE)
+
+
+def carried_on(words, made_with, here):
+    # type: (str, str, Iterable[str]) -> Tuple[str, List[str], List[str]]
+    """Words with the LoRAs a picture was made with: the tags of its prompt (`made_with`) that the words do not
+    name themselves go after them as they were written, with their weights over the steps and their blocks. One
+    whose file is not among `here` (the names a LoRA is called by) is left out. The words, the names of the
+    LoRAs of the picture they have now, and of those left out. Words with nothing to add are given back as they are."""
+    known = set(name.lower() for name in here)
+    used, gone, tags = [], [], []  # type: List[str], List[str], List[str]
+    typed = set(match.group(1).strip().lower() for match in TAG.finditer(words or ""))
+    for match in TAG.finditer(made_with or ""):
+        name = match.group(1).strip()
+        if not name or name.lower() in [one.lower() for one in used + gone]:
+            continue
+        if name.lower() not in known:
+            gone.append(name)
+        else:
+            used.append(name)
+            if name.lower() not in typed:
+                tags.append(match.group(0))
+    if gone:
+        lost = set(name.lower() for name in gone)
+        words = TAG.sub(lambda match: "" if match.group(1).strip().lower() in lost else match.group(0), words or "")
+    return (" ".join([words.rstrip().rstrip(",") + ("," if words.strip() else "")] + tags).strip() if tags else words), used, gone
 
 
 def clean(value):

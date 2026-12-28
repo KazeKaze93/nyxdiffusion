@@ -19,6 +19,10 @@ import { t } from '@/lib/i18n'
 import { VIDEO_KITS } from '@/lib/kits'
 import { JobBar } from '@/components/Sheet'
 import { jobLine, roughly } from '@/components/Shell'
+import { AddFilm, FilmsComing } from '@/components/AddFilm'
+import { useTakeFilms } from '@/lib/takeFilms'
+import { MadeActions, MadeWords } from '@/components/MadeWith'
+import { filmFile, filmLabel, filmParameters, filmTitle, goneOf, madeByModel, paramsOf, saidTaken } from '@/lib/made'
 import { useStore } from '@/store'
 import { FilmEditor } from './FilmEditor'
 import { FrameSlot, MIDDLE, Stage, type Crop } from './Stage'
@@ -144,8 +148,6 @@ export function chainOf(id: string, film: Picture, films: Picture[]): { id: stri
   return chain
 }
 
-const filmTitle = (film: Picture) => (film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? '')))
-
 /** One film on a sheet: its first frame, playing without sound while the pointer is on it. */
 function FilmTile({ film, chosen, onOpen, onLarge, onKeyDown }: { film: Picture; chosen: boolean; onOpen: () => void; onLarge: () => void; onKeyDown: (event: KeyboardEvent) => void }) {
   const player = useRef<HTMLVideoElement>(null)
@@ -184,7 +186,7 @@ function FilmTile({ film, chosen, onOpen, onLarge, onKeyDown }: { film: Picture;
       />
       <span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-[hsl(var(--canvas)/0.7)] px-2 py-1 text-left text-2xs text-foreground">
         <span className="flex-1 truncate">
-          {film.params.edit ? t('edited') : `${t('seed')} ${film.params.seed}`} · {about ? t('{0} s', about.seconds.toFixed(1)) : ''}
+          {[filmLabel(film), about && t('{0} s', about.seconds.toFixed(1))].filter(Boolean).join(' · ')}
           {film.params.enlarged ? ` · ×${film.params.enlarged.scale}` : ''}
           {film.params.smoothed ? ` · ${film.params.smoothed.slow ? t('slowed ×{0}', film.params.smoothed.times) : t('smoother ×{0}', film.params.smoothed.times)}` : ''}
           {film.finished ? t(' · finished') : film.params.fast ? t(' · draft') : ''}
@@ -263,7 +265,7 @@ function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<voi
 const ROW = 'flex min-h-8 w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground'
 
 /** The film chosen, at the right of the videos: played with its sound, and all that can be done with it. */
-function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onFinish, onFrame, onSound, onLoop, onCarry, chain, onChain, onEnlarge, onSmooth }: {
+function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onFinish, onFrame, onSound, onLoop, onCarry, onUse, whyNotUse, chain, onChain, onEnlarge, onSmooth }: {
   film: Picture
   /** Chosen by a click: it plays at once, and in a small window the panel is there. The newest one only waits. */
   asked: boolean
@@ -278,6 +280,9 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
   onSmooth: (id: string, times: number, slow: boolean) => void
   /** Carry the film shown on from its end; undefined when the model cannot start on a picture. */
   onCarry?: (id: string) => void
+  /** Take its words and settings into the form; `whyNotUse` says what is in the way. */
+  onUse: (film: Picture) => void
+  whyNotUse: string
   /** How many films the film shown and those it carries on make; joined into one by onChain. */
   chain: number
   onChain: (id: string) => void
@@ -291,7 +296,6 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
   const showing = picked || film.finished || film.id
   const [sounds, setSounds] = useState<Picture[]>([])
   const [sound, setSound] = useState('')
-  const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
   const upscalers = useStore((state) => state.options?.video?.upscalers ?? [])
   const steps = useStore((state) => state.options?.video?.enlarge ?? [])
   const [scale, setScale] = useState(2)
@@ -299,18 +303,15 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
   const smoothSteps = useStore((state) => state.options?.video?.smooth ?? [])
   const [times, setTimes] = useState(2)
   useEffect(() => {
-    if (!hasSounds) return
     api.sounds().then(({ sheets }) => {
       const all = sheets.flatMap((sheet) => sheet.pictures)
       setSounds(all)
       setSound((was) => was || all[0]?.id || '')
     }, () => setSounds([]))
-  }, [hasSounds])
+  }, [])
   const soundName = (id: string) => {
     const found = sounds.find((one) => one.id === id)
-    if (!found) return id
-    const words = String(found.params.prompt ?? '')
-    return `${words.length > 40 ? `${words.slice(0, 40)}…` : words} · ${t('seed')} ${found.params.seed ?? ''}`
+    return found ? soundTitle(found) : id
   }
   const player = useRef<HTMLVideoElement>(null)
   const fps = film.video?.fps || 24
@@ -322,11 +323,15 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
   }
   const title = filmTitle(film)
   const about = film.video
+  const file = filmFile(film)
+  // The version made in full has the steps of its own and no fast LoRA or EasyCache.
+  const made = showing === film.finished ? { ...film, params: { ...film.params, steps: film.finishedSteps, fast: false, sampling: undefined, skipped: undefined } } : film
+  const { model, steps: stepsMade, fast, seed, lora } = paramsOf(made)
   const saves: { label: string; href: string; name: string; hint?: string }[] = [
-    { label: t('Save the file'), href: api.videoUrl(showing), name: `film-${film.params.seed ?? ''}.mp4` },
-    { label: t('Save as GIF'), href: api.gifUrl(showing), name: `film-${film.params.seed ?? ''}.gif`, hint: t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview') },
-    { label: t('Save as WebM'), href: api.webmUrl(showing), name: `film-${film.params.seed ?? ''}.webm`, hint: t('VP9 with Opus audio: smaller files for the web') },
-    { label: t('Save as a wallpaper'), href: api.wallpaperUrl(showing), name: `wallpaper-${film.params.seed ?? ''}.zip`, hint: t('A zip with the video folder, project file and preview. Unpack it into the Wallpaper Engine projects\\myprojects folder. The wallpaper appears with its title and preview.') },
+    { label: t('Save the file'), href: api.videoUrl(showing), name: `${file}.mp4` },
+    { label: t('Save as GIF'), href: api.gifUrl(showing), name: `${file}.gif`, hint: t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview') },
+    { label: t('Save as WebM'), href: api.webmUrl(showing), name: `${file}.webm`, hint: t('VP9 with Opus audio: smaller files for the web') },
+    { label: t('Save as a wallpaper'), href: api.wallpaperUrl(showing), name: `${file.replace(/^film/, 'wallpaper')}.zip`, hint: t('A zip with the video folder, project file and preview. Unpack it into the Wallpaper Engine projects\\myprojects folder. The wallpaper appears with its title and preview.') },
   ]
   return (
     <aside aria-label={t('Chosen video')}
@@ -367,13 +372,18 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
         <ToggleGroup label={t('Which version')} columns={2} value={showing === film.finished ? film.finished : film.id} onValueChange={setShowing}
           items={[{ value: film.id, label: t('Draft') }, { value: film.finished, label: t('Full steps') }]} />
       )}
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs [&>dd]:text-right [&>dd]:tabular-nums [&>dt]:text-muted-foreground">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs [&>dd]:select-text [&>dd]:break-words [&>dd]:text-right [&>dd]:tabular-nums [&>dt]:text-muted-foreground">
         {about && <><dt>{t('Duration')}</dt><dd>{t('{0} s', about.seconds.toFixed(1))}</dd></>}
         <dt>{t('Resolution')}</dt><dd>{film.width} × {film.height}</dd>
+        {about && <><dt>{t('Frames')}</dt><dd>{t('{0} at {1} FPS', about.frames, Math.round(about.fps * 100) / 100)}</dd></>}
+        {model && <><dt>{t('Model')}</dt><dd>{model}</dd></>}
+        {!!stepsMade && <><dt>{t('Steps')}</dt><dd>{stepsMade}</dd></>}
+        {fast && lora && <><dt>{t('Fast LoRA')}</dt><dd>{lora}</dd></>}
+        {seed !== undefined && <><dt>{t('Seed')}</dt><dd>{String(seed)}</dd></>}
         {showing === film.id && film.params.skipped !== undefined && <><dt>EasyCache</dt><dd>{t('{0} of {1} steps skipped', film.params.skipped, film.params.steps)}</dd></>}
         {about && <><dt>{t('Sound')}</dt><dd>{about.sound ? t('yes') : t('no')}</dd></>}
       </dl>
-      {film.params.prompt && <p className="line-clamp-3 text-xs text-muted-foreground" title={film.params.prompt}>{film.params.prompt}</p>}
+      {film.params.prompt && !film.params.imported && <MadeWords words={film.params.prompt} />}
       {/* A film made with all the steps already would only come out the same. */}
       {!film.finished && (film.params.fast || film.params.sampling) && !film.params.motion && !film.params.edit && !film.params.warp_loop && (
         <Button size="sm" variant="outline" className="w-full" onClick={() => onFinish(film.id)}
@@ -386,6 +396,7 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
           title={t('The frame shown, as a picture of its own, picked and opened in Fix')}>
           <Pencil aria-hidden />{t('Send this frame to Fix')}
         </button>
+        {madeByModel(film) && <MadeActions row={ROW} text={() => filmParameters(made)} onUse={() => onUse(film)} why={whyNotUse} />}
         {onCarry && (
           <button type="button" className={ROW} onClick={() => onCarry(showing)}
             title={t('A new video starting from this one\'s last frame, so the two play continuously')}>
@@ -445,7 +456,7 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
             <Download aria-hidden />{label}
           </a>
         ))}
-        <SceneWallpaper id={showing} seed={film.params.seed} />
+        <SceneWallpaper id={showing} file={file.replace(/^film-?/, '')} />
       </div>
       <div className="border-t pt-2">
         <button type="button" className={cn(ROW, 'text-destructive [&>svg]:text-destructive')} title={t('Delete key on a video in the list does the same')}
@@ -473,7 +484,7 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
 
 /** Save the film's first frame as a Wallpaper Engine scene: the picture cut into layers by its
  *  depth, which move with the mouse. The depth is worked out first, so it can take a while. */
-function SceneWallpaper({ id, seed }: { id: string; seed: unknown }) {
+function SceneWallpaper({ id, file }: { id: string; file: string }) {
   const [busy, setBusy] = useState(false)
   const save = async () => {
     setBusy(true)
@@ -481,7 +492,7 @@ function SceneWallpaper({ id, seed }: { id: string; seed: unknown }) {
       const made = await api.sceneWallpaper(id)
       const link = document.createElement('a')
       link.href = URL.createObjectURL(made)
-      link.download = `scene-wallpaper-${seed ?? ''}.zip`
+      link.download = `${['scene-wallpaper', file].filter(Boolean).join('-')}.zip`
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 10000)
     } catch (error) {
@@ -516,7 +527,7 @@ export function sizeLike(sizes: { width: number; height: number }[], width: numb
 }
 
 /** A film of the station chosen by its first frame: the film whose motion a picture takes. */
-function FilmPicker({ label, value, films, onChange }: { label: string; value: string; films: Picture[]; onChange: (id: string) => void }) {
+function FilmPicker({ label, value, films, onChange }: { label: string; value: string; films: Picture[]; onChange: (id: string, film?: Picture) => void }) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-muted-foreground">{label}</span>
@@ -529,7 +540,7 @@ function FilmPicker({ label, value, films, onChange }: { label: string; value: s
               key={film.id}
               type="button"
               aria-pressed={value === film.id}
-              aria-label={film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}
+              aria-label={filmTitle(film)}
               onClick={() => onChange(value === film.id ? '' : film.id)}
               className={cn('size-12 overflow-hidden rounded-[5px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                 value === film.id ? 'ring-2 ring-chosen' : 'opacity-80 hover:opacity-100')}
@@ -539,6 +550,7 @@ function FilmPicker({ label, value, films, onChange }: { label: string; value: s
           ))}
         </div>
       )}
+      <AddFilm variant="outline" className="w-full" onAdded={(film) => onChange(film.id, film)} />
     </div>
   )
 }
@@ -643,6 +655,14 @@ export function VideoStation() {
   }, [sheets, join])
 
   const allFilms = useMemo(() => sheets.flatMap((sheet) => sheet.pictures), [sheets])
+  // A video just brought in is the one in the panel.
+  const added = useTakeFilms((state) => state.added)
+  useEffect(() => {
+    if (!added) return
+    setMoved(added.id)
+    setOpen(added)
+    useTakeFilms.setState({ added: null })
+  }, [added])
   const [moved, setMoved] = useState('') // the film that took the place of a deleted one
   const deleting = useDeleteMade('data-film', allFilms, (ids, next) => {
     const without = (id: string) => (ids.includes(id) ? '' : id)
@@ -675,15 +695,17 @@ export function VideoStation() {
           <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
         </div>
       )}
+      <FilmsComing />
       {sheets.length === 0 ? (
-        <EmptyState icon={Film} title={t('No videos yet')}>{t('The videos you make appear here, newest first.')}</EmptyState>
+        <EmptyState icon={Film} title={t('No videos yet')} action={<AddFilm variant="outline" />}>{t('The videos you make appear here, newest first.')}</EmptyState>
       ) : (
         <div className="flex flex-col gap-6">
           {sheets.map((sheet, index) => (
             <section key={sheet.id} aria-label={t('Batch of videos')} className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
                 <p className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground">
-                  {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
+                  {sheet.pictures[0]?.params.imported ? t('Added from a file: {0}', sheet.pictures[0].params.imported)
+                    : sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
                     : sheet.pictures[0]?.params.warp_loop ? t('Made from a still by Puppet warp, a tool of Fix')
                     : sheet.pictures[0]?.params.portrait ? t('Made from a still by Face, a tool of Fix')
                     : sheet.pictures[0]?.params.edit ? t('Made in the video editor') : sheet.pictures[0]?.params.prompt}</p>
@@ -693,6 +715,7 @@ export function VideoStation() {
                     {t('Join the clips')}
                   </Button>
                 )}
+                {index === 0 && <AddFilm />}
                 {index === 0 && (
                   <Button size="sm" variant="ghost" onClick={() => setEditing(true)}
                     title={t('Put videos on a timeline: trim them, change speed, join them, add music and titles, and make one video')}>
@@ -818,10 +841,45 @@ export function VideoStation() {
       setError((failed as Error).message)
     }
   }
+  /** The words and settings of a video in the form, with what stood in it before kept for Undo. */
+  const use = async (film: Picture) => {
+    if (!video || !form) return
+    const made = film.params as Partial<Parameters<typeof api.makeVideo>[0]> & Picture['params']
+    const kept = { form, first, last, crops, after }
+    const gone = await goneOf([made.first, made.last, made.after, made.motion_from, made.voice, made.voice2])
+    const here = (id?: string) => (id && !gone.has(id) ? id : '')
+    const known = video.models.some((one) => one.name === made.model)
+    const missing = [
+      !known && String(made.model),
+      ...([[made.first, t('First frame')], [made.last, t('Last frame')], [made.after, t('the video it continues')], [made.motion_from, t('Motion from')], [made.voice, t('Voice')], [made.voice2, t('Second voice')]] as const)
+        .map(([id, name]) => !!id && gone.has(id) && name),
+    ].filter((one): one is string => !!one)
+    const threshold = made.sampling?.easycache?.reuse_threshold
+    setForm({
+      ...(known ? { model: made.model } : {}), prompt: made.prompt ?? '', size: sizeKey(film.params.width ?? film.width, film.params.height ?? film.height),
+      seconds: made.seconds ?? form.seconds, seed: made.seed ?? -1, fast: !!made.fast, cache: threshold !== undefined, ...(threshold !== undefined ? { threshold } : {}),
+      sound: made.sound !== false, soundWords: made.sound_words ?? '', speech: made.speech ?? '', between: [],
+      motion: here(made.motion_from), voice: here(made.voice), voice2: here(made.voice2), firstSide: made.first_side === 'right' ? 'right' : 'left',
+    })
+    setVideoFirst(here(made.first) || null)
+    setVideoLast(here(made.last) || null)
+    setAfter(here(made.after))
+    setCrops((was) => ({ ...was, ...(made.first && made.first_crop ? { [made.first]: made.first_crop } : {}), ...(made.last && made.last_crop ? { [made.last]: made.last_crop } : {}) }))
+    saidTaken(missing, () => {
+      // Also when the station was left since: then it is opened with them.
+      Object.assign(left, { form: { between: kept.form.between, motion: kept.form.motion, voice: kept.form.voice, voice2: kept.form.voice2 }, crops: kept.crops, after: kept.after })
+      localStorage.setItem(FORM_KEY, JSON.stringify(kept.form))
+      setFormState(kept.form)
+      setVideoFirst(kept.first)
+      setVideoLast(kept.last || null)
+      setCrops(kept.crops)
+      setAfter(kept.after)
+    })
+  }
   const player = inPanel && !editing && (
     <ChosenFilm key={inPanel.id} film={inPanel} asked={!!open} plays={!!open && moved !== inPanel.id} onDelete={() => deleting.remove(inPanel, filmTitle(inPanel))} large={large} onLarge={setLarge} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
       onSound={(id, sound) => void putSound(id, sound)} onLoop={makeLoop}
-      onCarry={canCarry ? setAfter : undefined}
+      onCarry={canCarry ? setAfter : undefined} onUse={(film) => void use(film)} whyNotUse={form ? '' : t('There is no video model here to use them with.')}
       chain={chainOf(inPanel.id, inPanel, allFilms).length} onChain={(id) => void joinChain(id)} onEnlarge={(id, scale) => void enlarge(id, scale)}
       onSmooth={(id, times, slow) => void smooth(id, times, slow)} />
   )
@@ -945,8 +1003,8 @@ export function VideoStation() {
           />
         </Field>
         {family.motion && (
-          <FilmPicker label={t('Motion from')} value={form.motion} films={allFilms.slice(0, 24)} onChange={(id) => {
-            const film = allFilms.find((one) => one.id === id)
+          <FilmPicker label={t('Motion from')} value={form.motion} films={allFilms.slice(0, 24)} onChange={(id, added) => {
+            const film = added ?? allFilms.find((one) => one.id === id)
             const like = film ? sizeLike(sizes, film.width, film.height, size) : size
             setForm({ motion: id, size: sizeKey(like.width, like.height) })
           }} />
@@ -1030,6 +1088,7 @@ export function VideoStation() {
         )}
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+        {/<lora:/i.test(form.prompt) && <p role="status" className="text-xs text-warning">{t('A LoRA written in the prompt does nothing in a video. Its tag is read as plain words.')}</p>}
         {wantsPicture && <p className="text-xs text-muted-foreground">{t('This model makes a video from a picture: choose a first or a last frame.')}</p>}
         <VariantsField value={count} onChange={setCount} most={video.most} className="justify-between" />
         <Button onClick={() => void make()} disabled={!form.prompt.trim() || wantsPicture || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried) || (!!family.voiceNeeded && !talking)}>

@@ -609,6 +609,74 @@ class SecondStepTest(Temp):
         self.assertEqual(works.answer_finish({"ids": [final["id"]]})[0], 400)
         self.assertEqual(works.answer_finish({"ids": []})[0], 400)
 
+    def test_hires_fix_again_starts_from_the_version_before_it(self):
+        """[FIX-041] Other settings on a finished picture: from what the first Hires fix was made from, never on top
+        of the enlarged one; both results stay versions, and the picture stays where it is."""
+        host = FakeHost()
+        works = Works(host, self.folder)
+        first, second = self.sheet(works)
+        real, seen = host.finish, []
+
+        def finish(image, given, how):
+            seen.append((image.size, how["scale"], given))
+            return real(image, given, how)
+
+        host.finish = finish
+
+        def again(picture_id, scale=1.5, **more):
+            status, answer = works.answer_finish(dict({"ids": [picture_id], "how": {"scale": scale, "denoise": 0.4, "upscaler": "Nearest"}, "again": True}, **more))
+            self.assertEqual(status, 200)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            job = works.answer_jobs()[1]["jobs"][-1]
+            self.assertEqual((job["state"], job["done"]), ("done", 1), job.get("error"))
+            return works.library.get(job["pictures"][0]), job
+
+        works.answer_finish({"ids": [first["id"]], "how": {"scale": 2, "denoise": 0.5, "upscaler": "Nearest"}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        works.answer_mark({"id": first["id"], "picked": True})
+        size = (first["width"], first["height"])
+        made, _job = again(first["id"])
+        self.assertEqual((seen[-1][0], made["width"], made["from"]), (size, 384, first["id"]))
+        library = works.library
+        self.assertEqual([(one["made"], one["width"]) for one in library.versions(first["id"])[1]], [("draft", 256), ("finished", 512), ("finished", 384)])
+        self.assertEqual([one["id"] for one in library.tray()], [first["id"]], "it stays in the tray")
+        # Once more: still from the draft. And after a tool of Fix and lettering over the enlarged one too.
+        top = made
+        for marks in ({"repaint": {"seed": 1}}, {"fixed": "letter"}):
+            top = library.add(Image.new("RGB", (384, 480)), dict(top["params"], **marks), top["sheet"], parent=first["id"], kind="final", made_from=top["id"])
+        made, _job = again(first["id"], 1.25)
+        self.assertEqual((seen[-1][0], made["from"]), (size, first["id"]))
+        self.assertEqual(made["params"]["finish"]["scale"], 1.25)
+        self.assertNotIn("repaint", made["params"])
+        self.assertNotIn("fixed", made["params"])
+        self.assertEqual(library.versions(first["id"])[1][-1]["made"], "finished")
+        # Repaired before any Hires fix: from the repaired one, and its lettering is left out.
+        fixed = library.add(Image.new("RGB", size), dict(second["params"], repaint={"seed": 1}, prompt="a cat mended"), second["sheet"], parent=second["id"],
+                            kind="final", made_from=second["id"])
+        library.add(Image.new("RGB", size), dict(fixed["params"], fixed="letter"), second["sheet"], parent=second["id"], kind="final", made_from=fixed["id"])
+        made, job = again(second["id"])
+        self.assertEqual((made["from"], seen[-1][2]["prompt"], made["params"]["prompt"]), (fixed["id"], "a cat mended", "a cat mended"))
+        self.assertFalse((job.get("notes") or {}).get("moved"))
+        # And once more it starts from the repaired one again.
+        self.assertEqual(again(second["id"], 2)[0]["from"], fixed["id"])
+
+    def test_hires_fix_of_a_cropped_picture_leaves_out_where_things_were(self):
+        """[FIX-042] Cropped or outpainted, its regions and pose lie elsewhere: left out, and said."""
+        host = FakeHost()
+        works = Works(host, self.folder)
+        first, second = self.sheet(works)
+        real, seen = host.finish, []
+        host.finish = lambda image, given, how: (seen.append(given), real(image, given, how))[1]
+        for draft, regions in ((first, {"way": "columns", "shares": [1, 1], "prompts": ["a", "b"]}), (second, None)):
+            works.library.add(Image.new("RGB", (200, 256)), dict(draft["params"], fixed="frame", regions=regions, refs=[{"kind": "pose", "id": "x"}] if regions else []),
+                              draft["sheet"], parent=draft["id"], kind="final", made_from=draft["id"])
+            works.answer_finish({"ids": [draft["id"]], "how": {"scale": 1.5, "denoise": 0.4, "upscaler": "Nearest"}, "again": True})
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            job = works.answer_jobs()[1]["jobs"][-1]
+            self.assertEqual((job["state"], bool((job.get("notes") or {}).get("moved"))), ("done", bool(regions)))
+            self.assertFalse(seen[-1].get("regions"))
+            self.assertFalse(seen[-1].get("refs"))
+
     def test_a_picture_whose_finish_failed_or_was_given_up_stays_in_the_tray(self):
         """[GEN-015] Only what was finished leaves the tray, picture by picture."""
         host = FakeHost()
@@ -855,6 +923,110 @@ class FixTest(Temp):
         # The next repaint starts from the chosen one, and it survives a restart.
         self.assertEqual(works.library.latest(picture["id"]), variants[1]["id"])
         self.assertEqual(Works(FakeHost(), self.folder).answer_library()[1]["tray"][0]["final"], variants[1]["id"])
+
+    def test_img2img_of_a_much_larger_picture_at_the_size_of_the_model(self):
+        """[FIX-046] Asked for, a picture larger than its model draws is worked on at the model's size and brought
+        back to its own; an ordinary one, and one asked for in full, are drawn as before."""
+        host = FakeHost()
+        works = Works(host, self.folder)
+        real, seen = host.finish, []
+        host.finish = lambda image, given, how: (seen.append(how["scale"]), real(image, given, how))[1]
+        works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 5, "width": 256, "height": 320}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        draft = works.answer_library()[1]["sheets"][0]["pictures"][0]
+
+        def redrawn(large, **body):
+            works.library.add(Image.new("RGBA", large, (9, 9, 9, 128)), dict(draft["params"], fixed="edit"), draft["sheet"], parent=draft["id"], kind="final", made_from=draft["id"])
+            self.assertEqual(works.answer_redraw(dict({"id": draft["id"], "prompt": "a dog", "seed": 3, "count": 1}, **body))[0], 200)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            job = works.answer_jobs()[1]["jobs"][-1]
+            self.assertEqual(job["state"], "done", job["error"])
+            made = works.library.get(job["pictures"][0])
+            self.assertEqual((made["width"], made["height"]), large, "always the picture's own size")
+            self.assertIsNotNone(works.library.alpha(made["id"]))
+            return seen[-1], made["params"]["redraw"].get("size")
+
+        usual = web.DEFAULTS
+        scale, size = redrawn((3000, 4000), size="model")
+        self.assertLess(abs(size[0] * size[1] / float(usual["width"] * usual["height"]) - 1), 0.02)
+        self.assertLess(abs(size[0] / float(size[1]) - 0.75), 0.01)
+        self.assertLess(scale, 1.0)
+        for size, body in (((3000, 4000), {}), ((3000, 4000), {"size": "full"}), ((3000, 4000), {"size": "huge"}), ((512, 640), {"size": "model"})):
+            self.assertEqual(redrawn(size, **body), (1.0, None))
+
+    def test_a_row_of_merge_is_one_batch_on_one_seed(self):
+        """[MODEL-088] Compare in Merge asks for one batch, a picture of each model on one seed, and is no part
+        of the form; what cannot be made is refused whole."""
+        host = FakeHost()
+        works = Works(host, self.folder)
+        a, b = host.models()[:2]
+        works.answer_sheet({"request": {"prompt": "the form", "model": a, "count": 1, "width": 256, "height": 256}})
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        form = works._saved()
+        row = [{"label": "A alone", "model": a}, {"label": "B alone", "model": b}]
+        asked = {"prompt": "a cat", "count": 4, "batch": 2, "seed": -1, "width": 256, "height": 256}
+        status, answer = works.answer_beside({"request": asked, "of": row})
+        self.assertEqual(status, 200, answer)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        made = [record for record in works.library.records() if record["sheet"] == answer["sheet"]]
+        self.assertEqual([(one["params"]["model"], one["params"]["compare"]) for one in made],
+                         [(a, {"at": 0, "labels": ["A alone", "B alone"]}), (b, {"at": 1, "labels": ["A alone", "B alone"]})])
+        self.assertEqual(set(one["params"]["seed"] for one in made), set([answer["seed"]]))
+        self.assertGreaterEqual(answer["seed"], 0)
+        self.assertEqual(works._saved(), form)
+        for body in (None, {}, {"request": asked, "of": row[:1]}, {"request": asked, "of": row * 5}, {"request": asked, "of": ["a", "b"]},
+                     {"request": dict(asked, prompt=" "), "of": row}, {"request": asked, "of": [row[0], dict(row[1], merge={"a": a, "b": b})]}):
+            status, answer = works.answer_beside(body)
+            self.assertEqual((status, bool(answer["error"])), (400, True), body)
+
+    def test_the_loras_of_the_picture_go_on_in_inpaint_and_outpaint(self):
+        """[FIX-045] What is drawn anew in a picture is drawn with its LoRAs, as they were written; one that is
+        gone is left out and named; taking a thing away, and asked for without, nothing is added."""
+        asked = []
+
+        class Host(FakeHost):
+            def repaint(self, image, mask, params, how):
+                asked.append(how["prompt"])
+                return FakeHost.repaint(self, image, mask, params, how)
+
+        works = Works(Host(), self.folder)
+        tags = "<lora:example_style:0@0,1@0.5>", "<lora:Example_Character:0.7:lbw=OUTALL>"
+
+        def drawn(made_with, way, **body):
+            works.answer_sheet({"request": {"prompt": made_with, "count": 1, "seed": 5, "width": 256, "height": 320}})
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            picture = works.answer_library()[1]["sheets"][0]["pictures"][0]
+            works.answer_mark({"id": picture["id"], "picked": True})
+            more = {"strokes": self.STROKE} if way == works.answer_repaint else {"sides": {"left": 64}}
+            status, answer = way(dict(dict(more, id=picture["id"], count=1, seed=2), **body))
+            self.assertEqual(status, 200, answer)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            job = works.answer_jobs()[1]["jobs"][-1]
+            self.assertEqual(job["state"], "done", job["error"])
+            params = works.library.get(job["pictures"][0])["params"]
+            return asked[-1], params.get("repaint") or params.get("extend"), (job.get("notes") or {}).get("loras_gone")
+
+        whole = "a cat, %s, %s" % tags
+        for way in (works.answer_repaint, works.answer_extend):
+            said, made, gone = drawn(whole, way, prompt="a red ball,", loras=True)
+            self.assertEqual((said, gone), ("a red ball, %s %s" % tags, None))
+            self.assertEqual((made["prompt"], made["loras"]), ("a red ball,", ["example_style", "Example_Character"]))
+            # Asked for without, or by a page that does not know of it: as before.
+            for body in ({"loras": False}, {}):
+                said, made, gone = drawn(whole, way, prompt="a red ball", **body)
+                self.assertEqual((said, "loras" in made, gone), ("a red ball", False, None))
+            # A picture with none: the very same words, so the same seed gives the same picture.
+            self.assertEqual(drawn("a cat", way, prompt="a red ball , ", loras=True)[0].strip(), "a red ball ,")
+            # One written in the words stays as it is there, and is not put twice.
+            self.assertEqual(drawn(whole, way, prompt="a ball <lora:EXAMPLE_style:0.2>", loras=True)[0], "a ball <lora:EXAMPLE_style:0.2>, %s" % tags[1])
+            said, made, gone = drawn("a cat <lora:lost one:1> %s" % tags[1], way, prompt="a ball", loras=True)
+            self.assertEqual((said, made["loras"], gone), ("a ball, %s" % tags[1], ["Example_Character"], ["lost one"]))
+        # Outpaint with no words of its own has the picture's, its LoRAs in them once; the lost one is left out there too.
+        said, made, gone = drawn("a cat <lora:lost one:1> %s" % tags[1], works.answer_extend, loras=True)
+        self.assertEqual((said.replace("  ", " "), gone), ("a cat %s" % tags[1], ["lost one"]))
+        # A thing taken away is drawn over with the words given alone.
+        said, made, gone = drawn(whole, works.answer_repaint, prompt="a floor", take=True, strength=0.3, loras=True)
+        self.assertEqual((said, "loras" in made), ("a floor", False))
 
     def test_a_spot_inside_a_region_starts_from_its_words(self):
         asked = []

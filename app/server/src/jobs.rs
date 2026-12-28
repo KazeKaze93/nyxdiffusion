@@ -366,6 +366,22 @@ impl Line {
         self.with(|jobs| jobs.iter().any(|job| !job.finished() && job.request.values().any(|value| any(value, wanted))))
     }
 
+    /// Every text the jobs that wait or run were asked for with: the ids of the pictures, films, sounds
+    /// and models they take are among them.
+    pub fn in_use(&self) -> std::collections::HashSet<String> {
+        fn names(value: &Value, into: &mut std::collections::HashSet<String>) {
+            match value {
+                Value::String(one) => _ = into.insert(one.clone()),
+                Value::Array(all) => all.iter().for_each(|one| names(one, into)),
+                Value::Object(all) => all.values().for_each(|one| names(one, into)),
+                _ => {}
+            }
+        }
+        let mut found = std::collections::HashSet::new();
+        self.with(|jobs| jobs.iter().filter(|job| !job.finished()).flat_map(|job| job.request.values()).for_each(|value| names(value, &mut found)));
+        found
+    }
+
     /// A remembered job by its id (`Queue.get`), as it is now.
     pub fn get(&self, id: &str) -> Option<Job> {
         self.with(|jobs| jobs.iter().find(|job| job.id == id).cloned())

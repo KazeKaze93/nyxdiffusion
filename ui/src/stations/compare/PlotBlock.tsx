@@ -5,7 +5,8 @@ import { SMALL_OUTLINE } from '@/components/ui/button'
 import { CardMark, useCardMarks } from '@/components/CardMark'
 import { LiveTile } from '@/components/LiveTile'
 import { active } from '@/components/Shell'
-import { Tile } from '@/components/Sheet'
+import { BatchMenu } from '@/components/BatchMenu'
+import { goingWords, oldestTrial, PinButton, Tile } from '@/components/Sheet'
 import { axisNamed, headingOf, lasting, paceOf, plotName } from '@/lib/axes'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -48,6 +49,7 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools, seen, onSe
   const [at, setAt] = useState<{ x: number; y: number; z: number } | null>(null)
   const [saving, setSaving] = useState(false)
   const linked = useLinkedZoom()
+  const last = useStore((state) => oldestTrial(state)?.id === sheet.id)
   const first = sheet.pictures[0]
   const matrix = first?.params.matrix
   // A card axis of a sheet names its cards: their marks go in the headings. Older sheets name
@@ -73,6 +75,7 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools, seen, onSe
   // The first cell with no picture yet is the one being made: cells are made row by row. Those
   // skipped on the way stay without one.
   const lacking = tables.flatMap((_, z) => rows.flatMap((__, y) => columns.flatMap((___, x) => (place(x, y, z) ? [] : [[x, y, z]]))))
+  const deleted = (x: number, y: number, z: number) => sheet.gone?.some((place) => place[0] === x && place[1] === y && place[2] === z)
   const next = job?.state === 'running' ? lacking[job.notes?.skipped ?? 0] : undefined
   const seedOfPlot = names.xname === 'Seed' || names.yname === 'Seed' || names.zname === 'Seed' ? undefined : first?.params.seed
 
@@ -127,6 +130,8 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools, seen, onSe
           ]
             .filter(Boolean)
             .join(' · ')}
+          {/* The last of the kept: what the next plot deletes of it, while it can still be kept. */}
+          {last && !job && <span data-going className={cn(sheet.deletable && 'text-warning')}> · {goingWords(sheet)}</span>}
         </span>
         {seedOfPlot !== undefined && (
           <button type="button" className="shrink-0 rounded text-xs tabular-nums text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring" title={t('Put this seed into the settings')} onClick={() => setRequest({ seed: seedOfPlot })}>
@@ -135,7 +140,7 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools, seen, onSe
         )}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           {first && !job && asked?.sent && lacking.length > 0 && (
-            <button type="button" className={TOOL} title={t('Its run was stopped or failed: make only what is missing')} onClick={() => void fillMatrix(sheet.id, seedOfPlot, lacking)}>
+            <button type="button" className={TOOL} title={sheet.gone?.length ? t('Deleted, or not made at all: make only what is missing') : t('Its run was stopped or failed: make only what is missing')} onClick={() => void fillMatrix(sheet.id, seedOfPlot, lacking)}>
               <SquareDashed aria-hidden />
               {t('Make the missing {0}', lacking.length)}
             </button>
@@ -163,6 +168,13 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools, seen, onSe
               <Download aria-hidden />
               {t('Save as PNG')}
             </button>
+          )}
+          {first && !job && (
+            <span className="flex items-center">
+              <PinButton sheet={sheet.id} />
+              <span className="w-2" />
+              <BatchMenu sheet={sheet} name={plotName(names)} />
+            </span>
           )}
           {tools}
         </span>
@@ -239,8 +251,9 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools, seen, onSe
                         <div
                           className="flex items-center justify-center text-center text-xs tabular-nums text-muted-foreground"
                           style={{ aspectRatio: `${width} / ${height}` }}
-                          title={job || preview ? undefined : t('Not made or abandoned')}
+                          title={job || preview ? undefined : deleted(x, y, z) ? t('This picture was deleted') : t('Not made or abandoned')}
                         >
+                          {!preview && deleted(x, y, z) && t('deleted')}
                         </div>
                       )}
                     </div>

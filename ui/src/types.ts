@@ -1019,6 +1019,8 @@ export interface Picture {
     unended?: number
     imported?: string
     matrix?: Matrix
+    /** A picture of a row of Merge: its place in it, and what each of the row was made with. */
+    compare?: { at: number; labels: string[] }
     /** The words as written, apart from what the cards added; there when the sheet was asked with the form. */
     own?: { prompt: string; negative: string }
     /** The cards its {sg:...} tokens drew for this picture, in the order of the tokens. */
@@ -1081,6 +1083,8 @@ export interface Picture {
   mesh?: { vertices: number; faces: number }
   /** For a film on a sheet of films: its newest finished version, or ''. */
   finished?: string
+  /** The steps of that version. */
+  finishedSteps?: number
   /** The seconds it took to make, loading the model included; none for one taken in or made before this was kept. */
   took?: number
   /** Shown as it looked at half of its steps; carried on to the end in the background. */
@@ -1090,7 +1094,7 @@ export interface Picture {
   /** In the tray: the picture finished from this one last, or ''. */
   final?: string
   /** On a sheet and in the tray: what was done to make that one, or '' for nothing yet. */
-  last?: '' | 'finished' | 'fixed' | 'lettered'
+  last?: '' | 'draft' | 'finished' | 'fixed' | 'lettered'
   /** In the tray: the newest version with no lettering on it, the picture itself when there is none. */
   clean?: string
   /** In the tray: what was done to make that version, 'draft' for the picture itself. */
@@ -1284,6 +1288,10 @@ export interface Sheet {
   deletes?: string[]
   /** All of it was brought in from outside: it takes no place among the kept ones. */
   taken?: boolean
+  /** An X/Y/Z plot or a comparison of Merge: kept apart from the batches of Generate, as many of them. */
+  trial?: boolean
+  /** The places ([x, y, z]) of its pictures that were deleted. */
+  gone?: number[][]
 }
 
 /** What the data folder holds, counted when Statistics is opened. */
@@ -1366,7 +1374,7 @@ export interface Job {
   each?: number
   cards?: CardRef[]
   /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `skipped`: its pictures left out while they were made. */
-  notes?: { plain?: number; gone?: string; lost?: boolean; why?: string[]; skipped?: number; file?: string; kind?: 'checkpoints' | 'loras' }
+  notes?: { plain?: number; gone?: string; lost?: boolean; moved?: boolean; loras_gone?: string[]; why?: string[]; skipped?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
   /** The words it was asked for with, as written; '' when it has none. */
@@ -1408,6 +1416,8 @@ export interface Version {
   finish?: Partial<FinishHow>
   /** The seconds it took to make, when it was kept. */
   took?: number
+  /** An older version put on top again. */
+  again?: boolean
 }
 
 /** One stroke of the brush over a picture, in its pixels. With `colour` (#rrggbb) it paints
@@ -1535,7 +1545,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-look' | 'krea-pose'
+export type KitId = 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'
@@ -1654,9 +1664,9 @@ export interface CatalogFont {
 }
 
 /** Where a file from Hugging Face can go: the host's folder of each kind. */
-export type HubKind = ModelKind | 'diffusion_models' | 'text_encoders' | 'vae' | 'controlnet' | 'upscale_models'
+export type HubKind = ModelKind | 'diffusion_models' | 'text_encoders' | 'clip_vision' | 'vae' | 'controlnet' | 'upscale_models'
 /** Where any downloaded file can go. */
-export type FileKind = HubKind | 'ultralytics_bbox' | 'clip_vision' | 'other'
+export type FileKind = HubKind | 'ultralytics_bbox' | 'other'
 
 /** A repository on Hugging Face, as the search lists it. */
 export interface HubItem {

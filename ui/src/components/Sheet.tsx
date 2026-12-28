@@ -711,15 +711,25 @@ const SMALL_BUTTON =
 /** How many of the newest batches Results show (library.KEEP_SHEETS). */
 const SHOWN_BATCHES = 12
 
+type Kept = { sheets: SheetData[]; keep: number }
 /** The batch the next generation deletes drafts of: the last of the kept. Batches brought in from
- * outside take no place among them. */
-const oldestKept = ({ sheets, keep }: { sheets: SheetData[]; keep: number }) => (keep > 0 ? sheets.filter((sheet) => !sheet.taken)[keep - 1] : undefined)
+ * outside take no place among them; plots and comparisons are counted apart (oldestTrial). */
+const oldestKept = ({ sheets, keep }: Kept) => (keep > 0 ? sheets.filter((sheet) => !sheet.taken && !sheet.trial)[keep - 1] : undefined)
+/** The X/Y/Z plot or comparison of Merge the next one deletes drafts of. */
+export const oldestTrial = ({ sheets, keep }: Kept) => (keep > 0 ? sheets.filter((sheet) => sheet.trial)[keep - 1] : undefined)
+/** What the next one of its kind deletes of a batch that is the last of the kept. */
+export const goingWords = (sheet: SheetData) =>
+  !sheet.deletable
+    ? t('nothing here will be deleted')
+    : sheet.trial
+      ? t('the next plot or comparison deletes {0} {0|draft|drafts}', sheet.deletable)
+      : t('the next generation deletes {0} {0|draft|drafts}', sheet.deletable)
 
 /** How many batches there are of those kept, and at the limit what the next one deletes; a press explains. */
 function BatchHistory() {
   const keep = useStore((state) => state.keep)
   // One older than they are is there by its pin alone: it takes no place of theirs.
-  const count = useStore((state) => Math.min(state.sheets.filter((sheet) => !sheet.taken).length, SHOWN_BATCHES))
+  const count = useStore((state) => Math.min(state.sheets.filter((sheet) => !sheet.taken && !sheet.trial).length, SHOWN_BATCHES))
   const some = useStore((state) => state.sheets.length > 0)
   const cleared = useStore((state) => state.sheets.filter((sheet) => state.clearedSheets.includes(sheet.id)).length)
   const oldest = useStore(oldestKept)
@@ -771,6 +781,7 @@ function BatchHistory() {
             : keep > 0
               ? t('Results show the {0} newest batches, the older ones are in Library. The drafts of the {1} newest are kept.', SHOWN_BATCHES, keep)
               : t('Results show the {0} newest batches, the older ones are in Library. No draft is deleted by itself.', SHOWN_BATCHES)}
+          {keep > 0 && ` ${t('X/Y/Z plots and comparisons of Merge are counted apart, as many of them.')}`}
           {leaving.length > 0 && (
             <div data-leaving className="mt-3 flex flex-col gap-2">
               <span className="text-warning">{t('The next generation deletes {0} {0|draft|drafts}:', leaving.length)}</span>
@@ -930,7 +941,7 @@ const CORNER =
   'flex size-[26px] items-center justify-center rounded-md bg-overlay/70 text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** What was done to a picture last, on its tile. */
-const MADE_WORDS = { finished: t('Hires fix'), fixed: t('Fixed'), lettered: t('Lettered') }
+const MADE_WORDS = { draft: t('Draft'), finished: t('Hires fix'), fixed: t('Fixed'), lettered: t('Lettered') }
 
 /** A quick action over a picture: glass, readable whatever the picture. */
 const GLASS =
@@ -1112,11 +1123,16 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
   )
 }
 
+/** Under a picture of a plot or of a comparison: what it is there. */
+const placeOf = ({ params: { matrix, compare } }: Picture) => (matrix ? placeName(matrix) : (compare?.labels[compare.at] ?? ''))
+
 /** What tells a sheet from its neighbours: the user's own words, its axes, or what it is like. */
 function naming(sheet: SheetData): { what: string; more: string } {
   const first = sheet.pictures[0]
   const matrix = first?.params.matrix
   if (matrix) return { what: plotName(matrix), more: t('X/Y/Z plot · seed {0}', String(first.params.seed ?? '')) }
+  const compare = first?.params.compare
+  if (compare) return { what: compare.labels.join(' · '), more: t('Compare · seed {0}', String(first.params.seed ?? '')) }
   if (first?.parent) return { what: t('Like seed {0}', String(first.params.seed ?? '')), more: '' }
   if (first?.params.imported !== undefined) return { what: t('Taken in: {0}', first.params.imported || t('a picture')), more: '' }
   // The words as written, apart from what the cards added, when the picture keeps them apart.
@@ -1217,7 +1233,7 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
         rejected ? t('{0} rejected', rejected) : '',
         took ? t('made in {0}', lasting(took)) : '',
         // The oldest of the kept sheets: what the next sheet deletes of it, by the server's count.
-        oldest ? (sheet.deletable ? t('the next generation deletes {0} {0|draft|drafts}', sheet.deletable) : t('nothing here will be deleted')) : '',
+        oldest ? goingWords(sheet) : '',
       ]
         .filter(Boolean)
         .join(' · ')
@@ -1267,16 +1283,16 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
         style={{ gap: GAP, justifyContent: fit ? 'center' : undefined, gridTemplateColumns: across ? `repeat(${across}, minmax(0, ${Math.max(size, room ? Math.min(room.width / across, (room.height / 2) * ratio) : size)}px))` : fit ? `repeat(${fit.columns}, ${fit.width}px)` : `repeat(auto-fill, minmax(min(100%, ${size}px), 1fr))` }}
       >
         {(across ? inPlaces(sheet.pictures) : sheet.pictures).map((picture) =>
-          picture.params.matrix ? (
+          picture.params.matrix || picture.params.compare ? (
             <figure
               key={picture.id}
               className="flex min-w-0 flex-col gap-1"
               // In its own cell, so that a picture missing or still to come leaves its place empty.
-              style={across ? { gridColumn: picture.params.matrix.x + 1, gridRow: (picture.params.matrix.z ?? 0) * picture.params.matrix.ys.length + picture.params.matrix.y + 1 } : undefined}
+              style={across && picture.params.matrix ? { gridColumn: picture.params.matrix.x + 1, gridRow: (picture.params.matrix.z ?? 0) * picture.params.matrix.ys.length + picture.params.matrix.y + 1 } : undefined}
             >
               <Tile picture={picture} sheet={sheet} large={large} />
-              <figcaption className="truncate text-xs tabular-nums text-muted-foreground" title={placeName(picture.params.matrix)}>
-                {placeName(picture.params.matrix)}
+              <figcaption className="truncate text-xs tabular-nums text-muted-foreground" title={placeOf(picture)}>
+                {placeOf(picture)}
               </figcaption>
             </figure>
           ) : (
@@ -1293,7 +1309,7 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
 }
 
 /** The pin of a batch, on its line. */
-function PinButton({ sheet }: { sheet: string }) {
+export function PinButton({ sheet }: { sheet: string }) {
   const pinned = useStore((state) => state.pinned === sheet)
   const label = pinned ? t('Unpin') : t('Pin beside the new ones')
   return (
@@ -1320,7 +1336,7 @@ export function gathered(sheets: SheetData[], may: (sheet: SheetData) => boolean
     run = []
   }
   for (const sheet of sheets) {
-    if (sheet.pictures.length === 1 && !sheet.pictures[0].params.matrix && may(sheet)) run.push(sheet)
+    if (sheet.pictures.length === 1 && !sheet.trial && may(sheet)) run.push(sheet)
     else {
       close()
       groups.push([sheet])
@@ -1517,6 +1533,8 @@ function SheetList({ alone }: { alone: boolean }) {
   const words = useStore((state) => state.request?.prompt ?? '')
   // What the next batch deletes: the last of the kept, counted with those off the screen.
   const oldest = useStore((state) => oldestKept(state)?.id ?? '')
+  const oldTrial = useStore((state) => oldestTrial(state)?.id ?? '')
+  const plots = useStore((state) => state.matrixAsked)
   const known = new Set(sheets.map((sheet) => sheet.id))
   // Asked for and not begun: no picture of it is in the library yet. A film, a sound or a 3D model
   // being made has a sheet too, and its place is on its own station.
@@ -1695,14 +1713,14 @@ function SheetList({ alone }: { alone: boolean }) {
           key={job.sheet}
           room={auto && lead === job.sheet ? room : undefined}
           sheet={{ id: job.sheet, created: 0, pictures: [] }}
-          waiting={{ what: job.kind === 'like' ? t('More like one of the pictures') : job.kind === 'matrix' ? t('X/Y/Z plot') : (job.words ?? words) }}
+          waiting={{ what: job.kind === 'like' ? t('More like one of the pictures') : job.kind === 'matrix' ? (plots[job.sheet] ? t('X/Y/Z plot') : t('Compare')) : (job.words ?? words) }}
         />
       ))}
       {gathered(sheets, (sheet) => !running.has(sheet.id) && sheet.id !== lead && sheet.id !== order[0]).map((group) =>
         group.length > 1 ? (
           <Singles key={`singles-${group[group.length - 1].id}`} sheets={group} />
         ) : (
-          <SheetBlock key={group[0].id} sheet={group[0]} room={auto && lead === group[0].id ? room : undefined} oldest={group[0].id === oldest} />
+          <SheetBlock key={group[0].id} sheet={group[0]} room={auto && lead === group[0].id ? room : undefined} oldest={group[0].id === oldest || group[0].id === oldTrial} />
         ),
       )}
       <div ref={spacer} aria-hidden className="-mt-4 shrink-0" style={{ height: extra.current }} />
