@@ -573,7 +573,7 @@ mod tests {
             ("text_encoder_2/model.safetensors", &none, "", "text_encoders"),
             ("split_files/text_encoders/umt5_xxl_fp8.safetensors", &none, "", "text_encoders"),
             ("t5xxl_fp16.safetensors", &none, "", "text_encoders"),
-            // [MODEL-057] An image encoder lies in a folder of its own.
+            // [MODEL-099] An image encoder lies in a folder of its own.
             ("split_files/clip_vision/dino_v3_vit_l.safetensors", &none, "image-to-3d", "clip_vision"),
             ("clip_vision/dino_v3_vit_h16_fp16.safetensors", &none, "", "clip_vision"),
             ("split_files/clip_vision/clip_vision_h.safetensors", &none, "", "clip_vision"),
