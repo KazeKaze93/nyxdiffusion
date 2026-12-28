@@ -4194,7 +4194,7 @@ class ComfyHost(Host):
         return patched, positive, negative
 
     def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None,
-                early=None, resume=None, last_text=False, seeds=None, subseeds=None, turns=0):
+                early=None, resume=None, last_text=False, seeds=None, subseeds=None, turns=0, capture=None):
         """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
         the page, and the noise can be a mix of the noises of two seeds, which is how a picture
         "like" the one of a seed is made.
@@ -4208,7 +4208,8 @@ class ComfyHost(Host):
         with a variation): a batch of pictures, one for each, `seed` the first
         (nyxdiffusion.batching); each starts from the noise its seed gives alone, and the caller
         has _NoisePerPicture on for the noise of the steps. turns: a masked pass whose spot is brought to
-        agree with what is around it, so many turns before each step (nyxdiffusion.around)."""
+        agree with what is around it, so many turns before each step (nyxdiffusion.around).
+        capture: a nyxdiffusion.attention_maps.Capture that reads where each word acts."""
         import comfy.sample
         import comfy.utils
         import latent_preview
@@ -4267,6 +4268,8 @@ class ComfyHost(Host):
         family = self._drawing_family()
         ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
         model = size_shifted(model, family, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio)
+        if capture is not None:
+            model = capture.attach(model)  # after every other patch: it reads the call that is made
         # DeepCache and Spectrum keep what the steps before worked out: a picture carried on
         # would start without it, so a sheet with either is made whole at once.
         parts = (early is not None or resume is not None) and switch is None and latent.get("noise_mask") is None \
@@ -4357,6 +4360,8 @@ class ComfyHost(Host):
             if prompt_syntax.has_steps(positive) or prompt_syntax.has_steps(negative):
                 model.model_options["transformer_options"][prompt_syntax.FULL_SIGMAS_KEY] = [float(one) for one in sigmas]
             switch = dict(switch, model=prompt_syntax.with_steps(switch["model"], switch["positive"], switch["negative"], full_sigmas=sigmas))
+            if capture is not None:
+                switch["model"] = capture.attach(switch["model"])
             sampler = comfy.samplers.sampler_object(request["sampler"])
             begun = comfy.sample.sample_custom(model, noise, float(request["cfg"]), sampler, sigmas[:cut + 1], positive, negative,
                                                latent_image, noise_mask=latent.get("noise_mask"), callback=callback,
@@ -5150,7 +5155,43 @@ class ComfyHost(Host):
         made = self._on_queue(lambda: self._made(params, params, references, family, resume=unpack_state(state)), stopped)
         return None if made is None or stopped() else made[0][0]
 
-    def _made(self, request, params, references, family, early=None, resume=None, batch=None):
+    def word_maps(self, params, stopped):
+        """The picture of `params` (references opened) made once more with its attention read
+        (nyxdiffusion.attention_maps). Turbo's engine has no attention to read: it is left out."""
+        from . import attention_maps
+
+        params = dict((key, value) for key, value in params.items() if key not in ("turbo", "early", "batch"))
+        references = params.get("_references") or []
+        kind = self.family(self._checkpoint_for(params.get("model"))) or ""
+        if kind not in attention_maps.FAMILIES:
+            raise RuntimeError(self.no_word_maps(params.get("model")))
+        self._check_sampling(params)
+        self._check_mix(params.get("model"), params.get("mix"))
+        capture = attention_maps.Capture(kind)
+
+        def work():
+            made = self._made(params, params, references, kind if references else None, capture=capture)
+            return None if made is None else dict(capture.finish(), image=made[0][0])
+
+        try:
+            found = self._on_queue(work, stopped)
+        finally:
+            capture.let_go()
+        if found is None or stopped():
+            return None
+        found["maps"] = attention_maps.picture_of(found["maps"])
+        return found
+
+    def no_word_maps(self, model):
+        from . import attention_maps
+
+        name = self._checkpoint_for(model)
+        kind = self.family(name) or ""
+        if kind in attention_maps.FAMILIES:
+            return ""
+        return "Where the words acted can be shown for %s, not for %s." % (attention_maps.NAMED, name)
+
+    def _made(self, request, params, references, family, early=None, resume=None, batch=None, capture=None):
         """The pictures of one pass of generate(): ([pictures], checkpoint, state to go on from or
         None). One picture of `params`, or with `batch` (a params for each, the first `params`)
         those of a pass of several (nyxdiffusion.batching)."""
@@ -5170,9 +5211,12 @@ class ComfyHost(Host):
         looks = [one for one in references if one["kind"] in LOOKS]
         model, vae, positive, negative = self._conditioning(request.get("model"), words["prompt"], words["negative"],
                                                             request.get("steps") or 25, request.get("mix"), looks)
+        looks_read = len(looks) if family in EDIT_FAMILIES else 0
         if family in EDIT_FAMILIES:
             looks = []  # read with the words
         model, positive, negative = self._regional(model, positive, negative, request, width, height)
+        if capture is not None:
+            self._reads(capture, model, words["prompt"], request, looks_read)
         encoded = sampling.run_pass("conditioning", chosen, {"positive": positive, "negative": negative}, ctx)
         positive, negative = encoded["positive"], encoded["negative"]
         ctx["vae"] = vae
@@ -5213,7 +5257,7 @@ class ComfyHost(Host):
                 samples = self._sample(model, positive, negative, latent, request, params["seed"],
                                        subseed=params.get("subseed"), strength=float(variation or 0.0),
                                        switch=second,
-                                       early=early, resume=resume, seeds=seeds, subseeds=subseeds)
+                                       early=early, resume=resume, seeds=seeds, subseeds=subseeds, capture=capture)
         finally:
             # Whatever stopped the pass: the adapter is in the loaded model itself, not in a clone.
             if looks and family == "anima":
@@ -5233,6 +5277,25 @@ class ComfyHost(Host):
             if transparent:
                 return kept([self._with_alpha(vae, samples)]), self._checkpoint, self._kept if early is not None else None
             return kept([self._picture(vae, samples[-1:])]), self._checkpoint, self._kept if early is not None else None
+
+    def _reads(self, capture, model, prompt, request, looks):
+        """Tell a capture which tokens each word of the pass has, as _worded and _regional encode
+        them."""
+        from . import attention_maps, lora_steps, masked_lora, regions
+
+        clip = self._models(self._checkpoint_for(request.get("model")))[1]
+        steps = int(request.get("steps") or 25)
+        text = split_loras(lora_steps.split(prompt, steps)[0])[0]
+        capture.texts = attention_maps.read_words(clip, text, steps, capture.family)
+        if looks:
+            # The words that tell the model of its references are ours, not the user's.
+            longer = attention_maps.read_words(clip, split_loras(lora_steps.split("%s %s" % (prompt.rstrip(), LOOK_WORDS[min(2, looks)]), steps)[0])[0],
+                                               steps, capture.family)
+            capture.texts = [dict(one, length=other["length"]) for one, other in zip(capture.texts, longer)]
+        capture.regions = (model.model_options.get("transformer_options") or {}).get(regions.HELD)
+        if capture.regions is not None:
+            for words in request["regions"]["prompts"]:
+                capture.inside.append(attention_maps.read_words(clip, split_loras(masked_lora.split_tags(words)[0])[0], 1, capture.family)[0])
 
     def enlarge(self, image, scale, upscaler):
         """The picture enlarged by the chosen upscaler alone, at finish()'s size: no model pass."""

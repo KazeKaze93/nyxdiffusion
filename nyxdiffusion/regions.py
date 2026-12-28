@@ -24,6 +24,8 @@ from .words import join as join_words
 
 # In a pass's transformer_options: which each of its rows is, where the numbers of the call do not tell.
 KINDS = "nyxd_kinds"
+# There too: the regions themselves, for what reads the attention they make (nyxdiffusion.attention_maps).
+HELD = "nyxd_regions"
 
 
 def kinds_of(options):
@@ -310,6 +312,7 @@ class Regions(object):
         self.most_tokens = int(most_tokens)
         self._layers = {}  # type: Dict[Tuple[int, int, str], Any]
         self.calls = {"attn2": 0, "attn1": 0, "bounded": 0}
+        self.watch = None  # nyxdiffusion.attention_maps: told of each cross-attention made here
         self._torch = torch
 
     def __deepcopy__(self, memo):
@@ -425,6 +428,8 @@ class Regions(object):
         biases = [self.cross_bias(tokens, self.owners(base, kind), extra_options, q.device, q.dtype).expand(rows, 1, -1, -1)
                   for kind in kinds]
         bias = torch.cat(biases, 0)
+        if self.watch is not None:
+            self.watch(q, k, heads, bias, extra_options, base=base)
         out = F.scaled_dot_product_attention(self._heads(q, heads), self._heads(k, heads), self._heads(v, heads), attn_mask=bias)
         return out.transpose(1, 2).reshape(batch, tokens, inner)
 
@@ -492,6 +497,7 @@ class Regions(object):
                         count += 1
         if not count:
             raise RuntimeError("This model has no cross-attention blocks of the kind regions work on.")
+        patcher.model_options.setdefault("transformer_options", {})[HELD] = self
         return count
 
 
@@ -525,6 +531,7 @@ class JointRegions(object):
         self.strength = float(strength)
         self._cache = {}  # type: Dict[Any, Any]
         self.calls = {"joint": 0, "text": 0, "cross": 0, "plain": 0}
+        self.watch = None  # as Regions'
         self._torch = torch
 
     def __deepcopy__(self, memo):
@@ -618,6 +625,8 @@ class JointRegions(object):
                 given = given.unsqueeze(1 if given.ndim == 3 else 0)
             bias = bias + given.to(q.dtype)
         self.calls[forms[0]] += 1
+        if self.watch is not None and forms[0] != "text":
+            self.watch(q, k, heads, bias, options)
         try:
             from comfy.ldm.modules.attention import attention_pytorch
         except ImportError:  # outside ComfyUI (the tests): the same with torch alone
@@ -633,7 +642,8 @@ class JointRegions(object):
         def override(func, *args, **kwargs):
             return attend(func, *args, **kwargs)
 
-        patcher.model_options.setdefault("transformer_options", {})["optimized_attention_override"] = override
+        options = patcher.model_options.setdefault("transformer_options", {})
+        options["optimized_attention_override"], options[HELD] = override, self
 
 
 def text_owners(lengths, pad_front=0, pad_back=0):
