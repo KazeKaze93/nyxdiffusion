@@ -203,16 +203,14 @@ fn nothing_is_switched_to_a_copy_that_differs() {
     let desk = desk("differs");
     ask(&desk.root, &desk.code, &desk.there()).unwrap();
     let spoil = |path: PathBuf, text: &'static str| {
-        let once = AtomicBool::new(false);
-        run_with(&desk.root, &Going::default(), &move |step, _| {
-            if step == "compare" && !once.swap(true, Ordering::SeqCst) {
+        run_with(&desk.root, &Going::default(), &move |step, name| {
+            // Of this very file: the others are compared beside it, in any order.
+            if step == "compare" && name == Path::new("styles/Мои стили.csv") {
                 std::fs::write(&path, text)?;
             }
             Ok(())
         }).unwrap_err()
     };
-    // Whichever file is compared first, this one is compared after the change or has been already;
-    // so both a size and the bytes are tried on the last of the list.
     assert!(spoil(desk.there().join("styles/Мои стили.csv"), "name.prompt").contains("not the same"));
     assert_eq!(spoil(desk.library().join("images/late.png"), "made meanwhile"), CHANGED);
     assert_eq!(desk.here(), desk.library());
@@ -239,6 +237,19 @@ fn two_moves_at_once_are_one() {
     }).unwrap();
     assert_eq!(second.into_inner().unwrap(), [Err(ALREADY.to_string()), Err(ALREADY.to_string())]);
     assert_eq!(desk.here(), desk.there());
+}
+
+/// [STORAGE-044] A process started during a move has its lock too, for a moment after the move ended:
+/// the next try was told that the library is being moved already.
+#[test]
+fn a_move_that_ended_does_not_hold_up_the_next() {
+    let desk = desk("ended");
+    let first = Alone::with(&desk.root).unwrap();
+    let of_a_child = first.0.try_clone().unwrap();
+    assert_eq!(Alone::with(&desk.root).err().as_deref(), Some(ALREADY));
+    drop(first);
+    assert!(Alone::with(&desk.root).is_ok());
+    drop(of_a_child);
 }
 
 #[cfg(windows)]
