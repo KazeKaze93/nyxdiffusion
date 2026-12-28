@@ -2652,9 +2652,14 @@ async fn jobs_list(State(shared): State<Shared>) -> Response {
 }
 
 /// POST /jobs/cancel (Works.answer_cancel): a waiting job is dropped; one the engine holds is
-/// told to stop, a running one interrupted.
+/// told to stop, a running one interrupted. {waiting: [ids]}: those of them that still wait are
+/// dropped, and nothing that has begun is touched.
 async fn jobs_cancel(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
+    if let Some(ids) = given.get("waiting").and_then(Value::as_array) {
+        let ids: Vec<String> = ids.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        return answered(200, json!({"jobs": shared.line.drop_waiting(&ids)}));
+    }
     let id = given.get("job").filter(|value| library::truthy(Some(value))).map(py::py_str).unwrap_or_default();
     engine_gone(&shared);
     match shared.line.cancel(&id) {

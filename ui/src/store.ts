@@ -430,6 +430,8 @@ name`. */
   /** A picture described in sentences by the captioner, put at the end of Compose's own words. */
   putDescription: (from: Blob | { id: string }) => Promise<void>
   cancel: (job: string) => Promise<void>
+  /** Take jobs that wait out of the queue; one that has begun meanwhile goes on. */
+  dropWaiting: (jobs: string[]) => Promise<void>
   /** Whether the library took it; a failure is said. */
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<boolean>
   /** How many marks the library took. */
@@ -2635,6 +2637,15 @@ ${one.name}`, one])) } }))
     cancel: async (job) => {
       try {
         await api.cancel(job)
+        watch()
+      } catch (error) {
+        fail(error)
+      }
+    },
+    dropWaiting: async (ids) => {
+      try {
+        const gone = new Set((await api.dropWaiting(ids)).jobs.map((job) => job.id))
+        set({ jobs: get().jobs.map((job) => (gone.has(job.id) ? { ...job, state: 'cancelled' as const } : job)) })
         watch()
       } catch (error) {
         fail(error)

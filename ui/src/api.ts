@@ -357,6 +357,8 @@ export const api = {
   favouriteCard: (source: string, name: string, favourite: boolean) =>
     post<{ source: string; name: string; favourite: boolean }>('/cards/favourite', { source, name, favourite }),
   cancel: (job: string) => post<{ job: Job }>('/jobs/cancel', { job }),
+  /** Those of them that still wait are taken out; the answer names them. */
+  dropWaiting: (waiting: string[]) => post<{ jobs: Job[] }>('/jobs/cancel', { waiting }),
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected' | 'station'>>) =>
     post<{ picture?: Picture; cleared?: boolean; sheets?: Sheet[]; tray: Picture[] }>('/mark', { id, ...changes }),
   /** What a picture file says of how it was made; nothing is written. */

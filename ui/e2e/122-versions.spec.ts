@@ -80,12 +80,14 @@ test('[FIX-043] Hires fix again from the menu: with the settings of now, from th
   await results(page)
   const tile = page.getByRole('main').getByRole('button', { name: /^Seed / }).first()
   const panel = page.getByRole('dialog', { name: 'Hires fix' })
+  // A file before this one may have left another size in the form.
+  const [size] = await versionsOf(request, id)
   const press = async (name: string, scale: string) => {
     await tile.click({ button: 'right' })
     await page.getByRole('menuitem', { name, exact: true }).click()
     await panel.getByRole('spinbutton', { name: 'Upscale by' }).fill(scale)
     await page.keyboard.press('Tab')
-    await expect(panel).toContainText(`${896 * Number(scale)} × ${1152 * Number(scale)}`)
+    await expect(panel).toContainText(`${size.width * Number(scale)} × ${size.height * Number(scale)}`)
     await panel.getByRole('button', { name: 'Hires fix', exact: true }).click()
     await expect(panel).toHaveCount(0)
     await settled(request)

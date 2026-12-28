@@ -14,6 +14,7 @@ import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
 import { useHeaderPlace } from '@/lib/headerPlace'
+import { useMessagePlace } from '@/lib/messagePlace'
 import { canUndo, leave, undo, useMessages, type Said } from '@/lib/messages'
 import { arrive } from '@/lib/motion'
 import { detailerName, detailsOn, finishingSentence, plainWay } from '@/lib/loras'
@@ -26,6 +27,7 @@ import { STATIONS } from '@/components/Rail'
 import { TourHint } from '@/components/Tour'
 import { WatchedSign } from '@/components/Watched'
 import { openWatching } from '@/lib/watching'
+import { nameOf, QueuePill } from '@/components/Queue'
 import { DownloadsPill } from '@/stations/civitai/LeftParts'
 import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
@@ -91,6 +93,10 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   mesh: t('3D model'),
   addon_tool: t('Tool of an add-on'),
 }
+
+/** What a job is, in a few words. One that says in words of its own what it does is named by them. */
+export const jobName = (job: Job) =>
+  (['card_pictures', 'adjust', 'addon_tool', 'merge_save', 'lora_extract'].includes(job.kind) && job.label) || (JOB_WORDS[job.kind] ?? t('Picture'))
 
 /** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a
  * run of card pictures waits for it says so. */
@@ -196,10 +202,12 @@ export function TopBar() {
       {fromAddon ? (
         <>
           <AddonStationMenu />
+          <QueuePill />
           <WatchedSign />
         </>
       ) : options && (
         <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-3">
+          <QueuePill />
           <WatchedSign />
           <DownloadsPill />
           <QuickFindButton />
@@ -241,6 +249,13 @@ const NOTICE_MS = 5000
 
 const MESSAGE = 'pointer-events-auto flex max-w-full items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-sm leading-snug shadow-lg'
 
+/** What a job that failed was, by its own words when it has some, and why. */
+const failure = (job: Job) => {
+  const words = (job.words ?? '').replace(/\s+/g, ' ')
+  const what = words ? `${nameOf(job)} “${words.length > 60 ? `${words.slice(0, 60).trim()}…` : words}”` : nameOf(job)
+  return t('Not made: {0}. {1}', what, job.error)
+}
+
 /** The errors and the notices, floating over the bottom of the work area: they move nothing.
  * They lie over the large view too, so that a notice of something done there can be undone
  * there. The newest stands lowest; an error lies under them all. The bar of a selection stays free
@@ -248,13 +263,11 @@ const MESSAGE = 'pointer-events-auto flex max-w-full items-start gap-3 rounded-m
 export function Message() {
   const error = useStore((state) => state.error)
   const said = useMessages((state) => state.said)
-  const failed = useStore((state) => {
-    const last = state.jobs[state.jobs.length - 1]
-    return last?.state === 'failed' ? last : undefined
-  })
+  // One that failed among others is told too: those after it would hide it.
+  const failed = useStore((state) => state.jobs.findLast((job) => job.state === 'failed' && !job.passed))
   const report = reportProblem()
   const [closed, setClosed] = useState('') // the failed job whose message was closed
-  const wrong = error || (failed && failed.id !== closed ? t('The last job failed. {0}', failed.error) : '')
+  const wrong = error || (failed && failed.id !== closed ? failure(failed) : '')
   // None leaves while one is pointed at or has the focus: they would move under the pointer.
   const [held, setHeld] = useState(false)
   // One that went from under the pointer or the focus holds the rest no longer.
@@ -264,6 +277,8 @@ export function Message() {
     if (count < counted.current) setHeld(false)
     counted.current = count
   }, [count])
+  const place = useRef<HTMLDivElement>(null)
+  useMessagePlace(place, held, count)
   if (!count) return null
   const close = () => {
     if (failed) setClosed(failed.id)
@@ -274,6 +289,7 @@ export function Message() {
   const first = cut < 0 ? wrong : wrong.slice(0, cut + 1)
   return (
     <div
+      ref={place}
       onPointerOver={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}

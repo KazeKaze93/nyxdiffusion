@@ -124,7 +124,7 @@ test('[SHELL-031] Report a problem is in the main window: Diagnostics, Ctrl+K an
   const told = () => page.evaluate(() => (globalThis as unknown as { __told: unknown[] }).__told.length)
   await page.route('**/nyxdiffusion/jobs', (route) => route.fulfill({ json: { jobs: [FAILED] } }))
   await open(page)
-  const wrong = page.getByRole('alert').filter({ hasText: 'The last job failed.' })
+  const wrong = page.getByRole('alert').filter({ hasText: 'Not made: Picture.' })
   await wrong.getByRole('button', { name: 'Report a problem…' }).click()
   expect(await told()).toBe(1)
   await page.keyboard.press('Control+k')
@@ -140,7 +140,7 @@ test('[SHELL-031] Report a problem is in the main window: Diagnostics, Ctrl+K an
 test('[SHELL-031] outside the app, in a browser, there is no such window and no such button', async ({ page }) => {
   await page.route('**/nyxdiffusion/jobs', (route) => route.fulfill({ json: { jobs: [FAILED] } }))
   await open(page)
-  await expect(page.getByRole('alert').filter({ hasText: 'The last job failed.' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: 'Not made: Picture.' })).toBeVisible()
   await go(page, 'Diagnostics')
   await expect(page.getByRole('button', { name: 'Report a problem…' })).toHaveCount(0)
 })
