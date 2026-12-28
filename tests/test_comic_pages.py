@@ -53,6 +53,59 @@ class ComicPagesTest(unittest.TestCase):
                     found[os.path.relpath(os.path.join(folder, name), self.comics).replace("\\", "/")] = handle.read()
         return found
 
+    def test_a_page_made_anew_while_the_old_one_is_encoded_is_the_one_shown(self):
+        """[LETTER-055] After a start the page is made without its pictures, then with them: the
+        first, asked for in between, was kept for the second, and its panels stood empty."""
+        for which in ("original", "thumb"):
+            with self.subTest(which):
+                full = self.page("red")
+                empty = {"page": dict(full["doc"], panels={})}
+                made = self.lettering.answer_page_compose(empty)[1]["session"]
+                session = self.lettering.get_session(made)
+                read = self.lettering.session_thumb if which == "thumb" else lambda one: self.lettering.session_png(one, "original")
+                name, encode = ("thumbnail_jpeg", self.lettering.thumbnail_jpeg) if which == "thumb" else ("save", Image.Image.save)
+                where = self.lettering if which == "thumb" else Image.Image
+                turned = []
+
+                def between(image, *args, **more):
+                    if not turned:
+                        turned.append(True)
+                        self.lettering.answer_page_compose({"page": full["doc"], "session": made})
+                    return encode(image, *args, **more)
+
+                with mock.patch.object(where, name, between):
+                    read(session)
+                self.assertTrue(turned)
+                shown = Image.open(io.BytesIO(read(session))).convert("RGB")
+                red, green, _blue = shown.getpixel((shown.width // 2, shown.height // 2))
+                self.assertGreater(red - green, 150)
+                # Nothing changes: it is encoded once.
+                self.assertIs(read(session), read(session))
+
+    def test_a_result_drawn_anew_while_the_old_one_is_encoded_is_the_one_shown(self):
+        """[FIX-057] The same in Text and Anatomy: the result before stood under the new one's number."""
+        from nyxdiffusion.tools.anatomy import web as anatomy
+        from nyxdiffusion.tools.textfix import web as text
+
+        for tool in (text, anatomy):
+            with self.subTest(tool.__name__):
+                session = tool.Session(Image.new("RGB", (64, 80), "white"), "x")
+                session.result = Image.new("RGB", (64, 80), "blue")
+                encode, turned = Image.Image.save, []
+
+                def between(image, *args, **more):
+                    if not turned:
+                        turned.append(True)
+                        session.result = Image.new("RGB", (64, 80), "red")
+                        session.png.pop("result", None)
+                    return encode(image, *args, **more)
+
+                with mock.patch.object(Image.Image, "save", between):
+                    tool.session_png(session, "result")
+                shown = Image.open(io.BytesIO(tool.session_png(session, "result"))).convert("RGB")
+                self.assertEqual(shown.getpixel((30, 30)), (255, 0, 0))
+                self.assertIs(tool.session_png(session, "result"), tool.session_png(session, "result"))
+
     def test_a_new_page_takes_no_others_place_whatever_the_case(self):
         """[LETTER-029] "book" beside "Book" wrote over its page 1, with no copy kept."""
         self.assertEqual(self.save(self.page("red"), "Book", fresh=True)[0], 200)
