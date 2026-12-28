@@ -48,7 +48,7 @@ const FORMATS: [&str; 3] = ["", "safetensors", "gguf"];
 const PART_PAGE: usize = 10;
 const SORTS: [&str; 4] = ["downloads", "likes", "trendingScore", "lastModified"];
 /// Where a file can go: the host's folders of each kind.
-pub const KINDS: [&str; 8] = ["checkpoints", "loras", "embeddings", "diffusion_models", "text_encoders", "vae", "controlnet", "upscale_models"];
+pub const KINDS: [&str; 9] = ["checkpoints", "loras", "embeddings", "diffusion_models", "text_encoders", "clip_vision", "vae", "controlnet", "upscale_models"];
 const MODEL_ENDINGS: [&str; 7] = [".safetensors", ".gguf", ".sft", ".ckpt", ".pt", ".pth", ".bin"];
 
 fn environment() -> Option<String> {
@@ -384,6 +384,9 @@ pub fn kind_for(path: &str, tags: &[String], pipeline: &str) -> &'static str {
     } else if lower.starts_with("unet/") || lower.starts_with("transformer/") || lower.contains("diffusion_models/") {
         // The folder says it before the name: `diffusion_models/qwen_image.safetensors` is no text encoder.
         "diffusion_models"
+    } else if lower.contains("clip_vision") || lower.contains("image_encoder") || has(&["dino", "dinov2", "dinov3", "siglip", "siglip2"]) {
+        // What reads a picture for a model of 3D or video: "clip" in its name makes it no text encoder.
+        "clip_vision"
     } else if has(&["vae", "ae"]) {
         "vae"
     } else if lower.contains("text_encoder") || has(&["clip", "t5", "t5xxl", "umt5", "gemma", "llava", "llm", "te"])
@@ -486,7 +489,7 @@ pub async fn answer_download(downloads: &Arc<Downloads>, data: &Path, facts: &Va
         return (400, json!({"error": "Which file? Give its path in the repository."}));
     }
     if !KINDS.contains(&kind.as_str()) {
-        return (400, json!({"error": "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders or VAEs."}));
+        return (400, json!({"error": "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders, image encoders or VAEs."}));
     }
     if !is_model_file(&path) {
         return (400, json!({"error": "NyxDiffusion downloads model files only (.safetensors, .gguf, .ckpt, .pt, .pth, .bin)."}));
@@ -570,6 +573,13 @@ mod tests {
             ("text_encoder_2/model.safetensors", &none, "", "text_encoders"),
             ("split_files/text_encoders/umt5_xxl_fp8.safetensors", &none, "", "text_encoders"),
             ("t5xxl_fp16.safetensors", &none, "", "text_encoders"),
+            // [MODEL-057] An image encoder lies in a folder of its own.
+            ("split_files/clip_vision/dino_v3_vit_l.safetensors", &none, "image-to-3d", "clip_vision"),
+            ("clip_vision/dino_v3_vit_h16_fp16.safetensors", &none, "", "clip_vision"),
+            ("split_files/clip_vision/clip_vision_h.safetensors", &none, "", "clip_vision"),
+            ("image_encoder/model.safetensors", &none, "text-to-image", "clip_vision"),
+            ("clip_l.safetensors", &none, "", "text_encoders"),
+            ("dinosaur-style-lora.safetensors", &lora, "text-to-image", "loras"),
             ("split_files/diffusion_models/qwen_image_fp8.safetensors", &none, "", "diffusion_models"),
             ("qwen-image-2.1-Q4_K_M.gguf", &none, "text-to-image", "diffusion_models"),
             ("split_files/text_encoders/qwen_2.5_vl_7b.safetensors", &none, "", "text_encoders"),

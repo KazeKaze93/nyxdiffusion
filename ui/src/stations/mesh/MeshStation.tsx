@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Box, Download, Trash2 } from 'lucide-react'
 import { api } from '@/api'
+import { KitInstall, KitOffer } from '@/components/KitInstall'
 import { NoModel } from '@/components/NoModel'
 import { jobLine } from '@/components/Shell'
 import { EmptyState } from '@/components/ui/empty'
@@ -14,6 +15,7 @@ import { Field, Select, SwitchField } from '@/components/ui/controls'
 import { useStationChoice } from '@/components/ModelPart'
 import { useDeleteMade, useMade } from '@/lib/deleteMade'
 import { t } from '@/lib/i18n'
+import { MESH_KITS } from '@/lib/kits'
 import { cn } from '@/lib/utils'
 import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
@@ -85,12 +87,89 @@ function ShapeRow({ shape, shown, onShow, onKeyDown }: { shape: Picture; shown: 
   )
 }
 
+/** What a 3D model is made of and how. */
+function MeshForm({ shapes, form, model, setForm, lastSeed, error, setError, onAsked }: {
+  shapes: MeshOptions
+  form: Form
+  model: MeshOptions['models'][number]
+  setForm: (changes: Partial<Form>) => void
+  lastSeed: ReturnType<typeof lastSeedOf>
+  error: string
+  setError: (error: string) => void
+  onAsked: () => void
+}) {
+  const chosen = useStore((state) => state.meshFrom)
+  const { setMeshFrom, watchJobs } = useStore.getState()
+  const [count, setCount] = useVariants('mesh', shapes.most)
+  const family = shapes.families[model.family]
+  const detail = family.details.includes(form.detail) ? form.detail : family.defaults.detail
+  const make = async () => {
+    if (!chosen) return
+    setError('')
+    try {
+      await api.makeMesh({ model: model.name, image: chosen, detail, faces: form.faces, cut: form.cut && shapes.cut,
+        texture: family.texture && form.texture, refine: shapes.refines.includes(form.refine) ? form.refine : 0,
+        count, seed: form.seed })
+      onAsked()
+      watchJobs()
+    } catch (failed) {
+      setError((failed as Error).message)
+    }
+  }
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex justify-center">
+          <FrameSlot label={t('From the picture')} shape={{ width: 1, height: 1, tall: 220 }} value={chosen ?? ''} whole onChange={(id) => setMeshFrom(id || null)} />
+        </div>
+        <p className="text-2xs text-muted-foreground">{t('Works best with one object, seen whole, on a plain background.')}</p>
+      </div>
+      <Field label={t('Model')}>
+        <Select label={t('Model')} value={model.name} options={shapes.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
+      </Field>
+      {shapes.cut ? (
+        <SwitchField label={t('Cut out the background first')} checked={form.cut} onChange={(cut) => setForm({ cut })} />
+      ) : (
+        <KitOffer id="cutout" />
+      )}
+      {family.texture && (
+        <SwitchField label={t('Colours from the picture')} hint={t('Painted on as textures; off: the shape alone, sooner.')}
+          checked={form.texture} onChange={(texture) => setForm({ texture })} />
+      )}
+      <Field label={t('Detail')} hint={t('Finer shows smaller parts and takes longer.')}>
+        <Select label={t('Detail')} value={String(detail)} options={family.details.map(String)}
+          renderOption={(one) => detailWord(family.details, family.defaults.detail, Number(one))}
+          onValueChange={(one) => setForm({ detail: Number(one) })} />
+      </Field>
+      {shapes.refines.length > 0 && (
+        <Field label={t('Finer shape')} hint={t('Direct3D-V3 goes over the shape again with the picture and adds small details; each step takes longer.')}>
+          <Select label={t('Finer shape')} value={String(shapes.refines.includes(form.refine) ? form.refine : 0)}
+            options={[0, ...shapes.refines].map(String)} renderOption={(one) => refineWord(Number(one))}
+            onValueChange={(one) => setForm({ refine: Number(one) })} />
+        </Field>
+      )}
+      <Field label={t('Face count')} hint={t('Fewer faces: a smaller file for games and the web. All faces: every detail.')}>
+        <Select label={t('Face count')} value={String(form.faces)} options={FACES.map(String)} renderOption={(one) => facesWord(Number(one))}
+          onValueChange={(one) => setForm({ faces: Number(one) })} />
+      </Field>
+      <Field label={t('Seed')} hint={t('Empty: a new one each time. Each model of a batch takes the next one.')}>
+        <SeedField value={form.seed} last={lastSeed} onChange={(seed) => setForm({ seed })} />
+      </Field>
+      <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      <VariantsField value={count} onChange={setCount} most={shapes.most} className="justify-between" />
+      <Button onClick={() => void make()} disabled={!chosen}>
+        {t('Generate {0} {0|3D model|3D models}', count)}
+      </Button>
+      </div>
+    </>
+  )
+}
+
 export function MeshStation() {
   const shapes = useStore((state) => state.options?.mesh)
-  const chosen = useStore((state) => state.meshFrom)
   const jobs = useStore((state) => state.jobs)
-  const { setMeshFrom, watchJobs, cancel, setStationModel } = useStore.getState()
-  const [count, setCount] = useVariants('mesh', shapes?.most)
+  const { cancel, setStationModel } = useStore.getState()
   const [form, setFormState] = useState<Form | null>(() => (shapes?.models.length ? startForm(shapes) : null))
   const [sheets, setSheets] = useState<Sheet[]>([])
   const [picked, setPicked] = useWork('mesh:picked', '', '')
@@ -136,36 +215,10 @@ export function MeshStation() {
     setPicked(next?.id ?? '')
   })
 
-  if (!shapes || !form || shapes.models.length === 0) {
-    return (
-      <main className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
-        <div className="max-w-md space-y-2">
-          <Box className="mx-auto size-6" aria-hidden />
-          <p>{t('There is no 3D model here. Put one in the checkpoints folder.')}</p>
-          <NoModel purpose="image-to-3d" folder="checkpoints" className="justify-center py-1" />
-          <p>{t('Made here: Hunyuan 3D 2.1, the shape of an object from one picture of it.')}</p>
-        </div>
-      </main>
-    )
-  }
-  const model = shapes.models.find((one) => one.name === form.model) ?? shapes.models[0]
-  const family = shapes.families[model.family]
-  const detail = family.details.includes(form.detail) ? form.detail : family.defaults.detail
+  // With no model the 3D models made before are still seen, saved and deleted.
+  const model = form && shapes ? shapes.models.find((one) => one.name === form.model) ?? shapes.models[0] : undefined
   const shapeJobs = jobs.filter((job) => job.kind === 'mesh' && (job.state === 'waiting' || job.state === 'running'))
   const now = shapeJobs.find((job) => job.state === 'running') ?? shapeJobs[0]
-  const make = async () => {
-    if (!chosen) return
-    setError('')
-    try {
-      await api.makeMesh({ model: model.name, image: chosen, detail, faces: form.faces, cut: form.cut && shapes.cut,
-        texture: family.texture && form.texture, refine: shapes.refines.includes(form.refine) ? form.refine : 0,
-        count, seed: form.seed })
-      awaited.current = true
-      watchJobs()
-    } catch (failed) {
-      setError((failed as Error).message)
-    }
-  }
   const shown = all.find((one) => one.id === picked) ?? all[0]
   const from = String(shown?.params.image ?? '')
   const status = now && (
@@ -177,48 +230,18 @@ export function MeshStation() {
   return (
     <div className="flex min-h-0 flex-1">
       <aside aria-label={t('The 3D model to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
-        <div className="flex flex-col gap-1.5">
-          <div className="flex justify-center">
-            <FrameSlot label={t('From the picture')} shape={{ width: 1, height: 1, tall: 220 }} value={chosen ?? ''} whole onChange={(id) => setMeshFrom(id || null)} />
+        {shapes && form && model ? (
+          <MeshForm shapes={shapes} form={form} model={model} setForm={setForm} lastSeed={lastSeedOf(sheets)} error={error} setError={setError}
+            onAsked={() => { awaited.current = true }} />
+        ) : (
+          <div className="flex flex-col gap-2 text-xs text-muted-foreground">
+            {error && <p role="alert" className="text-destructive">{error}</p>}
+            <p>{t('There is no model for 3D here. One is made of a checkpoint or of a diffusion model with its parts.')}</p>
+            <p>{t('Made here: Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 and Pixal3D with colours too.')}</p>
+            {MESH_KITS.map((id) => <KitInstall key={id} id={id} />)}
+            <NoModel purpose="image-to-3d" folder="checkpoints" className="py-1" />
           </div>
-          <p className="text-2xs text-muted-foreground">{t('Works best with one object, seen whole, on a plain background.')}</p>
-        </div>
-        <Field label={t('Model')}>
-          <Select label={t('Model')} value={model.name} options={shapes.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
-        </Field>
-        {shapes.cut && (
-          <SwitchField label={t('Cut out the background first')} checked={form.cut} onChange={(cut) => setForm({ cut })} />
         )}
-        {family.texture && (
-          <SwitchField label={t('Colours from the picture')} hint={t('Painted on as textures; off: the shape alone, sooner.')}
-            checked={form.texture} onChange={(texture) => setForm({ texture })} />
-        )}
-        <Field label={t('Detail')} hint={t('Finer shows smaller parts and takes longer.')}>
-          <Select label={t('Detail')} value={String(detail)} options={family.details.map(String)}
-            renderOption={(one) => detailWord(family.details, family.defaults.detail, Number(one))}
-            onValueChange={(one) => setForm({ detail: Number(one) })} />
-        </Field>
-        {shapes.refines.length > 0 && (
-          <Field label={t('Finer shape')} hint={t('Direct3D-V3 goes over the shape again with the picture and adds small details; each step takes longer.')}>
-            <Select label={t('Finer shape')} value={String(shapes.refines.includes(form.refine) ? form.refine : 0)}
-              options={[0, ...shapes.refines].map(String)} renderOption={(one) => refineWord(Number(one))}
-              onValueChange={(one) => setForm({ refine: Number(one) })} />
-          </Field>
-        )}
-        <Field label={t('Face count')} hint={t('Fewer faces: a smaller file for games and the web. All faces: every detail.')}>
-          <Select label={t('Face count')} value={String(form.faces)} options={FACES.map(String)} renderOption={(one) => facesWord(Number(one))}
-            onValueChange={(one) => setForm({ faces: Number(one) })} />
-        </Field>
-        <Field label={t('Seed')} hint={t('Empty: a new one each time. Each model of a batch takes the next one.')}>
-          <SeedField value={form.seed} last={lastSeedOf(sheets)} onChange={(seed) => setForm({ seed })} />
-        </Field>
-        <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
-        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        <VariantsField value={count} onChange={setCount} most={shapes.most} className="justify-between" />
-        <Button onClick={() => void make()} disabled={!chosen}>
-          {t('Generate {0} {0|3D model|3D models}', count)}
-        </Button>
-        </div>
       </aside>
       <main aria-label={t('3D model')} className="flex min-w-0 flex-1 flex-col">
         {shown ? (

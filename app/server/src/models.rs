@@ -226,7 +226,7 @@ fn base_by_tensors(names: &[String]) -> &'static str {
             (r"^model\.blocks\.0\.attn1\.k_norm\.weight$", "3D"),
             (r"(^|\.)patchify_proj\.weight$|individual_token_refiner|(^|\.)adaln_t_table$|(^|\.)audio_patch_proj\.", "Video"),
             (r"(^|\.)img2shape\.", "3D"),
-            (r"^decoder\.condition_embedder\.", "Audio"),
+            (r"^(model\.diffusion_model\.)?decoder\.condition_embedder\.", "Audio"),
             // Wan, a whole model or a LoRA: its layers are q, k, v, o, where Anima's are q_proj, k_proj.
             (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v|o|k_img|v_img)\.", "Video"),
             (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
@@ -1071,6 +1071,7 @@ mod tests {
         assert_eq!(base(&["adaln_t_table", "audio_patch_proj.bias"]), "Video", "MiniMax");
         assert_eq!(base(&["model.img2shape.blocks.0.cross_attn.to_kv.weight"]), "3D", "TRELLIS");
         assert_eq!(base(&["decoder.condition_embedder.weight"]), "Audio", "ACE-Step 1.5");
+        assert_eq!(base(&["model.diffusion_model.decoder.condition_embedder.weight"]), "Audio", "ACE-Step 1.5 in one file");
         for anima in ["lora_unet_blocks_0_cross_attn_q_proj.lora_down.weight", "net.blocks.0.cross_attn.k_proj.weight"] {
             assert_eq!(base(&[anima]), "Anima", "{anima}");
         }

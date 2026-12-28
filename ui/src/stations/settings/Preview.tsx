@@ -96,13 +96,11 @@ export function PlacePreview({ place, lit = '' }: { place: PlaceName; /** The pa
   const LIT = 'rounded-[5px] bg-chosen-soft text-foreground'
   const setup = useStore((state) => state.options?.setup)
   const canMerge = useStore((state) => !!state.options?.merge?.can)
-  const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
-  const hasShapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
   const named = names()
   const ids = shown(place, setup)
   const label = (id: string) => named[id]?.[0] ?? id
   if (place === 'stations') {
-    const here = ids.filter((id) => (id !== 'merge' || canMerge) && (id !== 'audio' || hasSounds) && (id !== 'mesh' || hasShapes)) as StationId[]
+    const here = ids.filter((id) => id !== 'merge' || canMerge) as StationId[]
     return (
       <div className="flex min-h-[620px] w-[84px] flex-col items-center gap-1 rounded-lg border bg-rail py-2">
         {(['path', 'beside', 'side'] as const).map((group, index) => (

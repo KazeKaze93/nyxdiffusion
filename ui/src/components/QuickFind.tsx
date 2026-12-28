@@ -57,7 +57,7 @@ function entriesNow(): Entry[] {
   const setup = options?.setup
   const noPicture = tray.length ? undefined : t('Pick a picture first')
   const stations = [...(shown('stations', setup) as StationId[]), 'settings' as const].filter(
-    (id) => (id !== 'merge' || options?.merge?.can) && (id !== 'audio' || options?.audio?.models.length) && (id !== 'mesh' || options?.mesh?.models.length),
+    (id) => id !== 'merge' || options?.merge?.can,
   )
   const rows = folderRows(allStations, setup?.addonPins ?? [], station)
   const running = active(jobs).find((job) => job.state === 'running')
