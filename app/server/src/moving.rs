@@ -262,9 +262,9 @@ fn on_network(path: &Path) -> bool {
 /// folder: the library's database and its journal go there one by one.
 fn synced(path: &Path) -> Option<&'static str> {
     let mut known: Vec<(&'static str, PathBuf)> = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"].iter()
-        .filter_map(|name| std::env::var_os(name)).filter(|folder| !folder.is_empty()).map(|folder| ("OneDrive", folder.into())).collect();
+        .filter_map(std::env::var_os).filter(|folder| !folder.is_empty()).map(|folder| ("OneDrive", folder.into())).collect();
     let home = std::env::var_os("HOME").map(|home| Path::new(&home).join(".dropbox"));
-    for told in ["APPDATA", "LOCALAPPDATA"].iter().filter_map(|name| std::env::var_os(name)).map(|folder| Path::new(&folder).join("Dropbox")).chain(home) {
+    for told in ["APPDATA", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).map(|folder| Path::new(&folder).join("Dropbox")).chain(home) {
         known.extend(dropbox_folders(&told.join("info.json")).into_iter().map(|folder| ("Dropbox", folder)));
     }
     synced_by(path, &known)
