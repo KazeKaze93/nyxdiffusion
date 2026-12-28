@@ -1,4 +1,5 @@
 import { translateAnswer } from '@/lib/i18n'
+import { inTurn } from '@/lib/inTurn'
 import { Refused } from '@/lib/refused'
 import type { Flags, OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, Texts, ComicPageEntry, RenderResult, Settings, SpecEntry } from './types'
 
@@ -66,7 +67,7 @@ export const api = {
     hidden: string[],
   ) => post<RenderResult>('/render', { session, text, caption, sfx, settings, pins, regions, hidden }),
 
-  saveSettings: (settings: Settings, auto: Options['auto']) => post<{ ok: boolean }>('/settings', { settings, auto }),
+  saveSettings: (settings: Settings, auto: Options['auto']) => inTurn('letter', () => post<{ ok: boolean }>('/settings', { settings, auto })),
 
   save: (session: string, tab: string) => post<{ path: string }>('/save', { session, tab }),
 
