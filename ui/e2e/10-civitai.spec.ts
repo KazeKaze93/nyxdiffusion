@@ -174,6 +174,27 @@ test('tiles and examples load a small copy from Civitai, a video a still frame, 
   expect(tries()).toBe(before)
 })
 
+test('[MODEL-052] the other files of a version say where they go, and the one pressed is asked for', async ({ page }) => {
+  await civitai(page, [])
+  const [version] = MODEL.versions
+  const file = (id: number, name: string, type: string, kind: string) => ({ ...version.files[0], id, name, type, kind, primary: false, sha256: String(id).repeat(64).slice(0, 64) })
+  const files = [{ ...version.files[0], kind: 'checkpoints' }, file(3, 'its.vae.safetensors', 'VAE', 'vae'), file(7, 'main.yaml', 'Config', 'other')]
+  await page.route('**/nyxdiffusion/civitai/model?*', (route: Route) => route.fulfill({ json: { ...MODEL, versions: [{ ...version, kind: 'checkpoints', files }] } }))
+  const sent: Record<string, unknown>[] = []
+  await page.route('**/nyxdiffusion/civitai/download', (route: Route) => {
+    sent.push(route.request().postDataJSON() as Record<string, unknown>)
+    return route.fulfill({ json: JOB })
+  })
+  await open(page)
+  await goTo(page, 'Catalog')
+  await page.getByRole('listbox', { name: 'Models on Civitai' }).getByRole('option').first().click()
+  const side = page.getByRole('complementary', { name: 'The model on Civitai' })
+  await side.getByRole('button', { name: /^Other files/ }).click()
+  await expect(side.getByText('to your Downloads folder')).toHaveCount(1)
+  for (const at of [1, 2]) await side.getByRole('button', { name: 'Download', exact: true }).nth(at).click()
+  await expect.poll(() => sent.map((one) => one.file)).toEqual([3, 7])
+})
+
 test('criterion 11: Use these settings fills Compose, takes cards out, and Undo puts it all back', async ({ page }) => {
   await civitai(page, [])
   await open(page)

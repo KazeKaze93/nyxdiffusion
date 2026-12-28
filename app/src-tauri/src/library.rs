@@ -187,6 +187,10 @@ pub fn library_anew(app: AppHandle, state: tauri::State<AppState>) -> Result<(),
 pub struct Place {
     folder: PathBuf,
     old: Option<Old>,
+    /// The library used before this one, when it is there.
+    earlier: Option<PathBuf>,
+    /// What a move that was broken off left and nothing uses.
+    unfinished: Option<PathBuf>,
     /// The first time it is asked after a move.
     fresh: bool,
 }
@@ -196,7 +200,7 @@ pub struct Place {
 pub async fn library_place(app: AppHandle) -> Result<Place, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let places = &app.state::<AppState>().places;
-        Place { folder: places.library.clone(), old: moving::old(&places.root), fresh: moving::tell(&places.root) }
+        Place { folder: places.library.clone(), old: moving::old(&places.root), earlier: moving::earlier(&places.root), unfinished: moving::unfinished(&places.root), fresh: moving::tell(&places.root) }
     }).await.map_err(|error| error.to_string())
 }
 
@@ -226,6 +230,29 @@ pub async fn library_move(app: AppHandle, folder: PathBuf) -> Result<(), String>
     }).await.map_err(|error| error.to_string())??;
     app.request_restart();
     Ok(())
+}
+
+/// Another library in place of this one: what folder it is, or, when the user is `sure`, the app
+/// starts anew with it. Not while something is at work, as with a move.
+#[tauri::command]
+pub async fn library_open(app: AppHandle, folder: PathBuf, sure: bool) -> Result<PathBuf, String> {
+    let handle = app.clone();
+    let to = tauri::async_runtime::spawn_blocking(move || {
+        let state = handle.state::<AppState>();
+        if let Some(why) = state.at_work().losses().first().map(waits).filter(|_| sure) {
+            return Err(why.to_string());
+        }
+        let to = moving::open(&state.places.root, &folder, sure)?;
+        if sure {
+            state.places.note(&format!("library: {} opened in place of {}", to.display(), state.places.library.display()));
+            state.engine.stop();
+        }
+        Ok(to)
+    }).await.map_err(|error| error.to_string())??;
+    if sure {
+        app.request_restart();
+    }
+    Ok(to)
 }
 
 fn waits(loss: &Loss) -> &'static str {

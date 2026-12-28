@@ -1,6 +1,6 @@
 //! A picture from outside taken into the library (`Works.answer_import` of nyxdiffusion/web.py):
-//! opened as Pillow opens it, its A1111 words, or else its ComfyUI graph, read as the request it
-//! gives, kept as a sheet of one or into the sheet the page names.
+//! opened as Pillow opens it, its A1111 words (a PNG's, or those in the EXIF of a JPEG or a WebP), or
+//! else its ComfyUI graph, read as the request it gives, kept as a sheet of one or into the sheet the page names.
 
 use regex::Regex;
 use serde_json::{json, Map, Value};
@@ -78,7 +78,7 @@ pub fn take_in(
         return Ok((400, json!({"error": "That file is not a picture."})));
     };
     let (width, height) = (opened.rgb.width, opened.rgb.height);
-    let text = opened.texts.get("parameters").map(str::to_string);
+    let text = Some(picture_read::written_text(&opened, data).0);
     let (mut tags, mut graph) = (Vec::new(), false);
     let mut found = match (&text, opened.texts.get("prompt")) {
         (Some(text), _) if !py::strip(text).is_empty() => library::read_parameters(text),
@@ -90,6 +90,18 @@ pub fn take_in(
         }
         _ => Map::new(),
     };
+    // The sampler and the schedule by this host's names; one it does not have stays as written.
+    let (sampler, scheduler) = picture_read::names_here(named, found.get("sampler"), found.get("scheduler"));
+    let mut unknown = Vec::new();
+    for (key, here) in [("sampler", sampler), ("scheduler", scheduler)] {
+        match here {
+            Some(name) => {
+                found.insert(key.into(), json!(name));
+            }
+            None if library::truthy(found.get(key)) => unknown.push(found[key].clone()),
+            None => {}
+        }
+    }
     found.entry("width").or_insert(json!(width));
     found.entry("height").or_insert(json!(height));
     if !py::strip(from.words).is_empty() && py::strip(&text_or_empty(found.get("prompt"))).is_empty() {
@@ -117,6 +129,14 @@ pub fn take_in(
     }
     let mut params: Map<String, Value> = request.as_object().cloned().unwrap_or_default();
     params.shift_remove("count");
+    // What the file does not say is not known: the request's own values would look true.
+    for key in ["steps", "cfg", "sampler", "scheduler", "seed"] {
+        if !library::truthy(found.get(key)) && !found.get(key).is_some_and(Value::is_number) {
+            params.shift_remove(key);
+        } else if unknown.contains(&found[key]) {
+            params.insert(key.into(), found[key].clone());
+        }
+    }
     let model = text_or_empty(found.get("model"));
     params.insert("model".into(), json!(if model.is_empty() { from.model.to_string() } else { model }));
     params.insert("imported".into(), json!(name.chars().take(MAX_NAME).collect::<String>()));
@@ -131,5 +151,9 @@ pub fn take_in(
     let keep = Keep { sheet: &sheet, infotext: text.as_deref().unwrap_or(""), kind: "draft", parent: "", made_from: "", took: None };
     let record = library.add(&made, params, &keep, card_of)?;
     let read = library::truthy(found.get("prompt")) || found.contains_key("steps");
-    Ok((200, json!({"picture": record, "request": request, "read": read})))
+    let mut answer = json!({"picture": record, "request": request, "read": read});
+    if !unknown.is_empty() {
+        answer["unknown"] = Value::Array(unknown);
+    }
+    Ok((200, answer))
 }

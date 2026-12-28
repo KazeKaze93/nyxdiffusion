@@ -44,7 +44,7 @@ export function DownloadsPart() {
       else if (job.kind === 'fonts') await api.fetchFont(String(job.model))
       else if (job.kind === 'hdris') await api.fetchHdri(String(job.model), job.remote ?? '1k')
       else if (job.source === 'huggingface') await api.hfDownload(String(job.model), job.remote ?? '', job.kind as HubKind)
-      else await api.civitaiDownload(job.version ?? 0, job.again?.file ?? 0, job.again?.folder ?? '', job.replaces)
+      else await api.civitaiDownload(job.version ?? 0, job.again?.file ?? 0, job.again?.folder ?? '', job.replaces, job.sha256)
       // Only now: one that could not be asked for again stays, with its button.
       clear([job.id])
     } catch (error) {
@@ -112,6 +112,7 @@ export function DownloadsPart() {
               {job.state === 'done' && (
                 <>
                   <span className="break-all text-2xs text-muted-foreground">{job.path}</span>
+                  {job.stayed && <span className="break-all text-2xs text-muted-foreground">{t('The old version stays, no bin takes it here: {0}', job.stayed)}</span>}
                   {LISTED.includes(job.kind) && <button
                     type="button"
                     className={cn(QUIET_LINK, 'self-start')}

@@ -219,9 +219,7 @@ class ListsTest(Both):
             self.assertEqual(many[0]["finished"], ids[medium]["final"], "the last finished version wins")
             self.assertEqual([one["finished"] for one in many[1:]], ["", "", ""], "a variant is no finished version")
             # Of four drafts, one has finished versions and one a variant: two would go.
-            self.assertEqual(sheets[0]["deletable"], 2)
-            self.assertEqual(len(sheets[0]["deletes"]), 2)
-            self.assertTrue(set(sheets[0]["deletes"]) <= set(one["id"] for one in many))
+            self.assertEqual((sheets[0]["deletable"], sheets[0]["deletes"]), (0, []), "[LIB-015]")
 
     def test_the_cross_medium_final_counts_for_neither(self):
         ids = build(self.engine_folder)
@@ -254,8 +252,8 @@ class ListsTest(Both):
         for _medium, path, answer in ROUTES:
             self.assertEqual(self.same(getattr(self.works, answer)(), "GET", path)["sheets"], [])
 
-    def test_every_draft_thrown_away(self):
-        """Films whose sheets were all pruned save the newest: a list of only what is left."""
+    def test_more_sheets_of_sounds_than_pictures_keep(self):
+        """[LIB-015] They have no other list and nothing to be kept with: every sheet is there."""
         library = Library(self.engine_folder)
         clock = Clock(10.0)
         with mock.patch("nyxdiffusion.library.time.time", clock):
@@ -265,7 +263,7 @@ class ListsTest(Both):
         library.close()
         self.start()
         sounds = self.same(self.works.answer_sounds(), "GET", "/sounds")
-        self.assertEqual([sheet["id"] for sheet in sounds["sheets"]], ["s%02d" % n for n in range(KEEP_SHEETS * 2, KEEP_SHEETS, -1)])
+        self.assertEqual([sheet["id"] for sheet in sounds["sheets"]], ["s%02d" % n for n in range(KEEP_SHEETS * 2, -1, -1)])
 
     def test_the_lists_take_no_query(self):
         build(self.engine_folder)

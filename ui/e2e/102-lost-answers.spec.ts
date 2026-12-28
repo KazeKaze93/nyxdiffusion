@@ -1,3 +1,5 @@
+import { crc32 } from 'node:zlib'
+
 import { expect, test, type Page, type Route } from '@playwright/test'
 
 import { goTo, makeSheet, notice, open, results, settled, sheets, tab } from './helpers'
@@ -286,4 +288,38 @@ test('[UI-067] many marks at once: the tray is what the library holds, whichever
   expect(tray.length).toBeGreaterThanOrEqual(4)
   await page.unroute('**/nyxdiffusion/mark')
   for (const { id } of tray) await request.post('/nyxdiffusion/mark', { data: { id, picked: false } })
+})
+
+test('[LIB-014] pictures added take no place among the kept batches, and the one the next generation empties stays the same', async ({ page, request }) => {
+  const { keep } = await (await request.get('/nyxdiffusion/library')).json()
+  const here = async () => (await sheets(request)).filter((sheet) => !sheet.taken)
+  while ((await here()).length < keep) await makeSheet(request, 'a kept batch')
+  const before = await here()
+  await open(page)
+  await results(page)
+  const history = page.getByRole('button', { name: /^Batch history/ })
+  const said = `Batch history · ${keep}/${keep} · the next generation deletes ${before.at(-1)!.deletable} draft`
+  await expect(history).toHaveAccessibleName(new RegExp(`^${said}`))
+  // A picture whose text names a sampler nobody knows: kept, and told.
+  const text = Buffer.from('tEXtparameters\0a barn\nSteps: 9, Sampler: Own Thing, Seed: 4', 'latin1')
+  const number = (value: number) => Buffer.from([value >>> 24, (value >>> 16) & 255, (value >>> 8) & 255, value & 255])
+  const whole = Buffer.from(PNG, 'base64')
+  const file = Buffer.concat([whole.subarray(0, 33), number(text.length - 4), text, number(crc32(text)), whole.subarray(33)])
+  await page.evaluate((bytes) => {
+    const data = new DataTransfer()
+    data.items.add(new File([Uint8Array.from(atob(bytes), (one) => one.charCodeAt(0))], 'barn.png', { type: 'image/png' }))
+    for (const kind of ['dragenter', 'dragover', 'drop']) document.querySelector('main')!.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data }))
+  }, file.toString('base64'))
+  await page.getByRole('dialog', { name: 'What this file says' }).getByRole('button', { name: 'Add it to the library' }).click()
+  await expect(notice(page)).toContainText('Sampler or schedule not available here, kept as written: Own Thing.')
+  await expect.poll(async () => (await sheets(request))[0].taken).toBe(true)
+  const after = await here()
+  expect(after.map((sheet) => sheet.id)).toEqual(before.map((sheet) => sheet.id))
+  expect(after.map((sheet) => sheet.pictures.length)).toEqual(before.map((sheet) => sheet.pictures.length))
+  await expect(history).toHaveAccessibleName(new RegExp(`^${said}`))
+  // One more made here empties the oldest made here, and nothing that was added.
+  await makeSheet(request, 'one more')
+  const now = await sheets(request)
+  expect(now.filter((sheet) => !sheet.taken).map((sheet) => sheet.id).slice(1)).toEqual(before.map((sheet) => sheet.id).slice(0, -1))
+  expect(now.filter((sheet) => sheet.taken).length).toBeGreaterThan(0)
 })

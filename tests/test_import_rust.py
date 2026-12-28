@@ -340,6 +340,126 @@ class ImportTest(Both):
         self.assertEqual(newest(server_records), newest(engine_records))
         self.assertEqual(self.leftovers(self.server_folder), [])
 
+    # ------------------------------------------------- pictures of other programs (the first release)
+
+    def comfy_named(self):
+        """Both sides on a host that names its samplers and schedules as ComfyUI does, as the program's own."""
+        self.works.host.samplers = lambda: ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_2m_sde_heun", "ddim"]
+        self.works.host.schedulers = lambda: ["simple", "karras", "exponential", "sgm_uniform", "normal"]
+
+    def taken_in(self, label, data, **query):
+        """What both sides answer for one picture, held to each other; and the texts of the kept files."""
+        engine, server, given = self.import_both(data, dict({"name": "a.jpg"}, **query))
+        self.same_json([server[0], self.plain(server[1], given)], [engine[0], self.plain(engine[1], given)], label)
+        self.assertEqual(server[0], 200, label)
+        kept = []
+        for folder, side in ((self.engine_folder, engine), (self.server_folder, server)):
+            with Image.open(os.path.join(folder, "images", side[1]["picture"]["id"] + ".png")) as image:
+                kept.append(image.info.get("parameters"))
+        self.assertEqual(kept[0], kept[1], label)
+        return server[1], kept[1]
+
+    def test_a_jpeg_and_a_webp_with_their_words(self):
+        """[LIB-010] A JPEG or WebP of A1111 or Forge keeps the prompt, the model, the settings and the text of its EXIF."""
+        self.build()
+        self.start()
+        self.comfy_named()
+        words = u"a harbour, \u043b\u043e\u0434\u043a\u0438\nNegative prompt: blurry\nSteps: 31, Sampler: Euler a, Schedule type: Karras, CFG scale: 4.5, Seed: 77, Size: 40x30, Model: harbour_xl"
+        exif = Image.Exif()
+        exif.get_ifd(0x8769)[0x9286] = b"UNICODE\x00" + words.encode("utf-16-be")
+        picture = Image.fromarray(self.noise(40, 30))
+        for kind in ("JPEG", "WEBP"):
+            with self.subTest(kind):
+                answer, kept = self.taken_in(kind, enc(picture, kind, exif=exif))
+                params = answer["picture"]["params"]
+                self.assertEqual({key: params.get(key) for key in ("prompt", "negative", "steps", "sampler", "scheduler", "cfg", "seed", "model")},
+                                 {"prompt": u"a harbour, \u043b\u043e\u0434\u043a\u0438", "negative": "blurry", "steps": 31, "sampler": "euler_ancestral",
+                                  "scheduler": "karras", "cfg": 4.5, "seed": 77, "model": "harbour_xl"})
+                self.assertEqual(kept, words)
+                self.assertTrue(answer["read"])
+
+    def test_what_a_file_does_not_say_is_not_made_up(self):
+        """[LIB-011] No steps, CFG, sampler, schedule or seed in the record of a picture whose file says none."""
+        self.build()
+        self.start()
+        said = {"steps", "cfg", "sampler", "scheduler", "seed"}
+        for label, texts, there in (("nothing", {}, set()), ("words alone", {"parameters": "just words"}, set()),
+                                    ("two of them", {"parameters": "w\nSteps: 9, Seed: 4"}, {"steps", "seed"})):
+            with self.subTest(label):
+                answer, _ = self.taken_in(label, enc(Image.fromarray(self.noise(8, 8)), "PNG", pnginfo=text_info(**texts)))
+                self.assertEqual(said & set(answer["picture"]["params"]), there)
+                # The form's request is whole all the same.
+                self.assertEqual(said - set(answer["request"]), set())
+
+    def test_the_names_of_a1111(self):
+        """[LIB-012] A sampler and a schedule by the names of A1111 and Forge become the engine's own, in one name
+        too; one that is not known stays as it is written and is told."""
+        self.build()
+        self.start()
+        self.comfy_named()
+        for line, sampler, scheduler, unknown in (
+                ("Sampler: DPM++ 2M, Schedule type: Karras", "dpmpp_2m", "karras", None),
+                ("Sampler: DPM++ 2M Karras", "dpmpp_2m", "karras", None),
+                ("Sampler: DPM++ 2M SDE Exponential", "dpmpp_2m_sde", "exponential", None),
+                ("Sampler: DPM++ 2M SDE Heun Karras", "dpmpp_2m_sde_heun", "karras", None),
+                ("Sampler: DPM++ 2M SDE SGMUniform", "dpmpp_2m_sde", "sgm_uniform", None),
+                ("Sampler: DPM++ 2M Karras, Schedule type: SGM Uniform", "dpmpp_2m", "sgm_uniform", None),
+                ("Sampler: Euler a", "euler_ancestral", None, None),
+                ("Sampler: euler_ancestral, Schedule type: simple", "euler_ancestral", "simple", None),
+                ("Sampler: DDIM", "ddim", None, None),
+                ("Sampler: Own Thing Karras", "Own Thing Karras", None, ["Own Thing Karras"]),
+                ("Sampler: Euler, Schedule type: Automatic", "euler", "Automatic", ["Automatic"])):
+            with self.subTest(line):
+                data = enc(Image.fromarray(self.noise(8, 8)), "PNG", pnginfo=text_info(parameters="w\nSteps: 9, %s, Seed: 4" % line))
+                answer, kept = self.taken_in(line, data)
+                params = answer["picture"]["params"]
+                self.assertEqual((params.get("sampler"), params.get("scheduler"), answer.get("unknown")), (sampler, scheduler, unknown))
+                self.assertIn(line, kept)  # the file's own text is kept as it was
+                read = [self.works.answer_picture_read(data, "a.png")[1], self.ask("/picture/read?name=a.png", data, "application/octet-stream")[1]]
+                self.assertEqual(read[0], read[1])
+                here = lambda name: None if name in (unknown or []) else name  # noqa: E731
+                self.assertEqual((read[1]["take"].get("sampler"), read[1]["take"].get("scheduler")), (here(sampler), here(scheduler)))
+
+    def test_a_graph_with_nan(self):
+        """[LIB-013] ComfyUI writes `"is_changed": [NaN]` into the graphs it saves: such a picture keeps its words."""
+        self.build()
+        self.start()
+        graph = self.comfy_cases()[0][1]
+        text = json.dumps(dict(graph, **{"7": dict(graph["7"], is_changed=[float("nan"), float("inf"), -float("inf")])}))
+        self.assertIn("[NaN, Infinity, -Infinity]", text)
+        text = text.replace("a harbour at dawn", 'NaN, a \\"harbour\\" at -Infinity')
+        answer, _ = self.taken_in("nan", enc(Image.fromarray(self.noise(8, 8)), "PNG", pnginfo=text_info(prompt=text)))
+        self.assertTrue(answer["picture"]["params"]["prompt"].startswith('NaN, a "harbour" at -Infinity'))
+        self.assertEqual(answer["picture"]["params"]["steps"], 24)
+
+    def test_adding_pictures_throws_no_draft_away(self):
+        """[LIB-014] However many pictures are added one by one, no draft made here is deleted; the batches made here are
+        counted without them, and one added is not deleted by later generations."""
+        self.build()
+        library = Library(self.engine_folder)
+        for number in range(KEEP_SHEETS):
+            library.add(Image.new("RGB", (8, 8), (number, 0, 0)), {"prompt": "made", "seed": number}, "made%02d" % number)
+        library.close()
+        self.start()
+        gone = lambda: [sorted(record["params"].get("seed", 0) for record in records_of(folder).values() if record.get("gone") and record["params"].get("prompt") == "made")  # noqa: E731
+                        for folder in (self.engine_folder, self.server_folder)]
+        before = gone()
+        added = [self.taken_in("added %d" % number, enc(Image.fromarray(self.noise(8, 8)), "PNG"))[0]["picture"]["id"] for number in range(KEEP_SHEETS + 2)]
+        self.assertEqual(gone(), before)
+        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/library" % self.port, timeout=60) as answer:
+            engine, server = self.works.library.sheets(), json.loads(answer.read().decode("utf-8"))["sheets"]
+        for sheets in (engine, server):
+            made = [sheet["id"] for sheet in sheets if not sheet.get("taken")]
+            self.assertEqual(made, ["made%02d" % number for number in reversed(range(KEEP_SHEETS))])
+            taken = [sheet for sheet in sheets if sheet.get("taken")]
+            self.assertEqual((len(taken), {sheet["deletable"] for sheet in taken}), (KEEP_SHEETS, {0}))
+        # A generation deletes the oldest made here, and none of those added.
+        self.works.library.add(Image.new("RGB", (8, 8)), {"prompt": "made", "seed": 99}, "next")
+        self.assertEqual(gone()[0], sorted(before[0] + [0]))
+        left = records_of(self.engine_folder)
+        self.assertEqual([one for one in left if left[one].get("gone") and "imported" in left[one]["params"] and left[one]["params"]["imported"] == "a.jpg"], [])
+        self.assertEqual(len(added), KEEP_SHEETS + 2)
+
     def comfy_cases(self):
         """(label, graph, words said, negative, settings said, model, whether it is read)."""
         lora = lambda name, weight, of: {"class_type": "LoraLoader", "inputs": {"lora_name": name, "strength_model": weight, "strength_clip": 1, "model": [of, 0], "clip": [of, 1]}}  # noqa: E731
@@ -426,12 +546,11 @@ class ImportTest(Both):
                 self.assertEqual(server[0], 200)
                 params, request = server[1]["picture"]["params"], server[1]["request"]
                 self.assertEqual((params["prompt"], params["negative"], params["model"], server[1]["read"]), (words, negative, model, read))
-                usual = self.works.clean({"width": 24, "height": 40})
                 for key, value in settings.items():
-                    self.assertEqual(params[key], -1 if value is None else value, key)
+                    self.assertEqual(params.get(key), value, key)
                 if not settings:
-                    self.assertEqual({key: params[key] for key in ("steps", "cfg", "sampler", "seed")}, dict({key: usual[key] for key in ("steps", "cfg", "sampler")}, seed=-1))
-                self.assertEqual(request["seed"], params["seed"], "[GEN-093]")
+                    self.assertEqual({"steps", "cfg", "sampler", "scheduler", "seed"} & set(params), set(), "[LIB-011]")
+                self.assertEqual(request["seed"], params.get("seed", -1), "[GEN-093]")
                 for folder, answer in ((self.engine_folder, engine[1]), (self.server_folder, server[1])):
                     with Image.open(os.path.join(folder, "images", answer["picture"]["id"] + ".png")) as kept:
                         said = kept.info.get("parameters", "")

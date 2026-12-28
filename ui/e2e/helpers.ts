@@ -97,7 +97,7 @@ export async function makeSheet(request: APIRequestContext, prompt: string, coun
 /** The sheets as the server has them, newest first. */
 export async function sheets(request: APIRequestContext) {
   const { sheets: found } = await (await request.get('/nyxdiffusion/library')).json()
-  return found as { id: string; deletable: number; deletes: string[]; pictures: { id: string; picked: boolean; rejected: boolean }[] }[]
+  return found as { id: string; deletable: number; deletes: string[]; taken?: boolean; pictures: { id: string; picked: boolean; rejected: boolean }[] }[]
 }
 
 /** Unfold a block of the request panel of Generate (`Full prompt`), if it is folded. */

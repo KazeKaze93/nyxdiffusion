@@ -213,10 +213,14 @@ fn parts(data: &Path, facts: Option<&Value>) -> Vec<Part> {
     found
 }
 
-/// Whether a part has files outside the program's own folder, where others may read them too.
-fn shared(data: &Path, part: &Part) -> bool {
-    let own = data.parent().and_then(models::realpath);
-    part.files.iter().any(|path| own.as_ref().is_none_or(|own| !models::realpath(path).unwrap_or(path.clone()).starts_with(own)))
+/// Whether a part has files outside the program's own folder (`root`) and the library's, where others
+/// may read them too. The library may lie anywhere, so the folder around it says nothing.
+fn shared(root: &Path, data: &Path, part: &Part) -> bool {
+    let own: Vec<PathBuf> = [root, data].into_iter().filter_map(models::realpath).collect();
+    part.files.iter().any(|path| {
+        let path = models::realpath(path).unwrap_or(path.clone());
+        !own.iter().any(|own| path.starts_with(own))
+    })
 }
 
 /// How much room the disk of a path has left; None where that cannot be told.
@@ -246,12 +250,12 @@ pub fn free_space(path: &Path) -> Option<u64> {
 
 /// GET /storage. `facts`: what the engine said of its folders, None while it is away: then the
 /// models are not counted, and "models" says so.
-pub fn answer(library: &Library, data: &Path, facts: Option<&Value>) -> Result<Value, Trouble> {
+pub fn answer(library: &Library, root: &Path, data: &Path, facts: Option<&Value>) -> Result<Value, Trouble> {
     library.come_back()?;
     let weight = |files: &[PathBuf]| files.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>();
     let parts: Vec<Value> = parts(data, facts).iter()
         .map(|part| json!({"id": part.id, "files": part.count, "bytes": weight(&part.files), "folder": part.folders.first().cloned().unwrap_or_default(),
-                           "folders": folders_with(part), "again": AGAIN.contains(&part.id.as_str()), "shared": facts.is_some() && !part.files.is_empty() && shared(data, part)}))
+                           "folders": folders_with(part), "again": AGAIN.contains(&part.id.as_str()), "shared": facts.is_some() && !part.files.is_empty() && shared(root, data, part)}))
         .collect();
     // What each choice would take now: the drafts that are older and that nobody picked.
     let choices = library.outside(&CHOICES)?.into_iter().zip(CHOICES)
@@ -349,6 +353,21 @@ mod tests {
         assert_eq!(folder_of(data, Some(&facts), "diffusion_models"), Some(PathBuf::from("D:/models/diffusion_models")));
         assert_eq!(folder_of(data, Some(&json!({})), "diffusion_models"), None);
         assert_eq!(folder_of(data, Some(&facts), "../x"), None);
+    }
+
+    /// [STORAGE-041] The library moved to a folder beside shared models: those are not the program's
+    /// own; what lies in the program's folder or in the library is.
+    #[test]
+    fn models_beside_a_moved_library_are_shared_with_others() {
+        let disk = folder("shared");
+        let (root, data) = (disk.join("Nyx"), disk.join("NyxLibrary"));
+        for (file, others) in [(disk.join("A1111/models/a.safetensors"), true), (root.join("Engine/models/b.safetensors"), false), (data.join("images/c.png"), false)] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "1").unwrap();
+            let part = Part { id: "checkpoints".into(), files: vec![file.clone()], count: 1, folders: Vec::new() };
+            assert_eq!(shared(&root, &data, &part), others, "{}", file.display());
+        }
+        std::fs::remove_dir_all(&disk).unwrap();
     }
 
     #[test]
@@ -522,7 +541,7 @@ mod tests {
         assert_eq!(answer_delete(&library, &data, None, json!({"id": "pictures", "files": 2}).as_object().unwrap()).ok().unwrap().0, 200);
         assert_eq!(library.answer_library().ok().unwrap()["tray"], json!([]));
         put(&data, &[&format!("images/{}.png", ids[0])]);
-        answer(&library, &data, None).ok().unwrap();
+        answer(&library, &data, &data, None).ok().unwrap();
         let there = library.answer_library().ok().unwrap();
         assert_eq!((there["tray"][0]["id"].clone(), there["tray"].as_array().unwrap().len()), (json!(ids[0]), 1), "picked as it was");
         assert!(there["tray"][0].get("binned").is_none() && there["tray"][0].get("gone").is_none());
