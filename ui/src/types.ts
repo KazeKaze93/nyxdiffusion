@@ -1099,7 +1099,10 @@ export interface VideoFamily {
   cache?: boolean
   /** It makes nothing from words alone (Wan 2.2 14B, image to video). */
   pictureNeeded?: boolean
-  defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number }
+  /** `last_steps`: the steps of a film with a last frame, where they are others. */
+  defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number; last_steps?: number }
+  /** The sizes it is made for, where they are not those of all. */
+  sizes?: { label: string; width: number; height: number }[]
   /** The LoRA that makes drafts in few steps, '' for none on disk. */
   fast: string
 }
@@ -1488,7 +1491,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-look' | 'krea-pose'
+export type KitId = 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'
@@ -1556,6 +1559,10 @@ export interface Kit {
   files: KitFile[]
   /** Gigabytes of video memory it asks for; 0: not known. */
   memory?: number
+  /** Gigabytes of the computer's own memory it asks for; 0: nothing special. */
+  ram?: number
+  /** Hugging Face gives its files only to an account that accepted the licence on the model's page. */
+  gated?: boolean
   /** Its files are on ModelScope too. */
   mirror?: boolean
   facts?: KitFacts | null

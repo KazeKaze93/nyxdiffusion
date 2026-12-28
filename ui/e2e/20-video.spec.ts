@@ -201,6 +201,31 @@ test('[VIDEO-047] only a film made with fewer steps can be made in full', async 
   expect(await made({ sampling: { easycache: { reuse_threshold: 0.1 } } })).toBe(1)
 })
 
+test('[VIDEO-056] a model with sizes and steps of its own: they follow the model, and come back with the other', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Video')
+  const form = page.getByRole('complementary', { name: 'Video to make' })
+  const pick = async (label: string, name: string | RegExp) => {
+    await form.getByRole('combobox', { name: label, exact: true }).click()
+    await page.getByRole('option', { name, exact: typeof name === 'string' }).click()
+  }
+  const size = form.getByRole('combobox', { name: 'Resolution', exact: true })
+  await pick('Model', 'fake-wan-t2v.safetensors')
+  await pick('Resolution', /^480×864/)
+  await pick('Model', 'ltx-2.5-fake.safetensors')
+  await expect(size).toHaveText(/512×960/) // the nearest upright one
+  await size.click()
+  for (const text of await page.getByRole('option').allTextContents()) for (const side of text.match(/\d+/g)!) expect(Number(side) % 64, text).toBe(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('11 steps.')).toBeVisible()
+  const asked = page.waitForRequest((one) => one.method() === 'POST' && one.url().endsWith('/nyxdiffusion/video'))
+  await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill('rain on a roof')
+  await page.getByRole('button', { name: /^Generate 1 video/ }).click()
+  expect((await asked).postDataJSON()).toMatchObject({ model: 'ltx-2.5-fake.safetensors', width: 512, height: 960, sound: true })
+  await pick('Model', 'fake-wan-t2v.safetensors')
+  await expect(size).toHaveText(/480×864/)
+})
+
 for (const others of [true, false]) {
   test(`[VIDEO-034] a video model not supported yet is named, ${others ? 'beside the ones there are' : 'and alone'}`, async ({ page }) => {
     await page.route('**/nyxdiffusion/options', async (route) => {
@@ -219,7 +244,7 @@ for (const others of [true, false]) {
       'Not supported yet: wan2.1_vace_14B.safetensors (Wan VACE)',
     ])
     // Where there is no model at all, the sets to download are offered in its place.
-    await expect(page.locator('[data-kit="video-words"], [data-kit="video-picture"]')).toHaveCount(others ? 0 : 2)
+    await expect(page.locator('[data-kit="video-words"], [data-kit="video-picture"], [data-kit="video-ltx"]')).toHaveCount(others ? 0 : 3)
   })
 }
 

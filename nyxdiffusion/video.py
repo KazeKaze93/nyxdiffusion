@@ -678,6 +678,11 @@ def write_film(pictures, fps, path):
             film.mux(packet)
 
 
+def sizes_of(listed):
+    # type: (Iterable[Tuple[str, int, int]]) -> List[Dict[str, Any]]
+    return [{"label": label, "width": width, "height": height} for label, width, height in listed]
+
+
 def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=(), later=None):
     # type: (Dict[str, str], Dict[str, str], Iterable[str], Iterable[str], Iterable[str], Iterable[str], Optional[Dict[str, str]]) -> Dict[str, Any]
     """What the page needs for the Video station: the video models there are ({name: family}),
@@ -696,10 +701,14 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
                             "talkTwo": bool(parts.get("talk_two")) and family in set(talking) and family in set(two_talking),
                             "cache": bool(parts.get("cache")), "pictureNeeded": bool(parts.get("picture_needed")),
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
+        if parts.get("sizes"):
+            families[family]["sizes"] = sizes_of(parts["sizes"])
+        if parts.get("sigmas") and parts.get("last_frame"):  # one pass alone: clean()
+            families[family]["defaults"]["last_steps"] = len(parts["sigmas"]) - 1
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             # "missing": the file a half of a pair needs beside it.
             "later": [dict({"name": name, "is": called}, **({"missing": other_half(name)} if half_of(name) and called == half_called(name) else {})) for name, called in sorted((later or {}).items(), key=lambda item: item[0].lower())],
-            "families": families, "sizes": [{"label": label, "width": width, "height": height} for label, width, height in SIZES],
+            "families": families, "sizes": sizes_of(SIZES),
             "seconds": list(SECONDS), "most": MAX_COUNT, "between": MAX_BETWEEN,
             "upscalers": sorted(upscalers, key=str.lower), "enlarge": list(ENLARGE_STEPS),
             "smoothers": sorted(smoothers, key=str.lower), "smooth": list(SMOOTH_STEPS), "cache": list(CACHE_THRESHOLDS)}

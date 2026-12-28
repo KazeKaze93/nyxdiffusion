@@ -132,6 +132,15 @@ class Host(object):
         except Exception:
             return 0
 
+    def system_memory(self):
+        # type: () -> int
+        """The bytes of the computer's own memory, for what a model asks of it; 0: not known."""
+        try:
+            import psutil
+            return int(psutil.virtual_memory().total)
+        except Exception:
+            return 0
+
     def make_room(self, size):
         # type: (int) -> None
         """Free this many bytes on the graphics card for a model of NyxDiffusion's own (the
@@ -763,7 +772,7 @@ class FakeHost(Host):
         return {"fake-video.safetensors": "minimax_h3", "fake-wan-animate.safetensors": "wan_animate2",
                 "fake-wan-i2v.safetensors": "wan_i2v", "fake-wan-flf2v.safetensors": "wan_flf2v",
                 "fake-wan-s2v.safetensors": "wan_s2v", "fake-wan-t2v.safetensors": "wan_t2v",
-                "fake-wan2.2_i2v_14B (high + low noise)": "wan22_i2v"} if self.films else {}
+                "fake-wan2.2_i2v_14B (high + low noise)": "wan22_i2v", "ltx-2.5-fake.safetensors": "ltx25"} if self.films else {}
 
     # Video models of the fake host that are not supported yet; a test may put some here.
     films_later = {}  # type: Dict[str, str]
@@ -778,7 +787,9 @@ class FakeHost(Host):
         return self.films_missing.get(name, "")
 
     def video_fast(self, family):
-        return "fake-video-turbo.safetensors" if self.films else ""
+        from . import video
+
+        return "fake-video-turbo.safetensors" if self.films and not video.FAMILIES[family].get("sigmas") else ""
 
     def video_talk(self, family):
         from . import video
@@ -852,11 +863,20 @@ class FakeHost(Host):
             frames.append(picture)
         if self.delay:
             time.sleep(self.delay)
-        video.write_film(frames, request["fps"], path)
+        sounds = bool(video.FAMILIES[request["family"]].get("sigmas")) and request.get("sound") is not False
+        video.write_film(frames, request["fps"], path + ".silent.mp4" if sounds else path)
+        if sounds:  # LTX-2.5 on the fake host: a second of a tone
+            import numpy as np
+            from . import audio
+
+            audio.write_sound(np.sin(np.arange(48000) * 440 * 2 * np.pi / 48000)[None].astype("float32") * 0.1, 48000, path + ".wav")
+            video.with_sound(path + ".silent.mp4", path + ".wav", path)
+            os.remove(path + ".silent.mp4")
+            os.remove(path + ".wav")
         return {"cover": frames[0], "lora": self.video_fast(request["family"]) if request.get("fast") else "",
                 # Its films say they are as long as asked, though they are 6 frames (the film editor's
                 # tests count on it); a film from a first to a last picture says what it is.
-                "frames": len(frames) if first is not None and last is not None else int(request["frames"]), "sound": False,
+                "frames": len(frames) if first is not None and last is not None else int(request["frames"]), "sound": sounds,
                 **({"skipped": 7} if request.get("sampling") else {}),
                 **({"files": ["fake-wan2.2_i2v_%s_noise_14B.safetensors" % half for half in ("high", "low")]}
                    if video.FAMILIES[request["family"]].get("pair") else {})}

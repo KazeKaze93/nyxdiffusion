@@ -169,7 +169,6 @@ class FamiliesTest(unittest.TestCase):
         refiner = "txt_in__individual_token_refiner__blocks__0__norm1__weight"
         for called, shapes in (
                 ("LTX-2", ltx),
-                ("LTX-2.5", dict(ltx, keyframes_abs_pos_embedding=[1, 4096])),
                 ("HunyuanVideo", {refiner: [3072], "img_in__proj__weight": [3072, 16, 1, 2, 2]}),
                 ("HunyuanVideo 1.5", {refiner: [2048], "img_in__proj__weight": [2048, 65, 1, 1, 1], "vision_in__proj__0__weight": [1152]}),
                 ("HunyuanVideo 1.5 super-resolution", {refiner: [2048], "img_in__proj__weight": [2048, 98, 1, 1, 1], "vision_in__proj__0__weight": [1152]}),
@@ -183,6 +182,18 @@ class FamiliesTest(unittest.TestCase):
             if called:
                 self.assertIsNone(video.family_of_names(header(**shapes)))
                 self.assertIsNone(video.family_of_names(header(**shapes), checkpoint=True))
+
+    def test_ltx25_is_told_and_its_full_model_only_by_its_name(self):
+        """[VIDEO-050] The distilled LTX-2.5 is made with; the full one has the same tensors, and is named."""
+        header = dict((name, {"shape": shape}) for name, shape in (
+            ("model.diffusion_model.patchify_proj.weight", [4096, 128]), ("model.diffusion_model.audio_patchify_proj.weight", [2048, 128]),
+            ("model.diffusion_model.adaln_single.linear.weight", [36864, 4096]), ("model.diffusion_model.keyframes_abs_pos_embedding", [1, 4096])))
+        self.assertEqual(video.family_of_names(header), "ltx25")
+        for name, called in (("ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors", ""), ("mine.safetensors", ""), ("devils.safetensors", ""),
+                             ("ltx-2.5-22b-dev-transformer-bf16.safetensors", "LTX-2.5 dev"), ("ltx-2.5-DEV_distilled.safetensors", "")):
+            self.assertEqual(video.not_yet(name, header), called, name)
+        del header["model.diffusion_model.keyframes_abs_pos_embedding"]
+        self.assertIsNone(video.family_of_names(header))
 
     def test_a_model_not_made_with_yet_is_named_and_refused(self):
         """[VIDEO-034] The page is told what it is, and asking for it says why."""
@@ -376,6 +387,19 @@ class RequestTest(unittest.TestCase):
         self.assertEqual((silent["sound"], video.words_of(silent)), (False, "a boat"))
         quiet = video.clean(asked, "wan_flf2v")  # a family that makes no sound is not told of any
         self.assertEqual(("sound" in quiet, video.words_of(quiet)), (False, "a boat"))
+
+    def test_ltx25_keeps_its_own_sizes_and_steps(self):
+        """[VIDEO-051] Halved first, so each side is a multiple of 64; the steps are those of its schedule."""
+        for _label, width, height in video.FAMILIES["ltx25"]["sizes"]:
+            made = video.clean({"prompt": "x", "width": width, "height": height}, "ltx25")
+            self.assertEqual((made["width"], made["height"], width % 64, height % 64), (width, height, 0, 0))
+        odd = video.clean({"prompt": "x", "width": 864, "height": 480, "steps": 50, "seconds": 5}, "ltx25")
+        self.assertEqual((odd["width"] % 64, odd["height"] % 64, odd["steps"], odd["frames"], odd["fps"], odd["sound"]), (0, 0, 11, 121, 24, True))
+        if video.FAMILIES["ltx25"].get("last_frame"):
+            self.assertEqual(video.clean({"prompt": "x", "last": "z", "steps": 50}, "ltx25")["steps"], 8)
+        shown = video.options({"a": "ltx25", "b": "wan_t2v"}, {})
+        self.assertEqual(shown["families"]["ltx25"]["sizes"][0], {"label": "landscape", "width": 1280, "height": 704})
+        self.assertNotIn("sizes", shown["families"]["wan_t2v"])
 
     def test_a_request_is_brought_into_range(self):
         made = video.clean({"prompt": "a boat at dawn", "model": "h3.safetensors", "width": 1000, "height": 9999,
@@ -1826,3 +1850,112 @@ class ComfyPairTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ComfyLtxTest(unittest.TestCase):
+    """ComfyHost._ltx_video() (LTX-2.5) with ComfyUI's parts stubbed: what is asked of which node."""
+
+    NAME = "ltx-2.5-22b-distilled.safetensors"
+    put = ComfyPairTest.put
+
+    def setUp(self):
+        import types
+
+        import torch
+
+        ComfyPairTest.setUp(self)
+        ns = types.SimpleNamespace
+        self.put("diffusion_models", self.NAME, dict((name, {"shape": shape}) for name, shape in (
+            ("model.diffusion_model.patchify_proj.weight", [4096, 128]), ("model.diffusion_model.audio_patchify_proj.weight", [2048, 128]),
+            ("model.diffusion_model.adaln_single.linear.weight", [36864, 4096]), ("model.diffusion_model.keyframes_abs_pos_embedding", [1, 4096]))))
+        for kind, name in (("text_encoders", "gemma4-12b-with-proj-ltx-2.5-int8.safetensors"), ("text_encoders", "gemma4-12b-it.safetensors"),
+                           ("vae", "ltx-2.5-video-vae-bf16.safetensors"), ("vae", "ltx-2.5-audio-vae-bf16.safetensors"),
+                           ("latent_upscale_models", "ltx-2.5-latent-spatial-upscaler-x2.safetensors")):
+            self.put(kind, name, {})
+        log = self.log = []
+        test = self
+
+        def node(name, answer):
+            def execute(*given):
+                log.append((name,) + tuple(one for one in given if isinstance(one, (int, float, str))))
+                return ns(result=answer(*given))
+            return ns(execute=execute)
+
+        class Guider(object):
+            def sample(self, noise, samples, sampler, sigmas, denoise_mask=None, callback=None, disable_pbar=True, seed=0):
+                for at in range(len(sigmas) - 1):
+                    if test.stop_at is not None and len(test.parts) == test.stop_at:
+                        raise RuntimeError("stopped")
+                    callback(at)
+                    test.parts.append(round(test.host._part, 3))
+                log.append(("sample", seed, sampler, [round(float(one), 6) for one in sigmas]))
+                return samples + 1
+
+        def module(name, **parts):
+            made = types.ModuleType(name)
+            for key, one in parts.items():
+                setattr(made, key, one)
+            was = sys.modules.get(name)
+            sys.modules[name] = made
+            self.addCleanup(lambda: sys.modules.pop(name, None) if was is None else sys.modules.__setitem__(name, was))
+
+        latent = lambda *_: ({"samples": torch.zeros(1, 4, 2, 2, 2)},)  # noqa: E731
+        module("comfy_extras.nodes_lt", LTXVPreprocess=node("compress", lambda image, _much: (image,)), LTXVConditioning=node("rate", lambda p, n, _fps: (p, n)),
+               EmptyLTXVLatentVideo=node("empty", latent), LTXVAddGuide=node("guide", lambda p, n, _vae, film, *_: (p, n, film)),
+               LTXVImgToVideoInplace=node("start", lambda _vae, _image, film, _much: (film,)), LTXVConcatAVLatent=node("both", lambda film, _sound: (film,)),
+               LTXVSeparateAVLatent=node("apart", lambda both: (both, both)), LTXVCropGuides=node("crop", lambda p, n, film: (p, n, film)),
+               LTXVDualCFGGuider=node("guider", lambda *_: (Guider(),)))
+        module("comfy_extras.nodes_lt_audio", LTXVEmptyLatentAudio=node("silence", latent), LTXVAudioVAEDecode=node("hear", lambda *_: ("the sound",)))
+        module("comfy_extras.nodes_lt_upsampler", LTXVLatentUpsampler=node("larger", lambda film, _model, _vae: (film,)))
+        sys.modules["comfy_extras.nodes_hunyuan"].LatentUpscaleModelLoader = node("upscaler", lambda name: (name,))
+        module("comfy_extras.nodes_video", CreateVideo=ns(execute=lambda frames, fps, audio=None: ns(result=(ns(save_to=lambda path: log.append(("save", fps, audio))),))))
+        sys.modules["comfy.samplers"].ksampler = lambda name, options: (name, options["eta"])
+        sys.modules["comfy.model_management"].intermediate_device = lambda: "cpu"
+        sys.modules["comfy.model_management"].throw_exception_if_processing_interrupted = lambda: None
+        nodes = sys.modules["nodes"]
+        nodes.CLIPTextEncode = lambda: ns(encode=lambda clip, words: (words,))
+        nodes.VAEDecodeTiled = lambda: ns(decode=lambda vae, film, *how: log.append(("decode",) + how) or (torch.zeros(9, 8, 8, 3),))
+
+    def film(self, first=None, last=None, **more):
+        request = dict(video.clean(dict({"prompt": "x", "model": self.NAME, "seconds": 5, "seed": 7, "last": "z" if last else ""}, **more), "ltx25"))
+        picture = lambda given: Image.new("RGB", (640, 352)) if given else None  # noqa: E731
+        made = self.host._ltx_video(request, picture(first), picture(last), os.path.join(self.root, "out.mp4"))
+        return made, [one for one in self.log if one[0] not in ("both", "apart", "guider")]
+
+    SMALL = [1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0]
+    LARGE = [0.85, 0.725, 0.4219, 0.0]
+
+    def test_from_words_as_its_template_does(self):
+        """[VIDEO-052] Half the size in 8 steps, the latent enlarged, 3 steps more, the sound of both."""
+        self.assertEqual(self.host.video_models()[self.NAME], "ltx25")
+        made, log = self.film()
+        self.assertEqual(log, [("rate", "x", "", 24.0), ("silence", 121, 24, 1, "ltx-2.5-audio-vae-bf16.safetensors"), ("empty", 640, 352, 121, 1),
+                               ("sample", 7, ("euler_ancestral", 1.0), self.SMALL), ("upscaler", "ltx-2.5-latent-spatial-upscaler-x2.safetensors"),
+                               ("larger", "ltx-2.5-latent-spatial-upscaler-x2.safetensors", "ltx-2.5-video-vae-bf16.safetensors"),
+                               ("sample", 8, ("euler_ancestral", 1.0), self.LARGE), ("decode", 512, 64, 64, 16),
+                               ("hear", "ltx-2.5-audio-vae-bf16.safetensors"), ("save", 24.0, "the sound")])
+        self.assertEqual((made["frames"], made["sound"], self.parts[0], self.parts[7], self.parts[-1], self.host._part), (9, True, round(1 / 11.0, 3), round(8 / 11.0, 3), 1.0, 0.0))
+
+    def test_a_first_picture_holds_both_passes_and_silence_is_kept(self):
+        """[VIDEO-053]"""
+        made, log = self.film(first=True, sound=False)
+        self.assertEqual([one[-1] for one in log if one[0] in ("compress", "start")], [18, 0.7, 1.0])
+        self.assertEqual((made["sound"], [one[0] for one in log if one[0] == "hear"], log[-1]), (False, [], ("save", 24.0, None)))
+
+    def test_a_last_picture_takes_one_pass_at_the_full_size(self):
+        """[VIDEO-054]"""
+        if not video.FAMILIES["ltx25"].get("last_frame"):
+            self.skipTest("LTX-2.5 ends on no picture here")
+        _made, log = self.film(first=True, last=True)
+        self.assertIn(("empty", 1280, 704, 121, 1), log)
+        self.assertEqual([one[-2:] for one in log if one[0] == "guide"], [(0, 0.7), (-1, 0.7)])
+        self.assertEqual([one for one in log if one[0] == "sample"], [("sample", 7, ("euler_ancestral", 0.0), self.SMALL)])
+        self.assertEqual(([one[0] for one in log].count("crop"), [one for one in log if one[0] == "larger"]), (1, []))
+
+    def test_a_stopped_film_leaves_no_progress_behind(self):
+        """[VIDEO-055] In the first pass, and in the second."""
+        for at in (3, 9):
+            self.parts, self.stop_at = [], at
+            with self.assertRaises(RuntimeError):
+                self.film()
+            self.assertEqual((len(self.parts), self.host._part), (at, 0.0))
