@@ -19,22 +19,23 @@ if (cli !== pins.tauri) {
 const cache = process.argv[2] ?? path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'tauri')
 const sum = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-for (const [name, { url, sha256 }] of Object.entries(pins.files)) {
-  const file = path.join(cache, name)
-  if (!fs.existsSync(file) || sum(fs.readFileSync(file)) !== sha256) {
-    const answer = await fetch(url)
-    if (!answer.ok) {
-      console.error(`appimage-tools: ${url} answered ${answer.status}`)
-      process.exit(1)
+async function lay() {
+  for (const [name, { url, sha256 }] of Object.entries(pins.files)) {
+    const file = path.join(cache, name)
+    if (!fs.existsSync(file) || sum(fs.readFileSync(file)) !== sha256) {
+      const answer = await fetch(url)
+      if (!answer.ok) throw new Error(`appimage-tools: ${url} answered ${answer.status}`)
+      const bytes = Buffer.from(await answer.arrayBuffer())
+      if (sum(bytes) !== sha256) throw new Error(`appimage-tools: the sha256 of ${url} is ${sum(bytes)}, app/appimage-tools.json says ${sha256}`)
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, bytes)
     }
-    const bytes = Buffer.from(await answer.arrayBuffer())
-    if (sum(bytes) !== sha256) {
-      console.error(`appimage-tools: the sha256 of ${url} is ${sum(bytes)}, app/appimage-tools.json says ${sha256}`)
-      process.exit(1)
-    }
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, bytes)
+    fs.chmodSync(file, 0o755)
+    console.log(`appimage-tools: ${name}`)
   }
-  fs.chmodSync(file, 0o755)
-  console.log(`appimage-tools: ${name}`)
 }
+
+await lay().catch((error) => {
+  console.error(error.message)
+  process.exitCode = 1
+})

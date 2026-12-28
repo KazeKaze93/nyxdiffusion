@@ -105,4 +105,6 @@ end()
 await sleep(1000)
 fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
 console[why ? 'error' : 'log'](`smoke: ${why || `the app came up and ended whole, ${said()}`}`)
-process.exit(why ? 1 : 0)
+// The exit code is set and the script left to end: process.exit() right after a fetch breaks Node
+// on Windows (an assertion in libuv).
+process.exitCode = why ? 1 : 0
