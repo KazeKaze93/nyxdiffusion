@@ -14,6 +14,8 @@ SCRIPT = r"""
 import sys
 sys.argv = [sys.argv[0], "--cpu"]
 sys.path[:0] = [%r, %r]
+import comfy.options
+comfy.options.enable_args_parsing()  # or --cpu is not read
 import torch
 import comfy.model_base, comfy.model_patcher, comfy.sample, comfy.supported_models
 from unittest import mock

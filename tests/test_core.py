@@ -1281,6 +1281,7 @@ class FixTest(Temp):
         panel = page_panel["rect"]
         self.assertAlmostEqual(printed["print_dpi"], 300 / max((panel[2] - panel[0]) / sides[0], (panel[3] - panel[1]) / sides[1]), delta=1)
         self.assertFalse(os.path.exists(saved["edit"] + ".part"))
+        os.utime(saved["edit"], (1, 1))  # the list goes by whole seconds: older than the page saved below
         # Only these files open: nothing from elsewhere on the disk.
         outside = os.path.join(self.folder, "outside.png")
         Image.new("RGB", (64, 64)).save(outside)

@@ -73,6 +73,21 @@ The files run in the order of their names on one library: `01-smoke` goes once t
 
 Not covered there: the shell's window and tray, the work of the real models, and `Open folder` (it would open a window on the machine).
 
+## A release
+
+`.github/workflows/release.yml` makes one from a tag `v*` on `main`: it builds the packages (Windows Server 2025; Ubuntu 22.04, the oldest system the Linux ones are for), installs and starts each of them on machines without a graphics card, signs them and leaves a **draft** of a release. A person looks at the draft and publishes it. The same run on a branch `ci/**`, or started by hand, is a rehearsal: it signs with a key made for the run, checks that wrong signatures are refused, and makes no draft.
+
+1. Raise the version in every place `node app/scripts/versions.mjs` names, and merge.
+2. Set the tag `v<version>` on that commit with the notes as its message, `git tag -a v<version> --cleanup=whitespace -F <file>` (without `--cleanup` git drops the headings), and push it. The message is the only place the notes are written: the release, `latest.json` and the program itself, which has them compiled in to show them without a net, take them from there.
+3. Let the job `sign` go on. The updater's key is a secret of the environment `release`, given to one step of that job, never to a build script.
+4. Try the files of the draft, then publish. `.github/workflows/released.yml` then takes the release by the address the app asks and checks it.
+
+A published release is never changed: a fault in it needs a higher version. The first try of an update over GitHub: publish as a prerelease, which no app is offered, and start the installed older version with `NYXD_UPDATE_URL` set to `https://github.com/KazeKaze93/nyxdiffusion/releases/download/v<version>/latest.json`.
+
+The scripts of it are in `app/scripts`, each with a test in `tests/test_release_scripts.py`: `versions.mjs` (one version everywhere), `packages.mjs` (what is in a package), `smoke.mjs` (a package comes up and leaves no engine behind), `sign.sh`, `verify.mjs` (the app would take the signature), `latest.mjs`, `gather.sh`, `released.mjs`. `app/appimage-tools.json` pins what Tauri packs an AppImage with, which it would download unchecked; when `linuxdeploy-plugin-appimage` changes, the build stops until the new file is looked at and its sha256 written there. After an update of the Tauri CLI look whether it still asks for the same files.
+
+`.github/workflows/linux-check.yml` runs the Rust and Python tests on Linux on branches `ci/**` or by hand, and by hand the page's tests too.
+
 ## Conventions
 
 - Python 3.12: the code targets the Python of the engine's own venv (3.12.12).

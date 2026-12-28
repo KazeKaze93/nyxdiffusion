@@ -49,7 +49,9 @@ test('picking on the oldest sheet lowers the count, and the next generation dele
   const oldestSection = page.locator('main section').last()
   const before = (await sheets(request)).at(-1)!
   await oldestSection.scrollIntoViewIfNeeded()
-  await oldestSection.getByRole('button', { name: /: press to pick$/ }).first().click()
+  // One that would go: a draft something was made from stays anyway, and picking it changes no count.
+  const one = before.pictures.find((picture) => before.deletes.includes(picture.id) && !picture.rejected)!
+  await oldestSection.locator(`[data-tour-tile="${one.id}"]`).getByRole('button', { name: /: press to pick$/ }).click()
   await expect(oldestSection.locator('header')).toContainText(
     before.deletable - 1 ? `the next generation deletes ${before.deletable - 1} draft` : 'nothing here will be deleted',
   )
