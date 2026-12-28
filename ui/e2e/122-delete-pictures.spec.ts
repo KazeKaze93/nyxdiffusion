@@ -336,17 +336,17 @@ test('[LIB-038] work on it that was not kept is named first, and one deleted lea
 })
 
 test('[LIB-039] a picture of an old batch opens with all a new one has, by the buttons and by the keys', async ({ page, request }) => {
-  const words = 'an old mill\nNegative prompt: fog\nSteps: 9, Sampler: Euler a, Seed: 4, Size: 64x64'
+  const words = 'a windmill of LIB-039\nNegative prompt: fog\nSteps: 9, Sampler: Euler a, Seed: 4, Size: 64x64'
   expect((await request.post('/nyxdiffusion/import?name=old.png', { data: png(3, words) })).ok()).toBe(true)
   const id = (await found(request)).pictures[0].id
   await pictures(request, 14, 'newer')
   expect((await sheets(request)).flatMap((sheet) => sheet.pictures).some((one) => one.id === id)).toBe(false)
   const state = async () => {
-    const { picked, rejected } = (await found(request, { words: 'an old mill' })).pictures[0]
+    const { picked, rejected } = (await found(request, { words: 'a windmill of LIB-039' })).pictures[0]
     return { picked: !!picked, rejected: !!rejected }
   }
   await toLibrary(page)
-  await page.getByRole('textbox', { name: 'Prompt' }).fill('an old mill')
+  await page.getByRole('textbox', { name: 'Prompt' }).fill('a windmill of LIB-039')
   await expect(page.locator('[data-found]')).toHaveCount(1)
   // The menu of the right button marks it, and the tile shows that.
   await button(page, id).click({ button: 'right' })
@@ -364,7 +364,7 @@ test('[LIB-039] a picture of an old batch opens with all a new one has, by the b
   await expect(page.getByRole('button', { name: /^Picked/ })).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(state).toEqual({ picked: true, rejected: false })
   await page.getByRole('button', { name: 'How it was made' }).click()
-  await expect(page.getByRole('dialog', { name: 'How it was made' })).toContainText('an old mill')
+  await expect(page.getByRole('dialog', { name: 'How it was made' })).toContainText('a windmill of LIB-039')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await expect(page.getByRole('menuitem', { name: 'Save as a recipe' })).toBeVisible()
