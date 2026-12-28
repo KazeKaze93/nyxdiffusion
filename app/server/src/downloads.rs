@@ -1012,7 +1012,7 @@ fn in_use(held: &Path) -> String {
 
 /// A model that is here with its sidecar and preview, the model first. What another model of the same
 /// name (`look.ckpt` beside `look.safetensors`) has beside it too is not its own.
-fn own_beside(path: &Path) -> Vec<PathBuf> {
+pub(crate) fn own_beside(path: &Path) -> Vec<PathBuf> {
     let same_stem = |one: &Path| one.file_stem().zip(path.file_stem()).is_some_and(|(one, own)| same_place(&one.to_string_lossy(), &own.to_string_lossy()));
     let around = path.parent().and_then(|folder| std::fs::read_dir(folder).ok()).into_iter().flatten().flatten().map(|entry| entry.path());
     let shared = around.into_iter().any(|one| same_stem(&one) && models::is_model(&one.to_string_lossy()) && !same_place(&one.to_string_lossy(), &path.to_string_lossy()));
