@@ -222,7 +222,7 @@ test('[VIDEO-073] the card of a clip shows the frame at the end that is moved', 
   await editor.locator('[data-add]').first().click()
   const clip = editor.locator('[data-clip="0"]')
   const frame = clip.locator('video')
-  const at = () => frame.evaluate((video: { currentTime: number }) => video.currentTime)
+  const at = () => frame.evaluate((video) => (video as unknown as { currentTime: number }).currentTime)
   await expect(clip.locator('[data-shown]')).toHaveCount(0)
   await clip.getByRole('slider', { name: 'Start' }).focus()
   await page.keyboard.press('ArrowRight')

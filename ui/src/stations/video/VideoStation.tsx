@@ -19,6 +19,8 @@ import { t } from '@/lib/i18n'
 import { VIDEO_KITS } from '@/lib/kits'
 import { JobBar } from '@/components/Sheet'
 import { jobLine, roughly } from '@/components/Shell'
+import { AddFilm, FilmsComing } from '@/components/AddFilm'
+import { useTakeFilms } from '@/lib/takeFilms'
 import { MadeActions, MadeWords } from '@/components/MadeWith'
 import { filmFile, filmLabel, filmParameters, filmTitle, goneOf, madeByModel, paramsOf, saidTaken } from '@/lib/made'
 import { useStore } from '@/store'
@@ -525,7 +527,7 @@ export function sizeLike(sizes: { width: number; height: number }[], width: numb
 }
 
 /** A film of the station chosen by its first frame: the film whose motion a picture takes. */
-function FilmPicker({ label, value, films, onChange }: { label: string; value: string; films: Picture[]; onChange: (id: string) => void }) {
+function FilmPicker({ label, value, films, onChange }: { label: string; value: string; films: Picture[]; onChange: (id: string, film?: Picture) => void }) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-muted-foreground">{label}</span>
@@ -548,6 +550,7 @@ function FilmPicker({ label, value, films, onChange }: { label: string; value: s
           ))}
         </div>
       )}
+      <AddFilm variant="outline" className="w-full" onAdded={(film) => onChange(film.id, film)} />
     </div>
   )
 }
@@ -652,6 +655,14 @@ export function VideoStation() {
   }, [sheets, join])
 
   const allFilms = useMemo(() => sheets.flatMap((sheet) => sheet.pictures), [sheets])
+  // A video just brought in is the one in the panel.
+  const added = useTakeFilms((state) => state.added)
+  useEffect(() => {
+    if (!added) return
+    setMoved(added.id)
+    setOpen(added)
+    useTakeFilms.setState({ added: null })
+  }, [added])
   const [moved, setMoved] = useState('') // the film that took the place of a deleted one
   const deleting = useDeleteMade('data-film', allFilms, (ids, next) => {
     const without = (id: string) => (ids.includes(id) ? '' : id)
@@ -684,15 +695,17 @@ export function VideoStation() {
           <Button variant="outline" size="sm" onClick={() => void cancel(now.id)}>{t('Cancel')}</Button>
         </div>
       )}
+      <FilmsComing />
       {sheets.length === 0 ? (
-        <EmptyState icon={Film} title={t('No videos yet')}>{t('The videos you make appear here, newest first.')}</EmptyState>
+        <EmptyState icon={Film} title={t('No videos yet')} action={<AddFilm variant="outline" />}>{t('The videos you make appear here, newest first.')}</EmptyState>
       ) : (
         <div className="flex flex-col gap-6">
           {sheets.map((sheet, index) => (
             <section key={sheet.id} aria-label={t('Batch of videos')} className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
                 <p className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground">
-                  {sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
+                  {sheet.pictures[0]?.params.imported ? t('Added from a file: {0}', sheet.pictures[0].params.imported)
+                    : sheet.pictures[0]?.params.motion ? t('Made from a still by Motion, a tool of Fix')
                     : sheet.pictures[0]?.params.warp_loop ? t('Made from a still by Puppet warp, a tool of Fix')
                     : sheet.pictures[0]?.params.portrait ? t('Made from a still by Face, a tool of Fix')
                     : sheet.pictures[0]?.params.edit ? t('Made in the video editor') : sheet.pictures[0]?.params.prompt}</p>
@@ -702,6 +715,7 @@ export function VideoStation() {
                     {t('Join the clips')}
                   </Button>
                 )}
+                {index === 0 && <AddFilm />}
                 {index === 0 && (
                   <Button size="sm" variant="ghost" onClick={() => setEditing(true)}
                     title={t('Put videos on a timeline: trim them, change speed, join them, add music and titles, and make one video')}>
@@ -989,8 +1003,8 @@ export function VideoStation() {
           />
         </Field>
         {family.motion && (
-          <FilmPicker label={t('Motion from')} value={form.motion} films={allFilms.slice(0, 24)} onChange={(id) => {
-            const film = allFilms.find((one) => one.id === id)
+          <FilmPicker label={t('Motion from')} value={form.motion} films={allFilms.slice(0, 24)} onChange={(id, added) => {
+            const film = added ?? allFilms.find((one) => one.id === id)
             const like = film ? sizeLike(sizes, film.width, film.height, size) : size
             setForm({ motion: id, size: sizeKey(like.width, like.height) })
           }} />

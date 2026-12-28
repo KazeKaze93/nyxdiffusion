@@ -770,8 +770,13 @@ export const api = {
   smoothVideo: (id: string, times: number, slow: boolean) => post<{ job: Job; sheet: string }>('/video/smooth', { id, times, slow }),
   /** Fix's Face: what it still needs here ("" when it can run), a film of a face from outside, a run. */
   portraitState: () => get<{ missing: string }>('/portrait'),
-  addPortraitFilm: (file: Blob, name: string) =>
-    fetch(`${BASE}/portrait/film?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) => unwrap<{ film: Picture }>(response)),
+  /** A video of one's own kept as a film of the library, its first `seconds` when given; `take`: a token
+   *  to ask how far it is and to stop it by. `short`: the seconds that could be read of a damaged one. */
+  addFilm: (file: Blob, name: string, { take = '', seconds, signal }: { take?: string; seconds?: number; signal?: AbortSignal } = {}) =>
+    fetch(`${BASE}/videos/import?name=${encodeURIComponent(name)}&take=${take}${seconds ? `&seconds=${seconds}` : ''}`, { method: 'POST', body: file, signal })
+      .then((response) => unwrap<{ film: Picture; short: number | null }>(response)),
+  filmComing: (take: string) => get<{ copied: number; written: number }>(`/videos/import?take=${take}`),
+  stopFilm: (take: string) => post<Record<string, never>>('/videos/import/stop', { take }),
   makePortrait: (body: { id: string; source: string; film: string; strength: number; sound: boolean }) =>
     post<{ job: Job; sheet: string }>('/portrait', body),
   soundUrl: (id: string) => `${BASE}/library/${id}/sound`,

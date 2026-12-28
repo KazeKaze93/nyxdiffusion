@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Captions, GripVertical, Plus, X } from 'lucide-react'
 import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
+import { AddFilm, FilmsComing } from '@/components/AddFilm'
 import { Button } from '@/components/ui/button'
 import { Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { FIELD } from '@/components/Sheet'
@@ -393,7 +394,11 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
       </div>
 
       <section aria-label={t('Videos to add')} className="flex flex-col gap-2">
-        <p className="text-xs text-muted-foreground">{t('Click a video to add it to the end of the timeline.')}</p>
+        <div className="flex items-center gap-2">
+          <p className="flex-1 text-xs text-muted-foreground">{t('Click a video to add it to the end of the timeline.')}</p>
+          <AddFilm />
+        </div>
+        <FilmsComing />
         {picker.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t('There are no videos yet.')}</p>
         ) : (

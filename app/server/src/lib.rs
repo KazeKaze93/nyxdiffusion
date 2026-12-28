@@ -29,6 +29,7 @@ pub mod fontjoin;
 pub mod fontsource;
 pub mod export;
 pub mod film;
+pub mod film_import;
 pub mod frame;
 pub mod openverse;
 pub mod polyhaven;
@@ -264,6 +265,7 @@ struct Shared {
     watching: Arc<watching::Watching>,
     exports: Arc<export::Exports>,
     rereading: Arc<rereading::Rereading>,
+    takes: Arc<film_import::Takes>,
 }
 
 impl Shared {
@@ -294,7 +296,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default(), shelf: Default::default() };
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default(), shelf: Default::default(), takes: Default::default() };
     library::clear_aside(&data_folder);
     comics::clear_aside(&data_folder);
     let asker = shared.clone();
@@ -330,6 +332,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
             &format!("{PREFIX}/sounds/import"),
             axum::routing::post(sounds_import).layer(axum::extract::DefaultBodyLimit::max(sound_import::MAX_SOUND + 1024 * 1024)),
         )
+        .route(&format!("{PREFIX}/videos/import"), get(videos_import_told).post(videos_import).layer(axum::extract::DefaultBodyLimit::disable()))
+        .route(&format!("{PREFIX}/videos/import/stop"), axum::routing::post(videos_import_stop))
         .route(&format!("{PREFIX}/fix/promote"), axum::routing::post(library_promote))
         .route(&format!("{PREFIX}/picture/current"), axum::routing::post(library_current))
         .route(&format!("{PREFIX}/collage"), axum::routing::post(collage_make))
@@ -3431,6 +3435,94 @@ async fn sounds_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
         Ok(answer) => answered(200, answer),
         Err(response) => response,
     }
+}
+
+/// GET /videos/import?take=: how far a video on its way is (film_import.rs `Takes`).
+async fn videos_import_told(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>) -> Response {
+    answered(200, shared.takes.told(query.get("take").map_or("", String::as_str)))
+}
+
+/// POST /videos/import/stop {"take"}
+async fn videos_import_stop(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    shared.takes.stop(&importing::text_or_empty(object_of(&body).get("take")));
+    answered(200, json!({}))
+}
+
+/// POST /videos/import?name=&take=&seconds=: a video from outside (the file as the body, of any
+/// size) kept as a film of the library on a sheet of its own, `seconds` of its beginning when
+/// asked. `take` is the page's token for it. {"film"}, with "short": the seconds that could be read
+/// of a damaged one.
+async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>, headers: axum::http::HeaderMap, body: Body) -> Response {
+    let images = shared.config.data.join("images");
+    let said = |why: String| answered(400, json!({"error": why}));
+    let size = headers.get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
+    if let Some(why) = film_import::no_room(&images, size) {
+        return said(why);
+    }
+    let own = library::token();
+    let token = query.get("take").filter(|token| !token.is_empty()).cloned().unwrap_or_else(|| own.clone());
+    let (given, out) = (images.join(format!("{own}.taking")), images.join(format!("{own}.making.mp4")));
+    let take = shared.takes.begin(&token);
+    take.whole.store(size, Ordering::Relaxed);
+    let held = film_import::Held { takes: shared.takes.clone(), token, take: take.clone(), files: vec![given.clone(), out.clone()] };
+    if let Err(why) = film_kept(body, &given, &take).await {
+        return said(why);
+    }
+    let most = query.get("seconds").and_then(|seconds| seconds.parse::<f64>().ok()).filter(|seconds| seconds.is_finite() && *seconds > 0.0);
+    let (code, made) = (shared.config.code.clone(), out.clone());
+    let taken = on_files(move || {
+        let done = film::find(&code).ok_or_else(|| film::NO_FFMPEG.to_string()).and_then(|ffmpeg| film_import::take_in(&ffmpeg, &given, &made, most, &take));
+        // Here too: a page that left could not delete what ffmpeg still held.
+        let _ = std::fs::remove_file(&given);
+        if done.is_err() || take.stopped() {
+            let _ = std::fs::remove_file(&made);
+        }
+        done
+    })
+    .await;
+    let (cover, about, short) = match taken {
+        Ok(done) => done,
+        Err(why) => return said(why),
+    };
+    let name: String = query.get("name").map_or("", String::as_str).chars().take(200).collect();
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut params = serde_json::Map::new();
+        params.insert("prompt".into(), json!(sound_import::words_of(&name)));
+        params.insert("imported".into(), json!(name));
+        params.insert("width".into(), json!(cover.width));
+        params.insert("height".into(), json!(cover.height));
+        let sheet = library::token();
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: "", took: None };
+        let beside = library::Beside { key: "video", about, file: out.clone() };
+        let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name))?;
+        Ok(json!({"film": kept, "short": short}))
+    })
+    .await;
+    drop(held);
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// The body of a request written to `path` as it comes; why not, in words.
+async fn film_kept(body: Body, path: &std::path::Path, take: &film_import::Take) -> Result<(), String> {
+    use http_body_util::BodyExt;
+    use std::io::Write;
+    let _ = std::fs::create_dir_all(path.parent().unwrap_or(path));
+    let mut file = std::fs::File::create(path).map_err(|error| film_import::not_written(&error))?;
+    let mut body = body;
+    let mut came = 0u64;
+    while let Some(frame) = body.frame().await {
+        let Ok(data) = frame.map_err(|_| ()).and_then(|frame| frame.into_data().map_err(|_| ())) else { return Err(film_import::CUT_SHORT.into()) };
+        if take.stopped() {
+            return Err(film_import::STOPPED.into());
+        }
+        came += data.len() as u64;
+        file.write_all(&data).map_err(|error| film_import::not_written(&error))?;
+        take.came.store(came, Ordering::Relaxed);
+    }
+    if came == 0 { Err(film_import::EMPTY.into()) } else { Ok(()) }
 }
 
 /// What a picture file says of how it was made, judged against this host
