@@ -1,5 +1,6 @@
 import os
 import sys
+import threading
 import types
 import unittest
 from unittest import mock
@@ -145,6 +146,40 @@ class CommitTest(unittest.TestCase):
         for make in (host.upscale_video, host.smooth_video):
             with self.assertRaisesRegex(RuntimeError, "^The graphics card ran out of memory"):
                 make({}, "in.mp4", "x.mp4", lambda: False)
+
+
+class EveryPassTest(unittest.TestCase):
+    """[VIDEO-060] MiniMax H3 failed at 26 GB ("CUDA error: unknown error"): only LTX-2.5 was watched."""
+
+    def test_the_core_is_told_in_whatever_the_host_makes(self):
+        import torch  # noqa: F401 - before sys.modules is changed
+
+        core = types.ModuleType("comfy")
+        for name in ("memory_management", "model_management", "system_memory"):
+            setattr(core, name, types.ModuleType("comfy." + name))
+        core.memory_management.aimdo_enabled = False
+        core.model_management.interrupt_current_processing = lambda on: None
+        core.model_management.cleanup_models_gc = lambda: None
+        freed = []
+        core.model_management.free_pins = freed.append
+        theirs = core.system_memory.virtual_memory_available = lambda: 40 * GB
+        told = lambda: core.system_memory.virtual_memory_available() // GB  # noqa: E731
+
+        def broken():
+            raise ValueError(told())
+
+        host = object.__new__(comfy.ComfyHost)
+        host._turn = threading.RLock()
+        modules = {"comfy": core, **{"comfy." + name: getattr(core, name) for name in ("memory_management", "model_management", "system_memory")}}
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(commit, "card_free", lambda: 6 * GB):
+            for room, seen, back in ((60, 40, []), (26, 16, []), (3, 0, [5 * GB]), (None, 40, [])):
+                with mock.patch.object(commit, "left", lambda: None if room is None else room * GB):
+                    del freed[:]
+                    self.assertEqual(host._here(told, lambda: False), seen)
+                    self.assertEqual(freed, back)
+                    with self.assertRaisesRegex(ValueError, "^%d$" % seen):
+                        host._here(broken, lambda: False)
+                    self.assertIs(core.system_memory.virtual_memory_available, theirs)
 
 
 class ThisComputerTest(unittest.TestCase):
