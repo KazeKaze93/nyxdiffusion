@@ -390,6 +390,19 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(self.call("/export/preview", {"id": "0" * 32, "settings": {"words": False}}), (404, {"error": "That picture is not in the library."}))
         self.assertEqual(self.call("/export/preview", {"id": BASE["ids"]["big"], "settings": {}}), (400, {"error": "Say whether the generation settings go with the pictures."}))
 
+    def test_an_answer_waits_for_the_body(self):
+        """[SHELL-023] A request with nothing to say in its body is answered once the body has come:
+        answered before, Windows breaks the connection and the answer is lost."""
+        for path in ("/export/run/nope/cancel", "/export/run/nope/show", "/tags/refresh/cancel", "/cards/picture/undo"):
+            with self.subTest(path), socket.create_connection(("127.0.0.1", self.port), timeout=10) as line:
+                line.sendall(("POST /nyxdiffusion%s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\nContent-Length: 2\r\n\r\n" % (path, self.port)).encode())
+                line.settimeout(0.3)
+                with self.assertRaises(socket.timeout):
+                    line.recv(1)
+                line.settimeout(10)
+                line.sendall(b"{}")
+                self.assertIn(b"HTTP/1.1 ", line.recv(200))
+
     def test_refusals(self):
         said = lambda body: self.call("/export/start", body)  # noqa: E731
         odd = BASE["ids"]["odd"]

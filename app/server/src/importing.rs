@@ -1,11 +1,12 @@
 //! A picture from outside taken into the library (`Works.answer_import` of nyxdiffusion/web.py):
-//! opened as Pillow opens it, its A1111 words read as the request it gives, kept as a sheet of
-//! one or into the sheet the page names.
+//! opened as Pillow opens it, its A1111 words, or else its ComfyUI graph, read as the request it
+//! gives, kept as a sheet of one or into the sheet the page names.
 
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::library::{self, CardOf, Keep, Library, Made, Trouble};
+use crate::picture_read;
 use crate::pictures;
 use crate::py;
 
@@ -34,19 +35,24 @@ pub struct Given<'a> {
     pub watched: bool,
 }
 
+/// This host's name of a "sampler" or a "scheduler" (picture_read::here_name).
+pub type Named<'a> = &'a dyn Fn(&str, &Value) -> Option<String>;
+
 /// POST /import. `clean` is the engine's `Works.clean` on this host; `count` the form's count.
 /// (The engine's own `answer_import` stays for the folders it takes pictures from, with words
 /// that stand for a picture that says none.)
+#[allow(clippy::too_many_arguments)]
 pub fn answer_import(
     library: &Library,
     data: &[u8],
     name: &str,
     sheet: &str,
     clean: &dyn Fn(&Value) -> Value,
+    named: Named,
     count: Value,
     card_of: CardOf,
 ) -> Result<(u16, Value), Trouble> {
-    take_in(library, data, name, sheet, clean, count, card_of, &Given::default())
+    take_in(library, data, name, sheet, clean, named, count, card_of, &Given::default())
 }
 
 /// `answer_import` with what a folder gives its pictures.
@@ -57,6 +63,7 @@ pub fn take_in(
     name: &str,
     sheet: &str,
     clean: &dyn Fn(&Value) -> Value,
+    named: Named,
     count: Value,
     card_of: CardOf,
     from: &Given,
@@ -72,14 +79,35 @@ pub fn take_in(
     };
     let (width, height) = (opened.rgb.width, opened.rgb.height);
     let text = opened.texts.get("parameters").map(str::to_string);
-    let mut found = match &text {
-        Some(text) if !py::strip(text).is_empty() => library::read_parameters(text),
+    let (mut tags, mut graph) = (Vec::new(), false);
+    let mut found = match (&text, opened.texts.get("prompt")) {
+        (Some(text), _) if !py::strip(text).is_empty() => library::read_parameters(text),
+        (_, Some(prompt)) => {
+            let (read, loras) = picture_read::params_of_graph(prompt, named);
+            graph = !read.is_empty() || !loras.is_empty();
+            tags = loras;
+            read
+        }
         _ => Map::new(),
     };
     found.entry("width").or_insert(json!(width));
     found.entry("height").or_insert(json!(height));
     if !py::strip(from.words).is_empty() && py::strip(&text_or_empty(found.get("prompt"))).is_empty() {
         found.insert("prompt".into(), json!(from.words.chars().take(crate::request::MAX_TEXT).collect::<String>()));
+    }
+    // What a graph says is written into the kept picture as the A1111 family writes it: only
+    // that, without the steps and the sampler a request gets when nothing is known of them.
+    let mut text = text;
+    if graph {
+        let words = text_or_empty(found.get("prompt"));
+        tags.retain(|tag| !words.to_lowercase().contains(&tag.to_lowercase()));
+        if !words.is_empty() {
+            tags.insert(0, words);
+        }
+        if !tags.is_empty() {
+            found.insert("prompt".into(), json!(tags.join(", ")));
+        }
+        text = Some(library::describe(&found, (width, height)));
     }
     let mut given = found.clone();
     given.insert("count".into(), count);
@@ -89,6 +117,12 @@ pub fn take_in(
     }
     let mut params: Map<String, Value> = request.as_object().cloned().unwrap_or_default();
     params.shift_remove("count");
+    // ComfyUI's seeds are mostly larger than those a request takes: the record keeps the true one,
+    // the request none, for the largest it takes would be another picture.
+    if let Some(seed) = found.get("seed").filter(|seed| graph && request["seed"] != **seed).cloned() {
+        params.insert("seed".into(), seed);
+        request["seed"] = json!(-1);
+    }
     let model = text_or_empty(found.get("model"));
     params.insert("model".into(), json!(if model.is_empty() { from.model.to_string() } else { model }));
     params.insert("imported".into(), json!(name.chars().take(MAX_NAME).collect::<String>()));

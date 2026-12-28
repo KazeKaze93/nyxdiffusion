@@ -742,7 +742,8 @@ async fn open_named_folder(State(shared): State<Shared>, axum::extract::Path(whi
 }
 
 /// Opens the folder of the add-ons, made first when there is none.
-async fn open_addons_folder(State(shared): State<Shared>) -> Response {
+async fn open_addons_folder(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
     opened(on_files(move || {
         let folder = shared.config.data.join("addons");
         std::fs::create_dir_all(&folder)?;
@@ -1388,7 +1389,8 @@ impl watching::World for WatchWorld {
         let count = clean(&Value::Object(self.shared.settings.saved()))["count"].clone();
         let (words, model) = (watch.text("prompt"), watch.text("model"));
         let from = importing::Given { words: &words, model: &model, watched: true };
-        match importing::take_in(library, data, name, &watch.sheet(), &clean, count, &|source, name| library.cards.get(&packs, source, name), &from) {
+        let named = |key: &str, name: &Value| picture_read::here_name(&facts, &self.shared.config.data, key, Some(name));
+        match importing::take_in(library, data, name, &watch.sheet(), &clean, &named, count, &|source, name| library.cards.get(&packs, source, name), &from) {
             Ok((200, made)) => Ok(made["picture"]["id"].as_str().unwrap_or_default().to_string()),
             Ok((_, made)) => Err(importing::text_or_empty(made.get("error"))),
             Err(library::Trouble::Database(why)) => Err(why),
@@ -1584,7 +1586,8 @@ fn real_edits_folder(shared: &Shared) -> String {
 
 /// The editors installed (Works.answer_editors). The server takes requests from this machine
 /// only, so the page is always "local".
-async fn edits_editors(State(shared): State<Shared>) -> Response {
+async fn edits_editors(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
     let answer = on_files(move || {
         let found = edits::editors();
         let kept = shared.edits.editor();
@@ -1899,7 +1902,8 @@ async fn tags_refresh_start(State(shared): State<Shared>, body: axum::body::Byte
     answered(status, answer)
 }
 
-async fn tags_refresh_cancel(State(shared): State<Shared>) -> Response {
+async fn tags_refresh_cancel(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
     answered(200, serde_json::json!({"cancelled": shared.refresh.cancel()}))
 }
 
@@ -2409,7 +2413,8 @@ async fn worker_next(State(shared): State<Shared>, headers: axum::http::HeaderMa
 }
 
 /// POST /worker/jobs/{id}/yield: the job asked meanwhile that goes first, or none.
-async fn worker_yield(State(shared): State<Shared>, headers: axum::http::HeaderMap, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+async fn worker_yield(State(shared): State<Shared>, headers: axum::http::HeaderMap, axum::extract::Path(id): axum::extract::Path<String>, body: Body) -> Response {
+    read_away(body).await;
     if !from_the_engine(&shared, &headers) {
         return not_the_engine();
     }
@@ -2533,7 +2538,8 @@ async fn cards_use_style_grid(State(shared): State<Shared>, body: axum::body::By
 }
 
 /// The last change of a card's picture put back (Works.answer_card_picture_undo).
-async fn cards_undo(State(shared): State<Shared>) -> Response {
+async fn cards_undo(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
     let (status, answer) = on_files(move || card_answers::answer_undo(&shared.library.cards, &shared.card_pictures, &shared.packs())).await;
     answered(status, answer)
 }
@@ -2873,12 +2879,12 @@ async fn library_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(S
         Ok(facts) => facts,
         Err(response) => return response,
     };
-    let settings = shared.settings.clone();
+    let (settings, config) = (shared.settings.clone(), shared.config.clone());
     let name = query.get("name").cloned().unwrap_or_default();
     let sheet = query.get("sheet").cloned().unwrap_or_default();
     let answer = ask_library(&shared, move |library, packs| {
         let count = request::clean_here(&Value::Object(settings.saved()), &facts, &library.cards, &packs)["count"].clone();
-        importing::answer_import(library, &body, &name, &sheet, &|given| request::clean_here(given, &facts, &library.cards, &packs), count, &|source, name| library.cards.get(&packs, source, name))
+        importing::answer_import(library, &body, &name, &sheet, &|given| request::clean_here(given, &facts, &library.cards, &packs), &|key, name| picture_read::here_name(&facts, &config.data, key, Some(name)), count, &|source, name| library.cards.get(&packs, source, name))
     })
     .await;
     match answer {
@@ -3643,7 +3649,8 @@ async fn export_state(State(shared): State<Shared>, axum::extract::Path(id): axu
 }
 
 /// POST /export/run/{id}/cancel: an export stopped before its next picture.
-async fn export_cancel(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+async fn export_cancel(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>, body: Body) -> Response {
+    read_away(body).await;
     if shared.exports.cancel(&id) {
         answered(200, json!({}))
     } else {
@@ -3672,7 +3679,8 @@ async fn export_file(State(shared): State<Shared>, axum::extract::Path(id): axum
 }
 
 /// POST /export/run/{id}/show: the folder an export wrote into, opened.
-async fn export_show(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+async fn export_show(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>, body: Body) -> Response {
+    read_away(body).await;
     match shared.exports.get(&id).and_then(|run| run.folder) {
         Some(folder) => opened(on_files(move || open_folder(&folder)).await),
         None => answered(404, json!({"error": "That export wrote into no folder."})),
@@ -5226,7 +5234,7 @@ async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) ->
         Ok(facts) => facts,
         Err(response) => return response,
     };
-    let (luts, line, settings) = (shared.luts.clone(), shared.line.clone(), shared.settings.clone());
+    let (luts, line, settings, config) = (shared.luts.clone(), shared.line.clone(), shared.settings.clone(), shared.config.clone());
     let answer = ask_library(&shared, move |library, packs| {
         let (name, stack) = match look_to_put(given.get("look"), &luts) {
             Ok(found) => found,
@@ -5255,7 +5263,7 @@ async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) ->
                 continue;
             }
             let data = std::fs::read(&path).unwrap_or_default();
-            let (status, made) = importing::answer_import(library, &data, file, &sheet, &|given| request::clean_here(given, &facts, &library.cards, &packs), count.clone(), &|source, name| library.cards.get(&packs, source, name))?;
+            let (status, made) = importing::answer_import(library, &data, file, &sheet, &|given| request::clean_here(given, &facts, &library.cards, &packs), &|key, name| picture_read::here_name(&facts, &config.data, key, Some(name)), count.clone(), &|source, name| library.cards.get(&packs, source, name))?;
             match made.get("picture").and_then(|picture| picture.get("id")).filter(|_| status == 200) {
                 Some(id) => ids.push(py::py_str(id)),
                 None => skipped.push(file.clone()),

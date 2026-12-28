@@ -181,8 +181,16 @@ def _empty_start(graph, node_id):
     return None
 
 
-def _words(graph, node_id, depth=0):
-    # type: (Dict[str, Any], Optional[str], int) -> Tuple[Optional[str], Optional[str]]
+# A graph longer than this (bytes), or of more samplers, is not read; and how much looking for the
+# words of one side may cost: a node 100, each input and letter 1 (picture_read.rs says why).
+MAX_GRAPH = 8 * 1024 * 1024
+MAX_SAMPLERS = 100
+MAX_WORDS_COST = 1000000
+MAX_SEED = 2 ** 53 - 1
+
+
+def _words(graph, node_id, left, depth=0):
+    # type: (Dict[str, Any], Optional[str], List[int], int) -> Tuple[Optional[str], Optional[str]]
     """The words a conditioning comes from: (text, None), or (None, the class of the node that
     is not plain text)."""
     node = graph.get(node_id) if node_id is not None else None
@@ -190,6 +198,9 @@ def _words(graph, node_id, depth=0):
         return None, "nothing"
     kind = str(node.get("class_type") or "")
     inputs = node.get("inputs") or {}
+    left[0] -= 100 + len(inputs) + sum(len(inputs[key]) for key in ("text", "text_g", "text_l") if isinstance(inputs, dict) and isinstance(inputs.get(key), str))
+    if left[0] < 0:
+        return None, "nothing"
     if kind.startswith("CLIPTextEncode"):
         texts = [inputs.get(key) for key in ("text", "text_g", "text_l") if key in inputs]
         if texts and all(isinstance(text, str) for text in texts):
@@ -200,6 +211,12 @@ def _words(graph, node_id, depth=0):
             return ", ".join(text for text in unique if text), None
         bad = next((_link(text) for text in texts if not isinstance(text, str)), None)
         other = graph.get(bad) if bad is not None else None
+        # A text box of ComfyUI's own, joined to the one input.
+        if len(texts) == 1 and isinstance(other, dict) and str(other.get("class_type") or "").startswith("PrimitiveString"):
+            text = (other.get("inputs") or {}).get("value")
+            if isinstance(text, str):
+                left[0] -= len(text)
+                return (text, None) if left[0] >= 0 else (None, "nothing")
         return None, str(other.get("class_type") if isinstance(other, dict) else kind)
     if kind.startswith("ConditioningCombine") or kind.startswith("ConditioningConcat"):
         parts = []
@@ -207,16 +224,19 @@ def _words(graph, node_id, depth=0):
             link = _link(inputs[key])
             if link is None:
                 continue
-            text, why = _words(graph, link, depth + 1)
+            text, why = _words(graph, link, left, depth + 1)
             if text is None:
                 return None, why
             parts.append(text)
         return ", ".join(part for part in parts if part), None
     # Nodes that only set a conditioning's area, strength or timing pass its words on.
-    if kind.startswith("ConditioningSet") or kind in ("ConditioningZeroOut",):
+    # Emptied: nothing is left of the words it came from (the negative of Flux and Z-Image).
+    if kind == "ConditioningZeroOut":
+        return "", None
+    if kind.startswith("ConditioningSet") or kind == "FluxGuidance":
         link = _link(inputs.get("conditioning"))
         if link is not None:
-            return _words(graph, link, depth + 1)
+            return _words(graph, link, left, depth + 1)
     return None, kind
 
 
@@ -253,6 +273,9 @@ def read_graph(graph):
     found = {"words": None, "negative": None, "settings": {}, "loras": []}  # type: Dict[str, Any]
     samplers = [(node_id, node) for node_id, node in graph.items()
                 if isinstance(node, dict) and _is_sampler(str(node.get("class_type") or ""))]
+    if len(samplers) > MAX_SAMPLERS:
+        found["comfy"] = {"samplers": len(samplers), "read_from": None, "why": "its graph could not be read"}
+        return found
     first = []
     for node_id, node in samplers:
         start = _empty_start(graph, _link((node.get("inputs") or {}).get("latent_image")))
@@ -286,13 +309,62 @@ def read_graph(graph):
     found["loras"] = loras
     whys = []
     for side, key in (("words", "positive"), ("negative", "negative")):
-        text, why = _words(graph, _link(inputs.get(key)))
+        text, why = _words(graph, _link(inputs.get(key)), [MAX_WORDS_COST])
         found[side] = text
         if text is None and why and why != "nothing":
             whys.append(why)
     if whys:
         comfy["why"] = "they come from a node that is not plain text (%s)" % whys[0]
     return found
+
+
+def _graph_of(text):
+    # type: (str) -> Any
+    """A ComfyUI graph as it stands in a file, None for one that cannot be read."""
+    try:
+        return json.loads(text) if len(text.encode("utf-8", "replace")) <= MAX_GRAPH else None
+    except (ValueError, RecursionError):
+        return None
+
+
+def params_of_graph(text, named, longest):
+    # type: (str, Any, int) -> Tuple[Dict[str, Any], List[str]]
+    """What a ComfyUI graph says for certain, as read_parameters gives it: a key it does not say is
+    not there. The sampler and the schedule by the names `named` has for them here, else as
+    written; the LoRAs apart, as tags. `longest`: the most letters of a text."""
+    found, tags, graph = {}, [], _graph_of(text)  # type: Dict[str, Any], List[str], Any
+    if not isinstance(graph, dict):
+        return found, tags
+    try:
+        read = read_graph(graph)
+    except Exception:
+        return found, tags
+    for side, key in (("words", "prompt"), ("negative", "negative")):
+        if read[side] is not None:
+            found[key] = read[side].strip()[:longest]
+    for key, value in read["settings"].items():
+        whole = isinstance(value, int) and not isinstance(value, bool)
+        if key in ("sampler", "scheduler") and isinstance(value, str):
+            found[key] = named(key, value) or value
+        elif key == "model":
+            found[key] = value
+        elif key == "seed" and whole and 0 <= value <= MAX_SEED:
+            found[key] = value
+        elif key in ("steps", "width", "height") and whole and value > 0:
+            found[key] = value
+        elif key == "cfg" and isinstance(value, (int, float)) and 0 < value < float("inf"):
+            found[key] = value
+    length = 0
+    for lora in read["loras"]:
+        name = re.sub(r"\.(safetensors|ckpt|pt|pth|sft|gguf)$", "", lora["name"], flags=re.IGNORECASE)
+        if not name or re.search(r"[<>:]", name) or abs(lora["weight"]) == float("inf") or lora["weight"] != lora["weight"]:
+            continue
+        tag = "<lora:%s:%s>" % (name, ("%.4f" % lora["weight"]).rstrip("0").rstrip("."))
+        length += len(tag)
+        if length > longest:
+            break
+        tags.append(tag)
+    return found, tags
 
 
 def read(data):
@@ -323,10 +395,7 @@ def read(data):
                                  ("width", "height", "steps", "sampler", "scheduler", "cfg", "seed", "model", "clipSkip", "vae")
                                  if key in params)
     elif isinstance(info.get("prompt"), str):
-        try:
-            graph = json.loads(info["prompt"])
-        except ValueError:
-            graph = None
+        graph = _graph_of(info["prompt"])
         found["format"] = "comfyui"
         found["raw"] = info["prompt"]
         if isinstance(graph, dict):
