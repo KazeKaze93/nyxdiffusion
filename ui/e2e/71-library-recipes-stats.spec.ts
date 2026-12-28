@@ -424,6 +424,49 @@ test('[RECIPE-026] Undo after Use of a recipe gives back the whole form: checkpo
   expect(mixed.whole).toMatchObject({ prompt: 'mine by now', width: 640, model: other, regions: { ratios: [1, 2] } })
 })
 
+test('[RECIPE-027] Undo after Use of a recipe with a LoRA takes that LoRA away again, and brings back the one of before', async ({ page, request }) => {
+  await open(page)
+  await goTo(page, 'Generate')
+  const words = page.locator('aside').getByLabel('Prompt', { exact: true })
+  const chips = page.locator('aside').getByRole('region', { name: 'Styles and LoRAs' })
+  const made = await request.post('/nyxdiffusion/recipes/save', { data: { name: 'With a LoRA', note: '', request: { prompt: 'a field at dusk, <lora:detail_slider:0.8>', negative: 'fog', model: '', steps: 21, width: 640, height: 640, cards: [] } } })
+  expect(made.ok()).toBe(true)
+  const use = async () => {
+    await goTo(page, 'Recipes')
+    await card(page, 'With a LoRA').getByRole('button', { name: 'Use', exact: true }).click()
+    await expect(notice(page)).toContainText('from the recipe “With a LoRA”')
+    await expect(words).toHaveValue(/a field at dusk, <lora:detail_slider:0\.8>/)
+    await expect(chips).toContainText('detail_slider')
+  }
+  const undo = () => notice(page).getByRole('button', { name: 'Undo' }).click()
+
+  await words.fill('a jug')
+  await use()
+  await undo()
+  await expect(words).toHaveValue('a jug')
+  await expect(chips.getByText('detail_slider')).toHaveCount(0)
+
+  // A LoRA of one's own comes back, the one of the recipe goes.
+  await words.fill('a jug, <lora:pony_look:0.5>')
+  await words.blur()
+  await expect(chips).toContainText('pony_look')
+  const before = await words.inputValue()
+  await use()
+  await undo()
+  await expect(words).toHaveValue(before)
+  await expect(chips.getByText('detail_slider')).toHaveCount(0)
+  await expect(chips).toContainText('pony_look')
+
+  // What was typed since stays, the LoRA of the recipe goes all the same.
+  await words.fill('a jug')
+  await use()
+  await words.press('Control+End')
+  await words.pressSequentially(', a bell')
+  await undo()
+  await expect(words).toHaveValue('a jug, a bell')
+  await expect(chips.getByText('detail_slider')).toHaveCount(0)
+})
+
 test('[LIB-044] pictures made while the library is open come into it; further down the list stays as it is', async ({ page, request }) => {
   for (let at = 0; at < 6; at++) await makeSheet(request, `before the kites ${at}`, 8)
   await open(page)
