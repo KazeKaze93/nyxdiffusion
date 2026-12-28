@@ -1,4 +1,5 @@
 import { translateAnswer } from '@/lib/i18n'
+import { inTurn } from '@/lib/inTurn'
 import { readJson, writeJson, type Seed } from '@/lib/seeds'
 import { Refused } from '@/lib/refused'
 import type { BoneItem, DraftInfo, Job, Line, Model, Options, Prompts, RunState, SessionInfo, Settings } from './types'
@@ -59,7 +60,7 @@ export const api = {
 
   save: (session: string, tab: string) => post<{ path: string }>('/save', { session, tab }),
 
-  saveSettings: (settings: Settings) => post<{ settings: Settings }>('/settings', settings),
+  saveSettings: (settings: Settings) => inTurn('fix', () => post<{ settings: Settings }>('/settings', settings)),
 
   imageUrl: (session: string, which: ImageWhich, version: Seed) => `${BASE}/image/${session}/${which}?v=${version}`,
 }

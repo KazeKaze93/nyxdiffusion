@@ -888,7 +888,7 @@ const readEarly = () => {
   }
 }
 
-/** How many times the layout was sent to be kept. */
+/** How many times the layout was changed: by hand, or by one kept. */
 let setupsSent = 0
 /** The last mark sent of a picture, while it is not answered. */
 const marking = new Map<string, Promise<unknown>>()
@@ -1700,10 +1700,12 @@ ${one.name}`, one])) } }))
       }
     },
     useSetup: async (id) => {
+      const mine = ++setupsSent
       try {
         const { setup } = await api.useSetup(id)
         const options = get().options
-        if (options) set({ options: { ...options, setup }, error: '', notice: t('The page is laid out as “{0}”.', setup.name) })
+        // Laid out otherwise since: that is what was wanted last.
+        if (options && mine === setupsSent) set({ options: { ...options, setup }, error: '', notice: t('The page is laid out as “{0}”.', setup.name) })
         return true
       } catch (error) {
         fail(error)
@@ -2143,7 +2145,8 @@ ${one.name}`, one])) } }))
       try {
         const options = await api.options()
         const { options: before, request, finish } = get()
-        set({ options: { ...options, model: before?.model || options.model } })
+        // The layout is the page's own: it may have been changed while this was asked for.
+        set({ options: { ...options, model: before?.model || options.model, ...(before ? { setup: before.setup } : {}) } })
         // The first model came while the page was open: the form takes the values it is made for.
         if (before && !before.model && options.model && request && !request.model) {
           const { steps, cfg, sampler, scheduler, width, height } = options.settings
@@ -2765,7 +2768,7 @@ ${one.name}`, one])) } }))
         if (!mine) return false
         const options = await api.options()
         // The model loaded now is the one the jobs said last; the rest is read anew.
-        set({ options: { ...options, model: get().options?.model ?? options.model }, error: '', notice })
+        set({ options: { ...options, model: get().options?.model ?? options.model, setup: get().options ? get().options!.setup : options.setup }, error: '', notice })
         return true
       } catch (error) {
         fail(error)

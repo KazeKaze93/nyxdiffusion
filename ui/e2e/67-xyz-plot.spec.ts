@@ -282,11 +282,14 @@ test('every picture of a plot is zoomed at the same place, moved together, and w
   await page.setViewportSize({ width: 1600, height: 1000 })
   await plot(page, 'a harbour wall')
   await put(page, 'X', 'CFG', '3, 5')
-  await run(page).click()
-  await settled(request)
-  const made = page.getByRole('region', { name: 'CFG', exact: true }).first()
+  await make(page, request)
+  // This plot, not one of the tests before: that one is moved down while it is measured.
+  const { pictures } = await newest(request)
+  const made = page.getByRole('region', { name: 'CFG', exact: true }).filter({ has: page.locator(`img[src*="${pictures[0].id}"]`) })
   const cells = made.locator('[data-tile]')
   await expect(cells).toHaveCount(2)
+  // Until a picture is there its place has another height.
+  for (const index of [0, 1]) await expect.poll(() => cells.nth(index).locator('img').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true)
   /** What part of its picture a cell shows: how large, and where its left top corner is. */
   const seen = async (index: number) => {
     const cell = (await cells.nth(index).boundingBox())!

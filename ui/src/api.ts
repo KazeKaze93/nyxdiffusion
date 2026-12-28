@@ -1,5 +1,6 @@
 import type { LiveWork } from '@/lib/liveFrames'
 import { translateAnswer, type Language } from '@/lib/i18n'
+import { inTurn } from '@/lib/inTurn'
 import { readJson, writeJson, type Seed } from '@/lib/seeds'
 import type { SaidLine } from '@/lib/subtitles'
 import type { Theme } from '@/lib/theme'
@@ -203,7 +204,7 @@ export const api = {
   options: () => get<Options>('/options'),
   library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number; pinned?: string }>('/library'),
   /** The batch that stays in sight in Results, and is never thrown away by the limit; '' for none. */
-  pinSheet: (sheet: string) => post<{ pinned: string; sheets: Sheet[] }>('/library/pin', { sheet }),
+  pinSheet: (sheet: string) => inTurn('pin', () => post<{ pinned: string; sheets: Sheet[] }>('/library/pin', { sheet })),
   watching: () => get<WatchTold>('/watching'),
   /** How many pictures are in a folder; refused when it may not be watched. */
   watchLook: (folder: string) => post<{ pictures: number }>('/watching/look', { folder }),
@@ -562,16 +563,16 @@ export const api = {
   themes: () => get<{ themes: Theme[]; folder: string }>('/themes'),
   /** The languages the page can be in besides English, and the folder a translation of one's own goes into. */
   languages: () => get<{ languages: Language[]; folder: string }>('/locales'),
-  references: (model = '') => get<{ cards: ReferenceCard[]; ways: RefWay[] }>(`/references${model ? `?model=${encodeURIComponent(model)}` : ''}`),
+  references: (model = '') => inTurn('references', () => get<{ cards: ReferenceCard[]; ways: RefWay[] }>(`/references${model ? `?model=${encodeURIComponent(model)}` : ''}`)),
   addReference: (file: Blob, name: string) =>
-    fetch(`${BASE}/references/add?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
+    inTurn('references', () => fetch(`${BASE}/references/add?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
       unwrap<{ card: ReferenceCard; cards: ReferenceCard[] }>(response),
-    ),
+    )),
   /** A QR code of the text kept as a reference card, for a QR guide. */
-  referenceQr: (text: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/qr', { text }),
+  referenceQr: (text: string) => inTurn('references', () => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/qr', { text })),
   /** A picture of the library kept as a reference card. */
-  referenceFrom: (id: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/from', { id }),
-  deleteReference: (id: string) => post<{ cards: ReferenceCard[] }>('/references/delete', { id }),
+  referenceFrom: (id: string) => inTurn('references', () => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/from', { id })),
+  deleteReference: (id: string) => inTurn('references', () => post<{ cards: ReferenceCard[] }>('/references/delete', { id })),
   /** The faces on a reference card, the largest first. */
   referenceFaces: (id: string) => get<{ faces: Box[]; detector: boolean }>(`/references/faces?ref=${encodeURIComponent(id)}`),
   referenceUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/reference/${id}/${size}`,
@@ -585,13 +586,13 @@ export const api = {
   /** Keep a pose set by hand as a reference card of its own. */
   poseSave: (figures: PoseFigure[], width: number, height: number, name: string) =>
     post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/pose/save', { figures, width, height, name }),
-  recipes: () => get<{ recipes: Recipe[] }>('/recipes'),
+  recipes: () => inTurn('recipes', () => get<{ recipes: Recipe[] }>('/recipes')),
   /** Keep the way of working the page has now as a recipe. */
   saveRecipe: (body: { name: string; note: string; request: SheetRequest; finish: FinishHow | null; axes: { x: AxisForm; y: AxisForm; z: AxisForm } | null; parts?: RecipePart[]; id?: string }) =>
-    post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/save', body),
+    inTurn('recipes', () => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/save', body)),
   /** `accept`: files that are taken by their name from now on, whatever their contents. */
-  recipeModel: (id: string, from: string, to: string, accept?: { kind: string; name: string }[]) => post<{ recipes: Recipe[] }>('/recipes/model', { id, from, to, accept }),
-  copyRecipe: (id: string, name: string) => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/copy', { id, name }),
+  recipeModel: (id: string, from: string, to: string, accept?: { kind: string; name: string }[]) => inTurn('recipes', () => post<{ recipes: Recipe[] }>('/recipes/model', { id, from, to, accept })),
+  copyRecipe: (id: string, name: string) => inTurn('recipes', () => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/copy', { id, name })),
   /** What a recipe file holds; nothing is kept. */
   readRecipe: (file: Blob) => fetch(`${BASE}/recipes/read`, { method: 'POST', body: file }).then((response) => unwrap<RecipeRead>(response)),
   /** Where the files of a recipe stand; `read` compares those that may be the ones it names, `stop` lets go. */
@@ -606,22 +607,22 @@ export const api = {
   handoutExample: (file: Blob) => fetch(`${BASE}/recipes/example`, { method: 'POST', body: file }).then((response) => unwrap<{ token: string; width: number; height: number; size: number }>(response)),
   handoutUrl: (token: string) => `${BASE}/recipes/handout/${token}`,
   /** A recipe of how a picture was made. */
-  recipeFrom: (id: string) => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id }),
+  recipeFrom: (id: string) => inTurn('recipes', () => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id })),
   /** A recipe made ready for this host; `notes` say what of it this host does not have. */
   useRecipe: (id: string, parts?: RecipePart[]) =>
     post<{ recipe: Recipe; request: SheetRequest; finish: FinishHow | null; axes: Recipe['axes'] | null; notes: string[] }>('/recipes/use', { id, parts }),
-  renameRecipe: (id: string, name: string, note: string) => post<{ recipes: Recipe[] }>('/recipes/rename', { id, name, note }),
-  deleteRecipe: (id: string) => post<{ recipes: Recipe[] }>('/recipes/delete', { id }),
+  renameRecipe: (id: string, name: string, note: string) => inTurn('recipes', () => post<{ recipes: Recipe[] }>('/recipes/rename', { id, name, note })),
+  deleteRecipe: (id: string) => inTurn('recipes', () => post<{ recipes: Recipe[] }>('/recipes/delete', { id })),
   importRecipe: (file: Blob) =>
-    fetch(`${BASE}/recipes/import`, { method: 'POST', body: file }).then((response) => unwrap<{ recipe: Recipe; recipes: Recipe[] }>(response)),
-  setSetup: (setup: Setup | null) => postKept<{ setup: Setup | null }>('/setup', { setup }),
-  setups: () => get<{ setups: SavedSetup[] }>('/setups'),
-  saveSetup: (setup: Setup) => post<{ saved: SavedSetup; setups: SavedSetup[] }>('/setups/save', { setup }),
-  useSetup: (id: string) => post<{ setup: Setup }>('/setups/use', { id }),
-  renameSetup: (id: string, name: string, note: string) => post<{ setups: SavedSetup[] }>('/setups/rename', { id, name, note }),
-  deleteSetup: (id: string) => post<{ setups: SavedSetup[] }>('/setups/delete', { id }),
+    inTurn('recipes', () => fetch(`${BASE}/recipes/import`, { method: 'POST', body: file }).then((response) => unwrap<{ recipe: Recipe; recipes: Recipe[] }>(response))),
+  setSetup: (setup: Setup | null) => inTurn('setups', () => postKept<{ setup: Setup | null }>('/setup', { setup })),
+  setups: () => inTurn('setups', () => get<{ setups: SavedSetup[] }>('/setups')),
+  saveSetup: (setup: Setup) => inTurn('setups', () => post<{ saved: SavedSetup; setups: SavedSetup[] }>('/setups/save', { setup })),
+  useSetup: (id: string) => inTurn('setups', () => post<{ setup: Setup }>('/setups/use', { id })),
+  renameSetup: (id: string, name: string, note: string) => inTurn('setups', () => post<{ setups: SavedSetup[] }>('/setups/rename', { id, name, note })),
+  deleteSetup: (id: string) => inTurn('setups', () => post<{ setups: SavedSetup[] }>('/setups/delete', { id })),
   importSetup: (file: Blob) =>
-    fetch(`${BASE}/setups/import`, { method: 'POST', body: file }).then((response) => unwrap<{ saved: SavedSetup; setups: SavedSetup[] }>(response)),
+    inTurn('setups', () => fetch(`${BASE}/setups/import`, { method: 'POST', body: file }).then((response) => unwrap<{ saved: SavedSetup; setups: SavedSetup[] }>(response))),
   setupFileUrl: (id: string) => `${BASE}/setups/${id}/file`,
   stats: (query: { since?: number | null; until?: number | null; model?: string; models?: string[]; source?: string } = {}) => {
     const asked = new URLSearchParams(Object.entries(query).filter(([, value]) => value).map(([key, value]) => [key, Array.isArray(value) ? value.join('\n') : String(value)]))

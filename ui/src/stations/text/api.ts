@@ -1,4 +1,5 @@
 import { translateAnswer } from '@/lib/i18n'
+import { inTurn } from '@/lib/inTurn'
 import { Refused } from '@/lib/refused'
 import type { FontMatch, Look, Model, Models, Options, Recipe, SessionInfo, Settings, Shape } from './types'
 
@@ -109,7 +110,7 @@ export const api = {
       | { action: 'start'; input: string; lines: string; blend: boolean; look: Look; model: Model },
   ) => post<BatchState>('/batch', body),
 
-  saveSettings: (settings: Settings) => post<{ settings: Settings }>('/settings', settings),
+  saveSettings: (settings: Settings) => inTurn('text', () => post<{ settings: Settings }>('/settings', settings)),
 
   imageUrl: (session: string, which: 'image' | 'result' | `variant-${number}`, version: number) =>
     `${BASE}/image/${session}/${which}?v=${version}`,
