@@ -8,8 +8,10 @@ connected and not copied, links to folders already read are not listed twice, an
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import types
 import unittest
@@ -207,7 +209,56 @@ class TransferTest(CivitaiRig):
         self.assertEqual(self.connected, [])
 
 
+    def test_a_folder_comes_back_with_its_disk(self):
+        """[MODEL-105] One that was away at the first look was never looked at again."""
+        away = os.path.join(self.root, "disk", "loras")
+        put(os.path.join(self.server_folder, "model-folders.json"), json.dumps({"disk": {"loras": [away]}}))
+        asked = []
+        self.works.host.connect_folders = lambda folders: asked.append(sorted(one for one in folders["loras"] if os.path.isdir(one)))
+        for there, want in ((False, 1), (False, 1), (True, 2), (True, 2), (False, 3), (True, 4)):
+            if there and not os.path.isdir(away):
+                os.makedirs(away)
+            elif not there and os.path.isdir(away):
+                os.rmdir(away)
+            self.works._folders_next = 0.0
+            self.works.connect_folders()
+            self.assertEqual((len(asked), asked[-1]), (want, [away] if there else []))
+        # A look that took long is not repeated at once.
+        os.rmdir(away)
+        self.works._folders_next = time.monotonic() + 60
+        self.works.connect_folders()
+        self.assertEqual(len(asked), 4)
+
+
 class ConnectTest(unittest.TestCase):
+    def test_a_merge_is_never_saved_into_a_folder_of_another_program(self):
+        """[MODEL-106] Made of a checkpoint of an added ComfyUI, it was written there."""
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        main, theirs = (os.path.join(root, one, "models") for one in ("main", "theirs"))
+        for models in (main, theirs):
+            for kind in ("checkpoints", "loras"):
+                os.makedirs(os.path.join(models, kind))
+        put(os.path.join(theirs, "checkpoints", "a.safetensors"))
+        put(os.path.join(main, "checkpoints", "b.safetensors"))
+        paths = types.ModuleType("folder_paths")
+        paths.models_dir = os.path.join(root, "engine")
+        paths.get_folder_paths = lambda kind: [os.path.join(models, kind) for models in (theirs, main)]
+        paths.get_full_path = lambda kind, name: next((os.path.join(one, name) for one in paths.get_folder_paths(kind) if os.path.isfile(os.path.join(one, name))), None)
+        old = sys.modules.get("folder_paths")
+        sys.modules["folder_paths"] = paths
+        try:
+            host = ComfyHost.__new__(ComfyHost)
+            host._connected = set((kind, os.path.join(theirs, kind)) for kind in ("checkpoints", "loras"))
+            for kind in ("checkpoints", "loras"):
+                for near in ("a.safetensors", "b.safetensors", ""):
+                    self.assertEqual(host.merge_path(kind, "new", near, "made"), os.path.join(main, kind, "made", "new.safetensors"), (kind, near))
+        finally:
+            if old is None:
+                del sys.modules["folder_paths"]
+            else:
+                sys.modules["folder_paths"] = old
+
     def test_the_engine_reads_the_folders_and_lets_only_those_go(self):
         here = os.path.dirname(os.path.abspath(__file__))
         paths = types.ModuleType("folder_paths")

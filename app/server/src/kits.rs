@@ -40,7 +40,8 @@ use serde_json::{json, Map, Value};
 
 use crate::civitai::{text_or, Site, Trouble};
 use crate::downloads::{came_before, part_of, same_place, Downloads, Source, Wanted};
-use crate::{hf, py};
+use crate::shelf::Shelf;
+use crate::{hf, models, py, recycle, storage};
 
 const LIST: &str = include_str!("kits.json");
 pub const LIST_ENV: &str = "NYXD_KITS";
@@ -164,7 +165,7 @@ impl KitFile {
     fn found(&self, facts: &Value) -> Option<PathBuf> {
         let whole = |path: &Path| std::fs::metadata(path).is_ok_and(|about| about.is_file() && about.len() == self.size);
         let folders = self.folders(facts);
-        if let Some(path) = folders.iter().map(|folder| folder.join(self.name())).find(|path| whole(path)) {
+        if let Some(path) = folders.iter().map(|folder| folder.join(self.name())).find(|path| whole(path) && !passed(path)) {
             return Some(path);
         }
         if self.size < TELLING {
@@ -172,6 +173,14 @@ impl KitFile {
         }
         let sizes: Vec<u64> = std::iter::once(self.size).chain(self.also.iter().copied()).collect();
         folders.iter().find_map(|folder| same_size(folder, &sizes))
+    }
+
+    /// Whether a file found for it lies in a folder of another program: one added in Settings, or any
+    /// but the folder of models the downloads go to, the program's own and the library's. The sets
+    /// use such a file and never delete it.
+    fn theirs(&self, path: &Path, facts: &Value, places: &Places) -> bool {
+        let own = self.folders(facts).into_iter().next().into_iter().chain(models::main_folder(facts));
+        places.added.iter().any(|folder| path.starts_with(folder)) || (!own.into_iter().any(|folder| path.starts_with(folder)) && storage::outside(places.root, places.data, path))
     }
 
     /// Whether a file found for it bears its own name, as one fetched for the set does.
@@ -246,7 +255,7 @@ fn same_size(folder: &Path, sizes: &[u64]) -> Option<PathBuf> {
                 if depth < DEPTH {
                     left.push((path, depth + 1));
                 }
-            } else if sizes.contains(&about.len()) && path.extension().is_none_or(|ending| ending != "part") {
+            } else if sizes.contains(&about.len()) && path.extension().is_none_or(|ending| ending != "part") && !passed(&path) {
                 return Some(path);
             }
         }
@@ -278,7 +287,7 @@ fn users_of<'a>(path: &Path, kit: &Kit, all: &'a [Kit], facts: &Value) -> Vec<&'
     }).map(|other| other.id.as_str()).collect()
 }
 
-fn shown(kit: &Kit, all: &[Kit], facts: &Value) -> Value {
+fn shown(kit: &Kit, all: &[Kit], facts: &Value, places: &Places) -> Value {
     let mut missing = 0;
     let files: Vec<Value> = kit.files.iter().map(|file| {
         let found = file.found(facts);
@@ -289,13 +298,65 @@ fn shown(kit: &Kit, all: &[Kit], facts: &Value) -> Value {
         // Kept when the set is deleted: a file under a name of the person's own, or another set's too.
         let own = found.as_deref().is_some_and(|path| !file.named(path));
         let users = found.as_deref().map(|path| users_of(path, kit, all, facts)).unwrap_or_default();
-        json!({"name": file.name(), "size": file.size, "here": found.is_some(), "folder": folder, "own": own, "users": users,
+        let theirs = found.as_deref().is_some_and(|path| file.theirs(path, facts, places));
+        // Others may read it too: the user's own folder of models lies where the user keeps it.
+        let shared = found.as_deref().is_some_and(|path| storage::outside(places.root, places.data, path));
+        json!({"name": file.name(), "size": file.size, "here": found.is_some(), "folder": folder, "own": own, "users": users, "theirs": theirs, "shared": shared,
                "path": found.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default(),
                "page": file.page()})
     }).collect();
     let size: u64 = kit.files.iter().map(|file| file.size).sum();
     json!({"id": kit.id, "name": kit.name, "license": kit.license, "licenseUrl": kit.license_url, "size": size, "missing": missing, "memory": kit.memory, "ram": kit.ram, "gated": kit.gated, "mirror": kit.mirror,
            "facts": kit.facts, "ready": files.iter().all(|file| file["here"] == json!(true)), "files": files})
+}
+
+/// What tells whose a file is: the program's folder, the data folder, and the folders of other
+/// programs that were added.
+pub struct Places<'a> {
+    root: &'a Path,
+    data: &'a Path,
+    added: Vec<PathBuf>,
+}
+
+impl<'a> Places<'a> {
+    pub fn new(root: &'a Path, data: &'a Path) -> Places<'a> {
+        Places { root, data, added: crate::transfer::added(data) }
+    }
+}
+
+// ------------------------------------------------------------------ broken files of others
+
+/// Files of other programs that were found broken: they stay where they are and count as not here, so
+/// that a whole one is fetched into the main folder. Each with its size and time: a mended one counts.
+const PASSED: &str = "kits-passed.json";
+type Passed = Vec<(String, u64, u64)>;
+static PASSED_BY: Mutex<Passed> = Mutex::new(Vec::new());
+
+fn stamp(path: &Path) -> Option<(String, u64, u64)> {
+    let about = std::fs::metadata(path).ok()?;
+    let at = about.modified().ok()?.duration_since(std::time::SystemTime::UNIX_EPOCH).map_or(0, |at| at.as_secs());
+    Some((path.to_string_lossy().into_owned(), about.len(), at))
+}
+
+/// Read once, when the server begins.
+pub fn begin(data: &Path) {
+    let kept = std::fs::read_to_string(data.join(PASSED)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    *PASSED_BY.lock().unwrap_or_else(PoisonError::into_inner) = kept;
+}
+
+fn passed(path: &Path) -> bool {
+    let all = PASSED_BY.lock().unwrap_or_else(PoisonError::into_inner);
+    !all.is_empty() && stamp(path).is_some_and(|one| all.contains(&one))
+}
+
+fn pass(paths: &[PathBuf], data: &Path) {
+    let mut all = PASSED_BY.lock().unwrap_or_else(PoisonError::into_inner);
+    // One that changed or went since is no longer known.
+    all.retain(|one| stamp(Path::new(&one.0)).as_ref() == Some(one));
+    all.extend(paths.iter().filter_map(|path| stamp(path)));
+    if let Err(why) = py::write_whole(&data.join(PASSED), &json!(*all).to_string()) {
+        eprintln!("The list of broken files was not written: {why}");
+    }
 }
 
 // ------------------------------------------------------------------ the sets asked for
@@ -322,7 +383,8 @@ fn change_wanted(data: &Path, change: impl FnOnce(&mut Vec<String>)) {
 
 /// GET /kits: every kit, with what of it is here. Once all that was asked for is here, nothing is
 /// wanted any more; until then those that came stay on the list, for the whole of it to be counted.
-pub fn answer_list(facts: &Value, data: &Path) -> Value {
+pub fn answer_list(facts: &Value, places: &Places) -> Value {
+    let data = places.data;
     let kits = kits();
     let whole = |id: &String| kits.iter().find(|kit| kit.id == *id).is_none_or(|kit| kit.ready(facts));
     let asked = wanted(data);
@@ -332,7 +394,7 @@ pub fn answer_list(facts: &Value, data: &Path) -> Value {
     // The room left where the first of them goes: the same disk for all but a rare set-up.
     let folder = kits.iter().flat_map(|kit| &kit.files).find_map(|file| file.folders(facts).into_iter().next());
     let free = folder.as_deref().and_then(crate::storage::free_space);
-    json!({"kits": kits.iter().map(|kit| shown(kit, &kits, facts)).collect::<Vec<_>>(), "free": free,
+    json!({"kits": kits.iter().map(|kit| shown(kit, &kits, facts, places)).collect::<Vec<_>>(), "free": free,
            "memory": facts.get("cardMemory").and_then(Value::as_u64).unwrap_or(0), "ram": facts.get("systemMemory").and_then(Value::as_u64).unwrap_or(0)})
 }
 
@@ -637,47 +699,62 @@ pub fn answer_check(facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
     (200, json!({"files": files}))
 }
 
-fn deleted(paths: &[PathBuf]) -> (u16, Value) {
-    let mut bytes = 0;
-    for path in paths {
-        let size = std::fs::metadata(path).map(|about| about.len()).unwrap_or(0);
-        if let Err(error) = std::fs::remove_file(path) {
-            return (409, json!({"error": format!("{} cannot be deleted, a program may be using it: {error}", path.to_string_lossy())}));
-        }
-        bytes += size;
-    }
-    (200, json!({"deleted": paths.len(), "bytes": bytes}))
-}
-
-/// POST /kits/remove {"id", "paths"}: deletes the files of the set that were shown to the person.
-/// Only one that bears the set's own name and serves no other whole set goes, whatever was sent.
-pub fn answer_remove(facts: &Value, body: &Map<String, Value>, data: &Path) -> (u16, Value) {
+/// POST /kits/remove {"id", "paths", "forever"}: the files of the set that were shown to the person,
+/// into the bin, with `undo` for POST /models/restore. Only one that bears the set's own name, serves
+/// no other whole set and lies in no folder of another program goes, whatever was sent. Where the
+/// bin does not take them it is asked (`ask`), and they go for good only with "forever".
+pub fn answer_remove(facts: &Value, body: &Map<String, Value>, places: &Places, shelf: &Shelf) -> (u16, Value) {
     let kit = match kit_of(body) {
         Ok(kit) => kit,
         Err(refused) => return refused,
     };
     let asked: Vec<&str> = body.get("paths").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     let all = kits();
-    let going: Vec<PathBuf> = kit.files.iter().filter_map(|file| file.found(facts).filter(|path| file.named(path)))
+    let going: Vec<PathBuf> = kit.files.iter().filter_map(|file| file.found(facts).filter(|path| file.named(path) && !file.theirs(path, facts, places)))
         .filter(|path| asked.contains(&path.to_string_lossy().as_ref()) && users_of(path, &kit, &all, facts).is_empty()).collect();
     if going.is_empty() || going.len() != asked.len() {
         return (409, json!({"error": "The files have changed since they were shown. Look at the list again."}));
     }
-    let done = deleted(&going);
+    // Where they really lie: the bin notes them under that path.
+    let going: Vec<PathBuf> = going.iter().map(|path| path.parent().and_then(models::realpath).zip(path.file_name()).map_or(path.clone(), |(folder, name)| folder.join(name))).collect();
+    let size = |paths: &[PathBuf]| paths.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>();
+    let bytes = size(&going);
+    let binned = recycle::takes(&going);
+    if !binned && body.get("forever") != Some(&json!(true)) {
+        return (200, json!({"ask": {"forever": going.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(), "bytes": bytes}}));
+    }
+    let since = std::time::SystemTime::now();
+    let left = recycle::delete(&going, binned);
+    if left.len() == going.len() {
+        return py::not_deleted();
+    }
     // It came whole while others were still on their way: deleted, it is not wanted again.
-    change_wanted(data, |now| now.retain(|id| *id != kit.id));
-    done
+    change_wanted(places.data, |now| now.retain(|id| *id != kit.id));
+    let gone: Vec<PathBuf> = going.into_iter().filter(|path| !left.contains(path)).collect();
+    let answer = json!({"deleted": gone.len(), "bytes": bytes - size(&left), "binned": binned, "left": left.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
+                        "undo": if binned { shelf.undo(since, gone.clone(), gone) } else { String::new() }});
+    (200, answer)
 }
 
-/// POST /kits/mend {"id"}: deletes the files of the set that are broken, compared anew; the
-/// download line fetches them again (answer_install).
-pub fn answer_mend(facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
+/// POST /kits/mend {"id"}: the files of the set that are broken, compared anew, out of the way; the
+/// download line fetches them again (answer_install). Ours are deleted, into the bin where it takes
+/// them; one in a folder of another program stays there and is passed over from now on.
+pub fn answer_mend(facts: &Value, body: &Map<String, Value>, places: &Places) -> (u16, Value) {
     let kit = match kit_of(body) {
         Ok(kit) => kit,
         Err(refused) => return refused,
     };
-    let broken: Vec<PathBuf> = kit.files.iter().filter_map(|file| file.found(facts).filter(|path| matches!(file.compared(path), Ok("broken")))).collect();
-    deleted(&broken)
+    let broken = kit.files.iter().filter_map(|file| file.found(facts).filter(|path| matches!(file.compared(path), Ok("broken"))).map(|path| (file, path)));
+    let (theirs, ours): (Vec<_>, Vec<_>) = broken.partition(|(file, path)| file.theirs(path, facts, places));
+    if !theirs.is_empty() {
+        pass(&theirs.into_iter().map(|(_, path)| path).collect::<Vec<_>>(), places.data);
+    }
+    let ours: Vec<PathBuf> = ours.into_iter().map(|(_, path)| path).collect();
+    let bytes: u64 = ours.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum();
+    if !recycle::delete(&ours, recycle::takes(&ours)).is_empty() {
+        return py::not_deleted();
+    }
+    (200, json!({"deleted": ours.len(), "bytes": bytes}))
 }
 
 /// The folder a kit's first file goes to, made when it is not there: for POST /kits/folder.

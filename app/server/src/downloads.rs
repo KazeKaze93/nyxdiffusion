@@ -591,12 +591,7 @@ impl Downloads {
             // Where the one it takes the place of is.
             Some(old) => old.path.parent().map(Path::to_path_buf),
             None if kind == civitai::OTHER => downloads_folder(),
-            None => {
-                let listed = models::download_folders_of(facts, &kind);
-                let there = listed.iter().find(|folder| Path::new(folder).is_dir());
-                // The folder of a tool's models may not be there yet: it is made.
-                there.or(listed.first().filter(|_| !models::KINDS.contains(&kind.as_str()))).map(PathBuf::from)
-            }
+            None => models::download_folder(facts, self.data(), &kind),
         };
         let Some(folder) = folder else { return refuse(format!("The engine has no folder for {kind}.")) };
         let asked = if replaces.is_some() || kind == civitai::OTHER { "" } else { asked };

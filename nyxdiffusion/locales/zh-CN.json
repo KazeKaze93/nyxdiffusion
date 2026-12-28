@@ -6392,7 +6392,6 @@
   "Not for an X/Y/Z plot.": "不适用于 X/Y/Z 图表。",
   "nothing is deleted": "不删除任何内容",
   "nothing to delete now": "目前没有可删除的内容",
-  "Nothing to delete: these files are your own or serve other tools.": "没有可删除的文件：它们是你自己的，或供其他工具使用。",
   "Of the two that find text, one is enough.": "两个查找文字的模型只需安装一个。",
   "Open Regional Prompter": "打开 Regional Prompter",
   "Open the folder of the logs": "打开日志文件夹",
@@ -6953,6 +6952,10 @@
   "There is not enough room for this video: it needs {0} GB, and the disk has {1} GB free.": "空间不足以存放此视频：需要 {0} GB，磁盘可用 {1} GB。",
   "Video {0}": "视频 {0}",
   "Videos being added": "正在添加的视频",
-  "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders, image encoders or VAEs.": "放到哪里？请选择大模型、LoRA、嵌入、扩散模型、文本编码器、图像编码器或 VAE。"
+  "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders, image encoders or VAEs.": "放到哪里？请选择大模型、LoRA、嵌入、扩散模型、文本编码器、图像编码器或 VAE。",
+  "To the Recycle Bin, {0}:": "移到回收站，{0}：",
+  "in a folder of another program": "在其他程序的文件夹中",
+  "Nothing to delete: these files are your own, serve other tools or lie in a folder of another program.": "没有可删除的文件：它们是你自己的、供其他工具使用，或在其他程序的文件夹中。",
+  "{0} {0|model is|models are} left out: a folder read before has the same {0|name|names}.": "有 {0} 个模型未列出：先读取的文件夹中有同名文件。"
  }
 }

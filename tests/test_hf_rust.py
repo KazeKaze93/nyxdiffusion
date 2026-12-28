@@ -11,6 +11,7 @@ the parts of a model (diffusion models, text encoders, VAEs) from the host's fac
 import hashlib
 import json
 import os
+import shutil
 import sys
 import time
 import unittest
@@ -115,6 +116,33 @@ class HubTest(CivitaiRig):
         self.assertEqual(take("there.safetensors"), ("checkpoints", None, None, "whole/there.safetensors"))
         self.assertEqual(self.on_disk(self.parts), {"first.safetensors": anima, "second.safetensors": flux, "there.safetensors": b"mine"})
         self.assertEqual(sorted(self.on_disk(whole)), ["there.safetensors", "third.safetensors"])
+
+    def test_a_download_never_goes_into_a_folder_of_another_program(self):
+        """[MODEL-104] The main folder had no folder for that kind of model: the file went into the ComfyUI that was added."""
+        self.script()
+        main, theirs = os.path.join(self.root, "models"), os.path.join(self.root, "ComfyUI", "models")
+        os.makedirs(os.path.join(theirs, "text_encoders"))
+        os.makedirs(os.path.join(theirs, "unet"))
+        os.rmdir(self.parts)
+        # As the engine names them: its own first, there or not, then the added ones.
+        parts = {"diffusion_models": [os.path.join(main, "unet"), self.parts, os.path.join(theirs, "unet")],
+                 "text_encoders": [os.path.join(main, "text_encoders"), os.path.join(theirs, "text_encoders")], "vae": [os.path.join(theirs, "vae")]}
+        self.folders["checkpoints"] = [os.path.join(main, "checkpoints")]
+        self.works.host.part_folders = lambda: parts
+        added = {theirs: dict((kind, [listed[-1]]) for kind, listed in parts.items())}
+        with open(os.path.join(self.server_folder, "model-folders.json"), "w", encoding="utf-8") as handle:
+            json.dump(added, handle)
+        for kind in ("text_encoders", "diffusion_models"):
+            job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": kind}))
+            self.assertEqual((job["state"], job["folder"]), ("done", os.path.join(main, kind)), job)
+        self.assertEqual((self.on_disk(theirs), sorted(os.listdir(main))), ({}, ["diffusion_models", "loras", "text_encoders"]))
+        # The one that is there already is taken, whatever its name.
+        shutil.rmtree(self.parts)
+        os.makedirs(os.path.join(main, "unet"))
+        job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "diffusion_models"}))
+        self.assertEqual(job["folder"], os.path.join(main, "unet"))
+        self.assertEqual(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "vae"}),
+                         (400, {"error": "The engine has no folder for vae."}), "only another program has one")
 
     # ------------------------------------------------------------ the token
 
