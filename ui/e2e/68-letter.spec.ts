@@ -72,8 +72,12 @@ const frame = (page: Page) => page.locator('[data-frame]')
 /** What the library keeps as lettered on a picture. */
 const kept = async (page: Page, id: string) => ((await (await page.request.get(`/nyxdiffusion/letter/kept?id=${id}`)).json()) as { kept: { text: string; regions: { text: string }[]; settings: Record<string, unknown> } | null }).kept
 const keep = async (page: Page, id: string, at: number, what: unknown) => expect((await page.request.post('/nyxdiffusion/letter/kept', { data: { id, at, kept: what } })).ok()).toBe(true)
-/** The picture lettered here: the newest of the tray. */
-const lettered = async (page: Page) => (await sheets(page.request)).at(-1)!.pictures[0].id
+/** The picture lettered here: the first of the tray. By its place there: the library names only its
+ *  latest batches, and other files of the suite may have put older pictures into the tray. */
+const lettered = async (page: Page) => {
+  const src = await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).first().locator('img').first().getAttribute('src')
+  return /[0-9a-f]{32}/.exec(src!)![0]
+}
 /** What of Letter's pictures the browser still holds. */
 const inBrowser = (page: Page) => page.evaluate(`Object.keys(localStorage).filter((key) => key.startsWith('nyxdiffusion.letter.'))`) as Promise<string[]>
 
@@ -87,6 +91,7 @@ async function letter(page: Page) {
   for (const sheet of await sheets(page.request)) for (const { id } of sheet.pictures) await keep(page, id, Date.now(), null)
   await open(page)
   await results(page)
+  await keep(page, await lettered(page), Date.now(), null)
   await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).first().hover()
   await page.locator('[data-tray-panel]').getByRole('button', { name: 'Letter', exact: true }).click()
   await expect(current(page)).toHaveText('Letter')

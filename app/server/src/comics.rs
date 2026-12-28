@@ -346,7 +346,7 @@ impl Comic {
         if !other.numbers().is_empty() {
             return Err(TAKEN);
         }
-        if recycle::delete(&[other.folder], recycle::there()).is_empty() { Ok(()) } else { Err(STUCK) }
+        if recycle::delete_folder(&other.folder, recycle::there()) { Ok(()) } else { Err(STUCK) }
     }
 
     /// The first name no comic has: `name`, then with 2, 3 and on after it.
@@ -409,7 +409,7 @@ impl Comic {
             return Err(NOT_WRITTEN);
         }
         let binned = files.iter().all(|file| recycle::takes(&self.folder.join(file)));
-        if !recycle::delete(std::slice::from_ref(&self.folder), recycle::there()).is_empty() {
+        if !recycle::delete_folder(&self.folder, recycle::there()) {
             // Another program holds a part of it: whole again.
             linked(&files, &place.join("comic"), &self.folder);
             let _ = std::fs::remove_dir_all(&place);
