@@ -280,3 +280,143 @@ test('[UI-028] the row pointed at is lit in the preview; the generation fields s
   await section(page, 'Stations')
   await expect(drawn).toContainText('LayoutSettings')
 })
+
+test('tag suggestions: which kind stands first, moved by the arrows and by the keyboard, kept', async ({ page }) => {
+  // One list for the tags; the styles are the real ones of the packs, held back a little.
+  await page.route('**/nyxdiffusion/tags/list', (route) => route.fulfill({ json: { tags: [['dragon', 0, 900, ''], ['dragon_horns', 0, 800, '']], sources: [], folder: '' } }))
+  await open(page)
+  await section(page, 'Tag suggestions')
+  const order = page.getByRole('list', { name: 'Order of the suggestions' })
+  const kinds = order.getByRole('listitem')
+  await expect(kinds).toHaveText(['Trigger words of LoRAs', 'Tags', 'Styles'])
+  await expect(order.getByRole('button', { name: 'Move Trigger words of LoRAs up' })).toBeDisabled()
+  await order.getByRole('button', { name: 'Move Styles up' }).click()
+  await expect(kinds).toHaveText(['Trigger words of LoRAs', 'Styles', 'Tags'])
+  await order.getByRole('button', { name: 'Move Styles up' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(kinds).toHaveText(['Styles', 'Trigger words of LoRAs', 'Tags'])
+  // At the top there is no way up: the keyboard stays on the row.
+  await expect(order.getByRole('button', { name: 'Move Styles down' })).toBeFocused()
+
+  await page.reload()
+  await goTo(page, 'Generate')
+  const prompt = page.locator('aside').getByLabel('Prompt', { exact: true })
+  const offered = page.getByRole('listbox', { name: 'Tags to put in' }).getByRole('option')
+  await prompt.fill('')
+  await prompt.pressSequentially('dragon')
+  await expect(offered).toHaveCount(3)
+  await expect(offered.first()).toContainText('style · ')
+  await expect(offered.nth(1)).toHaveText('dragon900')
+  // The server slow with the styles: the tags do not wait for it, and do not move when they come.
+  await page.route('**/nyxdiffusion/cards/find*', async (route) => {
+    await new Promise((done) => setTimeout(done, 1500))
+    await route.continue().catch(() => undefined)
+  })
+  await prompt.fill('')
+  await prompt.pressSequentially('dragon')
+  await expect(offered.first()).toHaveText('dragon900', { timeout: 1200 })
+  // What is kept and cannot be read is the usual order.
+  await page.evaluate(() => window.localStorage.setItem('nyxdiffusion.tags', JSON.stringify({ order: ['card', 'card', 'tag'] })))
+  await section(page, 'Tag suggestions')
+  await expect(kinds).toHaveText(['Trigger words of LoRAs', 'Tags', 'Styles'])
+})
+
+test('tag suggestions: the tags of one’s own list before the others', async ({ page }) => {
+  await open(page)
+  await section(page, 'Tag suggestions')
+  await page.getByLabel('Tag list file').setInputFiles({ name: 'mine first.csv', mimeType: 'text/csv', buffer: Buffer.from('red_zebra,0,3,\n') })
+  const names = async () => ((await (await page.request.get('/nyxdiffusion/tags/list')).json()) as { tags: [string][] }).tags.map(([name]) => name)
+  const first = page.getByRole('combobox', { name: 'Offered before the others' })
+  await expect(first).toHaveText('None: by how often a tag is used')
+  expect((await names())[0]).not.toBe('red_zebra')
+  await choose(page, first, 'mine first.csv')
+  await expect(first).toHaveText('mine first.csv')
+  await expect.poll(async () => (await names())[0]).toBe('red_zebra')
+  const field = page.getByLabel('Try it here')
+  await field.pressSequentially('red')
+  await expect(page.getByRole('listbox', { name: 'Tags to put in' }).getByRole('option').first()).toHaveText('red zebra3')
+  await field.press('Escape')
+  await choose(page, first, 'None: by how often a tag is used')
+  await expect.poll(async () => (await names())[0]).not.toBe('red_zebra')
+  await page.getByRole('switch', { name: 'Use mine first.csv' }).click()
+})
+
+test('fonts: the faces a family really has; favourites compared in one face, the ticked alone', async ({ page }) => {
+  const font = (id: string, family: string, weights: number[], styles: string[]) => ({ id, family, category: 'serif', subsets: ['latin'], weights, styles, variable: false, license: 'OFL-1.1', fetched: false, licenceHere: false })
+  const all = [font('gudea', 'Gudea', [400, 700], ['italic', 'normal']), font('lora', 'Lora', [400, 700, 840], ['normal', 'italic']), font('bangers', 'Bangers', [400], ['normal']), font('other', 'Other', [400], ['normal'])]
+  await page.route('**/nyxdiffusion/fonts/catalog?*', (route: Route) => {
+    const ids = new URL(route.request().url()).searchParams.get('ids')?.split(',')
+    const fonts = all.filter((one) => !ids || ids.includes(one.id))
+    return route.fulfill({ json: { fonts, total: fonts.length } })
+  })
+  const cutsAsked: string[] = []
+  await page.route('**/nyxdiffusion/fonts/cuts?*', (route: Route) => {
+    cutsAsked.push(new URL(route.request().url()).searchParams.get('id')!)
+    return route.request().url().includes('gudea') ? route.fulfill({ json: { cuts: [[400, 'normal'], [400, 'italic'], [700, 'normal']] } }) : route.request().url().includes('bangers') ? route.fulfill({ json: { cuts: [[400, 'normal']] } }) : route.fulfill({ status: 502, json: { error: 'no net' } })
+  })
+  const own = readFileSync(new URL('../../fonts/bundled/BadScript-Regular.ttf', import.meta.url))
+  const samples: string[] = []
+  await page.route('**/nyxdiffusion/fonts/sample?*', (route: Route) => {
+    const query = new URL(route.request().url()).searchParams
+    const face = `${query.get('id')} ${query.get('weight') ?? ''}${query.get('style') ?? ''}`.trim()
+    samples.push(face)
+    return face === 'gudea 700italic' ? route.fulfill({ status: 404, json: { error: 'The font has no such style.' } }) : route.fulfill({ body: own, contentType: 'font/woff2' })
+  })
+  await page.addInitScript(() => window.localStorage.setItem('nyxdiffusion.fonts.favourites', JSON.stringify(['gudea', 'lora', 'bangers'])))
+  await open(page)
+  await section(page, 'Fonts')
+  const list = page.getByRole('list', { name: 'Fonts' })
+  const item = (name: string) => list.getByRole('listitem', { name })
+  const style = page.getByRole('combobox', { name: 'Style of the sample' })
+  // Among all the fonts nothing is compared.
+  await expect(item('Gudea')).toBeVisible()
+  await expect(style).toHaveCount(0)
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  // There it is asked for when the list of a family is unfolded; the number is then the right one.
+  await expect(item('Bangers')).toContainText('1 style')
+  expect(cutsAsked).toEqual([])
+
+  await page.getByRole('tab', { name: 'Favourites' }).click()
+  // Among the favourites what is really there is asked at once.
+  await expect(item('Gudea')).toContainText('3 styles')
+  // The ends of a variable font's range are no faces.
+  await expect(item('Lora')).toContainText('4 styles')
+  await choose(page, style, 'Bold Italic')
+  await expect(item('Gudea')).toContainText('No Bold Italic: shown in its usual style')
+  await expect(item('Bangers')).toContainText('No Bold Italic: shown in its usual style')
+  await expect(item('Lora')).not.toContainText('No Bold Italic')
+  await expect(item('Lora').locator('[data-sample]')).toHaveCSS('font-family', /sample lora 700 italic/)
+  await expect(item('Bangers').locator('[data-sample]')).toHaveCSS('font-family', /sample bangers"/)
+  expect(samples).not.toContain('bangers 700italic')
+  expect(samples).not.toContain('gudea 700italic')
+
+  await item('Gudea').getByRole('button', { name: '3 styles' }).click()
+  await expect(item('Gudea')).toContainText('3 styles')
+  await expect(item('Gudea')).toContainText('Regular, Italic, Bold')
+  // Without a net: what the list of fonts says.
+  await item('Lora').getByRole('button', { name: '4 styles' }).click()
+  await expect(item('Lora')).toContainText('Regular, Italic, Bold, Bold Italic')
+  await item('Gudea').getByRole('button', { name: '3 styles' }).click()
+  // Each once; only the one that could not be had again. Those that are no favourites not at all.
+  expect(cutsAsked.filter((id) => id !== 'lora').sort()).toEqual(['bangers', 'gudea'])
+
+  const only = page.getByRole('button', { name: /^Only the ticked/ })
+  await expect(only).toHaveCount(0)
+  await page.getByRole('checkbox', { name: 'Compare Lora' }).click()
+  await page.getByRole('checkbox', { name: 'Compare Bangers' }).press('Space')
+  await expect(only).toHaveText('Only the ticked: 2')
+  await only.click()
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(item('Gudea')).toHaveCount(0)
+  // One taken from the favourites is compared no more; the last one brings all of them back.
+  await item('Bangers').getByRole('button', { name: 'Favourite: Bangers' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await page.getByRole('checkbox', { name: 'Compare Lora' }).click()
+  await expect(only).toHaveCount(0)
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(item('Gudea')).toBeVisible()
+
+  await page.setViewportSize({ width: 960, height: 520 })
+  await page.getByLabel('Sample text').fill('W'.repeat(80))
+  expect(await page.locator('main').evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+})

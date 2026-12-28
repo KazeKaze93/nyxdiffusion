@@ -37,11 +37,8 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - Fold the left and right panels away
 - A fuller checkpoint card, and a choice of size for LoRA cards
 - Large style tiles that show the style's tags and its negative prompt
-- More settings for tag suggestions: how many letters start them, spaces in place of underscores, the order of sources
-- Compare fonts on one text, and see which weights a family has before installing it
 - A small true picture of the panel while its layout is being changed
 - A sound file of your own for each event
-- What is new in this version and in the one on offer
 
 ## Storage
 - Move the library to another folder or disk

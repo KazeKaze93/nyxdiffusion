@@ -1540,6 +1540,9 @@ export interface HdriItem {
 }
 
 /** A font of Fontsource's catalogue, as GET /fonts/catalog lists it. */
+/** One face of a family: its weight, and `normal` or `italic`. */
+export type FontCut = [number, string]
+
 export interface CatalogFont {
   id: string
   family: string

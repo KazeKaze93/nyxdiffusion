@@ -91,8 +91,14 @@ pub const FIRST_LOOK: Duration = Duration::from_secs(20);
 const LOOK_LIMIT: Duration = Duration::from_secs(30);
 const SILENCE: Duration = Duration::from_secs(60);
 
-/// The longest release notes shown; the rest is on GitHub.
-pub const NOTES_LONGEST: usize = 2000;
+/// The longest release notes taken, all their languages together; the rest is on GitHub.
+pub const NOTES_LONGEST: usize = 20_000;
+
+/// The notes of this version, built into the program so that they are read without a net: the
+/// message of the release's tag, given to the build in NYXD_RELEASE_NOTES.
+fn own_notes(built_in: Option<&str>) -> String {
+    built_in.unwrap_or_default().trim().to_string()
+}
 
 /// What the page and the tray are told.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -100,6 +106,8 @@ pub const NOTES_LONGEST: usize = 2000;
 pub struct View {
     /// The version running.
     pub current: String,
+    /// What is new in it, as its release says; empty in a build made without it (`own_notes`).
+    pub notes: String,
     /// Whether this build can update itself: it carries the key to check a release by.
     pub can: bool,
     /// Whether it looks for a new version a little after the start.
@@ -137,6 +145,7 @@ impl Updates {
         Updates {
             view: Mutex::new(View {
                 current: current.into(),
+                notes: own_notes(option_env!("NYXD_RELEASE_NOTES")),
                 can,
                 auto,
                 checking: false,
@@ -584,6 +593,13 @@ mod tests {
     }
 
     #[test]
+    fn a_build_without_notes_has_none() {
+        assert_eq!(own_notes(None), "");
+        assert_eq!(own_notes(Some(" \r\n")), "");
+        assert_eq!(own_notes(Some("# What is new in 0.1.0\n\n- Ж\n")), "# What is new in 0.1.0\n\n- Ж");
+    }
+
+    #[test]
     fn the_view_changes() {
         let updates = Updates::new("0.1.0", true, true, false);
         let view = updates.view();
@@ -591,7 +607,7 @@ mod tests {
         assert!(!updates.set_auto(false).auto);
         assert!(!updates.view().auto);
         let json = serde_json::to_value(updates.view()).unwrap();
-        for key in ["current", "can", "auto", "checking", "checked", "found", "error", "installing", "password", "done", "total"] {
+        for key in ["current", "notes", "can", "auto", "checking", "checked", "found", "error", "installing", "password", "done", "total"] {
             assert!(json.get(key).is_some(), "{key}");
         }
     }

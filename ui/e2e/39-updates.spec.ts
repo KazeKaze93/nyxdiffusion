@@ -1,19 +1,21 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { open, ownSettings } from './helpers'
+import { readFileSync } from 'node:fs'
+
+import { notice, open, ownSettings } from './helpers'
 
 // Updates in Settings (app/src-tauri/src/update.rs): only in the desktop app's window, whose shell
 // is stood in for here by a fake `window.__TAURI__` that answers as update.rs does and keeps the
 // commands it was given.
 test.describe.configure({ mode: 'serial' })
 
-type Fake = { can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; password?: boolean; checkFinds?: boolean; error?: string; trouble?: string }
+type Fake = { current?: string; notes?: string; can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; password?: boolean; checkFinds?: boolean; error?: string; trouble?: string }
 
 async function withShell(page: Page, fake: Fake) {
   await ownSettings(page)
   await page.addInitScript((fake: Fake) => {
     const view = {
-      current: '0.1.0', can: fake.can ?? true, auto: true, checking: false, checked: false,
+      current: fake.current ?? '0.1.0', notes: fake.notes ?? '', can: fake.can ?? true, auto: true, checking: false, checked: false,
       found: fake.found ?? null, error: '', trouble: '', installFailed: false, unfinished: fake.unfinished ?? false, password: fake.password ?? false, installing: false, downloading: fake.downloading ?? false, done: 0, total: null as number | null,
     }
     const calls: [string, unknown][] = []
@@ -70,7 +72,8 @@ test('looked for, nothing newer; the look at the start switched off', async ({ p
   await expect(look).toBeChecked()
   await look.click()
   await expect(look).not.toBeChecked()
-  expect(await calls(page)).toEqual([['update_state', {}], ['update_check', {}], ['update_auto', { on: false }]])
+  // Asked at the start too, for what is new.
+  expect((await calls(page)).filter(([name]) => name !== 'update_state')).toEqual([['update_check', {}], ['update_auto', { on: false }]])
 })
 
 test('a version found: its notes, asked first, Later changes nothing, then installed', async ({ page }) => {
@@ -193,4 +196,105 @@ test('asked while a job runs: its warning', async ({ page }) => {
   const found = page.getByRole('region', { name: 'The new version' })
   await found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' }).click()
   await expect(found.getByText('A job is still running. Installing stops it, and what it has not made yet is lost.')).toBeVisible()
+})
+
+const VERSION = (JSON.parse(readFileSync(new URL('../../app/src-tauri/tauri.conf.json', import.meta.url), 'utf8')) as { version: string }).version
+const news = (page: Page, version = VERSION) => page.getByRole('region', { name: `What is new in ${version}` })
+
+const NOTES = `# What is new in ${VERSION}\n\nThe first release.\n\n### Pictures\n- Drafts\n- **Hires fix**\n${'\n### More\n- A thing\n'.repeat(12)}`
+
+test('what is new in this version, without a net: in English, the words around it in the language of the page', async ({ page }) => {
+  await withShell(page, { current: VERSION, notes: NOTES })
+  await openUpdates(page)
+  await expect(news(page).getByText('The first release.')).toBeVisible()
+  await expect(news(page).getByRole('listitem').first()).toHaveText('Drafts')
+  // The first line is the name of the section already.
+  await expect(news(page).getByText('# What')).toHaveCount(0)
+  await expect(news(page).getByText(/made without the notes/)).toHaveCount(0)
+  await expect(news(page).getByRole('link', { name: 'All versions on GitHub' })).toHaveAttribute('href', 'https://github.com/KazeKaze93/nyxdiffusion/releases')
+  for (const [code, title] of [['ru', `Что нового в ${VERSION}`], ['zh-CN', `${VERSION}`]] as const) {
+    await page.evaluate((code) => window.localStorage.setItem('nyxdiffusion.language', code), code)
+    await page.reload()
+    // Loaded anew, the page is on Settings still.
+    await page.locator('nav[aria-label="Настройки"] button, nav[aria-label="设置"] button').filter({ hasText: /^(Обновления|更新)$/ }).click()
+    const own = page.locator('[data-setting="news"]')
+    await expect(own.getByRole('heading').first()).toContainText(title)
+    await expect(own.getByRole('listitem').first()).toHaveText('Drafts')
+    await expect(own.locator('[lang="en"]')).toHaveCount(1)
+  }
+})
+
+test('a build without the notes of its version says so and leads to them, with no error', async ({ page }) => {
+  await withShell(page, { current: VERSION })
+  await openUpdates(page)
+  await expect(news(page).getByText('This copy was made without the notes of its version. The notes of every release are on GitHub.')).toBeVisible()
+  await expect(news(page).getByRole('link', { name: 'All versions on GitHub' })).toBeVisible()
+  await expect(news(page).getByRole('listitem')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('the notes of the version on offer: marks drawn, HTML and other links as plain text, the button above them', async ({ page }) => {
+  const notes = [
+    '# What is new in 0.2.0', '', '### Faster', '- **Hires fix** takes `half` the time,', '  on every card', '* [Read more](https://example.com/a?b=1)',
+    '', '<img src=x onerror="window.hurt=1"> <b>bold</b>', '[press](javascript:window.hurt=1) [plain](http://example.com)', '- **open',
+  ].join('\r\n')
+  await withShell(page, { found: { version: '0.2.0', notes, date: '' } })
+  await openUpdates(page)
+  const found = page.getByRole('region', { name: 'The new version' })
+  await expect(found.getByRole('heading', { name: 'Faster' })).toBeVisible()
+  await expect(found.getByRole('listitem')).toHaveText(['Hires fix takes half the time, on every card', 'Read more', '**open'])
+  await expect(found.locator('strong')).toHaveText('Hires fix')
+  await expect(found.locator('code')).toHaveText('half')
+  await expect(found.getByRole('link')).toHaveCount(1)
+  await expect(found.getByRole('link')).toHaveAttribute('href', 'https://example.com/a?b=1')
+  await expect(found.getByText('<img src=x onerror="window.hurt=1"> <b>bold</b>')).toBeVisible()
+  await expect(found.locator('img, b')).toHaveCount(0)
+  expect(await page.evaluate(() => 'hurt' in window)).toBe(false)
+  const button = (await found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' }).boundingBox())!
+  expect(button.y).toBeLessThan((await found.getByRole('heading', { name: 'Faster' }).boundingBox())!.y)
+})
+
+test('once after an update a notice leads to what is new; not at the first start, nor after going back', async ({ page }) => {
+  await withShell(page, { current: VERSION, notes: NOTES })
+  const kept = () => page.evaluate(() => window.localStorage.getItem('nyxdiffusion.version'))
+  const said = page.getByText(`NyxDiffusion is updated to ${VERSION}.`)
+  await open(page)
+  await expect.poll(kept).toBe(VERSION)
+  await expect(said).toHaveCount(0)
+
+  await page.evaluate(() => window.localStorage.setItem('nyxdiffusion.version', '0.0.9'))
+  await page.reload()
+  await page.setViewportSize({ width: 960, height: 520 })
+  await expect(notice(page)).toContainText(`NyxDiffusion is updated to ${VERSION}.`)
+  expect(await kept()).toBe(VERSION)
+  await page.getByRole('button', { name: 'What is new', exact: true }).click()
+  // Read from its beginning, in a small window too.
+  await expect(news(page).getByRole('heading').first()).toBeInViewport()
+  await expect.poll(async () => (await news(page).boundingBox())!.y).toBeLessThan(120)
+  await page.reload()
+  await expect(page.getByRole('navigation', { name: 'Stations' })).toBeVisible()
+  await page.waitForTimeout(700)
+  await expect(said).toHaveCount(0)
+
+  await page.evaluate(() => window.localStorage.setItem('nyxdiffusion.version', '10.0.0'))
+  await page.reload()
+  await expect.poll(kept).toBe(VERSION)
+  await expect(said).toHaveCount(0)
+})
+
+test('an update while nobody looks at the window is said once it is looked at', async ({ page }) => {
+  await withShell(page, { current: VERSION, notes: NOTES })
+  await page.addInitScript(() => {
+    window.localStorage.setItem('nyxdiffusion.version', '0.0.9')
+    document.hasFocus = () => !!(window as unknown as { looked?: boolean }).looked
+  })
+  await open(page)
+  await page.waitForTimeout(500)
+  const said = page.getByText(`NyxDiffusion is updated to ${VERSION}.`)
+  await expect(said).toHaveCount(0)
+  await page.evaluate(() => {
+    ;(window as unknown as { looked: boolean }).looked = true
+    window.dispatchEvent(new Event('focus'))
+  })
+  await expect(said).toBeVisible()
 })

@@ -3,14 +3,14 @@ import { Star } from 'lucide-react'
 
 import { Answered, api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Select, Slider } from '@/components/ui/controls'
+import { Checkbox, Select, Slider } from '@/components/ui/controls'
 import { counted } from '@/components/Shell'
 import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { favouriteFonts, keepFavouriteFonts, showSample } from '@/lib/fontSamples'
-import type { CatalogFont } from '@/types'
+import type { CatalogFont, FontCut } from '@/types'
 
 import { CHIP, chipLook } from '../civitai/CivitaiStation'
 
@@ -85,12 +85,26 @@ const LATIN_PANGRAM = 'Sphinx of black quartz, judge my vow'
 const SIZES = [16, 24, 40, 64]
 const WEIGHT_NAMES: Record<string, string> = { 100: 'Thin', 200: 'ExtraLight', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black' }
 
-/** The cuts of a family by name, as an editor lists them: Regular, Bold, Bold Italic. */
-const cutsOf = (font: CatalogFont) =>
-  font.styles.flatMap((style) => font.weights.map((weight) => {
-    const name = WEIGHT_NAMES[String(weight)] ?? String(weight)
-    return style === 'italic' ? (name === 'Regular' ? 'Italic' : `${name} Italic`) : name
-  }))
+/** A face by name, as an editor lists it: Regular, Bold, Bold Italic. */
+const cutName = ([weight, style]: FontCut) => {
+  const name = WEIGHT_NAMES[String(weight)] ?? String(weight)
+  return style === 'italic' ? (name === 'Regular' ? 'Italic' : `${name} Italic`) : name
+}
+const byWeight = (a: FontCut, b: FontCut) => a[0] - b[0] || Number(a[1] === 'italic') - Number(b[1] === 'italic')
+
+/** The faces of a family as the list of all fonts has them: its weights and its styles, apart. A
+ * variable one names the ends of its range too (1, 840), which are no faces. */
+const listedCuts = (font: CatalogFont): FontCut[] => {
+  const weights = font.weights.map(Number)
+  const usual = weights.filter((weight) => WEIGHT_NAMES[String(weight)])
+  return (usual.length ? usual : weights).flatMap((weight) => font.styles.map((style): FontCut => [weight, style])).sort(byWeight)
+}
+
+/** The faces a family really has, asked for once its list is unfolded: not every weight has an italic. */
+const realCuts = new Map<string, FontCut[]>()
+const cutsComing = new Set<string>()
+/** Of so many favourites the real faces are asked for without unfolding. */
+const COMPARED = 40
 
 /** The scripts of the words that a font has no letters for. */
 const missing = (font: CatalogFont, words: string) =>
@@ -101,11 +115,15 @@ const missing = (font: CatalogFont, words: string) =>
     [/[\uac00-\ud7af]/, 'korean', t('No Korean')],
   ].filter(([letters, subset]) => (letters as RegExp).test(words) && !font.subsets.includes(subset as string)).map(([, , said]) => said as string)
 
-/** Words drawn in a font that is not installed: its small cut is fetched once they are in sight. */
-function Sample({ font, words, size }: { font: CatalogFont; words: string; size: number }) {
+/** Words drawn in a font that is not installed: its small cut is fetched once they are in sight.
+ * `cut`: that face of it, else its usual one, with a word that it has not that face. `whole`: all
+ * the words, over as many lines as they take. */
+function Sample({ font, words, size, cut, whole }: { font: CatalogFont; words: string; size: number; cut?: FontCut; whole?: boolean }) {
   const place = useRef<HTMLSpanElement>(null)
   const [near, setNear] = useState(false)
   const [face, setFace] = useState('')
+  const [lacks, setLacks] = useState('')
+  const asked = cut?.join(' ') ?? ''
   useEffect(() => {
     const node = place.current
     if (!node) return
@@ -116,14 +134,33 @@ function Sample({ font, words, size }: { font: CatalogFont; words: string; size:
   useEffect(() => {
     if (!near) return
     let here = true
-    void showSample(font, words).then((name) => here && setFace(name))
+    const show = async () => {
+      const [weight, style] = asked.split(' ')
+      const wanted: FontCut | undefined = asked ? [Number(weight), style] : undefined
+      const known = wanted && (realCuts.get(font.id) ?? listedCuts(font))
+      const there = !wanted || known!.some((one) => one.join(' ') === asked)
+      let name = there ? await showSample(font, words, wanted) : ''
+      let without = !there
+      if (wanted && !name) {
+        name = await showSample(font, words)
+        // The list of fonts may name a face that is not there; without a net neither comes.
+        if (name) without = true
+      }
+      if (!here) return
+      setFace(name)
+      setLacks(wanted && without ? cutName(wanted) : '')
+    }
+    void show()
     return () => {
       here = false
     }
-  }, [near, font, words])
+  }, [near, font, words, asked])
   return (
-    <span ref={place} data-sample={face ? 'shown' : ''} className={cn('block truncate', !face && 'text-faint')} style={{ fontSize: size, lineHeight: 1.5, ...(face ? { fontFamily: `"${face}", sans-serif` } : {}) }}>
-      {words}
+    <span ref={place} className="flex min-w-0 flex-col">
+      <span data-sample={face ? 'shown' : ''} className={cn('block', whole ? 'break-words' : 'truncate', (!face || lacks) && 'text-faint')} style={{ fontSize: size, lineHeight: 1.5, fontSynthesis: 'none', ...(face ? { fontFamily: `"${face}", sans-serif` } : {}) }}>
+        {words}
+      </span>
+      {lacks && <span className="w-fit rounded border border-warning/60 px-1 text-2xs text-warning">{t('No {0}: shown in its usual style', lacks)}</span>}
     </span>
   )
 }
@@ -141,6 +178,11 @@ export function FontsSection() {
   const [sample, setSample] = useState('')
   const [size, setSize] = useState(24)
   const [cuts, setCuts] = useState('')
+  const [, setCutsRead] = useState(0)
+  /** In Favourites: the face all are shown in ('' : the usual one of each), those ticked, and whether only they are shown. */
+  const [face, setFace] = useState('')
+  const [ticked, setTicked] = useState<string[]>([])
+  const [onlyTicked, setOnlyTicked] = useState(false)
   const [more, setMore] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   const [stars, setStars] = useState(favouriteFonts)
@@ -156,7 +198,9 @@ export function FontsSection() {
   }, [words])
 
   // Only the tab of favourites is read again when one is marked.
-  const starred = tab === 'favourites' ? stars.join(',') : ''
+  const compared = ticked.filter((id) => stars.includes(id))
+  const only = tab === 'favourites' && onlyTicked && compared.length > 0
+  const starred = tab === 'favourites' ? (only ? compared : stars).join(',') : ''
   const query = JSON.stringify({ q: asked, category: kind, subset: script, licence, ...(tab === 'installed' ? { fetched: '1' } : tab === 'favourites' ? { ids: starred } : {}) })
   const seen = useRef({ query: '', count: 0 })
   useEffect(() => {
@@ -235,6 +279,29 @@ export function FontsSection() {
     }
   }, [anyBusy])
 
+  const readCuts = (font: CatalogFont) => {
+    if (realCuts.has(font.id) || cutsComing.has(font.id)) return
+    cutsComing.add(font.id)
+    // What the list of fonts says stays where they cannot be had.
+    void api.fontCuts(font.id).then(({ cuts }) => {
+      realCuts.set(font.id, cuts)
+      setCutsRead((count) => count + 1)
+    }, () => undefined).finally(() => cutsComing.delete(font.id))
+  }
+  const unfoldCuts = (font: CatalogFont) => {
+    setCuts(cuts === font.id ? '' : font.id)
+    if (cuts !== font.id) readCuts(font)
+  }
+  const cutsOf = (font: CatalogFont) => realCuts.get(font.id) ?? listedCuts(font)
+  const favourites = tab === 'favourites'
+  // Those compared are few: what each really has is asked at once.
+  useEffect(() => {
+    // Right after the tab is opened the list is still that of the one before.
+    if (favourites) fonts?.filter((font) => stars.includes(font.id)).slice(0, COMPARED).forEach(readCuts)
+  }, [favourites, fonts])
+  const faces = favourites ? [...new Map((fonts ?? []).flatMap(cutsOf).map((cut) => [cut.join(' '), cut])).values()].sort(byWeight) : []
+  const shownFace = faces.find((cut) => cut.join(' ') === face)
+
   const fetchFont = async (font: CatalogFont, without = false) => {
     setUnlicensed({ id: '', said: '' })
     try {
@@ -249,6 +316,7 @@ export function FontsSection() {
     await useStore.getState().readDownloads()
   }
 
+  const drop = (id: string) => setTicked(ticked.filter((one) => one !== id))
   const shownWords = sample.trim() || PANGRAM
   return (
     <div className="flex flex-col gap-3">
@@ -307,8 +375,23 @@ export function FontsSection() {
           </button>
         ))}
       </div>
+      {favourites && faces.length > 1 && (
+        <Select
+          label={t('Style of the sample')}
+          title={t('One style for all the fonts, to compare them')}
+          className="h-8 w-40 text-xs"
+          value={shownFace ? face : ''}
+          items={[{ value: '', label: t('Usual style of each') }, ...faces.map((cut) => ({ value: cut.join(' '), label: cutName(cut) }))]}
+          onValueChange={setFace}
+        />
+      )}
+      {favourites && compared.length > 0 && (
+        <button type="button" aria-pressed={only} onClick={() => setOnlyTicked(!onlyTicked)} className={cn(CHIP, chipLook(only))}>
+          {t('Only the ticked: {0}', compared.length)}
+        </button>
+      )}
       <div role="group" aria-label={t('Size of the sample')} className="ml-auto flex items-center gap-1.5">
-        <Slider aria-label={t('Size of the sample')} className="w-28" min={12} max={72} step={1} value={[size]} onValueChange={([next]) => setSize(next)} />
+        <Slider aria-label={t('Size of the sample')} className={favourites ? 'w-20' : 'w-28'} min={12} max={72} step={1} value={[size]} onValueChange={([next]) => setSize(next)} />
         {SIZES.map((one) => (
           <button key={one} type="button" aria-pressed={size === one} onClick={() => setSize(one)} className={cn(CHIP, 'px-2 tabular-nums', chipLook(size === one))}>{one}</button>
         ))}
@@ -334,23 +417,32 @@ export function FontsSection() {
               const broke = !coming && !font.fetched ? failed(font) : undefined
               return (
                 <li key={font.id} aria-label={font.family} className="flex items-center gap-3 px-3 py-2 [content-visibility:auto] [contain-intrinsic-size:auto_88px]">
+                  {favourites && (
+                    <Checkbox
+                      aria-label={t('Compare {0}', font.family)}
+                      title={t('Tick to compare')}
+                      checked={ticked.includes(font.id)}
+                      onCheckedChange={(on) => (on === true ? setTicked([...ticked, font.id]) : drop(font.id))}
+                    />
+                  )}
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="flex min-w-0 items-baseline gap-2 text-sm">
+                    {/* Over the sample: the letters of a tall font reach out of their line, and would take the press. */}
+                    <span className="relative z-[1] flex min-w-0 items-baseline gap-2 text-sm">
                       <span className="truncate font-medium">{font.family}</span>
                       <button
                         type="button"
                         aria-expanded={cuts === font.id}
-                        title={cutsOf(font).join(', ')}
-                        onClick={() => setCuts(cuts === font.id ? '' : font.id)}
+                        title={cutsOf(font).map(cutName).join(', ')}
+                        onClick={() => unfoldCuts(font)}
                         className="shrink-0 rounded text-2xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                       >
                         {t('{0} {0|style|styles}', cutsOf(font).length)}
                       </button>
                       {missing(font, shownWords).map((said) => <span key={said} className="shrink-0 rounded border border-warning/60 px-1 text-2xs text-warning">{said}</span>)}
                     </span>
-                    {cuts === font.id && <span className="text-xs text-muted-foreground">{cutsOf(font).join(', ')}{font.variable && ` · ${t('variable')}`}</span>}
-                    <Sample font={font} words={!sample.trim() && missing(font, PANGRAM).length ? LATIN_PANGRAM : shownWords} size={size} />
-                    <span className="flex min-w-0 gap-1 text-2xs text-muted-foreground">
+                    {cuts === font.id && <span className="text-xs text-muted-foreground">{cutsOf(font).map(cutName).join(', ')}{font.variable && ` · ${t('variable')}`}</span>}
+                    <Sample font={font} words={!sample.trim() && missing(font, PANGRAM).length ? LATIN_PANGRAM : shownWords} size={size} cut={favourites ? shownFace : undefined} whole={favourites} />
+                    <span className="relative z-[1] flex min-w-0 gap-1 text-2xs text-muted-foreground">
                       {licencePage(font.license) ? (
                         <a href={licencePage(font.license)} target="_blank" rel="noreferrer" title={t('The licence of this font')} className="shrink-0 text-foreground underline-offset-2 hover:underline">{font.license}</a>
                       ) : (

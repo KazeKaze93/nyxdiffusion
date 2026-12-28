@@ -14,6 +14,7 @@ import type {
   LoopSettings,
   FilmEdit,
   CatalogFont,
+  FontCut,
   OpenversePicture,
   HdriItem,
   PoseFigure,
@@ -161,7 +162,7 @@ async function unwrap<T>(response: Response): Promise<T> {
 
 /** Danbooru's tags fetched again (GET /tags/refresh). `updated`: when danbooru.csv was written, in seconds. */
 /** A list the tags offered come from: the tagger's own, or a .csv of the tags folder. */
-export type TagSource = { name: string; path: string; tagger: boolean; tags: number | null; changed: number | null; on: boolean }
+export type TagSource = { name: string; path: string; tagger: boolean; tags: number | null; changed: number | null; on: boolean; first?: boolean }
 
 export type TagRefresh = {
   state: 'idle' | 'running' | 'done' | 'failed' | 'cancelled'
@@ -633,10 +634,14 @@ export const api = {
     fetch(`${BASE}/themes/import?${new URLSearchParams({ name: file.name })}`, { method: 'POST', body: file }).then((response) => unwrap<{ theme: Theme | null }>(response)),
   tagSources: () => get<{ sources: TagSource[]; folder: string }>('/tags/sources'),
   switchTagSource: (source: TagSource, on: boolean) => post<{ ok: true }>('/tags/sources/switch', { name: source.name, tagger: source.tagger, on }),
+  /** The list whose tags are offered before the others', or none. */
+  firstTagSource: (source: TagSource | null) => post<{ ok: true }>('/tags/sources/first', { name: source?.name ?? null, tagger: source?.tagger ?? false }),
   addTagSource: (file: File) =>
     fetch(`${BASE}/tags/sources/add?${new URLSearchParams({ name: file.name })}`, { method: 'POST', body: file }).then((response) => unwrap<{ name: string; tags: number }>(response)),
   /** A small cut of a font, of one script, to show its name in. */
-  fontSampleUrl: (id: string, subset: string) => `${BASE}/fonts/sample?${new URLSearchParams({ id, subset })}`,
+  fontSampleUrl: (id: string, subset: string, cut?: FontCut) => `${BASE}/fonts/sample?${new URLSearchParams({ id, subset, ...(cut ? { weight: String(cut[0]), style: cut[1] } : {}) })}`,
+  /** The weights and styles a family really has. */
+  fontCuts: (id: string) => get<{ cuts: FontCut[] }>(`/fonts/cuts?${new URLSearchParams({ id })}`),
   /** Add-ons: the folders of data here, which are on, and what is in each. */
   addons: () => get<{ addons: Addon[] }>('/addons'),
   /** A .zip of an add-on, unpacked and checked; nothing is in until confirmAddon(token). */

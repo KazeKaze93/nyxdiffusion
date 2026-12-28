@@ -1,4 +1,4 @@
-import { desktopInvoke } from './UpdatesSection'
+import { desktopInvoke } from '@/lib/desktop'
 import { arranged } from '@/lib/layout'
 import { t } from '@/lib/i18n'
 import type { Setup } from '@/types'
@@ -52,8 +52,10 @@ export function settingRows(setup: Setup | null | undefined): SettingRow[] {
     ['look', t('Session'), t('Restore the last session'), '[data-setting="session"]'],
     ['look', t('First picture, step by step'), t('Go through it again'), '[data-setting="tour"]'],
     ['sounds', t('Volume'), '', ''],
+    ...(desktopInvoke() ? [['updates', t('What is new'), '', '[data-setting="news"]'] as SettingRow] : []),
     ['fonts', t('Google Fonts'), '', ''],
     ['tags', t('Danbooru’s tags'), '', ''],
+    ['tags', t('Order of the suggestions'), `${t('Tags')}, ${t('Trigger words of LoRAs')}, ${t('Styles')}`, '[data-setting="tag-order"]'],
     ['tags', t('Tags in the list'), `${t('Spaces in place of underscores')} · ${t('Comma after a tag put in')}`, ''],
   ]
 }

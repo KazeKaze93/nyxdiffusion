@@ -139,6 +139,12 @@ pub fn read_list(path: &Path) -> Result<Vec<Tag>, Unreadable> {
 /// One list, each name once (case aside) with its highest count and all its aliases, the most
 /// used first, at most MOST (tag_list.merged).
 pub fn merged(lists: Vec<Vec<Tag>>) -> Vec<Tag> {
+    merged_with(lists, None)
+}
+
+/// The same with the tags of the `first`th list before all others.
+fn merged_with(lists: Vec<Vec<Tag>>, first: Option<usize>) -> Vec<Tag> {
+    let ahead: HashSet<String> = first.and_then(|at| lists.get(at)).into_iter().flatten().map(|tag| tag.0.to_lowercase()).collect();
     let mut by_name: HashMap<String, Tag> = HashMap::new();
     for tag in lists.into_iter().flatten() {
         let key = tag.0.to_lowercase();
@@ -157,7 +163,7 @@ pub fn merged(lists: Vec<Vec<Tag>>) -> Vec<Tag> {
         }
     }
     let mut found: Vec<(String, Tag)> = by_name.into_iter().collect();
-    found.sort_by(|(one, a), (other, b)| b.2.cmp(&a.2).then_with(|| one.cmp(other)));
+    found.sort_by(|(one, a), (other, b)| ahead.contains(other).cmp(&ahead.contains(one)).then_with(|| b.2.cmp(&a.2)).then_with(|| one.cmp(other)));
     found.into_iter().take(MOST).map(|(_, tag)| tag).collect()
 }
 
@@ -248,7 +254,15 @@ fn keep_off(data: &Path, off: &HashSet<String>) -> std::io::Result<()> {
 
 // ------------------------------------------------------------------ the list, kept
 
-type Stamp = Vec<(PathBuf, Option<SystemTime>, u64)>;
+/// The list whose tags go before the others', in the tags folder beside them; absent, none does.
+const FIRST_FILE: &str = "first.json";
+
+fn first_of(data: &Path) -> Option<String> {
+    std::fs::read(data.join("tags").join(FIRST_FILE)).ok().and_then(|raw| serde_json::from_slice(&raw).ok())
+}
+
+/// The files the tags come from, and which of them goes first.
+type Stamp = (Vec<(PathBuf, Option<SystemTime>, u64)>, Option<usize>);
 
 /// The tags offered, kept until one of the files they come from changes (tag_list.TagList).
 #[derive(Default)]
@@ -267,18 +281,21 @@ impl TagList {
     /// (tags, the file names they come from) from the tagger's list and the .csv files of
     /// `folder`.
     pub fn get(&self, tagger: Option<&Path>, folder: &Path) -> (Arc<Vec<Tag>>, Vec<String>) {
-        self.get_but(tagger, folder, &HashSet::new())
+        self.get_but(tagger, folder, &HashSet::new(), None)
     }
 
-    /// The same without the lists that are switched off.
-    fn get_but(&self, tagger: Option<&Path>, folder: &Path, off: &HashSet<String>) -> (Arc<Vec<Tag>>, Vec<String>) {
+    /// The same without the lists that are switched off, the tags of `first` before the others.
+    fn get_but(&self, tagger: Option<&Path>, folder: &Path, off: &HashSet<String>, first: Option<&str>) -> (Arc<Vec<Tag>>, Vec<String>) {
         let mut paths: Vec<PathBuf> = tagger.filter(|path| path.is_file()).map(Path::to_path_buf).into_iter().collect();
         paths.extend(csv_files(folder).into_iter()
             .filter(|path| path.file_name().is_none_or(|name| !off.contains(&source_key(&name.to_string_lossy(), false)))));
-        let stamp: Stamp = paths.iter().map(|path| {
+        let is_tagger = |at: usize, path: &Path| at == 0 && tagger.is_some_and(|tagger| tagger == path);
+        let ahead = first.and_then(|first| paths.iter().enumerate()
+            .position(|(at, path)| path.file_name().is_some_and(|name| source_key(&name.to_string_lossy(), is_tagger(at, path)) == first)));
+        let stamp: Stamp = (paths.iter().map(|path| {
             let about = std::fs::metadata(path).ok();
             (path.clone(), about.as_ref().and_then(|about| about.modified().ok()), about.map(|about| about.len()).unwrap_or(0))
-        }).collect();
+        }).collect(), ahead);
         let sources = paths.iter().map(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()).collect();
         let mut kept = self.kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some((was, tags)) = kept.as_ref() {
@@ -287,9 +304,10 @@ impl TagList {
             }
         }
         let lists = paths.iter().enumerate()
-            .filter_map(|(at, path)| if at == 0 && tagger.is_some_and(|tagger| tagger == path) { read_tagger(path) } else { read_list(path) }.ok())
+            // One that cannot be read is an empty one: the others keep their places.
+            .map(|(at, path)| if is_tagger(at, path) { read_tagger(path) } else { read_list(path) }.unwrap_or_default())
             .collect();
-        let tags = Arc::new(merged(lists));
+        let tags = Arc::new(merged_with(lists, ahead));
         *kept = Some((stamp, tags.clone()));
         (tags, sources)
     }
@@ -298,6 +316,7 @@ impl TagList {
     /// holds, when it was written and whether it is on. `null` tags: the file could not be read.
     pub fn answer_sources(&self, facts: &Value, data: &Path) -> (u16, Value) {
         let off = switched_off(data);
+        let first = first_of(data);
         let row = |path: &Path, tagger: bool| {
             let about = std::fs::metadata(path).ok();
             let read = if tagger { read_tagger(path) } else { read_list(path) };
@@ -307,6 +326,7 @@ impl TagList {
                 "tags": read.ok().map(|tags| tags.len()),
                 "changed": about.and_then(|about| about.modified().ok()).and_then(|when| when.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|age| age.as_secs()),
                 "on": !off.contains(&source_key(&name, tagger)),
+                "first": first.as_deref() == Some(source_key(&name, tagger).as_str()),
             })
         };
         let folder = data.join("tags");
@@ -329,6 +349,31 @@ impl TagList {
         let key = source_key(name, tagger);
         if on { off.remove(&key); } else { off.insert(key); }
         match keep_off(data, &off) {
+            Ok(()) => (200, serde_json::json!({"ok": true})),
+            Err(_) => (500, serde_json::json!({"error": "The choice could not be saved."})),
+        }
+    }
+
+    /// POST /tags/sources/first {"name", "tagger"}: that list's tags are offered before the others';
+    /// {"name": null}: by how often each is used, whatever its list.
+    pub fn answer_first(&self, data: &Path, body: &serde_json::Map<String, Value>) -> (u16, Value) {
+        let folder = data.join("tags");
+        let place = folder.join(FIRST_FILE);
+        let kept = match body.get("name") {
+            Some(Value::Null) => match std::fs::remove_file(&place) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            },
+            Some(Value::String(name)) => {
+                let tagger = body.get("tagger").and_then(Value::as_bool).unwrap_or(false);
+                if !tagger && !csv_files(&folder).iter().any(|path| path.file_name().is_some_and(|one| one.to_string_lossy() == name.as_str())) {
+                    return (404, serde_json::json!({"error": "No such tag list."}));
+                }
+                std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(&place, serde_json::to_vec(&source_key(name, tagger)).unwrap_or_default()))
+            }
+            _ => return (400, serde_json::json!({"error": "Which list goes first?"})),
+        };
+        match kept {
             Ok(()) => (200, serde_json::json!({"ok": true})),
             Err(_) => (500, serde_json::json!({"error": "The choice could not be saved."})),
         }
@@ -381,7 +426,7 @@ impl TagList {
         let folder = data.join("tags");
         let off = switched_off(data);
         let tagger = tagger_list(facts, data).filter(|_| !off.contains(TAGGER_KEY));
-        let (tags, sources) = self.get_but(tagger.as_deref(), &folder, &off);
+        let (tags, sources) = self.get_but(tagger.as_deref(), &folder, &off, first_of(data).as_deref());
         serde_json::to_vec(&Answer { tags: &tags, sources, folder: folder.to_string_lossy().into_owned() }).unwrap_or_default()
     }
 }
@@ -448,6 +493,45 @@ mod tests {
         // What the choice file holds is no list: everything is on.
         write(&data.join("tags").join(OFF_FILE), b"{broken");
         assert_eq!(offered(&lists)[0], "hat");
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn the_tags_of_the_chosen_list_go_first() {
+        let data = folder("first");
+        let lists = TagList::default();
+        let facts = serde_json::json!({});
+        write(&data.join("tags/big.csv"), b"smile,0,900,\nhat,0,800,\"cap\"\n");
+        write(&data.join("tags/mine.csv"), b"zebra,0,1,\nHat,0,2,\"bonnet\"\n");
+        let offered = |lists: &TagList| -> Vec<(String, i64, String)> {
+            let answer: Value = serde_json::from_slice(&lists.answer(&facts, &data)).unwrap();
+            answer["tags"].as_array().unwrap().iter().map(|tag| (tag[0].as_str().unwrap().into(), tag[2].as_i64().unwrap(), tag[3].as_str().unwrap().into())).collect()
+        };
+        let names = |lists: &TagList| offered(lists).into_iter().map(|tag| tag.0).collect::<Vec<_>>();
+        let choose = |body: Value| lists.answer_first(&data, body.as_object().unwrap()).0;
+        assert_eq!(names(&lists), ["smile", "hat", "zebra"]);
+        assert_eq!(choose(serde_json::json!({"name": "mine.csv"})), 200);
+        // Those of the list among themselves by use; one that others have too keeps its count and aliases.
+        assert_eq!(offered(&lists), [("hat".into(), 800, "cap,bonnet".into()), ("zebra".into(), 1, String::new()), ("smile".into(), 900, String::new())]);
+        assert_eq!(names(&TagList::default()), ["hat", "zebra", "smile"], "kept in the folder");
+        let first = lists.answer_sources(&facts, &data).1["sources"].as_array().unwrap().iter().map(|one| one["first"] == true).collect::<Vec<_>>();
+        assert_eq!(first, [false, true]);
+        // Switched off, it puts nothing first, and does so again once it is on.
+        let switch = |on: bool| lists.answer_switch(&data, serde_json::json!({"name": "mine.csv", "on": on}).as_object().unwrap()).0;
+        assert_eq!(switch(false), 200);
+        assert_eq!(names(&lists), ["smile", "hat"]);
+        assert_eq!(switch(true), 200);
+        assert_eq!(names(&lists), ["hat", "zebra", "smile"]);
+        // Another list that cannot be read does not move it to another's place.
+        write(&data.join("tags/a.csv"), format!("a,0,1,\"{}\"\n", "x".repeat(FIELD_MOST + 1)).as_bytes());
+        assert_eq!(names(&lists), ["hat", "zebra", "smile"]);
+        assert_eq!(choose(serde_json::json!({"name": "gone.csv"})), 404);
+        assert_eq!(choose(serde_json::json!({})), 400);
+        assert_eq!(names(&lists), ["hat", "zebra", "smile"]);
+        assert_eq!((choose(serde_json::json!({"name": null})), choose(serde_json::json!({"name": null}))), (200, 200));
+        assert_eq!(names(&lists), ["smile", "hat", "zebra"]);
+        write(&data.join("tags").join(FIRST_FILE), b"{broken");
+        assert_eq!(names(&lists), ["smile", "hat", "zebra"]);
         let _ = std::fs::remove_dir_all(&data);
     }
 

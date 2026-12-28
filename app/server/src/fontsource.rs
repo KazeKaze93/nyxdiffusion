@@ -59,6 +59,7 @@ const WHICH: &str = "Which font? Give its Fontsource id.";
 const NO_SUCH: &str = "Fontsource has no such font.";
 const NOT_IN_REPO: &str = "This font's files are not in Google's fonts repository.";
 const NO_TRUETYPE: &str = "Fontsource has no TrueType files of this font, so it cannot be installed from here.";
+const NO_CUT: &str = "The font has no such style.";
 const NO_FILES: &str = "Fontsource has no files of this font.";
 /// The names a licence's text has beside a family's files.
 const LICENCE_FILES: [&str; 3] = ["OFL.txt", "LICENSE.txt", "UFL.txt"];
@@ -238,15 +239,26 @@ pub async fn answer_catalog(data: &Path, query: &std::collections::HashMap<Strin
     (200, json!({"fonts": fonts, "total": matching.len(), "licences": licences(&list)}))
 }
 
-/// GET /fonts/sample?id&subset: the font's regular (else its first) weight cut to one script, as
-/// woff2, kept once fetched. Only of a font and a script the catalogue names.
+/// GET /fonts/sample?id&subset&weight&style: the font's regular (else its first) weight, or the
+/// weight and style asked for, cut to one script, as woff2, kept once fetched. Only of a font, a
+/// script, a weight and a style the catalogue names; 404 where the font has not both together.
 pub async fn answer_sample(data: &Path, query: &std::collections::HashMap<String, String>) -> Result<Vec<u8>, (u16, Value)> {
     let id = query.get("id").map(String::as_str).unwrap_or("");
     let subset = query.get("subset").map(String::as_str).unwrap_or("latin");
     if !id_ok(id) || !id_ok(subset) {
         return Err((400, json!({"error": WHICH})));
     }
-    let kept = data.join(SAMPLES).join(format!("{id}.{subset}.woff2"));
+    let asked = match (query.get("weight"), query.get("style")) {
+        (None, None) => None,
+        (weight, style) => match (weight.and_then(|one| one.parse::<u16>().ok()), style.map(String::as_str)) {
+            (Some(weight), Some(style @ ("normal" | "italic"))) => Some((u64::from(weight), style)),
+            _ => return Err((400, json!({"error": "Which weight and style of the font?"}))),
+        },
+    };
+    let kept = data.join(SAMPLES).join(match asked {
+        Some((weight, style)) => format!("{id}.{subset}.{weight}-{style}.woff2"),
+        None => format!("{id}.{subset}.woff2"),
+    });
     if let Ok(font) = std::fs::read(&kept) {
         return Ok(font);
     }
@@ -256,10 +268,17 @@ pub async fn answer_sample(data: &Path, query: &std::collections::HashMap<String
         return Err((404, json!({"error": NO_SUCH})));
     }
     let weights: Vec<u64> = font["weights"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect();
+    if asked.is_some_and(|(weight, style)| !weights.contains(&weight) || !strings(&font["styles"]).iter().any(|one| one == style)) {
+        return Err((404, json!({"error": NO_CUT})));
+    }
     let weight = if weights.contains(&400) { 400 } else { weights.first().copied().unwrap_or(400) };
     let style = if font["styles"].as_array().is_some_and(|all| !all.is_empty() && !all.iter().any(|one| one == "normal")) { "italic" } else { "normal" };
+    let (weight, style) = asked.unwrap_or((weight, style));
     let url = format!("{}/{id}@latest/{subset}-{weight}-{style}.woff2", address(FILES_ENV, FILES));
-    let bytes = fetch_text(url, &site(NAME, false)).await.map_err(Trouble::answer)?;
+    let bytes = fetch_text(url, &site(NAME, false)).await.map_err(|trouble| match trouble {
+        Trouble::Missing(_) if asked.is_some() => (404, json!({"error": NO_CUT})),
+        trouble => trouble.answer(),
+    })?;
     if !bytes.starts_with(b"wOF2") || bytes.len() > SAMPLE_MOST {
         return Err((502, json!({"error": UNREADABLE})));
     }
@@ -297,9 +316,9 @@ async fn of_google(family: &str, licence: (&'static str, &'static str)) -> Done<
 
 const WEIGHTS: [&str; 9] = ["Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"];
 
-/// The files of a font that only Fontsource has, one for each weight and style, from the names in
-/// its package (`listed`: files/<id>-<script>-<weight>-<style>.woff2); `files`: where its cuts are.
-fn of_cuts(listed: &Value, id: &str, family: &str, usual: &str, files: &str) -> Vec<(String, String, Source)> {
+/// Each weight and style of a font with the scripts it is cut to, from the names in its package
+/// (`listed`: files/<id>-<script>-<weight>-<style>.woff2).
+fn faces_of(listed: &Value, id: &str) -> std::collections::BTreeMap<(String, String), Vec<String>> {
     let mut faces: std::collections::BTreeMap<(String, String), Vec<String>> = Default::default();
     for name in listed["files"].as_array().into_iter().flatten().filter_map(|one| one["name"].as_str()) {
         let Some(name) = name.strip_prefix("/files/").and_then(|name| name.strip_suffix(".woff2")?.strip_prefix(id)?.strip_prefix('-')) else { continue };
@@ -309,6 +328,13 @@ fn of_cuts(listed: &Value, id: &str, family: &str, usual: &str, files: &str) -> 
             faces.entry((weight.into(), style.into())).or_default().push(script.into());
         }
     }
+    faces
+}
+
+/// The files of a font that only Fontsource has, one for each weight and style, from the names in
+/// its package; `files`: where its cuts are.
+fn of_cuts(listed: &Value, id: &str, family: &str, usual: &str, files: &str) -> Vec<(String, String, Source)> {
+    let faces = faces_of(listed, id);
     let stem = folder_name(family).replace(' ', "");
     faces.into_iter().map(|((weight, style), mut scripts)| {
         // The first cut gives the whole its names and its kerning.
@@ -324,12 +350,54 @@ fn of_cuts(listed: &Value, id: &str, family: &str, usual: &str, files: &str) -> 
     }).collect()
 }
 
-async fn of_fontsource(id: &str, family: &str) -> Done<Place> {
-    let gone = |trouble| if let Trouble::Missing(_) = trouble { Trouble::Missing(NO_FILES.into()) } else { trouble };
+fn gone(trouble: Trouble) -> Trouble {
+    if let Trouble::Missing(_) = trouble { Trouble::Missing(NO_FILES.into()) } else { trouble }
+}
+
+/// What Fontsource says of a font, the version of its package and the names of the files in it.
+async fn package(id: &str) -> Done<(Value, String, Value)> {
     let read = |data: Vec<u8>| serde_json::from_slice::<Value>(&data).map_err(|_| Trouble::Remote(UNREADABLE.into()));
     let about = read(fetch_text(format!("{}/v1/fonts/{id}", address(API_ENV, API)), &site(NAME, true)).await.map_err(gone)?)?;
-    let version = about["npmVersion"].as_str().filter(|one| !one.is_empty() && one.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))).ok_or_else(|| Trouble::Remote(UNREADABLE.into()))?;
+    let version = about["npmVersion"].as_str().filter(|one| !one.is_empty() && one.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))).ok_or_else(|| Trouble::Remote(UNREADABLE.into()))?.to_string();
     let listed = read(fetch_text(format!("{}/{id}@{version}?structure=flat", address(LISTS_ENV, LISTS)), &site(NAME, true)).await.map_err(gone)?)?;
+    Ok((about, version, listed))
+}
+
+/// GET /fonts/cuts?id: the weights and styles a family really has, `{"cuts": [[400, "normal"], …]}`,
+/// the thin first and an italic after its upright. The catalogue names weights and styles apart, and
+/// not every weight has an italic. Kept while the program runs.
+pub async fn answer_cuts(query: &std::collections::HashMap<String, String>) -> (u16, Value) {
+    static KNOWN: Mutex<std::collections::BTreeMap<String, Value>> = Mutex::new(std::collections::BTreeMap::new());
+    let id = query.get("id").map(String::as_str).unwrap_or("");
+    if !id_ok(id) {
+        return (400, json!({"error": WHICH}));
+    }
+    if let Some(known) = KNOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(id) {
+        return (200, known.clone());
+    }
+    let list = match catalogue().await {
+        Ok(list) => list,
+        Err(trouble) => return trouble.answer(),
+    };
+    if !list.iter().any(|one| one["id"].as_str() == Some(id)) {
+        return (404, json!({"error": NO_SUCH}));
+    }
+    let listed = match package(id).await {
+        Ok((_, _, listed)) => listed,
+        Err(trouble) => return trouble.answer(),
+    };
+    let mut cuts: Vec<(u16, String)> = faces_of(&listed, id).into_keys().filter_map(|(weight, style)| Some((weight.parse().ok()?, style))).collect();
+    if cuts.is_empty() {
+        return (404, json!({"error": NO_FILES}));
+    }
+    cuts.sort_by(|(a, one), (b, other)| a.cmp(b).then_with(|| (one != "normal", one).cmp(&(other != "normal", other))));
+    let answer = json!({"cuts": cuts});
+    KNOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id.into(), answer.clone());
+    (200, answer)
+}
+
+async fn of_fontsource(id: &str, family: &str) -> Done<Place> {
+    let (about, version, listed) = package(id).await?;
     let files = of_cuts(&listed, id, family, about["defSubset"].as_str().unwrap_or("latin"), &format!("{}/{id}@{version}", address(FILES_ENV, FILES)));
     let Some((_, first, _)) = files.first() else { return Err(Trouble::Missing(NO_FILES.into())) };
     // One drawn with PostScript outlines has no TrueType files, and only those can be put together.

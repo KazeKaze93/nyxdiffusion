@@ -557,12 +557,25 @@ export function SettingsView() {
   // What was found is brought into sight and lit for a moment.
   useEffect(() => {
     if (!target) return
-    const node = area.current?.querySelector(target)
-    setTarget('')
-    if (!node) return
-    node.scrollIntoView({ block: 'center' })
-    node.classList.add(FLASH)
-    window.setTimeout(() => node.classList.remove(FLASH), 1600)
+    const show = () => {
+      const node = area.current?.querySelector(target)
+      if (!node) return false
+      setTarget('')
+      // One taller than the page is read from its beginning.
+      node.scrollIntoView({ block: node.clientHeight > area.current!.clientHeight ? 'start' : 'center' })
+      node.classList.add(FLASH)
+      window.setTimeout(() => node.classList.remove(FLASH), 1600)
+      return true
+    }
+    if (show()) return
+    // A section that asks for what it shows first: its settings come a moment later.
+    const watcher = new MutationObserver(() => show() && watcher.disconnect())
+    watcher.observe(area.current!, { childList: true, subtree: true })
+    const late = window.setTimeout(() => setTarget(''), 5000)
+    return () => {
+      watcher.disconnect()
+      window.clearTimeout(late)
+    }
   }, [target, section])
 
   const [lit, setLit] = useState('')
