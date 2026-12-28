@@ -470,8 +470,8 @@ test('[PLOT-008] a plot is pinned, its pictures kept and it is taken off the scr
   await put(page, 'X', 'CFG', '3, 5')
   await make(page, request)
   const { id } = await newest(request)
-  // As the last of those kept, with one of its pictures deleted.
-  await page.route('**/nyxdiffusion/library', async (route) => {
+  // As the last of those kept, with one of its pictures deleted; a pin answers with the batches too.
+  await page.route(/\/nyxdiffusion\/library(\/pin)?$/, async (route) => {
     const answer = await route.fetch()
     const json = await answer.json()
     const sheet = json.sheets.find((one: { id: string }) => one.id === id)

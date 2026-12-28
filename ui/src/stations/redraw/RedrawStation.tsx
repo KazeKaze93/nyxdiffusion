@@ -226,8 +226,8 @@ export function RedrawStation() {
         </div>
         {size && times > LARGER && (
           <div data-working-size className="flex flex-col gap-1.5">
-            <span className="text-xs text-muted-foreground">{t('Working size')}</span>
-            <ToggleGroup label={t('Working size')} columns={2} value={worked} onValueChange={setChosen}
+            <span className="text-xs text-muted-foreground">{t('Working resolution')}</span>
+            <ToggleGroup label={t('Working resolution')} columns={2} value={worked} onValueChange={setChosen}
               items={[{ value: 'model', label: t('The model’s') }, { value: 'full', label: t('Full') }]} />
             <p className={cn('text-2xs leading-snug', worked === 'full' && times > MUCH_LARGER ? 'text-warning' : 'text-muted-foreground')}>
               {worked === 'model'
