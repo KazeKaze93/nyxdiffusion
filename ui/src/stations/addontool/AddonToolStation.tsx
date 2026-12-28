@@ -134,7 +134,7 @@ export function AddonToolStation() {
     setStrokes(next.strokes)
     setShown(null)
   }, { of: `${fixTool}:${source}` })
-  useUnkept(t('{0} has unsaved variants', tool?.label ?? ''), variants.length || strokes.length || running ? `${jobId}:${shown ?? ''}:${strokes.length}` : '')
+  useUnkept(t('{0} has unsaved variants', tool?.label ?? ''), variants.length || strokes.length || running ? `${jobId}:${shown ?? ''}:${strokes.length}` : '', { job: variants.length || strokes.length ? null : jobId })
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

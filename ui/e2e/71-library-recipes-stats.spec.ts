@@ -504,3 +504,25 @@ test('[LIB-044] pictures made while the library is open come into it; further do
   await page.waitForTimeout(1500) // nothing is to happen: time for it to happen wrongly
   expect(await top()).toBe(was)
 })
+
+test('[LIB-045] with more batches than the page lists, a batch of one picture comes into the open library too', async ({ page, request }) => {
+  for (let at = 0; at < 14; at++) await makeSheet(request, `one lantern ${at}`, 1)
+  const kept = await sheets(request)
+  expect(kept.reduce((sum, sheet) => sum + sheet.pictures.length, 0)).toBe(kept.length) // of one each, so the number of pictures stays
+  let newest = kept[0].id
+  await open(page)
+  for (const words of ['a lantern lit', 'a second lantern lit']) {
+    await goTo(page, 'Generate')
+    await page.locator('aside').getByLabel('Prompt', { exact: true }).fill(words)
+    await page.locator('aside [aria-label="Batch count"]').fill('1')
+    // Variants of a picture go first, so that the library is open before it is made.
+    expect((await request.post('/nyxdiffusion/fix/redraw', { data: { id: kept[0].pictures[0].id, prompt: 'a lantern', strength: 0.5, count: 8, seed: -1 } })).ok()).toBe(true)
+    await page.locator('aside').getByRole('button', { name: /^(Generate|Add) ?/ }).last().click()
+    await goTo(page, 'Library')
+    await expect(page.locator('[data-found]').first()).toBeVisible()
+    expect((await sheets(request))[0].id).toBe(newest) // not made yet
+    await settled(request)
+    newest = (await sheets(request))[0].id
+    await expect(page.locator(`[data-found="${(await sheets(request))[0].pictures[0].id}"]`)).toBeVisible()
+  }
+})

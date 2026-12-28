@@ -97,7 +97,7 @@ export function TextStation() {
   // A result used as the image is held by the engine alone, with no line on it yet.
   const gone = useStore((state) => state.session?.history ?? 0)
   const session = useStore((state) => state.session?.session ?? '')
-  useUnkept(t('Text has unsaved lines'), written || blendedVersion !== null || gone ? `${session}|${textKey}|${String(blendedVersion)}|${gone}` : '', true)
+  useUnkept(t('Text has unsaved lines'), written || blendedVersion !== null || gone ? `${session}|${textKey}|${String(blendedVersion)}|${gone}` : '', { named: true })
   // In the top bar of the page: what the tool's own row had before, and every tool has. The
   // tool has one step back, to the image before the last "Use as the image", and no redo.
   const opened = useStore((state) => !!state.session && (state.resultVersion !== null || state.session.history > 0))
