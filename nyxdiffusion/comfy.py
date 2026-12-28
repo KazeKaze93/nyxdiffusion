@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import around, audio, batching, live, lora_blocks, lora_halves, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
+from . import around, audio, batching, commit, live, lora_blocks, lora_halves, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
 from .host import PART_KINDS, Host
 from .seeds import after as seed_after
 from .shared import tensors_of
@@ -2350,7 +2350,16 @@ class ComfyHost(Host):
             if voice:
                 return self._talking_video(request, first, voice, path)
             if video.FAMILIES[request["family"]]["graph"] == "ltx25":
-                return self._ltx_video(request, first, last, path)
+                import comfy.model_management
+                import comfy.system_memory
+
+                room = commit.short_of(video.FAMILIES[request["family"]]["commit"] * commit.GB)
+                if room is not None:
+                    # Refused here: when Windows refuses the core, its library ends the engine.
+                    raise RuntimeError("This model needs about %d GB of memory from Windows, the page file included, and %d GB are left. Close other programs or enlarge the page file, then try again." % (
+                        video.FAMILIES[request["family"]]["commit"], room // commit.GB))
+                with commit.watched(comfy.system_memory, comfy.model_management.free_pins):
+                    return self._ltx_video(request, first, last, path)
             return self._made_video(request, first, last, path)
 
         def said():
