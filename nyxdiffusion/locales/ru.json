@@ -526,7 +526,6 @@
   "Welcome to NyxDiffusion": "Добро пожаловать в NyxDiffusion",
   "What becomes of the old one": "Что станет со старой",
   "What happens when you start": "Что происходит при запуске",
-  "Where your checkpoints and LoRAs are, as Stability Matrix or ComfyUI keeps them. Nothing in it changes.": "Где лежат ваши чекпоинты и LoRA — так, как их держит Stability Matrix или ComfyUI. В ней ничего не меняется.",
   "A corner of {0} is outside its picture.": "Угол {0} выходит за пределы картинки.",
   "A curve has 2 to 16 points.": "У кривой от 2 до 16 точек.",
   "A curve's points are 0 to 255.": "Точки кривой — от 0 до 255.",
@@ -3907,7 +3906,6 @@
   "{0} faces · drag to rotate, scroll to zoom": "{0} {0|грань|грани|граней} · перетаскивание — вращение, колесо — масштаб",
   "{0} faces found. Followed:": "Найдено лиц: {0}. Берётся:",
   "Fewer faces: a smaller file for games and the web. All faces: every detail.": "Меньше граней — меньший файл для игр и веба; все грани — максимум деталей.",
-  "Choose a model folder structured like Stability Matrix's shared models or ComfyUI's models folder.": "Выберите папку со структурой общих моделей Stability Matrix или папки models в ComfyUI.",
   "Your username is removed from paths. Review the report before sending and remove anything you would rather not share.": "Имя пользователя убрано из путей. Прочитайте перед отправкой и уберите всё, что не хотите показывать.",
   "yours": "ваша",
   "A whole comic page cannot be animated. Animate its pictures one at a time.": "Страницу комикса нельзя анимировать целиком: создавайте видео из её картинок по отдельности.",
@@ -6667,6 +6665,20 @@
   "In the library": "В библиотеке",
   "Old folder": "Старая папка",
   "New folder": "Новая папка",
-  "Remove the old copy": "Удалить старую копию"
+  "Remove the old copy": "Удалить старую копию",
+  "The models folder of Stability Matrix, ComfyUI, A1111, Forge or reForge, or an empty folder. The models in it stay as they are; what you download goes there too.": "Папка моделей Stability Matrix, ComfyUI, A1111, Forge или reForge либо пустая папка. Модели в ней не изменятся; скачанные попадут туда же.",
+  "No models were found, so NyxDiffusion makes this folder for them. The models you download go there. You can choose another folder.": "Моделей не найдено, поэтому NyxDiffusion создаст для них эту папку. Скачанные модели попадут в неё. Можно выбрать и другую.",
+  "No folders of models were found in this folder. Choose the models folder of Stability Matrix, ComfyUI, A1111, Forge or reForge, or an empty folder.": "В этой папке нет папок с моделями. Выберите папку моделей Stability Matrix, ComfyUI, A1111, Forge или reForge либо пустую папку.",
+  "The folder {0} is not there. Choose another one.": "Папки {0} нет. Выберите другую.",
+  "Nothing can be written into the folder {0}: {1}.": "В папку {0} ничего нельзя записать: {1}.",
+  "The file {0} could not be written: {1}.": "Не удалось записать файл {0}: {1}.",
+  "Installing NyxDiffusion's Python stopped at uv {0} ({1}). The lines above say why; starting again goes on from there.": "Установка Python для NyxDiffusion остановилась на uv {0} ({1}). Причина в строках выше; новый запуск продолжит с этого места.",
+  "The file {0} is missing: reinstall NyxDiffusion.": "Нет файла {0}: переустановите NyxDiffusion.",
+  "The engine could not be started: {0}.": "Не удалось запустить движок: {0}.",
+  "The engine cannot be watched: {0}.": "Не удаётся следить за движком: {0}.",
+  "The core could not load NyxDiffusion: the lines above say why.": "Ядро не смогло загрузить NyxDiffusion: причина в строках выше.",
+  "The uv tool or the list of NyxDiffusion's Python packages is missing: reinstall NyxDiffusion.": "Нет программы uv или списка пакетов Python для NyxDiffusion: переустановите NyxDiffusion.",
+  "The uv tool could not be started: {0}.": "Не удалось запустить программу uv: {0}.",
+  "Made here": "Созданные здесь"
  }
 }

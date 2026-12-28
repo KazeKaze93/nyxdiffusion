@@ -219,7 +219,10 @@ pub fn tell(app: &AppHandle, title: String, text: String) {
 /// The engine is stopped first: on Windows closing its job object would end it anyway, elsewhere
 /// nothing else would.
 fn exit(app: &AppHandle) {
-    app.state::<AppState>().engine.stop();
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide(); // the wait below is not looked at
+    }
+    app.state::<AppState>().engine.stop_whole();
     app.exit(0);
 }
 
@@ -261,6 +264,8 @@ struct SetupInfo {
     /// WebUIs of the A1111 family with Style Grid, to copy its packs and thumbnails from.
     webui: Vec<String>,
     models: Vec<String>,
+    /// The folder offered for models when none was found; made when the set-up is agreed to.
+    new_models: String,
     old_data: Vec<String>,
     library_has_data: bool,
     /// Whether this machine has an NVIDIA card; without one the engine runs on the processor.
@@ -287,7 +292,8 @@ fn setup_info(state: tauri::State<AppState>) -> SetupInfo {
         root: places.root.to_string_lossy().into_owned(),
         configured: saved.as_ref().is_some_and(is_configured),
         settings: saved.map(|saved| saved.migrated().0).unwrap_or_default(),
-        models: detect::model_folders(&comfyui),
+        models: detect::model_folders(&comfyui, places),
+        new_models: places.new_models().to_string_lossy().into_owned(),
         comfyui,
         webui: detect::webui_folders(&places.code),
         old_data: detect::old_data(),
@@ -317,10 +323,6 @@ fn source_kind(folder: String) -> Option<&'static str> {
 
 #[tauri::command]
 async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
-    let models_root = setup.models_root.trim().to_string();
-    let Some(layout) = detect::model_layout(&PathBuf::from(&models_root)) else {
-        return Err("Choose a model folder structured like Stability Matrix's shared models or ComfyUI's models folder.".into());
-    };
     let tools_from: Vec<String> = setup.copy_tools_from.iter().map(|folder| folder.trim().to_string()).filter(|folder| !folder.is_empty()).collect();
     if tools_from.iter().any(|folder| detect::source_kind(&PathBuf::from(folder)).is_none()) {
         return Err(detect::NOT_A_SOURCE.into());
@@ -329,9 +331,10 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
     if state.library.run != library::Run::Usual {
         return Err("The library is not in its place yet.".into());
     }
+    let (models_root, layout) = detect::take_models(&PathBuf::from(setup.models_root.trim()), &state.places)?;
     let (mut saved, _) = settings::load(&state.places.settings).unwrap_or_default().migrated();
     saved.models.layout = layout.into();
-    saved.models.root = models_root;
+    saved.models.root = models_root.to_string_lossy().into_owned();
     saved.engine.device = if setup.processor { settings::PROCESSOR } else { settings::AUTO }.into();
 
     let mut said = String::new();

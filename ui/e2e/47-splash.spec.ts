@@ -323,7 +323,37 @@ for (const [theme, shown, hidden] of [['dark', 'night', 'day'], ['light', 'day',
   })
 }
 
-test('the first start with nothing found: the list says so and does not open, and a warning stands when there is one', async ({ page }) => {
+test('[SHELL-024] with no models found a folder for them is chosen already, and what it is for is said', async ({ page }) => {
+  const dialog = 'E:/Empty'
+  await withShell(page, { look: ['dark', 'system'], setup: { models: [], new_models: 'D:/Nyx/Models', settings: { models: { root: '' } } } })
+  await page.addInitScript((dialog) => {
+    const { core } = (globalThis as unknown as { __TAURI__: { core: { invoke: (command: string, args?: unknown) => Promise<unknown> } } }).__TAURI__
+    const before = core.invoke
+    core.invoke = (command, args) => (command === 'plugin:dialog|open' ? Promise.resolve(dialog) : before(command, args))
+  }, dialog)
+  await page.goto(SPLASH + '#setup')
+  const picker = page.locator('.picker[data-for="models-root"]')
+  await expect(picker.getByRole('button')).toHaveText('D:/Nyx/Models')
+  await expect(page.locator('#models-hint')).toContainText('NyxDiffusion makes this folder for them')
+  // Another one: the sentence is of any folder again; and back.
+  await page.locator('#pick-models').click()
+  await expect(picker.getByRole('button')).toHaveText(dialog)
+  await expect(page.locator('#models-hint')).toContainText('or an empty folder')
+  await picker.getByRole('button').click()
+  await picker.getByRole('option', { name: 'D:/Nyx/Models' }).click()
+  await expect(page.locator('#models-hint')).toContainText('NyxDiffusion makes this folder for them')
+  expect(await setUp(page)).toMatchObject({ models_root: 'D:/Nyx/Models' })
+})
+
+test('[SHELL-026] opened later, the setup ticks no install by itself: what was left out once is not copied', async ({ page }) => {
+  await withShell(page, { configured: true, setup: { comfyui: ['D:/ComfyUI'], webui: ['D:/reForge'] } })
+  await page.goto(SPLASH + '#setup')
+  await expect(page.locator('#sources input')).toHaveCount(2)
+  await expect(page.locator('#sources input:checked')).toHaveCount(0)
+  expect(await setUp(page)).toMatchObject({ copy_tools_from: [] })
+})
+
+test('the first start with nothing found and no folder to offer: the list says so and does not open, and a warning stands when there is one', async ({ page }) => {
   await withShell(page, { look: ['dark', 'system'], setup: { models: [], settings: { models: { root: '' } }, nvidia: false, cards: '' } })
   await page.goto(SPLASH + '#setup')
   const button = page.locator('.picker[data-for="models-root"]').getByRole('button')

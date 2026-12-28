@@ -4,6 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
+use nyxd_server::{moving, transfer};
+
+use crate::places::Places;
+
 pub fn is_comfyui(folder: &Path) -> bool {
     folder.join("main.py").is_file() && folder.join("comfy").is_dir()
 }
@@ -37,16 +41,76 @@ pub fn source_kind(folder: &Path) -> Option<&'static str> {
     }
 }
 
-/// How a folder of models is laid out: "stability-matrix" (StableDiffusion, Lora, ...) or
-/// "comfyui" (checkpoints, loras, diffusion_models, ...); None when it is neither.
+/// How a folder of models is laid out: "webui" (the models/ of A1111, Forge or reForge),
+/// "stability-matrix" (StableDiffusion, Lora, ...) or "comfyui" (checkpoints, loras,
+/// diffusion_models, ...); None when it is none of them.
 pub fn model_layout(folder: &Path) -> Option<&'static str> {
-    if ["StableDiffusion", "Lora", "DiffusionModels"].iter().any(|name| folder.join(name).is_dir()) {
+    if transfer::is_models(folder) && !folder.join("StableDiffusion").is_dir() {
+        Some("webui")
+    } else if ["StableDiffusion", "Lora", "DiffusionModels"].iter().any(|name| folder.join(name).is_dir()) {
         Some("stability-matrix")
     } else if ["checkpoints", "loras", "diffusion_models", "unet"].iter().any(|name| folder.join(name).is_dir()) {
         Some("comfyui")
     } else {
         None
     }
+}
+
+/// What a system leaves in a folder nobody has put anything into.
+const LEFT_BY_SYSTEM: [&str; 3] = ["desktop.ini", "Thumbs.db", ".DS_Store"];
+
+fn is_empty(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|entries| entries.flatten().all(|entry| LEFT_BY_SYSTEM.iter().any(|name| entry.file_name().eq_ignore_ascii_case(name))))
+}
+
+/// The folder of models chosen on the set-up page and its layout. The models/ of a ComfyUI or a
+/// WebUI is taken when the program's own folder was chosen. An empty folder, or the offered one
+/// (Places::new_models), which is made here, gets ComfyUI's folders; one inside the program
+/// itself does not, since an update or the uninstaller may clean it.
+pub fn take_models(chosen: &Path, places: &Places) -> Result<(PathBuf, &'static str), String> {
+    if !chosen.is_absolute() {
+        return Err("Choose a folder.".into());
+    }
+    if let Some(layout) = model_layout(chosen) {
+        return Ok((chosen.to_path_buf(), layout));
+    }
+    if is_comfyui(chosen) || is_webui(chosen) {
+        let models = chosen.join("models");
+        if let Some(layout) = model_layout(&models) {
+            return Ok((models, layout));
+        }
+    }
+    let offered = places.new_models();
+    if !moving::same(chosen, &offered) {
+        if !chosen.is_dir() {
+            return Err(format!("The folder {} is not there. Choose another one.", chosen.display()));
+        }
+        if !is_empty(chosen) {
+            return Err("No folders of models were found in this folder. Choose the models folder of Stability Matrix, ComfyUI, A1111, Forge or reForge, or an empty folder.".into());
+        }
+        if [&places.root, &places.code, &places.library].iter().any(|own| moving::within(chosen, own)) && !moving::within(chosen, &offered) {
+            return Err("That is a folder of the program itself. Choose one outside it.".into());
+        }
+    }
+    for kind in nyxd_server::hf::KINDS {
+        std::fs::create_dir_all(chosen.join(kind)).map_err(|error| format!("Nothing can be written into the folder {}: {error}.", chosen.display()))?;
+    }
+    Ok((chosen.to_path_buf(), "comfyui"))
+}
+
+/// The folders of a WebUI's models by kind, written for the engine as ComfyUI's
+/// extra_model_paths.yaml: before the core's own, so what is downloaded goes where the WebUI
+/// reads it too.
+pub fn write_webui_folders(models: &Path, file: &Path) -> Result<(), String> {
+    let mut text = String::from("nyxdiffusion_models:\n  is_default: true\n");
+    for (kind, folders) in transfer::model_places(models) {
+        text += &format!("  {kind}: |-\n");
+        // Each goes to the front of the list in turn: the last one written ends up first.
+        for folder in folders.iter().rev() {
+            text += &format!("    {}\n", folder.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    std::fs::write(file, text).map_err(|error| format!("The file {} could not be written: {error}.", file.display()))
 }
 
 /// Stability Matrix's data folder, from the pointer it keeps in the roaming app data.
@@ -141,8 +205,9 @@ pub fn webui_folders(code: &Path) -> Vec<String> {
 /// The folder names WebUIs are usually cloned or unpacked into.
 const WEBUI_NAMES: [&str; 5] = ["stable-diffusion-webui", "stable-diffusion-webui-forge", "stable-diffusion-webui-reForge", "reforge", "webui"];
 
-/// Folders of models: Stability Matrix's shared one, then the models/ of each ComfyUI found.
-pub fn model_folders(comfyui: &[String]) -> Vec<String> {
+/// Folders of models: Stability Matrix's shared one, the models/ of each ComfyUI found and of the
+/// WebUIs near the app (those of Stability Matrix lead to its shared one), then the one made here.
+pub fn model_folders(comfyui: &[String], places: &Places) -> Vec<String> {
     let mut found = Vec::new();
     if let Some(library) = stability_matrix() {
         let models = library.join("Models");
@@ -150,8 +215,9 @@ pub fn model_folders(comfyui: &[String]) -> Vec<String> {
             push(&mut found, models);
         }
     }
-    for folder in comfyui {
-        let models = PathBuf::from(folder).join("models");
+    let near = places.code.ancestors().skip(1).take(4).flat_map(|folder| WEBUI_NAMES.map(|name| folder.join(name))).filter(|folder| is_webui(folder));
+    let own = places.new_models();
+    for models in comfyui.iter().map(PathBuf::from).chain(near).map(|folder| folder.join("models")).chain([own]) {
         if model_layout(&models).is_some() {
             push(&mut found, models);
         }
@@ -452,6 +518,85 @@ mod tests {
         assert_eq!(model_layout(&root), Some("comfyui"));
         std::fs::create_dir_all(root.join("StableDiffusion")).unwrap();
         assert_eq!(model_layout(&root), Some("stability-matrix"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn places_in(root: &Path) -> Places {
+        Places {
+            root: root.to_path_buf(),
+            code: root.join("code"),
+            library: root.join("Library"),
+            gone: false,
+            engine: root.join("Engine"),
+            logs: root.join("Logs"),
+            settings: root.join("settings.toml"),
+        }
+    }
+
+    #[test]
+    fn shell_024_somebody_without_models_gets_a_folder_for_them() {
+        let root = scratch("no-models");
+        let app = root.join("app");
+        let places = places_in(&app);
+        std::fs::create_dir_all(places.library.join("empty")).unwrap();
+        let offered = places.new_models();
+        assert!(!offered.exists() && model_folders(&[], &places).iter().all(|folder| !Path::new(folder).starts_with(&app)));
+        assert_eq!(take_models(&offered, &places), Ok((offered.clone(), "comfyui")), "made when it is agreed to");
+        for kind in ["checkpoints", "loras", "vae", "embeddings", "diffusion_models", "text_encoders"] {
+            assert!(offered.join(kind).is_dir(), "{kind}");
+        }
+        assert_eq!(take_models(&offered, &places), Ok((offered.clone(), "comfyui")), "a second time");
+        assert_eq!(model_folders(&[], &places).last(), Some(&offered.to_string_lossy().into_owned()), "found from then on");
+        // Any empty folder too, and one with only what the system leaves in it.
+        let own = root.join("My models");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("desktop.ini"), "").unwrap();
+        assert_eq!(take_models(&own, &places), Ok((own.clone(), "comfyui")));
+        assert!(own.join("checkpoints").is_dir());
+        // Not one with something else in it, one that is not there, or one of the program's own.
+        let full = root.join("full");
+        std::fs::create_dir_all(&full).unwrap();
+        std::fs::write(full.join("holiday.jpg"), "").unwrap();
+        for refused in [full.clone(), root.join("nowhere"), places.library.join("empty"), PathBuf::new(), PathBuf::from("Models")] {
+            assert!(take_models(&refused, &places).is_err(), "{}", refused.display());
+        }
+        assert_eq!(std::fs::read_dir(&full).unwrap().count(), 1, "nothing is made in a folder that is refused");
+        assert!(!root.join("nowhere").exists() && std::fs::read_dir(places.library.join("empty")).unwrap().next().is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn shell_025_the_models_of_a_webui_are_known_by_its_own_names() {
+        let root = scratch("webui-models");
+        let places = places_in(&root.join("app"));
+        let webui = root.join("stable-diffusion-webui");
+        let models = webui.join("models");
+        for folder in ["models/Stable-diffusion", "models/Lora", "models/LyCORIS", "models/VAE", "models/ESRGAN", "embeddings", "modules"] {
+            std::fs::create_dir_all(webui.join(folder)).unwrap();
+        }
+        assert_eq!(model_layout(&models), Some("webui"), "by its checkpoints' folder");
+        std::fs::write(webui.join("webui.py"), "").unwrap();
+        assert_eq!(take_models(&webui, &places), Ok((models.clone(), "webui")), "the WebUI's own folder chosen");
+        let file = root.join("webui_paths.yaml");
+        write_webui_folders(&models, &file).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let base = webui.to_string_lossy().replace('\\', "/");
+        for (kind, folders) in [
+            ("checkpoints", vec!["models/Stable-diffusion"]),
+            ("loras", vec!["models/LyCORIS", "models/Lora"]), // the last is read first: downloads go there
+            ("vae", vec!["models/VAE"]),
+            ("embeddings", vec!["embeddings"]),
+            ("controlnet", vec!["models/ControlNet"]), // not there yet: its usual name
+            ("upscale_models", vec!["models/ESRGAN"]),
+        ] {
+            let lines: String = folders.iter().map(|folder| format!("    {base}/{folder}\n")).collect();
+            assert!(text.contains(&format!("  {kind}: |-\n{lines}")), "{kind}: {text}");
+        }
+        assert!(text.starts_with("nyxdiffusion_models:\n  is_default: true\n"));
+        assert_eq!(std::fs::read_dir(&models).unwrap().count(), 5, "nothing is made in the WebUI");
+        // A WebUI never started has models/ without checkpoints.
+        std::fs::remove_dir(models.join("Stable-diffusion")).unwrap();
+        assert_eq!(model_layout(&models), Some("webui"), "by the WebUI around it");
         let _ = std::fs::remove_dir_all(&root);
     }
 

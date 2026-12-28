@@ -44,7 +44,7 @@ const GROUPS = [
   { value: 'day', label: t('By day') },
   { value: 'batch', label: t('By batch') },
 ]
-export const SOURCE_WORDS: Record<string, string> = { sheet: t('Generate'), plot: 'X/Y/Z plot', similar: t('Similar'), imported: t('Imported'), watched: t('Watched folder') }
+export const SOURCE_WORDS: Record<string, string> = { sheet: t('Generate'), plot: 'X/Y/Z plot', similar: t('Similar'), imported: t('Imported'), watched: t('Watched folder'), here: t('Made here') }
 const SHAPES: Record<string, string> = { portrait: t('Portrait'), landscape: t('Landscape'), square: t('Square') }
 const STAGES: Record<string, string> = { draft: t('Draft only'), finished: t('Hires fix done'), fixed: t('Edited') }
 
@@ -482,7 +482,7 @@ function grouped(pictures: Found[], by: 'none' | 'day' | 'batch'): { key: string
 /** The filters beyond the first four, two in a row; one in use is blue, with an × beside it. */
 function MoreFilters({ filters, choices, onChange }: { filters: Filters['more']; choices?: LibraryFound['choices']; onChange: (key: MoreKey, value: string) => void }) {
   const field = (key: MoreKey, items?: { value: string; label: string }[]) => {
-    const { name } = MORE.find((one) => one.key === key)!
+    const { name, say } = MORE.find((one) => one.key === key)!
     const value = filters[key] ?? ''
     const look = value ? 'rounded-r-none border-chosen bg-chosen-soft font-semibold' : undefined
     // One set from Statistics is offered even when the list does not hold it.
@@ -492,7 +492,7 @@ function MoreFilters({ filters, choices, onChange }: { filters: Filters['more'];
         <div className="flex min-w-0">
           {items ? (
             <Select label={name} value={value} className={look} onValueChange={(next) => onChange(key, next)}
-              items={[{ value: '', label: t('Any') }, ...items, ...(known ? [] : [{ value, label: value }])]} />
+              items={[{ value: '', label: t('Any') }, ...items, ...(known ? [] : [{ value, label: say(value) }])]} />
           ) : (
             <Input value={value} inputMode="decimal" aria-label={name} placeholder={t('Any')} className={look} onChange={(event) => onChange(key, event.target.value.replace(/[^\d.]/g, ''))} />
           )}

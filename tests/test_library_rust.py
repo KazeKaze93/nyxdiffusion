@@ -356,6 +356,21 @@ class SameAnswersTest(Both):
         self.assertEqual((whole["pictures"], whole["all"]["pictures"]), (len(made) - len(other), len(made) - len(other)))
         self.same(self.stats(), "GET", "/stats")
 
+    def test_a_row_of_statistics_opens_just_what_it_counted(self):
+        """[STATS-002] The library showed the imported pictures of the same value too."""
+        build_rich(self.engine_folder)
+        self.start()
+        whole = self.ask_for("/stats")
+        more = 0
+        for key, rows in whole["settings"].items():
+            for row in rows:
+                asked = {key: str(row["value"]), "limit": 1}
+                found = self.ask_for("/library/search", dict(asked, source="here"))
+                self.assertEqual(found["total"] + found["gone"], row["made"], (key, row))
+                every = self.ask_for("/library/search", asked)
+                more += every["total"] + every["gone"] - row["made"]
+        self.assertGreater(more, 0, "no imported picture shares a value: nothing was tried")
+
     def test_statistics_of_a_part(self):
         build_rich(self.engine_folder)
         self.start()

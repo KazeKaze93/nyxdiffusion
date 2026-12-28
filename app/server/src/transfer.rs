@@ -41,6 +41,37 @@ fn is_webui(folder: &Path) -> bool {
     folder.join("webui.py").is_file() && folder.join("modules").is_dir()
 }
 
+/// The place of a folder of KINDS in a WebUI.
+fn place(webui: &Path, name: &str) -> PathBuf {
+    match name.strip_prefix('/') {
+        Some(own) => webui.join(own),
+        None => webui.join("models").join(name),
+    }
+}
+
+/// The folders of a WebUI's models/ for each kind, the first the one to download into: those that
+/// are there, else the one the WebUI makes itself.
+pub fn model_places(models: &Path) -> Vec<(&'static str, Vec<PathBuf>)> {
+    // models/ is looked at under its own name; what stands outside it, beside it.
+    let webui = models.parent().unwrap_or(models);
+    let at = |name: &str| if name.starts_with('/') { place(webui, name) } else { models.join(name) };
+    KINDS
+        .iter()
+        .map(|(kind, names)| {
+            let there: Vec<PathBuf> = names.iter().map(|name| at(name)).filter(|folder| folder.is_dir()).collect();
+            let usual = names.iter().find(|name| !name.starts_with('/') || is_webui(webui)).unwrap_or(&names[0]);
+            (*kind, if there.is_empty() { vec![at(usual)] } else { there })
+        })
+        .collect()
+}
+
+/// Whether a folder is the models/ of a WebUI: by the WebUI around it, or by its checkpoints'
+/// folder, whose name no other program has.
+pub fn is_models(folder: &Path) -> bool {
+    let named = folder.file_name().is_some_and(|name| name.eq_ignore_ascii_case("models"));
+    folder.is_dir() && (named && folder.parent().is_some_and(is_webui) || folder.join(KINDS[0].1[0]).is_dir())
+}
+
 /// The WebUIs among Stability Matrix's packages.
 fn found() -> Vec<String> {
     let library = std::env::var_os("APPDATA")
@@ -238,10 +269,7 @@ fn models_of(webui: &Path, facts: &Value) -> (BTreeMap<String, Vec<String>>, usi
         let here = read_now(facts, kind);
         let mut taken: Vec<PathBuf> = Vec::new();
         for name in names {
-            let folder = match name.strip_prefix('/') {
-                Some(own) => webui.join(own),
-                None => webui.join("models").join(name),
-            };
+            let folder = place(webui, name);
             let Ok(real) = std::fs::canonicalize(&folder) else { continue };
             if taken.contains(&real) {
                 continue;

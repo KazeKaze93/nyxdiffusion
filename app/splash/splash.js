@@ -92,9 +92,16 @@
     return document.querySelector('.picker[data-for="' + select.id + '"]')
   }
 
+  // The folder made for somebody who has no models: what it is for is said under the list.
+  var offered = ''
   function drawPicker(select) {
     var picker = pickerOf(select)
     if (!picker) return
+    if (select.id === 'models-root') {
+      $('models-hint').textContent = offered && select.value === offered
+        ? T('No models were found, so NyxDiffusion makes this folder for them. The models you download go there. You can choose another folder.')
+        : T('The models folder of Stability Matrix, ComfyUI, A1111, Forge or reForge, or an empty folder. The models in it stay as they are; what you download goes there too.')
+    }
     picker.innerHTML = ''
     var button = document.createElement('button')
     button.type = 'button'
@@ -199,10 +206,11 @@
     })
   }
 
-  // The installs to copy from, each with a box ticked at first.
+  // The installs to copy from. Those found are ticked at the first set-up only: later their boxes
+  // would copy again what was once left out. One added by hand is ticked.
   var KINDS = { comfyui: 'ComfyUI', webui: 'A1111, Forge or reForge' }
 
-  function addSource(folder, kind) {
+  function addSource(folder, kind, ticked) {
     var list = $('sources')
     var known = Array.prototype.some.call(list.querySelectorAll('input'), function (box) {
       return box.value.toLowerCase() === folder.toLowerCase()
@@ -213,7 +221,7 @@
     label.className = 'choice check'
     var box = document.createElement('input')
     box.type = 'checkbox'
-    box.checked = true
+    box.checked = ticked
     box.value = folder
     var what = document.createElement('span')
     what.className = 'what'
@@ -243,7 +251,7 @@
         if (!folder) return
         return invoke('source_kind', { folder: folder }).then(function (kind) {
           error.hidden = !!kind
-          if (kind) addSource(folder, kind)
+          if (kind) addSource(folder, kind, true)
           else error.textContent = T('That folder is neither ComfyUI nor an A1111, Forge or reForge with Style Grid.')
         })
       })
@@ -287,15 +295,17 @@
     }
     $('processor').onchange = onWhat
     onWhat()
-    fill($('models-root'), info.models, saved.models.root)
+    // With nothing found the folder offered for models is chosen already; it is made on "Set up and start".
+    offered = info.models.length ? '' : info.new_models || ''
+    fill($('models-root'), offered ? [offered] : info.models, saved.models.root || offered)
     $('sources').innerHTML = ''
     $('no-sources').hidden = false
     $('source-error').hidden = true
     info.comfyui.forEach(function (folder) {
-      addSource(folder, 'comfyui')
+      addSource(folder, 'comfyui', !info.configured)
     })
     info.webui.forEach(function (folder) {
-      addSource(folder, 'webui')
+      addSource(folder, 'webui', !info.configured)
     })
     if (info.old_data.length && !info.library_has_data) {
       $('old-field').hidden = false
