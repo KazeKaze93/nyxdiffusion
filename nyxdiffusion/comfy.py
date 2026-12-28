@@ -2051,6 +2051,7 @@ class ComfyHost(Host):
                 return None
             import comfy.memory_management
             import comfy.model_management
+            import comfy.system_memory
             import torch
 
             # What ComfyUI's executor does around a prompt and a node (execution.py): a stop
@@ -2059,7 +2060,7 @@ class ComfyHost(Host):
             comfy.model_management.interrupt_current_processing(False)
             comfy.model_management.cleanup_models_gc()
             try:
-                with torch.inference_mode():
+                with commit.watched(comfy.system_memory, comfy.model_management.free_pins), torch.inference_mode():
                     try:
                         return work()
                     finally:
@@ -2366,14 +2367,13 @@ class ComfyHost(Host):
             if voice:
                 return self._talking_video(request, first, voice, path)
             if video.FAMILIES[request["family"]]["graph"] == "ltx25":
-                import comfy.model_management
                 import comfy.system_memory
 
                 parts = video.FAMILIES[request["family"]]
                 usual = parts["defaults"]
                 more = commit.frames_of(request, (usual["width"], usual["height"], video.frames_for(request["family"], usual["seconds"])))
                 commit.enough(parts["commit"] * commit.GB + more)
-                with commit.watched(comfy.system_memory, comfy.model_management.free_pins, more):
+                with commit.watched(comfy.system_memory, more=more):  # the usual is watched already (_here)
                     return self._ltx_video(request, first, last, path)
             return self._made_video(request, first, last, path)
 
