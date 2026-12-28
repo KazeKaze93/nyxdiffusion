@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { styleTags } from '../src/lib/styleTags'
-import { goTo, makeSheet, notice, open, results, sheets } from './helpers'
+import { current, goTo, makeSheet, notice, open, results, sheets } from './helpers'
 
 // The working place of Generate: what a large tile of a style says, the card of a checkpoint.
 
@@ -288,6 +288,8 @@ const SHOW_PROMPT = 'Show the prompt and settings'
 
 test('[UI-110] the list and the prompt fold away each by itself, apart for styles and for results, and stay so after a restart', async ({ page }) => {
   await open(page)
+  // With pictures made before, Generate opens on the results.
+  await page.getByRole('radio', { name: /^Styles/ }).click()
   const middle = async () => (await page.locator('[data-middle]').boundingBox())!.width
   const wide = await middle()
   await button(page, FOLD_LIST).click()
@@ -348,10 +350,14 @@ test('[UI-111] what was typed and scrolled stays in a folded panel; the keyboard
 })
 
 test('[UI-112] with the prompt folded away one still generates; without a prompt the button says why, and "Write a prompt" brings the field back', async ({ page, request }) => {
+  // Nothing made yet, whatever the tests before this one made.
+  const empty = '**/nyxdiffusion/library'
+  await page.route(empty, async (route) => {
+    const answer = await route.fetch()
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), sheets: [], tray: [], pinned: '' } })
+  })
   await open(page)
   await results(page)
-  const clear = page.getByRole('button', { name: 'Clear results' })
-  if (await clear.count()) await clear.click()
   await button(page, FOLD_PROMPT).click()
   const strip = page.locator('[data-folded="right"]')
   const make = strip.getByRole('button', { name: /^Generate/ })
@@ -362,7 +368,55 @@ test('[UI-112] with the prompt folded away one still generates; without a prompt
   await page.keyboard.type('a quiet harbour')
   await button(page, FOLD_PROMPT).click()
   const before = (await sheets(request))[0]?.id
+  await page.unroute(empty)
   await make.click()
   await expect.poll(async () => (await sheets(request))[0]?.id, { timeout: 20_000 }).not.toBe(before)
   await expect(page.locator('[data-sheet]').first()).toContainText('a quiet harbour')
+})
+
+const section = async (page: Page, name: string) => {
+  if ((await current(page).textContent()) !== 'Settings') await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name, exact: true }).click()
+}
+const drawn = (page: Page) =>
+  page.getByRole('complementary', { name: 'Preview' }).locator('[data-preview]').evaluateAll((all) =>
+    Object.fromEntries(all.map((one) => { const box = one.getBoundingClientRect(); return [one.getAttribute('data-preview'), { width: box.width, height: box.height, top: box.top }] })) as Record<string, { width: number; height: number; top: number }>)
+
+test('[UI-113] the preview of a panel is a small copy to one scale: each block as high as it is on the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await open(page)
+  // The page's own heights, read off the page.
+  const words = await page.locator('#compose-prompt, #compose-negative').evaluateAll((all) => all.map((one) => { let block = one as HTMLElement; while (!block.parentElement!.matches('.scroll-thin')) block = block.parentElement!; return block.getBoundingClientRect().height }))
+  await page.getByRole('button', { name: /^Generation settings/ }).click()
+  const fields = await page.locator('[data-field]').evaluateAll((all) => Object.fromEntries(all.map((one) => [one.getAttribute('data-field')!, one.getBoundingClientRect().height]))) as Record<string, number>
+  await page.keyboard.press('Escape')
+  await section(page, 'Generation fields')
+  let copy = await drawn(page)
+  let compared = 0
+  for (const [id, height] of Object.entries(fields)) {
+    if (!height || !copy[id]) continue
+    expect(Math.abs(copy[id].height / 0.6 - height), `${id}: ${copy[id].height / 0.6} drawn, ${height} on the page`).toBeLessThanOrEqual(6)
+    compared += 1
+  }
+  expect(compared).toBeGreaterThan(8)
+  // Two numbers in a row, a list of its own over the whole width.
+  expect(copy.width.top).toBe(copy.height.top)
+  expect(copy.model.width).toBeGreaterThan(copy.width.width * 1.8)
+  await section(page, 'Right panel of Generate')
+  copy = await drawn(page)
+  expect(Math.abs(copy.words.height / 0.6 - words[0])).toBeLessThanOrEqual(6)
+  expect(Math.abs(copy.negative.height / 0.6 - words[1])).toBeLessThanOrEqual(6)
+  expect(copy.words.height).toBeGreaterThan(copy.guides.height * 4)
+  // Nothing in it is pressed or takes the focus.
+  await expect(page.getByRole('complementary', { name: 'Preview' }).locator('button, input, textarea, select, a, [tabindex]')).toHaveCount(0)
+  // A block hidden leaves its place, and the panel is that much lower.
+  const last = copy.prompt.top
+  await page.locator('[data-part="negative"]').getByRole('switch').click()
+  await expect.poll(async () => (await drawn(page)).negative).toBeUndefined()
+  expect((await drawn(page)).prompt.top).toBeLessThan(last - copy.negative.height)
+  await page.locator('[data-part="negative"]').getByRole('switch').click()
+  await expect.poll(async () => !!(await drawn(page)).negative).toBe(true)
+  await section(page, 'Anatomy panel')
+  copy = await drawn(page)
+  expect(copy.tool.height).toBeGreaterThan(copy.guide.height * 4)
 })

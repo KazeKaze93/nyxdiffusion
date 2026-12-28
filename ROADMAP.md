@@ -30,7 +30,6 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 
 ## Interface
 - A choice of size for LoRA cards
-- A small true picture of the panel while its layout is being changed
 - A sound file of your own for each event
 
 ## Storage
