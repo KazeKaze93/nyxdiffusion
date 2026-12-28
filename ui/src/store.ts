@@ -63,7 +63,7 @@ import type {
 } from './types'
 import { mergeWords } from '@/lib/merge'
 import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, withoutExtras } from '@/lib/session'
-import { isSet, type Seed } from '@/lib/seeds'
+import { type Seed } from '@/lib/seeds'
 import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
 import { placeWords, requestAt, valuesOfAxis } from '@/lib/axes'
@@ -263,13 +263,13 @@ interface State {
   fixTool: FixTool
   setFixTool: (tool: FixTool) => void
   /** Ask for variants of the picture in Fix on a larger canvas; gives the job's id, or null. */
-  extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean) => Promise<string | null>
+  extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean, loras: boolean) => Promise<string | null>
   /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
    * Strokes with a colour are colour hints, the others mark the spot. */
-  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; face?: string; faceBox?: Box; mask?: string }) => Promise<string | null>
+  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; loras?: boolean; face?: string; faceBox?: Box; mask?: string }) => Promise<string | null>
   /** Keep a variant of the picture in Fix. */
   /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
-  redraw: (prompt: string, strength: number, count: number) => Promise<string | null>
+  redraw: (prompt: string, strength: number, count: number, size?: 'model' | 'full') => Promise<string | null>
   /** A tool of Fix of an add-on run on the picture in Fix: its job's id, or null (the page says why). */
   fixAddon: (tool: string, settings: Record<string, unknown>, words: string, strokes: Stroke[], count: number) => Promise<string | null>
   /** Edit the picture in Fix with words, by an edit model: the job's id, or null. */
@@ -363,7 +363,8 @@ name`. */
   repeatSheet: (id: string) => Promise<void>
   /** A new batch of this one's settings that leans to its picked pictures (pickedBlock says when not). */
   batchFromPicked: (id: string, most: number) => Promise<void>
-  showCleared: () => void
+  /** Those taken off the screen back on it; of `ids` alone when they are given. */
+  showCleared: (ids?: string[]) => void
   /** Put a card into the request, or take it out; into the part `Cards go to` names, or out of it. */
   /** `copies`: the packs that have this very style; whichever of them is chosen is taken out. */
   /** Put a style in or take it out; `add`: put in, and left alone when it is there. */
@@ -383,10 +384,15 @@ name`. */
   /** A sheet of the request on a merge not saved yet (the Merge station's trial), shown in the results. */
   trySheet: (merge: MergeRecipe) => Promise<void>
   /** One picture of each on one seed, without leaving the page: a merge, or a checkpoint as it
-   * is. The batches made, in the order asked for; empty when nothing could be asked. */
-  tryBeside: (asked: (MergeRecipe | string)[]) => Promise<string[]>
+   * is. The one batch they are made into; '' when nothing could be asked. */
+  tryBeside: (asked: { label: string; of: MergeRecipe | string }[]) => Promise<string>
   moreLike: (id: string) => Promise<void>
   finishPicked: () => Promise<void>
+  /** One picture, whatever was made of it: from the version before its first Hires fix, never on top of an enlarged one. */
+  finishAgain: (id: string) => Promise<void>
+  /** The picture the settings of Hires fix are open for, '' for those picked; and them opened for one. */
+  finishFor: string
+  openFinish: (id: string) => void
   /** Finish every picture of a folder on the host's machine with the panel's settings; '' when
    * the job started, else the server's sentence. */
   finishFolder: (folder: string, prompt: string) => Promise<string>
@@ -414,6 +420,8 @@ name`. */
   putTags: (from: Blob | { id: string }, said?: string) => Promise<void>
   /** A version opened in another program; the page then asks every few seconds whether it came back. */
   editElsewhere: (id: string, editor: string) => Promise<void>
+  /** An older version of a picture on top again, as a new one; nothing is deleted. `notice` says it. */
+  makeCurrent: (id: string, notice: string) => Promise<boolean>
   /** A file edited elsewhere, dropped on the version `id`: its picture's newest version. */
   takeEdit: (id: string, file: Blob) => Promise<void>
   /** Compose's own words written out by TIPO, with Undo. */
@@ -973,7 +981,7 @@ export const useStore = create<State>((write, get, store) => {
   }
 
   /** The large view moved to a new version of the picture it shows (an edit that came back). */
-  const showNewest = async (newest: string) => {
+  const showNewest = async (newest: string, before: '' | null = null) => {
     if (!get().viewing) return
     const { versions } = await api.versions(newest)
     const viewing = get().viewing
@@ -982,7 +990,7 @@ export const useStore = create<State>((write, get, store) => {
     if (!versions.some((version) => version.id === viewing.ids[viewing.index])) return
     const ids = [...viewing.ids]
     ids[viewing.index] = newest
-    set({ viewing: { ...viewing, ids, before: null }, versions: {} })
+    set({ viewing: { ...viewing, ids, before }, versions: {} })
     void get().loadVersions(newest)
   }
 
@@ -1078,6 +1086,8 @@ export const useStore = create<State>((write, get, store) => {
           const was = before.find((entry) => entry.id === job.id)
           const otherwise = [
             job.notes?.gone && (job.kind === 'finish' ? t('The checkpoint {0} is not here: Hires fix used the one that is loaded.', job.notes.gone) : t('The checkpoint {0} is not here: the one that is loaded was used.', job.notes.gone)),
+            job.notes?.moved && t('It was cropped or outpainted since it was generated: Hires fix left out its regions and its pose.'),
+            job.notes?.loras_gone?.length && t('{0|LoRA|LoRAs} not here any more: {1}. It was drawn without {0|it|them}.', job.notes.loras_gone.length, job.notes.loras_gone.join(', ')),
             job.notes?.lost && t('A reference picture was deleted before this was made: it was made without it.'),
           ].filter(Boolean)
           if (otherwise.length && was && was.state !== job.state && job.state === 'done') {
@@ -1379,6 +1389,7 @@ ${one.name}`, one])) } }))
           ...(extra?.blur ? { blur: extra.blur } : {}),
           ...(extra?.inpaint ? { inpaint: true } : {}),
           ...(extra?.take ? { take: true } : {}),
+          ...(extra?.loras ? { loras: true } : {}),
           ...(extra?.face ? { face: extra.face, ...(extra.faceBox ? { face_box: extra.faceBox } : {}) } : {}),
           ...(extra?.mask ? { mask: extra.mask } : {}),
           ...(get().turbo ? { turbo: true } : {}),
@@ -1391,7 +1402,7 @@ ${one.name}`, one])) } }))
       }
     },
 
-    extend: async (sides, prompt, strength, count, inpaint) => {
+    extend: async (sides, prompt, strength, count, inpaint, loras) => {
       const id = get().fixing
       if (!id) return null
       try {
@@ -1402,6 +1413,7 @@ ${one.name}`, one])) } }))
           strength,
           count,
           ...(inpaint ? { inpaint: true } : {}),
+          ...(loras ? { loras: true } : {}),
           ...(get().turbo ? { turbo: true } : {}),
         })
         started(job)
@@ -1412,12 +1424,12 @@ ${one.name}`, one])) } }))
       }
     },
 
-    redraw: async (prompt, strength, count) => {
+    redraw: async (prompt, strength, count, size) => {
       const id = get().fixing
       if (!id) return null
       try {
         // A new seed each time, as Repaint has (-1).
-        const { job } = await api.redraw({ id, prompt, strength, count, seed: -1 })
+        const { job } = await api.redraw({ id, prompt, strength, count, seed: -1, ...(size === 'model' && { size }) })
         started(job)
         return job.id
       } catch (error) {
@@ -1456,10 +1468,11 @@ ${one.name}`, one])) } }))
     promote: async (variant, made = t('repainted')) => {
       const id = get().fixing
       if (!id || promoting) return false // one press at a time: the second would find it kept already
+      const was = get().tray.find((entry) => entry.id === id)
       promoting = true
       try {
         const { tray } = await api.promote(id, variant)
-        set({ tray, error: '', unkept: '', kept: get().kept + 1, notice: t('Kept: the {0} picture stands in the tray in place of the one it was made from.', made) })
+        set(keptAs(was, tray, t('Kept: the {0} picture stands in the tray in place of the one it was made from.', made)))
         return true
       } catch (error) {
         fail(error)
@@ -1548,8 +1561,8 @@ ${one.name}`, one])) } }))
     },
     openPanel: '',
     setOpenPanel: (panel, open) => {
-      if (open) set({ openPanel: panel })
-      else if (get().openPanel === panel) set({ openPanel: '' })
+      if (open) set({ openPanel: panel, finishFor: '' })
+      else if (get().openPanel === panel) set({ openPanel: '', finishFor: '' })
     },
     pinSheet: async (id) => {
       const before = get().pinned
@@ -1644,9 +1657,10 @@ ${one.name}`, one])) } }))
         fail(error)
       }
     },
-    showCleared: () => {
-      keepCleared([])
-      set({ clearedSheets: [] })
+    showCleared: (ids) => {
+      const left = ids ? get().clearedSheets.filter((id) => !ids.includes(id)) : []
+      keepCleared(left)
+      set({ clearedSheets: left })
     },
     openFix: (id) => set({ station: 'fix', fixing: id, fixTool: shownTool(get().fixTool, get().options?.setup, get().options?.fixAddons), viewing: null, error: '', notice: '' }),
 
@@ -2157,13 +2171,7 @@ ${one.name}`, one])) } }))
         const picture = get().tray.find((entry) => entry.id === id)
         const from = picture ? (lettered ? picture.clean || picture.id : picture.final || picture.id) : ''
         const { tray } = await api.keep(session, id, (lettered ? 'letter' : get().fixTool) as Parameters<typeof api.keep>[2], from)
-        set({
-          tray,
-          error: '',
-          unkept: '',
-          kept: get().kept + 1,
-          notice: lettered ? t('Kept: the lettered picture replaces its source picture in the tray.') : t('Kept: the fixed picture replaces its source picture in the tray.'),
-        })
+        set(keptAs(picture, tray, lettered ? t('Kept: the lettered picture replaces its source picture in the tray.') : t('Kept: the fixed picture replaces its source picture in the tray.')))
       } catch (error) {
         fail(error)
       }
@@ -2321,26 +2329,21 @@ ${one.name}`, one])) } }))
 
     tryBeside: async (asked) => {
       const request = get().request
-      if (!request) return []
+      if (!request) return ''
       const blocked = requestBlock(get())
       if (blocked) {
         set({ error: blocked, notice: '' })
-        return []
+        return ''
       }
-      const seed = isSet(request.seed) ? request.seed : Math.floor(Math.random() * 2 ** 31)
-      const made: string[] = []
       try {
-        for (const one of asked) {
-          const own = typeof one === 'string' ? { model: one, merge: undefined } : { model: one.a, merge: one }
-          const sent: SheetRequest = { ...sendable(get(), request), ...own, seed, count: 1, batch: 1, mix: undefined, switch: undefined }
-          const { job } = await api.sheet(sent, false, false)
-          made.push(job.sheet)
-          started(job)
-        }
+        const sent: SheetRequest = { ...sendable(get(), request), count: 1, batch: 1, mix: undefined, switch: undefined }
+        const { job, sheet } = await api.beside(sent, asked.map(({ label, of }) => (typeof of === 'string' ? { label, model: of } : { label, model: of.a, merge: of })))
+        started(job)
+        return sheet
       } catch (error) {
         fail(error)
+        return ''
       }
-      return made
     },
 
     moreLike: async (id) => {
@@ -2356,10 +2359,26 @@ ${one.name}`, one])) } }))
     finishPicked: async () => {
       const { tray, finish } = get()
       // What is finished already is not finished again by this button.
-      const ids = tray.filter((picture) => !picture.final).map((picture) => picture.id)
+      const ids = tray.filter(unfinished).map((picture) => picture.id)
       if (!finish || !ids.length) return
       try {
         started((await api.finish(ids, finish, get().turbo)).job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    finishFor: '',
+    openFinish: (id) => set({ finishFor: id, openPanel: 'finish' }),
+    finishAgain: async (id) => {
+      const { tray, find, finish, turbo } = get()
+      const picture = tray.find((entry) => entry.id === id) ?? find(id)
+      if (!finish) return
+      get().setOpenPanel('finish', false)
+      try {
+        // A draft goes the usual way: finished, it leaves the tray.
+        const again = !picture || !unfinished(picture)
+        started((await api.finish([id], finish, turbo, again)).job)
       } catch (error) {
         fail(error)
       }
@@ -2413,6 +2432,20 @@ ${one.name}`, one])) } }))
         watchEdits(made.draft)
       } catch (error) {
         fail(error)
+      }
+    },
+
+    makeCurrent: async (id, notice) => {
+      try {
+        const { picture, tray } = await api.makeCurrent(id)
+        set({ tray, versions: {}, error: '', notice, noticeUndo: null })
+        await loadLibrary()
+        // Two versions side by side stay so: the new one, and the one it was put over.
+        await showNewest(picture.id, get().viewing?.before ? '' : null)
+        return true
+      } catch (error) {
+        fail(error)
+        return false
       }
     },
 
@@ -2896,3 +2929,14 @@ useStore.subscribe((state) => {
 
 /** What went wrong, said in the page's line of messages. */
 export const fail = (error: unknown) => useStore.setState({ notice: '', error: error instanceof Error ? error.message : String(error) })
+
+/** Whether Hires fix is still to be made of a picture in the tray: nothing was made of it, or the picture itself is on top again. */
+export const unfinished = (picture: Picture) => !picture.final || picture.last === 'draft'
+
+/** What the page is told once an edit of `was` (its state before) is kept: the notice can put the version before back on top. */
+export function keptAs(was: Picture | undefined, tray: Picture[], notice: string = t('Kept.')) {
+  const before = was && (was.final || was.id)
+  const now = was && tray.find((entry) => entry.id === was.id)?.final
+  const run = () => void useStore.getState().makeCurrent(before!, t('The version before it is the current one again. The one kept stays among the versions.'))
+  return { tray, error: '', unkept: '', kept: useStore.getState().kept + 1, notice, noticeUndo: before && now && now !== before ? { notice, run } : null }
+}

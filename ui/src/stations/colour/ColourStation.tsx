@@ -24,7 +24,7 @@ import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { keptAs, useStore } from '@/store'
 import type { Picture } from '@/types'
 
 /* Colorize, a tool of Fix. Three ways to colour a picture:
@@ -129,7 +129,7 @@ function Colouring({ picture }: { picture: Picture }) {
     if (!canKeep) return
     try {
       const { tray } = await api.colourKeep(picture.id, source, wire)
-      useStore.setState({ tray, error: '', unkept: '', kept: useStore.getState().kept + 1, notice: t('Kept.') })
+      useStore.setState(keptAs(picture, tray))
     } catch (error) {
       useStore.setState({ error: error instanceof Error ? error.message : String(error) })
     }

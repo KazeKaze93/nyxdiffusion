@@ -225,6 +225,8 @@ export const api = {
    * `places` ([x, y, z] each), only those pictures, into that sheet. */
   matrix: (asked: { request: SheetRequest; x: unknown; y: unknown; z: unknown; sheet?: string; places?: number[][] }) =>
     post<{ job: Job; sheet: string; seed: Seed }>('/matrix', asked),
+  /** One picture of each model or merge on one seed, as one batch. */
+  beside: (request: SheetRequest, of: { label: string; model: string; merge?: MergeRecipe }[]) => post<{ job: Job; sheet: string; seed: Seed }>('/matrix/beside', { request, of }),
   /** A sheet of pictures like one that is there. */
   like: (id: string, strength: number, count: number, early = false, turbo = false, batch = 1) =>
     post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count, batch }, early, turbo }),
@@ -232,7 +234,8 @@ export const api = {
   turbo: (request: SheetRequest | null) => post<TurboState>('/turbo/for', request ? { request } : {}),
   turboInstall: () => post<{ job?: Job; installed?: boolean }>('/turbo/install', {}),
   ggufInstall: () => post<{ job?: Job; installed?: boolean }>('/gguf/install', {}),
-  finish: (ids: string[], how: FinishHow, turbo = false) => post<{ job: Job }>('/finish', { ids, how, turbo }),
+  /** `again`: one finished or fixed already, from the version before its first Hires fix. */
+  finish: (ids: string[], how: FinishHow, turbo = false, again = false) => post<{ job: Job }>('/finish', { ids, how, turbo, ...(again && { again }) }),
   /** Keep how pictures are finished with no finish: a reload and a new start bring it back. */
   finishSettings: (how: FinishHow) => postKept<{ finish: FinishHow }>('/finish/settings', { how }),
   /** Every picture of a folder on the host's machine, taken in as one sheet and finished. A
@@ -303,7 +306,8 @@ export const api = {
     )
   },
   /** The whole picture drawn again with new words, as variants. */
-  redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: Seed }) => post<{ job: Job }>('/fix/redraw', body),
+  /** `size` "model": worked on at about the model's own size and brought back to the picture's. */
+  redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: Seed; size?: 'model' | 'full' }) => post<{ job: Job }>('/fix/redraw', body),
   /** A tool of Fix an add-on brings, on the picked picture `id`: its variants come as Repaint's. */
   fixAddon: (body: { id: string; tool: string; settings: Record<string, unknown>; words: string; strokes: Stroke[]; count: number; seed: Seed }) =>
     post<{ job: Job }>('/fix/addon', body),
@@ -361,6 +365,8 @@ export const api = {
     inpaint?: boolean
     turbo?: boolean
     take?: boolean
+    /** The LoRAs the picture was made with go on in the spot. */
+    loras?: boolean
     /** A reference card whose face is put on in the spot. */
     face?: string
     /** Which part of the card is the face; not given: the one found on it. */
@@ -429,6 +435,7 @@ export const api = {
     count: number
     inpaint?: boolean
     turbo?: boolean
+    loras?: boolean
   }) => post<{ job: Job }>('/fix/extend', body),
   /** What the model is shown of a card by a guide's preprocessor, as a picture; `signal` drops a request no longer wanted. */
   guidePreview: (guide: Pick<Guide, 'ref' | 'type' | 'preprocessor' | 'resolution' | 'settings'>, signal?: AbortSignal) => {
@@ -445,6 +452,8 @@ export const api = {
     })
   },
   /** A variant chosen: it takes the place of the picked picture in the tray. */
+  /** An older version put on top as the newest one, as a copy; `made` is false when it is the newest already. */
+  makeCurrent: (id: string) => post<{ picture: Picture; made: boolean; tray: Picture[] }>('/picture/current', { id }),
   promote: (id: string, variant: string) => post<{ picture: Picture; tray: Picture[] }>('/fix/promote', { id, variant }),
   /** Adjust: the version `source` with the stack on it at `long` on its longer side, as a JPEG. */
   adjustPreview: async (source: string, stack: unknown, long: number, signal?: AbortSignal) => {

@@ -166,7 +166,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 - The newest batch stands on top and is scrolled to. The size `Automatic` fits the pictures to the room: one stands large, many make a grid.
 - Click or `Space` picks, `X` rejects, `M` makes more like it (the same seed with a variation seed for each), `V` or a double click opens it large. `?` lists the keys.
 - `New batch from the picked`, in the menu of a batch, makes a batch with the same settings and new seeds that leans to the pictures you picked: they are put in as Character references, three at most, and each new picture follows one of them in turn. The frame is laid out before they are followed, so the batch stays varied. Where the model or the batch cannot take them, the menu says why.
-- The newest 12 batches are kept. When a new one starts, the unpicked drafts of the oldest are deleted; `Batch history` warns before that. Picked pictures are never deleted, nor are pictures you added from outside: they take no place among the 12.
+- The newest 12 batches are kept. When a new one starts, the unpicked drafts of the oldest are deleted; `Batch history` warns before that. Picked pictures are never deleted, nor are pictures you added from outside: they take no place among the 12. X/Y/Z plots and comparisons of Merge are counted apart, 12 of them too: they never push drafts of Generate out, and what goes next is said on their own line.
 - The pin on the line of a batch keeps that batch large and in sight while new ones come beside it, for example to compare ten weights of a LoRA with the first. One batch is pinned at a time. It stays over a restart and past the 12 kept batches, and its drafts are not deleted until it is unpinned.
 - One job runs at a time, the rest wait. Every picture is a PNG with its parameters as the A1111 family writes them.
 
@@ -286,7 +286,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 
 ![Two pictures side by side in the large view, zoomed and moved together](docs/images/viewer-compare.jpg)
 
-**Before and after.** A picture opened from the tray can stand beside any of its earlier versions, in two panes that move together or under one line to drag. Split needs two pictures of one shape.
+**Before and after.** A picture opened from the tray can stand beside any of its earlier versions, in two panes that move together or under one line to drag. Split needs two pictures of one shape. `Make … the current version` in the list of versions puts an older one on top again as a new version, and `Undo` in the notice after `Keep` does the same; nothing is deleted.
 
 ![A lettered picture against its earlier version, under one line](docs/images/before-after.jpg)
 
@@ -301,6 +301,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 - `Keep the pose` follows the pose references and pose ControlNet again.
 - Kandinsky ImageSR 2.0 is offered as an upscaler when its file is among the diffusion models and FLUX.1's `ae.safetensors` among the VAEs: 2× or 4× in one step, with fine detail drawn back.
 - `Hires fix a folder…` does the same for every picture of a folder.
+- `Hires fix again…` in the menu of a picture makes it once more with other settings, from the version before it was enlarged. The former result stays among the versions.
 - `Watch the folder for new pictures…` (under `Hires fix for a folder…`, and where a preset of Adjust is put on a folder) goes on with it: each new picture that comes into the folder is put through Hires fix or the preset, after your own jobs. Its sign in the top bar opens how it stands and pauses it. The originals are only read; the results are in the Library, `Made with` › `Watched folder`, and push no batch of yours out of the kept ones. A picture whose checkpoint is not here is done with the one that was in use when the watch was turned on, and the block says so; the checkpoint you work with stays as it is. A folder NyxDiffusion saves into (`Downloads`, unless you chose another in `Settings` › `Storage`) cannot be watched. After a restart it waits, paused.
 
 `Details` is what ADetailer does: detectors find the places, and each is redrawn large with the picture's prompt.
@@ -339,6 +340,8 @@ A tool whose model is missing offers to install it: the size, the licence, the f
 
 - Describe the spot, not the picture: `red balloon`. `Click a thing` selects an object with Segment Anything (a SAM or SAM 2 folder in `sams`), `Auto-find` selects faces, hands or bodies. `Colour` lays paint down first: a red stroke with `a bush of red roses` turns into roses at a high strength.
 - `Remove it` takes a thing away: the spot is filled from around it (with LaMa when `big-lama.pt` is in an `inpaint` folder) and smoothed by the model.
+- Inpaint, and Outpaint once words of its own are typed, draw with the LoRAs the picture was made with: a switch with their names, on at first. One that is gone is named. `Remove it` goes without them.
+- img2img of a picture much larger than its model draws (over about four times the area) works at the model's size and brings the result back to the picture's. `Working resolution` switches it to the full size.
 - `Another face` (SD 1.5 and SDXL) puts the face of a reference image into the painted spot.
 - `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima, FLUX.2 Klein and Krea 2 by extra steps, in two to three times the time. It is shown only where it works. `Feather` softens the edge.
 
@@ -502,7 +505,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 - **Checkpoint merge**: `Weighted sum` or `Add difference`, with one share, a share for each part (`By blocks`) or for each block; the text encoder apart; LoRAs baked in. The new file's architecture, precision and size are said before it is written.
 - **Bake LoRA**: LoRAs written into one checkpoint for good.
 - **Extract LoRA**: the difference of a trained checkpoint from the one it was trained from, at a rank of 4 to 256.
-- **Comparison on one seed** makes the first model, the merge and the second side by side, or the merge at several shares, with nothing written.
+- **Comparison on one seed** makes the first model, the merge and the second side by side, or the merge at several shares, with nothing written. The row is one batch.
 
 Files go to a `NyxDiffusion` folder beside the models they were made from, with a note of how; none is written over. Checkpoints of two kinds are not merged, nor are models loaded in parts (Anima, FLUX.2 klein, Z-Image).
 

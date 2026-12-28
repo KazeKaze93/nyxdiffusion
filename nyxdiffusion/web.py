@@ -39,7 +39,7 @@ from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, outfit, seeds, subtitles, video
 from .shared import Guard, read_kept, settled
-from .library import ADJUSTED, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, pinned_sheet, read_parameters
+from .library import ADJUSTED, FIX_MARKS, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, pinned_sheet, read_parameters
 from .library import describe as a1111_text
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -60,6 +60,8 @@ DEFAULTS = {
 }
 # The size of a picture for the checkpoints made for a smaller one than DEFAULTS', by the base
 # their file says: at SDXL's they draw a second body.
+# How many pictures a row of the Merge station has at most.
+BESIDE = 8
 SMALL_SIZES = {"SD 1.5": {"width": 512, "height": 768}, "SD 2": {"width": 768, "height": 768}}
 LIMITS = {
     "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, seeds.MOST),
@@ -2036,14 +2038,18 @@ class Works(object):
             try:
                 if job.stop or not self._carry_on(picture_id, lambda: job.stop):
                     return
-                record = self.library.get(picture_id)
-                image = self.library.open(picture_id)
+                # Made again: from the version the first Hires fix was made from, or the newest.
+                source = (job.request.get("sources") or {}).get(picture_id) or picture_id
+                record = self.library.get(source)
+                image = self.library.open(source)
+                if record is not None and source != picture_id:
+                    record = self._as_source(record, job)
                 if record is None or image is None:
                     job.done += 1  # deleted since it was asked for: nothing to finish
                     continue
                 self.live.begin(1, source=picture_id, interrupt=self.host.interrupt)
                 try:
-                    self._finish_one(job, picture_id, record, image, asked, finished)
+                    self._finish_one(job, picture_id, record, image, asked, finished, source)
                 except Exception:
                     # Left out while it ran: its pass was stopped, which the host says as an error.
                     if not self.live.end():
@@ -2058,9 +2064,51 @@ class Works(object):
         if failed:
             raise failed[0]
 
-    def _finish_one(self, job, picture_id, record, image, asked, finished):
-        # type: (Job, str, Dict[str, Any], Image.Image, Dict[str, Any], List[Dict[str, Any]]) -> None
-        """One picture of a finish. Nothing is kept of one given up or left out (live.py)."""
+    def _finish_source(self, picture_id):
+        # type: (str) -> str
+        """The version Hires fix made again starts from: what the first Hires fix below the newest version was
+        made from, so that an enlarged picture is never enlarged once more; with none below it, the newest
+        version itself. Never one with lettering on it."""
+        found = self.library.versions(picture_id)
+        if found is None:
+            return picture_id
+        known = dict((one["id"], one) for one in found[1])
+        here, source = found[1][-1], ""
+        while here["made"] != "draft":
+            if here["made"] == "finished":
+                source = here["from"]
+            here = known[here["from"]]
+        here = known[source] if source else found[1][-1]
+        while here["made"] == "lettered":
+            here = known[here["from"]]
+        return here["id"]
+
+    def _as_source(self, record, job):
+        # type: (Dict[str, Any], Job) -> Dict[str, Any]
+        """A version Hires fix is made from: without the marks of the tool that made it, which are not of what
+        is made of it. Cropped or outpainted, its regions and its pose lie elsewhere: they are left out, and
+        the job says so."""
+        params = dict((key, value) for key, value in record["params"].items() if key not in FIX_MARKS and key not in ("fixed", "adjust", "finish", "detailed"))
+        found = self.library.versions(record["id"])
+        known = dict((one["id"], one) for one in found[1]) if found else {}
+        here, moved = known.get(record["id"]), False
+        while here is not None and here["made"] != "draft":
+            moved = moved or here["tool"] in ("frame", "extend")
+            here = known.get(here["from"])
+        if moved:
+            posed = [one for key in ("refs", "controls") for one in params.get(key) or [] if (one.get("kind") or one.get("type")) == "pose"]
+            if params.get("regions") or posed:
+                job.notes["moved"] = True
+                params["regions"] = None
+            for key in ("refs", "controls"):
+                if params.get(key):
+                    params[key] = [one for one in params[key] if one not in posed]
+        return dict(record, params=params)
+
+    def _finish_one(self, job, picture_id, record, image, asked, finished, source=""):
+        # type: (Job, str, Dict[str, Any], Image.Image, Dict[str, Any], List[Dict[str, Any]], str) -> None
+        """One picture of a finish, made from its version `source` (the picture itself). Nothing is kept of one given up or left out (live.py)."""
+        source = source or picture_id
         if not asked.get("enlarge_only"):
             record = self._with_checkpoint(job, record)
         given = record["params"]
@@ -2124,15 +2172,17 @@ class Works(object):
                     return
                 # The finished picture is not lost to a detector that failed: it is kept
                 # as it is, and the job says what went wrong.
-                self.library.add(self._as_clear(out, picture_id), dict(params, finish=dict(how, detail=False)), record["sheet"], infotext,
-                                 parent=picture_id, kind="final", made_from=picture_id)
+                self.library.add(self._as_clear(out, source), dict(params, finish=dict(how, detail=False)), record["sheet"], infotext,
+                                 parent=picture_id, kind="final", made_from=source)
                 self.library.mark(picture_id, {"station": "fix"})
                 raise RuntimeError("The picture is finished, but going over its details failed: %s" % (str(error) or type(error).__name__))
         if job.stop or self.live.end():
             return
-        final = self.library.add(self._as_clear(out, picture_id), params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=picture_id)
+        final = self.library.add(self._as_clear(out, source), params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=source)
         # A finished picture goes on to the next station, and off the tray: nothing is left to do there.
-        self.library.finished(picture_id)
+        # Made again it is being tried: it stays where it is.
+        if not job.request.get("sources"):
+            self.library.finished(picture_id)
         job.pictures.append(final["id"])
         job.done += 1
 
@@ -2321,30 +2371,9 @@ class Works(object):
             if here is None and self.host.models():
                 request["gone"] = recipes.model_file(wanted)  # made with the one in use, which the job's notes say
         else:
-            # Regions that cannot be used are refused with the reason, not left out unsaid.
-            why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
+            request, why = self._request_of(body.get("request"))
             if why:
                 return 400, {"error": why}
-            why = self.merge_problem((body.get("request") or {}).get("merge") if isinstance(body.get("request"), dict) else None)
-            if why:
-                return 400, {"error": why}
-            why = self.model_problem(body.get("request"))
-            if why:
-                return 400, {"error": why}
-            request = self.clean(body.get("request"))
-            composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
-            if not composed["prompt"].strip():
-                return 400, {"error": "Write a prompt or choose styles."}
-            # What is remembered for the form is the text as written and the cards beside it;
-            # what the pictures are made with, and what they say of themselves, is the two put
-            # together. The cards stay named on each picture.
-            if "merge" not in request:  # a trial of the Merge station never becomes the form
-                self._remember(request=request)
-            request["own"] = {"prompt": request["prompt"], "negative": request["negative"]}
-            request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
-            self._composed_regions(request)
-            if request["seed"] < 0:
-                request["seed"] = random.randrange(0, 2 ** 31)
         why = lora_steps_problem(request) or self.blocks_problem(request.get("prompt", "")) or switch_conflict(request)
         if why:
             return 400, {"error": why}
@@ -2361,6 +2390,56 @@ class Works(object):
         request["sheet"] = uuid.uuid4().hex
         return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
                      "sheet": request["sheet"]}
+
+    def _request_of(self, given, remember=True):
+        # type: (Any, bool) -> Tuple[Dict[str, Any], str]
+        """The form of a plain sheet as its pictures are made with it, its words and cards put together and
+        its seed settled; or why it cannot be used."""
+        # Regions that cannot be used are refused with the reason, not left out unsaid.
+        why = regions.problem((given or {}).get("regions") if isinstance(given, dict) else None)
+        why = why or self.merge_problem((given or {}).get("merge") if isinstance(given, dict) else None) or self.model_problem(given)
+        if why:
+            return {}, why
+        request = self.clean(given)
+        composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
+        if not composed["prompt"].strip():
+            return {}, "Write a prompt or choose styles."
+        # What is remembered for the form is the text as written and the cards beside it;
+        # what the pictures are made with, and what they say of themselves, is the two put
+        # together. The cards stay named on each picture.
+        if remember and "merge" not in request:  # a trial of the Merge station never becomes the form
+            self._remember(request=request)
+        request["own"] = {"prompt": request["prompt"], "negative": request["negative"]}
+        request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
+        self._composed_regions(request)
+        if request["seed"] < 0:
+            request["seed"] = random.randrange(0, 2 ** 31)
+        return request, ""
+
+    def answer_beside(self, body):
+        """A row of the Merge station: body["request"] made once with each of body["of"], a list of
+        {"label", "model", "merge"}, on one seed. One batch, each picture with its place in the row
+        in "compare" ({"at", "labels"})."""
+        body = body or {}
+        of = body.get("of")
+        if not isinstance(of, list) or not 1 < len(of) <= BESIDE or not all(isinstance(one, dict) for one in of):
+            return 400, {"error": "A comparison is of 2 to %d models." % BESIDE}
+        given = body.get("request") if isinstance(body.get("request"), dict) else {}
+        labels = [str(one.get("label") or "")[:200] for one in of]
+        sheet, cells, seed = uuid.uuid4().hex, [], given.get("seed")
+        for at, one in enumerate(of):
+            asked = dict((key, value) for key, value in given.items() if key != "merge")
+            asked.update(model=one.get("model"), seed=seed, count=1, batch=1)
+            if one.get("merge") is not None:
+                asked["merge"] = one["merge"]
+            cell, why = self._request_of(asked, remember=False)
+            why = why or lora_steps_problem(cell) or self.blocks_problem(cell.get("prompt", "")) or switch_conflict(cell)
+            if why:
+                return 400, {"error": why}
+            seed = cell["seed"]
+            cell.pop("count")
+            cells.append(dict(cell, sheet=sheet, compare={"at": at, "labels": labels}))
+        return 200, {"job": self.queue.submit("matrix", {"sheet": sheet, "cells": cells}, len(cells)), "sheet": sheet, "seed": seed}
 
     def blocks_problem(self, prompt):
         # type: (str) -> str
@@ -3436,7 +3515,8 @@ class Works(object):
         return 200, self.cards.compose(text[:MAX_TEXT], negative[:MAX_TEXT], body.get("cards"))
 
     def answer_finish(self, body):
-        """Finish pictures from the pictures themselves: body["ids"], body["how"]."""
+        """Finish pictures from the pictures themselves: body["ids"], body["how"]. With body["again"] pictures
+        that were finished or fixed already, each from the version _finish_source() names."""
         body = body or {}
         ids = []
         for picture_id in body.get("ids") if isinstance(body.get("ids"), list) else []:
@@ -3448,6 +3528,8 @@ class Works(object):
         how = self.clean_finish(body.get("how"))
         self._remember(finish=how)
         asked = {"ids": ids, "how": how}  # type: Dict[str, Any]
+        if body.get("again") is True:
+            asked["sources"] = dict((picture_id, self._finish_source(picture_id)) for picture_id in ids)
         # Turbo (nyxdiffusion.turbo) for the finish's size: used when built, built after it when not.
         self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
@@ -4507,11 +4589,23 @@ class Works(object):
             box = segment.clean_box(body.get("face_box"))
             if box:
                 request["face_box"] = box
+        if body.get("loras") is True and not take:
+            request["loras"] = True  # the LoRAs the picture was made with go on in the spot
         if take:
             request["take"] = True
             if not request["strength"]:
                 count = 1  # the fill alone is the same each time
         return 200, {"job": self.queue.submit("repaint", request, count)}
+
+    def _with_its_loras(self, words, record, job):
+        # type: (str, Dict[str, Any], Job) -> Tuple[str, List[str]]
+        """The words of a spot or of a larger frame with the LoRAs the picture was made with, and their names; the
+        job says which are not here any more."""
+        here = [os.path.splitext(os.path.basename(name.replace("\\", "/")))[0] for name in self.host.loras()] + list(self.host.loras()) + list(self.host.lora_aliases())
+        words, used, gone = lora_blocks.carried_on(words, str(record["params"].get("prompt") or ""), here)
+        if gone:
+            job.notes["loras_gone"] = gone
+        return words, used
 
     def _run_repaint(self, job):
         # type: (Job) -> None
@@ -4555,6 +4649,9 @@ class Works(object):
         prompt, negative = request["prompt"], str(record["params"].get("negative") or "")
         if region >= 0:
             prompt, negative = regions.words_for(given, region, request["prompt"], negative)
+        said, loras = prompt, []  # type: str, List[str]
+        if request.get("loras") and not took:
+            prompt, loras = self._with_its_loras(prompt, record, job)
         looks = None
         if request.get("face"):
             donor = self.references.open(request["face"])
@@ -4581,6 +4678,8 @@ class Works(object):
             done = dict(how, colours=len(colours)) if colours else dict(how, take=took) if took else how
             if looks:
                 done = dict(done, face=request["face"])
+            if loras:
+                done = dict(done, prompt=said, loras=loras)  # the words as they were given, and what they were drawn with
             variant = self.library.add(self._as_clear(out, request["source"]), dict(carried(record["params"]), repaint=done), record["sheet"], infotext,
                                        parent=request["picture"], kind="variant", made_from=request["source"])
             job.pictures.append(variant["id"])
@@ -4591,7 +4690,8 @@ class Works(object):
         "negative", else the picture's own), body["strength"] how much of it may change,
         body["count"] variants from body["seed"] on. It is the host's finish at the picture's
         own size with those words (image to image); the variants stand as Repaint's do until one
-        is chosen (answer_promote)."""
+        is chosen (answer_promote). With body["size"] "model" a picture larger than its model draws is
+        worked on at about the model's size, and the result brought back to the picture's."""
         body = body or {}
         picture_id = str(body.get("id") or "")
         source = self.library.latest(picture_id)
@@ -4614,6 +4714,8 @@ class Works(object):
         request = {"picture": picture_id, "source": source, "prompt": prompt[:MAX_TEXT], "negative": negative[:MAX_TEXT],
                    "strength": number("strength", REDRAW["strength"], *REDRAW_LIMITS["strength"]),
                    "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
+        if body.get("size") == "model":
+            request["size"] = "model"
         why = lora_steps_problem({"prompt": request["prompt"], "negative": request["negative"], "steps": record["params"].get("steps")})
         if why:
             return 400, {"error": why}
@@ -4640,6 +4742,9 @@ class Works(object):
             for key in ("own", "cards", "drawn"):
                 given.pop(key, None)
         how = {"scale": 1.0, "denoise": request["strength"], "upscaler": "Lanczos", "detail": False, "pose": False, "tiles": False}
+        if request.get("size") == "model":
+            usual = dict(DEFAULTS, **self.usual_values(str(given.get("model") or "")))
+            how["scale"] = min(1.0, (float(usual["width"] * usual["height"]) / (image.width * image.height)) ** 0.5)
         for index in range(job.total):
             if job.stop:
                 return
@@ -4649,10 +4754,12 @@ class Works(object):
             out, infotext = self.host.finish(image, params, how)
             if job.stop:
                 return  # given up half-way: not kept
+            done = {"prompt": request["prompt"], "strength": request["strength"], "seed": params["seed"]}
+            if how["scale"] < 1.0:
+                done["size"] = list(out.size)  # what it was drawn at
             if out.size != image.size:
                 out = out.resize(image.size, Image.LANCZOS)
-            variant = self.library.add(self._as_clear(out, request["source"]), dict(params, redraw={"prompt": request["prompt"], "strength": request["strength"],
-                                                                 "seed": params["seed"]}),
+            variant = self.library.add(self._as_clear(out, request["source"]), dict(params, redraw=done),
                                        record["sheet"], infotext, parent=request["picture"], kind="variant",
                                        made_from=request["source"])
             job.pictures.append(variant["id"])
@@ -4909,6 +5016,8 @@ class Works(object):
                    "strength": number("strength", EXTEND["strength"], *EXTEND_LIMITS["strength"]),
                    "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31),
                    "inpaint": body.get("inpaint") is True}
+        if body.get("loras") is True:
+            request["loras"] = True  # with words of its own too the picture's LoRAs go on
         # Turbo (nyxdiffusion.turbo): the engine of the picture's sheet, used when built, built after when not.
         self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
@@ -4934,10 +5043,11 @@ class Works(object):
         # Its regions are left out, as Redraw leaves them: they were laid over the smaller frame.
         params = dict((key, value) for key, value in carried(record["params"]).items() if key != "regions")
         sheet = dict(params, turbo=True) if request.get("turbo") else params
+        prompt, loras = self._with_its_loras(request["prompt"], record, job) if request.get("loras") else (request["prompt"], [])
         for index in range(job.total):
             if job.stop:
                 return
-            how = {"prompt": request["prompt"], "negative": str(params.get("negative") or ""),
+            how = {"prompt": prompt, "negative": str(params.get("negative") or ""),
                    "strength": request["strength"], "seed": seeds.after(request["seed"], index)}
             if request.get("inpaint"):
                 how = self._fitted(how, record)
@@ -4948,7 +5058,7 @@ class Works(object):
                 out = canvas.blend_in(out, drawn, spot)
                 if job.stop:
                     return  # given up half-way: not kept
-            variant = self.library.add(self._as_clear(out, request["source"], request["sides"]), dict(params, width=out.width, height=out.height, extend=dict(how, sides=request["sides"])),
+            variant = self.library.add(self._as_clear(out, request["source"], request["sides"]), dict(params, width=out.width, height=out.height, extend=dict(how, sides=request["sides"], **({"prompt": request["prompt"], "loras": loras} if loras else {}))),
                                        record["sheet"], infotext,
                                        parent=request["picture"], kind="variant", made_from=request["source"])
             job.pictures.append(variant["id"])
@@ -5818,7 +5928,7 @@ def routes(works, tools):
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
                            ("/fix/repaint", works.answer_repaint), ("/fix/addon", works.answer_fix_addon), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/adjust/addon", works.answer_worker_adjust_addon), ("/worker/subject", works.answer_worker_subject), ("/merge/about", works.answer_merge_about), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
-                           ("/matrix", works.answer_matrix),
+                           ("/matrix", works.answer_matrix), ("/matrix/beside", works.answer_beside),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/regions/from-pose", works.answer_regions_from_pose),
                            ("/pose/read", works.answer_pose_read)):

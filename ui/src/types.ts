@@ -1019,6 +1019,8 @@ export interface Picture {
     unended?: number
     imported?: string
     matrix?: Matrix
+    /** A picture of a row of Merge: its place in it, and what each of the row was made with. */
+    compare?: { at: number; labels: string[] }
     /** The words as written, apart from what the cards added; there when the sheet was asked with the form. */
     own?: { prompt: string; negative: string }
     /** The cards its {sg:...} tokens drew for this picture, in the order of the tokens. */
@@ -1090,7 +1092,7 @@ export interface Picture {
   /** In the tray: the picture finished from this one last, or ''. */
   final?: string
   /** On a sheet and in the tray: what was done to make that one, or '' for nothing yet. */
-  last?: '' | 'finished' | 'fixed' | 'lettered'
+  last?: '' | 'draft' | 'finished' | 'fixed' | 'lettered'
   /** In the tray: the newest version with no lettering on it, the picture itself when there is none. */
   clean?: string
   /** In the tray: what was done to make that version, 'draft' for the picture itself. */
@@ -1284,6 +1286,10 @@ export interface Sheet {
   deletes?: string[]
   /** All of it was brought in from outside: it takes no place among the kept ones. */
   taken?: boolean
+  /** An X/Y/Z plot or a comparison of Merge: kept apart from the batches of Generate, as many of them. */
+  trial?: boolean
+  /** The places ([x, y, z]) of its pictures that were deleted. */
+  gone?: number[][]
 }
 
 /** What the data folder holds, counted when Statistics is opened. */
@@ -1366,7 +1372,7 @@ export interface Job {
   each?: number
   cards?: CardRef[]
   /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `skipped`: its pictures left out while they were made. */
-  notes?: { plain?: number; gone?: string; lost?: boolean; why?: string[]; skipped?: number; file?: string; kind?: 'checkpoints' | 'loras' }
+  notes?: { plain?: number; gone?: string; lost?: boolean; moved?: boolean; loras_gone?: string[]; why?: string[]; skipped?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
 }
@@ -1399,6 +1405,8 @@ export interface Version {
   finish?: Partial<FinishHow>
   /** The seconds it took to make, when it was kept. */
   took?: number
+  /** An older version put on top again. */
+  again?: boolean
 }
 
 /** One stroke of the brush over a picture, in its pixels. With `colour` (#rrggbb) it paints

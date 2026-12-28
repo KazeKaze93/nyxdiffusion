@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 
-import { choose, current, goTo, makeSheet, open, results, sheets } from './helpers'
+import { choose, current, goTo, makeSheet, open, results, settled, sheets } from './helpers'
 
 // The Merge station: three tasks, the models as tiles with the share between them, results on
 // one seed, and what the file will be before it is written. The fake engine cannot
@@ -25,6 +25,12 @@ async function merging(page: Page, about: Record<string, unknown> = {}) {
     const body = route.request().postDataJSON() as { request: Sent }
     sent.push(body.request)
     return route.continue({ postData: JSON.stringify({ ...body, request: { ...body.request, merge: undefined } }) })
+  })
+  // A comparison: one batch, a picture of each.
+  await page.route('**/nyxdiffusion/matrix/beside', (route: Route) => {
+    const body = route.request().postDataJSON() as { request: Sent; of: { label: string; model: string; merge?: Sent['merge'] }[] }
+    sent.push(...body.of.map(({ model, merge }) => ({ ...body.request, model, merge })))
+    return route.continue({ postData: JSON.stringify({ ...body, of: body.of.map(({ label, model }) => ({ label, model })) }) })
   })
   await page.route('**/nyxdiffusion/merge/blocks?*', (route: Route) => route.fulfill({ json: { blocks: ['BASE', 'IN00', 'M00', 'OUT00'] } }))
   await page.route('**/nyxdiffusion/merge/about', (route: Route) => {
@@ -73,10 +79,13 @@ test('a merge: its shares, its results on one seed, the file it will be, and its
   await expect(row.getByRole('img')).toHaveCount(0)
   await expect(row.locator('img')).toHaveCount(5)
   expect(sent.map((one) => [one.model, one.merge?.ratio, one.count])).toEqual([[a, undefined, 1], [a, 0.25, 1], [a, 0.5, 1], [a, 0.51, 1], [b, undefined, 1]])
-  expect(sent[0].seed).toBeGreaterThanOrEqual(0)
+  const [row1] = (await sheets(page.request)) as unknown as { trial?: boolean; pictures: { params: { seed: number; compare: { at: number } } }[] }[]
+  expect(row1.trial).toBe(true)
+  expect(row1.pictures.map((one) => one.params.compare.at)).toEqual([0, 1, 2, 3, 4])
+  expect(new Set(row1.pictures.map((one) => one.params.seed)).size).toBe(1)
+  expect(row1.pictures[0].params.seed).toBeGreaterThanOrEqual(0)
   // The prompt is Generate's own.
   expect(new Set(sent.map((one) => one.prompt))).toEqual(new Set(['a quiet harbour']))
-  expect(new Set(sent.map((one) => one.seed)).size).toBe(1)
   // Still on the station; a picture opens large, with the others of its row beside it.
   await row.getByRole('button', { name: 'Open 50% B' }).click()
   await expect(page.getByRole('dialog', { name: 'Picture, large' })).toBeVisible()
@@ -264,4 +273,50 @@ test('[MODEL-045] eps and v-prediction checkpoints put into one: warned of, and 
   await form.getByLabel("The new checkpoint's name").fill('mine too')
   await page.waitForTimeout(600)
   await expect(form.getByRole('note')).toHaveCount(0)
+})
+
+test('[MODEL-089] a row of Compare is one batch: kept by its own line, and a picture that is gone says so', async ({ page, request }) => {
+  await merging(page)
+  const [a, b] = await names(page)
+  await pickModel(page, 'A', a)
+  await pickModel(page, 'B', b)
+  const before = (await sheets(request)).length
+  await comparing(page).click()
+  const row = page.getByRole('group', { name: /^A alone · / })
+  await expect(row.locator('img')).toHaveCount(5)
+  await settled(request)
+  const all = (await sheets(request)) as unknown as { id: string; pictures: { id: string }[] }[]
+  expect(all.length).toBeLessThanOrEqual(before + 1)
+  const place = page.getByRole('region', { name: 'What comes out' })
+  await place.getByRole('button', { name: 'Pin beside the new ones' }).click()
+  await expect(place.getByRole('button', { name: 'Unpin' })).toBeVisible()
+  await place.getByRole('button', { name: 'Unpin' }).click()
+  await place.getByRole('button', { name: /^Batch: / }).click()
+  await expect(page.getByRole('menuitem', { name: 'Generate again with new seeds' })).toBeDisabled()
+  await page.getByRole('menuitem', { name: 'Pick all pictures' }).click()
+  await expect.poll(async () => (await (await request.get('/nyxdiffusion/library')).json()).tray.length).toBeGreaterThanOrEqual(5)
+  // Results name it, with what each picture was made of.
+  await goTo(page, 'Generate')
+  await results(page)
+  const block = page.locator(`[data-sheet="${all[0].id}"]`)
+  await expect(block).toContainText('Compare · seed')
+  await expect(block.locator('figcaption').first()).toHaveText('A alone')
+  // Deleted since: said, in its place; nothing waits.
+  await page.route('**/nyxdiffusion/library', async (route) => {
+    const answer = await route.fetch()
+    const json = await answer.json()
+    const batch = json.sheets.find((one: { id: string }) => one.id === all[0].id)
+    batch.pictures.splice(1, 1)
+    batch.gone = [[1, 0, 0]]
+    await route.fulfill({ response: answer, json })
+  })
+  // Of the next row no file opens at all.
+  await page.route(/\/image\//, (route) => (all[0].pictures.some((one) => route.request().url().includes(one.id)) ? route.continue() : route.fulfill({ status: 404, body: '' })))
+  await goTo(page, 'Merge')
+  await comparing(page).click()
+  await expect(row).toHaveCount(2)
+  await expect(row.first().getByText('No longer here')).toHaveCount(5)
+  await expect(row.last().getByRole('figure').nth(1)).toContainText('No longer here')
+  await expect(row.last()).not.toContainText('waiting')
+  await expect(row.last().locator('img')).toHaveCount(4)
 })

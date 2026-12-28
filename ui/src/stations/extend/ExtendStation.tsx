@@ -17,6 +17,7 @@ import { useVariants, VariantsField } from '@/components/Variants'
 import { useStore, type Sides } from '@/store'
 import { t } from '@/lib/i18n'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { PictureLoras } from '@/components/PictureLoras'
 import { VariantStrip } from '@/components/VariantStrip'
 import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
@@ -59,7 +60,7 @@ const SLOWER = [
 
 /** Strength, variants and the switch, kept across reloads; the sides are not. */
 const KEPT = 'nyxdiffusion.extend'
-type Kept = { strength: number; inpaint: boolean; both: boolean }
+type Kept = { strength: number; inpaint: boolean; both: boolean; loras: boolean }
 function storedKept(): Partial<Kept> {
   try {
     const value = JSON.parse(window.localStorage.getItem(KEPT) ?? 'null') as Partial<Kept> | null
@@ -127,6 +128,7 @@ export function ExtendStation() {
   const [strength, setStrength] = useState(kept.strength ?? limits?.strength ?? 1)
   const [count, setCount] = useVariants('extend')
   const [inpaint, setInpaint] = useState(kept.inpaint ?? false)
+  const [loras, setLoras] = useState(kept.loras ?? true)
   // Both opposite sides grow alike: the picture stays in the middle.
   const [both, setBoth] = useState(kept.both ?? false)
   const [focused, setFocused] = useState<Side | null>(null)
@@ -141,11 +143,11 @@ export function ExtendStation() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(KEPT, JSON.stringify({ strength, inpaint, both }))
+      window.localStorage.setItem(KEPT, JSON.stringify({ strength, inpaint, both, loras }))
     } catch {
       // Without storage the settings last until the page is loaded anew.
     }
-  }, [strength, inpaint, both])
+  }, [strength, inpaint, both, loras])
 
   // Another picture, or the kept variant became the picture: its size, and its own sides.
   useEffect(() => {
@@ -238,7 +240,7 @@ export function ExtendStation() {
     setShown(null)
     setAsked(count)
     setMade(sides)
-    const started = await useStore.getState().extend(sides, prompt.trim(), strength, count, inpaint && canFit)
+    const started = await useStore.getState().extend(sides, prompt.trim(), strength, count, inpaint && canFit, loras)
     setJobId(started)
     if (started === null) setAsked(0)
   }
@@ -278,7 +280,7 @@ export function ExtendStation() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sides, prompt, strength, count, inpaint, size, running])
+  }, [sides, prompt, strength, count, inpaint, loras, size, running])
 
   const compare = useCompare(!!shown)
   const madeSize = { width: W + made.left + made.right, height: H + made.top + made.bottom }
@@ -490,6 +492,8 @@ export function ExtendStation() {
             <Switch className="mt-0.5" checked={inpaint} onCheckedChange={setInpaint} />
           </label>
         )}
+        {/* The picture's own prompt has them already. */}
+        {!!prompt.trim() && picture && <PictureLoras picture={picture} checked={loras} onChange={setLoras} />}
         <button type="button" disabled={!grown} onClick={() => setAll(NONE)} className={cn(SMALL_OUTLINE, 'shrink-0')}>
           {t('Reset the sides')}</button>
         {grown >= 2 && (

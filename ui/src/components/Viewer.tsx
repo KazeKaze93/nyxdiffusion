@@ -4,7 +4,7 @@ import { Mockup } from '@/components/Mockup'
 import { EditElsewhere } from '@/components/EditElsewhere'
 import { openExport } from '@/components/ExportDialog'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Download, Eye, EyeOff, FileOutput, History, Sparkles, Wand2, X } from 'lucide-react'
+import { ArrowUpToLine, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Download, Eye, EyeOff, FileOutput, History, Sparkles, Wand2, X } from 'lucide-react'
 import { Kbd } from '@/components/ui/kbd'
 
 import { api } from '@/api'
@@ -166,7 +166,7 @@ function versionLine(version: Version) {
           : version.made === 'adjusted'
             ? t('Adjust')
             : t('Letter')
-  return [made, `${version.width} × ${version.height}`, version.took ? lasting(version.took) : ''].filter(Boolean).join(' · ')
+  return [made, version.again && t('put on top again'), `${version.width} × ${version.height}`, version.took ? lasting(version.took) : ''].filter(Boolean).join(' · ')
 }
 
 /** The version put beside the one on show when before is turned on: the one it was made from,
@@ -175,6 +175,8 @@ function beforeOf(list: Version[] | undefined, here: string): string | null {
   if (!list) return null
   const at = list.findIndex((version) => version.id === here)
   if (at <= 0) return null
+  // One put on top again: what it was put over.
+  if (list[at].again) return list[at - 1].id
   const from = list[at].from
   return list.slice(0, at).some((version) => version.id === from) ? from : list[at - 1].id
 }
@@ -220,6 +222,10 @@ function VersionMenu({
   onChoose: (id: string) => void
 }) {
   const rows = useRef<(HTMLButtonElement | null)[]>([])
+  const [working, setWorking] = useState(false)
+  // The older of the two on show: the one chosen, or the one on the right when the newest is beside it.
+  const newest = list.at(-1)?.id
+  const older = [chosen, shown].find((id) => id !== newest && names[id])
   const made = list.find((version) => version.id === shown)?.from
   useEffect(() => {
     if (open) rows.current[list.findIndex((version) => version.id === chosen)]?.focus()
@@ -278,6 +284,30 @@ function VersionMenu({
               </button>
             )
           })}
+          {older && (
+            <button
+              ref={(row) => {
+                rows.current[list.length] = row
+              }}
+              type="button"
+              role="menuitem"
+              disabled={working}
+              onClick={() => {
+                setWorking(true)
+                void useStore.getState().makeCurrent(older, t('{0} is the current version again. Nothing was deleted.', names[older])).finally(() => {
+                  setWorking(false)
+                  setOpen(false)
+                })
+              }}
+              className="mt-1 flex w-full items-start gap-2.5 rounded-b-md border-t px-2 pb-1.5 pt-2.5 text-left text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:text-disabled-foreground"
+            >
+              <ArrowUpToLine className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="flex min-w-0 flex-col">
+                <span className="font-semibold">{t('Make “{0}” the current version', names[older])}</span>
+                <span className="text-xs text-muted-foreground">{t('It goes on top as a new version; the others stay.')}</span>
+              </span>
+            </button>
+          )}
         </div>
       )}
     </>

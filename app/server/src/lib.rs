@@ -331,6 +331,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
             axum::routing::post(sounds_import).layer(axum::extract::DefaultBodyLimit::max(sound_import::MAX_SOUND + 1024 * 1024)),
         )
         .route(&format!("{PREFIX}/fix/promote"), axum::routing::post(library_promote))
+        .route(&format!("{PREFIX}/picture/current"), axum::routing::post(library_current))
         .route(&format!("{PREFIX}/collage"), axum::routing::post(collage_make))
         .route(&format!("{PREFIX}/mockups"), get(mockups_list))
         .route(&format!("{PREFIX}/mockups/thumb"), get(mockup_thumb))
@@ -6095,6 +6096,22 @@ async fn library_promote(State(shared): State<Shared>, body: axum::body::Bytes) 
         mark.insert("station".into(), json!("letter"));
         library.answer_mark(&mark)?;
         Ok((200, json!({"picture": record, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /picture/current {"id"}: an older version of a picture is its newest one again, as a copy on top.
+async fn library_current(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, _| {
+        let Some((record, made)) = library.make_current(&importing::text_or_empty(given.get("id")))? else {
+            return Ok((404, json!({"error": "That version is no longer in the library."})));
+        };
+        Ok((200, json!({"picture": record, "made": made, "tray": library.tray()?})))
     })
     .await;
     match answer {

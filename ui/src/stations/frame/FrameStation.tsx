@@ -13,7 +13,7 @@ import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { keptAs, useStore } from '@/store'
 import type { Picture } from '@/types'
 
 import { baseSize, centred, changesNothing, cropBox, dragged, framedSize, LEAST, NEUTRAL, refitted, typed, WHOLE, type Crop, type Frame, type Handle } from './geometry'
@@ -242,7 +242,7 @@ function Framing({ picture }: { picture: Picture }) {
     if (!canKeep) return
     try {
       const { tray } = await api.frameKeep(picture.id, source, frame)
-      useStore.setState({ tray, error: '', unkept: '', kept: useStore.getState().kept + 1, notice: t('Kept.') })
+      useStore.setState(keptAs(picture, tray))
     } catch (error) {
       useStore.setState({ error: said(error) })
     }

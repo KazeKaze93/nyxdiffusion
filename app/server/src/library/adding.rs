@@ -378,9 +378,12 @@ fn older<'a>(state: &'a State, kept: usize, pinned: &str) -> Vec<(&'a String, &'
     let parents = state.parents();
     let drafts: Vec<(&String, &Rec)> =
         state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && !rec.is_taken() && rec.medium == "picture").collect();
-    newest_first(drafts)
+    // Plots and comparisons are counted apart: as many of them, and none pushes a batch of Generate out.
+    let (trials, batches): (Vec<_>, Vec<_>) = newest_first(drafts).into_iter().partition(|(_, pictures)| pictures[0].1.is_trial());
+    batches
         .into_iter()
         .skip(kept)
+        .chain(trials.into_iter().skip(kept))
         .filter(|(sheet, _)| pinned.is_empty() || sheet.as_str() != Some(pinned))
         .flat_map(|(_, pictures)| pictures)
         .filter(|(id, rec)| !rec.picked && !parents.contains(*id))
@@ -402,6 +405,9 @@ fn pruned(state: &State, folder: &Path) -> Vec<(String, i64, Map<String, Value>)
         })
         .collect()
 }
+
+/// The version that stands for a picture, and whether it was put on top just now.
+pub type Current = (Map<String, Value>, bool);
 
 impl Library {
     /// How many drafts, and how many bytes of them, each number of kept sheets leaves outside; 0
@@ -625,6 +631,50 @@ impl Library {
             save(state, vec![(variant.to_string(), seq, record.clone())], &dropped)?;
             Ok(Some(record))
         })
+    }
+
+    /// An older version put on top as the newest one, a copy of it: nothing is deleted, and what
+    /// stood on top stays a version. `id` is the picture itself or any version of it. The newest
+    /// version is answered as it is, with false. None when it is not there, or a variant.
+    pub fn make_current(&self, id: &str) -> Result<Option<Current>, Trouble> {
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        let copied = token();
+        let done = self.with(|state| {
+            let (Some(rec), Some((draft, listed))) = (state.live(id), super::versions(state, id)) else { return Ok(None) };
+            let Some(was) = listed.iter().find(|version| version["id"] == id) else { return Ok(None) };
+            if listed.last().is_some_and(|newest| newest["id"] == id) {
+                return Ok(Some((whole(rec), false)));
+            }
+            let mut record = whole(rec);
+            let from = if rec.is_draft() { draft.clone() } else { was["from"].as_str().unwrap_or(&draft).to_string() };
+            for key in ["early", "final", "last", "chosen", "binned"] {
+                record.shift_remove(key);
+            }
+            record.insert("restored".into(), json!({"of": id, "made": was["made"], "tool": was["tool"], "look": was["look"]}));
+            record.insert("id".into(), json!(copied));
+            record.insert("created".into(), json!(py::seconds_now()));
+            record.insert("picked".into(), json!(false));
+            record.insert("rejected".into(), json!(false));
+            record.insert("station".into(), json!("pick"));
+            record.insert("kind".into(), json!("final"));
+            record.insert("parent".into(), json!(draft));
+            record.insert("from".into(), json!(from));
+            for small in [false, true] {
+                let (old, new) = (picture_file(&self.folder, id, small), picture_file(&self.folder, &copied, small));
+                match std::fs::copy(old, new) {
+                    // The small one is made anew from the picture when it is asked for.
+                    Err(error) if !small => return Err(Trouble::Database(error.to_string())),
+                    _ => {}
+                }
+            }
+            let seq = next_seq(state)?;
+            save(state, vec![(copied.clone(), seq, record.clone())], &[])?;
+            Ok(Some((record, true)))
+        });
+        if done.is_err() {
+            remove_files(&self.folder, &copied);
+        }
+        done
     }
 
     /// The records of a medium still there.
