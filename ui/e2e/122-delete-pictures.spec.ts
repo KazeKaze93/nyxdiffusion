@@ -318,7 +318,8 @@ test('[LIB-038] work on it that was not kept is named first, and one deleted lea
   // Open in Fix and deleted from the large view over it: Fix goes on without it, and nothing is held of it.
   await goTo(page, 'Fix')
   await expect(page.getByRole('slider', { name: 'Temperature', exact: true })).toBeVisible()
-  await page.locator('footer button[aria-haspopup="dialog"]').first().click({ button: 'right' })
+  // By its own picture: other files may have left some on the tray.
+  await page.locator('footer button').filter({ has: page.locator(`img[src*="${one}/"]`) }).first().click({ button: 'right' })
   await page.locator('[data-picture-menu]').getByRole('menuitem', { name: 'View large' }).click()
   await expect(page.locator(`img[src*="${one}/full"]`).first()).toBeVisible()
   await page.keyboard.press('Delete')
