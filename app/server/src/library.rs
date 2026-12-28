@@ -856,7 +856,7 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
         })
         .filter(|(near, held, ..)| *near || *held)
         .map(|(_, held, taken, sheet, pictures)| {
-            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || rec.is_taken() || rec.picked || parents.contains(*id))).map(|(id, _)| *id).collect();
+            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || medium != "picture" || rec.is_taken() || rec.picked || parents.contains(*id))).map(|(id, _)| *id).collect();
             let created = pictures[0].1.body.as_ref().and_then(|body| body.get("created")).cloned().unwrap_or(Value::Null);
             let listed: Vec<Value> = pictures
                 .iter()

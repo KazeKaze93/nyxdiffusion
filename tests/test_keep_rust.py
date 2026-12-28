@@ -24,6 +24,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -290,6 +291,26 @@ class KeepTest(Both):
                                                         {"vertices": 8, "faces": 12}))
         self.same_records("beside")
         self.assertEqual([name for name in os.listdir(self.works.library.images) if ".making." in name], [])
+
+    def test_films_sounds_and_models_are_never_thrown_away_by_themselves(self):
+        """[LIB-015] Their stations have nothing to mark one as kept with: past the kept batches they all stay."""
+        def making(library, ending):
+            path = os.path.join(library.images, "%s.making.%s" % (uuid.uuid4().hex, ending))
+            with io.open(path, "wb") as handle:
+                handle.write(b"x")
+            return path
+
+        cover = noisy((8, 8))
+        for n in range(library_module.KEEP_SHEETS + 2):
+            for letter, ending, add in (("a", "glb", lambda library, file: library.add_mesh(file, cover, {"prompt": ""}, letter + "%031x" % n, {"vertices": 8, "faces": 12})),
+                                        ("b", "flac", lambda library, file: library.add_sound(file, cover, {"prompt": ""}, letter + "%031x" % n, {"seconds": 1})),
+                                        ("c", "mp4", lambda library, file: library.add_video(file, cover, {"prompt": ""}, letter + "%031x" % n, {"frames": 1}))):
+                self.both(lambda library, ids: add(library, making(library, ending)))
+        self.same_records("many of each")
+        for library in (self.alone.library, self.works.library):
+            self.assertEqual([record["id"] for record in library.records() if record.get("gone")], [])
+            for medium in ("mesh", "sound", "film"):
+                self.assertEqual({(sheet["deletable"], tuple(sheet["deletes"])) for sheet in library.sheets(medium=medium)}, {(0, ())})
 
     def test_a_picture_shown_half_way_is_carried_on_alike(self):
         made = self.add(noisy((40, 30)), {"prompt": "early", "seed": 3}, "e" * 32, "Host words")

@@ -22,7 +22,6 @@ const THUMB_QUALITY: u8 = 88;
 pub const CHUNK: &str = "nyxdiffusion";
 const CHUNK_VERSION: i64 = 1;
 const KINDS: [&str; 3] = ["draft", "final", "variant"];
-const MEDIA: [&str; 4] = ["picture", "film", "sound", "mesh"];
 const UPSERT: &str = "INSERT INTO records (id, seq, sheet, created, kind, parent, medium, picked, rejected, station, gone, body, rev) \
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(id) DO UPDATE SET \
      seq=excluded.seq, sheet=excluded.sheet, created=excluded.created, kind=excluded.kind, parent=excluded.parent, \
@@ -368,22 +367,21 @@ fn next_seq(state: &State) -> Result<i64, Trouble> {
     Ok(most.max(state.order.keys().next_back().copied().unwrap_or(0)) + 1)
 }
 
-/// The drafts of the sheets older than the newest `kept` of each medium, not picked and not a
-/// parent of anything. The batch pinned in Results is never among them, nor is a picture brought in
+/// The pictures of the sheets older than the newest `kept`, drafts not picked and not a parent of
+/// anything. Films, sounds and 3D models are never among them: their stations have nothing to mark one
+/// as kept with, and what cannot be kept is not deleted by itself. The batch pinned in Results is never among them, nor is a picture brought in
 /// from outside, which counts for no batch either.
 fn older<'a>(state: &'a State, kept: usize, pinned: &str) -> Vec<(&'a String, &'a Rec)> {
     let parents = state.parents();
-    let mut found = Vec::new();
-    for medium in MEDIA {
-        let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && !rec.is_taken() && rec.medium == medium).collect();
-        for (sheet, pictures) in newest_first(drafts).into_iter().skip(kept) {
-            if !pinned.is_empty() && sheet.as_str() == Some(pinned) {
-                continue;
-            }
-            found.extend(pictures.into_iter().filter(|(id, rec)| !rec.picked && !parents.contains(*id)));
-        }
-    }
-    found
+    let drafts: Vec<(&String, &Rec)> =
+        state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && !rec.is_taken() && rec.medium == "picture").collect();
+    newest_first(drafts)
+        .into_iter()
+        .skip(kept)
+        .filter(|(sheet, _)| pinned.is_empty() || sheet.as_str() != Some(pinned))
+        .flat_map(|(_, pictures)| pictures)
+        .filter(|(id, rec)| !rec.picked && !parents.contains(*id))
+        .collect()
 }
 
 /// `_prune`: the drafts outside the kept sheets (storage::kept_sheets) lose their files and are

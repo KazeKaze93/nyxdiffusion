@@ -193,6 +193,18 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual([sheet["id"] for sheet in works.library.sheets()], ["pictures"])
         self.assertEqual(works.answer_library_search({})[1]["total"], 1)
 
+    def test_a_model_of_a_picture_that_was_fixed(self):
+        """[MESH-003] The page sends the version on show: a finished one is taken, and the very one sent is used."""
+        works = Works(FakeHost(), os.path.join(self.root, "data"))
+        draft = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a vase"}, "pictures")
+        final = works.library.add(Image.new("RGB", (96, 96)), {"prompt": "a vase"}, "pictures", parent=draft["id"], kind="final")
+        for picture in (final, draft):
+            status, answer = works.answer_mesh({"model": "fake-3d.safetensors", "image": picture["id"], "cut": False})
+            self.assertEqual(status, 200, answer)
+            job = self.wait(works, answer["job"]["id"])
+            self.assertEqual(job.state, "done", job.error)
+            self.assertEqual(works.library.get(job.pictures[0])["params"]["image"], picture["id"])
+
     def test_a_host_without_3d_models_says_so(self):
         host = FakeHost()
         host.shapes = False

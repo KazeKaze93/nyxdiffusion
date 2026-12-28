@@ -4026,7 +4026,7 @@ class Works(object):
     # ------------------------------------------------------------ 3D
 
     def answer_mesh(self, body):
-        """Ask for a sheet of meshes from a picture of the library (its newest version): the
+        """Ask for a sheet of meshes from a picture of the library, any version of it: the
         request of mesh.clean, each mesh with the next seed."""
         body = body or {}
         models = self.host.mesh_models()
@@ -4036,10 +4036,8 @@ class Works(object):
         if name not in models:
             return 400, {"error": "There is no 3D model named %s here." % name}
         request = mesh.clean(body, models[name], refines=self.host.mesh_refines())
-        source = self.library.latest(request["image"]) if request["image"] else None
-        if not source or self.library.path(source) is None:
+        if not request["image"] or self.library.path(request["image"]) is None:
             return 400, {"error": "The picture to make a 3D model of is not in the library any more."}
-        request["image"] = source
         request["sheet"] = uuid.uuid4().hex
         request["label"] = "3D model"
         count = request.pop("count")

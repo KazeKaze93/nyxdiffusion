@@ -6234,6 +6234,7 @@
   "Diagnostics": "诊断",
   "Downloading": "下载中",
   "Drafts of older batches are deleted from the disk when a new batch starts. Pictures you picked, finished or fixed stay whatever is chosen here.": "开始新批次时，较旧批次的草稿会从磁盘删除。无论此处如何选择，你选中、精修或修复过的图片都会保留。",
+  "Pictures you added, videos, sounds and 3D models are never deleted by themselves: delete them below.": "你添加的图片、视频、声音和 3D 模型永远不会自动删除：可在下方删除。",
   "Drag to change the order in the prompt, or press Alt+← and Alt+→.": "拖动可更改在提示词中的顺序，也可按 Alt+← 和 Alt+→。",
   "Editing pictures": "图片编辑",
   "Engine": "引擎",

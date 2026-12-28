@@ -53,7 +53,6 @@ MAX_STROKES = 400
 MARKS = {"picked": bool, "rejected": bool, "station": str}
 # What a record is: a picture, a film (its .mp4 beside it) or a sound (its .flac). Each has
 # sheets of its own, kept and thrown away apart from the others.
-MEDIA = ("picture", "film", "sound", "mesh")
 
 
 def medium_of(record):
@@ -455,16 +454,15 @@ class Library(object):
         """Throw away the drafts of the sheets outside the kept ones (kept_sheets()): their files go,
         their records stay marked "gone". What survives_pruning() keeps stays whole. Says how many
         were thrown away; the caller holds the lock and saves the index. A picture brought in from
-        outside counts for no sheet and is never among them (taken())."""
+        outside counts for no sheet and is never among them (taken()), nor is a film, a sound or a 3D
+        model: their stations have nothing to mark one as kept with."""
         kept = kept_sheets(self.folder)
         if kept is None:
             return 0
         drafts = [record for record in self._records.values()
-                  if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and not taken(record)]
+                  if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and not taken(record) and medium_of(record) == "picture"]
         pinned = pinned_sheet(self.folder)
-        older = [pictures for medium in MEDIA
-                 for sheet, pictures in newest_first([one for one in drafts if medium_of(one) == medium])[kept:]
-                 if not pinned or sheet != pinned]
+        older = [pictures for sheet, pictures in newest_first(drafts)[kept:] if not pinned or sheet != pinned]
         if not older:
             return 0
         parents = self._parents()
@@ -905,7 +903,7 @@ class Library(object):
         held = lambda sheet: bool(pinned) and sheet == pinned  # nothing of it is thrown away
         found = []
         for sheet, pictures, of in latest:
-            deletes = [picture["id"] for picture in pictures if not (held(sheet) or taken(picture) or survives_pruning(picture, parents))]
+            deletes = [picture["id"] for picture in pictures if not (medium != "picture" or held(sheet) or taken(picture) or survives_pruning(picture, parents))]
             found.append({"id": sheet, "created": pictures[0]["created"], "pictures": pictures, "deletable": len(deletes), "deletes": deletes})
             if of:
                 found[-1]["taken"] = True

@@ -6234,6 +6234,7 @@
   "Diagnostics": "Диагностика",
   "Downloading": "Загрузки",
   "Drafts of older batches are deleted from the disk when a new batch starts. Pictures you picked, finished or fixed stay whatever is chosen here.": "Черновики более старых батчей удаляются с диска, когда начинается новый батч. Отобранные, доведённые и исправленные картинки остаются при любом выборе.",
+  "Pictures you added, videos, sounds and 3D models are never deleted by themselves: delete them below.": "Добавленные картинки, видео, звуки и 3D-модели сами никогда не удаляются: их можно удалить ниже.",
   "Drag to change the order in the prompt, or press Alt+← and Alt+→.": "Перетащите, чтобы изменить порядок в промпте, или нажмите Alt+← и Alt+→.",
   "Editing pictures": "Правка картинок",
   "Engine": "Движок",

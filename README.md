@@ -555,7 +555,7 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 | Watermark pictures | `marks/` of the data folder |
 | Fonts and HDRIs fetched, tag lists | `fonts/`, `hdri/` and `tags/` of the data folder |
 
-Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the newest 12 batches; the unpicked drafts of older ones are deleted when a new batch starts. What you picked, and every picture made from it, is never deleted. `Statistics` › `On disk` says how much room they take. Uninstalling leaves `Library` as it is, wherever it is.
+Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the newest 12 batches; the unpicked drafts of older ones are deleted when a new batch starts. What you picked, and every picture made from it, is never deleted; nor are videos, sounds, 3D models and pictures you added, which you delete yourself in `Settings` › `Storage`. `Statistics` › `On disk` says how much room they take. Uninstalling leaves `Library` as it is, wherever it is.
 
 The library can be moved to another folder or disk in Settings, `Storage`, with everything in it. The program restarts, copies it, compares every file, and only then uses the new place; the old copy stays until you remove it there. If the move is broken off, by a full disk, a disk pulled out or the power, the library is whole in its old folder, and the next start offers to go on. If the folder is not there at a start, the program says so and begins no empty library in its stead. A network drive is refused: the database could be damaged there.
 
