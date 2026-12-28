@@ -6781,6 +6781,7 @@
   "The style “{0}” of this plot is not here any more. Bring its pack back, or make a new plot.": "此 X/Y/Z plot 中的样式“{0}”已不存在。请恢复其样式包，或制作新的 X/Y/Z plot。",
   "An axis of this plot needs “{0}”, which is not here any more. Bring it back, or make a plot without it.": "某个轴需要“{0}”，但它已不存在。请恢复它，或制作不含它的 X/Y/Z plot。",
   "Not on this computer: the {0|font|fonts} {1}. Another one is drawn instead.": "这台电脑上没有{0|字体|字体} {1}，已用其他字体代替。",
+  "Ctrl + wheel zooms the page.": "Ctrl + 滚轮：缩放页面。",
   "Over a panel the wheel zooms its image; with Ctrl it zooms the page.": "在分格上滚轮缩放其图片；按住 Ctrl 则缩放页面。",
   "That comic is no longer there.": "这部漫画已不存在。",
   "The comic could not be changed: another program is using its files.": "无法更改漫画：其文件正被其他程序使用。",

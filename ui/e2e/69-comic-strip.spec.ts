@@ -985,7 +985,7 @@ test('[LETTER-043] a page is zoomed with Ctrl over a panel and by the wheel besi
     const label = await filled(page).first().locator('span').last().innerText()
     return Number(/×([\d.]+)/.exec(label)![1])
   }
-  await expect(canvas.getByText('Over a panel the wheel zooms its image; with Ctrl it zooms the page.')).toBeVisible()
+  await expect(canvas.getByText('Ctrl + wheel zooms the page.')).toBeVisible()
   const [fit, image] = [await size(), await zoomOf()]
   await filled(page).first().hover()
   await page.mouse.wheel(0, -300)
@@ -1002,7 +1002,7 @@ test('[LETTER-043] a page is zoomed with Ctrl over a panel and by the wheel besi
   await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
   await expect.poll(size).toBe(fit)
   await page.keyboard.press('v')
-  await expect(canvas.getByText(/^Over a panel the wheel/)).toHaveCount(0)
+  await expect(canvas.getByText('Ctrl + wheel zooms the page.')).toHaveCount(0)
   const box = (await sheet.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.wheel(0, -300)

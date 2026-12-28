@@ -1091,8 +1091,8 @@ function Picture({ slot }: { slot: Slot }) {
       )}
       {canvas.moving && <div aria-hidden className="absolute inset-0 z-40 cursor-grab" />}
     </div>
-    <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-cl-border bg-background px-2 py-1">
-      {panels && <span className="min-w-0 truncate text-xs text-cl-muted">{t('Over a panel the wheel zooms its image; with Ctrl it zooms the page.')}</span>}
+    <div className="flex h-10 shrink-0 items-center gap-3 border-t border-cl-border bg-background px-2 py-1">
+      {panels && <span title={t('Over a panel the wheel zooms its image; with Ctrl it zooms the page.')} className="min-w-0 truncate text-xs text-cl-muted">{t('Ctrl + wheel zooms the page.')}</span>}
       <ZoomBar view={canvas} />
     </div>
     </div>

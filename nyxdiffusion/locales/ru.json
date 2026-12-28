@@ -6781,6 +6781,7 @@
   "The style “{0}” of this plot is not here any more. Bring its pack back, or make a new plot.": "Стиля «{0}» из этого X/Y/Z plot здесь больше нет. Верните его пак или сделайте новый X/Y/Z plot.",
   "An axis of this plot needs “{0}”, which is not here any more. Bring it back, or make a plot without it.": "Одной из осей нужно «{0}», а здесь этого больше нет. Верните его или сделайте X/Y/Z plot без него.",
   "Not on this computer: the {0|font|fonts} {1}. Another one is drawn instead.": "На этом компьютере нет {0|шрифта|шрифтов|шрифтов} {1}. Вместо {0|него|них|них} рисуется другой.",
+  "Ctrl + wheel zooms the page.": "Ctrl + колесо: вся страница.",
   "Over a panel the wheel zooms its image; with Ctrl it zooms the page.": "Над кадром колесо меняет масштаб картинки, с Ctrl масштаб страницы.",
   "That comic is no longer there.": "Этого комикса больше нет.",
   "The comic could not be changed: another program is using its files.": "Комикс не удалось изменить: его файлы заняты другой программой.",
