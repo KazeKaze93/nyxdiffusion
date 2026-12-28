@@ -678,7 +678,7 @@ class SecondStepTest(Temp):
             self.assertFalse(seen[-1].get("refs"))
 
     def test_hires_fix_waits_with_its_picture_and_says_when_one_is_gone(self):
-        """[PLOT-011] [GEN-105] The clearing took a picture that waited for Hires fix, and the job ended as done
+        """[PLOT-011] [GEN-106] The clearing took a picture that waited for Hires fix, and the job ended as done
         with nothing made. It is left; one gone all the same is said, and the others are made."""
         host = FakeHost()
         works = Works(host, self.folder)
