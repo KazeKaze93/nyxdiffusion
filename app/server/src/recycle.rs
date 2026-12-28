@@ -157,6 +157,10 @@ fn put(paths: &[PathBuf], bin: bool) -> Vec<PathBuf> {
             if place.is_dir() {
                 // An older folder of that name (a comic) makes room: the bin takes both.
                 let _ = std::fs::rename(&place, folder.join(crate::new_id()));
+            } else if is_there(path) {
+                // Deleted and brought back by its second name, it is the same file still: on Linux a
+                // rename onto it does nothing and says it did.
+                let _ = std::fs::remove_file(&place);
             }
             let _ = std::fs::rename(path, place);
         }
