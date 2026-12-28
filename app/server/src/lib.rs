@@ -299,6 +299,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
         copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default(), shelf: Default::default(), takes: Default::default() };
+    let line = shared.line.clone();
+    shared.library.ask_in_use(Box::new(move || line.in_use()));
     library::clear_aside(&data_folder);
     comics::clear_aside(&data_folder);
     let asker = shared.clone();

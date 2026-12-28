@@ -201,6 +201,15 @@ def blend_in(before, drawn, box):
     return Image.fromarray(np.clip(old * (1.0 - weight) + new * weight + 0.5, 0, 255).astype(np.uint8))
 
 
+def sight(size, box):
+    # type: (Tuple[int, int], Tuple[int, int, int, int]) -> int
+    """How much around a spot of extended() its pass sees (Host.repaint's how["padding"]): 64, or as
+    much as makes its square as large as the canvas holds. The short end of a cut margin saw a corner
+    of the picture alone and drew there what the words name once more."""
+    longer = max(box[2] - box[0], box[3] - box[1])
+    return max(64, (min(size) - longer + 1) // 2)
+
+
 PIECE_OVERLAP = 128
 
 

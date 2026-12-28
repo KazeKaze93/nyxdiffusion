@@ -4,13 +4,14 @@
 //! transaction under library.db.lock, the sheets older than the newest KEEP_SHEETS thrown away
 //! when a new one begins.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use regex::Regex;
 use rusqlite::params;
 use serde_json::{json, Map, Value};
 
-use super::{newest_first, medium_of, picture_file, truthy, whole, Library, Rec, State, Trouble};
+use super::{newest_first, medium_of, picture_file, stays, truthy, whole, Library, Rec, State, Trouble};
 use crate::lockfile::Held;
 use crate::pictures::{self, Pixels};
 use crate::py;
@@ -240,7 +241,7 @@ pub(super) fn files_of(folder: &Path, id: &str) -> Vec<std::path::PathBuf> {
         images.join(format!("{id}.glb")),
         // What is lettered on it in Letter (lettered.rs).
         crate::lettered::file(folder, id),
-        images.join(format!("{id}.letter-damaged.json")),
+        crate::lettered::damaged_file(folder, id),
         // Its depth map, and the eyes repainted for Motion.
         images.join(format!("{id}.depth.png")),
         images.join(format!("{id}.eyes-closed.png")),
@@ -374,11 +375,10 @@ fn next_seq(state: &State) -> Result<i64, Trouble> {
     Ok(most.max(state.order.keys().next_back().copied().unwrap_or(0)) + 1)
 }
 
-/// The pictures of the sheets older than the newest `kept`, drafts not picked and not a parent of
-/// anything. Films, sounds and 3D models are never among them: their stations have nothing to mark one
+/// The pictures of the sheets older than the newest `kept`, but for those `stays` keeps. Films, sounds and 3D models are never among them: their stations have nothing to mark one
 /// as kept with, and what cannot be kept is not deleted by itself. The batch pinned in Results is never among them, nor is a picture brought in
 /// from outside, which counts for no batch either.
-fn older<'a>(state: &'a State, kept: usize, pinned: &str) -> Vec<(&'a String, &'a Rec)> {
+fn older<'a>(state: &'a State, folder: &Path, kept: usize, pinned: &str) -> Vec<(&'a String, &'a Rec)> {
     let parents = state.parents();
     let drafts: Vec<(&String, &Rec)> =
         state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && !rec.is_taken() && rec.medium == "picture").collect();
@@ -390,16 +390,18 @@ fn older<'a>(state: &'a State, kept: usize, pinned: &str) -> Vec<(&'a String, &'
         .chain(trials.into_iter().skip(kept))
         .filter(|(sheet, _)| pinned.is_empty() || sheet.as_str() != Some(pinned))
         .flat_map(|(_, pictures)| pictures)
-        .filter(|(id, rec)| !rec.picked && !parents.contains(*id))
+        .filter(|(id, rec)| !stays(folder, id, rec, &parents))
         .collect()
 }
 
 /// `_prune`: the drafts outside the kept sheets (storage::kept_sheets) lose their files and are
-/// marked gone.
-fn pruned(state: &State, folder: &Path) -> Vec<(String, i64, Map<String, Value>)> {
+/// marked gone. What a job that waits or runs was asked for with (`needed`: a picture, or the batch it
+/// adds to) is left for a later time.
+fn pruned(state: &State, folder: &Path, needed: &HashSet<String>) -> Vec<(String, i64, Map<String, Value>)> {
     let Some(kept) = crate::storage::kept_sheets(folder) else { return Vec::new() };
-    older(state, kept, &crate::storage::pinned(folder))
+    older(state, folder, kept, &crate::storage::pinned(folder))
         .into_iter()
+        .filter(|(id, rec)| !needed.contains(*id) && !rec.sheet.as_str().is_some_and(|sheet| needed.contains(sheet)))
         .map(|(id, rec)| {
             remove_files(folder, id);
             let mut record = whole(rec);
@@ -422,7 +424,7 @@ impl Library {
             Ok(choices
                 .iter()
                 .map(|kept| {
-                    let drafts = if *kept == 0 { Vec::new() } else { older(state, *kept, &pinned) };
+                    let drafts = if *kept == 0 { Vec::new() } else { older(state, &self.folder, *kept, &pinned) };
                     let bytes = drafts.iter().flat_map(|(id, _)| files_of(&self.folder, id)).filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum();
                     (drafts.len(), bytes)
                 })
@@ -570,7 +572,7 @@ impl Library {
             let new_sheet = kind == "draft" && !state.in_order().any(|(_, rec)| rec.sheet == sheet);
             let seq = next_seq(state)?;
             state.put(id.clone(), Rec::of(seq, record.clone()));
-            let mut rows = if new_sheet { pruned(state, &self.folder) } else { Vec::new() };
+            let mut rows = if new_sheet { pruned(state, &self.folder, &self.needed()) } else { Vec::new() };
             rows.insert(0, (id.clone(), seq, record.clone()));
             save(state, rows, &[])?;
             Ok(record.clone())

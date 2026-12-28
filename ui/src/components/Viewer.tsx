@@ -593,8 +593,11 @@ export function Viewer() {
   const drag = useRef<{ x: number; y: number; lens: Lens } | null>(null)
   // Where the last press began: a click that did not move closes the view on the backdrop.
   const press = useRef<{ x: number; y: number } | null>(null)
-  // When the view opened: the second click of the double click that opened it is not a click beside the picture.
-  const openedAt = useRef(performance.now())
+  // Until a press of its own begins: the second click of the double click that opened the view presses nothing in it.
+  const opening = useRef(false)
+  useLayoutEffect(() => {
+    opening.current = !!viewing
+  }, [!!viewing])
   const id = viewing ? viewing.ids[viewing.index] : null
   const versions = useStore((state) => (id ? state.versions[id] : undefined))
   useClosing(made, () => setMade(false), madeInside)
@@ -871,7 +874,7 @@ export function Viewer() {
         const from = press.current
         const moved = !from || Math.hypot(event.clientX - from.x, event.clientY - from.y) > 4
         const target = event.target as HTMLElement
-        if (event.detail > 1 || performance.now() - openedAt.current < 400) return
+        if (event.detail > 1) return
         if (moved || paired || split || target.closest('img, canvas, video, button, a, input, [data-panel]')) return
         view(null)
       }}
@@ -1146,7 +1149,20 @@ export function Viewer() {
   )
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={t('Picture, large')} className="nx-enter absolute inset-0 z-30 flex flex-col bg-canvas">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Picture, large')}
+      className="nx-enter absolute inset-0 z-30 flex flex-col bg-canvas"
+      onMouseDownCapture={(event) => {
+        if (event.detail < 2) opening.current = false
+      }}
+      onClickCapture={(event) => {
+        if (!opening.current || event.detail < 2) return
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+    >
       {stage}
       {hidden && (
         <button

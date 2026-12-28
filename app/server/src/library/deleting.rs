@@ -135,13 +135,7 @@ fn wholes(state: &State, asked: &[String], alone: bool, in_use: &HashSet<String>
 /// How many films and 3D models lose something with these: a film whose start, frame, voice or motion
 /// is one of them can no longer be joined with it, nor made in full; a 3D model not made anew.
 fn used_by(state: &State, ids: &HashSet<&String>) -> usize {
-    const TAKEN: [&str; 7] = ["after", "voice", "voice2", "motion_from", "first", "last", "image"];
-    let of_these = |value: Option<&Value>| matches!(value, Some(Value::String(one)) if ids.contains(one));
-    state
-        .in_order()
-        .filter(|(id, rec)| !rec.gone && matches!(rec.medium, "film" | "mesh") && rec.is_draft() && !ids.contains(id))
-        .filter(|(_, rec)| rec.params().is_some_and(|params| TAKEN.into_iter().any(|key| of_these(params.get(key)))))
-        .count()
+    state.in_order().filter(|(id, rec)| !ids.contains(id) && rec.takes().any(|one| ids.contains(one))).count()
 }
 
 impl Library {
