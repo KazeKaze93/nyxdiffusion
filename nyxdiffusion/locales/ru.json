@@ -14,6 +14,7 @@
   "From the system": "Из системы",
   "Hugging Face answers.": "Hugging Face отвечает.",
   "If this computer goes to the web through a proxy, set it here: it is then used for every download. Later it is in Settings › Connection.": "Если этот компьютер выходит в интернет через прокси, укажите его здесь: через него пойдут все загрузки. Потом он будет в «Настройки › Соединение».",
+  "Not a picture of the Catalog's sites.": "Это не картинка с сайтов Каталога.",
   "Name, if it asks for one": "Имя, если прокси его просит",
   "No proxy": "Без прокси",
   "Own address": "Свой адрес",
