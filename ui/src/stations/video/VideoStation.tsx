@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Dialog } from 'radix-ui'
-import { ArrowRight, Download, Expand, Film, Gauge, Link2, Maximize2, Pencil, Scissors, Volume2, Waves, X } from 'lucide-react'
+import { ArrowRight, Download, Expand, Film, Gauge, Link2, Maximize2, Pencil, Scissors, Trash2, Volume2, Waves, X } from 'lucide-react'
 import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
 import { NoModel } from '@/components/NoModel'
@@ -14,6 +14,7 @@ import { useVariants, VariantsField } from '@/components/Variants'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useStationChoice } from '@/components/ModelPart'
+import { useDeleteMade, useMade } from '@/lib/deleteMade'
 import { t } from '@/lib/i18n'
 import { VIDEO_KITS } from '@/lib/kits'
 import { JobBar } from '@/components/Sheet'
@@ -143,8 +144,10 @@ export function chainOf(id: string, film: Picture, films: Picture[]): { id: stri
   return chain
 }
 
+const filmTitle = (film: Picture) => (film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? '')))
+
 /** One film on a sheet: its first frame, playing without sound while the pointer is on it. */
-function FilmTile({ film, chosen, onOpen, onLarge }: { film: Picture; chosen: boolean; onOpen: () => void; onLarge: () => void }) {
+function FilmTile({ film, chosen, onOpen, onLarge, onKeyDown }: { film: Picture; chosen: boolean; onOpen: () => void; onLarge: () => void; onKeyDown: (event: KeyboardEvent) => void }) {
   const player = useRef<HTMLVideoElement>(null)
   const about = film.video
   return (
@@ -155,6 +158,7 @@ function FilmTile({ film, chosen, onOpen, onLarge }: { film: Picture; chosen: bo
       title={t('Double-click to see it large')}
       onClick={onOpen}
       onDoubleClick={onLarge}
+      onKeyDown={onKeyDown}
       onMouseEnter={() => void player.current?.play().catch(() => undefined)}
       onMouseLeave={() => {
         const element = player.current
@@ -163,7 +167,7 @@ function FilmTile({ film, chosen, onOpen, onLarge }: { film: Picture; chosen: bo
           element.currentTime = 0
         }
       }}
-      aria-label={film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))}
+      aria-label={filmTitle(film)}
       className={cn('group relative overflow-hidden rounded-md border bg-muted outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
         chosen ? 'border-chosen ring-2 ring-chosen' : 'hover:border-foreground/40')}
       style={{ aspectRatio: `${film.width} / ${film.height}`, maxWidth: Math.round((420 * (film.width || 1)) / (film.height || 1)) }}
@@ -259,11 +263,14 @@ function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<voi
 const ROW = 'flex min-h-8 w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground'
 
 /** The film chosen, at the right of the videos: played with its sound, and all that can be done with it. */
-function ChosenFilm({ film, asked, large, onLarge, onClose, onFinish, onFrame, onSound, onLoop, onCarry, chain, onChain, onEnlarge, onSmooth }: {
+function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onFinish, onFrame, onSound, onLoop, onCarry, chain, onChain, onEnlarge, onSmooth }: {
   film: Picture
   /** Chosen by a click: it plays at once, and in a small window the panel is there. The newest one only waits. */
   asked: boolean
+  /** Whether it plays at once: not the one that took the place of a deleted one. */
+  plays: boolean
   large: boolean
+  onDelete: () => void
   onLarge: (large: boolean) => void
   onClose: () => void
   /** Enlarge the film shown by a video upscaler, `scale` times. */
@@ -313,7 +320,7 @@ function ChosenFilm({ film, asked, large, onLarge, onClose, onFinish, onFrame, o
     element.pause()
     element.currentTime = Math.max(0, Math.min(element.duration || 0, element.currentTime + frames / fps))
   }
-  const title = film.params.edit ? t('Edited video') : t('Video, seed {0}', String(film.params.seed ?? ''))
+  const title = filmTitle(film)
   const about = film.video
   const saves: { label: string; href: string; name: string; hint?: string }[] = [
     { label: t('Save the file'), href: api.videoUrl(showing), name: `film-${film.params.seed ?? ''}.mp4` },
@@ -338,7 +345,7 @@ function ChosenFilm({ film, asked, large, onLarge, onClose, onFinish, onFrame, o
         src={api.videoUrl(showing)}
         poster={api.imageUrl(showing, 'full')}
         controls
-        autoPlay={asked}
+        autoPlay={plays}
         preload="metadata"
         loop
         playsInline
@@ -439,6 +446,12 @@ function ChosenFilm({ film, asked, large, onLarge, onClose, onFinish, onFrame, o
           </a>
         ))}
         <SceneWallpaper id={showing} seed={film.params.seed} />
+      </div>
+      <div className="border-t pt-2">
+        <button type="button" className={cn(ROW, 'text-destructive [&>svg]:text-destructive')} title={t('Delete key on a video in the list does the same')}
+          onClick={() => { player.current?.pause(); onDelete() }}>
+          <Trash2 aria-hidden />{t('Delete the video')}
+        </button>
       </div>
       <Dialog.Root open={large} onOpenChange={onLarge}>
         <Dialog.Portal>
@@ -597,6 +610,7 @@ export function VideoStation() {
       localStorage.setItem(FORM_KEY, JSON.stringify({ ...next, prompt: next.prompt }))
       return next
     })
+  const madeChanged = useMade((state) => state.changed)
   const load = useCallback(() => {
     api.videos().then(({ sheets }) => setSheets(sheets), (failed: Error) => setError(failed.message))
   }, [])
@@ -604,7 +618,7 @@ export function VideoStation() {
   const filmsMade = jobs.filter((job) => job.kind === 'video' || job.kind === 'video_upscale' || job.kind === 'video_smooth' || job.kind === 'portrait').map((job) => `${job.id}:${job.done}:${job.state}`).join(',')
   useEffect(() => {
     load()
-  }, [load, filmsMade])
+  }, [load, filmsMade, madeChanged])
 
   const join = useCallback(async (groups: Picture[][]) => {
     setJoining(true)
@@ -628,7 +642,18 @@ export function VideoStation() {
     }
   }, [sheets, join])
 
-  const allFilms = sheets.flatMap((sheet) => sheet.pictures)
+  const allFilms = useMemo(() => sheets.flatMap((sheet) => sheet.pictures), [sheets])
+  const [moved, setMoved] = useState('') // the film that took the place of a deleted one
+  const deleting = useDeleteMade('data-film', allFilms, (ids, next) => {
+    const without = (id: string) => (ids.includes(id) ? '' : id)
+    if (form) setForm({ motion: without(form.motion), voice: without(form.voice), voice2: without(form.voice2) })
+    setAfter(without)
+    setLarge(false)
+    if (open) {
+      setMoved(next?.id ?? '')
+      setOpen(next)
+    }
+  })
   // The film as it is now, not as it was when it was chosen: its full version may come meanwhile.
   const inPanel = open ? allFilms.find((film) => film.id === open.id) ?? open : allFilms[0]
   const filmJobs = jobs.filter((job) => (job.kind === 'video' || job.kind === 'video_upscale' || job.kind === 'video_smooth' || job.kind === 'portrait') && (job.state === 'waiting' || job.state === 'running'))
@@ -679,7 +704,8 @@ export function VideoStation() {
               {/* The newest batch stands large, two in a row; the older ones are smaller. */}
               <div className={cn('grid gap-3', index ? 'grid-cols-[repeat(auto-fill,minmax(180px,1fr))]' : sheet.pictures.length > 1 ? 'grid-cols-[repeat(auto-fit,minmax(max(240px,calc(50%_-_6px)),1fr))]' : 'grid-cols-[minmax(0,640px)]')}>
                 {sheet.pictures.map((film) => (
-                  <FilmTile key={film.id} film={film} chosen={film.id === inPanel?.id} onOpen={() => setOpen(film)} onLarge={() => { setOpen(film); setLarge(true) }} />
+                  <FilmTile key={film.id} film={film} chosen={film.id === inPanel?.id} onOpen={() => { setMoved(''); setOpen(film) }} onLarge={() => { setMoved(''); setOpen(film); setLarge(true) }}
+                    onKeyDown={(event) => deleting.onKey(event, film, filmTitle(film))} />
                 ))}
               </div>
             </section>
@@ -793,7 +819,7 @@ export function VideoStation() {
     }
   }
   const player = inPanel && !editing && (
-    <ChosenFilm key={inPanel.id} film={inPanel} asked={!!open} large={large} onLarge={setLarge} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
+    <ChosenFilm key={inPanel.id} film={inPanel} asked={!!open} plays={!!open && moved !== inPanel.id} onDelete={() => deleting.remove(inPanel, filmTitle(inPanel))} large={large} onLarge={setLarge} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
       onSound={(id, sound) => void putSound(id, sound)} onLoop={makeLoop}
       onCarry={canCarry ? setAfter : undefined}
       chain={chainOf(inPanel.id, inPanel, allFilms).length} onChain={(id) => void joinChain(id)} onEnlarge={(id, scale) => void enlarge(id, scale)}
@@ -816,6 +842,7 @@ export function VideoStation() {
         </aside>
         {shown()}
         {player}
+        {deleting.dialog}
       </div>
     )
   }
@@ -1012,6 +1039,7 @@ export function VideoStation() {
       </aside>
       {shown(stage)}
       {player}
+      {deleting.dialog}
     </div>
   )
 }

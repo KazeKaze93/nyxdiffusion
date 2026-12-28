@@ -68,6 +68,7 @@ pub mod locales;
 pub mod page;
 pub mod page_settings;
 pub mod importing;
+pub mod rereading;
 pub mod picture_read;
 pub mod character_sheet;
 pub mod collage;
@@ -257,6 +258,7 @@ struct Shared {
     edits: Arc<edits::Edits>,
     watching: Arc<watching::Watching>,
     exports: Arc<export::Exports>,
+    rereading: Arc<rereading::Rereading>,
 }
 
 impl Shared {
@@ -287,7 +289,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))) };
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default() };
+    library::clear_aside(&data_folder);
     if shared.edits.watched() {
         watch_edits(&shared);
     }
@@ -331,6 +334,12 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/picture/versions"), get(library_versions))
         .route(&format!("{PREFIX}/picture/qr"), get(picture_qr))
         .route(&format!("{PREFIX}/library/search"), axum::routing::post(library_search))
+        .route(&format!("{PREFIX}/library/delete"), axum::routing::post(library_delete))
+        .route(&format!("{PREFIX}/library/restore"), axum::routing::post(library_restore))
+        .route(&format!("{PREFIX}/library/reread"), get(reread_told).post(reread_look))
+        .route(&format!("{PREFIX}/library/reread/write"), axum::routing::post(reread_write))
+        .route(&format!("{PREFIX}/library/reread/stop"), axum::routing::post(reread_stop))
+        .route(&format!("{PREFIX}/library/reread/back"), axum::routing::post(reread_back))
         .route(&format!("{PREFIX}/stats"), get(library_stats))
         .route(&format!("{PREFIX}/storage"), get(storage_list))
         .route(&format!("{PREFIX}/storage/keep"), axum::routing::post(storage_keep))
@@ -3067,6 +3076,85 @@ async fn library_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(S
     .await;
     match answer {
         Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /library/delete: one film, sound or 3D model.
+async fn library_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (line, given) = (shared.line.clone(), object_of(&body));
+    match ask_library(&shared, move |library, _| library.answer_delete(&given, &|id| line.uses(id))).await {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+async fn library_restore(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    match ask_library(&shared, move |library, _| library.answer_restore(&given)).await {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// GET /library/reread: how the reading anew stands.
+async fn reread_told(State(shared): State<Shared>) -> Response {
+    let rereading = shared.rereading.clone();
+    match ask_library(&shared, move |library, _| Ok(rereading.told(library.with_former()?))).await {
+        Ok(told) => answered(200, told),
+        Err(response) => response,
+    }
+}
+
+/// POST /library/reread {"ids"}: look what the files of these pictures, or of all brought in, say.
+async fn reread_look(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let asked = object_of(&body).get("ids").and_then(Value::as_array).map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>());
+    if !shared.rereading.begin() {
+        return answered(409, json!({"error": "Pictures are being read anew already."}));
+    }
+    let world = shared.clone();
+    tokio::task::spawn_blocking(move || {
+        let (library, packs) = (&world.library, world.packs());
+        let originals = world.watching.originals();
+        let reader = rereading::Reader {
+            folder: &world.config.data,
+            clean: &|given| request::clean_here(given, &facts, &library.cards, &packs),
+            named: &|key, name| picture_read::here_name(&facts, &world.config.data, key, Some(name)),
+            originals: &originals,
+        };
+        world.rereading.look(library, asked.as_deref(), &reader);
+    });
+    reread_told(State(shared)).await
+}
+
+/// POST /library/reread/write {"run"}: what that look found, written.
+async fn reread_write(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    if !shared.rereading.begin_writing(&importing::text_or_empty(object_of(&body).get("run"))) {
+        return answered(409, json!({"error": "The pictures have to be looked through again first."}));
+    }
+    let world = shared.clone();
+    tokio::task::spawn_blocking(move || world.rereading.write(&world.library));
+    reread_told(State(shared)).await
+}
+
+async fn reread_stop(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
+    shared.rereading.stop();
+    reread_told(State(shared)).await
+}
+
+/// POST /library/reread/back {"run"}: the values the pictures had before; without a run, of all.
+async fn reread_back(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    if shared.rereading.at_work() {
+        return answered(409, json!({"error": "Pictures are being read anew already."}));
+    }
+    let run = importing::text_or_empty(object_of(&body).get("run"));
+    match ask_library(&shared, move |library, _| library.unpatch(&run)).await {
+        Ok(back) => answered(200, json!({"back": back})),
         Err(response) => response,
     }
 }

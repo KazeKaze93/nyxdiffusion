@@ -12,6 +12,7 @@ import type { Seed } from '@/lib/seeds'
 import { Field, Select, SliderField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { useStationChoice } from '@/components/ModelPart'
+import { useDeleteMade, useMade } from '@/lib/deleteMade'
 import { t } from '@/lib/i18n'
 import { SPEECH_KITS } from '@/lib/kits'
 import { cn } from '@/lib/utils'
@@ -155,6 +156,7 @@ export function AudioStation() {
       return next
     })
   useStationChoice('audio', sound && form ? modelsOf(sound, form.mode).map((one) => one.name) : [], (name) => setForm(form?.mode === 'speech' ? { speaker: name } : { model: name }))
+  const madeChanged = useMade((state) => state.changed)
   const load = useCallback(() => {
     api.sounds().then(({ sheets }) => setSheets(sheets), (failed: Error) => setError(failed.message))
   }, [])
@@ -162,9 +164,11 @@ export function AudioStation() {
   const soundsMade = jobs.filter((job) => job.kind === 'audio').map((job) => `${job.id}:${job.done}:${job.state}`).join(',')
   useEffect(() => {
     load()
-  }, [load, soundsMade])
+  }, [load, soundsMade, madeChanged])
 
-  const heard = useMemo(() => new Map((found ?? []).flatMap((sheet) => sheet.pictures).map((one) => [one.id, one])), [found])
+  const all = useMemo(() => (found ?? []).flatMap((sheet) => sheet.pictures), [found])
+  const heard = useMemo(() => new Map(all.map((one) => [one.id, one])), [all])
+  const deleting = useDeleteMade('data-sound', all, (ids) => ids.includes(player.id) && player.empty())
 
   if (!sound || !form) return <main className="flex-1" />
   const speaking = form.mode === 'speech'
@@ -415,10 +419,11 @@ export function AudioStation() {
         {!found ? null : sheets.length === 0 ? (
           <EmptyState icon={AudioLines} title={t('No sounds yet')}>{t('The sounds you make come here, newest first.')}</EmptyState>
         ) : (
-          sheets.map((sheet, index) => <SoundBatch key={sheet.id} sheet={sheet} newest={index === 0} player={player}
+          sheets.map((sheet, index) => <SoundBatch key={sheet.id} sheet={sheet} newest={index === 0} player={player} deleting={deleting}
             onVoice={hearing.length ? takeVoice : undefined} voiceOf={nameOf} />)
         )}
         <audio ref={player.element} hidden />
+        {deleting.dialog}
       </main>
     </div>
   )

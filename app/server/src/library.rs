@@ -22,6 +22,10 @@ use crate::lockfile::Held;
 use crate::words::{plain, Words};
 
 mod adding;
+mod deleting;
+mod patching;
+pub use patching::Patch;
+pub use deleting::clear_aside;
 pub use adding::{can_remake, beside_ending, Beside, chunk_of, describe, read_parameters, read_parameters_with_other, token, unquoted, CardOf, Keep, Made, CHUNK, THUMB_SIDE};
 
 pub const KEEP_SHEETS: usize = 12;

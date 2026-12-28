@@ -73,6 +73,7 @@ import type {
   SheetRequest,
   Stats,
   LibraryFound,
+  Rereading,
   LibraryQuery,
   MusicSeen,
   Stroke,
@@ -632,6 +633,16 @@ export const api = {
   searchLibrary: (query: LibraryQuery) => post<LibraryFound>('/library/search', query),
   /** The ids of all a search finds, the newest version of each picked one. */
   libraryIds: (query: LibraryQuery) => post<{ ids: string[]; total: number }>('/library/search', { ...query, ids: true }),
+  /** One video, sound or 3D model deleted. `ask`: what the user should know before; asked again with `sure`. */
+  deleteMade: (id: string, sure: boolean) =>
+    post<{ ask?: { versions: number; used: number }; deleted?: string[]; binned?: boolean; undo?: string }>('/library/delete', { id, sure }),
+  restoreMade: (undo: string) => post<Record<string, never>>('/library/restore', { undo }),
+  /** The data of imported pictures read anew: a look at these, or at all; then what it found written. */
+  reread: (ids?: string[]) => post<Rereading>('/library/reread', ids ? { ids } : {}),
+  rereading: () => get<Rereading>('/library/reread'),
+  rereadWrite: (run: string) => post<Rereading>('/library/reread/write', { run }),
+  rereadStop: () => post<Rereading>('/library/reread/stop', {}),
+  rereadBack: (run: string) => post<{ back: number }>('/library/reread/back', { run }),
   /** Open the data folder on the host's machine: only from that machine, and only where the host allows it. */
   openFolder: () => post<Record<string, never>>('/folder/open', {}),
   /** One of the data folder's own: made first when there is none. */

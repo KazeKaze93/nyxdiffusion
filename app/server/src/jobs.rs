@@ -292,6 +292,19 @@ impl Line {
         self.with(|jobs| jobs.iter().any(|job| matches!(job.state.as_str(), "waiting" | "running" | "paused")))
     }
 
+    /// Whether a job that waits or runs was asked for with this picture, film, sound or model.
+    pub fn uses(&self, id: &str) -> bool {
+        fn names(value: &Value, id: &str) -> bool {
+            match value {
+                Value::String(one) => one == id,
+                Value::Array(all) => all.iter().any(|one| names(one, id)),
+                Value::Object(all) => all.values().any(|one| names(one, id)),
+                _ => false,
+            }
+        }
+        self.with(|jobs| jobs.iter().any(|job| !job.finished() && job.request.values().any(|value| names(value, id))))
+    }
+
     /// A remembered job by its id (`Queue.get`), as it is now.
     pub fn get(&self, id: &str) -> Option<Job> {
         self.with(|jobs| jobs.iter().find(|job| job.id == id).cloned())
