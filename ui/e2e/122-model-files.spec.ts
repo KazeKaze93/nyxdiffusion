@@ -57,6 +57,36 @@ test('[MODEL-075] a model copied into its folder while the program is open is on
   }).toPass({ timeout: 20000 })
 })
 
+test('[MODEL-087] a new LoRA and a new checkpoint are known to the chip of the prompt and to the list of models too, with no reload', async ({ page }) => {
+  const late = join(MODELS, 'checkpoints', 'came_later_too.safetensors')
+  // The stand-in engine always lists its own two checkpoints; a real one lists the folder.
+  await page.route('**/nyxdiffusion/options*', async (route: Route) => {
+    const response = await route.fetch()
+    const options = await response.json()
+    if (fs.existsSync(late)) options.models.push('came_later_too.safetensors')
+    await route.fulfill({ response, json: options })
+  })
+  try {
+    await open(page)
+    await goTo(page, 'Generate')
+    const words = page.getByLabel('Prompt', { exact: true })
+    await words.fill('a coat, <lora:came_later:0.6>')
+    await words.blur()
+    const chip = page.getByRole('button', { name: /^came_later 0\.60/ })
+    await expect(chip).toHaveAttribute('title', /^Not in the engine's LoRA folders/)
+    put(lora('came_later'), LORA)
+    put(late, ['conditioner.embedders.1.model.ln_final.weight', 'model.diffusion_model.out.0.weight'])
+    // The shelf is opened at once: a look so soon after the start is put off, not lost.
+    await shelf(page)
+    await expect(tile(page, 'came_later')).toBeVisible()
+    await expect(chip).toHaveAttribute('title', /^Weight and trigger words/, { timeout: 15000 })
+    await page.locator('header').getByText('fake-a.safetensors').click()
+    await expect(page.getByText(/came.later.too/).first()).toBeVisible()
+  } finally {
+    fs.rmSync(late, { force: true })
+  }
+})
+
 test('[MODEL-076] a model is deleted from its details, with what lies beside it, and Undo brings it back', async ({ page }) => {
   // The bin of this computer is not touched by the tests: a folder stands for it.
   const aside = `${lora('gone_a')}.aside`

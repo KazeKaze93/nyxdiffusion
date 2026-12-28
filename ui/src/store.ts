@@ -2188,9 +2188,15 @@ ${one.name}`, one])) } }))
     modelsSeen: 0,
 
     lookForModels: async (now = false) => {
-      if (!get().options || (!now && Date.now() - modelsLooked < LOOK_MODELS_MS)) return
-      modelsLooked = Date.now()
+      if (!get().options) return
       window.clearTimeout(modelsAgain)
+      const since = Date.now() - modelsLooked
+      if (!now && since < LOOK_MODELS_MS) {
+        // Put off, never left out: the shelf may show a file the other lists do not know yet.
+        modelsAgain = window.setTimeout(() => void get().lookForModels(), LOOK_MODELS_MS - since + 50)
+        return
+      }
+      modelsLooked = Date.now()
       try {
         const { rev } = await api.modelsRev()
         if (rev === modelsRev && !now) return
