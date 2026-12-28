@@ -148,6 +148,8 @@ interface State {
   pickKits: (ids: KitId[]) => void
   /** Bytes of the video card's memory, said with the sets; 0: not known. */
   cardMemory: number
+  /** Bytes of the computer's own memory; 0: not known. */
+  systemMemory: number
   /** Whether the dialog of a draft post on Civitai is open. */
   draftOpen: boolean
   setDraftOpen: (open: boolean) => void
@@ -1251,10 +1253,11 @@ ${one.name}`, one])) } }))
     kitsPicked: [],
     pickKits: (kitsPicked) => set({ kitsPicked }),
     cardMemory: 0,
+    systemMemory: 0,
     readKits: async () => {
       try {
-        const { kits, free, memory } = await api.kits()
-        set({ kits, kitsFree: free ?? null, cardMemory: memory ?? 0, kitsError: '' })
+        const { kits, free, memory, ram } = await api.kits()
+        set({ kits, kitsFree: free ?? null, cardMemory: memory ?? 0, systemMemory: ram ?? 0, kitsError: '' })
       } catch (error) {
         set({ kitsError: (error as Error).message })
       }

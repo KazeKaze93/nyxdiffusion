@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronRight, Copy, Download, ExternalLink, FolderOpen, RotateCw, ShieldCheck, Trash2 } from 'lucide-react'
 
 import { api } from '@/api'
@@ -7,10 +7,11 @@ import { Button, FOCUS } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/controls'
 import { shortSize } from '@/lib/civitai'
 import { t } from '@/lib/i18n'
-import { KIT_WORDS, STARTER_WORDS, kitMemory, kitMissing, kitSizes, kitState } from '@/lib/kits'
+import { KIT_WORDS, STARTER_WORDS, kitMemory, kitMissing, kitRam, kitSizes, kitState } from '@/lib/kits'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
+import { KeyButton } from '@/stations/civitai/KeyButton'
 import type { Kit, KitId, Picture } from '@/types'
 
 /* The one way a model that is missing is installed: what it is for, its size, one
@@ -230,6 +231,20 @@ function KitCare({ kit }: { kit: Kit }) {
   )
 }
 
+/** A set Hugging Face gives only to an account that accepted its licence: where that is done, and the token. */
+function Gated({ kit }: { kit: Kit }) {
+  const token = useRef<HTMLButtonElement>(null)
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-snug text-muted-foreground">
+      <p>
+        {t('Its author gives the files to those who accepted the licence on the model’s page. Accept it there, then set your Hugging Face token here.')}{' '}
+        <a href={kit.files[0].page.replace(/\/blob\/.*$/, '')} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t('The model’s page')}</a>
+      </p>
+      <span className="-ml-2"><KeyButton site="huggingface" trigger={token} /></span>
+    </div>
+  )
+}
+
 /** The installer of one set. `bare`: without its heading, inside a section that has one. `starter`:
  * offered to one who has no model yet: the one button, without the folders and the files by hand.
  * `row`: one of a list, its button at the right and never the main one. */
@@ -238,6 +253,7 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
   const failed = useStore((state) => state.kitsError)
   const downloads = useStore((state) => state.downloads)
   const card = useStore((state) => state.cardMemory)
+  const systemMemory = useStore((state) => state.systemMemory)
   const [problem, setProblem] = useState('')
   const [asking, setAsking] = useState(false)
   const [byHand, setByHand] = useState(false)
@@ -272,7 +288,9 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
   }
   const wrong = problem || now.error
   const memory = kitMemory(kit, card)
-  const needs = memory.line && <p className={memory.short ? 'text-warning' : undefined}>{memory.line}</p>
+  const ram = kitRam(kit, systemMemory)
+  const needs = [memory, ram].some((one) => one.line) && [memory, ram].map((one, index) => one.line && <p key={index} className={one.short ? 'text-warning' : undefined}>{one.line}</p>)
+  const gate = kit.gated && now.state !== 'ready' && <Gated kit={kit} />
   const licence =
     kit.licenseUrl || kit.license === 'other' ? (
       <a href={kit.licenseUrl || kit.files[0].page} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
@@ -298,6 +316,7 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
         <p>{words.about}</p>
         {needs}
         <KitFacts kit={kit} />
+        {gate}
         <span className="flex-1" aria-hidden />
         <div className="flex flex-col gap-0.5">
           <p className="tabular-nums text-foreground">{kit.name} · {kitSizes(kit)}</p>
@@ -356,6 +375,7 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
       </p>
       {needs && <div className="text-xs text-muted-foreground">{needs}</div>}
       <KitFacts kit={kit} />
+      {gate}
       {/* Of cards in a row the buttons stand on one line. */}
       {starter && <span className="flex-1" aria-hidden />}
       {now.state === 'ready' ? (

@@ -145,6 +145,9 @@ class Host(object):
     def card_memory(self):
         return 0
 
+    def system_memory(self):
+        return 0
+
     def batches(self):
         return self.spec["batches"]
 

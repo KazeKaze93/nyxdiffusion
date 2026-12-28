@@ -112,6 +112,13 @@ pub struct Kit {
     /// The gigabytes of video memory it asks for, where that is known.
     #[serde(default)]
     memory: u64,
+    /// The gigabytes of the computer's own memory it asks for, where that is more than any computer has.
+    #[serde(default)]
+    ram: u64,
+    /// Whether the Hub gives its files only to an account that accepted the licence on the model's
+    /// page. It lists no sha256 of such files to a stranger either: one without it here is held to its size.
+    #[serde(default)]
+    gated: bool,
     /// Whether every file of it that is on the Hub is on ModelScope too.
     #[serde(default)]
     mirror: bool,
@@ -287,7 +294,7 @@ fn shown(kit: &Kit, all: &[Kit], facts: &Value) -> Value {
                "page": file.page()})
     }).collect();
     let size: u64 = kit.files.iter().map(|file| file.size).sum();
-    json!({"id": kit.id, "name": kit.name, "license": kit.license, "licenseUrl": kit.license_url, "size": size, "missing": missing, "memory": kit.memory, "mirror": kit.mirror,
+    json!({"id": kit.id, "name": kit.name, "license": kit.license, "licenseUrl": kit.license_url, "size": size, "missing": missing, "memory": kit.memory, "ram": kit.ram, "gated": kit.gated, "mirror": kit.mirror,
            "facts": kit.facts, "ready": files.iter().all(|file| file["here"] == json!(true)), "files": files})
 }
 
@@ -326,7 +333,7 @@ pub fn answer_list(facts: &Value, data: &Path) -> Value {
     let folder = kits.iter().flat_map(|kit| &kit.files).find_map(|file| file.folders(facts).into_iter().next());
     let free = folder.as_deref().and_then(crate::storage::free_space);
     json!({"kits": kits.iter().map(|kit| shown(kit, &kits, facts)).collect::<Vec<_>>(), "free": free,
-           "memory": facts.get("cardMemory").and_then(Value::as_u64).unwrap_or(0)})
+           "memory": facts.get("cardMemory").and_then(Value::as_u64).unwrap_or(0), "ram": facts.get("systemMemory").and_then(Value::as_u64).unwrap_or(0)})
 }
 
 /// The files of the kits that are here, and the folder the first of them goes to.
@@ -717,6 +724,9 @@ mod tests {
                 assert!(file.size > 0 && !file.path.split('/').any(|part| part.is_empty() || part.starts_with('.')), "{}", file.path);
                 assert!(file.also.iter().all(|size| *size >= TELLING && *size != file.size), "{}", file.path);
                 assert_eq!(crate::downloads::safe_name(file.name()), file.name(), "a name a disk takes");
+                if kit.gated && file.sha256.is_empty() {
+                    continue;
+                }
                 assert!(file.sha256.len() == 64 && file.sha256.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()), "{}: held to its sha256", file.path);
             }
         }

@@ -42,6 +42,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'sound-effects': { title: t('Sounds by words'), about: t('Audio › Sounds and music: rain, steps, a door, up to 30 seconds. Told in English or Chinese.') },
   'video-words': { title: t('Video from words'), about: t('Wan 2.2 14B: 5-second videos without sound, with fast LoRAs for drafts.') },
   'video-picture': { title: t('Video from a picture'), about: t('Wan 2.2 14B: starts on your picture, ends on it, or goes from one to another. With fast LoRAs for drafts.') },
+  'video-ltx': { title: t('Video with sound'), about: t('LTX-2.5: videos of up to 15 seconds with sound and speech, from words or from a picture.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
   photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
   krea: { title: t('Large, for detail and style'), about: t('Pictures from a detailed description, photographed or drawn, with readable lettering in them.') },
@@ -57,7 +58,7 @@ export const SPEECH_KITS = ['speech', 'speech-supertonic', 'speech-omnivoice', '
   'speech-moss', 'speech-higgs', 'speech-kitten-full', 'speech-voxtral', 'speech-fish', 'speech-breeze'] as const satisfies readonly KitId[]
 
 /** The video models offered in the Video station while there is none. */
-export const VIDEO_KITS = ['video-words', 'video-picture'] as const satisfies readonly KitId[]
+export const VIDEO_KITS = ['video-words', 'video-picture', 'video-ltx'] as const satisfies readonly KitId[]
 
 /** The models offered while there is none, in this order (Compose, Starters). */
 export const STARTERS = ['anime', 'photo', 'krea', 'edit', 'light'] as const satisfies readonly KitId[]
@@ -76,6 +77,7 @@ export const KIT_PROMPTS: Partial<Record<KitId, string>> = {
   light: t('Short descriptions separated by commas: who or what, the surroundings, the light, the style.'),
   'video-words': t('Describe the scene and the movement in plain words. The more detail there is, the richer the video.'),
   'video-picture': t('Describe in plain words how the picture comes to life: who moves and how. The more detail there is, the richer the video.'),
+  'video-ltx': t('Describe the scene, the movement and the camera in plain words, then what is heard. What someone says goes into Spoken words, or into the prompt in quotation marks.'),
 }
 
 export interface KitState {
@@ -139,6 +141,16 @@ export function kitMemory(kit: Kit, card: number): { line: string; short: boolea
   return card && gb < kit.memory - 0.6
     ? { line: t('Needs about {0} GB of video memory, this card has {1}: it may be slow or fail.', kit.memory, Math.round(gb)), short: true }
     : { line: t('Needs about {0} GB of video memory.', kit.memory), short: false }
+}
+
+/** What a set asks of the computer's own memory, and whether the one here has less; '' when it asks nothing special. */
+export function kitRam(kit: Kit, memory: number): { line: string; short: boolean } {
+  if (!kit.ram) return { line: '', short: false }
+  const gb = memory / 1024 ** 3
+  // 48 GB in the shop is a little less to the system.
+  return memory && gb < kit.ram * 0.95
+    ? { line: t('Needs about {0} GB of RAM, this computer has {1}: it may be very slow or fail.', kit.ram, Math.round(gb)), short: true }
+    : { line: t('Needs about {0} GB of RAM.', kit.ram), short: false }
 }
 
 /** What is still to come, as its button says it. */

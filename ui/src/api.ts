@@ -815,7 +815,7 @@ export const api = {
   transferLook: (folder: string) => post<TransferLook>('/transfer/look', { folder }),
   transferTake: (folder: string, parts: TransferPart[]) => post<Partial<Record<TransferPart, number>> & { leftOut: number }>('/transfer/take', { folder, parts }),
   transferDisconnect: (folder: string) => post<Record<string, never>>('/transfer/disconnect', { folder }),
-  kits: () => get<{ kits: Kit[]; free: number | null; memory?: number }>('/kits'),
+  kits: () => get<{ kits: Kit[]; free: number | null; memory?: number; ram?: number }>('/kits'),
   installKit: (id: KitId, from?: 'modelscope') => post<{ jobs: CivitaiDownload[] }>('/kits/install', { id, from }),
   /** Several sets together: counted, fetched, stopped with what came kept, given up. */
   planKits: (ids: KitId[]) => post<KitPlan>('/kits/plan', { ids }),
