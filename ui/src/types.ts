@@ -1259,6 +1259,8 @@ export interface Sheet {
   deletable?: number
   /** Which pictures those are. */
   deletes?: string[]
+  /** All of it was brought in from outside: it takes no place among the kept ones. */
+  taken?: boolean
 }
 
 /** What the data folder holds, counted when Statistics is opened. */

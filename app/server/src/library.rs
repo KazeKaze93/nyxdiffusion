@@ -336,6 +336,11 @@ impl Rec {
         self.source == "watched"
     }
 
+    /// Brought in from outside: it takes no place among the batches made here and is not deleted by itself.
+    fn is_taken(&self) -> bool {
+        self.imported
+    }
+
     fn params(&self) -> Option<&Map<String, Value>> {
         self.body.as_ref()?.get("params")?.as_object()
     }
@@ -829,7 +834,8 @@ fn newest_first<'a>(drafts: Vec<(&'a String, &'a Rec)>) -> Vec<(Value, Vec<(&'a 
     ranked.into_iter().map(|(_, entry)| entry).collect()
 }
 
-/// The newest `limit` sheets; the pinned one after them where it is older.
+/// The newest `limit` sheets made here and as many of pictures brought in ("taken"), which are counted
+/// apart and never deleted by themselves; the pinned one after them where it is older.
 fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value> {
     let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
     let parents = state.parents();
@@ -839,13 +845,18 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
             finished.insert(rec.parent.as_str(), (id.as_str(), rec.params().map_or("finished", made_by)));
         }
     }
+    let mut ranks = [0usize; 2];
     newest_first(drafts)
         .into_iter()
-        .enumerate()
-        .map(|(at, (sheet, pictures))| (at, !pinned.is_empty() && sheet.as_str() == Some(pinned), sheet, pictures))
-        .filter(|(at, held, _, _)| *at < limit.max(1) || *held)
-        .map(|(_, held, sheet, pictures)| {
-            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || rec.picked || parents.contains(*id))).map(|(id, _)| *id).collect();
+        .map(|(sheet, pictures)| {
+            let taken = pictures.iter().all(|(_, rec)| rec.is_taken());
+            let rank = &mut ranks[usize::from(taken)];
+            *rank += 1;
+            (*rank <= limit.max(1), !pinned.is_empty() && sheet.as_str() == Some(pinned), taken, sheet, pictures)
+        })
+        .filter(|(near, held, ..)| *near || *held)
+        .map(|(_, held, taken, sheet, pictures)| {
+            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || rec.is_taken() || rec.picked || parents.contains(*id))).map(|(id, _)| *id).collect();
             let created = pictures[0].1.body.as_ref().and_then(|body| body.get("created")).cloned().unwrap_or(Value::Null);
             let listed: Vec<Value> = pictures
                 .iter()
@@ -862,7 +873,11 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
                     Value::Object(record)
                 })
                 .collect();
-            json!({"id": sheet, "created": created, "pictures": listed, "deletable": deletes.len(), "deletes": deletes})
+            let mut shown = json!({"id": sheet, "created": created, "pictures": listed, "deletable": deletes.len(), "deletes": deletes});
+            if taken {
+                shown["taken"] = json!(true);
+            }
+            shown
         })
         .collect()
 }

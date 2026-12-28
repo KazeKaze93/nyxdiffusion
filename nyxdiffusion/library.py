@@ -454,12 +454,13 @@ class Library(object):
         # type: () -> int
         """Throw away the drafts of the sheets outside the kept ones (kept_sheets()): their files go,
         their records stay marked "gone". What survives_pruning() keeps stays whole. Says how many
-        were thrown away; the caller holds the lock and saves the index."""
+        were thrown away; the caller holds the lock and saves the index. A picture brought in from
+        outside counts for no sheet and is never among them (taken())."""
         kept = kept_sheets(self.folder)
         if kept is None:
             return 0
         drafts = [record for record in self._records.values()
-                  if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record)]
+                  if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and not taken(record)]
         pinned = pinned_sheet(self.folder)
         older = [pictures for medium in MEDIA
                  for sheet, pictures in newest_first([one for one in drafts if medium_of(one) == medium])[kept:]
@@ -874,7 +875,8 @@ class Library(object):
         would throw away once the sheet is no longer among the newest KEEP_SHEETS
         (survives_pruning(), as the pruning itself). A film or a sound has "finished": the id of
         its newest finished version ("" for none); a picture has it in "final", and in "last"
-        what made it, as in tray()."""
+        what made it, as in tray(). Sheets of pictures brought in from outside ("taken") are counted
+        apart, as many of them at most, and nothing of them is thrown away."""
         with self._lock:
             records = [dict(record) for record in self._records.values()
                        if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and medium_of(record) == medium]
@@ -894,12 +896,20 @@ class Library(object):
         pinned = pinned_sheet(self.folder)
         ranked = newest_first(records)
         # The pinned one stands after them where it is older than they are.
-        latest = ranked[:max(1, int(limit))] + [entry for entry in ranked[max(1, int(limit)):] if pinned and entry[0] == pinned]
+        latest, ranks = [], {True: 0, False: 0}
+        for sheet, pictures in ranked:
+            of = all(taken(picture) for picture in pictures)
+            ranks[of] += 1
+            if ranks[of] <= max(1, int(limit)) or (pinned and sheet == pinned):
+                latest.append((sheet, pictures, of))
         held = lambda sheet: bool(pinned) and sheet == pinned  # nothing of it is thrown away
-        return [{"id": sheet, "created": pictures[0]["created"], "pictures": pictures,
-                 "deletable": sum(1 for picture in pictures if not (held(sheet) or survives_pruning(picture, parents))),
-                 "deletes": [picture["id"] for picture in pictures if not (held(sheet) or survives_pruning(picture, parents))]}
-                for sheet, pictures in latest]
+        found = []
+        for sheet, pictures, of in latest:
+            deletes = [picture["id"] for picture in pictures if not (held(sheet) or taken(picture) or survives_pruning(picture, parents))]
+            found.append({"id": sheet, "created": pictures[0]["created"], "pictures": pictures, "deletable": len(deletes), "deletes": deletes})
+            if of:
+                found[-1]["taken"] = True
+        return found
 
     def cleared(self, picture_id):
         # type: (str) -> bool
@@ -1066,6 +1076,13 @@ def survives_pruning(record, parents):
     finished, fixed or offered from it (its id is among `parents`, Library._parents()). The one
     rule the pruning keeps by, and the one the page's count of what would go is made by."""
     return bool(record.get("picked")) or record["id"] in parents
+
+
+def taken(record):
+    # type: (Dict[str, Any]) -> bool
+    """Whether this picture was brought in from outside: it takes no place among the sheets made here
+    and is never thrown away by itself."""
+    return "imported" in (record.get("params") or {})
 
 
 def watched(record):

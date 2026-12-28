@@ -38,7 +38,7 @@ KNOWN_NAMES = {
         "euler": "Euler", "euler_ancestral": "Euler a", "heun": "Heun", "dpm_2": "DPM2",
         "dpm_2_ancestral": "DPM2 a", "lms": "LMS", "dpm_fast": "DPM fast", "dpm_adaptive": "DPM adaptive",
         "dpmpp_2s_ancestral": "DPM++ 2S a", "dpmpp_sde": "DPM++ SDE", "dpmpp_2m": "DPM++ 2M",
-        "dpmpp_2m_sde": "DPM++ 2M SDE", "dpmpp_3m_sde": "DPM++ 3M SDE", "ddim": "DDIM", "uni_pc": "UniPC",
+        "dpmpp_2m_sde": "DPM++ 2M SDE", "dpmpp_2m_sde_heun": "DPM++ 2M SDE Heun", "dpmpp_3m_sde": "DPM++ 3M SDE", "ddim": "DDIM", "uni_pc": "UniPC",
         "lcm": "LCM", "restart": "Restart",
         # reForge's own, which NyxDiffusion's engine adds (nyxdiffusion/reforge_samplers.py)
         "euler_a2": "Euler A2", "euler_dy": "Euler Dy", "euler_smea_dy": "Euler SMEA Dy", "euler_negative": "Euler Negative",
@@ -55,7 +55,7 @@ KNOWN_NAMES = {
         "polyexponential": "Polyexponential", "sinusoidal_sf": "Sinusoidal SF", "invcosinusoidal_sf": "Invcosinusoidal SF",
         "react_cosinusoidal_dynsf": "React Cosinusoidal DynSF", "cosine": "Cosine", "cosexpblend": "Cosine-exponential Blend",
         "phi": "Phi", "laplace": "Laplace", "karras_dynamic": "Karras Dynamic", "turbo": "Turbo",
-        "align_your_steps_32": "Align Your Steps 32",
+        "align_your_steps_32": "Align Your Steps 32", "linear_quadratic": "Linear Quadratic",
     },
 }  # type: Dict[str, Dict[str, str]]
 LORA = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
@@ -127,6 +127,38 @@ def user_comment(image):
     if head.strip(b"\x00") == b"":
         return body.decode("utf-8", "replace").rstrip("\x00"), "undefined"
     return bytes(found).decode("utf-8", "replace").rstrip("\x00"), "no charset"
+
+
+def written_text(image):
+    # type: (Image.Image) -> Tuple[str, str]
+    """The A1111 family's text of an opened file, a PNG's or the one in the EXIF of a JPEG or a WebP,
+    and how the EXIF was written ("" for a text that is not from there)."""
+    info = image.info if isinstance(image.info, dict) else {}
+    text = info.get("parameters")
+    if isinstance(text, str) and text:
+        return text, ""
+    return user_comment(image) if str(image.format or "").lower() in ("jpeg", "webp", "mpo") else ("", "")
+
+
+def names_here(named, sampler, scheduler):
+    # type: (Any, Any, Any) -> Tuple[Optional[str], Optional[str]]
+    """This host's names (`named`: Works._here_name) of the sampler and the schedule a file says, None
+    for one it does not have. The A1111 family before 1.9 wrote both in one name ("DPM++ 2M
+    Karras"): it is cut where both parts are known."""
+    one, other = named("sampler", sampler), named("scheduler", scheduler)
+    if one is None and isinstance(sampler, str):
+        for at in (at for at, letter in enumerate(sampler) if letter == " "):
+            front, end = named("sampler", sampler[:at]), named("scheduler", sampler[at + 1:])
+            if front is not None and end is not None:
+                return front, other if scheduler else end
+    return one, other
+
+
+def _json(text):
+    # type: (str) -> Any
+    """JSON as Python writes it, NaN and Infinity read as None: ComfyUI saves "is_changed": [NaN] in
+    the graph of a node that always runs anew."""
+    return json.loads(text, parse_constant=lambda _name: None)
 
 
 def loras_in(words):
@@ -402,7 +434,7 @@ def _graph_of(text):
     # type: (str) -> Any
     """A ComfyUI graph as it stands in a file, None for one that cannot be read."""
     try:
-        return json.loads(text) if len(text.encode("utf-8", "replace")) <= MAX_GRAPH else None
+        return _json(text) if len(text.encode("utf-8", "replace")) <= MAX_GRAPH else None
     except (ValueError, RecursionError):
         return None
 
@@ -461,11 +493,9 @@ def read(data):
     found = {"format": "none", "container": container, "width": image.width, "height": image.height,
              "words": None, "negative": None, "settings": {}, "cards": [], "own_words": None, "own_negative": None,
              "regions": None, "loras": [], "other": [], "raw": None, "comfy": None, "exif": None}  # type: Dict[str, Any]
-    text = info.get("parameters") if isinstance(info.get("parameters"), str) else ""
-    if not text and container in ("jpeg", "webp", "mpo"):
-        text, how = user_comment(image)
-        if text:
-            found["exif"] = how
+    text, how = written_text(image)
+    if text and how:
+        found["exif"] = how
     if text.strip():
         other = []  # type: List[Dict[str, str]]
         params = read_parameters(text, other)
@@ -488,7 +518,7 @@ def read(data):
     mine = info.get(CHUNK) or info.get(OLD_CHUNK)
     if isinstance(mine, str):
         try:
-            kept = json.loads(mine)
+            kept = _json(mine)
         except ValueError:
             kept = None
         if isinstance(kept, dict):

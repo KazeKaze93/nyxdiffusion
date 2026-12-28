@@ -328,7 +328,8 @@ export const api = {
   /** A picture from outside into the library without touching the form: a sheet of one, or into `sheet`. */
   addToLibrary: (file: Blob, name: string, sheet = '') =>
     fetch(`${BASE}/import?name=${encodeURIComponent(name)}${sheet ? `&sheet=${encodeURIComponent(sheet)}` : ''}`, { method: 'POST', body: file }).then((response) =>
-      unwrap<{ picture: Picture; request: SheetRequest; read: boolean }>(response),
+      // `unknown`: the names of a sampler and a schedule that are not here, kept as the file has them.
+      unwrap<{ picture: Picture; request: SheetRequest; read: boolean; unknown?: string[] }>(response),
     ),
   /** Keep what the Fix station made of a picked picture. */
   /** `from`: the version the tool was opened on. */

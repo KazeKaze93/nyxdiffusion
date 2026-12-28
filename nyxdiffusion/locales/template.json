@@ -4400,6 +4400,7 @@
   "Sampler": "",
   "Sampler “{0}” is missing. The form uses its current sampler.": "",
   "Sampler {0}": "",
+  "Sampler or schedule not available here, kept as written: {0}.": "",
   "Samplers side by side on the same seed.": "",
   "Samples of fonts": "",
   "Sampling": "",

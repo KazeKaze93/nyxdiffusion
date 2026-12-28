@@ -898,6 +898,19 @@ impl Exports {
     }
 }
 
+/// A file written whole or not at all: beside its place first, then renamed; what was begun of it is
+/// taken away when that fails (a full disk).
+fn whole_file(path: &Path, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
+    let mut part = path.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let done = std::fs::File::create(&part).and_then(|mut file| write(&mut file)).and_then(|()| std::fs::rename(&part, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    done
+}
+
 /// Where an export's files go.
 pub enum Destination {
     /// Into the browser: one file, or a zip; kept in `tmp` until fetched or forgotten.
@@ -917,6 +930,12 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
         run.state = "failed".into();
         run.why = why.into();
     });
+    // A download that came to nothing: its file is no use to anyone.
+    let forget = || {
+        if let Destination::Download(tmp) = into {
+            let _ = std::fs::remove_file(tmp.join(format!("{id}.{}", if items.len() > 1 { "zip" } else { ending })));
+        }
+    };
     let mut zip = match into {
         Destination::Download(tmp) if items.len() > 1 => {
             if std::fs::create_dir_all(tmp).is_err() {
@@ -932,9 +951,7 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
     for (index, item) in items.iter().enumerate() {
         if stop.load(Ordering::SeqCst) {
             drop(zip);
-            if let Destination::Download(tmp) = into {
-                let _ = std::fs::remove_file(tmp.join(format!("{id}.zip")));
-            }
+            forget();
             return exports.update(id, |run| run.state = "cancelled".into());
         }
         let Some(made) = std::fs::read(&item.file).ok().and_then(|data| made(&data, settings, material)) else {
@@ -950,7 +967,7 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
         let written = match (into, zip.as_mut()) {
             (Destination::Folder(folder), _) => {
                 let name = unique(&stem, ending, &mut taken, Some(folder));
-                std::fs::write(folder.join(&name), &made.bytes).map(|_| name).ok()
+                whole_file(&folder.join(&name), |file| std::io::Write::write_all(file, &made.bytes)).map(|_| name).ok()
             }
             (Destination::Download(_), Some(writer)) => {
                 let name = unique(&stem, ending, &mut taken, None);
@@ -962,7 +979,11 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
                 std::fs::create_dir_all(tmp).ok().and_then(|_| std::fs::write(tmp.join(format!("{id}.{ending}")), &made.bytes).ok()).map(|_| name)
             }
         };
-        let Some(name) = written else { return fail("The export could not be written.") };
+        let Some(name) = written else {
+            drop(zip);
+            forget();
+            return fail("The export could not be written.");
+        };
         names.push(name);
         let (done, count, kept) = (index + 1, left_out, names.clone());
         exports.update(id, |run| {
@@ -973,9 +994,7 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
     }
     if names.is_empty() {
         drop(zip);
-        if let Destination::Download(tmp) = into {
-            let _ = std::fs::remove_file(tmp.join(format!("{id}.zip")));
-        }
+        forget();
         return fail(if items.len() > 1 { "None of the pictures could be read." } else { "A picture could not be read." });
     }
     let (file, file_name, mime) = match into {
@@ -983,6 +1002,7 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
         Destination::Download(tmp) => match zip.take() {
             Some(writer) => {
                 if writer.finish().is_err() {
+                    forget();
                     return fail("The export could not be written.");
                 }
                 (Some(tmp.join(format!("{id}.zip"))), format!("nyxdiffusion-{}.zip", chrono::Local::now().format("%Y-%m-%d")), "application/zip".to_string())
@@ -1007,6 +1027,23 @@ pub fn day_of(created: Option<&Value>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_could_not_be_written_whole_leaves_nothing() {
+        // [EXPORT-011] A full disk: half of the picture is written, then no more.
+        let folder = std::env::temp_dir().join(format!("nyxd-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("fox.png");
+        let half = |file: &mut std::fs::File| std::io::Write::write_all(file, b"half").and_then(|()| Err(std::io::Error::other("full")));
+        assert!(whole_file(&path, half).is_err());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        whole_file(&path, |file| std::io::Write::write_all(file, b"whole")).unwrap();
+        assert_eq!((std::fs::read(&path).unwrap(), std::fs::read_dir(&folder).unwrap().count()), (b"whole".to_vec(), 1));
+        // The picture that stood there stays as it was.
+        assert!(whole_file(&path, half).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"whole");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     fn item() -> Item {
         Item { id: "abc".into(), file: PathBuf::new(), seed: "42".into(), date: "2026-12-14".into(), model: "nyx_nai".into() }

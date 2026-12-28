@@ -31,7 +31,7 @@ const KNOWN_SAMPLERS: &[(&str, &str)] = &[
     ("euler", "Euler"), ("euler_ancestral", "Euler a"), ("heun", "Heun"), ("dpm_2", "DPM2"),
     ("dpm_2_ancestral", "DPM2 a"), ("lms", "LMS"), ("dpm_fast", "DPM fast"), ("dpm_adaptive", "DPM adaptive"),
     ("dpmpp_2s_ancestral", "DPM++ 2S a"), ("dpmpp_sde", "DPM++ SDE"), ("dpmpp_2m", "DPM++ 2M"),
-    ("dpmpp_2m_sde", "DPM++ 2M SDE"), ("dpmpp_3m_sde", "DPM++ 3M SDE"), ("ddim", "DDIM"), ("uni_pc", "UniPC"),
+    ("dpmpp_2m_sde", "DPM++ 2M SDE"), ("dpmpp_2m_sde_heun", "DPM++ 2M SDE Heun"), ("dpmpp_3m_sde", "DPM++ 3M SDE"), ("ddim", "DDIM"), ("uni_pc", "UniPC"),
     ("lcm", "LCM"), ("restart", "Restart"),
     ("euler_a2", "Euler A2"), ("euler_dy", "Euler Dy"), ("euler_smea_dy", "Euler SMEA Dy"), ("euler_negative", "Euler Negative"),
     ("euler_dy_negative", "Euler Negative Dy"), ("kohaku_lonyu_yog", "Kohaku_LoNyu_Yog"), ("dpmpp_2m_dy", "DPM++ 2M DY"),
@@ -47,7 +47,7 @@ const KNOWN_SCHEDULERS: &[(&str, &str)] = &[
     ("polyexponential", "Polyexponential"), ("sinusoidal_sf", "Sinusoidal SF"), ("invcosinusoidal_sf", "Invcosinusoidal SF"),
     ("react_cosinusoidal_dynsf", "React Cosinusoidal DynSF"), ("cosine", "Cosine"), ("cosexpblend", "Cosine-exponential Blend"),
     ("phi", "Phi"), ("laplace", "Laplace"), ("karras_dynamic", "Karras Dynamic"), ("turbo", "Turbo"),
-    ("align_your_steps_32", "Align Your Steps 32"),
+    ("align_your_steps_32", "Align Your Steps 32"), ("linear_quadratic", "Linear Quadratic"),
 ];
 
 fn regex(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
@@ -591,9 +591,32 @@ fn read_graph(graph: &Map<String, Value>, found: &mut Map<String, Value>) {
     found.insert("comfy".into(), comfy);
 }
 
+/// JSON as Python writes it: NaN, Infinity and -Infinity outside strings are read as null. ComfyUI
+/// itself saves `"is_changed": [NaN]` in the graph of a node that always runs anew.
+fn read_json(text: &str) -> serde_json::Result<Value> {
+    serde_json::from_str(text).or_else(|why| {
+        let (mut made, mut rest, mut quoted) = (String::with_capacity(text.len()), text, false);
+        let mut changed = false;
+        while let Some(letter) = rest.chars().next() {
+            let word = if quoted { None } else { ["NaN", "Infinity", "-Infinity"].into_iter().find(|word| rest.starts_with(word)) };
+            // In a string a backslash takes the letter after it along.
+            let taken = match (word, letter) {
+                (Some(word), _) => word.len(),
+                (None, '\\') if quoted => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+                _ => letter.len_utf8(),
+            };
+            quoted ^= letter == '"';
+            made.push_str(if word.is_some() { "null" } else { &rest[..taken] });
+            changed |= word.is_some();
+            rest = &rest[taken..];
+        }
+        if changed { serde_json::from_str(&made) } else { Err(why) }
+    })
+}
+
 /// `read_text_graph`: a ComfyUI graph as it stands in a file; false for one that cannot be read.
 fn read_text_graph(text: &str, found: &mut Map<String, Value>) -> bool {
-    match serde_json::from_str::<Value>(if text.len() > MAX_GRAPH { "" } else { text }) {
+    match read_json(if text.len() > MAX_GRAPH { "" } else { text }) {
         Ok(Value::Object(graph)) => read_graph(&graph, found),
         _ => return false,
     }
@@ -647,15 +670,26 @@ pub fn params_of_graph(text: &str, named: &dyn Fn(&str, &Value) -> Option<String
 
 // ------------------------------------------------------------------ the file
 
+/// `file_read.written_text`: the A1111 family's text of a file, a PNG's or the one in the EXIF of a
+/// JPEG or a WebP, and how the EXIF was written ("" for a text that is not from there). The one
+/// reader for the window of a file and for a picture taken into the library.
+pub fn written_text(opened: &pictures::Opened, data: &[u8]) -> (String, String) {
+    let text = opened.texts.get("parameters").unwrap_or("");
+    if !text.is_empty() {
+        return (text.to_string(), String::new());
+    }
+    match opened.format {
+        "jpeg" => user_comment(jpeg_parts(data).0.as_deref()),
+        "webp" => user_comment(webp_exif(data).as_deref()),
+        _ => (String::new(), String::new()),
+    }
+}
+
 /// `file_read.read`: everything a picture file says of how it was made. Err for bytes that
 /// are not a picture.
 pub fn read(data: &[u8]) -> Result<Map<String, Value>, &'static str> {
     let opened = pictures::open(data).ok_or("That file is not a picture.")?;
-    let (exif, mpo) = match opened.format {
-        "jpeg" => jpeg_parts(data),
-        "webp" => (webp_exif(data), false),
-        _ => (None, false),
-    };
+    let mpo = opened.format == "jpeg" && jpeg_parts(data).1;
     let container = if mpo { "mpo" } else if opened.format.is_empty() { "png" } else { opened.format };
     let mut found = Map::new();
     for (key, value) in [
@@ -667,13 +701,9 @@ pub fn read(data: &[u8]) -> Result<Map<String, Value>, &'static str> {
         found.insert(key.into(), value);
     }
     let texts = &opened.texts;
-    let mut text = texts.get("parameters").unwrap_or("").to_string();
-    if text.is_empty() && matches!(container, "jpeg" | "webp" | "mpo") {
-        let (comment, how) = user_comment(exif.as_deref());
-        if !comment.is_empty() {
-            found.insert("exif".into(), json!(how));
-        }
-        text = comment;
+    let (text, how) = written_text(&opened, data);
+    if !text.is_empty() && !how.is_empty() {
+        found.insert("exif".into(), json!(how));
     }
     if !py::strip(&text).is_empty() {
         let (params, other) = library::read_parameters_with_other(&text);
@@ -699,7 +729,7 @@ pub fn read(data: &[u8]) -> Result<Map<String, Value>, &'static str> {
         }
     }
     let mine = texts.get(CHUNK).filter(|mine| !mine.is_empty()).or_else(|| texts.get(OLD_CHUNK));
-    if let Some(Ok(Value::Object(kept))) = mine.map(serde_json::from_str::<Value>) {
+    if let Some(Ok(Value::Object(kept))) = mine.map(read_json) {
         found.insert("format".into(), json!("nyxdiffusion"));
         found.insert("own_words".into(), json!(text_of(kept.get("words"))));
         found.insert("own_negative".into(), json!(text_of(kept.get("negative"))));
@@ -742,10 +772,36 @@ pub fn here_name(facts: &Value, data: &std::path::Path, key: &str, wanted: Optio
         }
     }
     let direct = pairs.iter().find(|(one, _)| one == wanted).map(|(_, label)| label.clone());
+    // Last, written otherwise: "SGMUniform", "Euler A".
+    let folded = |name: &str| name.replace(' ', "").to_lowercase();
+    let alike = folded(wanted);
     direct
         .into_iter()
         .chain(pairs.iter().filter(|(_, same)| same == wanted).map(|(other, _)| other.clone()))
+        .chain(have.iter().filter(|name| folded(name) == alike).cloned())
+        .chain(pairs.iter().filter(|(_, same)| folded(same) == alike).map(|(other, _)| other.clone()))
         .find(|name| !name.is_empty() && have.contains(name))
+}
+
+/// `file_read.names_here`: this host's names of the sampler and the schedule a file says, None for
+/// one it does not have. The A1111 family before 1.9 wrote both in one name ("DPM++ 2M Karras"):
+/// it is cut where both parts are known.
+pub fn names_here(named: crate::importing::Named, sampler: Option<&Value>, scheduler: Option<&Value>) -> (Option<String>, Option<String>) {
+    let here = |key: &str, name: Option<&Value>| name.and_then(|name| named(key, name));
+    let (mut one, mut other) = (here("sampler", sampler), here("scheduler", scheduler));
+    if let (None, Some(Value::String(both))) = (&one, sampler) {
+        for (at, _) in both.match_indices(' ') {
+            let parts = (named("sampler", &json!(both[..at])), named("scheduler", &json!(both[at + 1..])));
+            if let (Some(front), Some(end)) = parts {
+                one = Some(front);
+                if !truthy(scheduler) {
+                    other = Some(end);
+                }
+                break;
+            }
+        }
+    }
+    (one, other)
 }
 
 /// POST /picture/read: the file as the body, "name" in the query.
@@ -765,8 +821,7 @@ pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Pat
     let models = listed(here.facts, "models");
     let wanted = settings.get("model").and_then(Value::as_str).filter(|wanted| !wanted.is_empty());
     let matched = wanted.and_then(|wanted| models.iter().find(|model| *model == wanted).or_else(|| models.iter().find(|model| short(model) == short(wanted))).cloned());
-    let sampler = here_name(here.facts, folder, "sampler", settings.get("sampler"));
-    let scheduler = here_name(here.facts, folder, "scheduler", settings.get("scheduler"));
+    let (sampler, scheduler) = names_here(&|key, name| here_name(here.facts, folder, key, Some(name)), settings.get("sampler"), settings.get("scheduler"));
     let shown_model = match settings.get("model") {
         Some(model) if truthy(Some(model)) => short(&py::py_str(model)),
         _ => String::new(),
@@ -882,6 +937,15 @@ mod tests {
     fn loras_are_read_once_each_with_their_weight() {
         let found = loras_in("<lora:a:0.5> <LORA:b> <lora:a:2> <lora: :1> <lora:c:x>");
         assert_eq!(found, vec![json!({"name": "a", "weight": 0.5}), json!({"name": "b", "weight": 1.0}), json!({"name": "c", "weight": 1.0})]);
+    }
+
+    #[test]
+    fn json_of_python_is_read() {
+        let read = |text: &str| read_json(text).ok();
+        assert_eq!(read(r#"{"a": [NaN, -Infinity, Infinity, -1], "NaN": "NaN \" NaN \\"}"#), Some(json!({"a": [null, null, null, -1], "NaN": "NaN \" NaN \\"})));
+        for broken in ["", "NaNx", "{\"a\": Nan}", "{\"a\": \"NaN", "{\"a\": \"\\", "[NaN"] {
+            assert_eq!(read(broken), None, "{broken}");
+        }
     }
 
     #[test]

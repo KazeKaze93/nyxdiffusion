@@ -908,6 +908,9 @@ function newerViewed(viewing: Viewing | null, before: Sheet[], now: Sheet[]): Vi
   return { ...viewing, ids: viewing.ids.map((id) => newer.get(id) ?? id) }
 }
 
+/** What is said of samplers and schedules a file names and the program does not have. */
+const notKnown = (names: Set<string>) => (names.size ? ` ${t('Sampler or schedule not available here, kept as written: {0}.', [...names].join(', '))}` : '')
+
 export const useStore = create<State>((write, get, store) => {
   /** The trigger words of a LoRA, by its name, from the index as far as it is read. */
   const triggersByName = (name: string) => triggersOf(get().models?.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase()))
@@ -2453,6 +2456,7 @@ ${one.name}`, one])) } }))
     },
 
     addReadToLibrary: async (all) => {
+      const unknown = new Set<string>()
       const reading = get().reading
       if (!reading) return
       const files = all ? reading.files : [reading.files[reading.at]]
@@ -2461,8 +2465,9 @@ ${one.name}`, one])) } }))
       let wrong = ''
       for (const file of files) {
         try {
-          const { picture } = await api.addToLibrary(file, file.name, sheet)
+          const { picture, unknown: names } = await api.addToLibrary(file, file.name, sheet)
           sheet = picture.sheet
+          names?.forEach((name) => unknown.add(name))
         } catch (error) {
           // One that cannot be taken in does not keep the others out.
           left.push(file)
@@ -2470,7 +2475,7 @@ ${one.name}`, one])) } }))
         }
       }
       const added = files.length - left.length
-      const notice = !added ? '' : all ? t('Added {0} pictures to the library as one batch.', added) : t('Added {0} to the library. The prompt and settings are unchanged.', files[0].name)
+      const notice = !added ? '' : (all ? t('Added {0} pictures to the library as one batch.', added) : t('Added {0} to the library. The prompt and settings are unchanged.', files[0].name)) + notKnown(unknown)
       // Those left out stay in the window, so that trying again does not add the others twice.
       if (all && get().reading?.files === reading.files) set({ reading: left.length ? { files: left, at: 0, reads: left.map((file) => reading.reads[reading.files.indexOf(file)]) } : null })
       else if (!left.length) get().readDone(files[0])
@@ -2492,12 +2497,14 @@ ${one.name}`, one])) } }))
       if (get().opening) return false
       set({ opening: true, error: '' })
       const taken: { id: string; name: string }[] = []
+      const unknown = new Set<string>()
       let sheet = ''
       let wrong = ''
       for (const file of files) {
         try {
-          const { picture } = await api.addToLibrary(file, file.name, sheet)
+          const { picture, unknown: names } = await api.addToLibrary(file, file.name, sheet)
           sheet = picture.sheet
+          names?.forEach((name) => unknown.add(name))
           taken.push({ id: picture.id, name: file.name })
         } catch (error) {
           // One that cannot be read does not keep the others out.
@@ -2516,7 +2523,7 @@ ${one.name}`, one])) } }))
       if (wrong) set({ error: wrong })
       const all = taken.length === files.length
       if (!ids.length) return all
-      const notice = ids.length > 1 ? t('Opened {0} {0|picture|pictures}: they are in the tray.', ids.length) : t('Opened {0}: it is in the tray.', taken.find(({ id }) => id === ids[0])!.name)
+      const notice = (ids.length > 1 ? t('Opened {0} {0|picture|pictures}: they are in the tray.', ids.length) : t('Opened {0}: it is in the tray.', taken.find(({ id }) => id === ids[0])!.name)) + notKnown(unknown)
       set({ notice, noticeUndo: { notice, run: () => void get().clearTray(ids) } })
       return all
     },

@@ -369,12 +369,13 @@ fn next_seq(state: &State) -> Result<i64, Trouble> {
 }
 
 /// The drafts of the sheets older than the newest `kept` of each medium, not picked and not a
-/// parent of anything. The batch pinned in Results is never among them.
+/// parent of anything. The batch pinned in Results is never among them, nor is a picture brought in
+/// from outside, which counts for no batch either.
 fn older<'a>(state: &'a State, kept: usize, pinned: &str) -> Vec<(&'a String, &'a Rec)> {
     let parents = state.parents();
     let mut found = Vec::new();
     for medium in MEDIA {
-        let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
+        let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && !rec.is_taken() && rec.medium == medium).collect();
         for (sheet, pictures) in newest_first(drafts).into_iter().skip(kept) {
             if !pinned.is_empty() && sheet.as_str() == Some(pinned) {
                 continue;

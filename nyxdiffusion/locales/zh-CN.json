@@ -4182,6 +4182,7 @@
   "{0} {0|picture|pictures} added to Results as one batch.{1}": "已将 {0} 张图片作为一个批次加入「结果」。{1}",
   "{0} {0|picture|pictures} could not be read and {0|was|were} left out.": "{0} 张图片无法读取，已跳过。",
   "Added {0} to the library. The prompt and settings are unchanged.": "已将 {0} 加入图库。提示词和设置未改变。",
+  "Sampler or schedule not available here, kept as written: {0}.": "此处没有该采样器或调度器，名称按文件原样保留：{0}。",
   "Drop here to add it to the results": "拖放到此处以加入结果",
   "drop it here or choose on the left": "拖到此处或在左侧选择",
   "Back to the results (Esc)": "返回结果 (Esc)",

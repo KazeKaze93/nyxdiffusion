@@ -4182,6 +4182,7 @@
   "{0} {0|picture|pictures} added to Results as one batch.{1}": "{0} {0|картинка добавлена|картинки добавлены|картинок добавлено} в «Результаты» одним батчем.{1}",
   "{0} {0|picture|pictures} could not be read and {0|was|were} left out.": "{0} {0|картинка|картинки|картинок} не {0|прочиталась и не попала|прочитались и не попали|прочитались и не попали} в экспорт.",
   "Added {0} to the library. The prompt and settings are unchanged.": "Добавлено в библиотеку: {0}. Промпт и настройки не изменились.",
+  "Sampler or schedule not available here, kept as written: {0}.": "Такого сэмплера или Schedule type здесь нет, имя оставлено как в файле: {0}.",
   "Drop here to add it to the results": "Перетащите сюда, чтобы добавить в результаты",
   "drop it here or choose on the left": "перетащите сюда или выберите слева",
   "Back to the results (Esc)": "Назад к результатам (Esc)",
