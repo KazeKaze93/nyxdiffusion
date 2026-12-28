@@ -677,6 +677,27 @@ class SecondStepTest(Temp):
             self.assertFalse(seen[-1].get("regions"))
             self.assertFalse(seen[-1].get("refs"))
 
+    def test_hires_fix_waits_with_its_picture_and_says_when_one_is_gone(self):
+        """[PLOT-011] [GEN-107] The clearing took a picture that waited for Hires fix, and the job ended as done
+        with nothing made. It is left; one gone all the same is said, and the others are made."""
+        host = FakeHost()
+        works = Works(host, self.folder)
+        first, second = self.sheet(works)
+        real, held = host.finish, threading.Event()
+        host.finish = lambda image, given, how: (held.wait(20), real(image, given, how))[1]
+        how = {"scale": 1.5, "denoise": 0.4, "upscaler": "Nearest"}
+        works.answer_finish({"ids": [first["id"]], "how": how})
+        works.answer_finish({"ids": [second["id"], first["id"]], "how": how})
+        for number in range(library_module.KEEP_SHEETS + 1):
+            works.library.add(Image.new("RGB", (8, 8)), {"prompt": "x"}, "later %d" % number)
+        self.assertTrue(works.library.path(second["id"]))
+        os.remove(works.library.path(second["id"]))
+        held.set()
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        jobs = works.answer_jobs()[1]["jobs"][-2:]
+        self.assertEqual([(job["state"], job["error"], len(job["pictures"])) for job in jobs],
+                         [("done", "", 1), ("failed", "The picture is gone from the library.", 1)])
+
     def test_a_picture_whose_finish_failed_or_was_given_up_stays_in_the_tray(self):
         """[GEN-015] Only what was finished leaves the tray, picture by picture."""
         host = FakeHost()
@@ -1435,6 +1456,41 @@ class FixTest(Temp):
                          {"left": 544, "right": 552, "top": 1024, "bottom": 0})
         self.assertEqual(canvas.clean_sides({"left": 1024}, 512, 300)["left"], 144)   # half the shorter side, to 8
         self.assertEqual(works.answer_options()[1]["extend"]["most"], canvas.MAX_EXTEND)
+
+    def test_the_end_of_a_long_margin_is_drawn_with_the_picture_in_sight(self):
+        """[FIX-055] Outpaint: the last piece of a margin cut in two saw a corner of the picture alone, and the
+        model drew there what the words name once more. Every piece sees a square as large as the first one's."""
+        from nyxdiffusion.tools.anatomy import passes
+
+        seen = []
+
+        class Host(FakeHost):
+            def repaint(self, image, mask, params, how):
+                import numpy as np
+
+                box = passes.crop_box(np.asarray(mask) > 127, int(how.get("padding", 64)))
+                seen.append((image.size, mask.getbbox(), how.get("padding", 64), box[2]))
+                return FakeHost.repaint(self, image, mask, params, how)
+
+        works = Works(Host(), self.folder)
+        # (the picture, the sides, how many passes): portrait and landscape, each way; one pass when nothing is cut.
+        for size, sides, passes_made in (((416, 608), {"right": 64}, 2), ((416, 608), {"left": 128}, 2), ((416, 608), {"left": 64, "right": 64}, 4),
+                                         ((608, 416), {"top": 128}, 2), ((608, 416), {"bottom": 64}, 2), ((416, 608), {"top": 128}, 1),
+                                         ((416, 608), {"right": 256}, 1), ((608, 416), {"left": 128}, 1), ((512, 512), {"bottom": 128}, 1)):
+            with self.subTest(size=size, sides=sides):
+                works.answer_sheet({"request": {"prompt": "a cat", "count": 1, "seed": 5, "width": size[0], "height": size[1]}})
+                self.assertTrue(wait_for(lambda: not works.queue.busy()))
+                picture = works.answer_library()[1]["sheets"][0]["pictures"][0]["id"]
+                works.answer_mark({"id": picture, "picked": True})
+                del seen[:]
+                self.assertEqual(works.answer_extend({"id": picture, "sides": sides, "count": 1, "seed": 9})[0], 200)
+                self.assertTrue(wait_for(lambda: not works.queue.busy()))
+                self.assertEqual(works.answer_jobs()[1]["jobs"][-1]["state"], "done")
+                self.assertEqual(len(seen), passes_made)
+                for whole, box, padding, side in seen:
+                    self.assertGreaterEqual(side, min(whole) - 1, box)
+                    if max(box[2] - box[0], box[3] - box[1]) >= min(whole):
+                        self.assertEqual(padding, 64)                      # a piece that is long enough is drawn as before
 
     def test_a_new_try_throws_the_unchosen_variants_away(self):
         works = Works(FakeHost(), self.folder)

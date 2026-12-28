@@ -6956,6 +6956,10 @@
   "To the Recycle Bin, {0}:": "移到回收站，{0}：",
   "in a folder of another program": "在其他程序的文件夹中",
   "Nothing to delete: these files are your own, serve other tools or lie in a folder of another program.": "没有可删除的文件：它们是你自己的、供其他工具使用，或在其他程序的文件夹中。",
-  "{0} {0|model is|models are} left out: a folder read before has the same {0|name|names}.": "有 {0} 个模型未列出：先读取的文件夹中有同名文件。"
+  "{0} {0|model is|models are} left out: a folder read before has the same {0|name|names}.": "有 {0} 个模型未列出：先读取的文件夹中有同名文件。",
+  "Page {0} was changed in another window: it stays as it is there, and this one became page {1}.": "第 {0} 页已在另一个窗口中更改：那边的内容保持不变，这一页成为第 {1} 页。",
+  "This picture was lettered in another window meanwhile, and that stays with it. What you see here is not kept: press Keep to have it as a picture, or open the picture again to go on from what is kept.": "这张图片的文字刚才在另一个窗口中改过，保留的是那边的内容。此处看到的内容未保存：按“保留”可将其存为图片，或重新打开这张图片，从已保存的内容继续。",
+  "This picture was lettered in another window meanwhile.": "这张图片的文字刚才在另一个窗口中改过。",
+  "What is lettered on this picture could not be read: another program is using its file. Open the picture again in a moment.": "无法读取这张图片上的文字：其文件正被其他程序使用。请稍后重新打开这张图片。"
  }
 }

@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -284,6 +285,63 @@ class SameAnswersTest(Both):
         self.start()
         for path in ("/videos", "/sounds", "/meshes"):
             self.assertEqual(len(self.ask_for(path)["sheets"]), 15, path)
+
+    def test_the_clearing_leaves_a_persons_work_and_what_the_queue_needs(self):
+        """[PLOT-011] [PLOT-012] The oldest batch was cleared with the draft a waiting Hires fix was asked for, and
+        with what a person had lettered; both programs keep the same."""
+        library = Library(self.engine_folder)
+        ids = {}
+        for name in ("plain", "lettered", "damaged", "filmed", "film gone", "asked"):
+            ids[name] = library.add(picture(), {"prompt": name}, "oldest")["id"]
+        ids["filled"] = library.add(picture(), {"prompt": "x", "matrix": {"x": 0, "y": 0, "xs": ["1", "2"], "ys": []}}, "plot")["id"]
+        for name, ending in (("lettered", ".letter.json"), ("damaged", ".letter-damaged.json")):
+            with io.open(os.path.join(library.images, ids[name] + ending), "w") as handle:
+                handle.write(u"{}")
+        films = {}
+        for name in ("filmed", "film gone"):
+            made = os.path.join(self.engine_folder, "made.mp4")
+            with io.open(made, "wb") as handle:
+                handle.write(b"x" * 100)
+            films[name] = library.add_video(made, picture(), {"prompt": "film", "first": ids[name]}, "films", {"frames": 9, "fps": 8, "seconds": 1.1})["id"]
+        with library._lock:
+            library._records[films["film gone"]]["gone"] = True
+            library._touch(films["film gone"])
+            library._save()
+        for number in range(KEEP_SHEETS - 1):
+            library.add(picture(), {"prompt": "x"}, "batch %d" % number)
+            library.add(picture(), {"prompt": "x", "matrix": {"x": 0, "y": 0, "xs": ["1"], "ys": []}}, "plot %d" % number)
+        library.close()
+        self.start()
+        self.same((200, self.works.answer_library()[1]), "GET", "/library")
+        oldest = next(sheet for sheet in self.ask_for("/library")["sheets"] if sheet["id"] == "oldest")
+        self.assertEqual(set(oldest["deletes"]), set(ids[one] for one in ("plain", "film gone", "asked")))
+
+        def keep(sheet, **params):
+            head = json.dumps({"width": 1, "height": 1, "alpha": False, "params": dict(params, prompt="new"), "sheet": sheet}).encode("utf-8")
+            self.assertEqual(self.ask("POST", "/worker/pictures/keep", raw=struct.pack("<I", len(head)) + head + b"123")[0], 200)
+            self.works.library.add(picture(), dict(params, prompt="new"), sheet)
+
+        def left():
+            there = lambda folder, one: os.path.isfile(os.path.join(folder, "images", ids[one] + ".png"))
+            server = set(one for one in ids if there(self.server_folder, one))
+            self.assertEqual(server, set(one for one in ids if there(self.engine_folder, one)))
+            return server
+
+        jobs = [self.ask_for("/worker/jobs", {"kind": kind, "request": request, "total": 1})["job"]["id"]
+                for kind, request in (("finish", {"ids": [ids["asked"]], "how": {}}), ("matrix", {"sheet": "plot", "cells": []}))]
+        self.works.library.needed = lambda: set([ids["asked"], "plot"])
+        keep("new batch")
+        keep("new plot", matrix={"x": 0, "y": 0, "xs": ["1"], "ys": []})
+        self.assertEqual(left(), set(ids) - set(["plain", "film gone"]))
+        for name in ("lettered", "damaged"):
+            self.assertTrue(any(one.startswith(ids[name] + ".letter") for one in os.listdir(os.path.join(self.server_folder, "images"))), name)
+        # Nothing waits with them any more: they go with the next ones.
+        for job in jobs:
+            self.ask_for("/jobs/cancel", {"job": job})
+        self.works.library.needed = lambda: set()
+        keep("newer batch")
+        keep("newer plot", matrix={"x": 0, "y": 0, "xs": ["1"], "ys": []})
+        self.assertEqual(left(), set(["lettered", "damaged", "filmed"]))
 
     def ask_for(self, path, body=None):
         return json.loads(self.ask("GET" if body is None else "POST", path, body)[2].decode("utf-8"))

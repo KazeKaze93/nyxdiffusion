@@ -414,7 +414,7 @@ class Works(object):
         self.templates = mockups.Templates(self.addons.mockup_folders)
         # The packs of NyxDiffusion's own folder come before the host's, the add-ons' after.
         self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()) + self.addons.card_files())
-        self.library = Library(self.folder)
+        self.library = Library(self.folder, prune=jobs_module.SERVER is None)
         self.library.card_of = self.cards.get
         # A picture per card for Compose's tiles: chosen, made for it, or Style Grid's (card_pictures.py).
         self.card_pictures = CardPictures(os.path.join(self.folder, "card_pictures"), StyleGrid(host.stylegrid))
@@ -447,6 +447,8 @@ class Works(object):
         # engine on its own keeps them itself.
         if isinstance(self.queue, ServerQueue):
             self.library.keeper = self.queue.hand
+        else:
+            self.library.needed = self.queue.in_use
         # Adjust: looks of their own, and the smaller copies a preview is worked out on.
         self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"), self._addon_looks)
         # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
@@ -2056,8 +2058,7 @@ class Works(object):
                 if record is not None and source != picture_id:
                     record = self._as_source(record, job)
                 if record is None or image is None:
-                    job.done += 1  # deleted since it was asked for: nothing to finish
-                    continue
+                    raise RuntimeError("The picture is gone from the library.")
                 self.live.begin(1, source=picture_id, interrupt=self.host.interrupt)
                 try:
                     self._finish_one(job, picture_id, record, image, asked, finished, source)
@@ -5041,7 +5042,7 @@ class Works(object):
             # One pass a spot, each on what the one before drew, with a seed of its own.
             out, infotext = larger, ""
             for number, spot in enumerate(spots):
-                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), sheet, dict(how, seed=seeds.after(how["seed"], 1000 * number)))
+                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), sheet, dict(how, seed=seeds.after(how["seed"], 1000 * number), padding=canvas.sight(out.size, spot)))
                 out = canvas.blend_in(out, drawn, spot)
                 if job.stop:
                     return  # given up half-way: not kept
@@ -6015,7 +6016,7 @@ def lettering_routes(lettering, works):
         ("POST", "/letter/page/compose", "json", lettering.answer_page_compose),
         ("POST", "/letter/page/place", "json", lettering.answer_page_place),
         ("POST", "/letter/page/export", "json", export),
-        ("POST", "/letter/page/load", "json", lambda body: lettering.answer_page_load(body, pages_root)),
+        ("POST", "/letter/page/load", "json", lambda body: comic_pages.load(lettering, body or {}, pages_root)),
         ("GET", "/letter/page/specs", "json", here_only(lambda query: lettering.answer_page_specs(query.get("folder", "")))),
         ("POST", "/letter/page/import", "json", here_only(lettering.answer_page_import)),
         ("POST", "/letter/page/open", "json", lambda body: lettering.answer_page_open(dict(body, path=of_now(body.get("path"))), folders())),

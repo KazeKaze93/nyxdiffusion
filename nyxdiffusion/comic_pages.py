@@ -40,6 +40,31 @@ def free_number(comic, asked):
     return max(taken) + 1 if asked in taken else asked
 
 
+def stamp(comic, number):
+    # type: (str, int) -> Optional[str]
+    """Which copy of a page stands under a number: a sum of the file that opens it again, the same
+    wherever the page is moved. None when there is no such page."""
+    try:
+        with open(os.path.join(comic, "_edit", "page_%02d.json" % number), "rb") as handle:
+            return hashlib.sha1(handle.read()).hexdigest()
+    except FileNotFoundError:
+        return None
+
+
+def load(lettering, body, root):
+    # type: (Any, Dict[str, Any], str) -> Tuple[int, Dict[str, Any]]
+    """The tool's answer_page_load, with the "stamp" of the copy that was opened."""
+    comic = os.path.join(root, "comic-pages", lettering._slug(body.get("project"), "comic"))
+    with _saving:
+        try:
+            # Before the page is read: replaced in between, it is taken for another one, never for this.
+            opened = stamp(comic, lettering._number(body.get("number"), 1, 1, MOST))
+        except OSError:
+            opened = None  # the tool says why the page cannot be read
+        status, done = lettering.answer_page_load(body, root)
+    return status, dict(done, stamp=opened) if status == 200 else done
+
+
 def _put(source, place):
     # type: (str, str) -> None
     """The written file in its place, once it is on the disk for good. A reader may hold the old one for a moment."""
@@ -80,7 +105,9 @@ def export(lettering, body, root, finish):
     # type: (Any, Dict[str, Any], str, Callable[[str, Dict[str, Any]], None]) -> Tuple[int, Dict[str, Any]]
     """The tool's answer_page_export, its files put in place only when all are written. With
     body["fresh"] the page is new: it takes a free number, told as "number" with the comic's name as
-    "project". `finish(path, page)` adds to the file that opens the page again. {"kept": {panel: path}}
+    "project". body["over"] is the stamp of the copy it was opened from: with another copy there (a
+    second window saved or moved pages) nothing is written over, the page is new too and "stayed" is
+    true. "stamp" is that of the copy written. `finish(path, page)` adds to the file that opens the page again. {"kept": {panel: path}}
     tells where the comic keeps the picture of each panel."""
     if lettering.get_session(str(body.get("session") or "")) is None:
         return lettering.answer_page_export(body, root)  # its own words for it
@@ -92,7 +119,9 @@ def export(lettering, body, root, finish):
             name = folder_of(comics, lettering._slug(body.get("project"), "comic"))
             comic = os.path.join(comics, name)
             number = lettering._number(body.get("number"), 1, 1, MOST)
-            if body.get("fresh"):
+            over = body.get("over")
+            stayed = not body.get("fresh") and bool(over) and stamp(comic, number) not in (None, over)
+            if body.get("fresh") or stayed:
                 number = free_number(comic, number)
                 if number > MOST:
                     return 400, {"error": "A comic holds up to 999 pages."}
@@ -117,6 +146,7 @@ def export(lettering, body, root, finish):
                         json.dump(report, handle, indent=2, ensure_ascii=False)
             replaced = os.path.isfile(picture)
             _place(written, comic)
+            now = stamp(comic, number)
         except OSError as error:
             return 500, {"error": "Could not export the page: %s" % (error.strerror or error)}
         finally:
@@ -126,7 +156,7 @@ def export(lettering, body, root, finish):
         # type: (str) -> str
         return os.path.normpath(os.path.join(comic, os.path.relpath(path, written)))
 
-    done.update(path=picture, files=[there(path) for path in done["files"]], replaced=replaced, project=name, number=number)
+    done.update(path=picture, files=[there(path) for path in done["files"]], replaced=replaced, project=name, number=number, stamp=now, stayed=stayed)
     if page is not None:
         done["edit"] = there(done["edit"])
         folder = os.path.dirname(done["edit"])

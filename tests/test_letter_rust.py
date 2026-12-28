@@ -751,6 +751,12 @@ class LetterTest(Both):
         # What a browser held for long is older, and changes nothing.
         self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 4, "kept": dict(kept, at=4)}), (200, {}))
         self.assertEqual(ask()[1]["kept"]["at"], 5)
+        # [LETTER-052] A second window knows none of it: its newer one is refused, and so is taking it away.
+        others = (409, {"error": "This picture was lettered in another window meanwhile."})
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 8, "kept": dict(kept, at=8), "mine": [0, 8]}), others)
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 8, "kept": None, "mine": []}), others)
+        self.assertEqual(ask(), (200, {"kept": kept, "damaged": False}))
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 5.5, "kept": dict(kept, at=5.5), "mine": [5, 5.5]}), (200, {}))
         # Its files are the picture's: pruned, deleted, brought back and moved with it.
         self.assertIn(os.path.basename(beside), [os.path.basename(path) for path in self.works.library._files_of(picture)])
         with io.open(beside, "w") as handle:

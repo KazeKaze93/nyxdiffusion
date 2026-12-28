@@ -700,3 +700,24 @@ test('[LETTER-042] the picture is zoomed and moved as on Fix, and a bubble is dr
   await expect(zoom(page).getByRole('button', { name: 'Canvas over the full window' })).toBeVisible()
   await expect(rows(page)).toHaveCount(found + 1)
 })
+
+test('[LETTER-052] the picture was lettered in another window meanwhile: that stays, and it is said', async ({ page }) => {
+  const id = await lettered(page)
+  await bubble(page, [230, 220, 380, 300], 'Here')
+  await expect.poll(async () => (await kept(page, id))?.regions.map((region) => region.text)).toEqual(['Here'])
+  // Several changes of this window alone are its own.
+  await bubble(page, [230, 310, 380, 390], 'Here too')
+  await expect.poll(async () => (await kept(page, id))?.regions.map((region) => region.text)).toEqual(['Here', 'Here too'])
+  const there = { at: Date.now(), width: WIDE, height: TALL, text: '', caption: 'From the other window', sfx: '', pins: {}, regions: [], flags: {} }
+  await keep(page, id, there.at, there)
+  await bubble(page, [20, 310, 170, 390], 'Late')
+  await expect(page.getByText(/^This picture was lettered in another window meanwhile, and that stays with it/)).toBeVisible()
+  expect((await kept(page, id) as unknown as typeof there).caption).toBe('From the other window')
+  await expect(named(page, 'Late')).toHaveCount(1)
+  // Opened again, it goes on from what is kept.
+  await page.reload()
+  await expect(named(page, 'Late')).toHaveCount(0)
+  await page.getByRole('tab', { name: 'All texts at once' }).click()
+  await expect(page.getByRole('textbox', { name: 'Caption', exact: true })).toHaveValue('From the other window')
+  expect(await inBrowser(page)).toEqual([])
+})

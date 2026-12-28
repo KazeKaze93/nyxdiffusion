@@ -1107,3 +1107,120 @@ test('[LETTER-048] the page is loaded anew while its comic is deleted: an empty 
   await expect(strip(page).getByRole('button', { name: 'Comic: comic', exact: true })).toBeVisible()
   expect(await saved(page, 'Leaving')).toEqual([])
 })
+
+const caption = async (page: Page, words: string) => {
+  await page.keyboard.press('v')
+  await page.getByRole('tab', { name: 'All texts at once' }).click()
+  await page.getByRole('textbox', { name: 'Caption', exact: true }).fill(words)
+}
+const opened = async (page: Page, project: string, number: number) =>
+  (await (await page.request.post('/nyxdiffusion/letter/page/load', { data: { project, number } })).json()) as { lettering: { texts?: { caption: string } } }
+/** An answer that comes late: the server has done its work, the page does not know of it yet. */
+const late = (page: Page, path: string, wait = 1500) =>
+  page.route(path, async (route) => {
+    const response = await route.fetch()
+    await new Promise((done) => setTimeout(done, wait))
+    await route.fulfill({ response })
+  })
+
+for (const slow of ['render', 'page/compose']) {
+  test(`[LETTER-049] the picture is shown again before a page being saved is drawn: the page keeps its own words and is drawn with them (${slow})`, async ({ page }) => {
+    const name = slow === 'render' ? 'Own words' : 'Own drawing'
+    await twoPages(page, name)
+    await caption(page, 'Of the page')
+    await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+    const sent: { path: string; body: { session: string; caption?: string } }[] = []
+    page.on('request', (request) => {
+      const path = /\/letter\/(render|page\/compose|page\/export)$/.exec(request.url())?.[1]
+      if (path) sent.push({ path, body: request.postDataJSON() })
+    })
+    await late(page, `**/letter/${slow}`)
+    if (slow === 'page/compose') {
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('g')
+      await layout(page, 'Two columns').click()
+    }
+    const saving = page.waitForResponse('**/letter/page/export')
+    await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+    await page.getByRole('button', { name: 'Picture', exact: true }).click()
+    expect((await saving).ok()).toBe(true)
+    expect((await opened(page, name, 1)).lettering.texts?.caption).toBe('Of the page')
+    // What the server drew last on the page before it was written is the page with its words.
+    const written = sent.findIndex((one) => one.path === 'page/export')
+    const { session } = sent[written].body
+    const last = sent.slice(0, written).filter((one) => one.path !== 'page/export' && one.body.session === session).at(-1)!
+    expect([last.path, last.body.caption]).toEqual(['render', 'Of the page'])
+  })
+}
+
+test('[LETTER-050] the picture is shown again while a page is being opened: what is written on the picture stays', async ({ page }) => {
+  await twoPages(page, 'Late page')
+  let come = () => {}
+  const written = new Promise<void>((done) => (come = done))
+  await page.route('**/letter/page/load', async (route) => {
+    await written
+    await route.continue()
+  })
+  await tile(page, 2).click()
+  await page.getByRole('button', { name: 'Picture', exact: true }).click()
+  await caption(page, 'Of the picture')
+  come()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await expect(filled(page)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Picture', exact: true }).click()
+  await page.getByRole('tab', { name: 'All texts at once' }).click()
+  await expect(page.getByRole('textbox', { name: 'Caption', exact: true })).toHaveValue('Of the picture')
+  // The page that was open has none of the picture's words.
+  expect((await opened(page, 'Late page', 1)).lettering.texts?.caption ?? '').toBe('')
+})
+
+test('[LETTER-051] pages moved in another window: a save writes over none of them, the page becomes a new one', async ({ page }) => {
+  await twoPages(page, 'Two windows')
+  const save = page.locator('header').getByRole('button', { name: 'Save page' })
+  // In this window alone a save replaces its page, after a step of Undo too.
+  await layout(page, 'Three rows').click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+  await save.click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await page.locator('header').getByRole('button', { name: 'Undo' }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+  await save.click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  expect(await saved(page, 'Two_windows')).toEqual([1, 2])
+
+  expect((await page.request.post('/nyxdiffusion/letter/comic/arrange', { data: { project: 'Two_windows', order: [2, 1] } })).ok()).toBe(true)
+  await layout(page, 'Two columns').click()
+  await save.click()
+  await expect(page.getByText('Page 1 was changed in another window: it stays as it is there, and this one became page 3.')).toBeVisible()
+  await expect(tile(page, 3)).toHaveAttribute('aria-current', 'page')
+  const pictures = async () => [await kept(page, 'Two_windows', 1), await kept(page, 'Two_windows', 2), await kept(page, 'Two_windows', 3)]
+  expect(await pictures()).toEqual([0, 2, 2])
+  await layout(page, 'Three rows').click()
+  await expect(tile(page, 3)).toHaveAccessibleName('Page 3, changed since it was saved')
+  await save.click()
+  await expect(tile(page, 3)).toHaveAccessibleName('Page 3')
+  expect(await saved(page, 'Two_windows')).toEqual([1, 2, 3])
+})
+
+test('[LETTER-054] a page saved while the comic is moved or deleted: it goes where it is by then, and what was deleted does not come back', async ({ page }) => {
+  await twoPages(page, 'On its way')
+  const save = page.locator('header').getByRole('button', { name: 'Save page' })
+  await late(page, '**/letter/comic/*')
+  const moved = page.waitForRequest('**/letter/comic/arrange')
+  await act(page, 1, 'Move right')
+  await moved
+  await layout(page, 'Three rows').click()
+  await save.click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await expect(tile(page, 2)).toHaveAccessibleName('Page 2')
+  expect([await kept(page, 'On_its_way', 1), await kept(page, 'On_its_way', 2)]).toEqual([0, 2])
+  expect(await saved(page, 'On_its_way')).toEqual([1, 2])
+
+  const gone = page.waitForRequest('**/letter/comic/bin')
+  await whole(page, 'On_its_way', 'Delete')
+  await gone
+  await save.click()
+  await expect(strip(page).getByRole('button', { name: 'Comic: On_its_way' })).toHaveCount(0)
+  await page.waitForTimeout(1500) // for a save that comes late
+  expect(await saved(page, 'On_its_way')).toEqual([])
+})
