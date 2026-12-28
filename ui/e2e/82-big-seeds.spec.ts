@@ -81,6 +81,26 @@ test('[UI-114] a large seed typed is the one drawn, kept, shown, taken again and
   expect((await newest(request)).filter((one) => one.length === 20)).toEqual(expect.arrayContaining([LARGE, '12345678901234567891']))
 })
 
+test('[PLOT-010] the seed of the last picture is that of a picture made after the last plot', async ({ page, request }) => {
+  await open(page)
+  await page.getByLabel('Prompt', { exact: true }).fill('a lighthouse')
+  await goTo(page, 'X/Y/Z plot')
+  await field(page).fill('4321')
+  await choose(page, page.getByRole('combobox', { name: 'X axis' }), 'Steps')
+  const add = page.getByLabel('X axis: add a value')
+  await add.fill('5, 6')
+  await add.press('Enter')
+  await generate(page, request, 'matrix')
+  await field(page).fill('8765')
+  await goTo(page, 'Generate')
+  await generate(page, request)
+  await goTo(page, 'X/Y/Z plot')
+  await page.getByRole('button', { name: 'Random seed' }).click()
+  await expect(page.getByRole('button', { name: 'Seed of the last picture' })).toHaveAttribute('title', /: 87\d\d$/)
+  await page.getByRole('button', { name: 'Seed of the last picture' }).click()
+  await expect(field(page)).toHaveValue(/^87\d\d$/)
+})
+
 const crcs = Array.from({ length: 256 }, (_, at) => {
   let value = at
   for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1

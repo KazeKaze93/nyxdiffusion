@@ -14,6 +14,7 @@ import { LORA_WEIGHTS, blocksProblem, lasting, numberProblem, paceOf, valuesOfAx
 import { useClosing } from '@/lib/closing'
 import { t } from '@/lib/i18n'
 import { settingsSentence } from '@/lib/loras'
+import { lastSeedOf } from '@/lib/numbers'
 import { listedOptions, samplingAxisName, samplingAxisProblem } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
 import { useWork } from '@/lib/work'
@@ -218,7 +219,7 @@ export function CompareStation() {
   const stepsAxis = forms.find((one) => one.kind === 'steps')
   const steps = stepsAxis ? valuesOfAxis(stepsAxis).reduce((all, one) => all + Number(one), 0) / Math.max(1, valuesOfAxis(stepsAxis).length) : request.steps
   const seconds = total * paceOf(sheets) * ((request.width * request.height * steps) / 1e6)
-  const lastSeed = matrices[0]?.pictures[0]?.params.seed ?? sheets[0]?.pictures[0]?.params.seed
+  const lastSeed = lastSeedOf(sheets) ?? matrices[0]?.pictures[0]?.params.seed
   const choose = (next: Size) => {
     try {
       window.localStorage.setItem(SIZE_KEY, next)

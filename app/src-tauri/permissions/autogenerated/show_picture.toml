@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-picture"
+description = "Enables the show_picture command without any pre-configured scope."
+commands.allow = ["show_picture"]
+
+[[permission]]
+identifier = "deny-show-picture"
+description = "Denies the show_picture command without any pre-configured scope."
+commands.deny = ["show_picture"]

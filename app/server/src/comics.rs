@@ -408,7 +408,7 @@ impl Comic {
             let _ = std::fs::remove_dir_all(&place);
             return Err(NOT_WRITTEN);
         }
-        let binned = files.iter().all(|file| recycle::takes(&self.folder.join(file)));
+        let binned = files.iter().all(|file| recycle::takes(&[self.folder.join(file)]));
         if !recycle::delete_folder(&self.folder, recycle::there()) {
             // Another program holds a part of it: whole again.
             linked(&files, &place.join("comic"), &self.folder);

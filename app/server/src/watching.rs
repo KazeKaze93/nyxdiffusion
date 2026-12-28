@@ -37,6 +37,8 @@ const OLD_AT_ONCE: usize = 100;
 const OLD_FOR: f64 = 0.2;
 /// The files left out that the page is told of, the last ones first.
 const TOLD: usize = 200;
+/// Why a file is left: its copy was deleted from the library.
+const DELETED: &str = "deleted";
 /// Pictures a folder is taken from (`FOLDER_PICTURES`).
 pub const PICTURES: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
 
@@ -620,6 +622,26 @@ impl Watching {
         kept.put(again);
     }
 
+    /// These pictures were deleted from the library: a file that waits with its copy there is left alone,
+    /// or the copy would be made again.
+    pub fn let_be(&self, pictures: &[String]) {
+        self.turn(pictures, ("waiting", ""), ("left", DELETED));
+    }
+
+    /// They are in the library again: their files wait as before.
+    pub fn take_up(&self, pictures: &[String]) {
+        self.turn(pictures, ("left", DELETED), ("waiting", ""));
+    }
+
+    fn turn(&self, pictures: &[String], from: (&str, &str), to: (&str, &str)) {
+        let mut kept = self.kept();
+        let of_these = |row: &Row| row.state == from.0 && row.why == from.1 && !row.picture.is_empty() && pictures.contains(&row.picture);
+        let rows: Vec<(String, Row)> = kept.files.iter().filter(|(_, row)| of_these(row)).map(|(name, row)| (name.clone(), Row { state: to.0.into(), why: to.1.into(), ..row.clone() })).collect();
+        if !rows.is_empty() {
+            kept.put(rows);
+        }
+    }
+
     /// No folder is watched any more. What was made stays in the library, and a file the engine
     /// has begun is ended.
     pub fn end(&self, drop: &dyn Fn(&str) -> bool) {
@@ -807,7 +829,7 @@ impl Watching {
                         row.at = now;
                     });
                 }
-                None if stands == Stands::Done => kept.fail(&name, "deleted", now),
+                None if stands == Stands::Done => kept.fail(&name, DELETED, now),
                 None => kept.change(&name, |row| row.state = "waiting".into()),
             },
             Stands::Dropped if kept.again.insert(name.clone()) => kept.change(&name, |row| row.state = "waiting".into()),
@@ -1526,6 +1548,29 @@ mod tests {
         world.finish(b"made");
         place.looks(&watching, &world, 1);
         assert_eq!(counts(&watching), (0, 1, 0));
+    }
+
+    /// [STORAGE-045] One deleted while its file waits is not made again, whatever is resumed; brought
+    /// back, its file waits as before.
+    #[test]
+    fn a_copy_deleted_while_it_waits_is_let_be() {
+        let place = Place::new("let-be");
+        let (watching, world) = place.begun(false);
+        place.put("a.png", 1);
+        place.looks(&watching, &world, 2);
+        world.ends(Stands::Cancelled);
+        place.looks(&watching, &world, 1);
+        assert_eq!(counts(&watching), (1, 0, 0));
+        world.deleted.borrow_mut().push("picture-1".into());
+        watching.let_be(&["picture-1".into(), "another".into()]);
+        watching.resume(&|_| false);
+        place.looks(&watching, &world, 3);
+        assert_eq!((world.taken.borrow().len(), world.jobs.borrow().len()), (1, 1));
+        assert_eq!(watching.told()["left"][0]["why"], json!("deleted"));
+        world.deleted.borrow_mut().clear();
+        watching.take_up(&["picture-1".into()]);
+        place.looks(&watching, &world, 1);
+        assert_eq!((world.taken.borrow().len(), world.jobs.borrow().len()), (1, 2), "its copy is used again");
     }
 
     /// [STORAGE-023]

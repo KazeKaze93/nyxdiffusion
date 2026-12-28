@@ -1,24 +1,32 @@
-//! One film, sound or 3D model deleted on its own station, and brought back again. Pictures are not
-//! deleted here: they are picked or rejected, and Settings deletes a whole kind (storage.rs).
+//! One film, sound or 3D model deleted on its own station, one picture or the selected ones in the
+//! library, and brought back again. Settings deletes a whole kind (storage.rs).
 //!
 //! The files go into the Recycle Bin, as those of a whole kind do, and the record is marked gone,
 //! so that the statistics keep counting it (`Library::forget`). For the page's "Undo" a hard link of
 //! each file stays aside in `tmp/deleted/<token>`: it takes no room while the bin holds the file, and
 //! the last KEPT_ASIDE deletions have one until the program is started again.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
 use super::adding::{files_of, token};
-use super::{Library, State, Trouble};
+use super::{Library, Rec, State, Trouble};
 use crate::{py, recycle};
 
 /// The deletions that can be undone on the page: more than it has room for notices.
 const KEPT_ASIDE: usize = 5;
+/// From how many on it is asked first, whatever they are.
+const MANY: usize = 10;
 
 fn aside(data: &Path) -> PathBuf {
     data.join("tmp").join("deleted")
+}
+
+/// The folder of one deletion, None for what is no token of ours.
+fn aside_of(data: &Path, undo: &str) -> Option<PathBuf> {
+    (undo.len() == 32 && undo.bytes().all(|byte| byte.is_ascii_hexdigit())).then(|| aside(data).join(undo))
 }
 
 /// At a start of the server: no page is left that could undo a deletion.
@@ -36,7 +44,7 @@ fn let_go(data: &Path) {
     }
 }
 
-/// The files a second time under `folder`; without one of them, none.
+/// The files a second time under `folder`; without one of them, nothing is kept there at all.
 fn put_aside(files: &[PathBuf], folder: &Path) -> bool {
     let keep = |file: &PathBuf| {
         let there = folder.join(file.file_name().unwrap_or_default());
@@ -62,69 +70,189 @@ fn put_back(folder: &Path, images: &Path) -> bool {
     back
 }
 
-/// Those of `ids` and what is lost to others with them: a film whose start, voice or motion is one of
-/// them can no longer be joined with it, nor made in full again.
-fn used_by(state: &State, ids: &[String]) -> usize {
-    let of_these = |value: Option<&Value>| value.and_then(Value::as_str).is_some_and(|one| ids.iter().any(|id| id == one));
+/// One that could not be deleted whole again, and nothing of it left aside.
+fn keep_whole(folder: &Path, data: &Path, ids: &[String]) {
+    for place in ids.iter().flat_map(|id| files_of(data, id)) {
+        let kept = folder.join(place.file_name().unwrap_or_default());
+        if !place.is_file() {
+            let _ = std::fs::rename(&kept, &place);
+        }
+        let _ = std::fs::remove_file(&kept);
+    }
+}
+
+/// What goes together: a picture, a film, a sound or a 3D model, with what was made of it.
+struct Whole {
+    ids: Vec<String>,
+    /// The versions among them, without the variants nobody has chosen.
+    versions: usize,
+    /// The version that could go alone: the one asked for, or the newest.
+    version: Option<String>,
+    picked: bool,
+    /// The file it was brought in from, "" for one made here: that is known by its seed.
+    name: String,
+    seed: String,
+    busy: bool,
+}
+
+/// `asked` as what goes with each of them; those no longer there are passed over. `alone`: a version
+/// goes without the picture it was made of. A film's, a sound's or a 3D model's full version always
+/// does, when it is the one asked for.
+fn wholes(state: &State, asked: &[String], alone: bool, in_use: &HashSet<String>) -> Vec<Whole> {
+    let mut made: HashMap<&str, Vec<(&String, &Rec)>> = HashMap::new();
+    for (id, rec) in state.in_order().filter(|(_, rec)| !rec.gone && !rec.is_draft() && !rec.parent.is_empty()) {
+        made.entry(rec.parent.as_str()).or_default().push((id, rec));
+    }
+    let mut met = HashSet::new();
+    let mut found = Vec::new();
+    for id in asked {
+        let Some(mut rec) = state.live(id) else { continue };
+        let mut first = id;
+        if rec.kind == "final" && rec.medium == "picture" && !alone {
+            if let Some(draft) = state.live(&rec.parent) {
+                (first, rec) = (&rec.parent, draft);
+            }
+        }
+        if !met.insert(first) {
+            continue;
+        }
+        let versions: Vec<&(&String, &Rec)> = made.get(first.as_str()).into_iter().flatten().filter(|(_, one)| one.medium == rec.medium).collect();
+        let finals: Vec<&String> = versions.iter().filter(|(_, one)| one.kind == "final").map(|(id, _)| *id).collect();
+        found.push(Whole {
+            ids: std::iter::once(first).chain(versions.iter().map(|(id, _)| *id)).cloned().collect(),
+            versions: finals.len(),
+            version: if first == id { finals.last().map(|id| id.to_string()) } else { Some(id.clone()) },
+            picked: rec.picked,
+            name: rec.params().and_then(|params| params.get("imported")).and_then(Value::as_str).unwrap_or_default().to_string(),
+            seed: rec.seed.clone(),
+            // Half-way pictures are carried on by the job of their batch.
+            busy: rec.body.as_ref().is_some_and(|body| super::truthy(body.get("early"))) && rec.sheet.as_str().is_some_and(|sheet| in_use.contains(sheet)),
+        });
+    }
+    found
+}
+
+/// How many films and 3D models lose something with these: a film whose start, frame, voice or motion
+/// is one of them can no longer be joined with it, nor made in full; a 3D model not made anew.
+fn used_by(state: &State, ids: &HashSet<&String>) -> usize {
+    const TAKEN: [&str; 7] = ["after", "voice", "voice2", "motion_from", "first", "last", "image"];
+    let of_these = |value: Option<&Value>| matches!(value, Some(Value::String(one)) if ids.contains(one));
     state
         .in_order()
-        .filter(|(id, rec)| !rec.gone && rec.medium == "film" && rec.is_draft() && !ids.contains(id))
-        .filter(|(_, rec)| rec.params().is_some_and(|params| ["after", "voice", "voice2", "motion_from"].into_iter().any(|key| of_these(params.get(key)))))
+        .filter(|(id, rec)| !rec.gone && matches!(rec.medium, "film" | "mesh") && rec.is_draft() && !ids.contains(id))
+        .filter(|(_, rec)| rec.params().is_some_and(|params| TAKEN.into_iter().any(|key| of_these(params.get(key)))))
         .count()
 }
 
 impl Library {
-    /// POST /library/delete {"id", "sure"}: a film, a sound or a 3D model, with the versions made of
-    /// it. What the user should know before is asked back once: `ask`, the number of its `versions`
-    /// and of the films that `use` it. `busy` says whether a job that waits or runs takes it.
-    pub fn answer_delete(&self, body: &Map<String, Value>, busy: &dyn Fn(&str) -> bool) -> Result<(u16, Value), Trouble> {
-        let id = body.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-        let found = self.with(|state| {
-            let Some(rec) = state.live(&id) else { return Ok(None) };
-            let mut ids = vec![id.clone()];
-            ids.extend(state.in_order().filter(|(_, one)| !one.gone && !one.is_draft() && one.parent == id && one.medium == rec.medium).map(|(id, _)| id.clone()));
-            let used = used_by(state, &ids);
-            Ok(Some((rec.medium, ids, used)))
-        })?;
-        let Some((medium, ids, used)) = found else {
-            return Ok((404, json!({"error": "It is no longer in the library."})));
+    /// POST /library/delete {"id" or "ids", "alone", "look", "sure", "forever", "undo"}: films, sounds, 3D
+    /// models or pictures, each with the versions made of it; "alone": only the version asked for.
+    ///
+    /// What the user should know before is asked back once (`ask`; always with "look"), and done with "sure": how many
+    /// `pictures`, their `versions`, the films and 3D models that `use` them, how many are `picked`, how
+    /// many are `busy` (`in_use`: what the jobs that wait or run take) and stay; `forever`: the bin does
+    /// not take them, and they go for good only with "forever". The page sends many a part at a time,
+    /// with the "undo" of the first, so that all come back together. Those that could not be deleted are
+    /// `failed`, each whole as it was, with the reason and its name.
+    pub fn answer_delete(&self, body: &Map<String, Value>, in_use: &HashSet<String>) -> Result<(u16, Value), Trouble> {
+        let said = |key: &str| body.get(key) == Some(&json!(true));
+        let one = body.get("id").and_then(Value::as_str);
+        let asked: Vec<String> = match body.get("ids").and_then(Value::as_array) {
+            Some(ids) => ids.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+            None => one.map(str::to_string).into_iter().collect(),
         };
-        if medium == "picture" {
-            return Ok((400, json!({"error": "Only a video, a sound or a 3D model is deleted here."})));
+        let alone = said("alone");
+        let (all, used) = self.with(|state| {
+            let mut all = wholes(state, &asked, alone, in_use);
+            for whole in &mut all {
+                if alone {
+                    whole.ids.truncate(1);
+                }
+                whole.busy |= whole.ids.iter().any(|id| in_use.contains(id));
+            }
+            let used = used_by(state, &all.iter().filter(|whole| !whole.busy).flat_map(|whole| &whole.ids).collect());
+            Ok((all, used))
+        })?;
+        // Of several, one gone meanwhile is no failure of the others.
+        let single = asked.len() < 2;
+        if all.is_empty() && single {
+            return Ok((404, json!({"error": "It is no longer in the library."})));
         }
-        if ids.iter().any(|id| busy(id)) {
+        let (busy, going): (Vec<Whole>, Vec<Whole>) = all.into_iter().partition(|whole| whole.busy);
+        if going.is_empty() && single {
             return Ok((409, json!({"error": "The work in progress uses it. Wait until that ends, or cancel it first."})));
         }
-        if (ids.len() > 1 || used > 0) && body.get("sure") != Some(&json!(true)) {
-            return Ok((200, json!({"ask": {"versions": ids.len() - 1, "used": used}})));
+        let files_of_one = |whole: &Whole| -> Vec<PathBuf> { whole.ids.iter().flat_map(|id| files_of(&self.folder, id)).filter(|file| file.is_file()).collect() };
+        let files: Vec<PathBuf> = going.iter().flat_map(&files_of_one).collect();
+        let binned = recycle::takes(&files);
+        let versions: usize = if alone { 0 } else { going.iter().map(|whole| whole.versions).sum() };
+        let picked = going.iter().filter(|whole| whole.picked).count();
+        let several = going.len() + busy.len() > 1;
+        let tell = said("look") || versions > 0 || used > 0 || going.len() >= MANY || (several && (picked > 0 || !busy.is_empty()));
+        if !going.is_empty() && ((tell && !said("sure")) || (!binned && !said("forever"))) {
+            let version = going[0].version.as_ref().filter(|_| !several && !alone);
+            return Ok((200, json!({"ask": {"pictures": going.len(), "versions": versions, "used": used, "picked": picked, "busy": busy.len(), "forever": !binned, "version": version, "name": going[0].name, "seed": going[0].seed}})));
         }
-        let files: Vec<PathBuf> = ids.iter().flat_map(|id| files_of(&self.folder, id)).filter(|file| file.is_file()).collect();
-        let undo = token();
-        let folder = aside(&self.folder).join(&undo);
-        let kept = put_aside(&files, &folder);
-        let binned = files.iter().all(|file| recycle::takes(file));
-        let left = recycle::delete(&files, recycle::there());
-        if !left.is_empty() && kept {
-            // Another program holds a part of it: whole again, or a film without its cover would stay.
-            put_back(&folder, &self.folder.join("images"));
-            return Ok(py::not_deleted());
+
+        // The first part of many begins what Undo brings back; the next ones add to it.
+        let before = body.get("undo").and_then(Value::as_str);
+        let undo = before.map_or_else(token, str::to_string);
+        let folder = aside_of(&self.folder, &undo).filter(|folder| before.is_none() || folder.is_dir());
+        let kept = folder.as_ref().is_some_and(|folder| put_aside(&files, folder));
+        let left: HashSet<PathBuf> = recycle::delete(&files, binned).into_iter().collect();
+        let failure = |whole: &Whole, why: &str| json!({"id": whole.ids[0], "why": why, "name": whole.name, "seed": whole.seed});
+        let mut failed: Vec<Value> = busy.iter().map(|whole| failure(whole, "busy")).collect();
+        let named = going.first().map(|whole| (whole.name.clone(), whole.seed.clone())).unwrap_or_default();
+        let (mut deleted, mut pictures) = (Vec::new(), 0);
+        for whole in going {
+            let own = if left.is_empty() { Vec::new() } else { files_of_one(&whole) };
+            if own.iter().any(|file| left.contains(file)) {
+                // Another program holds a part of it: whole again, or a film without its cover would stay.
+                if let Some(folder) = folder.as_ref().filter(|_| kept) {
+                    keep_whole(folder, &self.folder, &whole.ids);
+                }
+                failed.push(failure(&whole, "held"));
+            } else {
+                deleted.extend(whole.ids);
+                pictures += 1;
+            }
         }
-        self.forget(&ids)?;
-        let_go(&self.folder);
-        Ok((200, json!({"deleted": ids, "binned": binned, "undo": if kept { undo } else { String::new() }})))
+        if deleted.is_empty() && before.is_none() {
+            if let Some(folder) = &folder {
+                let _ = std::fs::remove_dir_all(folder);
+            }
+            if single {
+                return Ok(py::not_deleted());
+            }
+        }
+        self.forget(&deleted)?;
+        if before.is_none() {
+            let_go(&self.folder);
+        }
+        // What stands for the picture once only a version of it is gone.
+        let newest = if alone { self.newest_beside(&asked[0])? } else { None };
+        let undo = if kept && (before.is_some() || !deleted.is_empty()) { undo } else { String::new() };
+        Ok((200, json!({"deleted": deleted, "pictures": pictures, "failed": failed, "binned": binned, "undo": undo, "newest": newest, "name": named.0, "seed": named.1})))
+    }
+
+    /// The newest version still there of the picture `id` was a version of.
+    fn newest_beside(&self, id: &str) -> Result<Option<String>, Trouble> {
+        let parent = self.with(|state| Ok(state.get(id).map(|rec| rec.parent.clone())))?;
+        parent.map_or(Ok(None), |parent| self.latest(&parent))
     }
 
     /// POST /library/restore {"undo"}: what a deletion took, back in the library as it was.
     pub fn answer_restore(&self, body: &Map<String, Value>) -> Result<(u16, Value), Trouble> {
-        let undo = body.get("undo").and_then(Value::as_str).filter(|undo| undo.len() == 32 && undo.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        let folder = undo.map(|undo| aside(&self.folder).join(undo)).filter(|folder| folder.is_dir());
+        let folder = body.get("undo").and_then(Value::as_str).and_then(|undo| aside_of(&self.folder, undo)).filter(|folder| folder.is_dir());
         let Some(folder) = folder else {
             return Ok((404, json!({"error": "It can no longer be brought back here. Look in the Recycle Bin."})));
         };
+        let ids = std::fs::read_dir(&folder).into_iter().flatten().flatten();
+        let ids: Vec<String> = ids.filter_map(|entry| entry.file_name().to_string_lossy().strip_suffix(".png").filter(|id| !id.contains('.')).map(str::to_string)).collect();
         if !put_back(&folder, &self.folder.join("images")) {
             return Ok(py::not_saved());
         }
         self.come_back()?;
-        Ok((200, json!({})))
+        Ok((200, json!({"restored": ids})))
     }
 }

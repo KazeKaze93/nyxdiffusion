@@ -1078,7 +1078,7 @@ pub(crate) fn own_beside(path: &Path) -> Vec<PathBuf> {
 fn put_away(all: &[PathBuf]) -> Result<bool, PathBuf> {
     tokio::task::block_in_place(|| {
         let Some((model, rest)) = all.split_first() else { return Ok(true) };
-        if !crate::recycle::takes(model) {
+        if !crate::recycle::takes(std::slice::from_ref(model)) {
             return Ok(false);
         }
         if let Some(held) = crate::recycle::delete(std::slice::from_ref(model), true).pop() {

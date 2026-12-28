@@ -241,6 +241,10 @@ pub(super) fn files_of(folder: &Path, id: &str) -> Vec<std::path::PathBuf> {
         // What is lettered on it in Letter (lettered.rs).
         crate::lettered::file(folder, id),
         images.join(format!("{id}.letter-damaged.json")),
+        // Its depth map, and the eyes repainted for Motion.
+        images.join(format!("{id}.depth.png")),
+        images.join(format!("{id}.eyes-closed.png")),
+        images.join(format!("{id}.eyes-aside.png")),
     ]
 }
 
@@ -600,7 +604,7 @@ impl Library {
             }
             let mut newest = id.to_string();
             for (other, rec) in state.in_order() {
-                if rec.kind == "final" && rec.parent == id {
+                if rec.kind == "final" && rec.parent == id && !rec.gone {
                     newest = other.clone();
                 }
             }
@@ -697,8 +701,8 @@ impl Library {
                 .filter_map(|id| state.live(id).map(|rec| (id, rec)))
                 .map(|(id, rec)| {
                     let mut record = whole(rec);
-                    record.shift_remove("early");
-                    record.insert("binned".into(), serde_json::json!({"picked": rec.picked}));
+                    let early = record.shift_remove("early").unwrap_or(Value::Null);
+                    record.insert("binned".into(), serde_json::json!({"picked": rec.picked, "early": early}));
                     record.insert("picked".into(), Value::Bool(false));
                     record.insert("gone".into(), Value::Bool(true));
                     (id.clone(), rec.seq, record)
@@ -725,6 +729,9 @@ impl Library {
                     return None;
                 }
                 record.insert("picked".into(), was["picked"].clone());
+                if truthy(was.get("early")) {
+                    record.insert("early".into(), was["early"].clone());
+                }
                 record.shift_remove("gone");
                 Some((id, seq, record))
             }).collect())

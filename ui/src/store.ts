@@ -340,7 +340,8 @@ name`. */
   /** The sheet asked for here a moment ago: the results go to it once. */
   toSheet: string
   /** The picture whose menu is open (the right button), and where. */
-  pictureMenu: { id: string; x: number; y: number } | null
+  /** `tray`: opened on the tray, which takes off and deletes nothing. `picture`: one of the library, whose batch may be on no page. */
+  pictureMenu: { id: string; x: number; y: number; tray?: boolean; picture?: Picture & { final?: string } } | null
   /** The picture of the results last clicked or reached with the keyboard: its prompt is the one shown. */
   pointedPicture: string
   /** Take a picture into work, unless it is, and open it at a station. */
@@ -433,9 +434,13 @@ name`. */
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<boolean>
   /** How many marks the library took. */
   marks: number
+  /** The picture marked last, as it is now. */
+  marked: Picture | null
+  /** The pictures the Library shows, of any batch: `sheets` holds the newest ones only. */
+  shelf: Picture[]
   view: (viewing: Viewing | null) => void
   find: (id: string) => Picture | undefined
-  /** The same, of any version of it: the picture of a sheet that `id` is, or is the newest version of. */
+  /** The same, of any version of it: the picture of a sheet, or of the Library, that `id` is, or is the newest version of. */
   draftOf: (id: string) => Picture | undefined
   /** The host's models of each kind as the index has them, read once a kind is wanted. */
   models: Partial<Record<ModelKind, ModelEntry[]>>
@@ -1555,9 +1560,9 @@ ${one.name}`, one])) } }))
     sendTo: async (id, where) => {
       const picture = get().tray.find((entry) => entry.id === id) ?? get().find(id)
       // Fix and Letter work on what is in the tray.
-      if (picture && !picture.picked) await get().mark(id, { picked: true })
+      if (!picture?.picked) await get().mark(id, { picked: true })
       // Deleted a moment ago: mark has said so.
-      if (picture && !get().tray.some((entry) => entry.id === id)) return
+      if (!get().tray.some((entry) => entry.id === id)) return
       const shown = picture?.final || id
       if (where === 'fix') get().openFix(id)
       else if (where === 'letter') get().openLetter(id)
@@ -2637,6 +2642,8 @@ ${one.name}`, one])) } }))
     },
 
     marks: 0,
+    marked: null,
+    shelf: [],
     mark: async (id, changes) => {
       if (changes.picked) play('pick')
       // Shown at once; the answer brings what the library really holds.
@@ -2647,14 +2654,15 @@ ${one.name}`, one])) } }))
         if (changes.rejected) next.picked = false
         return next
       }
-      set({ sheets: get().sheets.map((sheet) => ({ ...sheet, pictures: sheet.pictures.map(apply) })) })
+      const was = get().shelf.find((one) => one.id === id)
+      set({ sheets: get().sheets.map((sheet) => ({ ...sheet, pictures: sheet.pictures.map(apply) })), ...(was && { shelf: get().shelf.map(apply) }) })
       // One mark of a picture after the other, in the order they were made; the answer to one that
       // was followed by another says what is no longer so (a double click marks and takes it back).
       const asked = (marking.get(id) ?? Promise.resolve()).catch(() => undefined).then(() => api.mark(id, changes))
       marking.set(id, asked)
       try {
         const { picture, cleared, sheets, tray } = await asked
-        set({ marks: get().marks + 1 })
+        set({ marks: get().marks + 1, ...(picture && { marked: picture }) })
         if (marking.get(id) !== asked) return false
         // Several at once are answered in any order, each with the tray as it was then: read anew after the last.
         if (marking.size > 1) crowded = true
@@ -2680,6 +2688,7 @@ ${one.name}`, one])) } }))
         return true
       } catch (error) {
         fail(error)
+        if (was) set({ shelf: get().shelf.map((one) => (one.id === id ? was : one)) })
         void loadLibrary().catch(() => undefined)
         return false
       } finally {
@@ -2895,7 +2904,7 @@ ${one.name}`, one])) } }))
         const found = sheet.pictures.find((picture) => picture.id === id)
         if (found) return found
       }
-      return undefined
+      return get().shelf.find((picture) => picture.id === id)
     },
 
     draftOf: (id) => {
@@ -2903,7 +2912,7 @@ ${one.name}`, one])) } }))
         const found = sheet.pictures.find((picture) => picture.id === id || picture.final === id)
         if (found) return found
       }
-      return undefined
+      return get().shelf.find((picture) => picture.id === id || picture.final === id)
     },
   }
 })

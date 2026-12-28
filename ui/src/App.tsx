@@ -4,6 +4,7 @@ import { readWatching } from '@/lib/watching'
 
 import { keepOwnMenus } from './lib/ownMenus'
 import { PictureMenu } from './components/PictureMenu'
+import { DeletePictures } from '@/lib/deletePictures'
 import { Message, TopBar, Tray } from './components/Shell'
 import { Collage } from './components/Collage'
 import { FixPalette } from './components/FixPalette'
@@ -216,6 +217,7 @@ export default function App() {
         )}
         <Message />
         <PictureMenu />
+        <DeletePictures />
         <ExportHost />
         {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
         {over && (

@@ -4,7 +4,7 @@ import { Mockup } from '@/components/Mockup'
 import { EditElsewhere } from '@/components/EditElsewhere'
 import { openExport } from '@/components/ExportDialog'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
-import { ArrowUpToLine, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Download, Eye, EyeOff, FileOutput, History, Sparkles, Wand2, X } from 'lucide-react'
+import { ArrowUpToLine, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Download, Eye, EyeOff, FileOutput, History, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import { Kbd } from '@/components/ui/kbd'
 
 import { api } from '@/api'
@@ -18,7 +18,8 @@ import { drawMap, mapFromSplit, mapSize, readMap, type PaintMap } from '@/lib/pa
 import { detailsOn, finishingSentence, plainWhy } from '@/lib/loras'
 import { layoutOf } from '@/lib/regions'
 import { keyOf } from '@/lib/keyOf'
-import { savePictures } from '@/lib/saving'
+import { deletePictures } from '@/lib/deletePictures'
+import { canShow, copyPicture, savePictures, showPicture } from '@/lib/saving'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { SECTIONS } from '@/stations/adjust/sections'
@@ -549,8 +550,22 @@ const saveShown = (id: string) => {
   void savePictures([picture ?? ({ id, params: {} } as Picture)], id)
 }
 
+/** Whether the picture on show is still a small early look with no file of its own. */
+const earlyShown = (id: string) => {
+  const picture = useStore.getState().draftOf(id)
+  return !!picture?.early && picture.id === id
+}
+const copyShown = (id: string) => void (earlyShown(id) || copyPicture(id))
+
+/** The picture on show deleted; the next one is shown after it. */
+const deleteShown = (id: string) => {
+  const { draftOf, tray, versions } = useStore.getState()
+  if (draftOf(id) || versions[id]?.some((one) => one.id === id) || tray.some((entry) => entry.id === id || entry.final === id)) deletePictures([id])
+}
+
 export function Viewer() {
   const viewing = useStore((state) => state.viewing)
+  const shelf = useStore((state) => state.shelf)
   const sheets = useStore((state) => state.sheets)
   const tray = useStore((state) => state.tray)
   const tagger = useStore((state) => !!state.options?.tagger)
@@ -660,6 +675,14 @@ export function Viewer() {
         if (!event.repeat) saveShown(now.ids[now.index])
         return
       }
+      // Chosen words are copied as words.
+      if (now && !state.pictureMenu && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && keyOf(event) === 'c') {
+        if (window.getSelection()?.toString() || (event.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (!event.repeat) copyShown(now.ids[now.index])
+        return
+      }
       if (!now || state.pictureMenu || event.ctrlKey || event.metaKey || event.altKey) return
       const here = now.ids[now.index]
       const picture = state.draftOf(here)
@@ -701,6 +724,9 @@ export function Viewer() {
         if (!event.repeat) void state.moreLike(picture.id)
       }
       else if (picture && key === 'f') void state.sendTo(picture.id, 'fix')
+      else if (key === 'delete') {
+        if (!event.repeat) deleteShown(here)
+      }
       else return
       // The page under the viewer must not hear the same key.
       event.preventDefault()
@@ -719,10 +745,10 @@ export function Viewer() {
       const found = sheet.pictures.find((entry) => entry.id === picture || entry.final === picture)
       if (found) return found
     }
-    return undefined
+    return shelf.find((entry) => entry.id === picture || entry.final === picture)
   }
 
-  /** The picture on show, when it is one of a sheet: only such a one can be picked or rejected. */
+  /** The picture on show, when it is one of a sheet or of the Library: only such a one can be picked or rejected. */
   const current = find(id)
   const beside = viewing.beside !== null && viewing.beside !== id ? viewing.beside : null
   const kept = beside ? find(beside) : undefined
@@ -994,7 +1020,7 @@ export function Viewer() {
           )}
         </div>
       )}
-      {(current || (draft && !madeInBar)) && (
+      {(current || shownVersion || (draft && !madeInBar)) && (
         <div ref={menuInside} className="flex">
           <button type="button" aria-label={t('More')} aria-expanded={menu} title={t('More')} onClick={() => setMenu(!menu)} className={cn(CHIP, 'tracking-widest', menu && 'bg-accent')}>
             ···
@@ -1068,6 +1094,38 @@ export function Viewer() {
                   className={ROW}
                 >
                   {t('Look round in 360°')}</button>
+              )}
+              {(current || shownVersion) && !earlyShown(id) && (
+                <>
+                  <button type="button" role="menuitem" className={cn(ROW, 'flex items-center justify-between')}
+                    onClick={() => {
+                      setMenu(false)
+                      copyShown(id)
+                    }}
+                  >
+                    {t('Copy picture')}
+                    <span className="text-xs text-muted-foreground">{t('Ctrl+C')}</span></button>
+                  {canShow() && (
+                    <button type="button" role="menuitem" className={ROW}
+                      onClick={() => {
+                        setMenu(false)
+                        showPicture(id)
+                      }}
+                    >
+                      {t('Show in folder')}</button>
+                  )}
+                </>
+              )}
+              {(current || shownVersion) && <span aria-hidden className="mx-1 my-1 h-px shrink-0 bg-border" />}
+              {(current || shownVersion) && (
+                <button type="button" role="menuitem" title={t('Delete key does the same')} className={cn(ROW, 'flex items-center gap-2 text-destructive')}
+                  onClick={() => {
+                    setMenu(false)
+                    deleteShown(id)
+                  }}
+                >
+                  <Trash2 className="size-4" aria-hidden />
+                  {t('Delete')}</button>
               )}
               {draft && !madeInBar && (
                 <div className={cn('flex flex-col gap-4 p-2', current && 'mt-1 border-t pt-3')}>
