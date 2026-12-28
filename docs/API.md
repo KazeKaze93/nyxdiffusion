@@ -42,7 +42,7 @@ The routes keep the names of the code: a sheet is a batch, a card a style, a ref
 | `GET /civitai/search` *server* | the filters (type, base model, sort, period, tag, creator, page), or `link` | Civitai's models, with paging that always ends |
 | `GET /civitai/enums` *server* | | Civitai's own lists of `types` and `bases` (base models), read from it and kept a few minutes |
 | `GET /civitai/model` *server* | `id` | A model's versions, files, trigger words and example pictures with their settings as a request takes them |
-| `POST /civitai/download` *server* | `version`, `file`, `folder`, `replace` (`kind` and `file` of a model here) | Download into the folder of the models for that kind, with a preview and a sidecar `.json`; the sha256 checked, nothing overwritten. A kind nothing here uses goes to the user's Downloads. With `replace` the old model goes to the bin once the new one is here and whole, and its note, favourite and weight pass to the new one |
+| `POST /civitai/download` *server* | `version`, `file`, `folder`, `replace` (`kind` and `file` of a model here), `sha256` | Download into the folder of the models for that kind, with a preview and a sidecar `.json`; the sha256 checked, nothing overwritten. A kind nothing here uses goes to the user's Downloads. With `replace` the old model goes to the bin once the new one is here and whole, and its note, favourite and weight pass to the new one. With `sha256` it is the version's file of that hash and no other |
 | `GET /civitai/downloads` *server* | | The download queue |
 | `POST /civitai/downloads/cancel` *server* | the download | |
 | `POST /civitai/installed` *server* | `kind` | The installed models of a kind that Civitai knows by their sha256, and which have a newer version; `baseModel` of the one here and, under `about`, the model's `versions` (each `id`, `name`, `baseModel`, `published`, `size`, `file`, `picture`, `level`, `early`). Sends those sha256 to Civitai, only when asked |
@@ -361,14 +361,23 @@ How the page is laid out (`app/server/src/setups.rs`, held to `nyxdiffusion/setu
 
 | Route | Body | What it does |
 |---|---|---|
-| `GET /recipes` *server* | | `recipes`: those kept, newest first, then those of add-ons (with `addon`) |
+| `GET /recipes` *server* | | `recipes`: those kept, newest first, then those of add-ons (with `addon`). Each with `pictures` (the newest made from it) and, when the engine answers, `needs`: its model files as `POST /recipes/files` answers them |
 | `POST /recipes/save` *server* | `name`, `note`, `request`, `finish`, `axes` | Keep the way of working the forms hold now (checked against the host's facts: 503 with no engine, 502 when it never answered) |
 | `POST /recipes/from` *server* | `id`, `name`, `note` | Keep how a picture was made, its seed included; 404 for a picture not in the library, 503/502 as above |
-| `POST /recipes/use` *server* | `id` | The recipe made ready for this host: the request, the finishing, the axes, and `notes` on what was replaced. Makes nothing; a look the recipe carries is kept in Adjust's Looks (an equal one is not kept twice). 404 for no such recipe, 503/502 as above |
+| `POST /recipes/use` *server* | `id`, `parts` | The recipe made ready for this host: the request, the finishing, the axes, and `notes` on what was replaced. Makes nothing; a look the recipe carries is kept in Adjust's Looks (an equal one is not kept twice). 404 for no such recipe, 503/502 as above |
 | `POST /recipes/rename` *server* | `id`, `name`, `note` | An add-on's recipe is kept here under its id, and shown instead |
 | `POST /recipes/delete` *server* | `id` | Not one of an add-on |
-| `GET /recipes/{id}/file` *server* | | The recipe as a `.nyxd.json` download |
-| `POST /recipes/import` *server* | a recipe file (512 KB at most) | Take a recipe file in |
+| `POST /recipes/model` *server* | `id`, `from`, `to`, `accept` (`[{kind, name}]`) | Another checkpoint in place of `from`; the files of `accept` are taken by their name from now on, whatever their contents |
+| `POST /recipes/copy` *server* | `id`, `name` | A copy, its pictures too |
+| `GET /recipes/{id}/file` *server* | | The recipe as a `.nyxd.json` download, with its example and without the pictures it was made from |
+| `GET /recipes/{id}/example` *server* | | The author's example, a WebP; 404 where there is none |
+| `POST /recipes/read` *server* | a recipe file (4 MB at most) | What it holds; nothing is kept: `recipe`, `newer` (what of a newer version is not understood, `null` for a known one), `broken` (the example cannot be read), `lost` (how many of its pictures cannot), `example` (`width`, `height`, `size`, `adult`, `picture` as a data URL) or `null`, `inputs` (`for`, `at`, `picture`) |
+| `POST /recipes/import` *server* | a recipe file (4 MB at most) | Take a recipe file in, with its pictures. The same file twice is one recipe |
+| `POST /recipes/files` *server* | `id` or `recipe`; `read`, `stop` (`true` or `[{kind, name}]`), `again` | Where its model files stand: `files`, each with `kind`, `name`, `size`, `sha256`, `page`, `state` (`here`, `unread`: may be here, not compared, `other`: another file has its name, `missing`, `reading` with `done`, `total`, `at`, `of`), `as` (its name here), `byName`, `unread`. `read` compares those that may be it by their sha256, `stop` lets go, `again` lists the models anew |
+| `POST /recipes/find` *server* | `hashes` | Asks Civitai for the files of those sha256, sending nothing else: `found`, by sha256: `model`, `version`, `name`, `file`, `size`, `safe` (its scan was passed) |
+| `POST /recipes/example` *server* | a picture | Kept in memory for a hand-out: `token`, `width`, `height`, `size` |
+| `POST /recipes/handout` *server* | `id`, `parts`, `note`, `example` (`{token}`, `{picture}` of the library or `{own: true}`, with `adult`), `inputs` (`[{for, at}]`), `pages` (`[{sha256, page}]`), `read`, `stop`, `save` | What the file would hold: `name`, `size`, `tooLarge`, `files` (with `state` `ready`, `reading`, `unknown`), `inputs`, `reading`, `example`. With `save`, once nothing is being read, a `token` |
+| `GET /recipes/handout/{token}` *server* | | That file as a download |
 | `POST /library/search` *server* | `words`, `card` `{source, name}`, `model`, `lora`, `since`, `until` (seconds since 1970), `mark` (`picked`, `rejected`, `unmarked`), `offset`, `limit` (60 by default, 200 at most) | The pictures of the sheets still kept that match, the newest first (`nyxdiffusion/library_search.py`): `pictures` (each its record, with `final` the newest version of a picked one), `total`, `gone` (how many matched but were thrown away with their old sheets) and `choices` (the checkpoints, LoRAs and cards of the pictures kept, with counts, and the first and last date). Words are all found in the words or the negative, case aside; a checkpoint by its file |
 | `GET /stats` *server* | | How often each card and each value of a setting was used, picked and rejected |
 
