@@ -125,6 +125,9 @@ pub struct Config {
     pub code: PathBuf,
     /// The data folder (the app's Library): locales/, themes/, the add-ons.
     pub data: PathBuf,
+    /// The program's own folder: settings.toml, the engine and its models. The library is in it until
+    /// it is moved.
+    pub root: PathBuf,
     /// Sent to the worker with every request (WORKER_KEY), so it can tell this server from a page
     /// that found its port; "" sends none.
     pub worker_key: String,
@@ -2045,8 +2048,8 @@ async fn hf_download(State(shared): State<Shared>, body: axum::body::Bytes) -> R
 /// rest is told without them.
 async fn storage_list(State(shared): State<Shared>) -> Response {
     let facts = facts_of(&shared).await.ok();
-    let data = shared.config.data.clone();
-    match ask_library(&shared, move |library, _| storage::answer(library, &data, facts.as_ref())).await {
+    let (root, data) = (shared.config.root.clone(), shared.config.data.clone());
+    match ask_library(&shared, move |library, _| storage::answer(library, &root, &data, facts.as_ref())).await {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
     }
@@ -6012,7 +6015,7 @@ pub mod tests {
                        json!({"code": "ru", "name": "Русский", "strings": {"Save": "Сохранить", "There is no such folder.": "Такой папки нет."}}).to_string()).unwrap();
         std::fs::write(code.join("nyxdiffusion").join("locales").join("server.json"), json!(["There is no such folder.", "The preset {0} is not here."]).to_string()).unwrap();
         let data = root.join("data");
-        Config { code, downloads: Arc::new(downloads::Downloads::new(&data)), data, worker_key: String::new(), styles: None, style_grid: None }
+        Config { code, downloads: Arc::new(downloads::Downloads::new(&data)), root: root.to_path_buf(), data, worker_key: String::new(), styles: None, style_grid: None }
     }
 
     async fn ask_with(app: Router, method: &str, headers: &[(&str, &str)]) -> StatusCode {

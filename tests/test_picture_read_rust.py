@@ -17,7 +17,7 @@ Pillow's limits (1 MiB a compressed chunk, 64 MiB in all), files cut at every pa
 empty body and a file past the 64 MiB limit.
 
 Known differences from the troubles log (feat/rust-rest) are asserted as the server's documented
-behaviour, each with its note: JSON with NaN (serde refuses it), a seed past i64 and a NaN CFG in
+behaviour, each with its note: a seed past i64 and a NaN CFG in
 the A1111 line. One difference not in the log is marked as an expected failure (a JPEG cut short).
 """
 import io
@@ -519,26 +519,18 @@ class PictureRead(unittest.TestCase):
     # ------------------------------------------------- known differences (the troubles log)
 
     def test_graph_with_nan(self):
-        """Troubles log, "JSON with NaN or Infinity": Python's json reads NaN and Infinity,
-        serde refuses them. The engine reads the graph (cfg NaN left out of take by its
-        cleaner); the server takes the whole graph as unreadable."""
-        graph = json.dumps(GRAPHS["one"]).replace('"cfg": 7.5', '"cfg": NaN')
-        engine, server = self.both(png(prompt=graph))
-        self.assertEqual((engine[0], server[0]), (200, 200))
-        self.assertEqual(engine[1]["comfy"]["read_from"], "7 · KSampler")
-        self.assertEqual(server[1]["format"], "comfyui")
-        self.assertEqual(server[1]["raw"], graph)
-        self.assertEqual(server[1]["comfy"], {"samplers": 0, "read_from": None, "why": "its graph could not be read"})
-        self.assertEqual(server[1]["settings"], {})
+        """[LIB-013] NaN and Infinity, which ComfyUI itself writes ("is_changed": [NaN]), are read as null on
+        both sides: the rest of the graph is read, a CFG of NaN is not known."""
+        graph = json.dumps(GRAPHS["one"]).replace('"cfg": 7.5', '"is_changed": [NaN, -Infinity], "cfg": NaN')
+        status, found = self.same("nan", png(prompt=graph))
+        self.assertEqual((status, found["format"], found["raw"], found["comfy"]["read_from"]), (200, "comfyui", graph, "7 \u00b7 KSampler"))
+        self.assertNotIn("cfg", found["settings"])
+        self.assertIn("steps", found["settings"])
 
     def test_own_chunk_with_infinity(self):
-        """The same NaN class for NyxDiffusion's own chunk: the engine reads it, the server does
-        not take it as its own chunk (the A1111 text beside it is read instead)."""
+        """[LIB-013] The same for NyxDiffusion's own chunk."""
         mine = '{"v": 1, "words": "own", "negative": "", "cards": [], "regions": null, "x": Infinity}'
-        engine, server = self.both(png(parameters="w\nSteps: 2", nyxdiffusion=mine))
-        self.assertEqual(engine[1]["format"], "nyxdiffusion")
-        self.assertEqual(server[1]["format"], "a1111")
-        self.assertEqual(server[1]["words"], "w")
+        self.assertEqual(self.same("own", png(parameters="w\nSteps: 2", nyxdiffusion=mine))[1]["own_words"], "own")
 
     def test_the_largest_seeds(self):
         """[GEN-093] A seed is read digit for digit up to 2^64 - 1; a longer number is no seed."""

@@ -9,6 +9,7 @@ import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
+import { placed } from '@/lib/meshPlace'
 
 import { HdriPicker, PoweredBy } from './HdriPicker'
 
@@ -175,10 +176,9 @@ export function MeshViewer({ url, actions, below }: { url: string; actions?: Rea
         })
         // Centred, as big as the view, standing on nothing.
         const box = new THREE.Box3().setFromObject(shape)
-        const middle = box.getCenter(new THREE.Vector3())
-        const extent = box.getSize(new THREE.Vector3()).length() || 1
-        shape.position.sub(middle)
-        shape.scale.setScalar(2 / extent)
+        const { scale, shift } = placed(box.min.toArray(), box.max.toArray())
+        shape.scale.setScalar(scale)
+        shape.position.set(...shift)
         scene.add(shape)
         first.position.set(1.6, 0.9, 2.4)
         size()

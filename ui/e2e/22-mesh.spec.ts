@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 
+import { placed } from '../src/lib/meshPlace'
 import { current, makeSheet, open, results, settled, sheets } from './helpers'
 
 // The 3D station on the fake host: a picture in work sent to it from the tray, a sheet of 3D
@@ -146,4 +147,12 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   // The 3D models are not on Pick's sheets.
   const ids = (await sheets(request)).flatMap((sheet) => sheet.pictures.map((picture) => picture.id))
   expect(ids).not.toContain(made[0].pictures[0].id)
+})
+
+test('[MESH-004] a model that does not lie around zero is put into the middle of the view', () => {
+  const { scale, shift } = placed([10, -4, 2], [13, 0, 2])
+  expect(scale).toBeCloseTo(0.4)
+  // Where the scaled middle lands.
+  ;[11.5, -2, 2].forEach((middle, axis) => expect(middle * scale + shift[axis]).toBeCloseTo(0))
+  expect(placed([1, 1, 1], [1, 1, 1]).scale).toBe(2)
 })

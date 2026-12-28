@@ -420,3 +420,113 @@ fn many_files() {
     let began = std::time::Instant::now();
     println!("{:?} in {:?}", remove_old(&desk.root, 10_000).unwrap(), began.elapsed());
 }
+
+/// A move cut in the middle, on its way from `from`.
+fn cut(desk: &Desk, to: &Path) {
+    ask(&desk.root, &desk.code, to).unwrap();
+    run_with(&desk.root, &Going::default(), &|step, _| if step == "compare" { Err(ErrorKind::NotConnected.into()) } else { Ok(()) }).unwrap_err();
+}
+
+/// [STORAGE-039] The disk moved from is pulled out in the middle of a move. The library is then found
+/// under another letter, or an empty one is begun: the start after that opens it and asks for no move,
+/// also when the old disk is there again.
+#[test]
+fn a_move_from_a_disk_that_is_gone_does_not_lock_the_program() {
+    for anew in [false, true] {
+        let desk = desk("pulled");
+        let (half, away) = (desk.top.join("half"), desk.top.join("F"));
+        desk.move_to(&desk.there()).unwrap();
+        remove_old(&desk.root, old(&desk.root).unwrap().files).unwrap();
+        cut(&desk, &half);
+        std::fs::rename(desk.there(), &away).unwrap();
+        assert!(matches!(find(&desk.root), Found::Gone(_)));
+        let now = if anew {
+            begin_anew(&desk.root).unwrap();
+            desk.library()
+        } else {
+            choose(&desk.root, &away).unwrap();
+            away.clone()
+        };
+        if anew {
+            std::fs::rename(&away, desk.there()).unwrap();
+        }
+        assert_eq!((wish(&desk.root), desk.here()), (None, now.clone()));
+        assert_eq!((wish(&desk.root), desk.here()), (None, now));
+        assert!(half.join("library.db").is_file(), "what was copied may be all there is");
+    }
+}
+
+/// [STORAGE-039] A library that is there and cannot be read whole: staying in it is no trouble.
+#[test]
+fn a_move_is_given_up_though_the_library_cannot_be_read() {
+    let desk = desk("unread");
+    cut(&desk, &desk.there());
+    std::fs::rename(desk.library(), desk.top.join("away")).unwrap();
+    stay(&desk.root).unwrap();
+    assert!(!desk.root.join(WISH).exists());
+    assert!(desk.there().join("library.db").is_file());
+}
+
+/// [STORAGE-039] The half-made copy that stayed is named until it is gone.
+#[test]
+fn a_half_made_copy_that_stayed_is_named() {
+    let desk = desk("named");
+    assert_eq!(unfinished(&desk.root), None);
+    cut(&desk, &desk.there());
+    std::fs::rename(desk.library(), desk.top.join("away")).unwrap();
+    stay(&desk.root).unwrap();
+    std::fs::rename(desk.top.join("away"), desk.library()).unwrap();
+    assert_eq!((unfinished(&desk.root), desk.here()), (Some(desk.there()), desk.library()));
+    std::fs::remove_dir_all(desk.there()).unwrap();
+    assert_eq!(unfinished(&desk.root), None);
+}
+
+/// [STORAGE-040] The library left for an empty one is offered when its disk is there again, and can be
+/// opened; the one left for it is offered then. Any other library can be opened too.
+#[test]
+fn another_library_is_opened_and_the_one_left_is_offered() {
+    let desk = desk("open");
+    let away = desk.top.join("unplugged");
+    desk.move_to(&desk.there()).unwrap();
+    // The old copy of a move first: it would be forgotten.
+    assert!(open(&desk.root, &desk.library(), true).unwrap_err().contains("old copy"));
+    remove_old(&desk.root, old(&desk.root).unwrap().files).unwrap();
+    std::fs::rename(desk.there(), &away).unwrap();
+    begin_anew(&desk.root).unwrap();
+    assert_eq!((desk.here(), earlier(&desk.root)), (desk.library(), None));
+    put(&desk.library().join("index.json"), "{}");
+    std::fs::rename(&away, desk.there()).unwrap();
+    assert_eq!(earlier(&desk.root), Some(desk.there()));
+    // Looking changes nothing; what is no library, or this one, is refused.
+    assert_eq!(open(&desk.root, &desk.there(), false).unwrap(), desk.there());
+    assert_eq!(desk.here(), desk.library());
+    assert!(open(&desk.root, &desk.top, true).unwrap_err().contains("no library"));
+    assert!(open(&desk.root, &desk.library(), true).unwrap_err().contains("open already"));
+    open(&desk.root, &desk.there(), true).unwrap();
+    assert_eq!((desk.here(), number(&desk.there()), earlier(&desk.root)), (desk.there(), 7, Some(desk.library())));
+    // The place lost: asked, as after a move, and the one left is not opened unsaid.
+    let place = std::fs::read(desk.root.join(PLACE)).unwrap();
+    std::fs::remove_file(desk.root.join(PLACE)).unwrap();
+    assert_eq!(find(&desk.root), Found::Gone(Some(desk.there())));
+    std::fs::write(desk.root.join(PLACE), place).unwrap();
+    // And back.
+    open(&desk.root, &desk.library(), true).unwrap();
+    assert_eq!((desk.here(), earlier(&desk.root)), (desk.library(), Some(desk.there())));
+    assert_eq!(wish(&desk.root), None);
+}
+
+/// [STORAGE-042] A synced folder is told by the service's own word and by its usual names.
+#[test]
+fn a_synced_folder_is_told() {
+    let desk = desk("synced");
+    let info = desk.top.join("info.json");
+    std::fs::write(&info, serde_json::json!({"personal": {"path": desk.top.join("Мои файлы"), "host": 1}}).to_string()).unwrap();
+    let known: Vec<_> = dropbox_folders(&info).into_iter().map(|folder| ("Dropbox", folder)).collect();
+    for (folder, by) in [("Мои файлы/Nyx", Some("Dropbox")), ("Мои файлы 2", None), ("OneDrive/Nyx", Some("OneDrive")), ("OneDrive - Contoso/a", Some("OneDrive")),
+                         ("Google Drive/Nyx", Some("Google Drive")), ("Nyx/dropbox notes", None), ("Nyx", None)] {
+        assert_eq!(synced_by(&desk.top.join(folder), &known), by, "{folder}");
+    }
+    assert_eq!(look(&desk.root, &desk.code, &desk.top.join("Dropbox")).unwrap().synced, Some("Dropbox"));
+    assert_eq!(look(&desk.root, &desk.code, &desk.there()).unwrap().synced, None);
+    assert_eq!(dropbox_folders(&desk.top.join("none.json")), Vec::<PathBuf>::new());
+}

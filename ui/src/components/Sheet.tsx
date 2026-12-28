@@ -710,20 +710,25 @@ const SMALL_BUTTON =
 /** How many of the newest batches Results show (library.KEEP_SHEETS). */
 const SHOWN_BATCHES = 12
 
+/** The batch the next generation deletes drafts of: the last of the kept. Batches brought in from
+ * outside take no place among them. */
+const oldestKept = ({ sheets, keep }: { sheets: SheetData[]; keep: number }) => (keep > 0 ? sheets.filter((sheet) => !sheet.taken)[keep - 1] : undefined)
+
 /** How many batches there are of those kept, and at the limit what the next one deletes; a press explains. */
 function BatchHistory() {
   const keep = useStore((state) => state.keep)
   // One older than they are is there by its pin alone: it takes no place of theirs.
-  const count = useStore((state) => Math.min(state.sheets.length, SHOWN_BATCHES))
+  const count = useStore((state) => Math.min(state.sheets.filter((sheet) => !sheet.taken).length, SHOWN_BATCHES))
+  const some = useStore((state) => state.sheets.length > 0)
   const cleared = useStore((state) => state.sheets.filter((sheet) => state.clearedSheets.includes(sheet.id)).length)
-  const going = useStore((state) => (state.keep > 0 && state.sheets.length >= state.keep ? (state.sheets[state.keep - 1].deletable ?? 0) : 0))
-  const oldest = useStore((state) => state.sheets[(state.keep > 0 && state.sheets.length >= state.keep ? state.keep : state.sheets.length) - 1])
+  const oldest = useStore(oldestKept)
+  const going = oldest?.deletable ?? 0
   const [open, setOpen] = useState(false)
   const inside = useRef<HTMLDivElement>(null)
   useClosing(open, () => setOpen(false), inside)
-  if (!count) return null
+  if (!some) return null
   // The very drafts the next batch deletes, so that what is worth keeping is seen in time.
-  const leaving = going > 0 ? oldest.pictures.filter((picture) => oldest.deletes?.includes(picture.id)) : []
+  const leaving = oldest && going > 0 ? oldest.pictures.filter((picture) => oldest.deletes?.includes(picture.id)) : []
   // Results show the newest batches; where more are kept, the count says nothing of a limit.
   const limited = keep > 0 && keep <= SHOWN_BATCHES
   const said = `${limited ? t('Batch history · {0}/{1}', count, keep) : t('Batch history · {0}', count)}${going > 0 ? ` · ${t('the next generation deletes {0} {0|draft|drafts}', going)}` : ''}`
@@ -1494,7 +1499,7 @@ function SheetList({ alone }: { alone: boolean }) {
   const jobs = useStore((state) => state.jobs)
   const words = useStore((state) => state.request?.prompt ?? '')
   // What the next batch deletes: the last of the kept, counted with those off the screen.
-  const oldest = useStore((state) => (state.keep > 0 && state.sheets.length >= state.keep ? state.sheets[state.keep - 1].id : ''))
+  const oldest = useStore((state) => oldestKept(state)?.id ?? '')
   const known = new Set(sheets.map((sheet) => sheet.id))
   // Asked for and not begun: no picture of it is in the library yet.
   const asked = active(jobs)

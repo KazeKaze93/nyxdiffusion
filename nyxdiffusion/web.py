@@ -3467,17 +3467,24 @@ class Works(object):
         try:
             image = Image.open(io.BytesIO(data))
             image.load()
-            text = image.info.get("parameters") if isinstance(image.info, dict) else None
+            text = file_read.written_text(image)[0]
             prompt = image.info.get("prompt") if isinstance(image.info, dict) else None
             image = ImageOps.exif_transpose(image)  # a photo of a phone held upright
         except Exception:
             return 400, {"error": "That file is not a picture."}
         found, tags, graph = {}, [], False  # type: Dict[str, Any], List[str], bool
-        if isinstance(text, str) and text.strip():
+        if text.strip():
             found = read_parameters(text)
         elif isinstance(prompt, str):  # ComfyUI's graph
             found, tags = file_read.params_of_graph(prompt, self._here_name, MAX_TEXT)
             graph = bool(found or tags)
+        # The sampler and the schedule by this host's names; one it does not have stays as written.
+        unknown = []
+        for key, here in zip(("sampler", "scheduler"), file_read.names_here(self._here_name, found.get("sampler"), found.get("scheduler"))):
+            if here is not None:
+                found[key] = here
+            elif found.get(key):
+                unknown.append(found[key])
         found.setdefault("width", image.width)
         found.setdefault("height", image.height)
         if words.strip() and not str(found.get("prompt") or "").strip():
@@ -3493,10 +3500,17 @@ class Works(object):
         if "seed" not in found:
             request["seed"] = -1
         params = dict((key, request[key]) for key in request if key != "count")
+        # What the file does not say is not known: the request's own values would look true.
+        for key in ("steps", "cfg", "sampler", "scheduler", "seed"):
+            if found.get(key) in (None, ""):
+                del params[key]
+            elif found[key] in unknown:
+                params[key] = found[key]
         params["model"] = str(found.get("model") or "")
         params["imported"] = str(name or "")[:200]
-        record = self.library.add(image, params, sheet or uuid.uuid4().hex, text if isinstance(text, str) else "")
-        return 200, {"picture": record, "request": request, "read": bool(found.get("prompt") or "steps" in found)}
+        record = self.library.add(image, params, sheet or uuid.uuid4().hex, text)
+        answer = {"picture": record, "request": request, "read": bool(found.get("prompt") or "steps" in found)}
+        return 200, dict(answer, unknown=unknown) if unknown else answer
 
     def _here_name(self, key, wanted):
         # type: (str, Any) -> Optional[str]
@@ -3510,7 +3524,13 @@ class Works(object):
             return wanted
         pairs = dict(file_read.KNOWN_NAMES.get(key) or {})
         pairs.update(self.names().get(key) or {})
+        def folded(name):
+            # type: (str) -> str
+            return name.replace(" ", "").lower()
+
+        # Last, written otherwise: "SGMUniform", "Euler A".
         return next((name for name in [pairs.get(wanted)] + [other for other, same in pairs.items() if same == wanted]
+                     + [name for name in have if folded(name) == folded(wanted)] + [other for other, same in pairs.items() if folded(same) == folded(wanted)]
                      if name and name in have), None)
 
     def answer_picture_read(self, data, name=""):
@@ -3537,7 +3557,7 @@ class Works(object):
         if isinstance(wanted, str) and wanted:
             match = next((model for model in models if model == wanted), None) or \
                 next((model for model in models if short(model) == short(wanted)), None)
-        sampler, scheduler = self._here_name("sampler", settings.get("sampler")), self._here_name("scheduler", settings.get("scheduler"))
+        sampler, scheduler = file_read.names_here(self._here_name, settings.get("sampler"), settings.get("scheduler"))
         found["host"] = {"model": {"here": match is not None, "name": short(wanted) if wanted else ""},
                          "sampler": sampler is not None, "scheduler": scheduler is not None}
         # A LoRA is here when this host has a file of that name, or takes it as an alias.
@@ -4006,7 +4026,7 @@ class Works(object):
     # ------------------------------------------------------------ 3D
 
     def answer_mesh(self, body):
-        """Ask for a sheet of meshes from a picture of the library (its newest version): the
+        """Ask for a sheet of meshes from a picture of the library, any version of it: the
         request of mesh.clean, each mesh with the next seed."""
         body = body or {}
         models = self.host.mesh_models()
@@ -4016,10 +4036,8 @@ class Works(object):
         if name not in models:
             return 400, {"error": "There is no 3D model named %s here." % name}
         request = mesh.clean(body, models[name], refines=self.host.mesh_refines())
-        source = self.library.latest(request["image"]) if request["image"] else None
-        if not source or self.library.path(source) is None:
+        if not request["image"] or self.library.path(request["image"]) is None:
             return 400, {"error": "The picture to make a 3D model of is not in the library any more."}
-        request["image"] = source
         request["sheet"] = uuid.uuid4().hex
         request["label"] = "3D model"
         count = request.pop("count")
@@ -5752,6 +5770,16 @@ def lettering_routes(lettering, works):
         names = os.listdir(comics) if os.path.isdir(comics) else []
         return [works.library.images] + [os.path.join(comics, name, "_edit", "sources") for name in names]
 
+    def of_now(path):
+        """A picture of the library by its path of now: a page left open names it by the folder the
+        library was in before it was moved."""
+        parts = str(path or "").replace("\\", "/").split("/")
+        found = [os.path.join(works.library.images, parts[-1])] if parts[-2:-1] == ["images"] else []
+        if "comic-pages" in parts:
+            last = len(parts) - 1 - parts[::-1].index("comic-pages")
+            found.append(os.path.join(pages_root, *parts[last:]))
+        return next((one for one in found if os.path.isfile(one)), path)
+
     def export(body):
         """The page written, and where the comic keeps the picture of each panel: {"kept": {panel: path}}."""
         status, done = lettering.answer_page_export(body, pages_root)
@@ -5797,7 +5825,7 @@ def lettering_routes(lettering, works):
         ("POST", "/letter/page/load", "json", lambda body: lettering.answer_page_load(body, pages_root)),
         ("GET", "/letter/page/specs", "json", here_only(lambda query: lettering.answer_page_specs(query.get("folder", "")))),
         ("POST", "/letter/page/import", "json", here_only(lettering.answer_page_import)),
-        ("POST", "/letter/page/open", "json", lambda body: lettering.answer_page_open(body, folders())),
+        ("POST", "/letter/page/open", "json", lambda body: lettering.answer_page_open(dict(body, path=of_now(body.get("path"))), folders())),
         ("POST", "/letter/page/keep", "json", lambda body: works.answer_keep_page(body, lettering.result_image)),
     ]
 

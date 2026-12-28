@@ -926,6 +926,7 @@
  "The last steps go on with {0}.",
  "The library cannot be kept on another computer or a network drive: its database may be damaged there.",
  "The library holds a link to another place, {0}. Put the files themselves there first.",
+ "The library in this folder is open already.",
  "The library is in this folder already.",
  "The library is not in its new folder, so the old copy stays.",
  "The library is not open yet: the engine opens it when it starts.",
