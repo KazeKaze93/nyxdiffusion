@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { ChevronDown, ChevronUp, Plus } from 'lucide-react'
 
 import { api, type TagRefresh, type TagSource } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, ICON_GHOST } from '@/components/ui/button'
 import { Select, Switch, SwitchField } from '@/components/ui/controls'
 import { Labeled } from '@/components/Sheet'
 import { DISABLED, counted } from '@/components/Shell'
 import { WordsField, forgetTagList } from '@/components/WordsField'
 import { t } from '@/lib/i18n'
-import { TAGS_LEAST, TAGS_MOST, keepTagSettings, tagSettings } from '@/lib/suggest'
+import { TAGS_LEAST, TAGS_MOST, keepTagSettings, tagSettings, type Suggestion } from '@/lib/suggest'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 
@@ -18,6 +18,39 @@ import { useStore } from '@/store'
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const SIZES = ['100000', '50000', '20000']
+
+const KINDS: Record<Suggestion['kind'], string> = { trigger: t('Trigger words of LoRAs'), tag: t('Tags'), card: t('Styles') }
+
+/** Which kind of suggestion stands above which. */
+function Order({ order, onChange }: { order: Suggestion['kind'][]; onChange: (order: Suggestion['kind'][]) => void }) {
+  const list = useRef<HTMLUListElement>(null)
+  const move = (from: number, to: number) => {
+    const next = [...order]
+    next.splice(to, 0, ...next.splice(from, 1))
+    onChange(next)
+    // At an end the arrow just pressed cannot be pressed any more: the keyboard goes to the other one.
+    const end = to === 0 || to === order.length - 1
+    if (end) window.requestAnimationFrame(() => list.current?.children[to]?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus())
+  }
+  return (
+    <div data-setting="tag-order" className="flex flex-col gap-1.5 rounded-md">
+      <h4 className="text-xs text-muted-foreground">{t('Order of the suggestions')}</h4>
+      <ul ref={list} aria-label={t('Order of the suggestions')} className="divide-y rounded-md border bg-card">
+        {order.map((kind, index) => (
+          <li key={kind} className="flex items-center gap-1 py-0.5 pl-3 pr-1 text-sm">
+            <span className="min-w-0 flex-1 truncate">{KINDS[kind]}</span>
+            <button type="button" className={cn(ICON_GHOST, 'size-7')} aria-label={t('Move {0} up', KINDS[kind])} disabled={index === 0} onClick={() => move(index, index - 1)}>
+              <ChevronUp className="size-4" aria-hidden />
+            </button>
+            <button type="button" className={cn(ICON_GHOST, 'size-7')} aria-label={t('Move {0} down', KINDS[kind])} disabled={index === order.length - 1} onClick={() => move(index, index + 1)}>
+              <ChevronDown className="size-4" aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 /** How tags are offered while a prompt is typed, with a field to try it out in. */
 function Offered() {
@@ -39,6 +72,7 @@ function Offered() {
           {(id) => <Select id={id} className="w-40" value={String(settings.least)} options={TAGS_LEAST.map(String)} onValueChange={(value) => change({ least: Number(value) })} />}
         </Labeled>
       </div>
+      <Order order={settings.order} onChange={(order) => change({ order })} />
       <SwitchField label={t('Spaces in place of underscores')} checked={settings.spaces} onChange={(spaces) => change({ spaces })} />
       <SwitchField label={t('Comma after a tag put in')} checked={settings.comma} onChange={(comma) => change({ comma })} />
       <SwitchField label={t('Show how often a tag is used')} checked={settings.counts} onChange={(counts) => change({ counts })} />
@@ -108,6 +142,7 @@ export function TagsSection() {
       useStore.setState({ notice: t('{0} added: {1} tags', name, counted(tags)) })
     })
 
+  const first = listed?.sources.find((source) => source.first)
   const updated = state?.updated ? new Date(state.updated * 1000).toLocaleString() : ''
   const phase =
     state?.phase === 'tags'
@@ -141,6 +176,19 @@ export function TagsSection() {
               </li>
             ))}
           </ul>
+        )}
+        {listed && (listed.sources.filter((source) => source.on).length > 1 || first) && (
+          <Labeled label={t('Offered before the others')}>
+            {(id) => (
+              <Select
+                id={id}
+                className="w-64"
+                value={first ? first.path : ''}
+                items={[{ value: '', label: t('None: by how often a tag is used') }, ...listed.sources.filter((source) => source.on || source.first).map((source) => ({ value: source.path, label: source.name }))]}
+                onValueChange={(path) => void change(() => api.firstTagSource(listed.sources.find((source) => source.path === path) ?? null))}
+              />
+            )}
+          </Labeled>
         )}
         <div className="flex gap-2">
           <input

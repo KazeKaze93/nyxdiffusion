@@ -6498,6 +6498,25 @@
   "you have another file under this name": "你有一个同名的不同文件",
   "Your own picture": "自己的图片",
   "yours of the same name is used": "使用你的同名文件",
-  "yours: {0}": "你的：{0}"
+  "yours: {0}": "你的：{0}",
+  "All versions on GitHub": "GitHub 上的所有版本",
+  "Compare {0}": "比较 {0}",
+  "No {0}: shown in its usual style": "没有 {0}：以常用字形显示",
+  "None: by how often a tag is used": "无：按标签使用频率",
+  "NyxDiffusion is updated to {0}.": "NyxDiffusion 已更新到 {0}。",
+  "Offered before the others": "优先提示",
+  "One style for all the fonts, to compare them": "所有字体使用同一字形，便于比较",
+  "Only the ticked: {0}": "仅勾选的：{0}",
+  "Order of the suggestions": "提示顺序",
+  "Style of the sample": "样本字形",
+  "The font has no such style.": "该字体没有这种字形。",
+  "This copy was made without the notes of its version. The notes of every release are on GitHub.": "此副本构建时未附带本版本的说明。所有版本的说明都在 GitHub 上。",
+  "Tick to compare": "勾选以比较",
+  "Trigger words of LoRAs": "LoRA 触发词",
+  "Usual style of each": "各自的常用字形",
+  "What is new": "新功能",
+  "What is new in {0}": "{0} 的新功能",
+  "Which list goes first?": "哪个列表优先？",
+  "Which weight and style of the font?": "字体的哪种字重和字形？"
  }
 }

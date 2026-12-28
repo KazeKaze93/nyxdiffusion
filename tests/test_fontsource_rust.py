@@ -137,6 +137,45 @@ class FontsTest(CivitaiRig):
         Stand.script[("GET", "/v1/fonts")] = (503, {}, b"")
         self.assertEqual(self.ask("GET", "/fonts/catalog", port=self.serve({})), (502, {"error": "Fontsource answered 503."}))
 
+    def test_the_faces_a_family_really_has(self):
+        self.script(CATALOGUE + [entry("gudea", "Gudea", weights=[400, 700], styles=["italic", "normal"])])
+        Stand.script[("GET", "/v1/fonts/gudea")] = ok({"id": "gudea", "npmVersion": "6.0.0", "defSubset": "latin"})
+        names = ["/files/gudea-latin-%s.woff2" % one for one in ("700-normal", "400-italic", "400-normal")] + ["/files/gudea-latin-ext-400-normal.woff2", "/LICENSE"]
+        Stand.script[("GET", "/lists/gudea@6.0.0")] = ok({"files": [{"name": name, "size": 1} for name in names]})
+        wanted = (200, {"cuts": [[400, "normal"], [400, "italic"], [700, "normal"]]})
+        self.assertEqual(self.ask("GET", "/fonts/cuts?id=gudea"), wanted)
+        asked = len(Stand.seen)
+        self.assertEqual(self.ask("GET", "/fonts/cuts?id=gudea"), wanted)
+        self.assertEqual(len(Stand.seen), asked, "kept, not asked for again")
+        self.assertEqual(self.ask("GET", "/fonts/cuts?id=../x"), (400, {"error": WHICH}))
+        self.assertEqual(self.ask("GET", "/fonts/cuts"), (400, {"error": WHICH}))
+        self.assertEqual(self.ask("GET", "/fonts/cuts?id=nowhere"), (404, {"error": "Fontsource has no such font."}))
+        self.assertEqual(self.ask("GET", "/fonts/cuts?id=bangers")[0], 404)
+
+    def test_a_sample_in_the_weight_and_style_asked_for(self):
+        self.script(CATALOGUE + [entry("gudea", "Gudea", weights=[400, 700], styles=["italic", "normal"])])
+        for name in ("400-normal", "700-normal"):
+            Stand.script[("GET", "/samples/gudea@latest/latin-%s.woff2" % name)] = (200, {}, b"wOF2" + name.encode())
+        base = "http://127.0.0.1:%d/nyxdiffusion/fonts/sample?id=gudea&subset=latin" % self.port
+
+        def sample(more=""):
+            try:
+                with urllib.request.urlopen(base + more, timeout=30) as answer:
+                    return answer.status, answer.read()
+            except urllib.error.HTTPError as error:
+                return error.code, None
+
+        self.assertEqual(sample(), (200, b"wOF2400-normal"))
+        self.assertEqual(sample("&weight=700&style=normal"), (200, b"wOF2700-normal"))
+        self.assertEqual(sample(), (200, b"wOF2400-normal"), "each kept under its own name")
+        asked = len(Stand.seen)
+        self.assertEqual(sample("&weight=700&style=normal"), (200, b"wOF2700-normal"))
+        self.assertEqual(sample("&weight=900&style=normal"), (404, None), "a weight the catalogue has not")
+        for wrong in ("&weight=700", "&style=italic", "&weight=x&style=normal", "&weight=700&style=../x"):
+            self.assertEqual(sample(wrong), (400, None), wrong)
+        self.assertEqual(len(Stand.seen), asked, "none of these is asked for")
+        self.assertEqual(sample("&weight=700&style=italic"), (404, None), "in the catalogue, not among the files")
+
     def test_only_those_there_or_those_named(self):
         os.makedirs(os.path.join(self.server_folder, "fonts", "Bangers"))
         with open(os.path.join(self.server_folder, "fonts", "Bangers", "Bangers-Regular.ttf"), "wb") as file:

@@ -10,7 +10,8 @@ import { DEBUG_KEY } from '@/stations/letter/store'
 import { fail, useStore } from '@/store'
 import type { EngineAbout } from '@/types'
 
-import { desktopInvoke, type UpdateView } from './UpdatesSection'
+import { desktopInvoke } from '@/lib/desktop'
+import type { UpdateView } from './UpdatesSection'
 
 /** Diagnostics: what the program runs on, its logs, and a report to send. */
 export function DeveloperSection() {

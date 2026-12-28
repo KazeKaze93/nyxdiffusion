@@ -100,7 +100,7 @@ Everything it keeps is beside the program: `Library`, `Engine`, `Logs` and `sett
 
 On Linux the app builds as an AppImage and a .deb (`docs/DEVELOPMENT.md`). Both were tried in Ubuntu 26.04 under WSL 2 with an NVIDIA card, not yet on a machine of its own or another distribution; there it keeps everything in `~/.local/share/NyxDiffusion` (`$XDG_DATA_HOME`), as the install folder cannot be written. There is no macOS app.
 
-**Updates.** The app looks for a new version on the project's GitHub releases 20 seconds after it starts (`Look for a new version when the app starts` in Settings › `Updates`, on at first), or when `Look now` is pressed there. A version found is shown there with its notes, and the tray menu offers `Install NyxDiffusion <version>…`. Nothing is installed until you say so: it asks first, and says when a job is still running or a tool holds work that was not kept. Only a version signed by the project's author is installed; the app closes, the new version is installed and starts again. `Library`, `Engine` with its Python, `Logs` and `settings.toml` are kept. A build made without the signing key cannot update itself: install the new version over the old one, which keeps the same folders.
+**Updates.** The app looks for a new version on the project's GitHub releases 20 seconds after it starts (`Look for a new version when the app starts` in Settings › `Updates`, on at first), or when `Look now` is pressed there. A version found is shown there with what is new in it, and the tray menu offers `Install NyxDiffusion <version>…`. Nothing is installed until you say so: it asks first, and says when a job is still running or a tool holds work that was not kept. Only a version signed by the project's author is installed; the app closes, the new version is installed and starts again. `Library`, `Engine` with its Python, `Logs` and `settings.toml` are kept. What is new in the version you have stands there too, without a net, and after an update a notice leads to it. A build made without the signing key cannot update itself: install the new version over the old one, which keeps the same folders.
 
 ## Quick start
 
@@ -506,8 +506,8 @@ Files go to a `NyxDiffusion` folder beside the models they were made from, with 
 - **Layouts**: `Standard`, `Minimal` and others made for drawing, comics, research or video; your own saved, handed on as a `.nyxd-setup.json` file. The logo opens the same list.
 - **Stations, `Fix tools`, `Generation settings`, `Generate panel`, `Anatomy panel`**: what is shown and in what order, with a preview beside it. The eye hides, a drag or the arrows move. A hidden field keeps its value, and the page says when one is in use.
 - **Optional models**: every set of files a tool needs, installed with one button.
-- **Tag suggestions**: the tag lists, each switched on or off; add a tagcomplete `.csv` or fetch Danbooru's tags.
-- **Fonts**: Google's fonts shown in their own letters, with your own sample text and a filter for Cyrillic; installed for Letter and Text.
+- **Tag suggestions**: the tag lists, each switched on or off, one of them offered before the others if you like; add a tagcomplete `.csv` or fetch Danbooru's tags. Which goes first, tags, trigger words or styles, after how many letters they come, how many, and whether a tag is put in with spaces and a comma.
+- **Fonts**: Google's fonts shown in their own letters, with your own sample text and a filter for Cyrillic, and the weights and italics each family has. `Favourites` shows the ones you starred in one style, and only the ticked of them, to compare them; installed for Letter and Text.
 - **Sounds**: off at first; the volume, and each event by itself.
 - **Storage**: how much room the pictures take.
 

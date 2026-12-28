@@ -52,6 +52,7 @@ import { stationArrives } from './lib/motion'
 import { followSounds } from './lib/soundEvents'
 import { choosePictures, windowOpen } from './lib/openPictures'
 import { followSaves } from './lib/saving'
+import { sayWhatIsNew } from './lib/releaseNotes'
 import { followTour } from './lib/tour'
 import { ExportHost } from './components/ExportDialog'
 import { useStore } from './store'
@@ -84,10 +85,11 @@ export default function App() {
     reportToApp()
     followSounds()
     readWatching()
-    const [saves, tour] = [followSaves(), followTour()]
+    const [saves, tour, news] = [followSaves(), followTour(), sayWhatIsNew()]
     return () => {
       saves()
       tour()
+      news()
     }
   }, [])
   useEffect(() => keepOwnMenus('__TAURI__' in window), [])

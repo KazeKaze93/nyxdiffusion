@@ -1,7 +1,7 @@
 /** The names of Google's fonts drawn in their own letters, from Fontsource's small cuts by
  * script (app/server/src/fontsource.rs), and which of them are marked as favourites. */
 import { api } from '@/api'
-import type { CatalogFont } from '@/types'
+import type { CatalogFont, FontCut } from '@/types'
 
 const KEY = 'nyxdiffusion.fonts.favourites'
 
@@ -29,12 +29,15 @@ const RANGES: Record<string, string> = {
 }
 const asked = new Map<string, Promise<boolean>>()
 
-function cut(font: CatalogFont, subset: string) {
-  const key = `${font.id}:${subset}`
+/** The name the page knows a font's face by; its usual one without `face`. */
+const nameOf = (font: CatalogFont, face?: FontCut) => `sample ${font.id}${face ? ` ${face.join(' ')}` : ''}`
+
+function cut(font: CatalogFont, subset: string, face?: FontCut) {
+  const key = `${nameOf(font, face)}:${subset}`
   let coming = asked.get(key)
   if (!coming) {
-    const face = new FontFace(`sample ${font.id}`, `url("${api.fontSampleUrl(font.id, subset)}")`, RANGES[subset] ? { unicodeRange: RANGES[subset] } : {})
-    coming = face.load().then(
+    const made = new FontFace(nameOf(font, face), `url("${api.fontSampleUrl(font.id, subset, face)}")`, RANGES[subset] ? { unicodeRange: RANGES[subset] } : {})
+    coming = made.load().then(
       (loaded) => {
         document.fonts.add(loaded)
         return true
@@ -50,9 +53,9 @@ function cut(font: CatalogFont, subset: string) {
   return coming
 }
 
-/** Fetches what `words` need of a font; its family name for the page, or '' when it cannot be shown. */
-export async function showSample(font: CatalogFont, words: string) {
+/** Fetches what `words` need of a font, in its usual face or in `face`; its family name for the page, or '' when it cannot be shown. */
+export async function showSample(font: CatalogFont, words: string, face?: FontCut) {
   const wanted = ['latin', ...(/[\u0400-\u052f]/.test(words) ? ['cyrillic'] : [])].filter((subset) => font.subsets.includes(subset))
-  const came = await Promise.all(wanted.map((subset) => cut(font, subset)))
-  return came.some(Boolean) ? `sample ${font.id}` : ''
+  const came = await Promise.all(wanted.map((subset) => cut(font, subset, face)))
+  return came.some(Boolean) ? nameOf(font, face) : ''
 }

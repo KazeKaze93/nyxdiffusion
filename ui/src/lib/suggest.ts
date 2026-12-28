@@ -59,8 +59,10 @@ export interface TagSettings {
   spaces: boolean
   /** How often a tag is used, beside it. */
   counts: boolean
+  /** Which kind stands above which. */
+  order: Suggestion['kind'][]
 }
-export const TAGS_USUAL: TagSettings = { most: 8, least: 2, comma: true, spaces: true, counts: true }
+export const TAGS_USUAL: TagSettings = { most: 8, least: 2, comma: true, spaces: true, counts: true, order: ['trigger', 'tag', 'card'] }
 export const TAGS_MOST = [5, 8, 12, 20]
 export const TAGS_LEAST = [1, 2, 3, 4]
 const KEPT = 'nyxdiffusion.tags'
@@ -75,6 +77,7 @@ export function tagSettings(): TagSettings {
       comma: kept?.comma !== false,
       spaces: kept?.spaces !== false,
       counts: kept?.counts !== false,
+      order: Array.isArray(kept?.order) && [...kept.order].sort().join() === [...TAGS_USUAL.order].sort().join() ? kept.order : TAGS_USUAL.order,
     }
   } catch {
     return TAGS_USUAL

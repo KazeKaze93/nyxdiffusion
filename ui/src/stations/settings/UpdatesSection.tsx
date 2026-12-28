@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { SwitchField } from '@/components/ui/controls'
 import { Mark } from '@/components/Mark'
+import { ReleaseNotes } from '@/components/ReleaseNotes'
+import { desktopInvoke } from '@/lib/desktop'
 import { t } from '@/lib/i18n'
 import { useStore } from '@/store'
 
@@ -11,6 +13,8 @@ import { useStore } from '@/store'
 
 export type UpdateView = {
   current: string
+  /** What is new in it, in English; empty in a build made without it. */
+  notes?: string
   can: boolean
   auto: boolean
   checking: boolean
@@ -35,14 +39,7 @@ export type UpdateView = {
   total: number | null
 }
 
-type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>
-
 const PROJECT = 'https://github.com/KazeKaze93/nyxdiffusion'
-
-/** The shell's commands, when the page is in the desktop app's window. */
-export function desktopInvoke(): Invoke | undefined {
-  return (window as unknown as { __TAURI__?: { core?: { invoke?: Invoke } } }).__TAURI__?.core?.invoke
-}
 
 /** Downloaded so far, as "12.3 of 26.0 MB" or "12.3 MB". */
 export function downloaded(done: number, total: number | null) {
@@ -167,13 +164,12 @@ export function UpdatesSection() {
         )}
       </section>
       {view.can && view.found && (
-        <section className="flex max-w-md flex-col gap-2" aria-label={t('The new version')}>
+        <section className="flex flex-col gap-2" aria-label={t('The new version')}>
           <h3 className="text-sm font-medium">
             {view.found.date ? t('NyxDiffusion {0}, {1}', view.found.version, view.found.date) : t('NyxDiffusion {0}', view.found.version)}
           </h3>
-          {view.found.notes && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{view.found.notes}</p>}
           {asking ? (
-            <div className="flex flex-col gap-2 rounded-md border p-3">
+            <div className="flex max-w-md flex-col gap-2 rounded-md border p-3">
               <p className="text-xs">{t('The app closes, the new version is installed, and the app restarts.')}</p>
               {view.password && <p className="text-xs">{t('Linux will ask for the administrator’s password.')}</p>}
               {view.found.packages && <p className="text-xs">{t('Its first start may also download new Python packages, up to 3–4 GB. If they do not arrive, NyxDiffusion goes on with the ones it has.')}</p>}
@@ -190,8 +186,19 @@ export function UpdatesSection() {
             <Button className="h-8 w-fit" disabled={view.installing || view.checking} onClick={() => void call('update_state').then(() => setAsking(true))}>
               {t('Install NyxDiffusion {0}…', view.found.version)}</Button>
           )}
+          {view.found.notes && <ReleaseNotes notes={view.found.notes} />}
         </section>
       )}
+      <section data-setting="news" className="flex flex-col gap-2 rounded-md" aria-label={t('What is new in {0}', view.current)}>
+        <h3 className="text-sm font-medium">{t('What is new in {0}', view.current)}</h3>
+        {view.notes ? (
+          <ReleaseNotes notes={view.notes} />
+        ) : (
+          <p className="text-xs text-muted-foreground">{t('This copy was made without the notes of its version. The notes of every release are on GitHub.')}</p>
+        )}
+        <a href={`${PROJECT}/releases`} target="_blank" rel="noreferrer" className="w-fit text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+          {t('All versions on GitHub')}</a>
+      </section>
     </div>
   )
 }

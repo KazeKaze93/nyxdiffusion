@@ -438,6 +438,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/themes/import"), axum::routing::post(theme_import))
         .route(&format!("{PREFIX}/folder/open/{{which}}"), axum::routing::post(open_named_folder))
         .route(&format!("{PREFIX}/fonts/sample"), get(font_sample))
+        .route(&format!("{PREFIX}/fonts/cuts"), get(font_cuts))
+        .route(&format!("{PREFIX}/tags/sources/first"), axum::routing::post(tags_first))
         .route(&format!("{PREFIX}/tags/refresh"), get(tags_refresh).post(tags_refresh_start))
         .route(&format!("{PREFIX}/tags/refresh/cancel"), axum::routing::post(tags_refresh_cancel))
         .route(&format!("{PREFIX}/fonts/catalog"), get(fonts_catalog))
@@ -1765,6 +1767,13 @@ async fn tags_switch(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     answered(status, answer)
 }
 
+/// The list whose tags are offered before the others' (tags.rs).
+async fn tags_first(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || shared.tags.answer_first(&shared.config.data, &given)).await;
+    answered(status, answer)
+}
+
 async fn tags_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>, body: axum::body::Bytes) -> Response {
     let name = card_answers::query_of(pairs).remove("name").unwrap_or_default();
     let (status, answer) = on_files(move || shared.tags.answer_add(&shared.config.data, &name, &body)).await;
@@ -1784,6 +1793,12 @@ async fn font_sample(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
         Ok(font) => ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "private, max-age=604800")], font).into_response(),
         Err((status, answer)) => answered(status, answer),
     }
+}
+
+/// The weights and styles a font has (fontsource.rs).
+async fn font_cuts(Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let (status, answer) = fontsource::answer_cuts(&card_answers::query_of(pairs)).await;
+    answered(status, answer)
 }
 
 /// What may be shown of the Civitai key (civitai.rs, Works.answer_civitai_key).

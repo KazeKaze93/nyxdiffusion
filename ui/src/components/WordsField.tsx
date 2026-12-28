@@ -30,6 +30,8 @@ export const forgetTagList = () => {
 }
 
 const CARDS = 3
+/** Styles that go above other suggestions are waited for this long, so that the list does not move under the pointer. */
+const WAIT_MS = 400
 
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
   value: string
@@ -91,19 +93,17 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
     }
     const tags = matching(await tagList(), piece.typed, asSet)
     if (ask !== asked.current) return
-    // At once; the styles, which the server looks for, stand under them and change none of their places.
-    const here = [...triggers.slice(0, 3), ...tags]
-    setShown(here)
-    setAt(0)
-    let found: Suggestion[] = []
-    if (cards && typed.length > asSet.least) {
+    const inOrder = (styles: Suggestion[]) => asSet.order.flatMap((kind) => (kind === 'trigger' ? triggers.slice(0, 3) : kind === 'tag' ? tags : styles))
+    const here = inOrder([])
+    const lookFor = async (): Promise<Suggestion[]> => {
+      if (!cards || typed.length <= asSet.least) return []
       try {
         // By their names alone: among all that speak of it, one named so may be pages away.
         const made = await api.findCards('', '', piece.typed, 0, false, {}, true)
         // From the beginning of a word of the name.
         const named = (card: { title: string; name: string }) =>
           ` ${(card.title || card.name).toLowerCase().replace(/[_\s]+/g, ' ')}`.includes(` ${typed.replace(/[_\s]+/g, ' ')}`)
-        found = made.cards
+        return made.cards
           .filter(named)
           .slice(0, CARDS)
           .map((card) => ({
@@ -113,9 +113,19 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
             card: { source: card.source, name: card.name },
           }))
       } catch {
-        found = []
+        return []
       }
     }
+    const coming = lookFor()
+    // At once; the styles, which the server looks for, stand under the rest and change none of their
+    // places. Where they go above something, they are waited for, but not for long.
+    const last = asSet.order[2] === 'card'
+    const early = last ? null : await Promise.race([coming, new Promise<null>((done) => window.setTimeout(() => done(null), WAIT_MS))])
+    if (ask !== asked.current) return
+    setShown(early ? inOrder(early) : here)
+    setAt(0)
+    if (early) return
+    const found = await coming
     if (ask === asked.current && found.length) setShown([...here, ...found])
   }
 

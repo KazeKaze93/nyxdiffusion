@@ -6498,6 +6498,25 @@
   "you have another file under this name": "у вас под этим именем другой файл",
   "Your own picture": "Своя картинка",
   "yours of the same name is used": "возьмётся ваш с тем же именем",
-  "yours: {0}": "у вас: {0}"
+  "yours: {0}": "у вас: {0}",
+  "All versions on GitHub": "Все версии на GitHub",
+  "Compare {0}": "Сравнить {0}",
+  "No {0}: shown in its usual style": "Нет {0}: показано обычное начертание",
+  "None: by how often a tag is used": "Ни один: по частоте тегов",
+  "NyxDiffusion is updated to {0}.": "NyxDiffusion обновлён до {0}.",
+  "Offered before the others": "Предлагать раньше других",
+  "One style for all the fonts, to compare them": "Одно начертание для всех шрифтов, чтобы сравнить их",
+  "Only the ticked: {0}": "Только отмеченные: {0}",
+  "Order of the suggestions": "Порядок подсказок",
+  "Style of the sample": "Начертание образца",
+  "The font has no such style.": "У шрифта нет такого начертания.",
+  "This copy was made without the notes of its version. The notes of every release are on GitHub.": "Эта копия собрана без описания своей версии. Описания всех выпусков есть на GitHub.",
+  "Tick to compare": "Отметить для сравнения",
+  "Trigger words of LoRAs": "Триггеры LoRA",
+  "Usual style of each": "Обычное начертание",
+  "What is new": "Что нового",
+  "What is new in {0}": "Что нового в {0}",
+  "Which list goes first?": "Какой список предлагать первым?",
+  "Which weight and style of the font?": "Какая толщина и начертание шрифта?"
  }
 }
