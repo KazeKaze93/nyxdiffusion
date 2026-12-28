@@ -58,6 +58,9 @@ test('sorted, grouped by batch, sized by the wheel, captions chosen; kept for th
   await expect(page.getByRole('combobox', { name: 'Sort' })).toHaveText('Oldest first')
   await expect(page.getByRole('combobox', { name: 'Groups' })).toHaveText('By batch')
   await expect(size('L')).toHaveAttribute('aria-pressed', 'true')
+  // The search is not kept: the oldest of the whole library may be one of another test, with no seed.
+  await search(page).getByRole('textbox', { name: 'Prompt' }).fill('brass kettle')
+  await expect(tiles(page)).toHaveCount(5)
   await expect(tiles(page).first().locator('p')).toHaveText(/ × /)
   await page.getByRole('button', { name: 'Caption' }).click()
   await page.getByRole('menuitemcheckbox', { name: 'Automatic' }).click()

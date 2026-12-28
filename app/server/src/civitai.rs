@@ -22,20 +22,19 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::io::Read;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::http::{header, Method, Request, StatusCode, Uri};
 use http_body_util::{BodyExt, Full};
 use hyper_rustls::HttpsConnector;
-use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use crate::py;
+use crate::{proxy, py};
 
 pub const API: &str = "https://civitai.com/api/v1";
 /// Another address for the API (a stand-in server in the tests).
@@ -343,22 +342,30 @@ pub(crate) fn set_key(environment: Option<String>, data: &Path, path: &Path, bod
 
 // ------------------------------------------------------------------ talking to Civitai
 
-type Https = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
+type Https = Client<HttpsConnector<proxy::Connector>, Full<Bytes>>;
+
+static CLIENT: RwLock<Option<Https>> = RwLock::new(None);
+
+/// After another proxy was chosen: the next request opens a connection of its own.
+pub(crate) fn forget_connections() {
+    *CLIENT.write().unwrap_or_else(|broken| broken.into_inner()) = None;
+}
 
 // ring rather than aws-lc-rs, which needs a C toolchain to build; rustls marks ring's provider
 // deprecated only for its lack of post-quantum key exchange.
 #[allow(deprecated)]
-pub(crate) fn client() -> &'static Https {
-    static CLIENT: OnceLock<Https> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        let connector = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
-            .expect("ring's protocol versions")
-            .https_or_http()
-            .enable_http1()
-            .build();
-        Client::builder(TokioExecutor::new()).build(connector)
-    })
+pub(crate) fn client() -> Https {
+    if let Some(there) = &*CLIENT.read().unwrap_or_else(|broken| broken.into_inner()) {
+        return there.clone();
+    }
+    let connector = hyper_rustls::HttpsConnectorBuilder::new()
+        .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
+        .expect("ring's protocol versions")
+        .https_or_http()
+        .enable_http1()
+        .wrap_connector(proxy::Connector::new());
+    let fresh: Https = Client::builder(TokioExecutor::new()).build(connector);
+    CLIENT.write().unwrap_or_else(|broken| broken.into_inner()).get_or_insert(fresh).clone()
 }
 
 /// The API's address, without a closing slash.
@@ -546,7 +553,7 @@ pub(crate) async fn open_at(url: String, body: Option<Vec<u8>>, site: &Site, wai
             request = request.header(header::AUTHORIZATION, format!("Bearer {}", site.key));
         }
         let request = request.body(Full::new(Bytes::from(body.clone().unwrap_or_default()))).map_err(|error| unreachable(&error))?;
-        let answer = tokio::time::timeout(wait, client().request(request)).await.map_err(|_| unreachable(&"timed out"))?.map_err(|error| unreachable(&error))?;
+        let answer = tokio::time::timeout(wait, client().request(request)).await.map_err(|_| unreachable(&"timed out"))?.map_err(|error| proxy::said(&error, &site.name).map_or_else(|| unreachable(&error), Trouble::Away))?;
         let status = answer.status();
         if status.is_success() {
             let mut answer = answer;

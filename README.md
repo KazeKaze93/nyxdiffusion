@@ -94,7 +94,7 @@ On the first start it shows one screen, a picture beside a short form (the night
 2. Whether to copy, once, from a ComfyUI it finds: the models of the ControlNet preprocessors (the `ckpts` of `comfyui_controlnet_aux`), the text tool's detector models (those of sd-text-fix), the ComfyUI Style Grid's packs and thumbnails, and its `extra_model_paths.yaml`, whose folders of models the engine then reads too (a ComfyUI of Stability Matrix keeps its models elsewhere and lists them only there). From an A1111, Forge or reForge with Style Grid it finds, the Style Grid's packs (those beside `styles.csv` and in the extension's `styles/`) and thumbnails. Each install found is a line with its own box, all ticked at the first start and none when these settings are opened later; `Add another folder…` adds one it did not find. NyxDiffusion then does not need them again.
 3. Whether to copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name.
 
-Nothing in the folders it copies from is changed. Then it installs its own Python beside the program: Python 3.12 with every package at a tested version, about 3–4 GB downloaded, or about 500 MB when it runs on the processor (no NVIDIA card, or `Run on the processor, without the graphics card` ticked). A stopped install goes on from where it was at the next start. A settings file of an earlier version that named a ComfyUI install is taken over: that install's `models` becomes the folder of models, and the one-time copy is made on the next start.
+Nothing in the folders it copies from is changed. Then it installs its own Python beside the program: Python 3.12 with every package at a tested version, about 3 GB downloaded, or about 500 MB when it runs on the processor (no NVIDIA card, or `Run on the processor, without the graphics card` ticked). A stopped install goes on from where it was at the next start. A settings file of an earlier version that named a ComfyUI install is taken over: that install's `models` becomes the folder of models, and the one-time copy is made on the next start.
 
 Everything it keeps is beside the program: `Library`, `Engine`, `Logs` and `settings.toml` (see [Where things are kept](#where-things-are-kept)); uninstalling leaves them. The tray icon shows the window, opens the pictures folder and the engine's log, puts together a report of a problem for GitHub (sent by you, signed in there), restarts the engine, and opens these settings again. Closing the window quits, and asks first while a job runs or a tool holds work that was not kept. When the engine stops on its own, the window says so with the last lines of its log.
 
@@ -551,6 +551,7 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 | Your notes on models | `model-notes.json` of the data folder |
 | The Civitai key, when pasted on the page | `civitai-key.json` of the data folder |
 | The Hugging Face token, when pasted on the page | `hf-token.json` of the data folder |
+| The proxy, when set in Settings, its password too (not encrypted) | `proxy.json` of the data folder |
 | What you save and export | `Downloads`, or the folders chosen in Settings, `Storage`, for each kind of file (`save-folders.json` of the data folder) |
 | Watermark pictures | `marks/` of the data folder |
 | Fonts and HDRIs fetched, tag lists | `fonts/`, `hdri/` and `tags/` of the data folder |
@@ -584,6 +585,8 @@ The library can be moved to another folder or disk in Settings, `Storage`, with 
 | A reference kind is not offered | The model cannot follow it, or a file it needs is not on disk: see [docs/REFERENCES.md](docs/REFERENCES.md) |
 | A sampling option is not offered | The model or the request cannot take it: FreeU, SAG and PAG need a UNet model, SAG and PAG go without regions |
 | `Split` is grey in the large view | The two versions have different shapes, as after Extend: they show side by side |
+| Downloads fail behind a proxy | The proxy of Windows and the variables `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` are followed. Another one is set in Settings › `Connection`, where `Check the connection` says what is wrong. A setup script (PAC) is not read: write the address by hand. The GGUF loader and add-ons follow only the system's proxy |
+| Something else is wrong | `Report a problem…` in Settings › `Diagnostics`, in Ctrl+K, beside a failed job and in the tray: it shows what would be sent, without keys, and opens GitHub |
 | Civitai: a download or a draft post is refused | It needs an API key: paste one in the Catalog |
 | A job says a text encoder or a VAE is missing | A model loaded in parts needs both beside it: see the table under [Models](#models) |
 

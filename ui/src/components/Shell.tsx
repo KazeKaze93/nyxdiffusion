@@ -21,6 +21,7 @@ import { pageable, PICTURE_DRAG } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { QuickFindButton } from '@/components/QuickFind'
+import { reportProblem } from '@/lib/desktop'
 import { STATIONS } from '@/components/Rail'
 import { TourHint } from '@/components/Tour'
 import { WatchedSign } from '@/components/Watched'
@@ -28,7 +29,7 @@ import { openWatching } from '@/lib/watching'
 import { DownloadsPill } from '@/stations/civitai/LeftParts'
 import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
-import { modelOf, useStore } from '@/store'
+import { fail, modelOf, useStore } from '@/store'
 import { useStore as useLetter } from '@/stations/letter/store'
 import type { DetailStep, Job, Picture } from '@/types'
 import { menuOf } from '@/components/PictureMenu'
@@ -250,6 +251,7 @@ export function Message() {
     const last = state.jobs[state.jobs.length - 1]
     return last?.state === 'failed' ? last : undefined
   })
+  const report = reportProblem()
   const [closed, setClosed] = useState('') // the failed job whose message was closed
   const wrong = error || (failed && failed.id !== closed ? t('The last job failed. {0}', failed.error) : '')
   // None leaves while one is pointed at or has the focus: they would move under the pointer.
@@ -287,6 +289,10 @@ export function Message() {
             <span className="font-semibold text-destructive">{first}</span>
             {wrong.slice(first.length)}
           </p>
+          {!error && report && (
+            <button type="button" onClick={() => void report().catch(fail)} className={cn('-my-0.5 min-h-6 shrink-0 rounded text-muted-foreground underline underline-offset-2 hover:text-foreground', FOCUS)}>
+              {t('Report a problem…')}</button>
+          )}
           <CloseMessage onClick={close} />
         </div>
       )}
@@ -296,7 +302,7 @@ export function Message() {
 
 function CloseMessage({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" aria-label={t('Close the message')} onClick={onClick} className={cn(ICON_GHOST, 'size-5 rounded')}>
+    <button type="button" aria-label={t('Close the message')} onClick={onClick} className={cn(ICON_GHOST, '-my-0.5 size-6 rounded')}>
       <X className="size-3.5" aria-hidden />
     </button>
   )
