@@ -139,7 +139,7 @@ static TURN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"rotation of (-?\d+(
 
 /// A number before a word of the description, `k` its thousands: "29.97 fps", "1k tbr".
 fn rate(line: &str, word: &str) -> Option<f64> {
-    let part = line.split(", ").find_map(|part| part.trim().split_whitespace().collect::<Vec<_>>().windows(2).find(|pair| pair[1] == word).map(|pair| pair[0].to_string()))?;
+    let part = line.split(", ").find_map(|part| part.split_whitespace().collect::<Vec<_>>().windows(2).find(|pair| pair[1] == word).map(|pair| pair[0].to_string()))?;
     match part.strip_suffix('k') {
         Some(thousands) => thousands.parse::<f64>().ok().map(|number| number * 1000.0),
         None => part.parse().ok(),
@@ -181,7 +181,7 @@ impl Seen {
     /// Whether the player and the editor show its pictures as they are.
     pub fn plain(&self) -> bool {
         self.codec == "h264" && self.pixels.starts_with("yuv") && self.pixels.contains("420p") && !self.pixels.contains("10") && !self.hdr
-            && self.turned == 0 && (self.ratio - 1.0).abs() < 0.001 && self.steady && self.size.0 % 2 == 0 && self.size.1 % 2 == 0
+            && self.turned == 0 && (self.ratio - 1.0).abs() < 0.001 && self.steady && self.size.0.is_multiple_of(2) && self.size.1.is_multiple_of(2)
     }
 
     /// The size it is written with: upright, its pixels square, no larger than can be written, even.
