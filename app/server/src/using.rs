@@ -146,7 +146,10 @@ fn extras_notes(given: &Map<String, Value>, request: &Value) -> Vec<String> {
             }
         }
     }
-    for (key, ident, label) in [("refs", "id", "Reference images"), ("controls", "ref", "ControlNet")] {
+    for (key, ident, kept_text, gone_text) in [
+        ("refs", "id", "Reference images in use: {}.", "Reference images left out, their picture or model is not here: {}."),
+        ("controls", "ref", "ControlNet in use: {}.", "ControlNet left out, their picture or model is not here: {}."),
+    ] {
         let asked = given.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
         if asked.is_empty() {
             continue;
@@ -162,10 +165,10 @@ fn extras_notes(given: &Map<String, Value>, request: &Value) -> Vec<String> {
             .map(|one| if truthy(one.get("card")) { py_str(&one["card"]) } else { "a picture".to_string() })
             .collect();
         if !got.is_empty() {
-            notes.push(format!("{label} in use: {}.", got.len()));
+            notes.push(kept_text.replace("{}", &got.len().to_string()));
         }
         if !gone.is_empty() {
-            notes.push(format!("{label} left out, their picture or model is not here: {}.", gone.join(", ")));
+            notes.push(gone_text.replace("{}", &gone.join(", ")));
         }
     }
     notes
@@ -254,13 +257,14 @@ pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, h
     given.insert("prompt".into(), json!(prompt));
     given.insert("negative".into(), json!(negative));
     given.insert("cards".into(), Value::Array(picks));
+    let takes = |part: &str| body.get("parts").and_then(Value::as_array).is_none_or(|parts| parts.contains(&json!(part)));
     // Each file under the name it has here.
     let mut look = recipe.clone();
     look.insert("request".into(), Value::Object(given));
-    notes.extend(recipe_files::put_in(&mut look, facts, index, hashes));
+    notes.extend(recipe_files::put_in(&mut look, facts, index, hashes, takes("prompt")));
     let mut given = look.get("request").and_then(Value::as_object).cloned().unwrap_or_default();
     // The settings may be left out of what is taken: then no picture is kept for them.
-    if body.get("parts").and_then(Value::as_array).is_none_or(|parts| parts.contains(&json!("settings"))) {
+    if takes("settings") {
         put_pictures(recipes, &id, &recipe, &mut given, here);
     }
     let models = listed(facts, "models");

@@ -351,7 +351,7 @@ export interface RefPick {
  * each block of the UNet in place of r where given; the text encoder's share; LoRAs baked in. */
 /** What the engine says of checkpoints before a merge (web.py answer_merge_about). */
 export interface MergeAbout {
-  files: Record<string, { size: number; precision: string; loraSizes: Record<string, number> }>
+  files: Record<string, { size: number; precision: string; v?: boolean | null; loraSizes: Record<string, number> }>
   folder: string
   /** The folders of the models folder it can go to, '' the folder itself. */
   folders?: string[]
@@ -763,6 +763,8 @@ export interface Options {
   adjustAddons?: AdjustAddonStep[]
   /** The tools of Fix the add-ons that are on bring (add-ons, stage 4). */
   fixAddons?: FixAddonTool[]
+  /** The add-ons this start left out and switched off: the last one ended while loading them. */
+  stoppedAddons?: string[]
   /** The wildcard lists for __name__ in the words: their number of entries by name, and the
    * folder the user's own .txt lists go in. */
   wildcards?: { folder: string; lists: Record<string, number> }
@@ -947,6 +949,25 @@ export interface LibraryQuery {
   limit?: number
 }
 
+/** How reading the data of imported pictures anew stands (app/server/src/rereading.rs). */
+export interface Rereading {
+  run: string
+  state: '' | 'looking' | 'ready' | 'writing' | 'done' | 'stopped' | 'failed'
+  done: number
+  total: number
+  /** How many would change, and how many of them get each value. */
+  change: number
+  values: Record<string, number>
+  same: number
+  /** Those that could not be read, by the reason, and the names of a few. */
+  unread: Record<string, number>
+  names: string[]
+  changed: number
+  error: string
+  /** How many pictures have former values to go back to. */
+  former: number
+}
+
 /** What a search over the library found: a page of pictures, the newest first. */
 export interface LibraryFound {
   /** Each the picture of its sheet; `final` the newest version made of a picked one, or ''. */
@@ -1078,6 +1099,8 @@ export interface Picture {
   relettering?: boolean
   /** In the tray: when Adjust made the clean version, what it was graded from ('' when gone) and the grade. */
   adjusted?: { from: string; stack: unknown }
+  /** In the tray: the newest version's prompt, when it was drawn with other words than the picture's. */
+  words?: string
 }
 
 export interface VideoFamily {
@@ -1787,7 +1810,7 @@ export interface Addon {
   code: boolean
   /** Its code, as it is now, was trusted. */
   trusted: boolean
-  /** Why what it brings could not be loaded although it is on; empty when all is loaded. */
+  /** Why what it brings could not be loaded although it is on, or why it was switched off by itself; empty for neither. */
   failed: string
   /** Why it cannot be switched on; empty when it can. */
   problem: string

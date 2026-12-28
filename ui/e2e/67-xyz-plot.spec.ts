@@ -278,6 +278,52 @@ test('a plot again with a new seed, the missing ones made into it after a reload
   expect(bytes.getUint32(20)).toBeLessThan(height * 1.5)
 })
 
+test('[PLOT-006] New seed on a plot with a Seed axis draws new seeds for it', async ({ page, request }) => {
+  await plot(page, 'a windmill in the fog')
+  await put(page, 'X', 'Seed', '1, 2, 3')
+  await make(page, request)
+  const first = await newest(request)
+  expect(first.pictures.map((one) => one.params.seed).sort()).toEqual([1, 2, 3])
+  await page.getByRole('region', { name: 'Seed', exact: true }).first().getByRole('button', { name: 'New seed' }).click()
+  await expect.poll(async () => (await newest(request)).id).not.toBe(first.id)
+  await settled(request)
+  const seeds = (await newest(request)).pictures.map((one) => one.params.seed)
+  expect(new Set(seeds).size).toBe(3)
+  expect(seeds.filter((seed) => seed <= 3)).toEqual([])
+})
+
+test('[PLOT-007] block weights that cannot be read are red and say why, and nothing is made without them', async ({ page }) => {
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await (await route.fetch()).json()
+    // One LoRA's name begins the other's: what is typed after it stays in the field.
+    return route.fulfill({ json: { ...answer, loras: ['detail', 'detail_slider', ...answer.loras], loraBlocks: { ...answer.loraBlocks, can: true } } })
+  })
+  await plot(page, 'a windmill in the fog')
+  await choose(page, axis(page, 'X'), 'LoRA blocks')
+  await page.getByLabel('Which LoRA').pressSequentially('detail_slider', { delay: 30 })
+  await expect(page.getByLabel('Which LoRA')).toHaveValue('detail_slider')
+  const type = async (text: string) => {
+    await add(page, 'X').fill(text)
+    await add(page, 'X').press('Enter')
+  }
+  await type('STYLE')
+  await type('1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0.5')
+  await expect(run(page)).toBeEnabled()
+  for (const [bad, why] of [
+    ['1,0,0,0,0.5', /12, 17, 20 or 26 numbers/],
+    ['1,0,0,0,0,0,0,0,1,1,1,x', /“x” is not a number/],
+    ['1,0,0,0,0,0,0,0,1,1,1,9', /9 is outside -2 to 2/],
+  ] as const) {
+    await type(bad)
+    const chip = page.locator(`[data-value="${bad}"]`)
+    // Under the pointer the page's own tooltip takes the title over.
+    await expect.poll(() => chip.evaluate((one) => one.getAttribute('title') || one.getAttribute('aria-description'))).toMatch(why)
+    await expect(run(page)).toBeDisabled()
+    await chip.getByRole('button').click()
+    await expect(run(page)).toBeEnabled()
+  }
+})
+
 test('every picture of a plot is zoomed at the same place, moved together, and whole again', async ({ page, request }) => {
   await page.setViewportSize({ width: 1600, height: 1000 })
   await plot(page, 'a harbour wall')

@@ -61,11 +61,12 @@ import type {
   AddonStation,
   Addon,
 } from './types'
+import { mergeWords } from '@/lib/merge'
 import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, withoutExtras } from '@/lib/session'
 import { isSet, type Seed } from '@/lib/seeds'
 import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
-import { placeWords, requestAt } from '@/lib/axes'
+import { placeWords, requestAt, valuesOfAxis } from '@/lib/axes'
 import { play } from '@/lib/sounds'
 import { arranged, named, shown, withPlace, type Arranged, type PlaceName } from '@/lib/layout'
 import { everyStation, movedPin, withPin, type KnownStation, type StationRow } from '@/lib/addonStations'
@@ -221,7 +222,8 @@ interface State {
   /** A checkpoint a recipe names, changed to one that is here. */
   recipeModel: (id: string, from: string, to: string) => Promise<void>
   /** Keep how a picture was made as a recipe. */
-  recipeFrom: (id: string) => Promise<void>
+  /** `merge`: the merge the picture was made on, which a recipe cannot hold: said in its note. */
+  recipeFrom: (id: string, merge?: MergeRecipe) => Promise<void>
   /** Fill the forms from a recipe and go to Pick. */
   /** Fills the form from a recipe, all it holds or only `parts` of it. */
   useRecipe: (id: string, parts?: RecipePart[]) => Promise<void>
@@ -271,7 +273,7 @@ interface State {
   /** A tool of Fix of an add-on run on the picture in Fix: its job's id, or null (the page says why). */
   fixAddon: (tool: string, settings: Record<string, unknown>, words: string, strokes: Stroke[], count: number) => Promise<string | null>
   /** Edit the picture in Fix with words, by an edit model: the job's id, or null. */
-  instruct: (words: string, model: string, count: number, references?: string[], each?: string[], outfit?: Outfit) => Promise<string | null>
+  instruct: (words: string, model: string, count: number, references?: string[], each?: string[], outfit?: Outfit, tool?: 'colour' | 'light') => Promise<string | null>
   promote: (variant: string, made?: string) => Promise<boolean>
   error: string
   notice: string
@@ -702,7 +704,8 @@ export const MOST_PART_CARDS = 20
 export const cardTargetOf = (state: Pick<State, 'cardTarget' | 'request'>) =>
   state.cardTarget >= 0 && state.cardTarget < (state.request?.regions?.prompts.length ?? 0) ? state.cardTarget : -1
 
-/** The request as it is sent: a model of a family of its own takes no guides, and its regions
+/** The request as it is sent, for the model of `state` (a batch made again brings its own):
+ * a model of a family of its own takes no guides, and its regions
  * are not kept apart in the early steps. The words of its styles and LoRAs are in its texts already. */
 export const sendable = (state: Pick<State, 'request' | 'options'>, request: SheetRequest): SheetRequest => {
   const family = familyOf(state)
@@ -927,6 +930,8 @@ export const useStore = create<State>((write, get, store) => {
   store.setState = set as typeof store.setState
   /** The asking again of a page opened before the engine was ready; 0 when there is none. */
   let starting = 0
+  /** A variant is being kept. */
+  let promoting = false
   const fail = (error: unknown) => set({ error: error instanceof Error ? error.message : String(error) })
   // The stations of the add-ons, read from the server's list (no engine needed): those of the
   // add-ons that are on, can be read and are trusted as they are now.
@@ -1153,7 +1158,9 @@ export const useStore = create<State>((write, get, store) => {
     const words = own ?? { prompt: params.prompt, negative: params.negative }
     const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, prediction: undefined, vae: '', clipSkip: 0, transparent: false, seamless: false, batch: 1 }
     const regions = params.regions?.own ? { ...params.regions, ...params.regions.own, own: undefined } : params.regions
-    return putBack({ ...params, ...words, regions, width: first.width, height: first.height, count: sheet.pictures.length } as Record<string, unknown>, empty, options)
+    const made = await putBack({ ...params, ...words, regions, width: first.width, height: first.height, count: sheet.pictures.length } as Record<string, unknown>, empty, options)
+    // A merge that was only tried is no part of the form.
+    return params.merge ? { ...made, missing: [...made.missing, t('the merge {0}', mergeWords(params.merge))] } : made
   }
 
   /** A sheet asked for on this page: the results go to it, and are shown at once unless the
@@ -1421,12 +1428,12 @@ ${one.name}`, one])) } }))
       }
     },
 
-    instruct: async (words, model, count, references, each, outfit) => {
+    instruct: async (words, model, count, references, each, outfit, tool) => {
       const id = get().fixing
       if (!id) return null
       try {
         // A new seed each time, as Repaint has (-1).
-        const { job } = await api.instruct({ id, words, model, count, seed: -1, ...(references?.length ? { references } : {}), ...(each?.length ? { each } : {}), ...(outfit ? { outfit } : {}) })
+        const { job } = await api.instruct({ id, words, model, count, seed: -1, ...(references?.length ? { references } : {}), ...(each?.length ? { each } : {}), ...(outfit ? { outfit } : {}), ...(tool ? { tool } : {}) })
         started(job)
         return job.id
       } catch (error) {
@@ -1435,9 +1442,10 @@ ${one.name}`, one])) } }))
       }
     },
 
-    promote: async (variant, made = 'repainted') => {
+    promote: async (variant, made = t('repainted')) => {
       const id = get().fixing
-      if (!id) return false
+      if (!id || promoting) return false // one press at a time: the second would find it kept already
+      promoting = true
       try {
         const { tray } = await api.promote(id, variant)
         set({ tray, error: '', unkept: '', kept: get().kept + 1, notice: t('Kept: the {0} picture stands in the tray in place of the one it was made from.', made) })
@@ -1445,6 +1453,8 @@ ${one.name}`, one])) } }))
       } catch (error) {
         fail(error)
         return false
+      } finally {
+        promoting = false
       }
     },
     error: '',
@@ -1600,7 +1610,7 @@ ${one.name}`, one])) } }))
       // Without a part of it, it would be another picture under the same name: said, not made.
       if (made.missing.length) return set({ error: t('This batch cannot be generated again. No longer here: {0}.', made.missing.join(', ')), notice: '' })
       try {
-        startedHere((await api.sheet(sendable(get(), { ...made.request, seed: -1 }), get().early, get().turbo)).job)
+        startedHere((await api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, seed: -1 }), get().early, get().turbo)).job)
       } catch (error) {
         fail(error)
       }
@@ -1618,7 +1628,7 @@ ${one.name}`, one])) } }))
           set({ refCards: cards })
           if (!refs.some((pick) => pick.id === card.id)) refs.push({ id: card.id, ...PICKED })
         }
-        startedHere((await api.sheet(sendable(get(), { ...made.request, refs, seed: -1 }), get().early, get().turbo)).job)
+        startedHere((await api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, refs, seed: -1 }), get().early, get().turbo)).job)
       } catch (error) {
         fail(error)
       }
@@ -1919,10 +1929,10 @@ ${one.name}`, one])) } }))
       }
     },
 
-    recipeFrom: async (id) => {
+    recipeFrom: async (id, merge) => {
       try {
-        const { recipe, recipes } = await api.recipeFrom(id)
-        set({ recipes, viewing: null, station: 'recipes', error: '', notice: t('Saved how that picture was made as the recipe “{0}”.', recipe.name) })
+        const { recipe, recipes } = await api.recipeFrom(id, merge && t('Made on a merge that was not saved, and is not in this recipe: {0}', mergeWords(merge)))
+        set({ recipes, viewing: null, station: 'recipes', error: '', notice: t('Saved how that picture was made as the recipe “{0}”.', recipe.name) + (merge ? ` ${t('Its merge of checkpoints is not in it: save the merge to use it again.')}` : '') })
       } catch (error) {
         fail(error)
       }
@@ -2052,7 +2062,12 @@ ${one.name}`, one])) } }))
       const plot = get().matrixAsked[id]
       if (!plot?.sent) return
       try {
-        const sent = { ...plot.sent, request: { ...plot.sent.request, seed: -1 } }
+        // A Seed axis is the plot's own seeds: as many new ones.
+        const anew = (axis: unknown) => {
+          const { kind, values } = (axis ?? {}) as { kind?: string; values?: string }
+          return kind === 'seed' ? { kind, values: valuesOfAxis({ kind, values: values ?? '' }).map(() => String(Math.floor(Math.random() * 2 ** 31))).join('\n') } : axis
+        }
+        const sent = { ...plot.sent, x: anew(plot.sent.x), y: anew(plot.sent.y), z: anew(plot.sent.z), request: { ...plot.sent.request, seed: -1 } } as typeof plot.sent
         const { job, sheet, seed } = await api.matrix(sent)
         set({ matrixAsked: keepPlot(get().matrixAsked, sheet, { ...plot, sent: { ...sent, request: { ...sent.request, seed } } }) })
         started(job)
@@ -2181,7 +2196,10 @@ ${one.name}`, one])) } }))
         // What can be taken off is not taken from the last batch: it was taken off since, or never kept.
         const fresh = withoutExtras({ ...options.settings, negative: await ownNegative(options.settings), cards: [], prompt: '', refs: [], controls: [] })
         const { request, missing } = kept ? await putBack(kept, fresh, options) : { request: storedRestore() ? fresh : { ...fresh, ...options.defaults, cards: [], prompt: '', refs: [], controls: [] }, missing: [] }
-        if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
+        // An add-on that kept the program from starting was left out of this start.
+        const stopped = options.stoppedAddons ?? []
+        if (stopped.length) set({ notice: t('The add-on “{0}” kept the program from starting and was switched off. Add-ons says why.', stopped.join(', ')) })
+        else if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
         set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
         words.forget()
         if (starting) set({ error: '' })

@@ -7,6 +7,7 @@ was free, and then this engine and every other program were refused; the core's 
 the process when that happens. On other systems nothing here does anything."""
 
 import contextlib
+import math
 import os
 from typing import Any, Callable, Dict, Iterator, Optional, Tuple
 
@@ -56,6 +57,12 @@ def frames_of(request, usual):
     return max(0, request["width"] * request["height"] * request["frames"] - width * height * frames) * 24
 
 
+def pictures(width, height, frames):
+    # type: (int, int, int) -> int
+    """Bytes of a film's frames as the core holds them: three colours of four bytes."""
+    return int(width) * int(height) * int(frames) * 12
+
+
 def short_of(need):
     # type: (int) -> Optional[int]
     """How much there is for a model that needs `need` bytes, when that is less; else None."""
@@ -64,6 +71,16 @@ def short_of(need):
         return None
     room += held()
     return room if room < need else None
+
+
+def enough(need):
+    # type: (int) -> None
+    """Refuse, in words, a film that needs `need` bytes where Windows has less to give. Asked before
+    anything is loaded: when Windows refuses the core, its library ends the engine."""
+    room = short_of(need)
+    if room is not None:
+        raise RuntimeError("This video needs about %d GB of memory from Windows, the page file included, and %d GB are left. Close other programs or enlarge the page file, then try again." % (
+            math.ceil(need / GB), room // GB))
 
 
 @contextlib.contextmanager

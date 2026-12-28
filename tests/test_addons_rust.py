@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from test_library_rust import BINARY, REPO, free_port, lowered, setUpModule  # noqa: E402,F401
 
-from nyxdiffusion import sampling, web  # noqa: E402
+from nyxdiffusion import jobs, sampling, web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 
 MANIFEST = "nyxdiffusion-addon.json"
@@ -158,6 +158,7 @@ class Both(unittest.TestCase):
         self.server_folder = os.path.join(self.root, "server")
         os.makedirs(self.engine_folder)
         self.process = None
+        self.key = ""
         self.works = None
         self.engine = None
         self.tokens = {}
@@ -190,7 +191,8 @@ class Both(unittest.TestCase):
         threading.Thread(target=self.engine.serve_forever, daemon=True).start()
         self.port = free_port()
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]),
-                                         "--data", self.server_folder, "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                         "--data", self.server_folder, "--code", REPO],
+                                        env=dict(os.environ, **({"NYXD_WORKER_KEY": self.key} if self.key else {})), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         end = time.time() + 20
         while time.time() < end:
             try:
@@ -515,6 +517,36 @@ class StageTest(Both):
         self.cancel(self.stage(zipped({MANIFEST: exact}), "64 KB manifest"))
         over = exact[:-2] + 'p"}'
         self.stage(zipped({MANIFEST: over}), "64 KB + 1 manifest")
+
+    def test_descriptions_have_a_limit(self):
+        """[ADDON-009] The .json of looks, sampling, adjust, fix and stations was read whole whatever its size: a small .zip could take all the memory."""
+        self.start()
+        station = {"name": "board", "label": "Board"}
+        coded = {"name": "one", "code": "one.py", "settings": {"s": {"default": 1, "min": 0, "max": 2}}}
+        code = {MANIFEST: manifest("large-pack", permissions=["code"]), "stations/board/index.html": "<p>hi</p>"}
+        for kind, given, more in (("looks", {"looks": []}, {}), ("stations", station, {}), ("adjust", coded, {"adjust/one.py": CODE}),
+                                  ("fix", coded, {"fix/one.py": CODE}), ("sampling", coded, {"sampling/one.py": CODE})):
+            large = json.dumps(dict(given, pad="p" * (1024 * 1024)))
+            files = dict(code, **more)
+            files["%s/one.json" % kind] = large
+            data = zipped(files)
+            self.assertLess(len(data), 10000)
+            self.assertIsNone(self.stage(data, kind))
+            status, answer = self.ask("POST", "/addons/stage", raw=data)[0::2]
+            self.assertEqual((status, json.loads(answer.decode("utf-8"))["error"]), (400, "The file %s/one.json is too large: at most 1 MB." % kind))
+
+    def test_sizes_that_wrap_round_are_too_big(self):
+        """[ADDON-010] Two files listed with 2^63 bytes each came to nothing, and the 2 GB limit was passed."""
+        self.start()
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, data in with_good(**{"readme.md": "a", "licence.txt": "b"}).items():
+                archive.writestr(name, data)
+            for info in archive.filelist:
+                if info.filename in ("readme.md", "licence.txt"):
+                    info.file_size = 2 ** 63
+        status, _headers, raw = self.ask("POST", "/addons/stage", raw=buffer.getvalue())
+        self.assertEqual((status, "2 GB" in json.loads(raw.decode("utf-8"))["error"]), (400, True), raw)
 
     def test_listings_that_lie_and_broken_data(self):
         """Known and accepted (troubles log, feat/rust-rest): a zip that zipfile reads with an
@@ -863,6 +895,34 @@ class KeepTest(Both):
         self.assertIn("nodes_none.Nothing", answer["addons"][0]["failed"])
         self.switch({"id": "warm-pack", "on": False})
         self.assertEqual(self.listed()["addons"][0]["failed"], "")
+
+    def test_one_that_broke_the_start_is_switched_off_for_the_engine(self):
+        """[ADDON-007] The add-ons are the server's: the engine that left one out asks it to switch that one off."""
+        self.key = "k" * 32
+        self.put("one-pack", {MANIFEST: manifest("one-pack"), "luts/a.cube": cube(2)}, on=True)
+        self.start()
+        ask = lambda key: urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion/worker/addons/stopped" % self.port,  # noqa: E731
+                                                 data=b'{"id": "one-pack"}', headers={"x-nyxd-worker-key": key, "Content-Type": "application/json"})
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(ask("another"), timeout=20)
+        self.assertTrue(json.loads(self.ask("GET", "/addons")[2].decode("utf-8"))["addons"][0]["on"])
+        with urllib.request.urlopen(ask(self.key), timeout=20) as answer:
+            self.assertEqual(answer.status, 200)
+        self.assertFalse(json.loads(self.ask("GET", "/addons")[2].decode("utf-8"))["addons"][0]["on"])
+        # The whole way: a mark left by an engine that ended, and the next engine under the server.
+        self.assertEqual(self.ask("POST", "/addons/switch", {"id": "one-pack", "on": True})[0], 200)
+        with open(os.path.join(self.server_folder, "addons-loading.json"), "w") as handle:
+            handle.write('{"loading": "one-pack", "stopped": []}')
+        jobs.SERVER = ("http://127.0.0.1:%d" % self.port, self.key)
+        try:
+            works = web.Works(FakeHost(), self.server_folder)
+        finally:
+            jobs.SERVER = None
+        self.addCleanup(works.library.close)
+        self.addCleanup(works.queue.close)
+        self.assertEqual(works.answer_options()[1]["stoppedAddons"], [works.addons._name("one-pack")])
+        self.assertFalse(json.loads(self.ask("GET", "/addons")[2].decode("utf-8"))["addons"][0]["on"])
+        self.assertIn("so it was switched off", works.addons.failed["one-pack"])
 
     def test_switching(self):
         self.put("hand-pack", {MANIFEST: manifest("hand-pack", name="By hand"), "luts/a.cube": cube(2)})

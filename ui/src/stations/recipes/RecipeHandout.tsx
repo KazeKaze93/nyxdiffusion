@@ -53,7 +53,7 @@ export function RecipeHandout({ recipe, onClose }: { recipe: Recipe; onClose: ()
               setSaving(false)
               saveFile(api.handoutUrl(made.token), made.name)
               void useStore.getState().loadRecipes()
-            } else if (made.reading) setTurn((one) => one + 1)
+            } else if (made.reading && !stopped) setTurn((one) => one + 1)
           },
           (failed: Error) => {
             if (gone) return
@@ -218,7 +218,7 @@ export function RecipeHandout({ recipe, onClose }: { recipe: Recipe; onClose: ()
             {now.reading && !stopped && (
               <Button size="sm" variant="outline" onClick={() => setStopped(true)}>{t('Go without the hashes')}</Button>
             )}
-            {unpaged.length > 0 && !now.reading && finding !== 'done' && (
+            {unpaged.length > 0 && (!now.reading || stopped) && finding !== 'done' && (
               <Button size="sm" variant="outline" disabled={finding === 'going'} onClick={() => void find()} title={t('Sends Civitai the hashes of these files and nothing else')}>
                 {finding ? <Loader2 className="animate-spin" aria-hidden /> : <Search aria-hidden />}
                 {t('Find their pages')}</Button>
@@ -231,11 +231,11 @@ export function RecipeHandout({ recipe, onClose }: { recipe: Recipe; onClose: ()
                 <span className="truncate" title={file.name}>{file.name}</span>
                 <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{file.size ? fileSize(file.size) : ''}</span>
                 <span className="flex min-w-0 justify-end text-right text-xs tabular-nums text-muted-foreground">
-                  {file.state === 'reading' ? (
+                  {file.state === 'reading' && !stopped ? (
                     t('hash: {0}%', file.total ? Math.floor(((file.done ?? 0) / file.total) * 100) : 0)
                   ) : file.page ? (
                     <PageLink href={pageOf(file.page)}>{file.page.site === 'civitai' ? 'Civitai' : 'Hugging Face'}</PageLink>
-                  ) : file.state === 'unknown' ? (
+                  ) : file.state === 'unknown' || file.state === 'reading' ? (
                     <span title={t('Without a hash the file goes by its name alone')}>{t('no hash')}</span>
                   ) : (
                     t('no page')

@@ -243,7 +243,7 @@ export function ExtendStation() {
     if (started === null) setAsked(0)
   }
   const keep = async () => {
-    if (shown) await useStore.getState().promote(shown, 'extended')
+    if (shown) await useStore.getState().promote(shown, t('extended'))
   }
 
   // A side changed is seen on the picture, not behind a variant.
@@ -278,7 +278,7 @@ export function ExtendStation() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sides, prompt, strength, count, inpaint, size])
+  }, [sides, prompt, strength, count, inpaint, size, running])
 
   const compare = useCompare(!!shown)
   const madeSize = { width: W + made.left + made.right, height: H + made.top + made.bottom }

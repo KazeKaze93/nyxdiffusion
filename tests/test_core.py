@@ -1121,6 +1121,73 @@ class FixTest(Temp):
         self.assertEqual(chosen["tray"][0]["final"], variants[0]["id"])
         self.assertEqual(works.answer_options()[1]["redraw"]["limits"]["strength"], [0.1, 1.0])
 
+    def test_a_picture_redrawn_with_new_words_says_those(self):
+        """[FIX-034] Its file told the words and the styles of the picture it was drawn over."""
+        works = Works(FakeHost(), self.folder)
+        cards = [{"name": "Torchlight", "category": "light", "title": "Torchlight", "prompt": "torchlight", "negative": ""}]
+        first = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat, torchlight", "negative": "blurry", "seed": 5, "steps": 4, "drawn": [cards[0]],
+                                                              "own": {"prompt": "a cat", "negative": "blurry"}, "cards": cards}, "s1")
+        works.answer_mark({"id": first["id"], "picked": True})
+
+        def redrawn(**asked):
+            status, _ = works.answer_redraw(dict({"id": first["id"], "count": 1, "seed": 1}, **asked))
+            self.assertEqual(status, 200)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            return works.library.get(works.answer_jobs()[1]["jobs"][-1]["pictures"][0])
+
+        same = redrawn(prompt="a cat, torchlight")["params"]
+        self.assertEqual((same["own"]["prompt"], same["cards"]), ("a cat", cards))
+        for asked in ({"prompt": "a dog"}, {"prompt": "a cat"}, {"prompt": "a cat, torchlight", "negative": "dark"}):
+            made = redrawn(**asked)
+            self.assertEqual(made["params"]["prompt"], asked["prompt"])
+            self.assertEqual([key for key in ("own", "cards", "drawn") if key in made["params"]], [], asked)
+            with Image.open(works.library.path(made["id"])) as kept:
+                self.assertNotIn("nyxdiffusion", kept.info)
+        # The tray says the words of the newest version, where they are not the picture's own.
+        self.assertNotIn("words", works.library.tray()[0])
+        made = redrawn(prompt="a dog")
+        self.assertEqual(works.answer_promote({"id": first["id"], "variant": made["id"]})[0], 200)
+        self.assertEqual(works.library.tray()[0]["words"], "a dog")
+
+    def test_a_run_of_one_tool_leaves_the_variants_of_the_others(self):
+        """[FIX-035]"""
+        works = Works(FakeHost(), self.folder)
+        first = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat", "seed": 5, "steps": 4}, "s1")["id"]
+        works.answer_mark({"id": first, "picked": True})
+        stale = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "x"}, "s1", parent=first, kind="variant")["id"]
+
+        def run(ask, **body):
+            status, answer = ask(dict({"id": first, "count": 2}, **body))
+            self.assertEqual(status, 200, answer)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            return works.answer_jobs()[1]["jobs"][-1]["pictures"]
+
+        def there(ids):
+            return [works.library.get(one) is not None for one in ids]
+
+        inpaint = run(works.answer_repaint, strokes=[{"points": [[10, 10], [40, 40]], "width": 20}], prompt="a hat")
+        self.assertEqual((there(inpaint), there([stale])), ([True, True], [False]))
+        redraw = run(works.answer_redraw, prompt="a dog")
+        extend = run(works.answer_extend, sides={"left": 64})
+        self.assertEqual(there(inpaint + redraw + extend), [True] * 6)
+        again = run(works.answer_redraw, prompt="a bird")
+        self.assertEqual((there(inpaint + extend + again), there(redraw)), ([True] * 6, [False, False]))
+        # While something else is being made only the tool's own go.
+        works.queue.busy = lambda: True
+        works._make_way("extend", {"picture": first})
+        del works.queue.busy
+        self.assertEqual((there(inpaint + again), there(extend)), ([True] * 4, [False, False]))
+        # One of them kept: the rest go, whoever made them.
+        self.assertEqual(works.answer_promote({"id": first, "variant": inpaint[1]})[0], 200)
+        self.assertEqual(there(inpaint + again), [False, True, False, False])
+
+    def test_one_model_behind_three_tools_makes_variants_of_each(self):
+        """[FIX-035] Change, Colorize and Relight ask the same edit model."""
+        from nyxdiffusion.web import tool_of
+
+        self.assertEqual(len({tool_of("instruct", {"tool": tool} if tool else {}) for tool in ("", "colour", "light")}), 3)
+        self.assertNotEqual(tool_of("addon_tool", {"tool": "a:one"}), tool_of("addon_tool", {"tool": "a:two"}))
+
     def test_colour_hints_are_painted_on_the_spot_before_the_repaint(self):
         asked = []
 
@@ -1583,7 +1650,7 @@ class AxesTest(Temp):
                           ("a cat at Night, Night park", "Night sky", "a cat at Night")])
         self.assertEqual(pictures[0]["params"]["matrix"]["xname"], "Prompt S/R")
         names = works.host.schedulers()[:2]
-        pictures = self.matrix(works, x={"kind": "scheduler", "values": names + ["nope"]}, y={"kind": "model", "values": "fake-b\nfake-a\nfake-b"})
+        pictures = self.matrix(works, x={"kind": "scheduler", "values": names}, y={"kind": "model", "values": "fake-b\nfake-a\nfake-b"})
         self.assertEqual([(p["params"]["scheduler"], p["params"]["model"]) for p in pictures],
                          [(names[0], "fake-b"), (names[1], "fake-b"), (names[0], "fake-a"), (names[1], "fake-a")])
         pictures = self.matrix(works, x={"kind": "seed", "values": "5\n-1\n5\n99999999999999999999"})
@@ -1594,6 +1661,27 @@ class AxesTest(Temp):
         pictures = self.matrix(works, x={"kind": "seed", "values": ["12345678901234567890", 18446744073709551557, " 9007199254740993 ", "9" * 5000]})
         self.assertEqual([p["params"]["seed"] for p in pictures], [12345678901234567890, 18446744073709551557, 9007199254740993])
         self.assertGreaterEqual(seeds[1], 0)
+
+    def test_a_plot_whose_value_is_gone_is_refused_and_names_it(self):
+        """[PLOT-005] A checkpoint, LoRA or style of an axis that was gone was left out in silence: the missing pictures went under the wrong headings, New seed made a smaller plot."""
+        works = Works(FakeHost(), self.folder, self.packs())
+        here, park, gone = works.host.models()[0], {"source": "one.csv", "name": "SCENE_Park"}, {"source": "one.csv", "name": "SCENE_Gone"}
+        steps = {"kind": "steps", "values": "10\n20"}
+        for name, axis, cards in (("gone.safetensors", {"kind": "model", "values": [here, "gone.safetensors"]}, []),
+                                  ("Gone sampler", {"kind": "sampler", "values": "Euler\nGone sampler"}, []),
+                                  ("Gone schedule", {"kind": "scheduler", "values": [works.host.schedulers()[0], "Gone schedule"]}, []),
+                                  ("gone_lora", {"kind": "lora", "lora": "gone_lora", "values": "0.5\n1"}, []),
+                                  ("gone option", {"kind": "sampling", "values": "-\ngone option"}, []),
+                                  ("SCENE_Gone", {"kind": "cards", "category": "SCENE"}, [park, gone]),
+                                  ("SCENE_Gone", {"kind": "without"}, [park, gone])):
+            for more in ({}, {"sheet": "a" * 32, "places": [[1, 1, 0]]}):
+                status, answer = works.answer_matrix(dict(more, request={"prompt": "1girl", "seed": 7, "cards": cards}, x=axis, y=steps))
+                self.assertEqual(status, 400, (axis, more))
+                self.assertIn("“%s”" % name, answer["error"])
+        # A style that is gone and on no axis hinders only what is made into a plot that had it.
+        ask = lambda **more: works.answer_matrix(dict(more, request={"prompt": "1girl", "seed": 7, "cards": [park, gone]}, x=steps))[0]  # noqa: E731
+        self.assertEqual((ask(sheet="a" * 32, places=[[1, 0, 0]]), ask()), (400, 200))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
 
     def test_the_pictures_a_plot_lacks_are_made_into_it(self):
         works = Works(FakeHost(), self.folder, self.packs())
@@ -1720,7 +1808,7 @@ class AxesTest(Temp):
         # Options side by side, by key or label, each at the request's settings or its defaults;
         # "-" is the request as it is. An option with no number to vary goes off and on.
         status, answer = works.answer_matrix({"request": {"prompt": "1girl", "seed": 3, "sampling": {"freeu": {"b1": 1.1}}},
-                                              "x": {"kind": "sampling", "values": ["-", "FreeU", "pag", "nothing", "PAG"]},
+                                              "x": {"kind": "sampling", "values": ["-", "FreeU", "pag", "PAG"]},
                                               "y": {"kind": "sampling", "option": "tcfg", "values": "off\non\n3"}})
         self.assertEqual(status, 200, answer)
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
@@ -2075,6 +2163,24 @@ class ReferencesTest(Temp):
         self.assertEqual([one["params"]["seed"] for one in made], [7, 8, 9])
         self.assertEqual([[pick["id"] for pick in one["params"]["refs"]] for one in made],
                          [[cards[0], cards[1]], [cards[0], cards[2]], [cards[0], cards[1]]])
+
+    def test_references_that_take_turns_where_the_words_draw(self):
+        """[GEN-096] The pictures of a batch whose words draw something are made each by itself: every one
+        followed all the references that take turns, and Anima, which follows one, made nothing."""
+        works = Works(FakeHost(), self.folder)
+        ids = [self.card(works)["id"] for _ in range(3)]
+        refs = [{"id": ids[0], "kind": "pose", "weight": 1.0}] + [{"id": one, "kind": "character", "weight": 1.0, "turn": True} for one in ids[1:]]
+        followed = []
+        works.host.generate = lambda request, count, on_image, stopped: followed.append([pick["id"] for pick in request["refs"]])
+        cell = dict(works.clean({"prompt": "a cat"}), refs=refs)
+        job = mock.Mock(stop=False, notes={}, total=3)
+        cells = [dict(cell, seed=seed) for seed in (7, 8, 9)]
+        works._make_sheet(job, {"cells": cells}, None)
+        self.assertEqual(followed, [[ids[0], ids[1]], [ids[0], ids[2]], [ids[0], ids[1]]])
+        # The pictures of a plot differ by its axes alone: all follow the same one.
+        del followed[:]
+        works._make_sheet(job, {"cells": [dict(one, matrix={"x": at}) for at, one in enumerate(cells)]}, None)
+        self.assertEqual(followed, [[ids[0], ids[1]]] * 3)
 
     def test_a_face_reference_is_the_chosen_face_and_never_a_guess(self):
         """[GEN-070] The host gets the face cut out of the card; none or several stop the batch

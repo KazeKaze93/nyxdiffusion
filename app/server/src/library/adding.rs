@@ -229,7 +229,7 @@ fn texts_of<'a>(text: &'a str, mine: &'a Option<String>) -> Vec<(&'a str, &'a st
     texts
 }
 
-fn files_of(folder: &Path, id: &str) -> Vec<std::path::PathBuf> {
+pub(super) fn files_of(folder: &Path, id: &str) -> Vec<std::path::PathBuf> {
     let images = folder.join("images");
     vec![
         picture_file(folder, id, false),
@@ -337,7 +337,7 @@ fn page_of(rec: &Rec) -> Option<(&str, i64)> {
 }
 
 /// Writes `rows` and deletes `dropped` in one transaction (`_save`), and keeps them in memory.
-fn save(state: &mut State, rows: Vec<(String, i64, Map<String, Value>)>, dropped: &[String]) -> Result<(), Trouble> {
+pub(super) fn save(state: &mut State, rows: Vec<(String, i64, Map<String, Value>)>, dropped: &[String]) -> Result<(), Trouble> {
     let db = state.db.as_mut().expect("open while a question is answered");
     let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     transaction.execute("UPDATE counter SET rev = rev + 1", [])?;

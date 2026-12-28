@@ -36,16 +36,16 @@ const ownWords = (picture: Picture | undefined) => picture?.params.own?.prompt ?
 
 /** Whether its own words hold a {sg:...} or {sgd:...} token: Redraw goes over this picture, so its
  * field then starts from the words as drawn for it (the prompt, tokens already resolved). */
-const drewCards = (picture: Picture | undefined) => tokensOf(ownWords(picture)).length > 0
+const drewCards = (picture: Picture | undefined) => picture?.words === undefined && tokensOf(ownWords(picture)).length > 0
 
-/** The words Redraw's field starts from, and goes back to. */
-const startWords = (picture: Picture | undefined) => (drewCards(picture) ? (picture?.params.prompt ?? '') : ownWords(picture))
+/** The words Redraw's field starts from, and goes back to: those its newest version was drawn with. */
+const startWords = (picture: Picture | undefined) => picture?.words ?? (drewCards(picture) ? (picture?.params.prompt ?? '') : ownWords(picture))
 
 /** The cards drawn for a picture in one line: up to three, then how many more. */
 function drawnLine(picture: Picture | undefined) {
   const drawn = picture?.params.drawn ?? []
   const named = drawn.slice(0, 3).map((card) => `${categoryName(card.category)} → ${cardTitle(card.name)}`)
-  return t('Styles drawn for it: {0}{1}.', named.join(', '), drawn.length > 3 ? ` and ${drawn.length - 3} more` : '')
+  return t('Styles drawn for it: {0}{1}.', named.join(', '), drawn.length > 3 ? ` ${t('and {0} more', drawn.length - 3)}` : '')
 }
 
 /** The strengths one starts from: from light and colours alone to a scene drawn anew. */
@@ -126,7 +126,7 @@ export function RedrawStation() {
   }
 
   const keep = async () => {
-    if (shown) await useStore.getState().promote(shown, 'redrawn')
+    if (shown) await useStore.getState().promote(shown, t('redrawn'))
   }
 
   // Variants made and none kept yet: leaving the page asks first.

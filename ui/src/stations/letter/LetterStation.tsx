@@ -90,7 +90,7 @@ function keepHeld() {
   // What another shape of the picture held gives way to new lettering alone.
   const { shelved } = held ?? {}
   if (shelved && own && !own.regions.length && !Object.keys(own.pins).length && text === shelved.text && caption === shelved.caption && sfx === shelved.sfx) return
-  if (held?.ready && own) {
+  if (held?.ready && own?.of === held.picture) {
     writeKept(held.picture, { at: Date.now(), width: own.width, height: own.height, text, caption, sfx, pins: own.pins, regions: own.regions, flags: own.flags })
   }
 }
@@ -100,6 +100,7 @@ function keepHeld() {
  * page made of the tray's pictures, and back. */
 function TopBar({ seed, size }: { seed: string; size: string }) {
   const slot = useStore((state) => state.slots[state.source])
+  const asked = useWorks((state) => state.fixing)
   const onPage = useStore((state) => state.source === 'page')
   const pageSize = useStore((state) => state.page.size)
   const showOriginal = useStore((state) => state.showOriginal)
@@ -109,7 +110,8 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
   const { setShowOriginal, setShowFrames, setSource, undo, redo } = useStore.getState()
   // With nothing lettered the result is the picture as it came: there is nothing to keep. A page
   // is worth keeping as soon as it is there: it is a new picture, lettered or not.
-  const lettered = !!slot && !slot.empty && slot.version > 0
+  // Only of the picture asked for: while it is being opened, the former one is still shown.
+  const lettered = !!slot && !slot.empty && slot.version > 0 && slot.of === asked
   const keepable = onPage ? !!slot : lettered
   // Not off while it is drawn: leaving the text by pressing Keep starts a drawing, and a button that
   // goes off under the press takes no click. Both ways of keeping wait for the drawing.
@@ -129,7 +131,7 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
       else
         void drawn().then(() => {
           // Another picture may have been opened meanwhile: this one is no longer Letter's.
-          if (useStore.getState().slots.own?.session === slot.session) tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session })
+          if (useStore.getState().slots.own?.session === slot.session && slot.of === useWorks.getState().fixing) tellHost({ type: 'SDCL_TO_GALLERY', session: slot.session })
         })
     },
     // What Keep makes of a page is its saved copy in the comic; Export makes a picture of it.
@@ -235,6 +237,7 @@ export function LetterStation() {
   // Start: the editor's options, and NyxDiffusion listening to what the editor says.
   useEffect(() => {
     if (!useStore.getState().options) void useStore.getState().start(false)
+    else void useStore.getState().readFonts() // one may have been installed meanwhile
     return onEditorMessage((message) => {
       const { closeFix, keepFix } = useWorks.getState()
       if (message.type === 'SDCL_CLOSE') closeFix()
@@ -271,10 +274,15 @@ export function LetterStation() {
       })
       .then((blob) => {
         // The tray may have sent another picture meanwhile.
-        if (held === mine) return useStore.getState().loadFile(blob, t('seed {0}', String(picture?.params.seed ?? '')))
+        return held === mine && useStore.getState().loadFile(blob, t('seed {0}', String(picture?.params.seed ?? '')), fixing)
       })
-      .then(async () => {
+      .then(async (opened) => {
         if (held !== mine) return
+        if (!opened) {
+          // Letter holds no picture now, and has said why. Coming back to it tries again.
+          held = null
+          return
+        }
         // What was placed and drawn goes back onto the picture: larger or smaller, it is where it stood.
         // On a picture of another shape there is no telling where that is.
         const slot = useStore.getState().slots.own
@@ -298,7 +306,9 @@ export function LetterStation() {
         if (held === mine) mine.ready = true
       })
       .catch((error: Error) => {
-        if (held === mine) held = null
+        if (held !== mine) return
+        held = null
+        useStore.getState().dropOwn()
         useStore.setState({ busy: false, error: error.message })
       })
     // Only a change of the picture sent opens anew, not every change of the tray.

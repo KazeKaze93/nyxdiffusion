@@ -236,7 +236,7 @@ export function LightStation() {
   const keep = async () => {
     if (busy || running) return
     if (shown) {
-      await useStore.getState().promote(shown, 'relit')
+      await useStore.getState().promote(shown, t('relit'))
       return
     }
     if (!touched) return
@@ -270,7 +270,7 @@ export function LightStation() {
       setAsked(count)
       // IC-Light reads tags, not an ask: the light alone.
       const started = await useStore.getState().instruct(!(limits?.models ?? []).includes(chosen) ? short : words, chosen, count,
-        byBackground && backdrop ? [backdrop] : undefined)
+        byBackground && backdrop ? [backdrop] : undefined, undefined, undefined, 'light')
       setJobId(started)
       if (started === null) setAsked(0) // it could not be asked for: the page says why
     } catch (failed) {

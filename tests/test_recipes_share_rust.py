@@ -263,7 +263,7 @@ class ShareTest(CivitaiRig):
         self.assertEqual(used["axes"]["x"]["values"], os.path.join("old", "renamed.safetensors"))
         self.assertFalse(request.get("controls"))
         self.assertNotEqual(used["finish"]["upscaler"], "sharp.pth")
-        self.assertTrue(any("depth.safetensors here is another file" in note for note in used["notes"]), used["notes"])
+        self.assertTrue(any("here is another one: depth.safetensors" in note for note in used["notes"]), used["notes"])
         # The one here taken all the same: by its name from now on.
         b.ask("/recipes/model", {"id": kept, "accept": [{"kind": "upscaler", "name": "sharp.pth"}]})
         self.assertEqual(b.ask("/recipes/use", {"id": kept})[1]["finish"]["upscaler"], "sharp.pth")
@@ -439,6 +439,70 @@ class ShareTest(CivitaiRig):
         self.assertFalse(side.ask("/recipes/find", {"hashes": [sha(tensors(3))]})[1]["found"][sha(tensors(3))]["safe"])
         status, answer = side.ask("/civitai/download", {"version": 12, "file": 121, "sha256": sha(tensors(3))})
         self.assertEqual((status, "scan" in answer["error"]), (400, True), answer)
+
+    def test_a_lora_that_is_not_here_is_left_out(self):
+        """[RECIPE-021] The tag of a LoRA that is not here stayed in the prompt, and the generation failed on it."""
+        side = self.side("b")
+        side.put("checkpoints", "mill.safetensors", tensors(1))
+        side.put("loras", "fog.safetensors", tensors(2))
+        side.start()
+        words = "a mill <lora:fog:0.4> <lora:gone:0.6>"
+        kept = side.keep(request={"prompt": words, "negative": "<lora:gone:0.2> blur", "model": "mill.safetensors",
+                                  "regions": {"layout": "bands", "prompts": ["sky <lora:gone:1>", "sea"], "negatives": ["", ""]}})
+        status, used = side.ask("/recipes/use", {"id": kept})
+        request = used["request"]
+        self.assertEqual((status, request["prompt"].split(), request["negative"].split(), request["regions"]["prompts"][0].split()),
+                         (200, ["a", "mill", "<lora:fog:0.4>"], ["blur"], ["sky"]))
+        self.assertEqual([note for note in used["notes"] if "gone" in note], ["The LoRA gone is not here: left out."])
+        # The recipe keeps it for the day the file is here, and says nothing of words that are not taken.
+        self.assertEqual(side.ask("/recipes")[1]["recipes"][0]["request"]["prompt"], words)
+        self.assertFalse([note for note in side.ask("/recipes/use", {"id": kept, "parts": ["settings"]})[1]["notes"] if "gone" in note])
+
+    def test_a_file_goes_without_hashes_that_are_not_known(self):
+        """[RECIPE-022] "Go without the hashes", then Save: the file was never made."""
+        side = self.side("a")
+        with open(side.put("checkpoints", "large.safetensors", b""), "r+b") as handle:
+            handle.truncate(3 << 30)
+        side.start()
+        kept = side.keep(request={"prompt": "a mill", "model": "large.safetensors"})
+        self.assertNotIn("token", side.ask("/recipes/handout", {"id": kept, "save": True})[1])
+        status, answer = side.ask("/recipes/handout", {"id": kept, "save": True, "stop": True})
+        self.assertEqual((status, "token" in answer), (200, True), answer)
+        made = json.loads(side.raw("GET", "/recipes/handout/" + answer["token"])[1].decode())
+        self.assertEqual([(one["name"], one.get("sha256")) for one in made["files"]], [("large.safetensors", None)])
+
+    def test_downloaded_beside_another_of_its_name(self):
+        """[RECIPE-024] The recipe's file was refused where another file had its name, with no way on."""
+        side, mist = self.side("b"), tensors(2)
+        path = side.put("loras", "Mist.safetensors", tensors(3))
+        side.start()
+        Stand.script[("GET", "/api/v1/model-versions/12")] = ok(self.version(mist))
+        Stand.script[("GET", "/api/download/models/121")] = (200, {"Content-Type": "application/octet-stream"}, mist)
+        self.assertEqual(side.ask("/civitai/download", {"version": 12, "file": 121})[0], 400)  # by itself it is refused as before
+        status, answer = side.ask("/civitai/download", {"version": 12, "file": 121, "sha256": sha(mist)})
+        self.assertEqual(status, 200, answer)
+        end = time.time() + 20
+        while side.ask("/civitai/downloads")[1]["jobs"][-1]["state"] in ("waiting", "running"):
+            self.assertLess(time.time(), end)
+            time.sleep(0.02)
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), tensors(3))
+        recipe = {"kind": recipes.MARK, "request": {"prompt": "<lora:Mist:1>"}, "files": [{"kind": "lora", "name": "Mist.safetensors", "size": len(mist), "sha256": sha(mist)}]}
+        row = side.files(recipe, read=True, again=True)["lora", "Mist.safetensors"]
+        self.assertEqual((row["state"], row["as"]), ("here", "Mist_2.safetensors"))
+
+    def test_the_one_chosen_is_the_one_used(self):
+        """[RECIPE-025] A checkpoint of the same name chosen in place of the missing one was still held against the old hash and not used."""
+        side = self.side("b")
+        side.put("checkpoints", "aa.safetensors", tensors(9))
+        side.put("checkpoints", "sub/mill.safetensors", tensors(8))
+        side.start()
+        kept = side.keep(request={"prompt": "a mill", "model": "mill.safetensors"}, files=[{"kind": "checkpoint", "name": "mill.safetensors", "size": 5, "sha256": "ab" * 32}])
+        self.assertFalse(side.ask("/recipes/use", {"id": kept})[1]["request"].get("model"))
+        mine = os.path.join("sub", "mill.safetensors")
+        self.assertEqual(side.ask("/recipes/model", {"id": kept, "from": "mill.safetensors", "to": mine})[0], 200)
+        used = side.ask("/recipes/use", {"id": kept})[1]
+        self.assertEqual((used["request"]["model"], [note for note in used["notes"] if "mill" in note]), (mine, []))
 
     def test_civitai_away(self):
         """[RECIPE-013] Civitai away or asking to wait is said, and the rest goes on."""
