@@ -122,10 +122,11 @@ export function RepaintStation() {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const [strokes, setStrokes] = useWork<Stroke[]>('repaint.strokes', source, [])
   const [brush, setBrush] = useState(0.06) // of the picture's shorter side
-  const [prompt, setPrompt] = useWork('repaint.prompt', '', '')
   const [strength, setStrength] = useWork('repaint.strength', '', limits?.strength ?? 0.75)
   // What is done with the spot: repainted by words, or the thing in it taken away.
   const [mode, setMode] = useWork<'repaint' | 'take' | 'face'>('repaint.mode', '', 'repaint')
+  // Each has words of its own: those of a thing painted in are not how a face looks.
+  const [prompt, setPrompt] = useWork('repaint.prompt', mode, '')
   const take = mode === 'take'
   // A face put on from another picture: a reference card, its face followed inside the spot.
   const faceLimits = limits?.face

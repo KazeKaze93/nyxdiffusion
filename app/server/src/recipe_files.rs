@@ -60,21 +60,26 @@ pub struct Judged {
     pub alike: usize,
 }
 
-/// `<lora:NAME:...>` tags of a text with each NAME changed; None takes the tag out.
+/// `<lora:NAME:...>` tags of a text with each NAME changed; None takes the tag out,
+/// with the comma after it.
 pub fn with_loras(text: &str, change: &mut dyn FnMut(&str) -> Option<String>) -> String {
     static TAG: OnceLock<Regex> = OnceLock::new();
-    let tag = TAG.get_or_init(|| Regex::new(r"(?i)<lora:([^<>]*)>").expect("a fixed pattern"));
-    tag.replace_all(text, |found: &regex::Captures| {
-        let inner = &found[1];
+    let tag = TAG.get_or_init(|| Regex::new(r"(?i)(<lora:([^<>]*)>)([ \t]*,[ \t]*)?").expect("a fixed pattern"));
+    let mut gone = false;
+    let made = tag.replace_all(text, |found: &regex::Captures| {
+        let inner = &found[2];
         // The colon of a drive is no end of the name.
         let drive = matches!(inner.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic());
         let end = inner[if drive { 2 } else { 0 }..].find(':').map_or(inner.len(), |at| at + if drive { 2 } else { 0 });
         match change(&inner[..end]) {
-            Some(name) => format!("{}{name}{}>", &found[0][..6], &inner[end..]),
-            None => String::new(),
+            Some(name) => format!("{}{name}{}>{}", &found[1][..6], &inner[end..], found.get(3).map_or("", |comma| comma.as_str())),
+            None => {
+                gone = true;
+                String::new()
+            }
         }
-    })
-    .into_owned()
+    });
+    if gone { made.trim_end_matches([' ', '\t', ',']).to_string() } else { made.into_owned() }
 }
 
 /// Every text of a request that may name LoRAs, changed: its own, its styles', its regions'.
@@ -435,4 +440,21 @@ pub fn put_in(recipe: &mut Map<String, Value>, facts: &Value, index: &ModelIndex
         (new.is_empty() || !names_of(facts, kind).iter().any(|one| one == name)).then(|| new.clone())
     });
     notes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [RECIPE-026] A LoRA left out leaves no empty place between the commas; one that stays
+    /// keeps what is written round it.
+    #[test]
+    fn a_tag_taken_out_goes_with_its_comma() {
+        let without = |text: &str| with_loras(text, &mut |name| (name != "gone").then(|| name.to_string()));
+        assert_eq!(without("snow, <lora:gone:0.6>, best quality"), "snow, best quality");
+        assert_eq!(without("snow, <lora:gone:0.6>"), "snow");
+        assert_eq!(without("<lora:gone:1>,snow"), "snow");
+        assert_eq!(without("a coat <LoRA:gone:1:lbw=XL> in snow"), "a coat  in snow");
+        assert_eq!(without("snow, <lora:here:0.6> , quality, "), "snow, <lora:here:0.6> , quality, ");
+    }
 }

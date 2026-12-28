@@ -1501,9 +1501,10 @@ function SheetList({ alone }: { alone: boolean }) {
   // What the next batch deletes: the last of the kept, counted with those off the screen.
   const oldest = useStore((state) => oldestKept(state)?.id ?? '')
   const known = new Set(sheets.map((sheet) => sheet.id))
-  // Asked for and not begun: no picture of it is in the library yet.
+  // Asked for and not begun: no picture of it is in the library yet. A film, a sound or a 3D model
+  // being made has a sheet too, and its place is on its own station.
   const asked = active(jobs)
-    .filter((job) => job.sheet && !known.has(job.sheet) && job.sheet !== useStore.getState().pinned && job.kind !== 'finish' && job.kind !== 'repaint' && job.kind !== 'extend' && job.kind !== 'redraw' && job.kind !== 'instruct' && job.kind !== 'adjust' && job.kind !== 'addon_tool')
+    .filter((job) => job.sheet && !known.has(job.sheet) && job.sheet !== useStore.getState().pinned && onTiles(job))
     .reverse()
 
   // A sheet put above the ones on show ("More like this", a sheet asked for from elsewhere)
