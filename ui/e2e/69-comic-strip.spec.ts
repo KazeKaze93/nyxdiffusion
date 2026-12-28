@@ -748,3 +748,46 @@ test('[LETTER-028] Chinese is drawn by the chosen font’s side; a sign no font 
   await saving
   await expect(page.getByText('Letters no font has are left out on pages: 1').first()).toBeVisible()
 })
+
+test('[LETTER-029] a new comic whose name differs only in case is the one that is there, and its pages stay', async ({ page }) => {
+  const save = page.locator('header').getByRole('button', { name: 'Save page' })
+  await comic(page, 'Case')
+  await put(page, 0)
+  await save.click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  const good = await (await page.request.get('/nyxdiffusion/letter/comic/thumb?project=Case&number=1')).body()
+
+  // A page not saved yet, then the name in small letters: it goes after the pages of that comic.
+  await choose(page, 'Another')
+  await put(page, 1)
+  await strip(page).getByRole('button', { name: /^Comic: / }).click()
+  await page.getByRole('textbox', { name: 'Name of a new comic' }).fill('case')
+  await page.getByRole('menu', { name: 'Comics' }).getByRole('button', { name: 'New', exact: true }).click()
+  await expect(strip(page).getByRole('button', { name: 'Comic: Case', exact: true })).toBeVisible()
+  await save.click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  expect([await saved(page, 'Case'), await saved(page, 'case')]).toEqual([[1, 2], []])
+  expect((await (await page.request.get('/nyxdiffusion/letter/comic/thumb?project=Case&number=1')).body()).equals(good)).toBe(true)
+
+  // Saved, it is that page: saving it again makes no third one.
+  await save.click()
+  await expect(page.getByText(/^Replaced /)).toBeVisible()
+  expect(await saved(page, 'Case')).toEqual([1, 2])
+})
+
+test('[LETTER-031] Save page pressed twice makes one page', async ({ page }) => {
+  await comic(page, 'Twice')
+  await put(page, 0)
+  let asked = 0
+  await page.route('**/letter/page/export', async (route) => {
+    asked += 1
+    await new Promise((later) => setTimeout(later, 500))
+    await route.continue()
+  })
+  const save = page.locator('header').getByRole('button', { name: 'Save page' })
+  await save.click()
+  await save.click()
+  await expect.poll(() => asked).toBe(2)
+  await expect(page.getByText(/^Replaced /)).toBeVisible()
+  expect(await saved(page, 'Twice')).toEqual([1])
+})

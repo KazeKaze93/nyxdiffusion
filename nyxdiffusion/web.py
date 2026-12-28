@@ -24,12 +24,12 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
 from .card_pictures import CardPictures, StyleGrid
-from .addons import Addons, NeedsTrust as AddonNeedsTrust, Refused as AddonRefused, load_code as addons_load_code, looks_in as addons_looks_in, node_fits as addons_node_fits
+from .addons import STOPPED as ADDON_STOPPED, Addons, NeedsTrust as AddonNeedsTrust, Refused as AddonRefused, load_code as addons_load_code, looks_in as addons_looks_in, node_fits as addons_node_fits
 from .cards import PAGE as CARDS_PAGE, PLACEHOLDER, Cards, csv_files
 from .host import Host
 from . import jobs as jobs_module
@@ -186,6 +186,17 @@ def addon_fields(entry):
             field.update(kind="number", min=low, max=high, whole=isinstance(default, int))
         fields.append(field)
     return fields
+
+
+# The jobs whose pictures are variants of one picture, to be chosen from.
+VARIANT_TOOLS = ("repaint", "redraw", "instruct", "extend", "addon_tool")
+
+
+def tool_of(kind, request):
+    # type: (str, Dict[str, Any]) -> Tuple[str, str]
+    """The tool of Fix a job of variants is of: an edit model works for Change, Colorize and Relight,
+    each add-on's tool is one of its own."""
+    return kind, str(request.get("tool") or "")
 
 
 def carried(params):
@@ -440,9 +451,13 @@ class Works(object):
         self.addons.changed.append(self.luts.forget)
         # The sampling options of the add-ons that are on, loaded now and whenever one is switched.
         self.addons.changed.append(self.load_addon_sampling)
+        self.stopped_addons = self._leave_out_the_broken()
         self.load_addon_sampling()
+        self._left_out = ""
         adjust.use_luts(self.luts)
         self._copies = OrderedDict()  # type: OrderedDict
+        # The variants each tool of Fix made of a picture, since the start: {picture: {tool: [the ids of a job]}}.
+        self._variants = OrderedDict()  # type: OrderedDict
         self._copies_lock = threading.Lock()
         self._settings_file = os.path.join(self.folder, "settings.json")
         # The app's server writes the way of finishing into it too (settings.rs): both take
@@ -1398,6 +1413,7 @@ class Works(object):
         """The request of the last sheet, cleaned: what the form starts with. Before the first
         sheet, the values the model the host starts with is made for."""
         saved = self._saved()
+        saved.pop("merge", None)  # settings.json written before a trial was left out of it
         if "steps" not in saved:
             saved = dict(self.usual_values(self.host.model()), **saved)
         return self.clean(saved)
@@ -1447,6 +1463,8 @@ class Works(object):
         # type: (Job) -> None
         self.live.open(job.id, lambda: len(job.pictures), job.kind in ("sheet", "like", "matrix", "finish"))
         # A paused job lets another run inside it: its own time goes on where it stopped.
+        if job.kind in VARIANT_TOOLS:
+            self._note_variants(job)
         above, drew = getattr(self._making, "job", None), self.host.drawing
         began = time.time()
         self._making.job = {"since": began, "share": 0.0, "left": 0,
@@ -1462,6 +1480,25 @@ class Works(object):
             if above is not None:
                 above["since"] += time.time() - began
             self.live.close()
+
+    def _note_variants(self, job):
+        # type: (Job) -> None
+        """The list this job puts its variants in is remembered as its tool's (_make_way)."""
+        tools = self._variants.setdefault(job.request["picture"], {})
+        self._variants.move_to_end(job.request["picture"])
+        tools.setdefault(tool_of(job.kind, job.request), []).append(job.pictures)
+        while len(self._variants) > 200:
+            self._variants.popitem(last=False)
+
+    def _make_way(self, kind, request):
+        # type: (str, Dict[str, Any]) -> None
+        """The variants a tool made of the picture before and that were not chosen make way for its
+        new ones. Those of the other tools stay: they may still be chosen from there. What no tool
+        is known to have made (before a restart) goes too, unless a job is just making some."""
+        tools = dict(self._variants.get(request["picture"], {}))
+        mine = set(one for made in tools.pop(tool_of(kind, request), []) for one in made)
+        others = set(one for lists in tools.values() for made in lists for one in made)
+        self.library.drop_variants(request["picture"], others, mine if self.queue.busy() else None)
 
     @staticmethod
     def _at_once(job):
@@ -1590,9 +1627,12 @@ class Works(object):
             # picture for each cell, each with a request of its own. The server drew what each
             # draws when the job was asked for (app/server/src/wildcards.rs).
             failed = []  # type: List[Exception]
-            for cell in request["cells"]:
+            for number, cell in enumerate(request["cells"]):
                 if job.stop:
                     return
+                if cell.get("refs"):
+                    # As in a batch: one of those that take turns; the same one in all of a plot.
+                    cell = dict(cell, refs=dealt(cell["refs"], 0 if cell.get("matrix") else number))
                 try:
                     self.host.generate(self._with_references(cell, job), 1, on_image, lambda: job.stop)
                 except Exception as error:  # one that fails leaves the others to be made
@@ -2207,6 +2247,8 @@ class Works(object):
                      # The steps of Adjust the add-ons that are on give, with their settings.
                      "adjustAddons": self.adjust_addons_table(),
                      "fixAddons": self.fix_addons_table(),
+                     # The add-ons this start left out, as the last one ended while loading them.
+                     "stoppedAddons": self.stopped_addons,
                      # The wildcard lists for __name__ in the words, by name with their number of
                      # entries, and the folder the user puts their own .txt lists in.
                      "wildcards": {"folder": self.wildcard_folder,
@@ -2296,7 +2338,8 @@ class Works(object):
             # What is remembered for the form is the text as written and the cards beside it;
             # what the pictures are made with, and what they say of themselves, is the two put
             # together. The cards stay named on each picture.
-            self._remember(request=request)
+            if "merge" not in request:  # a trial of the Merge station never becomes the form
+                self._remember(request=request)
             request["own"] = {"prompt": request["prompt"], "negative": request["negative"]}
             request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
             self._composed_regions(request)
@@ -2345,6 +2388,17 @@ class Works(object):
         def card_of(pick):
             return self.cards.get(pick["source"], pick["name"])
 
+        given_request = body.get("request") if isinstance(body.get("request"), dict) else {}
+        picks = given_request.get("cards")
+        for given in (body.get("x"), body.get("y"), body.get("z")):
+            missing = axes.gone(given, picks, card_of, self.host.loras(), samplers, self.host.schedulers(), self.host.models())
+            if missing:
+                return 400, {"error": "An axis of this plot needs “%s”, which is not here any more. Bring it back, or make a plot without it." % missing}
+        if isinstance(body.get("sheet"), str) and isinstance(picks, list):
+            # Made into a plot whose other pictures have this style.
+            missing = next((pick["name"] for pick in picks if axes.card_gone(pick, card_of)), "")
+            if missing:
+                return 400, {"error": "The style “%s” of this plot is not here any more. Bring its pack back, or make a new plot." % missing}
         # A LoRA's blocks are an axis only where this host puts a LoRA on some blocks itself.
         x, y, z = [axes.clean_axis(given, request, card_of, limits, samplers, self.host.loras(), self.host.schedulers(), self.host.models())
                 if self.host.lora_blocks() or not isinstance(given, dict) or given.get("kind") != "lora_blocks" else None
@@ -4437,8 +4491,7 @@ class Works(object):
             request["turbo"] = True
         if request["inpaint"] and self._fit_way(record)[0] not in ("control", "turns"):
             return 400, {"error": self._fit_way(record)[1]}
-        # The variants of an earlier try that were not chosen make way for the new ones.
-        self.library.drop_variants(picture_id)
+        self._make_way("repaint", request)
         count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
         if drawn is not None:
             request["mask"] = body["mask"]
@@ -4557,7 +4610,7 @@ class Works(object):
         why = lora_steps_problem({"prompt": request["prompt"], "negative": request["negative"], "steps": record["params"].get("steps")})
         if why:
             return 400, {"error": why}
-        self.library.drop_variants(picture_id)
+        self._make_way("redraw", request)
         count = number("count", REDRAW["count"], *REDRAW_LIMITS["count"], whole=True)
         return 200, {"job": self.queue.submit("redraw", request, count)}
 
@@ -4574,6 +4627,11 @@ class Works(object):
         # The picture's settings with the new words. Its regions are left out: their words are
         # of the old picture. What else it was made with (sampling options, a mix) goes on.
         given = dict((key, value) for key, value in carried(record["params"]).items() if key not in ("regions", "refs", "controls"))
+        if (request["prompt"], request["negative"]) != (str(given.get("prompt") or ""), str(given.get("negative") or "")):
+            # The words as they were written and the styles beside them are the old picture's: its file
+            # and the form would tell them in place of the new ones.
+            for key in ("own", "cards", "drawn"):
+                given.pop(key, None)
         how = {"scale": 1.0, "denoise": request["strength"], "upscaler": "Lanczos", "detail": False, "pose": False, "tiles": False}
         for index in range(job.total):
             if job.stop:
@@ -4667,7 +4725,9 @@ class Works(object):
             request["each"] = each
         if dressed:
             request["outfit"] = dressed
-        self.library.drop_variants(picture_id)
+        if body.get("tool") in ("colour", "light"):
+            request["tool"] = body["tool"]
+        self._make_way("instruct", request)
         count = len(each) if each else whole("count", INSTRUCT["count"], *INSTRUCT_LIMITS["count"])
         return 200, {"job": self.queue.submit("instruct", request, count)}
 
@@ -4848,7 +4908,7 @@ class Works(object):
             request["turbo"] = True
         if request["inpaint"] and self._fit_way(record)[0] not in ("control", "turns"):
             return 400, {"error": self._fit_way(record)[1]}
-        self.library.drop_variants(picture_id)
+        self._make_way("extend", request)
         count = number("count", EXTEND["count"], *EXTEND_LIMITS["count"], whole=True)
         return 200, {"job": self.queue.submit("extend", request, count)}
 
@@ -5086,6 +5146,27 @@ class Works(object):
             answer[extra] = got
         return 200, answer
 
+    def _leave_out_the_broken(self):
+        # type: () -> List[str]
+        """After a start that ended while an add-on's code was being loaded: that add-on is
+        switched off, and not loaded now even when that fails. Its name, for the page to say."""
+        self._left_out = addon_id = self.addons.after_broken_start()
+        if not addon_id:
+            return []
+        name = self.addons._name(addon_id)
+        try:
+            if isinstance(self.queue, ServerQueue):  # the app's server keeps the add-ons
+                self.queue.ask("POST", "/worker/addons/stopped", {"id": addon_id})
+            else:
+                self.addons.put_off(addon_id)
+        except Exception:
+            traceback.print_exc()
+        return [name]
+
+    def _addon_code(self, path, addon_id, wanted="patch"):
+        with self.addons.loading(addon_id):
+            return addons_load_code(path, addon_id, wanted)
+
     def load_addon_sampling(self):
         """Put the sampling options of the add-ons that are on into sampling.ADDED: a core node
         only when this ComfyUI has it and it fits (addons.node_fits), code only when it is
@@ -5093,6 +5174,8 @@ class Works(object):
         added, failed = {}, {}  # type: Dict[str, Dict[str, Any]], Dict[str, str]
         for entry in self.addons.sampling():
             addon_id = entry["addon"]
+            if addon_id == self._left_out:
+                continue
             if entry.get("error"):
                 failed[addon_id] = entry["error"]
                 continue
@@ -5113,9 +5196,9 @@ class Works(object):
                 else:
                     try:
                         if option["place"] in sampling.PASS:
-                            item["run"] = addons_load_code(option["code"], addon_id, option["place"])
+                            item["run"] = self._addon_code(option["code"], addon_id, option["place"])
                         else:
-                            item["patch"] = addons_load_code(option["code"], addon_id)
+                            item["patch"] = self._addon_code(option["code"], addon_id)
                     except Exception as error:
                         problems.append("Its code sampling/%s could not be loaded: %s" % (os.path.basename(option["code"]), error))
                         continue
@@ -5125,6 +5208,8 @@ class Works(object):
         sampling.set_added(added)
         for addon_id, why in list(self._load_addon_adjust().items()) + list(self._load_addon_fix().items()):
             failed[addon_id] = (failed[addon_id] + " " + why) if failed.get(addon_id) else why
+        for addon_id in self.addons.stopped():
+            failed[addon_id] = ADDON_STOPPED
         self.addons.failed = failed
 
     def _load_addon_adjust(self):
@@ -5134,6 +5219,8 @@ class Works(object):
         added, failed, table = {}, {}, []  # type: Dict[str, Dict[str, Any]], Dict[str, str], List[Dict[str, Any]]
         for entry in self.addons.adjust():
             addon_id = entry["addon"]
+            if addon_id == self._left_out:
+                continue
             if entry.get("error"):
                 failed[addon_id] = entry["error"]
                 continue
@@ -5143,7 +5230,7 @@ class Works(object):
             problems = []
             for step in entry["steps"]:
                 try:
-                    code = addons_load_code(step["code"], addon_id, "apply")
+                    code = self._addon_code(step["code"], addon_id, "apply")
                 except Exception as error:
                     problems.append("Its code adjust/%s could not be loaded: %s" % (os.path.basename(step["code"]), error))
                     continue
@@ -5163,6 +5250,8 @@ class Works(object):
         loaded, failed, table = {}, {}, []  # type: Dict[str, Dict[str, Any]], Dict[str, str], List[Dict[str, Any]]
         for entry in self.addons.fix():
             addon_id = entry["addon"]
+            if addon_id == self._left_out:
+                continue
             if entry.get("error"):
                 failed[addon_id] = entry["error"]
                 continue
@@ -5172,7 +5261,7 @@ class Works(object):
             problems = []
             for tool in entry["steps"]:
                 try:
-                    code = addons_load_code(tool["code"], addon_id, "run")
+                    code = self._addon_code(tool["code"], addon_id, "run")
                 except Exception as error:
                     problems.append("Its code fix/%s could not be loaded: %s" % (os.path.basename(tool["code"]), error))
                     continue
@@ -5231,8 +5320,7 @@ class Works(object):
                    "words": words[:MAX_TEXT], "strokes": strokes, "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
         if drawn is not None:
             request["mask"] = body["mask"]
-        # The variants of an earlier try that were not chosen make way for the new ones.
-        self.library.drop_variants(picture_id)
+        self._make_way("addon_tool", request)
         return 200, {"job": self.queue.submit("addon_tool", request, whole("count", 1, 1, ADDON_TOOL_MOST))}
 
     def _run_addon_tool(self, job):
@@ -5781,16 +5869,11 @@ def lettering_routes(lettering, works):
         return next((one for one in found if os.path.isfile(one)), path)
 
     def export(body):
-        """The page written, and where the comic keeps the picture of each panel: {"kept": {panel: path}}."""
-        status, done = lettering.answer_page_export(body, pages_root)
-        if status == 200 and done.get("edit"):
-            with open(done["edit"], encoding="utf-8") as handle:
-                kept = json.load(handle)
-            panels = kept["page"]["panels"]
-            keep_more(done["edit"], kept, body["doc"].get("print"), lettering.get_session(str(body.get("session") or "")))
-            folder = os.path.dirname(done["edit"])
-            done["kept"] = dict((ident, os.path.normpath(os.path.join(folder, fill["source"]))) for ident, fill in panels.items())
-        return status, done
+        """The page written beside and put in its place whole (nyxdiffusion.comic_pages)."""
+        def finish(path, kept):
+            keep_more(path, kept, body["doc"].get("print"), lettering.get_session(str(body.get("session") or "")))
+
+        return comic_pages.export(lettering, body or {}, pages_root, finish)
 
     def thumb(parts):
         session = lettering.get_session(parts["id"])

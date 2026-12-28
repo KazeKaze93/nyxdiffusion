@@ -35,11 +35,11 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, PngImagePlugin
 
-from . import seeds
+from . import merging, seeds
 from .shared import Guard
 
 THUMB_SIDE = 448           # the longer side of a sheet picture
@@ -933,10 +933,12 @@ class Library(object):
         "relettering" is true when the picture has a lettered version older than its newest
         one, and that newest one is not lettered: its lettering is still to be put back.
         "adjusted", when Adjust made that clean version, is {"from", "stack"}: the version it
-        was graded from ("" when that one is gone) and the grade."""
+        was graded from ("" when that one is gone) and the grade. "words" is the prompt of the
+        newest version when it is not the picture's own: img2img drew it with others."""
         with self._lock:
             finals = {}  # type: Dict[str, str]
             lasts = {}   # type: Dict[str, str]
+            words = {}   # type: Dict[str, str]
             cleans = {}  # type: Dict[str, str]
             reached = {}  # type: Dict[str, str]
             lettered = set()  # type: set
@@ -948,6 +950,7 @@ class Library(object):
                     # A repainted, redrawn or extended picture carries the marks of the version it
                     # was made from, so its own mark is looked at first: all three are tools of Fix.
                     lasts[record["parent"]] = made_by(record["params"])
+                    words[record["parent"]] = str(record["params"].get("prompt") or "")
                     if fixed != LETTERED:
                         cleans[record["parent"]] = record["id"]
                         reached[record["parent"]] = lasts[record["parent"]]
@@ -962,7 +965,8 @@ class Library(object):
             return [dict(record, final=finals.get(record["id"], ""), last=lasts.get(record["id"], ""),
                          clean=cleans.get(record["id"], record["id"]), reached=reached.get(record["id"], "draft"),
                          relettering=record["id"] in lettered and lasts.get(record["id"]) != "lettered",
-                         **({"adjusted": graded[record["id"]]} if record["id"] in graded else {}))
+                         **dict({"adjusted": graded[record["id"]]} if record["id"] in graded else {},
+                                **({"words": words[record["id"]]} if words.get(record["id"], own_prompt(record)) != own_prompt(record) else {})))
                     for record in self._records.values()
                     if record["picked"] and record.get("kind", "draft") == "draft" and medium_of(record) == "picture"]
 
@@ -1013,12 +1017,14 @@ class Library(object):
             self._save()
             return True
 
-    def drop_variants(self, parent):
-        # type: (str) -> int
-        """Throw away the variants of a picture that were not chosen; says how many."""
+    def drop_variants(self, parent, spared=(), only=None):
+        # type: (str, Iterable[str], Optional[Iterable[str]]) -> int
+        """Throw away the variants of a picture that were not chosen, but the `spared` ones; of
+        these alone with `only`. Says how many."""
         with self._lock:
             ids = [record["id"] for record in self._records.values()
-                   if record.get("kind") == "variant" and record.get("parent") == parent]
+                   if record.get("kind") == "variant" and record.get("parent") == parent
+                   and record["id"] not in spared and (only is None or record["id"] in only)]
             self._drop(ids)
             if ids:
                 self._save()
@@ -1059,6 +1065,11 @@ def chosen(record):
     # type: (Dict[str, Any]) -> bool
     """Whether the user chose it: it is picked, or was until its own Hires fix (Library.finished())."""
     return bool(record.get("picked") or record.get("chosen"))
+
+
+def own_prompt(record):
+    # type: (Dict[str, Any]) -> str
+    return str(record["params"].get("prompt") or "")
 
 
 def made_by(params):
@@ -1198,8 +1209,10 @@ def describe(params, size):
     """The generation parameters as the A1111 family writes them into a PNG."""
     parts = [("Steps", params.get("steps")), ("Sampler", params.get("sampler")), ("Schedule type", params.get("scheduler")),
              ("CFG scale", params.get("cfg")), ("Seed", params.get("seed")), ("Size", "%dx%d" % tuple(size)),
-             ("Model", params.get("model")), ("Clip skip", params.get("clipSkip") or None),
-             ("VAE", params.get("vae") or None)]
+             ("Model", params.get("model")),
+             # Made on a merge that was not saved: the model is its first checkpoint alone.
+             ("Merge", json.dumps(merging.short(params["merge"]), ensure_ascii=False) if params.get("merge") else None),
+             ("Clip skip", params.get("clipSkip") or None), ("VAE", params.get("vae") or None)]
     line = ", ".join("%s: %s" % (name, value) for name, value in parts if value not in (None, ""))
     text = str(params.get("prompt") or "")
     if params.get("negative"):

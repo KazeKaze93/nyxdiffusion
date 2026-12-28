@@ -9,6 +9,8 @@ BREAK_TOKEN = "BREAK"
 NEUTRAL_WEIGHT = 1.0
 _EXPLICIT_WEIGHT = re.compile(r"^\((?P<tag>[^():]+):(?P<weight>\d+(?:\.\d+)?)\)$")
 _BRACKET_PAIRS: tuple[tuple[str, str], ...] = (("(", ")"), ("[", "]"), ("<", ">"), ("{", "}"))
+_CLOSES = {closing: opening for opening, closing in _BRACKET_PAIRS}
+_TAG_START = re.compile(r"<[A-Za-z_]+:")
 _SYNTAX_CHARS = "()[]<>{}:"
 
 
@@ -17,6 +19,43 @@ class _Slot:
     text: str
     tag: str | None
     weight: float
+
+
+def split_tags(prompt: str) -> list[str]:
+    """The segments between the commas that are in no bracket, bare of spaces, none empty.
+
+    Only a bracket that has its pair holds commas; one without a pair and an escaped one are
+    letters as any other. ``<`` opens a tag with a name (``<lora:``) only: ``>_<`` is a face.
+    """
+    opened: list[tuple[str, int]] = []
+    waiting = dict.fromkeys(_CLOSES.values(), 0)
+    depth = [0] * (len(prompt) + 1)
+    at = 0
+    while at < len(prompt):
+        letter = prompt[at]
+        if letter == "\\":
+            at += 1
+        elif letter in "([{" or (letter == "<" and _TAG_START.match(prompt, at)):
+            opened.append((letter, at))
+            waiting[letter] += 1
+        elif letter in _CLOSES and waiting[_CLOSES[letter]]:
+            while True:
+                kind, start = opened.pop()
+                waiting[kind] -= 1
+                if kind == _CLOSES[letter]:
+                    break
+            depth[start] += 1
+            depth[at] -= 1
+        at += 1
+    found: list[str] = []
+    inside, start = 0, 0
+    for at, letter in enumerate(prompt):
+        inside += depth[at]
+        if letter == "," and not inside:
+            found.append(prompt[start:at].strip())
+            start = at + 1
+    found.append(prompt[start:].strip())
+    return [segment for segment in found if segment]
 
 
 def _is_balanced(segment: str) -> bool:
@@ -46,16 +85,11 @@ def drop_shared_tags(prompt: str, other: str) -> tuple[str, list[str]]:
     Returns the kept prompt and the dropped segments.
     """
     other_keys = set()
-    for raw in other.split(","):
-        seg = raw.strip()
-        if seg:
-            other_keys.add(_tag_key(seg, _parse(seg)))
+    for seg in split_tags(other):
+        other_keys.add(_tag_key(seg, _parse(seg)))
     kept: list[str] = []
     dropped: list[str] = []
-    for raw in prompt.split(","):
-        seg = raw.strip()
-        if not seg:
-            continue
+    for seg in split_tags(prompt):
         if seg.upper() != BREAK_TOKEN and _tag_key(seg, _parse(seg)) in other_keys:
             dropped.append(seg)
         else:
@@ -77,10 +111,7 @@ def dedup_prompt(prompt: str) -> str:
     """
     slots: list[_Slot] = []
     index: dict[str, int] = {}
-    for raw in prompt.split(","):
-        seg = raw.strip()
-        if not seg:
-            continue
+    for seg in split_tags(prompt):
         if seg.upper() == BREAK_TOKEN:
             slots.append(_Slot(seg, None, NEUTRAL_WEIGHT))
             continue

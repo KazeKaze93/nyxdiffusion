@@ -73,6 +73,7 @@ import type {
   SheetRequest,
   Stats,
   LibraryFound,
+  Rereading,
   LibraryQuery,
   MusicSeen,
   Stroke,
@@ -303,7 +304,7 @@ export const api = {
   fixAddon: (body: { id: string; tool: string; settings: Record<string, unknown>; words: string; strokes: Stroke[]; count: number; seed: Seed }) =>
     post<{ job: Job }>('/fix/addon', body),
   /** The picture changed as the words say, by an edit model (FLUX.2 Klein, Qwen-Image-Edit, FLUX.1 Kontext): variants, as Redraw's. */
-  instruct: (body: { id: string; words: string; model: string; count: number; seed: Seed; references?: string[]; each?: string[]; outfit?: Outfit }) =>
+  instruct: (body: { id: string; words: string; model: string; count: number; seed: Seed; references?: string[]; each?: string[]; outfit?: Outfit; tool?: 'colour' | 'light' }) =>
     post<{ job: Job }>('/fix/instruct', body),
   /** The views of a character sheet, each with the words Change tells an edit model for it. */
   characterViews: () => get<{ views: { key: string; label: string; words: string }[] }>('/character/views'),
@@ -608,7 +609,7 @@ export const api = {
   handoutExample: (file: Blob) => fetch(`${BASE}/recipes/example`, { method: 'POST', body: file }).then((response) => unwrap<{ token: string; width: number; height: number; size: number }>(response)),
   handoutUrl: (token: string) => `${BASE}/recipes/handout/${token}`,
   /** A recipe of how a picture was made. */
-  recipeFrom: (id: string) => inTurn('recipes', () => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id })),
+  recipeFrom: (id: string, note?: string) => inTurn('recipes', () => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id, note })),
   /** A recipe made ready for this host; `notes` say what of it this host does not have. */
   useRecipe: (id: string, parts?: RecipePart[]) =>
     post<{ recipe: Recipe; request: SheetRequest; finish: FinishHow | null; axes: Recipe['axes'] | null; notes: string[] }>('/recipes/use', { id, parts }),
@@ -632,6 +633,16 @@ export const api = {
   searchLibrary: (query: LibraryQuery) => post<LibraryFound>('/library/search', query),
   /** The ids of all a search finds, the newest version of each picked one. */
   libraryIds: (query: LibraryQuery) => post<{ ids: string[]; total: number }>('/library/search', { ...query, ids: true }),
+  /** One video, sound or 3D model deleted. `ask`: what the user should know before; asked again with `sure`. */
+  deleteMade: (id: string, sure: boolean) =>
+    post<{ ask?: { versions: number; used: number }; deleted?: string[]; binned?: boolean; undo?: string }>('/library/delete', { id, sure }),
+  restoreMade: (undo: string) => post<Record<string, never>>('/library/restore', { undo }),
+  /** The data of imported pictures read anew: a look at these, or at all; then what it found written. */
+  reread: (ids?: string[]) => post<Rereading>('/library/reread', ids ? { ids } : {}),
+  rereading: () => get<Rereading>('/library/reread'),
+  rereadWrite: (run: string) => post<Rereading>('/library/reread/write', { run }),
+  rereadStop: () => post<Rereading>('/library/reread/stop', {}),
+  rereadBack: (run: string) => post<{ back: number }>('/library/reread/back', { run }),
   /** Open the data folder on the host's machine: only from that machine, and only where the host allows it. */
   openFolder: () => post<Record<string, never>>('/folder/open', {}),
   /** One of the data folder's own: made first when there is none. */

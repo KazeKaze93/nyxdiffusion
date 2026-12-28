@@ -69,6 +69,15 @@ export function numberProblem(text: string, limits?: [number, number], words: st
   return ''
 }
 
+/** What is wrong with a LoRA's block weights; '' for nothing (lora_blocks.py `clean`). */
+export function blocksProblem(text: string, presets: string[]): string {
+  const plain = text.replace(/\s+/g, '')
+  if (presets.includes(plain.toUpperCase())) return ''
+  const parts = plain.split(',')
+  if (![12, 17, 20, 26].includes(parts.length)) return t('“{0}” is neither a preset nor a list of 12, 17, 20 or 26 numbers.', text)
+  return parts.map((part) => (part ? numberProblem(part, [-2, 2]) : t('“{0}” is not a number.', part))).find(Boolean) ?? ''
+}
+
 const SERVER_NAMES: Record<string, string> = {
   Text: t('Text'),
   Emotion: t('Emotion'),

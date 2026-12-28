@@ -680,6 +680,14 @@ impl Recipes {
                 }
             }
         }
+        // The one chosen is meant as it is here: what the recipe knew of another file of that name goes.
+        for file in recipe.get_mut("files").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+            let same = |name: &str| !to.is_empty() && crate::library::model_file(name).to_lowercase() == crate::library::model_file(&to).to_lowercase();
+            if file.get("kind") == Some(&json!("checkpoint")) && file.get("name").and_then(Value::as_str).is_some_and(same) {
+                file.shift_remove("sha256");
+                file.shift_remove("size");
+            }
+        }
         // {"accept": [{"kind", "name"}]}: the file that has this name here is taken for the one the
         // recipe names, though it is another: from now on it is known by its name alone.
         for one in body.get("accept").and_then(Value::as_array).into_iter().flatten() {

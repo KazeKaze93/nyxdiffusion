@@ -137,7 +137,8 @@ impl Handouts {
     /// POST /recipes/handout {id, parts, note, example, inputs, pages, read, stop, save}: what the
     /// file would hold now, how large it is and how far its model files are read. `read`: those
     /// not known yet are read; `save`: the file is made, once they all are, and waits under
-    /// "token"; the note goes into the kept recipe too.
+    /// "token"; with `stop` it is made at once, without the hashes that are not known. The note goes
+    /// into the kept recipe too.
     pub fn answer(&self, body: &Map<String, Value>, with: &With) -> (u16, Value) {
         let id = py::id_text(body.get("id"));
         let Some(kept) = with.recipes.get(&id) else {
@@ -197,7 +198,7 @@ impl Handouts {
         let too_large = bytes.len() as u64 > recipes::MAX_FILE;
         let mut answer = json!({"name": name, "size": bytes.len(), "tooLarge": too_large, "files": read.rows, "inputs": offered,
                                 "reading": !read.waiting.is_empty(), "example": example.map(|made| json!({"width": made.width, "height": made.height, "size": made.bytes.len()}))});
-        if says("save") && read.waiting.is_empty() {
+        if says("save") && (read.waiting.is_empty() || says("stop")) {
             if too_large {
                 return (400, json!({"error": "The file would be larger than 4 MB: leave some of the pictures out."}));
             }

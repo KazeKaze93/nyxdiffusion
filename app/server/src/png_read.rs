@@ -189,6 +189,28 @@ pub fn texts_of(data: &[u8]) -> Option<(Texts, usize)> {
     Some((texts, start))
 }
 
+/// The PNG with one more text, before its picture: as tEXt where Latin-1 holds it, else as iTXt, as
+/// `pictures::png` writes them. None for what is no PNG.
+pub fn with_text(data: &[u8], key: &str, value: &str) -> Option<Vec<u8>> {
+    const HEAD: usize = 33; // the signature and IHDR
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n") || data.get(12..16) != Some(b"IHDR") || data.len() < HEAD {
+        return None;
+    }
+    let plain: Option<Vec<u8>> = value.chars().map(|one| u8::try_from(one as u32).ok()).collect();
+    let (kind, body) = match plain {
+        Some(plain) => (b"tEXt", [key.as_bytes(), b"\0", &plain].concat()),
+        None => (b"iTXt", [key.as_bytes(), b"\0\0\0\0\0", value.as_bytes()].concat()),
+    };
+    let mut made = Vec::with_capacity(data.len() + body.len() + 12);
+    made.extend_from_slice(&data[..HEAD]);
+    made.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    made.extend_from_slice(kind);
+    made.extend_from_slice(&body);
+    made.extend_from_slice(&crc32fast::hash(&made[HEAD + 4..]).to_be_bytes());
+    made.extend_from_slice(&data[HEAD..]);
+    Some(made)
+}
+
 /// What Pillow takes the picture itself from: the head, the palette and the first run of the
 /// picture's data, as a PNG of its own (the png crate reads the text chunks Pillow has already
 /// read, and refuses some that Pillow lets be). A chunk cut short gives what there is of it.

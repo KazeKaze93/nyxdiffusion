@@ -61,6 +61,8 @@ class Runs(object):
     def run(self, job):
         label = job.request["label"]
         self.order.append(label)
+        if job.request.get("exit"):
+            raise SystemExit(3)
         if job.request.get("fail"):
             raise ValueError("broken " + label)
         for step in range(job.total):
@@ -385,6 +387,17 @@ class JobsTest(unittest.TestCase):
             return [plain(one) for one in side.jobs()]
         found = self.play(scenario)
         self.assertEqual([(one["state"], one["error"]) for one in found], [("failed", "ValueError: broken bad"), ("done", "")])
+
+    def test_code_that_asks_the_engine_to_end_does_not_stop_the_line(self):
+        """[ADDON-011] sys.exit() in a tool of an add-on ended the thread that takes the jobs: every later one waited for ever."""
+        def scenario(side):
+            side.submit("sheet", {"label": "bad", "exit": True}, 1)
+            side.submit("sheet", {"label": "good"}, 1)
+            self.settled(side, 2)
+            return [plain(one) for one in side.jobs()]
+        found = self.play(scenario)
+        self.assertEqual([one["state"] for one in found], ["failed", "done"])
+        self.assertIn("asked the engine to end", found[0]["error"])
 
     def test_the_step_is_said_only_of_the_running_job_and_only_while_counted(self):
         def scenario(side):

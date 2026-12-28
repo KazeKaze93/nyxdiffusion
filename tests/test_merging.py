@@ -10,7 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from nyxdiffusion import merging, turbo  # noqa: E402
+from nyxdiffusion import library, merging, turbo  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 
@@ -182,6 +182,56 @@ class MergeRoutesTest(unittest.TestCase):
         self.assertEqual(works.answer_merge_blocks({"model": "one.safetensors"}), (200, {"blocks": ["BASE", "IN00", "M00", "OUT00"]}))
         self.assertEqual(works.answer_merge_blocks({"model": "gone.safetensors"})[0], 404)
 
+    def test_model_043_a_trial_never_becomes_the_form(self):
+        # [MODEL-043] The merge that was tried stayed in settings.json, and every batch after a restart was made on it.
+        works = self.works(MergingHost(self.folder))
+        works.answer_sheet({"request": {"prompt": "a lake", "model": "three.safetensors", "steps": 11}})
+        status, said = works.answer_sheet({"request": {"prompt": "a trial", "merge": {"a": "one.safetensors", "b": "two.safetensors"}}})
+        self.assertEqual(status, 200)
+        self.assertIn("merge", finished(works, said["job"]["id"]).request)
+        settings = self.works(MergingHost(self.folder)).answer_options()[1]["settings"]
+        self.assertNotIn("merge", settings)
+        self.assertEqual((settings["model"], settings["prompt"], settings["steps"]), ("three.safetensors", "a lake", 11))
+        # One that an older version wrote is let go of as it is read.
+        path = os.path.join(self.folder, "data", "settings.json")
+        with open(path, encoding="utf-8") as source:
+            kept = json.load(source)
+        kept.update(merge={"a": "one.safetensors", "b": "two.safetensors"}, model="three.safetensors")
+        with open(path, "w", encoding="utf-8") as out:
+            json.dump(kept, out)
+        settings = self.works(MergingHost(self.folder)).settings()
+        self.assertNotIn("merge", settings)
+        self.assertEqual(settings["model"], "three.safetensors")
+
+    def test_model_044_a_picture_says_the_merge_it_was_made_on(self):
+        # [MODEL-044] The text of the picture named the first checkpoint alone.
+        host = MergingHost(self.folder)
+        host.loras = lambda: ["fake-lora"]
+        works = self.works(host)
+        status, said = works.answer_sheet({"request": {"prompt": "a lake", "count": 1, "merge": {
+            "a": "one.safetensors", "b": "two.safetensors", "ratio": 0.3, "clip": 0.5, "loras": [{"name": "fake-lora", "weight": 0.7}]}}})
+        self.assertEqual(status, 200, said)
+        job = finished(works, said["job"]["id"])
+        record = works.library.get(job.pictures[0] if isinstance(job.pictures[0], str) else job.pictures[0]["id"])
+        text = library.describe(record["params"], (64, 64))
+        other = []
+        self.assertEqual(library.read_parameters(text, other)["model"], "one.safetensors")
+        self.assertEqual(other, [{"key": "Merge", "value": "one 70% + two 30%; Text encoder: 50%; LoRAs baked in: fake-lora 0.7"}])
+        self.assertNotIn("Merge", library.describe({"prompt": "a lake", "model": "one.safetensors"}, (64, 64)))
+        recipe = merging.clean({"a": "one.safetensors", "b": "two.safetensors", "c": "three.safetensors", "method": "difference", "blocks": {"M00": 1}}, MODELS)
+        self.assertEqual(merging.short(recipe), "one + 50% (two - three); By blocks")
+
+    def test_model_045_a_v_prediction_checkpoint_is_told_from_the_others(self):
+        # [MODEL-045] An eps and a v-pred checkpoint of one kind were merged without a word.
+        folder = os.path.join(self.folder, "models")
+        os.makedirs(folder)
+        header_file(folder, "one.safetensors", ["model.diffusion_model.out.b.weight"])
+        header_file(folder, "two.safetensors", ["model.diffusion_model.out.b.weight", "v_pred"])
+        with open(os.path.join(folder, "three.safetensors"), "wb") as out:
+            out.write(b"no header")
+        files = self.works(MergingHost(self.folder)).answer_merge_about({"models": MODELS})[1]["files"]
+        self.assertEqual([files[name].get("v") for name in MODELS], [False, True, None])
+
     def test_what_is_known_before_it_is_written(self):
         os.makedirs(os.path.join(self.folder, "models"))
         header = {"__metadata__": {"x": "y"},
@@ -201,7 +251,7 @@ class MergeRoutesTest(unittest.TestCase):
         self.assertEqual((one["size"], one["precision"]), (len(data) + 8, "f16"))
         # Both halves of each layer, never of more ranks than the layer has; not the VAE's.
         self.assertEqual(one["loraSizes"]["32"], (32 * (320 + 640) + 4 * (4 + 2880)) * 2)
-        self.assertEqual(said["files"]["two.safetensors"], {"size": 9, "precision": "", "loraSizes": {}})
+        self.assertEqual(said["files"]["two.safetensors"], {"size": 9, "precision": "", "v": None, "loraSizes": {}})
         self.assertEqual(sorted(said["files"]), ["one.safetensors", "two.safetensors"])
         self.assertEqual(said["folder"], os.path.join(self.folder, "checkpoints", merging.SUBFOLDER))
         self.assertGreater(said["free"], 0)

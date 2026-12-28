@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Box, Download } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Box, Download, Trash2 } from 'lucide-react'
 import { api } from '@/api'
 import { NoModel } from '@/components/NoModel'
 import { jobLine } from '@/components/Shell'
@@ -12,6 +12,7 @@ import { useVariants, VariantsField } from '@/components/Variants'
 import { FrameSlot } from '@/stations/video/Stage'
 import { Field, Select, SwitchField } from '@/components/ui/controls'
 import { useStationChoice } from '@/components/ModelPart'
+import { useDeleteMade, useMade } from '@/lib/deleteMade'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useWork } from '@/lib/work'
@@ -60,15 +61,18 @@ const refineWord = (stage: number) =>
 
 const facesWord = (faces: number) => (faces ? t('Up to {0}', faces.toLocaleString()) : t('All of them'))
 
+const shapeTitle = (shape: Picture) => t('3D model of seed {0}', String(shape.params.seed ?? ''))
+
 /** A 3D model in the list: its picture, its seed and how many faces it has. */
-function ShapeRow({ shape, shown, onShow }: { shape: Picture; shown: boolean; onShow: () => void }) {
+function ShapeRow({ shape, shown, onShow, onKeyDown }: { shape: Picture; shown: boolean; onShow: () => void; onKeyDown: (event: KeyboardEvent) => void }) {
   return (
     <button
       type="button"
       data-shape={shape.id}
       onClick={onShow}
+      onKeyDown={onKeyDown}
       aria-pressed={shown}
-      aria-label={t('3D model of seed {0}', String(shape.params.seed ?? ''))}
+      aria-label={shapeTitle(shape)}
       className={cn('flex w-full items-center gap-3 rounded-md p-1.5 max-xl:gap-2 text-left outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
         shown && 'bg-selected shadow-[inset_3px_0_0_hsl(var(--chosen))]')}
     >
@@ -109,6 +113,7 @@ export function MeshStation() {
       return next
     })
   useStationChoice('mesh', (shapes?.models ?? []).map((one) => one.name), (name) => setForm({ model: name }))
+  const madeChanged = useMade((state) => state.changed)
   const load = useCallback(() => {
     api.meshes().then(({ sheets }) => setSheets(sheets), (failed: Error) => setError(failed.message))
   }, [])
@@ -124,7 +129,12 @@ export function MeshStation() {
   const made = jobs.filter((job) => job.kind === 'mesh').map((job) => `${job.id}:${job.done}:${job.state}`).join(',')
   useEffect(() => {
     load()
-  }, [load, made])
+  }, [load, made, madeChanged])
+  const all = useMemo(() => sheets.flatMap((sheet) => sheet.pictures), [sheets])
+  const deleting = useDeleteMade('data-shape', all, (_, next) => {
+    awaited.current = false
+    setPicked(next?.id ?? '')
+  })
 
   if (!shapes || !form || shapes.models.length === 0) {
     return (
@@ -156,7 +166,6 @@ export function MeshStation() {
       setError((failed as Error).message)
     }
   }
-  const all = sheets.flatMap((sheet) => sheet.pictures)
   const shown = all.find((one) => one.id === picked) ?? all[0]
   const from = String(shown?.params.image ?? '')
   const status = now && (
@@ -216,11 +225,17 @@ export function MeshStation() {
           <MeshViewer
             url={api.meshUrl(shown.id)}
             actions={
+              <>
               <a href={api.meshUrl(shown.id)} download={`model-${shown.params.seed ?? ''}.glb`} title={t('Save the file')}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                 <Download className="size-4" aria-hidden />
                 <span className="max-xl:sr-only">{t('Save the file')}</span>
               </a>
+              <button type="button" aria-label={t('Delete the 3D model')} title={t('Delete the 3D model (Delete key in the list)')} onClick={() => deleting.remove(shown, shapeTitle(shown))}
+                className="ml-2 inline-flex size-8 items-center justify-center rounded-md text-destructive outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
+                <Trash2 className="size-4" aria-hidden />
+              </button>
+              </>
             }
             below={status || (from && (
               <span className="flex items-center gap-2">
@@ -242,7 +257,7 @@ export function MeshStation() {
           {sheets.map((sheet, index) => (
             <section key={sheet.id} aria-label={t('Batch of 3D models')} className={cn('flex flex-col gap-1', index > 0 && 'mt-2 border-t pt-2')}>
               {sheet.pictures.map((one) => (
-                <ShapeRow key={one.id} shape={one} shown={one.id === shown?.id}
+                <ShapeRow key={one.id} shape={one} shown={one.id === shown?.id} onKeyDown={(event) => deleting.onKey(event, one, shapeTitle(one))}
                   onShow={() => {
                     awaited.current = false
                     setPicked(one.id)
@@ -252,6 +267,7 @@ export function MeshStation() {
           ))}
         </aside>
       )}
+      {deleting.dialog}
     </div>
   )
 }

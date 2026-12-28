@@ -633,6 +633,14 @@ impl Watching {
         *kept = Kept { db: kept.db.take(), ..Kept::default() };
     }
 
+    /// Where the file of each picture brought in from the folder lies: rereading.rs.
+    pub fn originals(&self) -> HashMap<String, PathBuf> {
+        let kept = self.kept();
+        let Some(watch) = &kept.watch else { return HashMap::new() };
+        let folder = Path::new(&watch.folder);
+        kept.files.iter().filter(|(_, row)| !row.picture.is_empty()).map(|(name, row)| (row.picture.clone(), folder.join(name))).collect()
+    }
+
     /// What the page shows.
     pub fn told(&self) -> Map<String, Value> {
         let kept = self.kept();

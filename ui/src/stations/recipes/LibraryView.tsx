@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useFamilies } from '@/lib/families'
 import { NO_BASE } from '@/lib/loras'
 import { Popover } from 'radix-ui'
-import { Check, ChevronDown, Layers, Library, SlidersHorizontal, X } from 'lucide-react'
+import { Check, ChevronDown, FileSearch, Layers, Library, SlidersHorizontal, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { MoreOnScroll } from '@/components/ui/more'
@@ -21,6 +21,7 @@ import { useWatching } from '@/lib/watching'
 import { useStore } from '@/store'
 import type { LibraryFound, LibraryQuery } from '@/types'
 import { TILE_WIDTH, TILES, useLibraryLook } from './libraryLook'
+import { ReadAnew, useReadAnew } from './ReadAnew'
 
 type Found = LibraryFound['pictures'][number]
 type Mark = NonNullable<LibraryQuery['mark']>
@@ -206,6 +207,29 @@ export function LibraryView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrived])
 
+  // Their data read anew, or put back: those shown get it, each in its place, and what is selected stays.
+  const reread = useReadAnew((state) => state.changed)
+  const seen = useRef(reread)
+  useEffect(() => {
+    if (reread === seen.current) return
+    seen.current = reread
+    const number = asking.current
+    const many = found?.pictures.length ?? 0
+    void (async () => {
+      const fresh: Found[] = []
+      let answer: LibraryFound
+      do {
+        answer = await api.searchLibrary({ ...query(fresh.length), limit: 200 })
+        fresh.push(...answer.pictures)
+      } while (fresh.length < many && fresh.length < answer.total && answer.pictures.length > 0)
+      if (number === asking.current) setFound({ ...answer, pictures: withMore([], fresh) })
+    })().catch((error: Error) => useStore.setState({ error: error.message }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reread])
+  /** Whose data is read anew: the ids chosen, or 'all'; null while it is not asked for. */
+  const [readAnew, setReadAnew] = useState<string[] | 'all' | null>(null)
+  const closeReadAnew = useCallback(() => setReadAnew(null), [])
+
   const showMore = () => {
     if (!found) return
     const number = asking.current
@@ -304,6 +328,7 @@ export function LibraryView() {
   }, [])
 
   const ids = inOrder.map(shown)
+  const imported = inOrder.filter((one) => selected.has(one.id) && one.params.imported !== undefined).map((one) => one.id)
   let index = 0
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -324,6 +349,12 @@ export function LibraryView() {
             <CaptionMenu fields={look.caption} onChange={(caption) => setLook({ caption })} />
             <TileSizes label={t('Size of the tiles')} value={look.tiles} sizes={TILES} onChange={(tiles) => setLook({ tiles })} title={(size) => t('Tiles at least {0} pixels wide. Ctrl and the wheel change it too.', TILE_WIDTH[size])} />
           </>
+        )}
+        {choices?.sources?.some((one) => one.name === 'imported' || one.name === 'watched') && (
+          <button type="button" className={cn(SMALL_OUTLINE, 'h-8 px-2')} aria-label={t('Read the data of all imported pictures anew')}
+            title={t('Read the data of all imported pictures anew: prompt, sampler, schedule type and the rest, where an earlier version read them wrong')} onClick={() => setReadAnew('all')}>
+            <FileSearch className="size-4" aria-hidden />
+          </button>
         )}
         {found && pictures.length > 0 && (
           <ExportDialog
@@ -455,10 +486,15 @@ export function LibraryView() {
             hint={t('Export the newest version of each selected picture')}
             row={cn(EXPORT, 'border-foreground/60 font-semibold')}
           />
+          {imported.length > 0 && (
+            <Button variant="outline" size="sm" className="h-8" onClick={() => setReadAnew(imported)} title={t('Read the prompt, sampler, schedule type and the rest from the files of the selected imported pictures anew')}>
+              {t('Read data anew ({0})', imported.length)}</Button>
+          )}
         </div>
       )}
       </div>
       </div>
+      {readAnew && <ReadAnew ids={readAnew === 'all' ? undefined : readAnew} onClose={closeReadAnew} />}
     </div>
   )
 }

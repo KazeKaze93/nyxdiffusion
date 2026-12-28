@@ -37,6 +37,8 @@ SUBFOLDER = "NyxDiffusion"
 # The precisions a checkpoint is saved in: torch's name of each, and its bytes a number.
 PRECISIONS = {"fp16": ("float16", 2), "bf16": ("bfloat16", 2), "fp32": ("float32", 4)}
 MOST_FOLDERS = 200
+# The empty weights that mark a checkpoint as a v-prediction one, as ComfyUI and the A1111 family read them.
+V_KEYS = {"v_pred", "edm_vpred.sigma_max"}
 BLOCK = re.compile(r"^(?:model\.)?(?:diffusion_model\.)?(input_blocks|middle_block|output_blocks)\.(\d+)\.")
 
 
@@ -78,11 +80,14 @@ def blocks_of(path):
 def about_file(path, ranks=()):
     # type: (str, Any) -> Dict[str, Any]
     """What is said of a checkpoint before a merge: its size, the precision most of its UNet is
-    kept in ("" when its header cannot be read), and about how large a LoRA taken out of it at
+    kept in ("" when its header cannot be read), whether it is marked as a v-prediction model
+    (None when that cannot be read), and about how large a LoRA taken out of it at
     each rank of `ranks` would be ({rank: bytes}: both halves of each layer at half precision)."""
     kinds = {}  # type: Dict[str, int]
     sizes = dict((rank, 0) for rank in ranks)
+    names = set()
     for key, kind, shape in model_index.read_safetensors_kinds(path):
+        names.add(key)
         unet = key.startswith("model.diffusion_model.")
         if unet:
             kinds[kind] = kinds.get(kind, 0) + _count(shape)
@@ -95,6 +100,7 @@ def about_file(path, ranks=()):
     except OSError:
         size = 0
     return {"size": size, "precision": max(sorted(kinds), key=lambda kind: kinds[kind]).lower() if kinds else "",
+            "v": bool(names & V_KEYS) if names else None,
             "loraSizes": dict((str(rank), value) for rank, value in sizes.items() if value)}
 
 
@@ -277,6 +283,23 @@ def clean_rank(given):
 def _short(name):
     # type: (str) -> str
     return re.sub(r"\.(safetensors|ckpt|sft)$", "", name.replace("\\", "/").rsplit("/", 1)[-1], flags=re.I)
+
+
+def short(recipe):
+    # type: (Dict[str, Any]) -> str
+    """A merge in a few words, for the parameters text of a picture made on one that was not
+    saved (ui/src/lib/merge.ts says the same)."""
+    share = int(round(recipe["ratio"] * 100))
+    a, b, c = _short(recipe["a"]), _short(recipe["b"]), _short(recipe["c"])
+    said = [a if not recipe["b"] else "%s %d%% + %s %d%%" % (a, 100 - share, b, share) if recipe["method"] == "sum"
+            else "%s + %d%% (%s - %s)" % (a, share, b, c)]
+    if recipe["b"] and recipe["blocks"]:
+        said.append("By blocks")
+    if recipe["b"] and recipe["clip"]:
+        said.append("Text encoder: %d%%" % int(round(recipe["clip"] * 100)))
+    if recipe["loras"]:
+        said.append("LoRAs baked in: " + ", ".join("%s %g" % (one["name"], one["weight"]) for one in recipe["loras"]))
+    return "; ".join(said)
 
 
 def describe(recipe):

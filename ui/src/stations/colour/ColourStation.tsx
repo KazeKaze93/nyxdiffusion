@@ -110,7 +110,7 @@ function Colouring({ picture }: { picture: Picture }) {
     if (!like || !editModel || running) return
     setShown(null)
     setAsked(count)
-    const started = await useStore.getState().instruct([LIKE_WORDS, extra.trim()].filter(Boolean).join(' '), editModel, count, [like])
+    const started = await useStore.getState().instruct([LIKE_WORDS, extra.trim()].filter(Boolean).join(' '), editModel, count, [like], undefined, undefined, 'colour')
     setJobId(started)
     if (started === null) setAsked(0) // it could not be asked for: the page says why
   }
