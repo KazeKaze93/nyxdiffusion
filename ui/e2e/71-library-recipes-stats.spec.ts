@@ -54,7 +54,7 @@ test('sorted, grouped by batch, sized by the wheel, captions chosen; kept for th
   await expect(line).toHaveText(/^\d+ × \d+ · \d+ steps · CFG [\d.]+$/)
   await page.keyboard.press('Escape')
 
-  await page.reload()
+  await open(page)
   await expect(page.getByRole('combobox', { name: 'Sort' })).toHaveText('Oldest first')
   await expect(page.getByRole('combobox', { name: 'Groups' })).toHaveText('By batch')
   await expect(size('L')).toHaveAttribute('aria-pressed', 'true')
@@ -304,7 +304,7 @@ test('an imported recipe says what is here and what is missing; a checkpoint is 
   const kept = (await (await request.get('/nyxdiffusion/recipes')).json()).recipes.find((one: { name: string }) => one.name === 'From a friend')
   expect(models).toContain(kept.request.model)
   // Later only what is missing is said, and nothing on a recipe that has it all.
-  await page.reload()
+  await open(page)
   await expect(card(page, 'From a friend')).toContainText('1 of 2 files are missing here')
   await card(page, 'From a friend').getByRole('button', { name: 'What it holds' }).click()
   await expect(needs.locator('[data-need]')).toHaveCount(1)
@@ -367,4 +367,59 @@ test('Statistics: a category in capitals is written as everywhere on the page', 
   await goTo(page, 'Statistics')
   await expect(page.locator('tr').filter({ hasText: 'Red' })).toContainText('Hair colour ·')
   await expect(page.getByText('HAIR_COLOUR')).toHaveCount(0)
+})
+
+test('[RECIPE-026] Undo after Use of a recipe gives back the whole form: checkpoint, size, regions, ControlNet, Hires fix and the plot', async ({ page, request }) => {
+  const added = await request.post('/nyxdiffusion/references/add?name=undo.png', { data: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') })
+  expect(added.ok()).toBe(true)
+  const ref = ((await added.json()) as { card: { id: string } }).card.id
+  await open(page)
+  /** Everything of the form, as a recipe of it would be saved. */
+  const form = async () => {
+    await goTo(page, 'Recipes')
+    const sent = page.waitForRequest((asked) => asked.url().endsWith('/recipes/save'))
+    for (const box of await page.getByRole('group', { name: 'What it holds' }).getByRole('checkbox').all()) if (await box.isEnabled()) await box.check()
+    await page.getByRole('button', { name: /^Save (as a recipe|the current request)$/ }).last().click()
+    const { request: whole, finish, axes } = (await sent).postDataJSON() as { request: Record<string, unknown>; finish: Record<string, unknown>; axes: unknown }
+    await expect(notice(page)).toContainText('Saved the recipe')
+    await goTo(page, 'Generate')
+    return { whole: { ...whole, recipe: undefined }, finish, axes }
+  }
+  await goTo(page, 'Generate')
+  await page.locator('aside').getByLabel('Prompt', { exact: true }).fill('a jug')
+  const { whole, finish } = await form()
+  const options = (await (await request.get('/nyxdiffusion/options')).json()) as { controls: { types: Record<string, { models: string[] }> } }
+  const other = 'fake-b.safetensors' // the one that is not loaded: the loaded one is written as ''
+  const make = async (name: string, body: object, how: object, axes: object) => {
+    const answer = await request.post('/nyxdiffusion/recipes/save', { data: { name, note: '', request: { ...whole, cards: [], ...body }, finish: { ...finish, ...how }, axes } })
+    expect(answer.ok()).toBe(true)
+  }
+  const regions = { across: true, ratios: [1, 2], prompts: ['a jug', 'a bell'], negatives: ['', ''], strength: 1 }
+  const guide = { ref, type: 'depth', preprocessor: 'none', model: options.controls.types.depth.models[0], weight: 0.7, start: 0, end: 0.8, mode: 'balanced', resolution: 0 }
+  await make('Before it', { model: other, prompt: 'two on a shelf', width: 640, height: 960, steps: 17, regions, controls: [guide] }, { scale: 1.75, denoise: 0.2, own: ['scale', 'denoise'] }, { x: { kind: 'cfg', values: '4, 5' }, y: { kind: 'steps', values: '10, 20' }, z: { kind: '', values: '' } })
+  await make('After it', { model: '', prompt: 'something quite else', width: 512, height: 512, steps: 30, regions: undefined, controls: [] }, { scale: 1.25, denoise: 0.6, own: ['scale', 'denoise'] }, { x: { kind: 'text', values: 'a, b' }, y: { kind: '', values: '' }, z: { kind: '', values: '' } })
+  await open(page)
+  await expect(page.locator('aside').getByLabel('Prompt', { exact: true })).toHaveValue('a jug') // the form of before is back
+  const use = async (name: string) => {
+    await goTo(page, 'Recipes')
+    await card(page, name).getByRole('button', { name: 'Use', exact: true }).click()
+    await expect(current(page)).toHaveText('Generate')
+    await expect(notice(page)).toContainText(`from the recipe “${name}”`)
+  }
+  await use('Before it')
+  const before = await form()
+  expect(before.whole).toMatchObject({ model: other, width: 640, prompt: 'two on a shelf', regions: { ratios: [1, 2] }, controls: [{ ref, weight: 0.7 }] })
+  expect([before.finish.scale, before.axes]).toMatchObject([1.75, { x: { kind: 'cfg' }, y: { kind: 'steps' } }])
+
+  await use('After it')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('aside').getByLabel('Prompt', { exact: true })).toHaveValue('two on a shelf')
+  expect(await form()).toEqual(before)
+
+  // What was changed by hand since stays as it is.
+  await use('After it')
+  await page.locator('aside').getByLabel('Prompt', { exact: true }).fill('mine by now')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  const mixed = await form()
+  expect(mixed.whole).toMatchObject({ prompt: 'mine by now', width: 640, model: other, regions: { ratios: [1, 2] } })
 })

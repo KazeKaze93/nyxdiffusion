@@ -1964,15 +1964,20 @@ ${one.name}`, one])) } }))
           if (!taken.includes('styles')) some = { ...some, ...(await ownWords(whole)), cards: now.request!.cards.map(({ source, name }) => ({ source, name })) }
           some = { ...some, loras: undefined, pieces: undefined }
         }
-        set({
-          // All of it takes the place of the form's request; a part of it goes over what is there.
-          request: { ...(all ? whole : { ...now.request!, ...some }), recipe: id },
-          finish: (taken.includes('finish') ? finish : null) ?? now.finish,
+        // All of it takes the place of the form's request; a part of it goes over what is there.
+        const made: SheetRequest = { ...(all ? whole : { ...now.request!, ...some }), recipe: id }
+        // Hires fix and the plot are beside the request: Undo puts back those the recipe changed and nobody has since.
+        const beside: Partial<Pick<State, 'finish' | 'axisX' | 'axisY' | 'axisZ'>> = {
+          ...(finish && taken.includes('finish') ? { finish } : {}),
           ...(axes && taken.includes('axes') ? { axisX: axes.x ?? NO_AXIS, axisY: axes.y ?? NO_AXIS, axisZ: axes.z ?? NO_AXIS } : {}),
-          station: 'compose',
-          error: '',
-          notice: [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), ...notes].join(' '),
-        })
+        }
+        const run = () => {
+          const { request: held } = get()
+          const back = (Object.keys(beside) as (keyof typeof beside)[]).filter((key) => get()[key] === beside[key]).map((key) => [key, now[key]])
+          set({ ...Object.fromEntries(back), ...(held && now.request ? { request: takenBack(held, now.request, made) } : {}), notice: '', noticeUndo: null })
+        }
+        const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), ...notes].join(' ')
+        set({ request: made, ...beside, station: 'compose', error: '', notice, noticeUndo: now.request ? { notice, run } : null })
       } catch (error) {
         fail(error)
       }

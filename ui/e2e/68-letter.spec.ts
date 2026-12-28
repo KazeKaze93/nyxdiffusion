@@ -69,14 +69,29 @@ const words = (page: Page) => panel(page).getByRole('textbox', { name: 'Text', e
 const typing = (page: Page) => page.getByLabel('Text on the picture')
 const frame = (page: Page) => page.locator('[data-frame]')
 
+/** What the library keeps as lettered on a picture. */
+const kept = async (page: Page, id: string) => ((await (await page.request.get(`/nyxdiffusion/letter/kept?id=${id}`)).json()) as { kept: { text: string; regions: { text: string }[]; settings: Record<string, unknown> } | null }).kept
+const keep = async (page: Page, id: string, at: number, what: unknown) => expect((await page.request.post('/nyxdiffusion/letter/kept', { data: { id, at, kept: what } })).ok()).toBe(true)
+/** The picture lettered here: the first of the tray. By its place there: the library names only its
+ *  latest batches, and other files of the suite may have put older pictures into the tray. */
+const lettered = async (page: Page) => {
+  const src = await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).first().locator('img').first().getAttribute('src')
+  return /[0-9a-f]{32}/.exec(src!)![0]
+}
+/** What of Letter's pictures the browser still holds. */
+const inBrowser = (page: Page) => page.evaluate(`Object.keys(localStorage).filter((key) => key.startsWith('nyxdiffusion.letter.'))`) as Promise<string[]>
+
 /** Letter, with the test's picture in it. */
 async function letter(page: Page) {
   await page.route(/\/nyxdiffusion\/image\/.*full/, (route) => route.fulfill({ contentType: 'image/png', body: art() }))
   page.on('request', (request) => {
     if (request.url().endsWith('/render')) asked = request.postDataJSON() as Asked
   })
+  // What an earlier test lettered is kept with the picture: each begins with nothing on it.
+  for (const sheet of await sheets(page.request)) for (const { id } of sheet.pictures) await keep(page, id, Date.now(), null)
   await open(page)
   await results(page)
+  await keep(page, await lettered(page), Date.now(), null)
   await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).first().hover()
   await page.locator('[data-tray-panel]').getByRole('button', { name: 'Letter', exact: true }).click()
   await expect(current(page)).toHaveText('Letter')
@@ -410,10 +425,7 @@ test('[LETTER-004] a word typed just before the comic page is asked for is kept 
   await rows(page).nth(0).getByRole('button').first().click()
   await words(page).fill('Typed at the last moment')
   await page.getByRole('button', { name: 'Comic page', exact: true }).first().click()
-  await page.waitForTimeout(700)
-  await page.evaluate("localStorage.setItem('nyxdiffusion.test', '1')")
-  const kept = await page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([key]) => key.includes('letter')))")
-  expect(kept).toContain('Typed at the last moment')
+  await expect.poll(async () => JSON.stringify(await kept(page, await lettered(page)))).toContain('Typed at the last moment')
   await stationTo(page, 'Library')
 })
 
@@ -475,8 +487,7 @@ test('[LETTER-018] bubbles of a picture that has another shape now are not lost,
   await expect(named(page, 'Other shape')).toHaveCount(0)
   await page.waitForTimeout(700)
   await stationTo(page, 'Library')
-  const kept = await page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('nyxdiffusion.letter.')))")
-  expect(kept).toContain('Other shape')
+  expect(JSON.stringify(await kept(page, await lettered(page)))).toContain('Other shape')
 })
 
 test('[LETTER-019] the eraser and the brush leave a locked and a hidden area alone', async ({ page }) => {
@@ -539,7 +550,8 @@ test('[LETTER-033] a picture that cannot be opened leaves none of the former one
   await expect(picture(page)).toHaveCount(0)
   await expect(keep).toBeDisabled()
   await page.waitForTimeout(700)
-  expect(await page.evaluate(`localStorage.getItem('nyxdiffusion.letter.${id}')`)).toBeNull()
+  expect(await kept(page, id)).toBeNull()
+  expect(await inBrowser(page)).toEqual([])
 
   // Coming back tries again, with nothing of the first on it.
   await page.unroute('**/letter/session?*')
@@ -547,4 +559,144 @@ test('[LETTER-033] a picture that cannot be opened leaves none of the former one
   await stationTo(page, 'Letter')
   await expect(rows(page)).toHaveCount(2)
   await expect(named(page, 'Of the first')).toHaveCount(0)
+})
+
+test('[LETTER-034] what is lettered on a picture is kept with it in the library, not in the browser', async ({ page }) => {
+  const id = await lettered(page)
+  await bubble(page, [230, 220, 380, 300], 'In the library')
+  await expect.poll(async () => (await kept(page, id))?.regions.map((region) => region.text)).toEqual(['In the library'])
+  await expect.poll(() => inBrowser(page)).toEqual([])
+  // Nothing of it is in the browser: it is there.
+  await page.reload()
+  await expect(named(page, 'In the library')).toHaveCount(1)
+  // Taken off again, nothing is kept.
+  await named(page, 'In the library').hover()
+  await named(page, 'In the library').getByRole('textbox').click()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Delete')
+  await expect(named(page, 'In the library')).toHaveCount(0)
+  await expect.poll(() => kept(page, id)).toBeNull()
+})
+
+test('[LETTER-034] what earlier versions kept in the browser goes to the pictures, once, and is no older than what is there', async ({ page, request }) => {
+  await makeSheet(request, 'three harbours', 2)
+  const [one, two] = (await sheets(request))[0].pictures.map((picture) => picture.id)
+  const of = (at: number, text: string) => ({ at, width: WIDE, height: TALL, text, caption: '', sfx: '', pins: {}, regions: [], flags: {} })
+  await keep(page, two, 5000, of(5000, 'Newer in the library'))
+  const former = [[one, of(4000, 'From the browser')], [two, of(4000, 'Older')], ['0'.repeat(32), of(4000, 'Of a picture that is gone')]]
+  await page.evaluate(`for (const [id, kept] of ${JSON.stringify(former)}) localStorage.setItem('nyxdiffusion.letter.' + id, JSON.stringify(kept)); localStorage.setItem('nyxdiffusion.letter.slices', '{"width":800}'); localStorage.setItem('nyxdiffusion.letter.broken', '{"at":')`)
+  await page.reload()
+  await expect.poll(async () => (await kept(page, one))?.text).toBe('From the browser')
+  await expect.poll(async () => (await inBrowser(page)).sort()).toEqual([`nyxdiffusion.letter.${'0'.repeat(32)}`, 'nyxdiffusion.letter.broken', 'nyxdiffusion.letter.slices'])
+  expect((await kept(page, two))?.text).toBe('Newer in the library')
+})
+
+test('[LETTER-035] lettering that could not be kept is said, stays in the browser and is kept later', async ({ page }) => {
+  const id = await lettered(page)
+  await page.route('**/letter/kept', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, json: { error: 'That could not be saved. Check that the disk has room.' } }) : route.continue()))
+  await bubble(page, [230, 220, 380, 300], 'No room')
+  await expect(page.getByText(/^What is lettered could not be kept with the picture yet: That could not be saved/)).toBeVisible()
+  expect(await inBrowser(page)).toEqual([`nyxdiffusion.letter.${id}`])
+  expect(await kept(page, id)).toBeNull()
+  await page.unroute('**/letter/kept')
+  await page.reload()
+  await expect(named(page, 'No room')).toHaveCount(1)
+  await expect.poll(async () => (await kept(page, id))?.regions.map((region) => region.text)).toEqual(['No room'])
+  await expect.poll(() => inBrowser(page)).toEqual([])
+})
+
+test('[LETTER-036] a picture has the look it was lettered with, and the next one the look set last', async ({ page, request }) => {
+  const id = await lettered(page)
+  const font = async (name: string) => {
+    await panel(page).getByRole('combobox', { name: 'Font', exact: true }).first().click()
+    await page.getByRole('option', { name, exact: true }).click()
+    await expect.poll(() => asked.settings.font).toBe(name)
+  }
+  await bubble(page, [230, 220, 380, 300], 'In its own font')
+  const { fonts } = (await (await request.get('/nyxdiffusion/letter/options')).json()) as { fonts: string[] }
+  const other = fonts.find((name) => name !== asked.settings.font)!
+  // The font all bubbles share is in the row of one found in the art.
+  await named(page, 'No text').first().getByRole('textbox').click()
+  await font(other)
+  await expect.poll(async () => (await kept(page, id))?.settings.font).toBe(other)
+  // The look is set otherwise meanwhile, on another picture.
+  await page.waitForTimeout(600)
+  const { settings } = (await (await request.get('/nyxdiffusion/letter/options')).json()) as { settings: Record<string, unknown> }
+  expect(settings.font).toBe(other)
+  await request.post('/nyxdiffusion/letter/settings', { data: { settings: { ...settings, font: fonts.find((name) => name !== other) }, auto: { enabled: false, text: '', caption: '', sfx: '' } } })
+  await page.reload()
+  await expect(named(page, 'In its own font')).toHaveCount(1)
+  await expect.poll(() => asked.settings.font).toBe(other)
+
+  // Its font taken from the computer: it is named, and comes back with the font.
+  const now = (await kept(page, id))!
+  await keep(page, id, Date.now(), { ...now, settings: { ...now.settings, font: 'Gone Hand' } })
+  await page.reload()
+  await expect(page.locator('footer', { hasText: 'Not on this computer: the font Gone Hand. Another one is drawn instead.' })).toBeVisible()
+  await expect(named(page, 'In its own font')).toHaveCount(1)
+  expect((await kept(page, id))?.settings.font).toBe('Gone Hand')
+})
+
+const zoom = (page: Page) => canvas(page).getByRole('group', { name: 'Zoom' })
+const wide = async (page: Page) => (await picture(page).first().boundingBox())!
+
+test('[LETTER-042] the picture is zoomed and moved as on Fix, and a bubble is drawn, dragged and typed in rightly there', async ({ page }) => {
+  await letter(page)
+  const fit = await wide(page)
+  const found = await rows(page).count() // the bubbles of the art itself
+  await expect(zoom(page).getByRole('button', { name: 'Fit' })).toHaveAttribute('aria-pressed', 'true')
+  // The wheel, about the pointer: what is under it stays there.
+  const spot = { x: fit.x + fit.width * 0.4, y: fit.y + fit.height * 0.4 }
+  await page.mouse.move(spot.x, spot.y)
+  await page.mouse.wheel(0, -700)
+  await expect.poll(async () => (await wide(page)).width).toBeGreaterThan(fit.width * 2)
+  const near = await wide(page)
+  expect((spot.x - near.x) / near.width).toBeCloseTo(0.4, 1)
+  expect((spot.y - near.y) / near.height).toBeCloseTo(0.4, 1)
+  // Space moves it and draws nothing, with a drawing tool too.
+  await page.keyboard.press('b')
+  await page.keyboard.down('Space')
+  await drag(page, spot, { x: spot.x + 60, y: spot.y + 40 })
+  await page.keyboard.up('Space')
+  const moved = await wide(page)
+  expect([Math.round(moved.x - near.x), Math.round(moved.y - near.y)]).toEqual([60, 40])
+  await expect(rows(page)).toHaveCount(found)
+
+  // A bubble drawn while zoomed stands under the drag, in pixels of the picture.
+  const to = { x: spot.x + 160, y: spot.y + 110 }
+  await drag(page, spot, to)
+  await expect(typing(page)).toBeFocused()
+  await page.keyboard.type('Near')
+  await page.keyboard.press('Enter')
+  await expect(rows(page)).toHaveCount(found + 1)
+  await page.keyboard.press('v')
+  await expect(frame(page)).toHaveCount(1)
+  const box = (await frame(page).boundingBox())!
+  for (const [is, should] of [[box.x, spot.x], [box.y, spot.y], [box.x + box.width, to.x], [box.y + box.height, to.y]]) expect(Math.abs(is - should)).toBeLessThan(3)
+  // Dragged by as much as the pointer went; the arrow of the tool moves the bubble and not the picture.
+  const centre = await middle(frame(page))
+  await drag(page, centre, { x: centre.x - 70, y: centre.y + 30 })
+  const after = (await frame(page).boundingBox())!
+  expect(Math.abs(after.x - box.x + 70)).toBeLessThan(2)
+  expect(Math.abs(after.y - box.y - 30)).toBeLessThan(2)
+  expect((await wide(page)).x).toBeCloseTo(moved.x, 0)
+  // Typed in where it stands.
+  await page.mouse.dblclick(centre.x - 70, centre.y + 30)
+  const field = (await typing(page).boundingBox())!
+  expect(Math.abs(field.x + field.width / 2 - (after.x + after.width / 2))).toBeLessThan(3)
+  await page.keyboard.press('Escape')
+
+  // The middle button moves it with any tool; Fit gives the whole picture back, over it the bubble at its place.
+  const share = async () => ((await frame(page).boundingBox())!.x - (await wide(page)).x) / (await wide(page)).width
+  const stood = await share()
+  await zoom(page).getByRole('button', { name: 'Fit' }).click()
+  await expect.poll(async () => Math.round((await wide(page)).width)).toBe(Math.round(fit.width))
+  expect(await share()).toBeCloseTo(stood, 2)
+  await zoom(page).getByRole('button', { name: '1:1' }).click()
+  await expect(zoom(page).getByRole('combobox', { name: 'Zoom level' })).toContainText('100%')
+  // Over the full window, and Esc leaves that alone.
+  await zoom(page).getByRole('button', { name: 'Canvas over the full window' }).click()
+  await page.keyboard.press('Escape')
+  await expect(zoom(page).getByRole('button', { name: 'Canvas over the full window' })).toBeVisible()
+  await expect(rows(page)).toHaveCount(found + 1)
 })

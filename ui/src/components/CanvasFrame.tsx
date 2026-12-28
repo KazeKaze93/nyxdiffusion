@@ -66,7 +66,7 @@ export function CanvasFrame({
 }
 
 /** `896 × 1152  [−] [78% ⌄] [+] │ [1:1] [Fit] [⛶]` */
-function ZoomBar({ view, size }: { view: CanvasView; size?: { width: number; height: number } | null }) {
+export function ZoomBar({ view, size }: { view: CanvasView; size?: { width: number; height: number } | null }) {
   const percent = Math.round(view.scale * 100)
   const off = !view.scale
   const named = ZOOMS.map((zoom) => String(Math.round(zoom * 100)))

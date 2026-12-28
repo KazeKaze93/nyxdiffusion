@@ -377,9 +377,10 @@ The editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-letter
 - Double-click a bubble and type in it. The tools stand at the left: `Bubble`, `Caption`, `Effect`, `Brush`, `Eraser`. What is picked has its own settings at the right, and `Objects` lists everything on the picture.
 - `All text` sets fonts, colours, mood and edges for the whole picture, with ready looks for each kind of text.
 - `Keep` puts the lettered picture into the tray. Lettering always starts from the newest version with no lettering, so keeping again replaces the letters.
-- What was placed is kept in the browser for the last 40 pictures.
+- What was placed, and the look it has, is kept with the picture in the library: deleted with it, and back with Undo.
+- The wheel zooms the picture or the page, the middle button or `Space` moves it, `Fit` shows all of it. Over a panel the wheel zooms its image; with `Ctrl` it zooms the page.
 
-**Comics.** `Comic page` lays pictures of the tray, the library or your disk out in panels: ready layouts or panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions and a `Voice box` for someone outside the panel. A strip at the bottom holds the pages of a comic: add, reorder, copy, open again. `Export` gives the page as a PNG, or the whole comic as a CBZ or a ZIP of PNGs. For paper choose a size under `For print` in `Page`: US comic, manga B5, A5, A4, a square or your own, at 300 dpi with bleed. The line of the cut and the line text stays inside of are seen while you work and are never saved, and a picture too small for 300 dpi is named with the dpi it comes to. `PDF for print` is then an RGB file (sRGB) with the cut and the bleed marked in it for the printer. A page can also be built from a text spec in a folder.
+**Comics.** `Comic page` lays pictures of the tray, the library or your disk out in panels: ready layouts or panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions and a `Voice box` for someone outside the panel. A strip at the bottom holds the pages of a comic: add, reorder, copy, open again; the menu at its name renames, copies or deletes a whole comic, with Undo. Each page keeps the fonts and colours it was made with, and a font that is gone is named. `Export` gives the page as a PNG, or the whole comic as a CBZ or a ZIP of PNGs. For paper choose a size under `For print` in `Page`: US comic, manga B5, A5, A4, a square or your own, at 300 dpi with bleed. The line of the cut and the line text stays inside of are seen while you work and are never saved, and a picture too small for 300 dpi is named with the dpi it comes to. `PDF for print` is then an RGB file (sRGB) with the cut and the bleed marked in it for the printer. A page can also be built from a text spec in a folder.
 
 Fonts come with the program (`fonts/bundled/`); put your own into `fonts/`, or install Google's in `Settings` › `Fonts`. Letters the chosen font lacks (Chinese, Japanese, Korean, signs) are drawn in a font of your system that has them; those no font has are left out and named.
 
@@ -472,7 +473,7 @@ Every picture has the same seed and settings and differs only by its place on on
 
 A recipe is a way of working kept as one file: the prompt, styles, model, LoRAs, settings, regions, ControlNet and references, Hires fix and, if you like, the plot's axes. You choose what it holds.
 
-- Save the current settings, or a picture's from the large view, its seed included. `Use` fills the form, `Use parts` only what you tick. Its row shows the author's example and the newest pictures made from it.
+- Save the current settings, or a picture's from the large view, its seed included. `Use` fills the form, `Use parts` only what you tick; Undo brings the whole form back. Its row shows the author's example and the newest pictures made from it.
 - `What it needs` says which models are missing and lets you choose others. A style someone does not have is written into the prompt; whatever was replaced is named.
 - `Hand over…` saves it as a `.nyxd.json` file: with an example picture (18+ can be marked, it then opens blurred), a note, the parts you tick and, if you want, the pictures the generation went by. Models go by name, size, hash and page, never as files; your folders and your name stay with you.
 - A `.nyxd.json` file dropped on the page is shown first: nothing is kept or changed until you press. Model files are told by their hash, so a renamed one is found and another file of the same name is not mistaken for it.
@@ -549,7 +550,7 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 | The logs of the window and the engine | `Logs` |
 | The app's settings: the folder of models, the port | `settings.toml` |
 | Your own fonts | `fonts/` |
-| What was written on Letter for each picture | The browser, for the last 40 pictures |
+| What was written on Letter for each picture | `<id>.letter.json` beside the picture in the library |
 | Comics | `letter/comic-pages/` of the data folder; the page being worked on is also kept in the browser |
 | LUTs taken in on Adjust | `luts/` of the data folder |
 | Your notes on models | `model-notes.json` of the data folder |

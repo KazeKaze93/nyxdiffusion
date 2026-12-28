@@ -49,6 +49,17 @@ pub fn delete(paths: &[PathBuf], bin: bool) -> Vec<PathBuf> {
     paths.iter().filter(|path| is_there(path)).cloned().collect()
 }
 
+/// A folder with all that is in it (a comic), into the bin with `bin`; whether it is gone. Apart from
+/// `delete`, which leaves folders alone: a list of files never takes one along by mistake. A link to a
+/// folder is not followed.
+pub fn delete_folder(folder: &Path, bin: bool) -> bool {
+    if !bin && std::fs::symlink_metadata(folder).is_ok_and(|about| about.is_dir()) {
+        let _ = std::fs::remove_dir_all(folder);
+        return !is_there(folder);
+    }
+    delete(&[folder.to_path_buf()], bin).is_empty()
+}
+
 /// Files `delete` put into the bin at `since` or later, back where they were; the ones that could not
 /// be are given back: the bin was emptied, or something else has the name now.
 pub fn bring_back(paths: &[PathBuf], since: std::time::SystemTime) -> Vec<PathBuf> {
@@ -267,6 +278,10 @@ mod tests {
         assert!(delete(&paths, false).is_empty(), "what is gone already is no failure");
         // A folder is no file: it stays and is named.
         assert_eq!(delete(std::slice::from_ref(&folder), false), vec![folder.clone()]);
-        std::fs::remove_dir_all(folder).unwrap();
+        // A folder asked for as one goes whole.
+        std::fs::write(folder.join("page.txt"), b"x").unwrap();
+        assert!(delete_folder(&folder, false));
+        assert!(!folder.exists());
+        assert!(delete_folder(&folder, false), "what is gone already is no failure");
     }
 }

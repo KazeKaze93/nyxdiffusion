@@ -1,7 +1,7 @@
 import { translateAnswer } from '@/lib/i18n'
 import { inTurn } from '@/lib/inTurn'
 import { Refused } from '@/lib/refused'
-import type { Flags, OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, Texts, ComicPageEntry, RenderResult, Settings, SpecEntry } from './types'
+import type { Flags, Kept, OpenedPage, Options, PageDoc, PageImage, PageResult, Pin, Region, RecentImage, Texts, ComicPageEntry, RenderResult, Settings, SpecEntry } from './types'
 
 const BASE = '/nyxdiffusion/letter'
 
@@ -44,6 +44,11 @@ export interface SliceSettings {
 }
 
 export const api = {
+  /** What is lettered on a picture of the library, kept beside it. After the saves that are on their way. */
+  kept: (id: string) => inTurn(`letter:${id}`, () => fetch(`${BASE}/kept?id=${encodeURIComponent(id)}`).then((response) => unwrap<{ kept: Kept | null; damaged: boolean }>(response))),
+  /** Keep it, null for nothing. What the server has and is newer stays. */
+  keep: (id: string, at: number, kept: Kept | null) => inTurn(`letter:${id}`, () => post<Record<string, never>>('/kept', { id, at, kept })),
+
   options: () => fetch(`${BASE}/options`).then((response) => unwrap<Options>(response)),
 
   /** Hand an image file to the server to letter. */
@@ -93,7 +98,7 @@ export const api = {
 
   /** Write the page into the host's outputs: comic-pages/<project>/page_NN.png. */
   /** `fresh`: a page not in the comic yet. It never takes the place of another: the answer says its comic and number. */
-  exportPage: (session: string, project: string, number: number, fresh: boolean, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts }) =>
+  exportPage: (session: string, project: string, number: number, fresh: boolean, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts; settings: Settings }) =>
     post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string; kept?: Record<string, string>; project: string; number: number }>('/page/export', {
       session,
       project,
@@ -110,6 +115,9 @@ export const api = {
   /** Change the pages of a comic: what moved, old numbers to new, and the number of the page that came. */
   changeComic: (what: 'arrange' | 'duplicate' | 'delete' | 'restore', body: { project: string; order?: number[]; number?: number }) =>
     post<{ number: number | null; moved: [number, number][] }>(`/comic/${what}`, body),
+  /** Change a comic as a whole; `project` in the answer is what it is called now. */
+  wholeComic: (what: 'rename' | 'copy' | 'bin' | 'unbin' | 'tidy', body: { project?: string; name?: string; undo?: string }) =>
+    post<{ project: string; undo?: string; binned?: boolean; gone?: boolean }>(`/comic/${what}`, body),
   /** The whole comic as one file, and the pages without letters that no font has. */
   exportComic: async (project: string, as: 'pdf' | 'cbz' | 'zip') => {
     const response = await fetch(`${BASE}/comic/export?project=${encodeURIComponent(project)}&as=${as}`)

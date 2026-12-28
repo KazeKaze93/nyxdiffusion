@@ -238,6 +238,9 @@ pub(super) fn files_of(folder: &Path, id: &str) -> Vec<std::path::PathBuf> {
         images.join(format!("{id}.mp4")),
         images.join(format!("{id}.flac")),
         images.join(format!("{id}.glb")),
+        // What is lettered on it in Letter (lettered.rs).
+        crate::lettered::file(folder, id),
+        images.join(format!("{id}.letter-damaged.json")),
     ]
 }
 
@@ -711,6 +714,28 @@ impl Library {
                     };
                     let mut record = whole(rec);
                     record.get_mut("params")?.as_object_mut()?.insert("page".into(), json!({"project": comic, "number": next}));
+                    Some((id.clone(), rec.seq, record))
+                })
+                .collect();
+            if rows.is_empty() { Ok(()) } else { save(state, rows, &[]) }
+        })
+    }
+
+    /// The pictures kept from the pages of a comic, each with its page's number.
+    pub fn of_comic(&self, comic: &str) -> Result<Vec<(String, i64)>, Trouble> {
+        self.with(|state| Ok(state.in_order().filter_map(|(id, rec)| page_of(rec).filter(|(named, _)| *named == comic).map(|(_, number)| (id.clone(), number))).collect()))
+    }
+
+    /// These pictures are of these pages of `comic` from now on; None for a page that is gone.
+    pub fn link_pages(&self, comic: &str, pictures: &[(String, Option<i64>)]) -> Result<(), Trouble> {
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        self.with(|state| {
+            let rows: Vec<(String, i64, Map<String, Value>)> = pictures
+                .iter()
+                .filter_map(|(id, number)| {
+                    let rec = state.get(id)?;
+                    let mut record = whole(rec);
+                    record.get_mut("params")?.as_object_mut()?.insert("page".into(), json!({"project": comic, "number": number}));
                     Some((id.clone(), rec.seq, record))
                 })
                 .collect();
