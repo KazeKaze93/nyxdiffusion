@@ -873,3 +873,104 @@ test('[LETTER-038] a page of an earlier version opens in the present look; a fon
   const { lettering } = (await sent).postDataJSON() as { lettering: { settings: Record<string, unknown> } }
   expect([lettering.settings.font, lettering.settings.sfx_font]).toEqual(['Gone Hand', 'Gone Too'])
 })
+
+const menu = (page: Page) => page.getByRole('menu', { name: 'Comics' })
+const listed = async (page: Page) => (await menu(page).getByRole('menuitem').allInnerTexts()).map((text) => text.split('\n')[0])
+/** One of the actions on a whole comic, from its row in the list. */
+async function whole(page: Page, name: string, what: string) {
+  await strip(page).getByRole('button', { name: /^Comic: / }).click()
+  await menu(page).getByRole('button', { name: `What to do with the comic ${name}`, exact: true }).click()
+  await page.getByRole('menu', { name, exact: true }).getByRole('menuitem', { name: what, exact: true }).click()
+}
+const pictured = async (page: Page, project: string) => (await page.request.get(`/nyxdiffusion/letter/comic/thumb?project=${project}&number=1`)).status()
+
+test('[LETTER-039] a comic is renamed: the open page, its changes, Undo and the pictures of the panels go with it', async ({ page }) => {
+  await twoPages(page, 'Working')
+  await choose(page, 'Neighbour')
+  await expect(filled(page)).toHaveCount(0)
+  await put(page, 0)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await choose(page, 'Working')
+  await expect(filled(page)).toHaveCount(2)
+  await layout(page, 'Two columns').click() // a change that is not saved
+
+  await whole(page, 'Working', 'Rename')
+  const field = menu(page).getByRole('textbox', { name: 'New name of Working' })
+  await expect(field).toBeFocused()
+  await field.fill('neighbour')
+  await field.press('Enter')
+  await expect(menu(page).getByRole('alert')).toHaveText('There is already a comic of that name.')
+  // Esc leaves the field and nothing else.
+  await field.press('Escape')
+  await expect(field).toHaveCount(0)
+  await expect(menu(page)).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Stations' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await whole(page, 'Working', 'Rename')
+  await field.fill('Second title')
+  await field.press('Enter')
+  await expect(strip(page).getByRole('button', { name: 'Comic: Second_title' })).toBeVisible()
+  await expect(field).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+  expect([await saved(page, 'Working'), await saved(page, 'Second_title')]).toEqual([[], [1, 2]])
+  await page.locator('header').getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1') // as it was saved: known under the new name
+  // By the case alone, and then the engine starts anew: the panels find their pictures.
+  await whole(page, 'Second_title', 'Rename')
+  await menu(page).getByRole('textbox', { name: 'New name of Second_title' }).fill('SECOND title')
+  await page.keyboard.press('Enter')
+  await expect(strip(page).getByRole('button', { name: 'Comic: SECOND_title' })).toBeVisible()
+  await restarted(page)
+  await expect(filled(page)).toHaveCount(2)
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  expect(await kept(page, 'SECOND_title', 1)).toBe(2)
+})
+
+test('[LETTER-040] a whole comic is copied and deleted, and Undo brings it back with what was not saved', async ({ page }) => {
+  await twoPages(page, 'Chapter')
+  await whole(page, 'Chapter', 'Duplicate')
+  await expect(strip(page).getByRole('button', { name: 'Comic: Chapter_copy' })).toBeVisible()
+  await expect(tiles(page)).toHaveCount(2)
+  await expect(filled(page)).toHaveCount(2)
+
+  await layout(page, 'Two columns').click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+  await whole(page, 'Chapter_copy', 'Delete')
+  await expect(page.getByText(/^Deleted: Chapter_copy\./)).toBeVisible()
+  await expect(strip(page).getByRole('button', { name: 'Comic: Chapter_copy' })).toHaveCount(0)
+  expect([await saved(page, 'Chapter_copy'), await saved(page, 'Chapter')]).toEqual([[], [1, 2]])
+  await page.getByRole('status').or(page.getByRole('region')).getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await expect(strip(page).getByRole('button', { name: 'Comic: Chapter_copy' })).toBeVisible()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  expect(await saved(page, 'Chapter_copy')).toEqual([1, 2])
+  await expect(layout(page, 'Two columns')).toHaveAttribute('aria-checked', 'true')
+
+  // Another than the open one: the page stays where it is.
+  await whole(page, 'Chapter', 'Delete')
+  await expect(page.getByText(/^Deleted: Chapter\./)).toBeVisible()
+  await expect(strip(page).getByRole('button', { name: 'Comic: Chapter_copy' })).toBeVisible()
+  await expect(filled(page)).toHaveCount(2)
+  expect(await pictured(page, 'Chapter')).toBe(404)
+})
+
+test('[LETTER-041] the first comic with nothing on its page does not stay in the list', async ({ page }) => {
+  await comic(page, 'comic')
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await choose(page, 'Named')
+  await expect.poll(() => saved(page, 'comic')).toEqual([])
+  await strip(page).getByRole('button', { name: 'Comic: Named' }).click()
+  await expect.poll(() => listed(page)).not.toContain('comic')
+  await page.keyboard.press('Escape')
+  // With a picture on it, it stays.
+  await choose(page, 'comic')
+  await put(page, 0)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await choose(page, 'Named')
+  await strip(page).getByRole('button', { name: 'Comic: Named' }).click()
+  expect(await listed(page)).toContain('comic')
+})

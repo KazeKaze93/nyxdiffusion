@@ -292,6 +292,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
         copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default() };
     library::clear_aside(&data_folder);
+    comics::clear_aside(&data_folder);
     if shared.edits.watched() {
         watch_edits(&shared);
     }
@@ -1334,9 +1335,56 @@ async fn comic_exported(shared: &Shared, mut asked: std::collections::HashMap<St
     }
 }
 
+/// A change of a whole comic, None when `what` is one of its pages: rename {name}, copy, bin,
+/// unbin {undo}, tidy (the first comic, gone when nothing was put into it). Answers the comic's
+/// name from now on; bin what brings it back and whether the Recycle Bin has it.
+fn whole_comic(library: &library::Library, root: &std::path::Path, what: &str, project: &str, given: &serde_json::Map<String, Value>) -> Result<Option<(u16, Value)>, library::Trouble> {
+    let comic = comics::Comic::new(root, project);
+    let refused = |(status, why): comics::Refused| Ok(Some((status, json!({"error": why}))));
+    let text = |key: &str| given.get(key).and_then(Value::as_str).unwrap_or("");
+    match what {
+        "rename" => {
+            let pictures: Vec<(String, Option<i64>)> = library.of_comic(project)?.into_iter().map(|(id, number)| (id, Some(number))).collect();
+            match comic.rename(text("name")) {
+                Ok(name) => {
+                    library.link_pages(&name, &pictures)?;
+                    Ok(Some((200, json!({"project": name}))))
+                }
+                Err(why) => refused(why),
+            }
+        }
+        "copy" => match comic.copy() {
+            Ok(name) => Ok(Some((200, json!({"project": name})))),
+            Err(why) => refused(why),
+        },
+        "bin" => {
+            let pictures = library.of_comic(project)?;
+            match comic.bin(&pictures) {
+                Ok((undo, binned)) => {
+                    library.link_pages(project, &pictures.into_iter().map(|(id, _)| (id, None)).collect::<Vec<_>>())?;
+                    Ok(Some((200, json!({"project": project, "undo": undo, "binned": binned}))))
+                }
+                Err(why) => refused(why),
+            }
+        }
+        "unbin" => match comics::unbin(root, text("undo")) {
+            Ok((name, pictures)) => {
+                library.link_pages(&name, &pictures)?;
+                Ok(Some((200, json!({"project": name}))))
+            }
+            Err(why) => refused(why),
+        },
+        "tidy" => {
+            let blank = comic.blank() && library.of_comic(project)?.is_empty();
+            Ok(Some((200, json!({"gone": blank && comic.bin(&[]).is_ok()}))))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// POST /letter/comic/{arrange, duplicate, delete, restore} {project, order or number}: answers
 /// what moved, [[old, new], ...], and the number of the page that came (a copy, one brought back).
-/// The library's pictures kept from pages follow their pages.
+/// The library's pictures kept from pages follow their pages. The whole comic: `whole_comic`.
 async fn comic_change(State(shared): State<Shared>, axum::extract::Path(what): axum::extract::Path<String>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
     let project = comics::slug(given.get("project").and_then(Value::as_str).unwrap_or(""));
@@ -1345,6 +1393,9 @@ async fn comic_change(State(shared): State<Shared>, axum::extract::Path(what): a
         // One change at a time: two would number the same files.
         static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(answer) = whole_comic(library, &root, &what, &project, &given)? {
+            return Ok(answer);
+        }
         let comic = comics::Comic::new(&root, &project);
         let number = given.get("number").and_then(Value::as_i64).unwrap_or(0);
         let mut links = std::collections::BTreeMap::new();

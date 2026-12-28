@@ -212,6 +212,12 @@ interface State {
   restorePage: () => Promise<void>
   /** Open another comic by its name, or start one; a page not saved yet goes into it instead. */
   chooseComic: (name: string) => Promise<void>
+  /** Another name for a whole comic; the open page and the steps of Undo go with it. Says why not, or ''. */
+  renameComic: (project: string, name: string) => Promise<string>
+  /** A copy of a whole comic, opened. */
+  copyComic: (project: string) => Promise<void>
+  /** A whole comic into the Recycle Bin, with Undo in the notice. */
+  deleteComic: (project: string) => Promise<void>
   /** Put a voice box or a form into a box drawn on the image and open the field for its text. */
   addBox: (kind: 'voice' | 'card', box: Box) => void
   /** A bubble, voice box or form in a panel of the page, for the placement engine to place once it has its text. */
@@ -385,6 +391,22 @@ export const comicNamed = (comics: { project: string }[], name: string) => {
   const project = folderName(name)
   const there = comics.map((entry) => entry.project)
   return there.includes(project) ? project : there.find((entry) => entry.toLowerCase() === project.toLowerCase()) ?? project
+}
+
+/** The folder of a comic in a path, or in a text with paths, after the comic was named otherwise. */
+const inComic = (text: string, from: string, to: string) => text.replace(new RegExp(`(comic-pages[\\\\/]+)${from}(?=[\\\\/])`, 'gu'), (_, before: string) => before + to)
+/** The page with the pictures its comic keeps where they are now. */
+function pageOf(page: PageDoc, from: string, to: string): PageDoc {
+  const moved = <T extends PageImage>(image: T): T => {
+    const { kept } = image as PageImage & { kept?: string }
+    return { ...image, ...(image.path ? { path: inComic(image.path, from, to) } : {}), ...(kept ? { kept: inComic(kept, from, to) } : {}) }
+  }
+  return {
+    ...page,
+    project: folderName(page.project) === from ? to : page.project,
+    panels: Object.fromEntries(Object.entries(page.panels).map(([id, fill]) => [id, moved(fill)])),
+    tray: page.tray.map(moved),
+  }
 }
 
 /** Which picture a panel shows: its file. One with no file yet is known by its session, and is not opened again under another. */
@@ -974,6 +996,24 @@ export const useStore = create<State>((set, get) => {
       await get().loadComics()
       return null
     }
+  }
+
+  /** What a comic held is gone from the steps of Undo and from what is known of each page. */
+  const forgetComic = (project: string) => {
+    for (const entry of [...past, ...future]) if (entry.savedAs?.project === project) entry.savedAs = null
+    set((state) => ({
+      signs: Object.fromEntries(Object.entries(state.signs).filter(([key]) => key.slice(0, key.lastIndexOf('/')) !== project)),
+      savedAs: state.savedAs?.project === project ? null : state.savedAs,
+      deletedFrom: state.deletedFrom === project ? null : state.deletedFrom,
+    }))
+  }
+
+  /** The comic a first try is saved into does not stay in the list with nothing on its pages. */
+  const tidied = async (left: string) => {
+    if (left !== NEW_PAGE.project || folderName(get().page.project) === left || !(get().comics ?? []).some((entry) => entry.project === left)) return
+    if (!(await api.wholeComic('tidy', { project: left })).gone) return
+    forgetComic(left)
+    await get().loadComics()
   }
 
   return {
@@ -2181,16 +2221,90 @@ export const useStore = create<State>((set, get) => {
     chooseComic: (name) =>
       inTurn(async () => {
         const state = get()
+        const left = folderName(state.page.project)
         // A page not saved yet goes into the comic chosen; else the comic opens at its first page.
         if (!state.savedAs && pageChanged(state)) {
           const place = await nextPlace(name)
           set((now) => ({ page: { ...now.page, ...place } }))
+          await tidied(left)
           return
         }
         const project = comicNamed(state.comics ?? [], name)
         const first = (state.comics ?? []).find((entry) => entry.project === project)
         if (first) await get().openSaved(project, first.number)
         else if (await get().keepOpen()) await blankPage(project, 1)
+        await tidied(left)
+      }),
+
+    renameComic: async (project, name) => {
+      let why = ''
+      await inTurn(async () => {
+        await saving
+        await settled()
+        try {
+          const { project: next } = await api.wholeComic('rename', { project, name })
+          if (next === project) return
+          for (const entry of [...past, ...future]) {
+            if (entry.page) entry.page = pageOf(entry.page, project, next)
+            if (entry.savedAs?.project === project) entry.savedAs = { ...entry.savedAs, project: next }
+          }
+          set((state) => ({
+            page: pageOf(state.page, project, next),
+            savedAs: state.savedAs?.project === project ? { ...state.savedAs, project: next } : state.savedAs,
+            deletedFrom: state.deletedFrom === project ? next : state.deletedFrom,
+            // What a page held is known by where its pictures are.
+            signs: Object.fromEntries(
+              Object.entries(state.signs).map(([key, sign]) => {
+                const at = key.lastIndexOf('/')
+                return [key.slice(0, at) === project ? `${next}${key.slice(at)}` : key, inComic(sign, project, next)]
+              }),
+            ),
+          }))
+          window.dispatchEvent(new Event('nyx:comic-pages'))
+        } catch (error) {
+          why = error instanceof Error ? error.message : String(error)
+        }
+        await get().loadComics()
+      })
+      return why
+    },
+
+    copyComic: (project) =>
+      inTurn(async () => {
+        // What is not saved on the open page belongs into its copy too.
+        if (folderName(get().page.project) === project && !(await get().keepOpen())) return
+        const { project: copy } = await api.wholeComic('copy', { project })
+        await get().loadComics()
+        const first = (get().comics ?? []).find((entry) => entry.project === copy)
+        if (first) await get().openSaved(copy, first.number)
+      }),
+
+    deleteComic: (project) =>
+      inTurn(async () => {
+        const open = folderName(get().page.project) === project
+        // Saved first: Undo brings the comic back with what was on the page.
+        if (open && !(await get().keepOpen())) return
+        const place = [...new Set((get().comics ?? []).map((entry) => entry.project))].indexOf(project)
+        const { undo, binned } = await api.wholeComic('bin', { project })
+        forgetComic(project)
+        await get().loadComics()
+        window.dispatchEvent(new Event('nyx:comic-pages'))
+        if (open) {
+          const left = [...new Set((get().comics ?? []).map((entry) => entry.project))]
+          const next = (get().comics ?? []).find((entry) => entry.project === (left[place] ?? left[left.length - 1]))
+          if (next) await loadSaved(next.project, next.number)
+          else await blankPage(NEW_PAGE.project, 1)
+        }
+        const notice = binned ? t('Deleted: {0}. It is in the Recycle Bin.', project) : t('Deleted: {0}.', project)
+        const run = () =>
+          void inTurn(async () => {
+            const back = await api.wholeComic('unbin', { undo })
+            await get().loadComics()
+            window.dispatchEvent(new Event('nyx:comic-pages'))
+            const first = (get().comics ?? []).find((entry) => entry.project === back.project)
+            if (open && first && get().source === 'page') await get().openSaved(back.project, first.number)
+          })
+        useWorks.setState({ error: '', notice, noticeUndo: undo ? { notice, run } : null })
       }),
 
     openSpec: async (path, page) => {

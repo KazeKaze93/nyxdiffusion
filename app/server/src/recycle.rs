@@ -43,7 +43,9 @@ pub fn delete(paths: &[PathBuf], bin: bool) -> Vec<PathBuf> {
         }
     } else {
         for path in paths {
-            let _ = std::fs::remove_file(path);
+            // A folder whole (a comic); a link to one is a file here, and what it leads to stays.
+            let folder = std::fs::symlink_metadata(path).is_ok_and(|about| about.is_dir());
+            let _ = if folder { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) };
         }
     }
     paths.iter().filter(|path| is_there(path)).cloned().collect()

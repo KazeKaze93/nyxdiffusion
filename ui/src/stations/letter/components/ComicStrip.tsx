@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { ArrowLeft, ArrowRight, ChevronDown, Copy, MoreHorizontal, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 
 import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
@@ -98,6 +98,119 @@ function PageTile({ entry, index, count, open, changed, ordering }: { entry: Com
   )
 }
 
+const FIELD = 'h-7 min-w-0 flex-1 rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text placeholder:text-faint'
+
+/** A saved comic in the list: a click opens it, its menu names it otherwise, copies and deletes it. */
+function ComicRow({ project, count, open, onOpen, onDone }: { project: string; count: number; open: boolean; onOpen: () => void; onDone: () => void }) {
+  const [menu, setMenu] = useState(false)
+  const [name, setName] = useState<string | null>(null)
+  const [why, setWhy] = useState('')
+  const [busy, setBusy] = useState(false)
+  const row = useRef<HTMLButtonElement>(null)
+  const { renameComic, copyComic, deleteComic } = useStore.getState()
+  const act = (work: () => void) => () => {
+    setMenu(false)
+    onDone()
+    work()
+  }
+  const back = () => {
+    setName(null)
+    setWhy('')
+    setTimeout(() => row.current?.focus(), 0)
+  }
+  if (name !== null)
+    return (
+      <form
+        className="flex flex-col gap-1 p-1"
+        onSubmit={async (event) => {
+          event.preventDefault()
+          if (!name.trim() || busy) return
+          setBusy(true)
+          const refused = await renameComic(project, name)
+          setBusy(false)
+          if (refused) setWhy(refused)
+          else back()
+        }}
+      >
+        <span className="flex items-center gap-1.5">
+          <input
+            autoFocus
+            data-rename
+            value={name}
+            maxLength={60}
+            aria-label={t('New name of {0}', project)}
+            aria-invalid={!!why}
+            spellCheck={false}
+            onFocus={(event) => event.target.select()}
+            onChange={(event) => {
+              setName(event.target.value)
+              setWhy('')
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return
+              // Only the field is left; the list stays.
+              event.preventDefault()
+              event.stopPropagation()
+              back()
+            }}
+            className={FIELD}
+          />
+          <button type="submit" disabled={!name.trim() || busy} className="h-7 shrink-0 rounded border border-cl-border bg-cl-raised px-2 text-xs hover:border-cl-muted disabled:text-disabled-foreground">
+            {t('Rename')}</button>
+        </span>
+        {why && <span role="alert" className="text-2xs text-cl-danger">{why}</span>}
+      </form>
+    )
+  return (
+    <div
+      className="group flex items-center"
+      onContextMenu={(event) => {
+        event.preventDefault()
+        setMenu(true)
+      }}
+    >
+      <button
+        ref={row}
+        type="button"
+        role="menuitem"
+        onClick={onOpen}
+        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+      >
+        <span title={project} className={`min-w-0 flex-1 truncate ${open ? 'font-semibold' : ''}`}>{project}</span>
+        <span className="text-2xs tabular-nums text-muted-foreground">{count}</span>
+      </button>
+      <Popover.Root open={menu} onOpenChange={setMenu}>
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            aria-label={t('What to do with the comic {0}', project)}
+            aria-haspopup="menu"
+            className={`flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring ${menu ? 'bg-accent' : ''}`}
+          >
+            <MoreHorizontal className="size-3.5" aria-hidden />
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content role="menu" aria-label={project} side="right" align="start" sideOffset={6} collisionPadding={8} className={MENU} onCloseAutoFocus={(event) => name !== null && event.preventDefault()}>
+            <MenuItem
+              icon={<Pencil className="size-3.5" aria-hidden />}
+              onClick={() => {
+                setMenu(false)
+                setName(project)
+              }}
+            >
+              {t('Rename')}</MenuItem>
+            <MenuItem icon={<Copy className="size-3.5" aria-hidden />} onClick={act(() => void copyComic(project))}>
+              {t('Duplicate')}</MenuItem>
+            <MenuItem danger icon={<Trash2 className="size-3.5" aria-hidden />} onClick={act(() => void deleteComic(project))}>
+              {t('Delete')}</MenuItem>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    </div>
+  )
+}
+
 /** Which comic it is: the saved ones to open, and a field to start another. */
 function ComicName() {
   const [open, setOpen] = useState(false)
@@ -125,13 +238,13 @@ function ComicName() {
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content role="menu" aria-label={t('Comics')} side="top" align="start" sideOffset={6} collisionPadding={8} className={`${MENU} w-60`}>
+        <Popover.Content role="menu" aria-label={t('Comics')} side="top" align="start" sideOffset={6} collisionPadding={8} className={`${MENU} w-60`}
+          // Escape in the field of another name leaves the field alone.
+          onEscapeKeyDown={(event) => event.target instanceof Element && event.target.closest('[data-rename]') && event.preventDefault()}
+        >
           <div className="scroll-thin flex max-h-60 flex-col overflow-y-auto">
             {names.map((entry) => (
-              <MenuItem key={entry} onClick={() => choose(entry)}>
-                <span className={`min-w-0 flex-1 truncate ${entry === project ? 'font-semibold' : ''}`}>{entry}</span>
-                <span className="text-2xs tabular-nums text-muted-foreground">{(comics ?? []).filter((page) => page.project === entry).length}</span>
-              </MenuItem>
+              <ComicRow key={entry} project={entry} open={entry === project} count={(comics ?? []).filter((page) => page.project === entry).length} onOpen={() => choose(entry)} onDone={() => setOpen(false)} />
             ))}
           </div>
           <form
@@ -148,7 +261,7 @@ function ComicName() {
               placeholder={t('Name of a new comic')}
               spellCheck={false}
               onChange={(event) => setName(event.target.value)}
-              className="h-7 min-w-0 flex-1 rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text placeholder:text-faint"
+              className={FIELD}
             />
             <button type="submit" disabled={!name.trim()} className="h-7 shrink-0 rounded border border-cl-border bg-cl-raised px-2 text-xs hover:border-cl-muted disabled:text-disabled-foreground">
               {t('New')}</button>

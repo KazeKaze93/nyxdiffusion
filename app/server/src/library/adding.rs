@@ -721,6 +721,28 @@ impl Library {
         })
     }
 
+    /// The pictures kept from the pages of a comic, each with its page's number.
+    pub fn of_comic(&self, comic: &str) -> Result<Vec<(String, i64)>, Trouble> {
+        self.with(|state| Ok(state.in_order().filter_map(|(id, rec)| page_of(rec).filter(|(named, _)| *named == comic).map(|(_, number)| (id.clone(), number))).collect()))
+    }
+
+    /// These pictures are of these pages of `comic` from now on; None for a page that is gone.
+    pub fn link_pages(&self, comic: &str, pictures: &[(String, Option<i64>)]) -> Result<(), Trouble> {
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        self.with(|state| {
+            let rows: Vec<(String, i64, Map<String, Value>)> = pictures
+                .iter()
+                .filter_map(|(id, number)| {
+                    let rec = state.get(id)?;
+                    let mut record = whole(rec);
+                    record.get_mut("params")?.as_object_mut()?.insert("page".into(), json!({"project": comic, "number": number}));
+                    Some((id.clone(), rec.seq, record))
+                })
+                .collect();
+            if rows.is_empty() { Ok(()) } else { save(state, rows, &[]) }
+        })
+    }
+
     /// `Library.take_back`: delete a version of a picture while it is still its newest one;
     /// says whether it did.
     pub fn take_back(&self, version: &str, parent: &str) -> Result<bool, Trouble> {
