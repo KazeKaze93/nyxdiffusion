@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -437,6 +438,55 @@ class SamplingAddonsTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as raised:
             self.sampling.apply("m", {"soft-light:double": {"times": 2, "fast": False}}, helpers={"patch_replace": None})
         self.assertIn("Double from the add-on “Calm things” failed", str(raised.exception))
+
+    def test_code_that_ends_the_engine_is_said_and_the_rest_goes_on(self):
+        """[ADDON-006] sys.exit() in an add-on's code is no Exception: it ended the engine at every start."""
+        answer = self.stage(self.addon([CODE], "import sys\nsys.exit(3)\n", permissions=["code"]))
+        status, done = self.works.answer_addon_confirm({"token": answer["token"], "trust": True})
+        self.assertEqual(status, 200)
+        self.assertIn("sampling/double.py could not be loaded", done["addons"][0]["failed"])
+        self.assertTrue(done["addons"][0]["on"])  # the engine goes on, so it may stay
+
+    def test_an_add_on_that_broke_the_start_is_left_out_of_the_next(self):
+        """[ADDON-007] An add-on whose code crashed the engine as it was loaded was loaded at every start: the program could not be opened any more."""
+        from nyxdiffusion import addons
+
+        answer = self.stage(self.addon([CODE], DOUBLE, permissions=["code"]))
+        self.works.answer_addon_confirm({"token": answer["token"], "trust": True})
+        self.works.library.close()
+        code = os.path.join(self.folder, "addons", "soft-light", "sampling", "double.py")
+        with open(code, "w") as handle:
+            handle.write("import os\nos._exit(7)\n")
+        state_path = os.path.join(self.folder, "addons.json")
+        with open(state_path) as handle:
+            state = json.load(handle)
+        state["trusted"]["soft-light"] = addons.code_hash(os.path.join(self.folder, "addons", "soft-light"))
+        with open(state_path, "w") as handle:
+            json.dump(state, handle)
+        # An engine of its own each time, as the program starts one.
+        script = ("import json, sys; from nyxdiffusion.web import Works; from nyxdiffusion.host import FakeHost\n"
+                  "works = Works(FakeHost(), sys.argv[1])\n"
+                  "one = works.answer_addons()[1]['addons'][0]\n"
+                  "print(json.dumps([one['on'], one['trusted'], one['failed'], works.answer_options()[1].get('stoppedAddons')]))")
+        start = lambda: subprocess.run([sys.executable, "-c", script, self.folder], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),  # noqa: E731
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120)
+        self.assertEqual(start().returncode, 7)
+        second = start()
+        self.assertEqual(second.returncode, 0)
+        on, trusted, why, named = json.loads(second.stdout.decode().strip().splitlines()[-1])
+        self.assertEqual((on, trusted, named), (False, True, ["Calm things"]))
+        self.assertIn("so it was switched off", why)
+        # Said in Add-ons for as long as it is off, at the start only once.
+        third = json.loads(start().stdout.decode().strip().splitlines()[-1])
+        self.assertEqual((third[0], third[2], third[3]), (False, why, []))
+        # Mended and switched on again it is as any other.
+        with open(code, "w") as handle:
+            handle.write(DOUBLE)
+        works = Works(self.works.host, self.folder)
+        self.addCleanup(works.library.close)
+        one = works.answer_addon_switch({"id": "soft-light", "on": True, "trust": True})[1]["addons"][0]
+        self.assertEqual((one["on"], one["failed"]), (True, ""))
+        self.assertIn("soft-light:double", self.sampling.order())
 
     def test_an_update_with_code_asks_again(self):
         answer = self.stage(self.addon([CODE], DOUBLE, permissions=["code"]))

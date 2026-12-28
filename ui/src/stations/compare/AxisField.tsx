@@ -5,7 +5,7 @@ import { SMALL_OUTLINE } from '@/components/ui/button'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { Select, ToggleGroup } from '@/components/ui/controls'
 import { WordsField } from '@/components/WordsField'
-import { LORA_WEIGHTS, UNCHANGED, numberProblem, valuesOfAxis } from '@/lib/axes'
+import { LORA_WEIGHTS, UNCHANGED, blocksProblem, numberProblem, valuesOfAxis } from '@/lib/axes'
 import { t } from '@/lib/i18n'
 import { axisChoice, listedOptions, numberSettings, samplingAxisProblem } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
@@ -298,7 +298,7 @@ function AxisValues({ which, label, cardTitles, allTitles }: { which: AxisKey; l
     return (
       <>
         <WhichLora which={which} />
-        <ValueChips label={label} values={values} onChange={put} known={options?.loraBlocks?.presets ?? NO_PRESETS} placeholder="1,0,0,0,0.5…" />
+        <ValueChips label={label} values={values} onChange={put} known={options?.loraBlocks?.presets ?? NO_PRESETS} problemOf={(value) => blocksProblem(value, (options?.loraBlocks?.presets ?? NO_PRESETS).map((preset) => preset.value))} placeholder="1,0,0,0,0.5…" />
       </>
     )
   const limits = form.kind === 'lora' ? LORA_WEIGHTS : (options?.limits[form.kind] as [number, number] | undefined)

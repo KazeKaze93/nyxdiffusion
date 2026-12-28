@@ -9,6 +9,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from . import lora_blocks, sampling
+from .cards import named
 from .words import join as join_words
 
 MAX_VALUES = 100   # on one axis
@@ -177,6 +178,39 @@ def same(axis, other):
     if axis["kind"] == "replace":
         return axis["values"][0]["replace"][0] == other["values"][0]["replace"][0]
     return axis["kind"] not in TWICE
+
+
+def gone(given, picks, card_of, loras=(), samplers=(), schedulers=(), models=()):
+    # type: (Any, Any, Callable[[Dict[str, str]], Optional[Dict[str, str]]], Any, Any, Any, Any) -> str
+    """What an axis as the page gave it names and this host no longer has: a checkpoint, a
+    sampler, a schedule, a sampling option, a LoRA, a card of `picks` the axis goes over; "" for
+    nothing. Left out in silence, the others would move up into its place on the plot."""
+    if not isinstance(given, dict):
+        return ""
+    kind = given.get("kind")
+    have = {"model": models, "sampler": samplers, "scheduler": schedulers}.get(kind) if isinstance(kind, str) else None
+    if have is not None:
+        return next((raw.strip() for raw in _values(given.get("values")) if isinstance(raw, str) and raw.strip() and raw.strip() not in have), "")
+    if kind in ("lora", "lora_blocks"):
+        name = given.get("lora")
+        return name if isinstance(name, str) and name and name not in loras else ""
+    if kind == "sampling":
+        option = given.get("option")
+        if option is not None:
+            return option if isinstance(option, str) and option and not sampling.known(option) else ""
+        return next((raw.strip() for raw in _values(given.get("values")) if isinstance(raw, str) and raw.strip() not in ("", NOTHING) and _option_named(raw) is None), "")
+    if kind in ("cards", "without"):
+        for pick in picks if isinstance(picks, list) else []:
+            if card_gone(pick, card_of) and (kind == "without" or named(pick["name"], str(pick.get("source") or ""))[0].lower() == str(given.get("category") or "").lower()):
+                return pick["name"]
+    return ""
+
+
+def card_gone(pick, card_of):
+    # type: (Any, Callable[[Dict[str, str]], Optional[Dict[str, str]]]) -> bool
+    """Whether a card of a request is in no pack any more."""
+    return (isinstance(pick, dict) and isinstance(pick.get("name"), str) and isinstance(pick.get("source"), str)
+            and card_of(pick) is None)
 
 
 def clean_axis(given, request, card_of, limits, samplers, loras=(), schedulers=(), models=()):

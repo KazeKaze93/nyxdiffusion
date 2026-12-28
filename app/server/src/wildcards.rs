@@ -8,7 +8,8 @@
 //!
 //! A job of kind "sheet" or "like" whose words draw anything gets "cells": a request for each
 //! picture, its seed the sheet's plus its number, its words drawn, the cards drawn in "drawn".
-//! A "matrix" job's cells are drawn each with its own seed. The engine then only makes them.
+//! A "matrix" job's cells are drawn by their seed alone, so cells of one
+//! seed have the same words. The engine then only makes them.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -715,14 +716,6 @@ fn library_truthy(value: &Value) -> bool {
     crate::library::truthy(Some(value))
 }
 
-/// The number of a cell of an X/Y/Z plot: along X, then Y, then Z.
-fn place_of(cell: &Map<String, Value>) -> Option<i128> {
-    let matrix = cell.get("matrix")?.as_object()?;
-    let at = |key: &str| matrix.get(key).and_then(Value::as_i64).unwrap_or(0) as i128;
-    let many = |key: &str| matrix.get(key).and_then(Value::as_array).map_or(1, |values| values.len().max(1)) as i128;
-    Some(at("x") + many("xs") * (at("y") + many("ys") * at("z")))
-}
-
 /// A job's request as the engine is to make it: a sheet's (or a sheet like a picture's) whose
 /// words draw gets "cells", one drawn request for each of its `total` pictures; a sheet with
 /// axes has each of its cells drawn. Any other job is left as it is.
@@ -731,12 +724,12 @@ pub fn expand_job(kind: &str, request: &mut Map<String, Value>, total: i64, sour
     match kind {
         "matrix" => {
             if let Some(Value::Array(cells)) = request.get_mut("cells") {
-                for (number, cell) in cells.iter_mut().enumerate() {
+                for cell in cells.iter_mut() {
                     if let Value::Object(given) = cell {
                         let seed = seed_of(given.get("seed"));
-                        // By its place on the plot: a picture made later draws what it would have.
-                        let number = place_of(given).unwrap_or(number as i128);
-                        *given = drawn(given, seed, number, &mut read);
+                        // One draw for all the cells of a seed: they differ by their axes alone,
+                        // and a picture made later draws what the others have.
+                        *given = drawn(given, seed, 0, &mut read);
                     }
                 }
             }

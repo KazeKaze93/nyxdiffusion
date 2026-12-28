@@ -6718,6 +6718,13 @@
   "The folder has {0} already; NyxDiffusion does not write over a file.": "文件夹中已有 {0}；NyxDiffusion 不会覆盖文件。",
   "The LoRA {0} is not here: left out.": "LoRA {0} 不在这里：已略去。",
   "the merge {0}": "融合 {0}",
-  "The prediction type set in Generate ({0}) is used in the trials only: the file keeps the one of the first checkpoint.": "「生成」中设置的预测类型（{0}）只用于试图：文件保留第一个大模型的类型。"
+  "The prediction type set in Generate ({0}) is used in the trials only: the file keeps the one of the first checkpoint.": "「生成」中设置的预测类型（{0}）只用于试图：文件保留第一个大模型的类型。",
+  "“{0}” is neither a preset nor a list of 12, 17, 20 or 26 numbers.": "“{0}”既不是预设，也不是 12、17、20 或 26 个数字的列表。",
+  "The add-on “{0}” kept the program from starting and was switched off. Add-ons says why.": "附加组件“{0}”导致程序无法启动，已被关闭。原因见“附加组件”。",
+  "The code of an add-on or a library asked the engine to end. The engine goes on, this job does not.": "附加组件或库的代码要求结束引擎。引擎继续运行，此任务已停止。",
+  "The engine stopped, or was closed, while the code of this add-on was being loaded, so it was switched off. Switch it on to try again, or look for a newer version.": "加载此附加组件的代码时，引擎停止或被关闭，因此已将其关闭。可以重新打开再试一次，或查找更新的版本。",
+  "The file {0} is too large: at most 1 MB.": "文件 {0} 过大：最多 1 MB。",
+  "The style “{0}” of this plot is not here any more. Bring its pack back, or make a new plot.": "此 X/Y/Z plot 中的样式“{0}”已不存在。请恢复其样式包，或制作新的 X/Y/Z plot。",
+  "An axis of this plot needs “{0}”, which is not here any more. Bring it back, or make a plot without it.": "某个轴需要“{0}”，但它已不存在。请恢复它，或制作不含它的 X/Y/Z plot。"
  }
 }

@@ -66,7 +66,7 @@ import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedResto
 import { isSet, type Seed } from '@/lib/seeds'
 import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
-import { placeWords, requestAt } from '@/lib/axes'
+import { placeWords, requestAt, valuesOfAxis } from '@/lib/axes'
 import { play } from '@/lib/sounds'
 import { arranged, named, shown, withPlace, type Arranged, type PlaceName } from '@/lib/layout'
 import { everyStation, movedPin, withPin, type KnownStation, type StationRow } from '@/lib/addonStations'
@@ -2057,7 +2057,12 @@ ${one.name}`, one])) } }))
       const plot = get().matrixAsked[id]
       if (!plot?.sent) return
       try {
-        const sent = { ...plot.sent, request: { ...plot.sent.request, seed: -1 } }
+        // A Seed axis is the plot's own seeds: as many new ones.
+        const anew = (axis: unknown) => {
+          const { kind, values } = (axis ?? {}) as { kind?: string; values?: string }
+          return kind === 'seed' ? { kind, values: valuesOfAxis({ kind, values: values ?? '' }).map(() => String(Math.floor(Math.random() * 2 ** 31))).join('\n') } : axis
+        }
+        const sent = { ...plot.sent, x: anew(plot.sent.x), y: anew(plot.sent.y), z: anew(plot.sent.z), request: { ...plot.sent.request, seed: -1 } } as typeof plot.sent
         const { job, sheet, seed } = await api.matrix(sent)
         set({ matrixAsked: keepPlot(get().matrixAsked, sheet, { ...plot, sent: { ...sent, request: { ...sent.request, seed } } }) })
         started(job)
@@ -2186,7 +2191,10 @@ ${one.name}`, one])) } }))
         // What can be taken off is not taken from the last batch: it was taken off since, or never kept.
         const fresh = withoutExtras({ ...options.settings, negative: await ownNegative(options.settings), cards: [], prompt: '', refs: [], controls: [] })
         const { request, missing } = kept ? await putBack(kept, fresh, options) : { request: storedRestore() ? fresh : { ...fresh, ...options.defaults, cards: [], prompt: '', refs: [], controls: [] }, missing: [] }
-        if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
+        // An add-on that kept the program from starting was left out of this start.
+        const stopped = options.stoppedAddons ?? []
+        if (stopped.length) set({ notice: t('The add-on “{0}” kept the program from starting and was switched off. Add-ons says why.', stopped.join(', ')) })
+        else if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
         set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
         words.forget()
         if (starting) set({ error: '' })

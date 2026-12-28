@@ -1583,7 +1583,7 @@ class AxesTest(Temp):
                           ("a cat at Night, Night park", "Night sky", "a cat at Night")])
         self.assertEqual(pictures[0]["params"]["matrix"]["xname"], "Prompt S/R")
         names = works.host.schedulers()[:2]
-        pictures = self.matrix(works, x={"kind": "scheduler", "values": names + ["nope"]}, y={"kind": "model", "values": "fake-b\nfake-a\nfake-b"})
+        pictures = self.matrix(works, x={"kind": "scheduler", "values": names}, y={"kind": "model", "values": "fake-b\nfake-a\nfake-b"})
         self.assertEqual([(p["params"]["scheduler"], p["params"]["model"]) for p in pictures],
                          [(names[0], "fake-b"), (names[1], "fake-b"), (names[0], "fake-a"), (names[1], "fake-a")])
         pictures = self.matrix(works, x={"kind": "seed", "values": "5\n-1\n5\n99999999999999999999"})
@@ -1594,6 +1594,27 @@ class AxesTest(Temp):
         pictures = self.matrix(works, x={"kind": "seed", "values": ["12345678901234567890", 18446744073709551557, " 9007199254740993 ", "9" * 5000]})
         self.assertEqual([p["params"]["seed"] for p in pictures], [12345678901234567890, 18446744073709551557, 9007199254740993])
         self.assertGreaterEqual(seeds[1], 0)
+
+    def test_a_plot_whose_value_is_gone_is_refused_and_names_it(self):
+        """[PLOT-005] A checkpoint, LoRA or style of an axis that was gone was left out in silence: the missing pictures went under the wrong headings, New seed made a smaller plot."""
+        works = Works(FakeHost(), self.folder, self.packs())
+        here, park, gone = works.host.models()[0], {"source": "one.csv", "name": "SCENE_Park"}, {"source": "one.csv", "name": "SCENE_Gone"}
+        steps = {"kind": "steps", "values": "10\n20"}
+        for name, axis, cards in (("gone.safetensors", {"kind": "model", "values": [here, "gone.safetensors"]}, []),
+                                  ("Gone sampler", {"kind": "sampler", "values": "Euler\nGone sampler"}, []),
+                                  ("Gone schedule", {"kind": "scheduler", "values": [works.host.schedulers()[0], "Gone schedule"]}, []),
+                                  ("gone_lora", {"kind": "lora", "lora": "gone_lora", "values": "0.5\n1"}, []),
+                                  ("gone option", {"kind": "sampling", "values": "-\ngone option"}, []),
+                                  ("SCENE_Gone", {"kind": "cards", "category": "SCENE"}, [park, gone]),
+                                  ("SCENE_Gone", {"kind": "without"}, [park, gone])):
+            for more in ({}, {"sheet": "a" * 32, "places": [[1, 1, 0]]}):
+                status, answer = works.answer_matrix(dict(more, request={"prompt": "1girl", "seed": 7, "cards": cards}, x=axis, y=steps))
+                self.assertEqual(status, 400, (axis, more))
+                self.assertIn("“%s”" % name, answer["error"])
+        # A style that is gone and on no axis hinders only what is made into a plot that had it.
+        ask = lambda **more: works.answer_matrix(dict(more, request={"prompt": "1girl", "seed": 7, "cards": [park, gone]}, x=steps))[0]  # noqa: E731
+        self.assertEqual((ask(sheet="a" * 32, places=[[1, 0, 0]]), ask()), (400, 200))
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
 
     def test_the_pictures_a_plot_lacks_are_made_into_it(self):
         works = Works(FakeHost(), self.folder, self.packs())
@@ -1720,7 +1741,7 @@ class AxesTest(Temp):
         # Options side by side, by key or label, each at the request's settings or its defaults;
         # "-" is the request as it is. An option with no number to vary goes off and on.
         status, answer = works.answer_matrix({"request": {"prompt": "1girl", "seed": 3, "sampling": {"freeu": {"b1": 1.1}}},
-                                              "x": {"kind": "sampling", "values": ["-", "FreeU", "pag", "nothing", "PAG"]},
+                                              "x": {"kind": "sampling", "values": ["-", "FreeU", "pag", "PAG"]},
                                               "y": {"kind": "sampling", "option": "tcfg", "values": "off\non\n3"}})
         self.assertEqual(status, 200, answer)
         self.assertTrue(wait_for(lambda: not works.queue.busy()))

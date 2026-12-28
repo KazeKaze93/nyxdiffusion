@@ -41,6 +41,8 @@ def worded(error):
     """What the page is told of an error. A RuntimeError is raised here with a sentence for a person:
     that sentence alone, as the page translates it by its words. Any other kind is named, as its
     text alone often says little (KeyError: 'model'), and so is one with no text."""
+    if isinstance(error, SystemExit):
+        return "The code of an add-on or a library asked the engine to end. The engine goes on, this job does not."
     said = str(error)
     damaged = _DAMAGED.search(said)
     if damaged:
@@ -201,7 +203,7 @@ class Queue(object):
         try:
             self._run(job)
             job.state = "cancelled" if job.stop and job.done < job.total else "done"
-        except Exception as error:  # a failed job must not take the queue down with it
+        except (Exception, SystemExit) as error:  # a failed job must not take the queue down with it
             if job.stop:  # the pass that was cut short says so as an error
                 job.state = "cancelled"
             else:
@@ -380,7 +382,7 @@ class ServerQueue(object):
         try:
             self._run(job)
             job.state = "cancelled" if job.stop and job.done < job.total else "done"
-        except Exception as error:  # a failed job must not take the queue down with it
+        except (Exception, SystemExit) as error:  # a failed job must not take the queue down with it
             if job.stop:  # the pass that was cut short says so as an error
                 job.state = "cancelled"
             else:

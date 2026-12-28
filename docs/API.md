@@ -409,7 +409,8 @@ For the engine and the server alone: each takes only the run's worker key (`x-ny
 | `POST /worker/relight/painted` | server | Light's painted strokes as a map (see Fix) |
 | `GET /worker/jobs/live` | engine | The jobs the engine runs now, as they are, and the loaded checkpoint: `jobs`, `model` |
 | `POST /worker/jobs/stop` | engine | `{job, interrupt}`: a job it runs was cancelled on the page |
-| `GET /worker/addons/failed` | engine | `failed`: why each add-on that is on could not be loaded |
+| `GET /worker/addons/failed` | engine | `failed`: why each add-on that is on could not be loaded, or why one was switched off by itself |
+| `POST /worker/addons/stopped` | *server*, asked by the engine | `id`: the last engine ended while loading this add-on's code; it is switched off, its trust kept. `GET /options` names it as `stoppedAddons` until the next start |
 | `POST /worker/addons/changed` | engine | An add-on was switched, added or removed: what the add-ons give is loaded again; `failed` |
 | `POST /worker/adjust/addon` | engine | The steps of add-ons of an Adjust stack on the picture the server has drawn the rest of: `plane` (float32 RGB, little-endian, base64), `w`, `h`, `steps`, `seed`, `full`, `scale`; the `plane` back the same way, or `error` |
 | `POST /worker/colour` | engine | Fix's Colour (see Fix) |

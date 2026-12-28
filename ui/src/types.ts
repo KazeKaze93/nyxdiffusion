@@ -763,6 +763,8 @@ export interface Options {
   adjustAddons?: AdjustAddonStep[]
   /** The tools of Fix the add-ons that are on bring (add-ons, stage 4). */
   fixAddons?: FixAddonTool[]
+  /** The add-ons this start left out and switched off: the last one ended while loading them. */
+  stoppedAddons?: string[]
   /** The wildcard lists for __name__ in the words: their number of entries by name, and the
    * folder the user's own .txt lists go in. */
   wildcards?: { folder: string; lists: Record<string, number> }
@@ -1787,7 +1789,7 @@ export interface Addon {
   code: boolean
   /** Its code, as it is now, was trusted. */
   trusted: boolean
-  /** Why what it brings could not be loaded although it is on; empty when all is loaded. */
+  /** Why what it brings could not be loaded although it is on, or why it was switched off by itself; empty for neither. */
   failed: string
   /** Why it cannot be switched on; empty when it can. */
   problem: string

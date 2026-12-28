@@ -48,6 +48,8 @@ const BESIDE_NAMES: [&str; 3] = ["license", "licence", "copying"];
 pub const COVERS: [&str; 4] = ["cover.png", "cover.jpg", "cover.jpeg", "cover.webp"];
 const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_FILES: usize = 5000;
+/// A description of sampling/, adjust/, fix/ or stations/, a file of looks/.
+pub const MAX_JSON: u64 = 1024 * 1024;
 const INCOMING: &str = ".incoming";
 const TRUST: &str = "runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Switch it on only if you trust whoever made it.";
 const PICTURES: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
@@ -106,6 +108,19 @@ fn json_file(path: &Path) -> Option<Value> {
     let raw = std::fs::read(path).ok()?;
     let text = std::str::from_utf8(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw)).ok()?;
     serde_json::from_str(text).ok()
+}
+
+/// `described`: a description of an add-on read as JSON; `place` is its place in the add-on.
+fn described(path: &Path, place: &str) -> Result<Value, Said> {
+    not_too_large(path, place)?;
+    json_file(path).map_or_else(|| refused(format!("{place} is not JSON that can be read.")), Ok)
+}
+
+fn not_too_large(path: &Path, place: &str) -> Result<(), Said> {
+    if std::fs::metadata(path).map_or(0, |meta| meta.len()) > MAX_JSON {
+        return refused(format!("The file {place} is too large: at most 1 MB."));
+    }
+    Ok(())
 }
 
 /// `read_manifest`: the manifest of an add-on folder, checked.
@@ -251,7 +266,7 @@ pub const PASS: [&str; 5] = ["prompt", "conditioning", "start", "end", "picture"
 /// `read_option`, as far as checking goes: the option's name, or why it is refused.
 fn read_option(path: &Path, folder: &Path) -> Result<String, Said> {
     let place = format!("sampling/{}", base(path));
-    let Some(given) = json_file(path) else { return refused(format!("{place} is not JSON that can be read.")) };
+    let given = described(path, &place)?;
     let Value::Object(given) = given else { return refused(format!("{place} is not a JSON object.")) };
     let name = match given.get("name") {
         Some(Value::String(name)) if py::matches(option_name(), name) => name.clone(),
@@ -376,7 +391,7 @@ pub fn read_tool(path: &Path, folder: &Path) -> Result<String, Said> {
 /// name: {"name", "label", "description", "icon", "page", "asks"}, or why it is refused.
 pub fn read_station(path: &Path, folder: &Path) -> Result<Map<String, Value>, Said> {
     let place = format!("stations/{}", base(path));
-    let Some(given) = json_file(path) else { return refused(format!("{place} is not JSON that can be read.")) };
+    let given = described(path, &place)?;
     let Value::Object(given) = given else { return refused(format!("{place} is not a JSON object.")) };
     let name = match given.get("name") {
         Some(Value::String(name)) if py::matches(option_name(), name) => name.clone(),
@@ -456,7 +471,7 @@ type CodeEntry = (String, String, Vec<(String, String, crate::adjust::Setting)>,
 
 fn read_code_entry(path: &Path, folder: &Path, kind: &str) -> Result<CodeEntry, Said> {
     let place = format!("{kind}/{}", base(path));
-    let Some(given) = json_file(path) else { return refused(format!("{place} is not JSON that can be read.")) };
+    let given = described(path, &place)?;
     let Value::Object(given) = given else { return refused(format!("{place} is not a JSON object.")) };
     let name = match given.get("name") {
         Some(Value::String(name)) if py::matches(option_name(), name) => name.clone(),
@@ -676,6 +691,7 @@ pub fn check(folder: &Path) -> Result<Map<String, Value>, Said> {
     }
     let mut looks = 0;
     for path in &found["looks"] {
+        not_too_large(path, &format!("looks/{}", base(path)))?;
         let given = crate::looks::looks_in(path);
         if given.is_empty() {
             return refused(format!("looks/{} holds no looks.", base(path)));
@@ -793,7 +809,8 @@ fn unpack(data: &[u8], into: &Path) -> Result<PathBuf, Said> {
             continue;
         }
         let attributes = file.external_attributes();
-        total += file.size();
+        // Not past what a number holds: the limit below is for what is really listed.
+        total = total.saturating_add(file.size());
         entries.push((at, shown, u64::from(attributes)));
     }
     if entries.len() > MAX_FILES || total > MAX_BYTES {
@@ -998,7 +1015,7 @@ impl Store {
             shown.insert("cover".into(), json!(cover));
             shown.insert("code".into(), json!(code));
             shown.insert("trusted".into(), json!(code && self.trusted(&id)));
-            let why = if is_on { failed.get(&id).cloned().unwrap_or(json!("")) } else { json!("") };
+            let why = failed.get(&id).cloned().unwrap_or(json!(""));
             shown.insert("failed".into(), why);
             listing.push(Value::Object(shown));
         }
@@ -1140,6 +1157,15 @@ impl Store {
                 let _ = std::fs::remove_dir_all(place);
             }
         }
+    }
+
+    /// `put_off`: an add-on whose code ended the engine as it was loaded, switched off; its trust is kept.
+    pub fn put_off(&self, id: &str) {
+        let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut state = self.state();
+        let on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| other != id).map(Value::String).collect();
+        state.insert("on".into(), Value::Array(on));
+        self.save(&state);
     }
 
     /// `remove`, first half: the add-on switched off and its trust forgotten. The engine is told

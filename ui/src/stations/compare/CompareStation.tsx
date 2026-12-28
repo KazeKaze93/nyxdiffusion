@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { EmptyState } from '@/components/ui/empty'
 import { WordsField } from '@/components/WordsField'
-import { LORA_WEIGHTS, lasting, numberProblem, paceOf, valuesOfAxis } from '@/lib/axes'
+import { LORA_WEIGHTS, blocksProblem, lasting, numberProblem, paceOf, valuesOfAxis } from '@/lib/axes'
 import { useClosing } from '@/lib/closing'
 import { t } from '@/lib/i18n'
 import { settingsSentence } from '@/lib/loras'
@@ -48,6 +48,8 @@ const storedSize = (): Size => {
   }
 }
 
+const presetsOf = (options: Options) => (options.loraBlocks?.presets ?? []).map((preset) => preset.value)
+
 /** What is wrong with the values of an axis, in one line; '' for nothing. */
 function axisProblem(form: AxisForm, options: Options, family: string): string {
   if (form.kind === 'sampling') return samplingAxisProblem(form, options.sampling ?? [], listedOptions(options, family))
@@ -55,6 +57,7 @@ function axisProblem(form: AxisForm, options: Options, family: string): string {
   const names = { sampler: options.samplers, scheduler: options.schedulers, model: options.models }[form.kind]
   const values = valuesOfAxis(form)
   if (names) return values.filter((value) => !names.includes(value)).map((value) => t('“{0}” is not here.', value))[0] ?? ''
+  if (form.kind === 'lora_blocks') return values.map((value) => blocksProblem(value, presetsOf(options))).find(Boolean) ?? ''
   if (form.kind === 'replace' && values.length === 1) return t('Prompt S/R: say what takes its place.')
   if (['cfg', 'steps', 'seed', 'lora'].includes(form.kind)) {
     const limits = form.kind === 'lora' ? LORA_WEIGHTS : (options.limits[form.kind] as [number, number] | undefined)
