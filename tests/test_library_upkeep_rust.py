@@ -498,13 +498,17 @@ class RereadingTest(Served):
         ledger.close()
 
     def ended(self, *states):
-        for _ in range(1200):
+        # 1500 pictures take 20 s on a free computer: it is given up when it stands still, not when it is slow.
+        done, moved = None, time.monotonic()
+        while time.monotonic() - moved < 30:
             told = self.get("/library/reread")
             if told["state"] not in ("looking", "writing"):
                 self.assertIn(told["state"], states, told)
                 return told
+            if told["done"] != done:
+                done, moved = told["done"], time.monotonic()
             time.sleep(0.02)
-        self.fail("it did not end")
+        self.fail("it stands still: %s" % told)
 
     def records(self):
         return records_of(self.server_folder)
