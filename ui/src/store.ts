@@ -2945,11 +2945,11 @@ const keepNow = () => {
   if (keeping === undefined) return
   window.clearTimeout(keeping)
   keeping = undefined
-  const { request } = useStore.getState()
-  if (request && storedRestore()) keepSession(request)
+  const { request, options } = useStore.getState()
+  if (request && storedRestore()) keepSession(request, options?.model)
 }
 useStore.subscribe((state, before) => {
-  if (!before.request || state.request === before.request) return
+  if (!before.request || (state.request === before.request && state.options?.model === before.options?.model)) return
   if (keeping === undefined) keeping = window.setTimeout(keepNow, KEEP_MS)
 })
 window.addEventListener('pagehide', keepNow)

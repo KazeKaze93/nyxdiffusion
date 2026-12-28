@@ -135,7 +135,7 @@ function Colouring({ picture }: { picture: Picture }) {
     }
   }
   const history = useHistory(settings, setSettings, { of: source })
-  useUnkept(t('Colorize has unsaved changes'), painted || shown || running ? JSON.stringify([settings, shown, running && jobId]) : '')
+  useUnkept(t('Colorize has unsaved changes'), painted || shown || running ? JSON.stringify([settings, shown, running && jobId]) : '', { job: painted || shown ? null : jobId })
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

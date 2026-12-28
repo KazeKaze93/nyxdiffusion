@@ -63,7 +63,7 @@ export function FixStation() {
   // A picture gone on from a variant is held by the engine alone, with no mark on it yet.
   const gone = useStore((s) => s.session?.history ?? 0)
   const session = useStore((s) => s.session?.session ?? '')
-  useUnkept(t('Anatomy has unsaved marks'), marked || drawn || gone ? `${session}:${marked}:${drawn}:${gone}` : '', true)
+  useUnkept(t('Anatomy has unsaved marks'), marked || drawn || gone ? `${session}:${marked}:${drawn}:${gone}` : '', { named: true })
   // In the top bar of the page: what the tool's own row had before, and every tool has.
   const undone = useStore((s) => s.future.length)
   // Something to keep: a variant chosen, or a picture gone on from one.

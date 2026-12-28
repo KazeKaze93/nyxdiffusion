@@ -567,12 +567,15 @@ def image_names():
     return ("image", "result") + tuple("variant-%d" % i for i in range(MAX_VARIANTS))
 
 
-def session_png(session, which):
+def _shown(session, which):
     if which.startswith("variant-") and int(which[8:]) < len(session.variants):
-        image, key = session.variants[int(which[8:])], which
-    else:
-        image = session.result if which == "result" and session.result is not None else session.image
-        key = "result" if image is session.result else "image"
+        return session.variants[int(which[8:])], which
+    image = session.result if which == "result" and session.result is not None else session.image
+    return image, "result" if image is session.result else "image"
+
+
+def session_png(session, which):
+    image, key = _shown(session, which)
     with _lock:
         cached = session.png.get(key)
     if cached is None:
@@ -580,7 +583,9 @@ def session_png(session, which):
         image.save(buffer, "PNG", compress_level=1)
         cached = buffer.getvalue()
         with _lock:
-            session.png[key] = cached
+            # Drawn anew meanwhile: these bytes are not of the picture there now.
+            if _shown(session, which)[0] is image:
+                session.png[key] = cached
     return cached
 
 

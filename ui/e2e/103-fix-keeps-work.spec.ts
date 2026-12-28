@@ -702,17 +702,23 @@ test('[FIX-036] Outpaint: Ctrl+Enter while it draws asks for nothing more', asyn
   await settled(request)
 })
 
-for (const [name, words] of [['img2img', 'a stone bridge in the snow'], ['Change', 'make it winter']] as const)
+/** The model asked for four variants in a tool of Fix. */
+async function asked(page: Page, name: 'img2img' | 'Change' | 'Relight') {
+  if (name === 'Relight') await side(page).getByRole('button', { name: 'Sunset' }).click()
+  else await side(page).getByRole('textbox').first().fill(name === 'Change' ? 'make it winter' : 'a stone bridge in the snow')
+  await side(page).getByRole('spinbutton', { name: 'Variants' }).fill('4')
+  await side(page).getByRole('button', { name: name === 'Relight' ? /^Apply light\b.*4/ : new RegExp(`^${name}\\b.*4`) }).click()
+  await expect(side(page).getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
+}
+for (const [at, name] of (['img2img', 'Change', 'Relight'] as const).entries()) {
   test(`[FIX-054] ${name} left while its variants are made: leaving the page asks, also once they are there`, async ({ page, request }) => {
-    await two(page, request, name === 'img2img' ? 1030201 : 1030211, name)
+    await two(page, request, 1030201 + at * 10, name)
     expect(await asks(page)).toBe(false)
-    await side(page).getByRole('textbox').first().fill(words)
-    await side(page).getByRole('spinbutton', { name: 'Variants' }).fill('4')
-    await side(page).getByRole('button', { name: new RegExp(`^${name}\\b.*4`) }).click()
-    await expect(side(page).getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
+    await asked(page, name)
     await goTo(page, 'Settings')
     expect(await asks(page)).toBe(true)
     await settled(request)
+    await page.waitForTimeout(1500) // the page has heard of the end
     expect(await asks(page)).toBe(true)
     await goTo(page, 'Fix')
     await expect(page.getByRole('button', { name: 'Variant 4' })).toBeVisible()
@@ -720,3 +726,22 @@ for (const [name, words] of [['img2img', 'a stone bridge in the snow'], ['Change
     await top(page, 'Keep').click()
     await expect.poll(() => asks(page)).toBe(false)
   })
+
+  test(`[FIX-056] ${name} left, and its job cancelled before the first variant: leaving the page asks nothing`, async ({ page, request }) => {
+    await two(page, request, 1030251 + at * 10, name)
+    // Another batch is before it: it waits, and nothing of it is made.
+    const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+    const before = await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a long wall', count: 40, cards: [], refs: [], controls: [] } } })
+    expect(before.ok()).toBe(true)
+    await asked(page, name)
+    await goTo(page, 'Settings')
+    expect(await asks(page)).toBe(true)
+    const { jobs } = (await (await request.get('/nyxdiffusion/jobs')).json()) as { jobs: { id: string; kind: string; state: string; pictures: string[] }[] }
+    const mine = jobs.filter((job) => job.kind === (name === 'img2img' ? 'redraw' : 'instruct') && job.state === 'waiting')
+    expect(mine.map((job) => job.pictures.length)).toEqual([0])
+    expect((await request.post('/nyxdiffusion/jobs/cancel', { data: { job: mine[0].id } })).ok()).toBe(true)
+    await request.post('/nyxdiffusion/jobs/cancel', { data: { job: (await before.json()).job.id } })
+    await settled(request)
+    await expect.poll(() => asks(page)).toBe(false)
+  })
+}

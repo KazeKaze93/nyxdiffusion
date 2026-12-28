@@ -370,6 +370,7 @@ def session_png(session, which):
         cached = session.png.get(which)
     if cached is not None:
         return cached
+    held = (session.image, session.result, session.built)
     if which == "image":
         image = session.image
     elif which == "result":
@@ -395,7 +396,9 @@ def session_png(session, which):
         return None
     data = _png(image)
     with _lock:
-        session.png[which] = data
+        # Made anew meanwhile: these bytes are not of the picture there now.
+        if all(was is now for was, now in zip(held, (session.image, session.result, session.built))):
+            session.png[which] = data
     return data
 
 
