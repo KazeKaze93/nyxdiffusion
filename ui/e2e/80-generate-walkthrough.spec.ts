@@ -133,6 +133,18 @@ test('a batch: its menu takes the settings, makes it again, picks all and takes 
 test('[GEN-002] clearing the results keeps the files, over a reload too; Undo and the link bring them back', async ({ page, request }) => {
   await makeSheet(request, 'to be cleared', 1)
   const before = await sheets(request)
+  // The files themselves, of whatever size: a test before this one may have left a picture of a few bytes.
+  const files = async (from: typeof before) => {
+    const all: string[] = []
+    for (const picture of from.flatMap((one) => one.pictures)) {
+      const file = await request.get(`/nyxdiffusion/image/${picture.id}/full`)
+      expect(file.ok()).toBe(true)
+      all.push(`${picture.id} ${(await file.body()).toString('base64')}`)
+    }
+    return all
+  }
+  const were = await files(before)
+  expect(were.length).toBeGreaterThan(0)
   await open(page)
   await results(page)
   await expect(main(page).locator('[data-tile]').first()).toBeVisible()
@@ -146,13 +158,7 @@ test('[GEN-002] clearing the results keeps the files, over a reload too; Undo an
   await expect(main(page).locator('[data-tile]')).toHaveCount(0)
   const after = await sheets(request)
   expect(after.map((one) => one.id)).toEqual(before.map((one) => one.id))
-  const ids = (from: typeof before) => from.flatMap((one) => one.pictures.map((picture) => picture.id))
-  expect(ids(after)).toEqual(ids(before))
-  for (const id of ids(before)) {
-    const file = await request.get(`/nyxdiffusion/image/${id}/full`)
-    expect(file.ok()).toBe(true)
-    expect((await file.body()).length).toBeGreaterThan(100)
-  }
+  expect((await files(after)).filter((file, at) => file !== were[at])).toEqual([])
   await page.getByRole('button', { name: /^Batch history/ }).click()
   await page.getByRole('dialog', { name: 'Batch history' }).getByRole('button', { name: /^Show the \d+ cleared/ }).click()
   await expect(main(page).locator('[data-tile]').first()).toBeVisible()
