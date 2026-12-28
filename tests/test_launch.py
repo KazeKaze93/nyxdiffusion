@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -195,6 +196,7 @@ class RunTest(LaunchCase):
                 server, engine = real(code, args, more, worker)
                 return [sys.executable, os.path.join(code, 'server.py')] + server[1:], engine
             launch.commands = commands
+            launch.PAUSES = (0.1, 0.1, 0.1)
             launch.fetched = lambda *_: %r
             launch.for_processor = lambda: '--card' not in sys.argv
             sys.exit(launch.main([one for one in sys.argv[1:] if one != '--card']))
@@ -218,8 +220,14 @@ class RunTest(LaunchCase):
         self.fail("".join(lines))
 
     def seen(self, name):
-        with open(os.path.join(self.data, name + ".json"), encoding="utf-8") as handle:
-            return json.load(handle)
+        # Written while it is read, when the engine starts again.
+        for _ in range(50):
+            try:
+                with open(os.path.join(self.data, name + ".json"), encoding="utf-8") as handle:
+                    return json.load(handle)
+            except ValueError:
+                time.sleep(0.05)
+        self.fail(name)
 
     def gone(self, *pids):
         until = time.monotonic() + 20
@@ -228,7 +236,7 @@ class RunTest(LaunchCase):
         return not any(alive(one) for one in pids)
 
     def test_the_address_is_said_when_the_engine_answers(self):
-        process = self.start("--card", "--", "--lowvram")
+        process = self.start("--card", "--lowvram")
         # Stability Matrix looks for this line.
         self.assertEqual(self.ready(process), "NyxDiffusion is ready: http://127.0.0.1:%d/" % self.port)
         engine, server = self.seen("engine"), self.seen("server")
@@ -257,9 +265,43 @@ class RunTest(LaunchCase):
         process = self.start()
         text = process.communicate(timeout=60)[0]
         self.assertEqual(process.returncode, 1)
-        self.assertIn("The engine stopped (exit code 7)", text)
+        self.assertIn("The engine stopped (exit code 7) while starting", text)
         if os.path.exists(os.path.join(self.data, "server.json")):
             self.assertTrue(self.gone(self.seen("server")["pid"]))
+
+    def test_an_engine_that_crashes_is_started_again_three_times(self):
+        process = self.start()
+        self.ready(process)
+        server, before, said = self.seen("server")["pid"], 0, []
+        for one in range(4):
+            until = time.monotonic() + 30
+            while self.seen("engine")["pid"] == before and time.monotonic() < until:
+                time.sleep(0.1)
+            if one:
+                for line in process.stdout:
+                    said.append(line)
+                    if "answers again" in line:
+                        break
+            before = self.seen("engine")["pid"]
+            self.assertTrue(alive(server))
+            os.kill(before, signal.SIGTERM)
+        said.append(process.communicate(timeout=60)[0])
+        said = "".join(said)
+        self.assertEqual(process.returncode, 1)
+        self.assertEqual(said.count("Started again in"), 3, said)
+        self.assertIn("4 times in a row", said)
+        # The page is opened at the first start alone.
+        self.assertNotIn("is ready", said)
+        self.assertTrue(self.gone(server))
+
+    def test_what_is_not_known_goes_to_the_core(self):
+        args, more = launch.parse(["--lowvram", "--port", "8300", "--reserve-vram", "2", "--", "--port"])
+        self.assertEqual(args.port, 8300)
+        self.assertEqual(more, ["--lowvram", "--reserve-vram", "2", "--port"])
+
+    def test_a_long_run_counts_the_tries_anew(self):
+        self.assertEqual([launch.again(one, 5) for one in range(4)], [1, 2, 3, None])
+        self.assertEqual(launch.again(3, launch.RAN_LONG), 1)
 
     def test_a_port_in_use_is_said_and_not_changed(self):
         with socket.socket() as one:

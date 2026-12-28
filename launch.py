@@ -1,7 +1,7 @@
 """NyxDiffusion without its window: the page in a browser, from a copy of the repository.
 
     python launch.py [--port 8290] [--data FOLDER] [--models-root FOLDER | --models-dir FOLDER]
-                     [--engine-dir FOLDER] [--cpu] [-- ARGS FOR THE CORE]
+                     [--engine-dir FOLDER] [--cpu] [ARGS FOR THE CORE]
     python launch.py --fetch      only fetches the server of this version, or says it is there
 
 The server is a Rust program and the page is built, so neither is in the repository: they come in
@@ -38,6 +38,10 @@ WINDOWS = os.name == "nt"
 RELEASES = "https://github.com/KazeKaze93/nyxdiffusion/releases/download"
 PORT = 8290  # not the desktop program's 8190: both may run
 STARTING = 15 * 60  # seconds the engine has to answer
+# As the desktop program does it (engine.rs): the pauses before an engine that stopped after it was
+# ready is started again, one for each try; a run of ten minutes counts the tries anew.
+PAUSES = (2, 8, 30)
+RAN_LONG = 10 * 60
 # The line a program that starts this one waits for (Stability Matrix does): kept as it is.
 READY = "NyxDiffusion is ready: http://127.0.0.1:%d/"
 # As the desktop program runs the engine without a card (ON_PROCESSOR in engine.rs).
@@ -295,6 +299,12 @@ def commands(code, args, more, worker):
     return server, engine + (["--"] + more if more else [])
 
 
+def again(tries, ran):
+    """The tries counted with the next one after a run of `ran` seconds; None when there is none."""
+    tries = 0 if ran >= RAN_LONG else tries
+    return tries + 1 if tries < len(PAUSES) else None
+
+
 def run(code, args, more):
     for folder in (args.data, args.engine_dir, args.models_root or args.models_dir):
         os.makedirs(folder, exist_ok=True)
@@ -305,33 +315,49 @@ def run(code, args, more):
     environment = clean(os.environ)
     environment["NYXD_WORKER_KEY"] = key
     end_with_this()
-    processes = []
+    # Only the server asks Civitai and Hugging Face. It keeps the job line too; the engine takes its jobs from there.
+    own = {name: value for name, value in environment.items() if name.upper() not in KEYS}
+    own["NYXD_SERVER"] = "http://127.0.0.1:%d" % args.port
+    processes = [started(server, code, environment)]
     try:
-        processes.append(started(server, code, environment))
-        # Only the server asks Civitai and Hugging Face. It keeps the job line too; the engine takes its jobs from there.
-        own = {name: value for name, value in environment.items() if name.upper() not in KEYS}
-        processes.append(started(engine, code, dict(own, NYXD_SERVER="http://127.0.0.1:%d" % args.port)))
-        until, ready = time.monotonic() + STARTING, False
+        tries = 0
         while True:
-            for name, process in zip(("server", "engine"), processes):
-                if process.poll() is not None:
-                    raise Trouble("The %s stopped (exit code %s): the lines above say why." % (name, process.returncode))
-            if not ready:
-                if answers(worker, key):
-                    ready = True
-                    print(READY % args.port, flush=True)
-                elif time.monotonic() > until:
+            processes[1:] = [started(engine, code, own)]
+            began, since = time.monotonic(), None
+            while processes[1].poll() is None:
+                if processes[0].poll() is not None:
+                    raise Trouble("The server stopped (exit code %s): the lines above say why." % processes[0].returncode)
+                if since is None and answers(worker, key):
+                    since = time.monotonic()
+                    # Said at the first start alone: whoever waits for it opens the page then.
+                    if not tries:
+                        print(READY % args.port, flush=True)
+                    else:
+                        say("the engine answers again")
+                elif since is None and time.monotonic() - began > STARTING:
                     raise Trouble("The engine did not answer in %d minutes." % (STARTING // 60))
-            time.sleep(0.5)
+                time.sleep(0.5)
+            how = "The engine stopped (exit code %s)" % processes[1].returncode
+            # A broken setup is not mended by trying again.
+            if since is None:
+                raise Trouble("%s while starting: the lines above say why." % how)
+            tries = again(tries, time.monotonic() - since)
+            if tries is None:
+                raise Trouble("%s %d times in a row, so it is not started again." % (how, len(PAUSES) + 1))
+            stop(processes[1:])  # what it had started goes with it
+            pause = PAUSES[tries - 1]
+            say("%s. Started again in %d s, try %d of %d." % (how, pause, tries, len(PAUSES)))
+            time.sleep(pause)
     finally:
         stop(processes)
 
 
 def parse(argv):
-    given, more = list(argv), []
+    given, after = list(argv), []
     if "--" in given:
-        given, more = given[:given.index("--")], given[given.index("--") + 1:]
-    parser = argparse.ArgumentParser(prog="launch.py", description="NyxDiffusion without its window: the page in a browser.")
+        given, after = given[:given.index("--")], given[given.index("--") + 1:]
+    parser = argparse.ArgumentParser(prog="launch.py", description="NyxDiffusion without its window: the page in a browser.",
+                                     epilog="Anything else goes to ComfyUI's core: --lowvram, --reserve-vram 2 and the like.", allow_abbrev=False)
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--data", default=os.path.join(HERE, "Library"), help="the folder for pictures and settings")
     parser.add_argument("--models-root", default="", help="a folder of models laid out as Stability Matrix's")
@@ -340,7 +366,8 @@ def parse(argv):
     parser.add_argument("--cpu", action="store_true", help="run on the processor (so it is anyway with torch for the processor)")
     parser.add_argument("--fetch", action="store_true", help="only fetch the server of this version")
     parser.add_argument("--from", dest="given", default="", metavar="FILE", help="an archive of the server that is on the disk")
-    return parser.parse_args(given), more
+    args, more = parser.parse_known_args(given)
+    return args, more + after
 
 
 def main(argv=None):
