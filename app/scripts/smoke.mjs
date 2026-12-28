@@ -3,8 +3,9 @@
 // without an NVIDIA card), starts the engine and serves the page. Then the app is killed, and no
 // engine may be left behind it.
 //
-//   node scripts/smoke.mjs [--minutes N] [--look COMMAND] PROGRAM [ARGUMENT...]
+//   node scripts/smoke.mjs [--minutes N] [--device processor] [--look COMMAND] PROGRAM [ARGUMENT...]
 //
+// --device processor: as without a graphics card, on a machine that has one.
 // COMMAND runs in the shell a while after the page is there (a picture of the screen, say); the
 // check fails with it. Everything the app writes goes to a folder of its own (NYXDIFFUSION_ROOT)
 // and is deleted at the end.
@@ -16,7 +17,7 @@ import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const args = process.argv.slice(2)
-const options = { '--minutes': '20', '--look': '' }
+const options = { '--minutes': '20', '--device': 'auto', '--look': '' }
 while (args[0] in options) options[args.shift()] = args.shift()
 if (!args.length) {
   console.error('Which program? node scripts/smoke.mjs PROGRAM')
@@ -27,7 +28,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nyx-smoke-'))
 const models = path.join(root, 'models')
 fs.mkdirSync(path.join(models, 'checkpoints'), { recursive: true })
 // Not the usual port, which an app of the user's own may hold.
-fs.writeFileSync(path.join(root, 'settings.toml'), `[engine]\nport = 18190\n\n[models]\nlayout = "comfyui"\nroot = '${models}'\n\n[updates]\nlook = false\n`)
+fs.writeFileSync(path.join(root, 'settings.toml'), `[engine]\nport = 18190\ndevice = "${options['--device']}"\n\n[models]\nlayout = "comfyui"\nroot = '${models}'\n\n[updates]\nlook = false\n`)
 const log = (name) => {
   try {
     return fs.readFileSync(path.join(root, 'Logs', name), 'utf8')

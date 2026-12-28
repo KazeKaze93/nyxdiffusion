@@ -251,7 +251,7 @@ class ReleaseScriptsTest(unittest.TestCase):
             handle.truncate(megabytes * 1024 * 1024)
         inside = ["usr/bin/nyxdiffusion"] + ["usr/lib/NyxDiffusion/code/" + one for one in (
             "nyxdiffusion/engine.py", "ui/dist/index.html", "ui/dist/assets/index.js", "ui/dist/assets/index.css", "core/nodes.py", "LICENSE", "SOURCES.md", "uv/uv", "ffmpeg/bin/ffmpeg", "python-linux.lock", "python-cpu-linux.lock")]
-        self.write("listing.txt", "".join("-rw-r--r-- 0/0 12 2026-12-28 01:00 ./%s\n" % one for one in inside if not without or not one.endswith(without)))
+        self.write("listing.txt", "".join("-rw-r--r-- 0/0 12 2026-12-28 01:00 %s%s\n" % ("./" if number % 2 else "", one) for number, one in enumerate(inside) if not without or not one.endswith(without)))
         return ("packages", "deb", "--bundle", self.bundle, "--listing", self.at("listing.txt"))
 
     def test_a_whole_package_passes(self):

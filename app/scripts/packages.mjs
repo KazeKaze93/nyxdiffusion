@@ -34,7 +34,7 @@ const KINDS = {
   deb: {
     ending: '_amd64.deb',
     needs: [...linux, '/usr/bin/nyxdiffusion'],
-    list: (file) => run('dpkg-deb', ['-c', file]).split('\n').map((one) => one.split(' ./').pop()).map((one) => `/${one}`),
+    list: (file) => run('dpkg-deb', ['-c', file]).split('\n').map((one) => `/${one.match(/ \d\d:\d\d (?:\.\/)?(.*)$/)?.[1]}`),
   },
   appimage: {
     ending: '_amd64.AppImage',
@@ -43,7 +43,8 @@ const KINDS = {
       const into = fs.mkdtempSync(path.join(os.tmpdir(), 'appimage-'))
       try {
         fs.chmodSync(file, 0o755)
-        return run(file, ['--appimage-extract'], into).split('\n').map((one) => one.replace(/^squashfs-root/, ''))
+        run(file, ['--appimage-extract'], into)
+        return fs.readdirSync(path.join(into, 'squashfs-root'), { recursive: true }).map((one) => `/${one}`)
       } finally {
         fs.rmSync(into, { recursive: true, force: true })
       }
