@@ -88,7 +88,7 @@ test('[GEN-101] Cancel beside Generate is for what was asked for there: a film o
   await expect.poll(() => asked.at(-1)).toEqual({ job: 'one' })
 })
 
-test('[PLOT-010] a comparison of Merge is named so, and Cancel at X/Y/Z plot is never for it', async ({ page }) => {
+test('[PLOT-013] a comparison of Merge is named so, and Cancel at X/Y/Z plot is never for it', async ({ page }) => {
   const jobs = [job('row', 'matrix', 'running', { total: 5, words: 'a fox', tries: true })]
   const asked = await queueOf(page, jobs)
   await open(page)
