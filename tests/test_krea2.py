@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import torch  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from nyxdiffusion import comfy, model_index  # noqa: E402
+from nyxdiffusion import comfy, krea_guide, model_index  # noqa: E402
 
 NAME = "krea2_turbo_int8_convrot.safetensors"
 LOOK, POSE = "krea2_identity_edit_v2_r64.safetensors", "krea2_turbo_openpose_controlnet.safetensors"
@@ -150,6 +150,70 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(seen, [("a woman", shapes, "look"), ("blurry", shapes, "look")])
         self.assertEqual(positive, [["a woman", {"reference_latents": shapes, "reference_latents_method": "index"}]])
         self.assertEqual(negative[0][1], positive[0][1])
+
+
+class GuideTest(unittest.TestCase):
+    """[GEN-086] A pose is read apart from the picture drawn: in one row with it, the picture broke into dark blots."""
+
+    def setUp(self):
+        flux = types.ModuleType("comfy.ldm.flux")
+        maths, layers = types.ModuleType("comfy.ldm.flux.math"), types.ModuleType("comfy.ldm.flux.layers")
+        maths.apply_rope = lambda q, k, pe: (q + pe, k + pe)
+        layers.timestep_embedding = lambda time, size: time[:, None].repeat(1, size)
+        utils = types.ModuleType("comfy.utils")
+        utils.repeat_to_batch_size = lambda one, batch: one.repeat(batch, 1, 1, 1)
+        core = types.ModuleType("comfy")
+        core.utils = utils
+        patch = mock.patch.dict(sys.modules, {"comfy": core, "comfy.utils": utils, "comfy.ldm": types.ModuleType("comfy.ldm"), "comfy.ldm.flux": flux,
+                                              "comfy.ldm.flux.math": maths, "comfy.ldm.flux.layers": layers})
+        patch.start()
+        self.addCleanup(patch.stop)
+        guide = self.guide = krea_guide.Guide()
+        self.ran = ran = []
+
+        def block(number):
+            def run(row, time, turned, mask, transformer_options):
+                ran.append((number, row.shape[1], float(time.abs().max())))
+                self.assertEqual(transformer_options["block_index"], number)
+                q = row[:, None]
+                guide.attend(q, q, q * 10, pe=turned[:, None], extra_options=transformer_options)
+                return row + 1
+            return run
+
+        self.model = types.SimpleNamespace(blocks=[block(0), block(1)], tdim=1, first=lambda row: row, tmlp=lambda one: one, tproj=lambda one: one,
+                                           pe_embedder=lambda places: places,
+                                           process_img=lambda one, index=0: (torch.ones(one.shape[0], 4, 1) * index, torch.full((one.shape[0], 4, 1), 0.5), 2, 2))
+        self.given = []
+        self.executor = lambda *rest, **more: self.given.append(rest[4]) or "drawn"
+        self.executor.class_obj = self.model
+
+    def step(self, batch=1):
+        return self.guide.step(self.executor, torch.zeros(batch, 16, 1, 4, 4), torch.full((batch,), 0.8), None, None, [torch.zeros(1, 16, 1, 4, 4)], {})
+
+    def test_it_is_read_once_at_a_time_of_nought_and_never_put_in_the_row(self):
+        self.assertEqual([self.step(), self.step()], ["drawn", "drawn"])
+        self.assertEqual(self.ran, [(0, 4, 0.0), (1, 4, 0.0)])
+        self.assertEqual(self.given, [None, None])  # the reference did not go on into the model's own row
+        self.step(batch=2)                           # another batch: read again
+        self.assertEqual((len(self.ran), self.guide.kept[0][0].shape[0]), (4, 2))
+
+    def test_each_block_sees_its_own_keys_of_the_guide_beside_those_of_the_picture(self):
+        self.step()
+        one = torch.zeros(1, 1, 3, 1)
+        out = self.guide.attend(one, one, one, pe=torch.full((1, 1, 3, 1), 7.0), extra_options={"block_index": 1})
+        self.assertEqual((out["q"].flatten().tolist(), out["pe"]), ([7, 7, 7], None))
+        self.assertEqual(out["k"].flatten().tolist(), [7, 7, 7, 2.5, 2.5, 2.5, 2.5])
+        self.assertEqual(out["v"].flatten().tolist(), [0, 0, 0, 20, 20, 20, 20])
+
+    def test_nothing_of_it_stays_after_the_run_also_when_it_was_stopped(self):
+        def stopped():
+            self.step()
+            raise KeyboardInterrupt()
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.guide.run(stopped)
+        self.assertEqual((self.guide.kept, self.guide.kept_for), ([], None))
+        self.assertEqual(self.guide.attend(1, 2, 3), {})
 
 
 if __name__ == "__main__":

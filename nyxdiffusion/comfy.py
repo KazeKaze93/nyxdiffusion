@@ -4007,7 +4007,9 @@ class ComfyHost(Host):
         shown = []
         for one in pictures:
             side = one.movedim(-1, 1)
-            share = min(1.0, KREA_SEEN[what] / float(max(side.shape[2:])))
+            across, down = side.shape[3], side.shape[2]
+            # A person by the longer side, a pose by the area, each as its nodes do.
+            share = min(1.0, KREA_SEEN[what] / (float(max(across, down)) if what == "look" else (across * down) ** 0.5))
             height, width = [max(16, int(round(length * share))) for length in side.shape[2:]]
             shown.append(comfy.utils.common_upscale(side, width, height, "area", "disabled").movedim(1, -1)[..., :3])
         mark = "<|vision_start|><|image_pad|><|vision_end|>"
@@ -4801,13 +4803,13 @@ class ComfyHost(Host):
     def _posed_krea(self, model, prompt, negative, vae, reference, width, height, request, references):
         """(model, positive, negative) of Krea 2 made to follow a pose: its skeleton, read by the
         DWPose node or set by hand, given to the model as a reference picture under its LoRA for
-        poses, whose strength is the weight. The skeleton's tokens are told as clean ones
-        ("index_timestep_zero"), as the LoRA was taught."""
+        poses, whose strength is the weight. The skeleton is read apart from the picture drawn, as
+        the LoRA was taught (nyxdiffusion.krea_guide)."""
         import node_helpers
         import numpy as np
         import torch
 
-        from . import lora_steps, pose_edit
+        from . import krea_guide, lora_steps, pose_edit
 
         name = self._krea_lora("pose")
         node = (_node_mappings() or {}).get(POSE_NODE)
@@ -4825,7 +4827,7 @@ class ComfyHost(Host):
         steps = int(request.get("steps") or 25)
         text, tags = split_loras(lora_steps.flat(prompt, steps))
         clip = self._with_loras(None, self._models(self._checkpoint_for(request.get("model")))[1], tags)[1]
-        model = self._with_loras(model, None, [(lora_name(name), float(reference["weight"]))])[0]
+        model = krea_guide.Guide().put_on(self._with_loras(model, None, [(lora_name(name), float(reference["weight"]))])[0].clone())
         read = {"reference_latents": [vae.encode(edit_pixels_of(skeleton, width, height))], "reference_latents_method": "index_timestep_zero"}
         return (model,) + tuple(node_helpers.conditioning_set_values(self._krea_seen(clip, words, [skeleton], "pose"), read)
                                 for words in (text, split_loras(lora_steps.flat(negative, steps))[0]))
