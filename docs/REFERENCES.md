@@ -82,7 +82,7 @@ In Change (`POST /fix/instruct`) the picture and up to two other pictures of the
 
 `Settings › Optional models` and the reference images' own page download both. Tried with `krea2_turbo_int8_convrot`, 8 steps, 896 by 1152, on 16 GB:
 
-- Character: a photographed woman put from a cafe onto a railway platform kept her face, hair and glasses; the sweater and the book of the reference came along, though the prompt named a coat and a suitcase only. Face was not tried on its own.
+- Character: a photographed woman put from a cafe onto a railway platform kept her face, hair and glasses; the sweater and the book of the reference came along, though the prompt named a coat and a suitcase only. Face, tried once with a cut-out of the same face, brought her face, hair and glasses onto a beach without the sweater and the book; people with raised hands, not asked for, stood behind her.
 - Pose: a pose set by hand and one read from a picture were both followed, at weights 1.0 and 0.8, in about 20 to 26 s with the change of LoRA. The skeleton is read apart from the picture drawn (`nyxdiffusion/krea_guide.py`), as the LoRA was taught; in one row with it, the picture broke into dark blots.
 - A pose goes alone: with regions or with other references the job is refused and says so.
 

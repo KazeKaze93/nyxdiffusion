@@ -534,7 +534,7 @@ English, Русский, 简体中文 и любой перевод, положе
 - Видео: только MiniMax H3, Wan 2.1 («текст в видео», «картинка в видео» 14B, FLF2V), Wan 2.2 14B, 5B и S2V, Wan Animate 2 и LTX-Video 0.9.x; нет LTX-2, HunyuanVideo, Wan VACE, Wan Fun и AnimateDiff. SeedVR2 — единственный апскейлер видео.
 - С моделями, загружаемыми по частям, инструменту анатомии не за чем следовать через ControlNet, а LoRA, сделанные для SDXL, ничего не делают.
 - До и после: линия только вертикальная; режима разницы нет, и у Compare нет «до».
-- Проверено с чекпоинтами SDXL линии NoobAI (eps и v-pred), чекпоинтом SD 1.5, двумя моделями Anima, Z-Image Turbo, FLUX.2 klein 4B и 9B, Qwen-Image 2.1 (int8: около 10 с на картинку 1024, правка со второй картинкой около 12 с на 16 ГБ), Krea 2 Turbo (int8: около 7 с на картинку 1024 на 16 ГБ; Raw не проверялась); для правки Qwen-Image-Edit 2511 и FLUX.1 Kontext dev; для света IC-Light fc на DreamShaper 8. Приложение проверено только на Windows с картой NVIDIA.
+- Проверено с чекпоинтами SDXL линии NoobAI (eps и v-pred), чекпоинтом SD 1.5, двумя моделями Anima, Z-Image Turbo, FLUX.2 klein 4B и 9B, Qwen-Image 2.1 (int8: около 10 с на картинку 1024, правка со второй картинкой около 12 с на 16 ГБ), Krea 2 Turbo (int8: около 7 с на картинку 1024 на 16 ГБ; GGUF Q4_K_M тоже рисует; Raw не проверялась); для правки Qwen-Image-Edit 2511 и FLUX.1 Kontext dev; для света IC-Light fc на DreamShaper 8. Приложение проверено только на Windows с картой NVIDIA.
 - Приложение для Linux собирается из этого репозитория (AppImage и .deb, `docs/DEVELOPMENT.md`) и проверялось только в Ubuntu 26.04 под WSL 2; готового AppImage или .deb нет. Там всё хранится в `~/.local/share/NyxDiffusion` (`$XDG_DATA_HOME`). Приложения для macOS нет.
 
 ## Если что-то не так
