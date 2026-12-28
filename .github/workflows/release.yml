@@ -34,6 +34,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
+      notes: ${{ steps.tag.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,7 +51,8 @@ jobs:
         run: |
           version=$(node app/scripts/versions.mjs ${TAG:+"$TAG"})
           echo "version=$version" | tee -a "$GITHUB_OUTPUT"
-      - name: The tag is on main, and nothing is published under it
+      - name: The tag is on main, says what is new, and nothing is published under it
+        id: tag
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,6 +61,10 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$TAG is not on main"; exit 1; }
           # A draft is not seen with this token; a published release is.
           if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2>/dev/null; then echo "::error::$TAG is published already: raise the version"; exit 1; fi
+          # The checkout leaves the commit in the tag's place: the tag itself is fetched.
+          git fetch -q --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          [ "$(git cat-file -t "refs/tags/$TAG")" = tag ] || { echo "::error::$TAG has no message: the notes of the release are taken from it (git tag -a)"; exit 1; }
+          { echo 'notes<<END_OF_THE_NOTES'; git for-each-ref --format='%(contents)' "refs/tags/$TAG"; echo END_OF_THE_NOTES; } >> "$GITHUB_OUTPUT"
 
   build:
     needs: check
@@ -271,7 +277,9 @@ jobs:
         working-directory: app
         run: |
           node scripts/verify.mjs ../bundle --pubkey "$RUNNER_TEMP/test.key.pub" --version "$VERSION"
-          bash scripts/gather.sh ../bundle ../release "$PLATFORMS"
+          printf '%s\n' 'A **rehearsal**.' > ../notes.md
+          bash scripts/gather.sh ../bundle ../release "$PLATFORMS" ../notes.md
+          grep -F 'A **rehearsal**.' ../release/latest.json
           node scripts/verify.mjs ../release --latest ../release/latest.json --pubkey "$RUNNER_TEMP/test.key.pub" --version "$VERSION"
       - name: What must be refused is
         working-directory: app
@@ -282,7 +290,7 @@ jobs:
           refused node scripts/verify.mjs ../bundle --pubkey "$RUNNER_TEMP/test.key.pub" --version 99.0.0
           mkdir ../unsigned
           mv ../bundle/deb/*.deb.sig ../unsigned/
-          refused bash scripts/gather.sh ../bundle ../release-refused "$PLATFORMS"
+          refused bash scripts/gather.sh ../bundle ../release-refused "$PLATFORMS" ../notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-rehearsal
@@ -324,9 +332,12 @@ jobs:
         run: bash scripts/sign.sh ../bundle "$VERSION"
       - name: latest.json and the sums
         working-directory: app
+        env:
+          NOTES: ${{ needs.check.outputs.notes }}
         run: |
           node scripts/verify.mjs ../bundle --version "$VERSION"
-          bash scripts/gather.sh ../bundle ../release "$PLATFORMS"
+          printf '%s\n' "$NOTES" > ../notes.md
+          bash scripts/gather.sh ../bundle ../release "$PLATFORMS" ../notes.md
           node scripts/verify.mjs ../release --latest ../release/latest.json --version "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
