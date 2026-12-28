@@ -2,7 +2,7 @@ import { memo, useState, type ReactNode } from 'react'
 import { EyeOff, ImageOff, Star } from 'lucide-react'
 
 import { FOCUS } from '@/components/ui/button'
-import { TILE_WIDTH, sized } from '@/lib/civitai'
+import { TILE_WIDTH, outside, sized } from '@/lib/civitai'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
@@ -91,7 +91,7 @@ export const ModelTile = memo(function ModelTile({ id, name, picture: given, hid
             {state === 'loading' && <span aria-hidden data-loading className="absolute inset-0 animate-pulse bg-accent" />}
             <img
               key={tries}
-              src={sized(picture, TILE_WIDTH)}
+              src={outside(sized(picture, TILE_WIDTH))}
               alt=""
               loading="lazy"
               decoding="async"

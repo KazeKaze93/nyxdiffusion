@@ -328,7 +328,7 @@ class TogetherTest(CivitaiRig):
         self.until(lambda: self.job("light.json")["state"] == "done", "the small one")
         path = self.kit("light")["files"][0]["path"]
         self.assertEqual(self.line()["wanted"], ["light", "photo"])
-        self.assertEqual(self.ask("POST", "/kits/remove", {"id": "light", "paths": [path]})[0], 200)
+        self.assertEqual(self.ask("POST", "/kits/remove", {"id": "light", "paths": [path], "forever": True})[1]["deleted"], 1)
         self.assertEqual(self.line()["wanted"], ["photo"])
 
     def test_a_damaged_list_and_what_is_refused(self):

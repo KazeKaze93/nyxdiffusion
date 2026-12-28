@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { reordered } from '@/lib/order'
 import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
+import { askLibrary } from '@/lib/made'
 import { clipStarts, srtOf, titlesOf, type SaidLine } from '@/lib/subtitles'
 import { useStore } from '@/store'
 import { MusicEffectFields, MusicLane, useMusicSeen } from './MusicEffect'
@@ -285,7 +286,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
     for (const { id } of storedEdit().clips) {
       if (there.has(id) || now.has(id) || asked.current.has(id)) continue
       asked.current.add(id)
-      fetch(api.imageUrl(id, 'thumb')).then(
+      askLibrary(id).then(
         (answer) => answer.status === 404 && setEditState((was) => ({ ...was, clips: was.clips.filter((clip) => clip.id !== id) })),
         () => asked.current.delete(id),
       )

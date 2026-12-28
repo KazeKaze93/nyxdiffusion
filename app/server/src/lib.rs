@@ -32,6 +32,7 @@ pub mod film;
 pub mod film_import;
 pub mod frame;
 pub mod openverse;
+mod catalog_pictures;
 pub mod polyhaven;
 pub mod hf;
 pub mod kits;
@@ -291,6 +292,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
     let data_folder = config.data.clone();
     let downloads = config.downloads.clone();
+    kits::begin(&data_folder);
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, page_settings, looks, recipes, handouts: Default::default(), host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), folders: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), own_styles: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
@@ -484,6 +486,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/fonts/catalog"), get(fonts_catalog))
         .route(&format!("{PREFIX}/fonts/download"), axum::routing::post(fonts_download))
         .route(&format!("{PREFIX}/hdri/catalog"), get(hdri_catalog))
+        .route(&format!("{PREFIX}/outside"), get(outside_picture))
         .route(&format!("{PREFIX}/openverse/search"), get(openverse_search))
         .route(&format!("{PREFIX}/openverse/thumb"), get(openverse_thumb))
         .route(&format!("{PREFIX}/openverse/take"), axum::routing::post(openverse_take))
@@ -517,10 +520,13 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/kits/folder"), axum::routing::post(kits_folder))
         .route(&format!("{PREFIX}/kits/check"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_check)))
         .route(&format!("{PREFIX}/kits/remove"), axum::routing::post(|State(shared): State<Shared>, body| {
-            let data = shared.config.data.clone();
-            kits_files(State(shared), body, move |facts, given| kits::answer_remove(facts, given, &data))
+            let (config, shelf) = (shared.config.clone(), shared.shelf.clone());
+            kits_files(State(shared), body, move |facts, given| kits::answer_remove(facts, given, &kits::Places::new(&config.root, &config.data, facts), &shelf))
         }))
-        .route(&format!("{PREFIX}/kits/mend"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_mend)))
+        .route(&format!("{PREFIX}/kits/mend"), axum::routing::post(|State(shared): State<Shared>, body| {
+            let config = shared.config.clone();
+            kits_files(State(shared), body, move |facts, given| kits::answer_mend(facts, given, &kits::Places::new(&config.root, &config.data, facts)))
+        }))
         .route(&format!("{PREFIX}/kits/plan"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_plan)))
         .route(&format!("{PREFIX}/kits/stop"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_stop)))
         .route(&format!("{PREFIX}/kits/forget"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_forget)))
@@ -2216,6 +2222,17 @@ async fn fonts_download(State(shared): State<Shared>, body: axum::body::Bytes) -
     answered(status, answer)
 }
 
+/// A picture of the Catalog's sites, the way the program goes to the web (catalog_pictures.rs).
+async fn outside_picture(Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    use catalog_pictures::Picture;
+    match catalog_pictures::answer(card_answers::query_of(pairs).get("url").map_or("", String::as_str)).await {
+        // Asked again each time: another proxy may be chosen meanwhile.
+        Ok(Picture::There(url)) => (StatusCode::FOUND, [(header::LOCATION, url), (header::CACHE_CONTROL, "no-store".into())]).into_response(),
+        Ok(Picture::Here(bytes, kind)) => ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "private, max-age=86400"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response(),
+        Err((status, answer)) => answered(status, answer),
+    }
+}
+
 /// Openly licensed pictures found on Openverse, one kept as a reference card (openverse.rs).
 async fn openverse_search(Query(pairs): Query<Vec<(String, String)>>) -> Response {
     let (status, answer) = openverse::answer_search(&card_answers::query_of(pairs)).await;
@@ -2384,7 +2401,7 @@ async fn kits_list(State(shared): State<Shared>) -> Response {
         Ok(facts) => facts,
         Err(response) => return response,
     };
-    answered(200, on_files(move || kits::answer_list(&facts, &shared.config.data)).await)
+    answered(200, on_files(move || kits::answer_list(&facts, &kits::Places::new(&shared.config.root, &shared.config.data, &facts))).await)
 }
 
 async fn kits_install(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
@@ -2634,7 +2651,7 @@ async fn tell_model(shared: &Shared, path: std::path::PathBuf, kind: String) -> 
     let belongs = match told["kind"].as_str() {
         Some(other) if !other.is_empty() && other != kind => {
             let facts = facts_of(shared).await;
-            facts.ok().and_then(|facts| models::download_folders_of(&facts, other).into_iter().next()).map(|folder| (other.to_string(), std::path::PathBuf::from(folder)))
+            facts.ok().and_then(|facts| models::download_folder(&facts, &shared.config.data, other)).map(|folder| (other.to_string(), folder))
         }
         _ => None,
     };

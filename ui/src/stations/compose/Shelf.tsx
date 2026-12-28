@@ -648,7 +648,7 @@ function Detail({
         )}
       </button>
       <div className="mt-1.5 flex flex-wrap justify-between gap-1">
-        <button type="button" className={cn(SMALL_GHOST, 'px-1.5')} onClick={() => void api.revealModel(entry.kind, entry.file).catch(fail)}>
+        <button type="button" className={cn(SMALL_GHOST, 'px-1.5')} onClick={() => void api.revealModel(entry).catch(fail)}>
           <FolderOpen aria-hidden />
           {t('Show in folder')}
         </button>

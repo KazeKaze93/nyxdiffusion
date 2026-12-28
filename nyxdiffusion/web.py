@@ -405,6 +405,7 @@ class Works(object):
         self.host = host
         self.folder = folder or DATA_DIR
         self._folders_lock, self._folders_stamp = threading.Lock(), 0  # connect_folders
+        self._folders, self._folders_there, self._folders_next = {}, set(), 0.0
         styles = styles or STYLES_DIR
         # Add-ons: folders of data (packs, LUTs, fonts, presets, recipes) switched on (addons.py).
         # The add-ons are the app's server's (addon_store.rs): it tells this engine when they
@@ -654,7 +655,8 @@ class Works(object):
         by_path = {}
         for entry in entries:
             mine = self.model_notes.find("checkpoints", entry["file"], entry.get("sha256") or "")
-            by_path[entry["file"].replace("\\", "/").lower()] = (entry, mine)
+            # Of one name in two folders the first is the one that is loaded.
+            by_path.setdefault(entry["file"].replace("\\", "/").lower(), (entry, mine))
         if not by_path:
             return {}
         by_name = {}
@@ -1340,27 +1342,36 @@ class Works(object):
     def connect_folders(self):
         """The model folders of other programs the user connected (`model-folders.json`, written by
         the server's transfer.rs: {program: {kind: [folder, ...]}}), told to the host when the file
-        has changed."""
+        has changed, or when one of them came or went with its disk."""
         path = os.path.join(self.folder, "model-folders.json")
         try:
             stamp = os.stat(path).st_mtime_ns
         except OSError:
             stamp = 0
         with self._folders_lock:
-            if stamp == self._folders_stamp:
+            began = time.monotonic()
+            same = stamp == self._folders_stamp
+            if same and began < self._folders_next:
                 return
-            folders = {}  # type: Dict[str, List[str]]
-            try:
-                if stamp:
-                    with open(path, encoding="utf-8") as handle:
-                        kept = json.load(handle)
-                    for kinds in kept.values():
-                        for kind, listed in kinds.items():
-                            folders.setdefault(str(kind), []).extend(str(folder) for folder in listed)
-            except (OSError, ValueError, AttributeError, TypeError):
-                return  # half written or not ours: what is connected stays
+            folders = self._folders
+            if not same:
+                folders = {}  # type: Dict[str, List[str]]
+                try:
+                    if stamp:
+                        with open(path, encoding="utf-8") as handle:
+                            kept = json.load(handle)
+                        for kinds in kept.values():
+                            for kind, listed in kinds.items():
+                                folders.setdefault(str(kind), []).extend(str(folder) for folder in listed)
+                except (OSError, ValueError, AttributeError, TypeError):
+                    return  # half written or not ours: what is connected stays
+            there = set((kind, folder) for kind, listed in folders.items() for folder in listed if os.path.isdir(folder))
+            # A disk of the network that is away is long in saying so: not asked at every step.
+            self._folders_next = time.monotonic() + 20 * (time.monotonic() - began)
+            if same and there == self._folders_there:
+                return
             self.host.connect_folders(folders)
-            self._folders_stamp = stamp
+            self._folders, self._folders_there, self._folders_stamp = folders, there, stamp
 
     def host_facts(self):
         # type: () -> Dict[str, Any]

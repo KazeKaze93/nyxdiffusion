@@ -1644,7 +1644,8 @@ class ComfyHost(Host):
         return found
 
     def kit_folders(self):
-        """ComfyUI's own folders of each kind, or where it would look for one it does not list."""
+        """ComfyUI's own folders of each kind, or where it would look for one it does not list. The
+        folders of other programs come after: the first is the one that is downloaded into."""
         from .host import KIT_KINDS
         try:
             import folder_paths
@@ -1658,8 +1659,8 @@ class ComfyHost(Host):
             except Exception:
                 found[kind] = []
             base = getattr(folder_paths, "models_dir", "")
-            if not found[kind] and base:
-                found[kind] = [os.path.join(base, own.get(kind, kind))]
+            if base and all((kind, folder) in getattr(self, "_connected", set()) for folder in found[kind]):
+                found[kind].insert(0, os.path.join(base, own.get(kind, kind)))
         return found
 
     def samplers(self):
@@ -2577,15 +2578,12 @@ class ComfyHost(Host):
     S2V_PIECE = 77
 
     def _heard(self, one):
-        """The sound of a file (a film's sound, or a sound as ComfyUI's LoadAudio reads it)."""
-        from comfy_api.latest import InputImpl
+        """The sound of a sound or of a film as ComfyUI takes one, a second longer than the
+        longest film there is to be made of it."""
+        import torch
 
-        if one.lower().endswith(".mp4"):
-            return InputImpl.VideoFromFile(one).get_components().audio
-        from comfy_extras import nodes_audio
-
-        wave, rate = nodes_audio.load(one)
-        return {"waveform": wave.unsqueeze(0), "sample_rate": rate}
+        wave, rate = audio.sound_in(one, video.SECONDS[1] + 1)
+        return {"waveform": torch.from_numpy(wave).unsqueeze(0), "sample_rate": rate}
 
     def _sound_video(self, request, first, voice, path):
         """A picture moved by a voice with Wan 2.2 S2V: ComfyUI's template "video_wan2_2_14B_s2v",
@@ -3738,15 +3736,18 @@ class ComfyHost(Host):
         """Where a saved merge ("checkpoints") or a LoRA taken out ("loras") of that name goes:
         that folder (NyxDiffusion) of the checkpoints folder `near` is in, or the LoRA folder beside
         it (Stability Matrix's StableDiffusion and Lora, ComfyUI's checkpoints and loras); else
-        the first folder of that kind outside the engine's own."""
+        the first folder of that kind outside the engine's own. Never into a folder of another
+        program that was added (connect_folders): those are only read."""
         import folder_paths
 
         def inside(path, folder):
             return os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(os.path.abspath(folder)) + os.sep)
 
-        folders = [folder for folder in folder_paths.get_folder_paths(kind) if os.path.isdir(folder)]
+        added = set(folder for _, folder in getattr(self, "_connected", set()))
+        folders = [folder for folder in folder_paths.get_folder_paths(kind) if os.path.isdir(folder) and folder not in added]
         source = folder_paths.get_full_path("checkpoints", near) if near else None
         home = next((folder for folder in folder_paths.get_folder_paths("checkpoints") if source and inside(source, folder)), None)
+        home = None if home in added else home
         chosen = None
         if home and kind == "checkpoints":
             chosen = home

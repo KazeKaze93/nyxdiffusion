@@ -47,6 +47,8 @@ fn main() {
             "library_again",
             "library_choose",
             "library_anew",
+            "proxy_state",
+            "proxy_set",
         ]),
     ))
     .expect("failed to run the Tauri build script");

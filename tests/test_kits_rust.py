@@ -23,6 +23,7 @@ from test_library_rust import setUpModule  # noqa: E402,F401
 
 from nyxdiffusion import web  # noqa: E402
 from nyxdiffusion.host import KIT_KINDS, FakeHost  # noqa: E402
+from nyxdiffusion.library import Library  # noqa: E402
 from nyxdiffusion.tools.textfix import neural  # noqa: E402
 
 LARGE = bytes(range(256)) * 4000  # over the size that tells a file under another name
@@ -97,7 +98,7 @@ class KitsTest(CivitaiRig):
         self.assertEqual((kit["name"], kit["license"], kit["size"], kit["missing"], kit["ready"]),
                          ("Colours", "MIT", len(LARGE) + len(SMALL), len(LARGE) + len(SMALL), False))
         self.assertEqual((kit["licenseUrl"], self.kit("face")["licenseUrl"]), ("", "https://example.org/licence"))
-        self.assertEqual(kit["files"][0], {"name": "colours.pth", "size": len(LARGE), "here": False, "folder": self.colours, "own": False, "users": [], "path": "",
+        self.assertEqual(kit["files"][0], {"name": "colours.pth", "size": len(LARGE), "here": False, "folder": self.colours, "own": False, "users": [], "theirs": False, "shared": False, "path": "",
                                            "page": "https://huggingface.co/maker/look/blob/%s/in/big file.pth" % REV})
         self.assertEqual(kit["files"][1]["folder"], os.path.join(self.sams(), "one"))
         self.assertEqual(Stand.seen, [], "the list asks nobody")
@@ -223,13 +224,91 @@ class KitsTest(CivitaiRig):
         for paths in ([], [big["path"], shared["path"]], [shared["path"]], [os.environ["NYXD_KITS"]], "x", None):
             self.assertEqual(self.ask("POST", "/kits/remove", {"id": "colour", "paths": paths})[0], 409, paths)
         self.assertTrue(os.path.isfile(big["path"]) and os.path.isfile(shared["path"]))
-        self.assertEqual(self.ask("POST", "/kits/remove", {"id": "colour", "paths": [big["path"]]}), (200, {"deleted": 1, "bytes": len(LARGE)}))
+        self.assertEqual(self.ask("POST", "/kits/remove", {"id": "colour", "paths": [big["path"]]}), (200, {"ask": {"forever": [os.path.realpath(big["path"])], "bytes": len(LARGE)}}))
+        self.assertTrue(os.path.isfile(big["path"]), "no bin here: asked first")
+        self.assertEqual(self.ask("POST", "/kits/remove", {"id": "colour", "paths": [big["path"]], "forever": True}),
+                         (200, {"deleted": 1, "bytes": len(LARGE), "binned": False, "left": [], "undo": ""}))
         self.assertFalse(os.path.exists(big["path"]))
         self.assertTrue(self.kit("face")["ready"])
         # The first set is not whole any more: the file is the second one's alone, and goes with it.
         face = self.kit("face")
         self.assertEqual([file["users"] for file in face["files"]], [[], []])
-        self.assertEqual(self.ask("POST", "/kits/remove", {"id": "face", "paths": [file["path"] for file in face["files"]]})[0], 200)
+        self.assertEqual(self.ask("POST", "/kits/remove", {"id": "face", "paths": [file["path"] for file in face["files"]], "forever": True})[1]["deleted"], 2)
+
+    def added(self):
+        """A ComfyUI that has the large file under its published name, added in Settings."""
+        theirs = os.path.realpath(os.path.join(self.root, "ComfyUI", "colorization"))
+        os.makedirs(theirs)
+        with open(os.path.join(theirs, "colours.pth"), "wb") as handle:
+            handle.write(LARGE)
+        self.works.host.kit_folders = lambda: {"colorization": [self.colours, theirs]}
+        with open(os.path.join(self.server_folder, "model-folders.json"), "w", encoding="utf-8") as handle:
+            json.dump({os.path.dirname(theirs): {"colorization": [theirs]}}, handle)
+        return os.path.join(theirs, "colours.pth")
+
+    def test_kits_015_a_file_of_another_program_is_never_deleted_with_a_set(self):
+        """[KITS-015] A set found in an added ComfyUI was deleted there for good."""
+        self.script()
+        theirs = self.added()
+        self.ask("POST", "/kits/install", {"id": "colour"})
+        self.ended()
+        big, small = self.kit("colour")["files"]
+        self.assertEqual((big["path"], big["theirs"], small["theirs"]), (theirs, True, False))
+        for paths in ([big["path"]], [big["path"], small["path"]]):
+            self.assertEqual(self.ask("POST", "/kits/remove", {"id": "colour", "paths": paths, "forever": True})[0], 409)
+        self.assertEqual(self.ask("POST", "/kits/remove", {"id": "colour", "paths": [small["path"]], "forever": True})[1]["deleted"], 1)
+        self.assertTrue(os.path.isfile(theirs))
+        # Nor by the row of the sets in Storage, which does not count it either.
+        self.ask("POST", "/kits/install", {"id": "colour"})
+        self.ended()
+        Library(self.server_folder).close()
+        port = self.serve({})
+        tools = next(part for part in self.ask("GET", "/storage", port=port)[1]["parts"] if part["id"] == "tools")
+        self.assertEqual((tools["files"], tools["bytes"]), (1, len(SMALL)))
+        self.assertEqual(self.ask("POST", "/storage/delete", {"id": "tools", "files": tools["files"]}, port=port)[0], 200)
+        self.assertEqual((os.path.isfile(theirs), os.path.exists(small["path"])), (True, False))
+
+    def test_kits_016_a_broken_file_of_another_program_stays_and_a_whole_one_comes_to_the_main_folder(self):
+        """[KITS-016] `Download again` deleted it in the ComfyUI, which was left without it."""
+        self.script()
+        theirs = self.added()
+        with open(theirs, "r+b") as handle:
+            handle.write(b"spoilt")
+        self.assertEqual(self.checked("colour")["colours.pth"], "broken")
+        self.assertEqual(self.ask("POST", "/kits/mend", {"id": "colour"}), (200, {"deleted": 0, "bytes": 0}))
+        self.assertTrue(os.path.isfile(theirs))
+        # Known after the program was started anew too.
+        port = self.serve({})
+        kit = next(one for one in self.ask("GET", "/kits", port=port)[1]["kits"] if one["id"] == "colour")
+        self.assertEqual((kit["files"][0]["here"], kit["ready"]), (False, False))
+        self.assertIn("colours.pth", [job["file"] for job in self.ask("POST", "/kits/install", {"id": "colour"})[1]["jobs"]])
+        self.ended()
+        big = self.kit("colour")["files"][0]
+        self.assertEqual((big["path"], big["theirs"], os.path.isfile(theirs)), (os.path.join(self.colours, "colours.pth"), False, True))
+        self.assertEqual(self.checked("colour")["colours.pth"], "whole")
+        # Mended by its own program, it counts again.
+        os.remove(big["path"])
+        with open(theirs, "wb") as handle:
+            handle.write(LARGE)
+        os.utime(theirs, (1, 1))
+        self.assertEqual(self.kit("colour")["files"][0]["path"], theirs)
+
+    def test_kits_017_a_set_goes_into_the_bin_and_comes_back(self):
+        """[KITS-017] It was deleted for good, with no Undo."""
+        self.script()
+        bin_folder = os.path.join(self.root, "bin")
+        port = self.serve({"NYXD_BIN": bin_folder, "NYXD_BIN_ROOM": str(len(LARGE) * 2)})
+        self.ask("POST", "/kits/install", {"id": "colour"}, port=port)
+        end = time.time() + 30
+        while not next(one for one in self.ask("GET", "/kits", port=port)[1]["kits"] if one["id"] == "colour")["ready"]:
+            self.assertLess(time.time(), end)
+            time.sleep(0.05)
+        files = [file["path"] for file in next(one for one in self.ask("GET", "/kits", port=port)[1]["kits"] if one["id"] == "colour")["files"]]
+        status, gone = self.ask("POST", "/kits/remove", {"id": "colour", "paths": files}, port=port)
+        self.assertEqual((status, gone["deleted"], gone["binned"]), (200, 2, True), gone)
+        self.assertEqual((sorted(os.listdir(bin_folder)), [os.path.exists(one) for one in files]), (["colours.pth", "config.json"], [False, False]))
+        self.assertEqual(self.ask("POST", "/models/restore", {"undo": gone["undo"]}, port=port), (200, {}))
+        self.assertEqual([os.path.isfile(one) for one in files], [True, True])
 
     def test_its_folder_is_made_and_opened(self):
         self.assertFalse(os.path.isdir(self.colours))

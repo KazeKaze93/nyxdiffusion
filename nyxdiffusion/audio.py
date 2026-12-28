@@ -310,6 +310,39 @@ def write_sound(samples, rate, path):
             out.mux(packet)
 
 
+def sound_in(path, seconds):
+    # type: (str, float) -> Tuple[Any, int]
+    """The beginning of the sound of a file, `seconds` of it at most: (an array [channels, samples]
+    of floats, its rate). Of a film the sound alone is read, no frame of it is decoded: 30 s of
+    1920 x 1080 are 22 GB of pictures. Needs PyAV, as write_sound does."""
+    import av
+    import numpy as np
+
+    with av.open(path) as opened:
+        # The last one there is a decoder for, as ComfyUI takes it: an iPhone writes a second one
+        # nothing here can read, and its packets would end the process.
+        stream = next((one for one in reversed(opened.streams.audio) if one.codec_context is not None), None)
+        if stream is None:
+            raise RuntimeError("The voice sample has no sound.")
+        rate = int(stream.codec_context.sample_rate)
+        most, found, length = int(seconds * rate), [], 0  # type: int, List[Any], int
+        to = av.AudioResampler(format="fltp")
+        for frame in opened.decode(stream):
+            for one in to.resample(frame):
+                wave = one.to_ndarray()
+                if not found and frame.pts is not None and frame.pts < 0:  # what a coder puts before the beginning
+                    wave = wave[:, int(-frame.pts * stream.time_base * rate):]
+                    if not wave.shape[1]:
+                        continue
+                found.append(wave)
+                length += wave.shape[1]
+            if length >= most:
+                break
+    if not found:
+        raise RuntimeError("The voice sample has no sound.")
+    return np.concatenate(found, axis=1)[:, :most], rate
+
+
 def options(models, hearing=False):
     # type: (Dict[str, str], bool) -> Dict[str, Any]
     """What the page needs for the Audio station: the audio models there are ({name: family})

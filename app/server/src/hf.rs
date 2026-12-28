@@ -510,11 +510,8 @@ pub async fn answer_download(downloads: &Arc<Downloads>, data: &Path, facts: &Va
     if gated(info.get("gated")) && token_of(data).is_empty() {
         return (400, json!({"error": GATED}));
     }
-    // The folder of a tool's models may not be there yet: it is made.
-    let listed = models::download_folders_of(facts, &kind);
-    let made = ["controlnet", "upscale_models"].contains(&kind.as_str());
-    let Some(root) = listed.iter().find(|folder| Path::new(folder).is_dir()).or(listed.first().filter(|_| made)) else { return (400, json!({"error": format!("The engine has no folder for {kind}.")})) };
-    let folder = crate::downloads::subfolder(Path::new(root), &text_or(body.get("folder")));
+    let Some(root) = models::download_folder(facts, data, &kind) else { return (400, json!({"error": format!("The engine has no folder for {kind}.")})) };
+    let folder = crate::downloads::subfolder(&root, &text_or(body.get("folder")));
     let name = file_name(&id, &path);
     let target = folder.join(&name).to_string_lossy().into_owned();
     let address: Vec<String> = path.split('/').map(quote).collect();

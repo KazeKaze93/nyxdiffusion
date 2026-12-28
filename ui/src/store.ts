@@ -1201,9 +1201,11 @@ export const useStore = create<State>((write, get, store) => {
   }
 
   /** A sheet asked for on this page: the results go to it, and are shown at once unless the
-   * person works in another station (a picture asked for from the large view over it). */
-  const startedHere = (job: Job, show = true) => {
-    if (show) get().showResults()
+   * person works in another station (a picture asked for from the large view over it, or `from`
+   * left before the engine answered). */
+  const startedHere = async (asked: Promise<{ job: Job }>, { show = true, from = get().station } = {}) => {
+    const { job } = await asked
+    if (show && get().station === from) get().showResults()
     else get().setMiddle('results')
     set({ toSheet: job.sheet ?? '' })
     started(job)
@@ -1645,17 +1647,19 @@ ${one.name}`, one])) } }))
       get().takeTags()
     },
     repeatSheet: async (id) => {
+      const from = get().station
       const made = await formOf(id)
       if (!made) return
       // Without a part of it, it would be another picture under the same name: said, not made.
       if (made.missing.length) return set({ error: t('This batch cannot be generated again. No longer here: {0}.', made.missing.join(', ')), notice: '' })
       try {
-        startedHere((await api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, seed: -1 }), get().early, get().turbo)).job)
+        await startedHere(api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, seed: -1 }), get().early, get().turbo), { from })
       } catch (error) {
         fail(error)
       }
     },
     batchFromPicked: async (id, most) => {
+      const from = get().station
       const picked = get().sheets.find((one) => one.id === id)?.pictures.filter((picture) => picture.picked) ?? []
       const made = await formOf(id)
       if (!made || !picked.length) return
@@ -1668,7 +1672,7 @@ ${one.name}`, one])) } }))
           set({ refCards: cards })
           if (!refs.some((pick) => pick.id === card.id)) refs.push({ id: card.id, ...PICKED })
         }
-        startedHere((await api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, refs, seed: -1 }), get().early, get().turbo)).job)
+        await startedHere(api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, refs, seed: -1 }), get().early, get().turbo), { from })
       } catch (error) {
         fail(error)
       }
@@ -2320,7 +2324,7 @@ ${one.name}`, one])) } }))
       const blocked = requestBlock(get())
       if (blocked) return set({ error: blocked, notice: '' })
       try {
-        startedHere((await api.sheet(sendable(get(), request), get().early, get().turbo)).job)
+        await startedHere(api.sheet(sendable(get(), request), get().early, get().turbo))
       } catch (error) {
         fail(error)
       }
@@ -2333,7 +2337,7 @@ ${one.name}`, one])) } }))
       if (blocked) return set({ error: blocked, notice: '' })
       try {
         const sent: SheetRequest = { ...sendable(get(), request), model: merge.a, merge, mix: undefined, switch: undefined }
-        startedHere((await api.sheet(sent, get().early, false)).job)
+        await startedHere(api.sheet(sent, get().early, false))
       } catch (error) {
         fail(error)
       }
@@ -2362,7 +2366,7 @@ ${one.name}`, one])) } }))
       const { request, likeness, early, turbo } = get()
       if (!request) return
       try {
-        startedHere((await api.like(id, likeness, request.count, early, turbo, request.batch ?? 1)).job, get().station === 'compose')
+        await startedHere(api.like(id, likeness, request.count, early, turbo, request.batch ?? 1), { show: get().station === 'compose' })
       } catch (error) {
         fail(error)
       }

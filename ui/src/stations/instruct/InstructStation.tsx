@@ -182,7 +182,7 @@ export function InstructStation() {
     if (shown) await useStore.getState().promote(shown, t('changed'))
   }
 
-  useUnkept(t('Change has unsaved variants'), variants.length ? `${jobId}:${shown ?? ''}` : '')
+  useUnkept(t('Change has unsaved variants'), variants.length || running ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
