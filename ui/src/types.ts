@@ -1268,7 +1268,7 @@ export interface EngineAbout {
 
 /** One kind of thing on the disk, with the folder its button opens. */
 export interface StoragePart {
-  id: 'pictures' | 'films' | 'sounds' | 'meshes' | 'references' | 'previews' | 'fonts' | 'backups' | 'cache' | 'checkpoints' | 'loras' | 'embeddings' | 'tools'
+  id: 'pictures' | 'films' | 'sounds' | 'meshes' | 'references' | 'previews' | 'fonts' | 'backups' | 'cache' | 'small' | 'temporary' | 'checkpoints' | 'loras' | 'embeddings' | 'tools'
   files: number
   bytes: number
   folder: string
@@ -1276,6 +1276,8 @@ export interface StoragePart {
   folders: string[]
   /** Some lie outside the program's own folder. */
   shared: boolean
+  /** The program makes it again when it is wanted. */
+  again: boolean
 }
 
 export interface StorageState {

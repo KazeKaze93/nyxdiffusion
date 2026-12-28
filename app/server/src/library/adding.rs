@@ -272,6 +272,38 @@ fn write_files(folder: &Path, id: &str, made: &Made, texts: &[(&str, &str)]) -> 
     std::fs::write(picture_file(folder, id, true), pictures::jpeg(&thumb, THUMB_QUALITY))
 }
 
+/// Whether a picture's small copy can be made from it: a whole PNG, by its first and last bytes.
+pub fn can_remake(picture: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    const END: &[u8; 12] = b"\0\0\0\0IEND\xaeB`\x82";
+    let ends = || -> std::io::Result<bool> {
+        let (mut file, mut head, mut tail) = (std::fs::File::open(picture)?, [0u8; 8], [0u8; 12]);
+        file.read_exact(&mut head)?;
+        file.seek(SeekFrom::End(-12))?;
+        file.read_exact(&mut tail)?;
+        Ok(&head == b"\x89PNG\r\n\x1a\n" && &tail == END)
+    };
+    ends().unwrap_or(false)
+}
+
+/// The small copy made anew from the picture, as `write_files` made it; whether it is there now.
+pub(super) fn remake_thumb(folder: &Path, id: &str) -> bool {
+    let picture = picture_file(folder, id, false);
+    if !can_remake(&picture) {
+        return false;
+    }
+    let Some(opened) = std::fs::read(&picture).ok().and_then(|data| pictures::open(&data)) else { return false };
+    let thumb = pictures::jpeg(&pictures::thumbnail(&opened.flat(), THUMB_SIDE), THUMB_QUALITY);
+    // Beside and renamed: two asked for it at once, or the picture was deleted meanwhile.
+    let path = picture_file(folder, id, true);
+    let fresh = path.with_extension(format!("{}.tmp", token()));
+    let made = std::fs::write(&fresh, thumb).is_ok() && picture.is_file() && std::fs::rename(&fresh, &path).is_ok();
+    if !made {
+        let _ = std::fs::remove_file(&fresh);
+    }
+    made || path.is_file()
+}
+
 // ------------------------------------------------------------------ the rows
 
 fn upsert(transaction: &rusqlite::Transaction, id: &str, seq: i64, record: &Map<String, Value>, rev: i64) -> Result<(), Trouble> {

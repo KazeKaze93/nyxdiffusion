@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-go"
+description = "Enables the library_go command without any pre-configured scope."
+commands.allow = ["library_go"]
+
+[[permission]]
+identifier = "deny-library-go"
+description = "Denies the library_go command without any pre-configured scope."
+commands.deny = ["library_go"]

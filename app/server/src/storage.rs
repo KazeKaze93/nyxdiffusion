@@ -1,6 +1,10 @@
 //! What the data folder and the models take on the disk, and how many batches keep their drafts
 //! (Settings, Storage): GET /storage, POST /storage/keep {"batches"}, POST /storage/delete
-//! {"id", "files"} and POST /storage/open {"id"}.
+//! {"id", "files"}, POST /storage/open {"id"} and POST /storage/clear {"parts": {id: files}}.
+//!
+//! What can be made again (AGAIN) is told apart and cleared together: files of work that was cut
+//! off, the small copies of pictures whose picture is there, and the samples of fonts. What it
+//! cannot be told of whether it can be made again is not among them.
 //!
 //! The rule stands in storage.json of the data folder, read by the engine too (library.kept_sheets):
 //! {"batches": 12}; 0 keeps every draft. No file: the usual number. One that cannot be read keeps
@@ -82,6 +86,30 @@ pub fn answer_keep(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
     }
 }
 
+/// The parts that the program makes again by itself when they are wanted.
+const AGAIN: [&str; 3] = ["temporary", "small", "cache"];
+/// A file of work not finished is one of work cut off when nothing wrote to it for this long.
+const CUT_OFF: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// What work that was cut off left: half-made films, sounds and meshes, and archives of an export
+/// in tmp/ (one that is being made, or that was just handed out, is younger).
+fn cut_off(data: &Path) -> Vec<PathBuf> {
+    let name = regex::Regex::new(r"^[0-9a-f]{32}\.making\.(mp4|flac|glb)$").expect("a fixed pattern");
+    let half = std::fs::read_dir(data.join("images")).into_iter().flatten().flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()) && name.is_match(&entry.file_name().to_string_lossy())).map(|entry| entry.path());
+    half.chain(files_in(&data.join("tmp").join("exports"), false))
+        .filter(|path| std::fs::metadata(path).and_then(|about| about.modified()).is_ok_and(|time| time.elapsed().is_ok_and(|ago| ago > CUT_OFF))).collect()
+}
+
+/// The small copies whose picture is there and is a whole PNG: they are made from it when they are
+/// shown again (Library::image).
+fn small(files: &[PathBuf]) -> Vec<PathBuf> {
+    files.iter().filter(|path| {
+        path.file_name().and_then(|name| name.to_str()).and_then(|name| name.strip_suffix("-thumb.jpg"))
+            .is_some_and(|id| crate::library::can_remake(&path.with_file_name(format!("{id}.png"))))
+    }).cloned().collect()
+}
+
 /// The files under a folder, links not followed; of the references and the previews only the
 /// pictures, not the list beside them that says what each is.
 fn files_in(folder: &Path, pictures: bool) -> Vec<PathBuf> {
@@ -161,13 +189,23 @@ struct Part {
 
 fn parts(data: &Path, facts: Option<&Value>) -> Vec<Part> {
     let text = |path: PathBuf| path.to_string_lossy().into_owned();
-    let mut found: Vec<Part> = made(data).into_iter().enumerate()
+    let made = made(data);
+    let small = small(&made.concat());
+    let mut found: Vec<Part> = made.into_iter().enumerate()
         .map(|(at, files)| Part { id: MADE[at].0.into(), count: things(at, &files), files, folders: vec![text(data.join("images"))] }).collect();
     for (id, name) in [("references", "references"), ("previews", "card_pictures"), ("fonts", "fonts"), ("backups", "backups"), ("cache", "cache")] {
         let files = files_in(&data.join(name), id == "references" || id == "previews");
         // A reference is one picture, whatever stands beside it.
         let count = if id == "references" { files.iter().filter(|path| path.extension().is_some_and(|ending| ending == "png")).count() } else { files.len() };
         found.push(Part { id: id.into(), count, files, folders: vec![text(data.join(name))] });
+    }
+    for (id, files, folder) in [("small", small, data.join("images")), ("temporary", cut_off(data), data.join("tmp"))] {
+        found.push(Part { id: id.into(), count: files.len(), files, folders: vec![text(folder)] });
+    }
+    // What came of a download that was broken off is gone on from (downloads.rs): it is not rubbish.
+    for part in found.iter_mut().filter(|part| AGAIN.contains(&part.id.as_str())) {
+        part.files.retain(|path| path.extension().is_none_or(|ending| ending != "part"));
+        part.count = part.files.len();
     }
     for (id, files, folders) in facts.map(model_files).unwrap_or_default() {
         found.push(Part { id, count: files.len(), files, folders });
@@ -213,7 +251,7 @@ pub fn answer(library: &Library, data: &Path, facts: Option<&Value>) -> Result<V
     let weight = |files: &[PathBuf]| files.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>();
     let parts: Vec<Value> = parts(data, facts).iter()
         .map(|part| json!({"id": part.id, "files": part.count, "bytes": weight(&part.files), "folder": part.folders.first().cloned().unwrap_or_default(),
-                           "folders": folders_with(part), "shared": facts.is_some() && !part.files.is_empty() && shared(data, part)}))
+                           "folders": folders_with(part), "again": AGAIN.contains(&part.id.as_str()), "shared": facts.is_some() && !part.files.is_empty() && shared(data, part)}))
         .collect();
     // What each choice would take now: the drafts that are older and that nobody picked.
     let choices = library.outside(&CHOICES)?.into_iter().zip(CHOICES)
@@ -243,8 +281,8 @@ pub fn answer_delete(library: &Library, data: &Path, facts: Option<&Value>, body
     let medium = MADE.iter().find(|(name, _)| *name == id).map(|(_, medium)| *medium);
     // Which records there are is known before their files go: after, they would be passed over.
     let known = medium.map(|medium| library.of_medium(medium)).transpose()?;
-    // The cache is fetched again by itself: nothing of it is worth the room in the bin.
-    let left = recycle::delete(&part.files, id != "cache" && recycle::there());
+    // What is made again by itself is not worth the room in the bin.
+    let left = recycle::delete(&part.files, !AGAIN.contains(&id) && recycle::there());
     // Only what went is forgotten: a file another program holds is still a picture of the library.
     library.forget(&known.unwrap_or_default())?;
     if id == "references" {
@@ -257,10 +295,33 @@ pub fn answer_delete(library: &Library, data: &Path, facts: Option<&Value>, body
     Ok((200, json!({"freed": before.saturating_sub(size(&left)), "left": left.len(), "first": left.first().map(|path| path.to_string_lossy())})))
 }
 
+/// POST /storage/clear {"parts": {"cache": 12}}: these parts cleared together, each with the number
+/// of files that was shown. Only what can be made again; one that changed since is left out and said.
+pub fn answer_clear(library: &Library, data: &Path, facts: Option<&Value>, body: &Map<String, Value>) -> Result<(u16, Value), Trouble> {
+    let asked = body.get("parts").and_then(Value::as_object).filter(|asked| !asked.is_empty() && asked.keys().all(|id| AGAIN.contains(&id.as_str())));
+    let Some(asked) = asked else {
+        return Ok((400, json!({"error": "Only what can be made again is cleared here."})));
+    };
+    let (mut freed, mut left, mut first, mut changed) = (0, 0, Value::Null, Vec::new());
+    for (id, files) in asked {
+        let one = json!({"id": id, "files": files});
+        let (status, said) = answer_delete(library, data, facts, one.as_object().expect("an object"))?;
+        if status == 200 {
+            freed += said["freed"].as_u64().unwrap_or(0);
+            left += said["left"].as_u64().unwrap_or(0);
+            first = if first.is_null() { said["first"].clone() } else { first };
+        } else {
+            changed.push(id.clone());
+        }
+    }
+    Ok((200, json!({"freed": freed, "left": left, "first": first, "changed": changed})))
+}
+
 /// The folder of a part, for POST /storage/open {"id"}: one of those listed, never a path given.
 pub fn folder_of(data: &Path, facts: Option<&Value>, id: &str) -> Option<PathBuf> {
     match id {
-        "pictures" | "films" | "sounds" | "meshes" => Some(data.join("images")),
+        "pictures" | "films" | "sounds" | "meshes" | "small" => Some(data.join("images")),
+        "temporary" => Some(data.join("tmp")),
         "previews" => Some(data.join("card_pictures")),
         "references" | "fonts" | "backups" | "cache" => Some(data.join(id)),
         "tools" => facts.map(|facts| PathBuf::from(kits::installed(facts).1)).filter(|folder| !folder.as_os_str().is_empty()),
@@ -374,6 +435,51 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// [STORAGE-035] What can be made again is cleared, and nothing that cannot, or that is in use.
+    #[test]
+    fn only_what_can_be_made_again_is_cleared() {
+        let data = folder("again");
+        let library = library_with(&data, &["1".repeat(32), "2".repeat(32), "3".repeat(32)]);
+        let image = |name: &str| format!("images/{name}");
+        let (one, two, three) = ("1".repeat(32), "2".repeat(32), "3".repeat(32));
+        // A real picture, one whose file is damaged, and one that is gone but for its small copy.
+        let png = crate::pictures::png(&crate::pictures::Pixels::new(900, 600, 3, vec![90; 900 * 600 * 3]), &[]);
+        std::fs::write(data.join(image(&format!("{one}.png"))), png).unwrap();
+        std::fs::remove_file(data.join(image(&format!("{three}.png")))).unwrap();
+        let old = image(&format!("{}.making.mp4", "a".repeat(32)));
+        let going = image(&format!("{}.making.mp4", "b".repeat(32)));
+        let small = |id: &str| image(&format!("{id}-thumb.jpg"));
+        let all = [small(&one), small(&two), small(&three), old.clone(), going, "tmp/exports/old.zip".into(), "tmp/exports/new.zip".into(), "tmp/kept-by-hand.txt".into(), "cache/font-samples/a.woff2".into(),
+                   "card_pictures/d.made.webp".into(), "card_pictures/.removed/d.made.webp".into(), "backups/library-20260101.db".into(), "recipes/r.json".into(), "settings.json".into(), "edits/x.png".into(), "references/r-thumb.jpg".into(),
+                   // Downloads broken off, and the list by which they go on.
+                   "kits-wanted.json".into(), "cache/font-samples/b.woff2.part".into(), "tmp/exports/model.safetensors.part".into(), "images/x.safetensors.part".into()];
+        put(&data, &all.iter().map(String::as_str).collect::<Vec<_>>());
+        let long_ago = std::time::SystemTime::now() - 2 * CUT_OFF;
+        for name in [&old, "tmp/exports/old.zip", "tmp/exports/model.safetensors.part"] {
+            std::fs::File::options().write(true).open(data.join(name)).unwrap().set_modified(long_ago).unwrap();
+        }
+        let of = |id: &str| parts(&data, None).into_iter().find(|part| part.id == id).unwrap().count;
+        assert_eq!((of("small"), of("temporary"), of("cache")), (1, 2, 1));
+        let ask = |asked: Value| answer_clear(&library, &data, None, asked.as_object().unwrap()).ok().unwrap();
+        for wrong in [json!({}), json!({"parts": {}}), json!({"parts": {"pictures": 3}}), json!({"parts": {"cache": 1, "backups": 1}})] {
+            assert_eq!(ask(wrong.clone()).0, 400, "{wrong}");
+        }
+        assert!(all.iter().all(|name| data.join(name).is_file()));
+        let (status, said) = ask(json!({"parts": {"small": 1, "temporary": 2, "cache": 5}}));
+        assert_eq!((status, said["freed"].clone(), said["changed"].clone()), (200, json!(15), json!(["cache"])));
+        let gone = [small(&one), old, "tmp/exports/old.zip".into()];
+        for name in &all {
+            assert_eq!(data.join(name).is_file(), !gone.contains(name), "{name}");
+        }
+        // It is made again when it is shown.
+        let (path, _) = library.image(&one, "thumb").ok().unwrap().unwrap();
+        let again = crate::pictures::open(&std::fs::read(&path).unwrap()).unwrap().rgb;
+        assert_eq!((again.width, again.height), (448, 299));
+        std::fs::remove_file(data.join(small(&two))).unwrap();
+        assert!(library.image(&two, "thumb").ok().unwrap().is_none(), "of a damaged picture none is made");
+        std::fs::remove_dir_all(&data).unwrap();
     }
 
     /// [STORAGE-010] Files another program holds stay, and what they are must stay known too: a

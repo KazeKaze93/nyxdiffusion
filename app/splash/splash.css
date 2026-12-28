@@ -726,6 +726,35 @@ button.small {
   color: hsl(var(--foreground));
 }
 
+/* The library on its way, or gone from its place. */
+#library .facts {
+  margin-bottom: 4px;
+}
+
+#library .error {
+  margin-bottom: 14px;
+  word-break: break-word;
+}
+
+#library .step-line {
+  display: block;
+}
+
+#library-count {
+  font-variant-numeric: tabular-nums;
+}
+
+#library-sure {
+  margin-top: 18px;
+  border-top: 1px solid hsl(var(--border));
+  padding-top: 14px;
+}
+
+#library-sure .lead {
+  margin: 0;
+  color: hsl(var(--foreground));
+}
+
 /* The log: under the start or the failure in the main window, the whole window in its own. */
 .console-box {
   margin-top: 12px;

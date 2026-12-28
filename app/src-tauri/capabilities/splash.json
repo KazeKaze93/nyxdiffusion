@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "splash",
-  "description": "The app's own start page: setting up, starting the engine, saying why it stopped.",
+  "description": "The app's own start page: setting up, starting the engine, saying why it stopped, moving the library and looking for one that is gone.",
   "windows": ["main", "log"],
   "permissions": [
     "core:default",
@@ -19,6 +19,12 @@
     "allow-report-fits",
     "allow-copy-text",
     "allow-words",
-    "allow-look"
+    "allow-look",
+    "allow-library-state",
+    "allow-library-go",
+    "allow-library-stay",
+    "allow-library-again",
+    "allow-library-choose",
+    "allow-library-anew"
   ]
 }

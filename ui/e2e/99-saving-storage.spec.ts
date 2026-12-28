@@ -269,7 +269,8 @@ test('[STORAGE-006] every row has its bin, and nothing goes without a yes', asyn
   expect(await sheets(request)).toEqual([])
   expect((await (await request.get('/nyxdiffusion/library')).json()).tray).toEqual([])
   const after = (await (await request.get('/nyxdiffusion/storage')).json()).parts as { id: string; files: number }[]
-  for (const part of parts) if (part.id !== 'pictures') expect(after.find((one) => one.id === part.id)?.files, part.id).toBe(part.files)
+  // Their small copies went with them.
+  for (const part of parts) if (part.id !== 'pictures' && part.id !== 'small') expect(after.find((one) => one.id === part.id)?.files, part.id).toBe(part.files)
   // Another batch can be made at once.
   await makeSheet(request, 'after it all', 1)
   expect(await sheets(request)).toHaveLength(1)
