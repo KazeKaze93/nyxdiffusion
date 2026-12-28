@@ -77,11 +77,51 @@ pub fn take_in(
     let Some(opened) = pictures::open(data) else {
         return Ok((400, json!({"error": "That file is not a picture."})));
     };
-    let (width, height) = (opened.rgb.width, opened.rgb.height);
-    let text = Some(picture_read::written_text(&opened, data).0);
+    let text = picture_read::written_text(&opened, data).0;
+    let size = (opened.rgb.width, opened.rgb.height);
+    let Said { mut params, request, text, unknown, read, .. } = said(text, opened.texts.get("prompt"), size, clean, named, count, from);
+    params.insert("imported".into(), json!(name.chars().take(MAX_NAME).collect::<String>()));
+    if from.watched {
+        params.insert(library::WATCHED.into(), json!(true));
+    }
+    let sheet = match sheet_of(sheet) {
+        Some(sheet) => sheet.to_string(),
+        None => library::token(),
+    };
+    let made = Made { rgb: opened.rgb, alpha: opened.alpha };
+    let keep = Keep { sheet: &sheet, infotext: &text, kind: "draft", parent: "", made_from: "", took: None };
+    let record = library.add(&made, params, &keep, card_of)?;
+    let mut answer = json!({"picture": record, "request": request, "read": read});
+    if !unknown.is_empty() {
+        answer["unknown"] = Value::Array(unknown);
+    }
+    Ok((200, answer))
+}
+
+/// What a file says of its picture, in this host's terms.
+pub struct Said {
+    /// The keys it says something of.
+    pub keys: Vec<String>,
+    pub params: Map<String, Value>,
+    pub request: Value,
+    /// The words kept in the library's copy.
+    pub text: String,
+    /// The sampler and the schedule this host does not have.
+    pub unknown: Vec<Value>,
+    pub read: bool,
+}
+
+/// Said only where the file says them: a request's own values would look true.
+pub const STATED: [&str; 5] = ["steps", "cfg", "sampler", "scheduler", "seed"];
+
+/// The A1111 words of a file, or else its ComfyUI graph, read: for a picture taken in, and for one of
+/// the library read anew (rereading.rs).
+#[allow(clippy::too_many_arguments)]
+pub fn said(text: String, prompt: Option<&str>, (width, height): (u32, u32), clean: &dyn Fn(&Value) -> Value, named: Named, count: Value, from: &Given) -> Said {
+    let mut text = text;
     let (mut tags, mut graph) = (Vec::new(), false);
-    let mut found = match (&text, opened.texts.get("prompt")) {
-        (Some(text), _) if !py::strip(text).is_empty() => library::read_parameters(text),
+    let mut found = match (&text, prompt) {
+        (text, _) if !py::strip(text).is_empty() => library::read_parameters(text),
         (_, Some(prompt)) => {
             let (read, loras) = picture_read::params_of_graph(prompt, named);
             graph = !read.is_empty() || !loras.is_empty();
@@ -109,7 +149,6 @@ pub fn take_in(
     }
     // What a graph says is written into the kept picture as the A1111 family writes it: only
     // that, without the steps and the sampler a request gets when nothing is known of them.
-    let mut text = text;
     if graph {
         let words = text_or_empty(found.get("prompt"));
         tags.retain(|tag| !words.to_lowercase().contains(&tag.to_lowercase()));
@@ -119,7 +158,7 @@ pub fn take_in(
         if !tags.is_empty() {
             found.insert("prompt".into(), json!(tags.join(", ")));
         }
-        text = Some(library::describe(&found, (width, height)));
+        text = library::describe(&found, (width, height));
     }
     let mut given = found.clone();
     given.insert("count".into(), count);
@@ -130,7 +169,7 @@ pub fn take_in(
     let mut params: Map<String, Value> = request.as_object().cloned().unwrap_or_default();
     params.shift_remove("count");
     // What the file does not say is not known: the request's own values would look true.
-    for key in ["steps", "cfg", "sampler", "scheduler", "seed"] {
+    for key in STATED {
         if !library::truthy(found.get(key)) && !found.get(key).is_some_and(Value::is_number) {
             params.shift_remove(key);
         } else if unknown.contains(&found[key]) {
@@ -139,21 +178,6 @@ pub fn take_in(
     }
     let model = text_or_empty(found.get("model"));
     params.insert("model".into(), json!(if model.is_empty() { from.model.to_string() } else { model }));
-    params.insert("imported".into(), json!(name.chars().take(MAX_NAME).collect::<String>()));
-    if from.watched {
-        params.insert(library::WATCHED.into(), json!(true));
-    }
-    let sheet = match sheet_of(sheet) {
-        Some(sheet) => sheet.to_string(),
-        None => library::token(),
-    };
-    let made = Made { rgb: opened.rgb, alpha: opened.alpha };
-    let keep = Keep { sheet: &sheet, infotext: text.as_deref().unwrap_or(""), kind: "draft", parent: "", made_from: "", took: None };
-    let record = library.add(&made, params, &keep, card_of)?;
     let read = library::truthy(found.get("prompt")) || found.contains_key("steps");
-    let mut answer = json!({"picture": record, "request": request, "read": read});
-    if !unknown.is_empty() {
-        answer["unknown"] = Value::Array(unknown);
-    }
-    Ok((200, answer))
+    Said { keys: found.keys().cloned().collect(), params, request, text, unknown, read }
 }

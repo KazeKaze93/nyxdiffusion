@@ -91,9 +91,11 @@ def rust_errors():
     """The errors only the app's server says: the engine never had them."""
     found = set()  # type: Set[str]
     folder = os.path.join(ROOT, "app", "server", "src")
-    for name in sorted(os.listdir(folder)):
+    paths = [os.path.join(place, name) for place, _names, files in os.walk(folder) for name in files]
+    for path in sorted(paths):
+        name = os.path.basename(path)
         if name.endswith(".rs"):
-            with io.open(os.path.join(folder, name), encoding="utf-8") as handle:
+            with io.open(path, encoding="utf-8") as handle:
                 source = handle.read().split("#[cfg(test)]")[0]
             for text in RUST_SENTENCE.findall(source):
                 text = text.replace('\\"', '"')

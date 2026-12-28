@@ -949,6 +949,25 @@ export interface LibraryQuery {
   limit?: number
 }
 
+/** How reading the data of imported pictures anew stands (app/server/src/rereading.rs). */
+export interface Rereading {
+  run: string
+  state: '' | 'looking' | 'ready' | 'writing' | 'done' | 'stopped' | 'failed'
+  done: number
+  total: number
+  /** How many would change, and how many of them get each value. */
+  change: number
+  values: Record<string, number>
+  same: number
+  /** Those that could not be read, by the reason, and the names of a few. */
+  unread: Record<string, number>
+  names: string[]
+  changed: number
+  error: string
+  /** How many pictures have former values to go back to. */
+  former: number
+}
+
 /** What a search over the library found: a page of pictures, the newest first. */
 export interface LibraryFound {
   /** Each the picture of its sheet; `final` the newest version made of a picked one, or ''. */

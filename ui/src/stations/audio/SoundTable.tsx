@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { Download, MicVocal, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { Download, MicVocal, Pause, Play, Trash2, Volume2, VolumeX } from 'lucide-react'
 
 import { api } from '@/api'
 import { Slider } from '@/components/ui/controls'
@@ -109,6 +109,8 @@ export interface SoundPlayer {
   toggle: (id: string) => void
   /** Go to a moment of a sound, in seconds; one that is not in the player starts playing there. */
   seek: (id: string, at: number) => void
+  /** Let go of the sound in the player: it is no longer there. */
+  empty: () => void
 }
 
 /** The one player of the station: starting a sound stops the one before. */
@@ -173,6 +175,13 @@ export function useSoundPlayer(): SoundPlayer {
       else if (audio.paused) void audio.play().catch(() => undefined)
       else audio.pause()
     },
+    empty: () => {
+      element.current?.pause()
+      element.current?.removeAttribute('src')
+      element.current?.load()
+      setId('')
+      setAt(0)
+    },
     seek: (next, to) => {
       if (next !== id) start(next, to)
       else if (element.current) {
@@ -205,16 +214,25 @@ export function soundTitle(one: Picture) {
 /** The name a sound goes by: the file it came from, or its seed. */
 const nameOf = (sound: Picture) => (sound.params.imported ? String(sound.params.imported) : String(sound.params.seed ?? ''))
 
-const GRID = 'grid grid-cols-[2.25rem_6rem_minmax(0,1fr)_5.5rem_4rem] items-center gap-3 px-4 max-[1100px]:grid-cols-[2.25rem_4.5rem_minmax(0,1fr)_5.5rem_4rem] max-[1100px]:gap-2'
+/** What a sound is called where it stands alone. */
+export const soundName = (sound: Picture) => (sound.params.imported ? t('Sound {0}', String(sound.params.imported)) : t('Sound of seed {0}', String(sound.params.seed ?? '')))
+
+const GRID = 'grid grid-cols-[2.25rem_6rem_minmax(0,1fr)_5.5rem_6.5rem] items-center gap-3 px-4 max-[1100px]:grid-cols-[2.25rem_4.5rem_minmax(0,1fr)_5.5rem_6.5rem] max-[1100px]:gap-2'
 const ROW_BUTTON = 'flex size-8 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
-function SoundRow({ sound, longest, tall, player, onVoice }: { sound: Picture; longest: number; tall: boolean; player: SoundPlayer; onVoice?: (sound: Picture) => void }) {
+/** How a sound is deleted from its row: the button, and Delete on it. */
+export interface SoundDeleting {
+  remove: (one: Picture, title: string) => void
+  onKey: (event: KeyboardEvent, one: Picture, title: string) => void
+}
+
+function SoundRow({ sound, longest, tall, player, onVoice, deleting }: { sound: Picture; longest: number; tall: boolean; player: SoundPlayer; onVoice?: (sound: Picture) => void; deleting: SoundDeleting }) {
   const wave = useWave(sound.id)
   const seconds = sound.audio?.seconds ?? 0
   const current = player.id === sound.id
   const at = current ? Math.min(player.at, seconds) : 0
   const imported = sound.params.imported ? String(sound.params.imported) : ''
-  const name = imported ? t('Sound {0}', imported) : t('Sound of seed {0}', String(sound.params.seed ?? ''))
+  const name = soundName(sound)
   const track = useRef<HTMLDivElement>(null)
   const share = seconds ? (at / seconds) * 100 : 0
   const from = (x: number) => {
@@ -223,7 +241,7 @@ function SoundRow({ sound, longest, tall, player, onVoice }: { sound: Picture; l
   }
   const Sign = current && player.playing ? Pause : Play
   return (
-    <li data-sound={sound.id} aria-label={name} aria-current={current || undefined} className={cn(GRID, 'border-b', tall ? 'py-2' : 'py-1', current && 'bg-selected shadow-[inset_3px_0_0_hsl(var(--chosen))]')}>
+    <li data-sound={sound.id} aria-label={name} onKeyDown={(event) => deleting.onKey(event, sound, name)} aria-current={current || undefined} className={cn(GRID, 'border-b', tall ? 'py-2' : 'py-1', current && 'bg-selected shadow-[inset_3px_0_0_hsl(var(--chosen))]')}>
       <button type="button" aria-label={current && player.playing ? t('Pause') : t('Play')} onClick={() => player.toggle(sound.id)}
         className={cn('flex size-9 items-center justify-center rounded-full border outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
           current && player.playing ? 'border-chosen bg-chosen text-chosen-foreground' : 'border-input hover:bg-accent')}>
@@ -280,16 +298,20 @@ function SoundRow({ sound, longest, tall, player, onVoice }: { sound: Picture; l
         className={ROW_BUTTON}>
         <Download className="size-4" aria-hidden />
       </a>
+        <button type="button" aria-label={t('Delete the sound')} title={t('Delete the sound (Delete key)')} onClick={() => deleting.remove(sound, name)} className={cn(ROW_BUTTON, 'ml-2 text-destructive')}>
+          <Trash2 className="size-4" aria-hidden />
+        </button>
       </div>
     </li>
   )
 }
 
 /** The sounds of one batch, the longest as wide as the scale over them. */
-export function SoundBatch({ sheet, newest, player, onVoice, voiceOf }: {
+export function SoundBatch({ sheet, newest, player, onVoice, voiceOf, deleting }: {
   sheet: Sheet
   newest: boolean
   player: SoundPlayer
+  deleting: SoundDeleting
   /** Take the voice of a sound for the next text; left out where nothing can speak. */
   onVoice?: (sound: Picture) => void
   /** The title of the sound another one took its voice from. */
@@ -319,7 +341,7 @@ export function SoundBatch({ sheet, newest, player, onVoice, voiceOf }: {
         </div>
       )}
       <ul className={longest > 0 ? '' : 'border-t'}>
-        {sheet.pictures.map((one) => <SoundRow key={one.id} sound={one} longest={longest} tall={newest} player={player} onVoice={onVoice} />)}
+        {sheet.pictures.map((one) => <SoundRow key={one.id} sound={one} longest={longest} tall={newest} player={player} onVoice={onVoice} deleting={deleting} />)}
       </ul>
     </section>
   )
