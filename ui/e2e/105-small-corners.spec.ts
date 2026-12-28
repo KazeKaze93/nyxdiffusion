@@ -108,6 +108,7 @@ test('[STYLE-028] Escape does not throw away a style being written', async ({ pa
   await tab(page, 'Styles').click()
   await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: 'New style…' }).click()
   const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0) // nothing written: it closes as any window
   await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: 'New style…' }).click()

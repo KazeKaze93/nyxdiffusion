@@ -125,6 +125,8 @@ test('[UI-005] a reference image is added from the pictures of the program, and 
   await goTo(page, 'Generate')
   await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^Reference images/ }).click()
   const before = await cards(request)
+  // A picture that is no reference yet: one that is would not be added a second time.
+  await makeSheet(request, 'a lamp by the window')
   await page.getByRole('button', { name: 'From my pictures' }).click()
   const dialog = page.getByRole('dialog', { name: 'Add a reference image' })
   await expect(dialog.getByRole('radio', { name: 'Reference images' })).toHaveCount(0)

@@ -268,9 +268,12 @@ test('[STYLE-031] the previews of a style closed before do not fill the window o
 test('[STYLE-032] styles that cannot be read close the window of the previews and say why', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
-  await page.route('**/cards/find*', (route) => route.fulfill({ status: 500, json: { error: 'The disk is away.' } }))
   await nav(page).getByRole('button', { name: /^All categories \d+$/ }).click()
-  await page.locator('main h3').getByRole('button', { name: /^Make (the missing previews \(\d+\)|previews…)$/ }).first().click()
+  const make = page.locator('main h3').getByRole('button', { name: /^Make (the missing previews \(\d+\)|previews…)$/ }).first()
+  await expect(make).toBeVisible()
+  // Only now: the list itself is read by the same address.
+  await page.route('**/cards/find*', (route) => route.fulfill({ status: 500, json: { error: 'The disk is away.' } }))
+  await make.click()
   await expect(page.getByText('The disk is away.').first()).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })

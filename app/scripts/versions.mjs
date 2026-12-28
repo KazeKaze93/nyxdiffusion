@@ -1,7 +1,6 @@
 // Whether the version is the same everywhere it is written: tauri.conf.json (which the app and
 // its installers take), both crates, both packages, their lock files and the first line of what is
-// new (release-notes.md). With a tag (`v0.2.0`),
-// whether it is that version too.
+// new (release-notes.md). With a tag (`v0.2.0`), whether it is that version too.
 //
 //   node scripts/versions.mjs [TAG]
 import fs from 'node:fs'
