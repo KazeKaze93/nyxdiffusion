@@ -931,7 +931,7 @@ export interface LibraryQuery {
   until?: number | null
   mark?: '' | 'picked' | 'rejected' | 'unmarked'
   shape?: string
-  /** What it was made by: 'sheet' | 'plot' | 'similar' | 'imported' | 'watched'. */
+  /** What it was made by: 'sheet' | 'plot' | 'similar' | 'imported' | 'watched'; 'here': all but the last two. */
   source?: string
   /** 'draft' (nothing made of it) | 'finished' (hires fix) | 'fixed'. */
   stage?: string

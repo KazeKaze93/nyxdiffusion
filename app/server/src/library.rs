@@ -240,6 +240,8 @@ pub const WATCHED: &str = "watched";
 
 /// What a draft was made by, as Statistics and the search tell them apart.
 const SOURCES: [&str; 5] = ["sheet", "plot", "similar", "imported", "watched"];
+/// Asked for as a source: whatever was made here, which is what Statistics counts.
+const HERE: &str = "here";
 
 fn source_of(params: &Map<String, Value>) -> &'static str {
     if truthy(params.get(WATCHED)) {
@@ -1076,7 +1078,7 @@ fn clean(query: &Map<String, Value>) -> Query {
             _ => String::new(),
         },
         shape: one_of(query, "shape", &["portrait", "landscape", "square"]),
-        source: one_of(query, "source", &SOURCES),
+        source: one_of(query, "source", &[&SOURCES[..], &[HERE]].concat()),
         stage: one_of(query, "stage", &["draft", "finished", "fixed"]),
         seed: text_or_empty(query.get("seed")).trim().to_string(),
         settings: ["size", "sampler", "scheduler", "steps", "cfg"]
@@ -1170,7 +1172,7 @@ fn matches(rec: &Rec, query: &Query, worded: Option<&HashSet<String>>, id: &str,
         return false;
     }
     let shape = if rec.width > rec.height { "landscape" } else if rec.width < rec.height { "portrait" } else { "square" };
-    if (!query.shape.is_empty() && query.shape != shape) || (!query.source.is_empty() && query.source != rec.source) || (!query.seed.is_empty() && query.seed != rec.seed) {
+    if (!query.shape.is_empty() && query.shape != shape) || (!query.source.is_empty() && if query.source == HERE { rec.imported } else { query.source != rec.source }) || (!query.seed.is_empty() && query.seed != rec.seed) {
         return false;
     }
     if !query.settings.iter().all(|(key, wanted)| setting_shown(rec, key, names).is_some_and(|value| same_setting(&value, wanted))) {

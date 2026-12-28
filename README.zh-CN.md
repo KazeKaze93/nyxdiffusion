@@ -92,8 +92,8 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 
 第一次启动时它会显示一个界面：一幅图片旁边是一张简短的表单（深色外观下是夜景，浅色外观下是同一场景的清晨）。表单里会问几件事，并自动填入在这台电脑上找到的内容：
 
-1. 模型文件夹。它可以按 Stability Matrix 的共享模型方式排列（`StableDiffusion`、`Lora`……），也可以按 ComfyUI 的 `models` 文件夹排列（`checkpoints`、`loras`、`diffusion_models`……）：排列方式由文件夹本身判断。
-2. 是否从找到的 ComfyUI 中一次性复制：ControlNet 预处理器的模型（`comfyui_controlnet_aux` 的 `ckpts`）、文字工具的检测模型（sd-text-fix 的模型），ComfyUI 版 Style Grid 的样式包和缩略图，以及它的 `extra_model_paths.yaml`，引擎也会读取其中列出的模型文件夹（Stability Matrix 的 ComfyUI 把模型放在别处，只在这个文件里列出）。从找到的装有 Style Grid 的 A1111、Forge 或 reForge：Style Grid 的样式包（`styles.csv` 旁边的和扩展 `styles/` 里的）和缩略图。找到的每个安装各占一行，各有自己的勾选框，起初全部勾选；`Add another folder…` 可以添加没有找到的。之后 NyxDiffusion 不再需要它们。
+1. 模型文件夹。它可以按 Stability Matrix 的共享模型方式排列（`StableDiffusion`、`Lora`……）、按 ComfyUI 的 `models` 文件夹（`checkpoints`、`loras`、`diffusion_models`……），或按 A1111、Forge、reForge 的 `models`（`Stable-diffusion`、`Lora`……，旁边是 `embeddings`）排列：排列方式由文件夹本身判断，下载的文件会放到那个程序也能读取的位置。如果还没有模型，会预先选好 `Library` 旁边的新文件夹 `Models`，继续时才创建；也可以改选任意空文件夹。
+2. 是否从找到的 ComfyUI 中一次性复制：ControlNet 预处理器的模型（`comfyui_controlnet_aux` 的 `ckpts`）、文字工具的检测模型（sd-text-fix 的模型），ComfyUI 版 Style Grid 的样式包和缩略图，以及它的 `extra_model_paths.yaml`，引擎也会读取其中列出的模型文件夹（Stability Matrix 的 ComfyUI 把模型放在别处，只在这个文件里列出）。从找到的装有 Style Grid 的 A1111、Forge 或 reForge：Style Grid 的样式包（`styles.csv` 旁边的和扩展 `styles/` 里的）和缩略图。找到的每个安装各占一行，各有自己的勾选框，首次启动时全部勾选，以后再打开这些设置时都不勾选；`Add another folder…` 可以添加没有找到的。之后 NyxDiffusion 不再需要它们。
 3. 是否复制 NyxxWorks（NyxDiffusion 以前的名字）的图片、配方和笔记。
 
 被复制的文件夹里的内容不会有任何改动。然后它在程序旁边安装自己的 Python：Python 3.12，所有包都是测试过的版本，下载约 3–4 GB；用处理器运行时（没有 NVIDIA 显卡，或勾选了 `使用处理器运行，不用显卡`）约 500 MB。安装中断后，下次启动会从中断处继续。旧版本的设置文件如果指定了某个 ComfyUI，会被接管：那个 ComfyUI 的 `models` 成为模型文件夹，一次性复制在下次启动时进行。
@@ -176,7 +176,7 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 - 大模型可以有自己的设置，选中时自动使用。
 - `<lora:name:0@0,1@0.5>` 让 LoRA 的权重随步数变化。`作用范围` 只在部分块上启用它（SD 1.5 和 SDXL）：只要画风不要内容，或相反。标签与 sd-webui-lora-block-weight 相同：`<lora:name:1:lbw=STYLE>`。
 
-这里的文件夹按 ComfyUI 的 `models` 命名；按 Stability Matrix 排列时用它自己的名字（`StableDiffusion` 对应 `checkpoints`，以及 `Lora`、`DiffusionModels`、`TextEncoders`、`VAE` 等）。
+这里的文件夹按 ComfyUI 的 `models` 命名；按 Stability Matrix 排列时用它自己的名字（`StableDiffusion` 对应 `checkpoints`，以及 `Lora`、`DiffusionModels`、`TextEncoders`、`VAE` 等），按 A1111、Forge、reForge 排列时用它们的名字（`Stable-diffusion`、`Lora`、`VAE`、`ESRGAN`、`ControlNet`）；WebUI 没有对应文件夹的种类沿用 ComfyUI 的名字。
 
 - **大模型**：来自 `checkpoints`，SD 1.5 和 SDXL，整体加载。
 - **分部件加载的模型**，限 NyxDiffusion 知道如何组装的系列。这类模型是 `diffusion_models` 中的文件；它属于哪个系列，由文件头判断，而不是看文件名。NyxDiffusion 会在它旁边加载一个文本编码器和一个 VAE，与 ComfyUI 为该系列提供的官方工作流相同；缺少其中之一时，任务会说明缺的是哪个。
@@ -515,6 +515,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 | 你自己的样式包 | `Library/styles` |
 | Style Grid 样式包和缩略图的副本，来自 ComfyUI 或 WebUI | `Library/style_grid` |
 | 引擎：它的 Python、核心的文件、预处理器的模型、文字工具的模型 | `Engine`，其中有 `Engine/preprocessors` 和 `Engine/textfix` |
+| 模型：原先没有模型并保留了所提供的文件夹时 | `Library` 旁边的 `Models` |
 | 其他模型文件夹，来自复制过来的 ComfyUI 的 `extra_model_paths.yaml` | `Engine/extra_model_paths.yaml` |
 | 窗口和引擎的日志 | `Logs` |
 | 应用的设置：模型文件夹、端口 | `settings.toml` |

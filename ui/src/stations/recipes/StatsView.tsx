@@ -171,8 +171,9 @@ export function StatsView() {
     setTo(next && next !== 'all' ? dayKey(today) : '')
   }
   const { showInLibrary, showSettings } = useStore.getState()
-  // What the page counts, with the row's own value: the library then shows just those.
-  const open = (query: LibraryQuery) => showInLibrary({ ...filters, ...query })
+  // What the page counts, with the row's own value: the library then shows just those, so no
+  // imported picture of the same value.
+  const open = (query: LibraryQuery) => showInLibrary({ ...filters, source: source || 'here', ...query })
 
   const never = stats.cards.filter((card) => card.picked === 0 && card.made >= 4)
   // A setting gets a table of its own when the pictures have more than one value of it.

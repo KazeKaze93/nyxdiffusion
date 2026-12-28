@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_PORT: u16 = 8190;
 pub const STABILITY_MATRIX: &str = "stability-matrix";
 pub const COMFYUI: &str = "comfyui";
+pub const WEBUI: &str = "webui";
 /// `engine.device`: the engine always runs on the processor. Anything else: on the NVIDIA card
 /// where there is one, on the processor where there is none.
 pub const PROCESSOR: &str = "processor";
@@ -56,8 +57,9 @@ impl Default for EngineSettings {
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
 pub struct ModelSettings {
-    /// How `root` is laid out: "stability-matrix" (StableDiffusion, Lora, ...) or "comfyui"
-    /// (ComfyUI's models/: checkpoints, loras, ...).
+    /// How `root` is laid out: "stability-matrix" (StableDiffusion, Lora, ...), "comfyui"
+    /// (ComfyUI's models/: checkpoints, loras, ...) or "webui" (the models/ of A1111, Forge or
+    /// reForge: Stable-diffusion, Lora, ...).
     pub layout: String,
     /// The folder of models.
     pub root: String,
@@ -71,7 +73,7 @@ impl Settings {
 
     /// Whether the models folder is set and there.
     pub fn has_models(&self) -> bool {
-        (self.models.layout == STABILITY_MATRIX || self.models.layout == COMFYUI)
+        [STABILITY_MATRIX, COMFYUI, WEBUI].contains(&self.models.layout.as_str())
             && !self.models.root.is_empty()
             && Path::new(&self.models.root).is_dir()
     }
@@ -86,7 +88,7 @@ impl Settings {
         if install.is_empty() {
             return (self, None);
         }
-        if self.models.layout != STABILITY_MATRIX || self.models.root.is_empty() {
+        if ![STABILITY_MATRIX, WEBUI].contains(&self.models.layout.as_str()) || self.models.root.is_empty() {
             self.models.layout = COMFYUI.into();
             self.models.root = PathBuf::from(&install).join("models").to_string_lossy().into_owned();
         }
@@ -165,6 +167,15 @@ root = 'D:/Models'
         assert_eq!((kept.models.layout.as_str(), kept.models.root.as_str()), (STABILITY_MATRIX, "D:/Models"));
         assert!(install.is_some());
         assert_eq!(Settings::default().migrated().1, None);
+    }
+
+    #[test]
+    fn every_layout_the_setup_writes_is_enough_to_start() {
+        let root = std::env::temp_dir().to_string_lossy().into_owned();
+        for (layout, enough) in [(STABILITY_MATRIX, true), (COMFYUI, true), (WEBUI, true), ("", false), ("other", false)] {
+            let settings = Settings { models: ModelSettings { layout: layout.into(), root: root.clone() }, ..Settings::default() };
+            assert_eq!(settings.has_models(), enough, "{layout}");
+        }
     }
 
     #[test]

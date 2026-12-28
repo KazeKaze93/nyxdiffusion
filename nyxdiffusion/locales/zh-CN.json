@@ -526,7 +526,6 @@
   "Welcome to NyxDiffusion": "欢迎使用 NyxDiffusion",
   "What becomes of the old one": "如何处理旧版",
   "What happens when you start": "启动时会发生什么",
-  "Where your checkpoints and LoRAs are, as Stability Matrix or ComfyUI keeps them. Nothing in it changes.": "你的大模型和 LoRA 所在的文件夹，按 Stability Matrix 或 ComfyUI 的方式存放。其中的内容不会被更改。",
   "A corner of {0} is outside its picture.": "{0} 有一个角超出了它的图片。",
   "A curve has 2 to 16 points.": "曲线有 2 到 16 个点。",
   "A curve's points are 0 to 255.": "曲线的点取值为 0 到 255。",
@@ -3907,7 +3906,6 @@
   "{0} faces · drag to rotate, scroll to zoom": "{0} 个面 · 拖动旋转，滚轮缩放",
   "{0} faces found. Followed:": "找到 {0} 张脸，采用：",
   "Fewer faces: a smaller file for games and the web. All faces: every detail.": "面数较少：文件小，适合游戏和网页；全部：保留全部细节。",
-  "Choose a model folder structured like Stability Matrix's shared models or ComfyUI's models folder.": "请选择模型文件夹：按 Stability Matrix 共享模型或 ComfyUI 的 models 文件夹结构组织。",
   "Your username is removed from paths. Review the report before sending and remove anything you would rather not share.": "路径中的用户名已去除。发送前请阅读，删去任何你不想公开的内容。",
   "yours": "您的",
   "A whole comic page cannot be animated. Animate its pictures one at a time.": "漫画页不能整页做成视频：请逐张处理其中的图片。",
@@ -6667,6 +6665,20 @@
   "In the library": "图库中",
   "Old folder": "旧文件夹",
   "New folder": "新文件夹",
-  "Remove the old copy": "删除旧副本"
+  "Remove the old copy": "删除旧副本",
+  "The models folder of Stability Matrix, ComfyUI, A1111, Forge or reForge, or an empty folder. The models in it stay as they are; what you download goes there too.": "Stability Matrix、ComfyUI、A1111、Forge 或 reForge 的模型文件夹，也可以是空文件夹。其中的模型不会被更改；下载的模型也会放到这里。",
+  "No models were found, so NyxDiffusion makes this folder for them. The models you download go there. You can choose another folder.": "没有找到模型，NyxDiffusion 会为模型创建此文件夹。下载的模型会放到这里。你也可以选择其他文件夹。",
+  "No folders of models were found in this folder. Choose the models folder of Stability Matrix, ComfyUI, A1111, Forge or reForge, or an empty folder.": "此文件夹中没有模型文件夹。请选择 Stability Matrix、ComfyUI、A1111、Forge 或 reForge 的模型文件夹，或选择一个空文件夹。",
+  "The folder {0} is not there. Choose another one.": "文件夹 {0} 不存在。请选择其他文件夹。",
+  "Nothing can be written into the folder {0}: {1}.": "无法写入文件夹 {0}：{1}。",
+  "The file {0} could not be written: {1}.": "无法写入文件 {0}：{1}。",
+  "Installing NyxDiffusion's Python stopped at uv {0} ({1}). The lines above say why; starting again goes on from there.": "安装 NyxDiffusion 的 Python 时在 uv {0} 处停止（{1}）。原因见上方各行；再次启动会从该处继续。",
+  "The file {0} is missing: reinstall NyxDiffusion.": "缺少文件 {0}：请重新安装 NyxDiffusion。",
+  "The engine could not be started: {0}.": "无法启动引擎：{0}。",
+  "The engine cannot be watched: {0}.": "无法监视引擎：{0}。",
+  "The core could not load NyxDiffusion: the lines above say why.": "核心无法加载 NyxDiffusion：原因见上方各行。",
+  "The uv tool or the list of NyxDiffusion's Python packages is missing: reinstall NyxDiffusion.": "缺少 uv 工具或 NyxDiffusion 的 Python 软件包列表：请重新安装 NyxDiffusion。",
+  "The uv tool could not be started: {0}.": "无法启动 uv 工具：{0}。",
+  "Made here": "在此创建"
  }
 }

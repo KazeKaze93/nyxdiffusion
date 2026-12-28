@@ -99,6 +99,12 @@ impl Places {
         }
     }
 
+    /// The folder for models offered to somebody who has none: beside the library's usual place,
+    /// where neither an update nor the uninstaller deletes anything.
+    pub fn new_models(&self) -> PathBuf {
+        self.root.join("Models")
+    }
+
     /// Packs of cards put in by hand.
     pub fn styles(&self) -> PathBuf {
         self.library.join("styles")

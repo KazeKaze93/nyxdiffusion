@@ -345,6 +345,8 @@ test('Statistics: numbers ascending, two rates, a row opens its pictures in the 
   await expect(search(page).getByRole('textbox', { name: 'CFG' })).toHaveValue(/^3\.3/)
   await expect(page.getByRole('button', { name: 'Clear the filter CFG' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Clear the filter Date' })).toBeVisible()
+  // [STATS-002] Imported pictures are not counted, so they are not shown either.
+  await expect(search(page).getByRole('combobox', { name: 'Made with' })).toHaveText('Made here')
   // Opened from the rail, the library is whole again.
   await goTo(page, 'Statistics')
   await goTo(page, 'Library')

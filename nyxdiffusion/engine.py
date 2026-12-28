@@ -1,7 +1,7 @@
 """NyxDiffusion's own engine: ComfyUI's core as a library, NyxDiffusion's own server.
 
     python nyxdiffusion/engine.py --core FOLDER [--models-dir FOLDER] [--models-root FOLDER]
-                                  [--data FOLDER] [--engine-dir FOLDER] [--styles FOLDER]
+                                  [--model-folders FILE] [--data FOLDER] [--engine-dir FOLDER] [--styles FOLDER]
                                   [--style-grid FOLDER] [--port 8190] [--listen 127.0.0.1]
                                   [-- ARGS FOR THE CORE]
 
@@ -13,6 +13,7 @@ ComfyHost: the same calls as ComfyUI's nodes make, so the same pictures.
 
 The models: --models-dir names a folder laid out as ComfyUI's models/ (checkpoints, loras and
 the rest), --models-root one laid out as Stability Matrix lays out its models; either or both,
+those named in --model-folders (the app writes there where a WebUI of the A1111 family keeps its own),
 and the folders an extra_model_paths.yaml in the engine folder lists.
 The models of the preprocessors are kept in the engine folder (preprocessors), those of the text
 tool too (textfix). Style packs put in by hand are in --styles, a copy of the ComfyUI Style
@@ -63,6 +64,7 @@ def parse(argv):
     parser.add_argument("--core", required=True, help="the copy of ComfyUI's core (the folder with comfy/ and nodes.py)")
     parser.add_argument("--models-dir", default="", help="a folder of models laid out as ComfyUI's models/")
     parser.add_argument("--models-root", default="", help="a folder of models laid out as Stability Matrix's")
+    parser.add_argument("--model-folders", default="", help="more folders of models by kind, before the others: a file as ComfyUI's extra_model_paths.yaml")
     parser.add_argument("--styles", default="", help="the folder of packs of cards put in by hand")
     parser.add_argument("--style-grid", default="", help="a copy of the ComfyUI Style Grid's folder: its packs and thumbnails")
     parser.add_argument("--data", default="", help="the folder for pictures, recipes and the rest")
@@ -215,6 +217,8 @@ def setup_core(args, more):
         folder_paths.models_dir = theirs
     if args.models_root:
         utils.extra_config.load_extra_path_config(models_file(args.engine_dir, os.path.abspath(args.models_root)))
+    if args.model_folders:
+        utils.extra_config.load_extra_path_config(args.model_folders)
     # Other folders of models, as ComfyUI lists them: the app copies a ComfyUI's own file here
     # once, as a ComfyUI of Stability Matrix keeps its models elsewhere and says so only there.
     more = os.path.join(args.engine_dir, "extra_model_paths.yaml")

@@ -51,6 +51,11 @@ mod imp {
                 TerminateJobObject(self.0, 1);
             }
         }
+
+        /// Windows ends them at once: there is nothing to wait for.
+        pub fn end(&self) {
+            self.kill();
+        }
     }
 
     impl Drop for Job {
@@ -73,16 +78,20 @@ mod imp {
     /// group id is its process id, and what the engine starts is in it too.
     pub struct Job(std::sync::Mutex<Vec<u32>>);
 
-    fn signal(name: &str, groups: &[u32]) {
+    /// Whether it reached all of them ("-0" only asks whether they are there).
+    fn signal(name: &str, groups: &[u32]) -> bool {
+        let mut reached = true;
         for group in groups {
             // A negative id names the whole group.
-            let _ = Command::new("kill")
+            let sent = Command::new("kill")
                 .args([name, "--", &format!("-{group}")])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status();
+            reached &= sent.is_ok_and(|status| status.success());
         }
+        reached
     }
 
     impl Job {
@@ -106,6 +115,21 @@ mod imp {
                 std::thread::sleep(std::time::Duration::from_secs(5));
                 signal("-KILL", &groups);
             });
+        }
+
+        /// As `kill`, but gone when it returns: before the app ends, whose threads end with it.
+        /// SIGTERM, at most 5 seconds for it, then SIGKILL.
+        pub fn end(&self) {
+            let mut groups = std::mem::take(&mut *self.0.lock().unwrap());
+            signal("-TERM", &groups);
+            for _ in 0..50 {
+                groups.retain(|group| signal("-0", &[*group]));
+                if groups.is_empty() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            signal("-KILL", &groups);
         }
     }
 }
@@ -147,3 +171,36 @@ fn end_with_parent(parent: u32) -> std::io::Result<()> {
 }
 
 pub use imp::Job;
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    /// Whether the process group has anything in it still.
+    fn there(group: u32) -> bool {
+        Command::new("kill").args(["-0", "--", &format!("-{group}")]).stderr(std::process::Stdio::null()).status().unwrap().success()
+    }
+
+    #[test]
+    fn linux_006_a_busy_engine_is_gone_when_the_app_ends() {
+        for (script, longest) in [("trap '' TERM; while :; do sleep 0.1; done", 9), ("sleep 60", 3)] {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            own_group(&mut command);
+            let mut child = command.spawn().unwrap();
+            let group = child.id();
+            let job = Job::new().unwrap();
+            job.add(&child);
+            // As the engine's thread does: it waits for the process, so that none is left behind.
+            let waits = std::thread::spawn(move || child.wait());
+            std::thread::sleep(Duration::from_millis(300));
+            let began = Instant::now();
+            job.end();
+            assert!(began.elapsed() < Duration::from_secs(longest), "{script}: {:?}", began.elapsed());
+            waits.join().unwrap().unwrap();
+            assert!(!there(group), "{script}");
+        }
+    }
+}

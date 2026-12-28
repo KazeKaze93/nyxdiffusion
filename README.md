@@ -90,8 +90,8 @@ NyxDiffusion is a program of its own, in its own window. It brings its own copy 
 
 On the first start it shows one screen, a picture beside a short form (the night picture with the dark look, the same scene in the morning with the light one), each choice filled in with what it finds on the machine:
 
-1. The folder of models. It may be laid out as Stability Matrix's shared models (`StableDiffusion`, `Lora`, ...) or as ComfyUI's `models` folder (`checkpoints`, `loras`, `diffusion_models`, ...): the layout is told from the folder.
-2. Whether to copy, once, from a ComfyUI it finds: the models of the ControlNet preprocessors (the `ckpts` of `comfyui_controlnet_aux`), the text tool's detector models (those of sd-text-fix), the ComfyUI Style Grid's packs and thumbnails, and its `extra_model_paths.yaml`, whose folders of models the engine then reads too (a ComfyUI of Stability Matrix keeps its models elsewhere and lists them only there). From an A1111, Forge or reForge with Style Grid it finds, the Style Grid's packs (those beside `styles.csv` and in the extension's `styles/`) and thumbnails. Each install found is a line with its own box, all ticked at first; `Add another folder…` adds one it did not find. NyxDiffusion then does not need them again.
+1. The folder of models. It may be laid out as Stability Matrix's shared models (`StableDiffusion`, `Lora`, ...) as ComfyUI's `models` folder (`checkpoints`, `loras`, `diffusion_models`, ...) or as the `models` of A1111, Forge or reForge (`Stable-diffusion`, `Lora`, ..., with `embeddings` beside it): the layout is told from the folder, and what you download goes where that program reads it too. With no models yet, a new folder `Models` beside `Library` is chosen already and is made when you go on; any empty folder can be chosen instead.
+2. Whether to copy, once, from a ComfyUI it finds: the models of the ControlNet preprocessors (the `ckpts` of `comfyui_controlnet_aux`), the text tool's detector models (those of sd-text-fix), the ComfyUI Style Grid's packs and thumbnails, and its `extra_model_paths.yaml`, whose folders of models the engine then reads too (a ComfyUI of Stability Matrix keeps its models elsewhere and lists them only there). From an A1111, Forge or reForge with Style Grid it finds, the Style Grid's packs (those beside `styles.csv` and in the extension's `styles/`) and thumbnails. Each install found is a line with its own box, all ticked at the first start and none when these settings are opened later; `Add another folder…` adds one it did not find. NyxDiffusion then does not need them again.
 3. Whether to copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name.
 
 Nothing in the folders it copies from is changed. Then it installs its own Python beside the program: Python 3.12 with every package at a tested version, about 3–4 GB downloaded, or about 500 MB when it runs on the processor (no NVIDIA card, or `Run on the processor, without the graphics card` ticked). A stopped install goes on from where it was at the next start. A settings file of an earlier version that named a ComfyUI install is taken over: that install's `models` becomes the folder of models, and the one-time copy is made on the next start.
@@ -180,7 +180,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 - A checkpoint can keep settings of its own, used whenever it is chosen.
 - `<lora:name:0@0,1@0.5>` changes a LoRA's weight over the steps. `Where it works` puts it on some blocks only, on SD 1.5 and SDXL: its style without its content or the other way round. The tag is that of sd-webui-lora-block-weight, `<lora:name:1:lbw=STYLE>`.
 
-The folders are named here as in ComfyUI's `models`; in Stability Matrix's layout they have its own names (`StableDiffusion` for `checkpoints`, `Lora`, `DiffusionModels`, `TextEncoders`, `VAE` and the rest).
+The folders are named here as in ComfyUI's `models`; in Stability Matrix's layout they have its own names (`StableDiffusion` for `checkpoints`, `Lora`, `DiffusionModels`, `TextEncoders`, `VAE` and the rest), in that of A1111, Forge or reForge theirs (`Stable-diffusion`, `Lora`, `VAE`, `ESRGAN`, `ControlNet`); the kinds a WebUI has no folder for keep ComfyUI's names there.
 
 - **Checkpoints** of `checkpoints`: SD 1.5 and SDXL, loaded whole.
 - **Models loaded in parts**, of the families NyxDiffusion knows how to put together. Such a model is a file of `diffusion_models`; its family is told by the header of the file, not by its name. Beside it NyxDiffusion loads a text encoder and a VAE, as ComfyUI's own workflow for that family does; without one of them the job says which is missing.
@@ -540,6 +540,7 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 | Your own style packs | `Library/styles` |
 | The copy of the Style Grid's packs and thumbnails, of ComfyUI or a WebUI | `Library/style_grid` |
 | The engine: its Python, the core's files, the preprocessors' models, the text tool's models | `Engine`, with `Engine/preprocessors` and `Engine/textfix` |
+| Models, when there were none before and the offered folder was kept | `Models` beside `Library` |
 | Other folders of models, from the copied `extra_model_paths.yaml` of a ComfyUI | `Engine/extra_model_paths.yaml` |
 | The logs of the window and the engine | `Logs` |
 | The app's settings: the folder of models, the port | `settings.toml` |

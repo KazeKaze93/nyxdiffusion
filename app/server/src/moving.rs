@@ -189,12 +189,12 @@ fn folded(path: &Path) -> PathBuf {
     if cfg!(windows) { PathBuf::from(path.to_string_lossy().to_lowercase()) } else { path }
 }
 
-fn same(one: &Path, other: &Path) -> bool {
+pub fn same(one: &Path, other: &Path) -> bool {
     folded(one) == folded(other)
 }
 
 /// Whether `inner` is `outer` or lies in it.
-fn within(inner: &Path, outer: &Path) -> bool {
+pub fn within(inner: &Path, outer: &Path) -> bool {
     folded(inner).starts_with(folded(outer))
 }
 
