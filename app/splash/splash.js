@@ -208,8 +208,6 @@
 
   // The installs to copy from. Those found are ticked at the first set-up only: later their boxes
   // would copy again what was once left out. One added by hand is ticked.
-  var KINDS = { comfyui: 'ComfyUI', webui: 'A1111, Forge or reForge' }
-
   function addSource(folder, kind, ticked) {
     var list = $('sources')
     var known = Array.prototype.some.call(list.querySelectorAll('input'), function (box) {
@@ -227,7 +225,7 @@
     what.className = 'what'
     var name = document.createElement('span')
     name.className = 'kind'
-    name.textContent = T(KINDS[kind])
+    name.textContent = kind === 'comfyui' ? 'ComfyUI' : T('A1111, Forge or reForge')
     var gives = document.createElement('span')
     gives.className = 'gives'
     gives.textContent = kind === 'comfyui' ? T("Style Grid's packs and pictures, the tools' models") : T("Style Grid's packs and pictures")

@@ -75,6 +75,32 @@ class ServerSentencesTest(unittest.TestCase):
             self.assertEqual(json.load(handle), found, "run python scripts/server_strings.py")
 
 
+    def test_a_sentence_kept_in_a_constant_is_the_servers_too(self):
+        """[I18N-005] The server's sentences kept in a `const` had a translation and were shown in English."""
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+        import server_strings
+        found = set(server_strings.sentences())
+        self.assertIn("The engine stopped while this was being made.", found)
+        self.assertIn("The tag list could not be written: {0}.", found)
+        # Words told to a model are not the page's.
+        self.assertFalse([one for one in found if one.startswith("Make the lighting look natural")])
+        # However a source holds it: a whole sentence there that has a translation is on the list.
+        ru = locales._read(os.path.join(locales.BUILT_IN, "ru.json"))["strings"]
+        folder = os.path.join(server_strings.ROOT, "app", "server", "src")
+        missed = []
+        for place, _names, files in os.walk(folder):
+            for name in files:
+                if not name.endswith(".rs"):
+                    continue
+                with io.open(os.path.join(place, name), encoding="utf-8") as handle:
+                    source = handle.read().split("#[cfg(test)]")[0]
+                lines = [line for line in source.split("\n") if "// told to a model" not in line and not line.strip().startswith("//")]
+                for text in re.findall(r'"([A-Z][^"\\\n{}]* [^"\\\n{}]*[.!?])"', "\n".join(lines)):
+                    if text in ru and text not in found and text not in server_strings.DATA:
+                        missed.append((name, text))
+        self.assertEqual(missed, [])
+
+
 class BuiltInTest(unittest.TestCase):
     def test_every_built_in_translation_keeps_the_placeholders(self):
         found = [name for name in os.listdir(locales.BUILT_IN) if name.endswith(".json") and name not in ("template.json", "server.json")]

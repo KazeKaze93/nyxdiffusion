@@ -2349,6 +2349,7 @@
   "That file is too large.": "那个文件太大。",
   "That folder does not exist.": "那个文件夹不存在。",
   "That folder has no pictures.": "那个文件夹里没有图片。",
+  "A1111, Forge or reForge": "A1111、Forge 或 reForge",
   "No ComfyUI, A1111, Forge or reForge was found here.": "此处未找到 ComfyUI、A1111、Forge 或 reForge。",
   "That folder is neither ComfyUI nor an A1111, Forge or reForge with Style Grid.": "该文件夹既不是 ComfyUI，也不是装有 Style Grid 的 A1111、Forge 或 reForge。",
   "That folder is not there any more.": "该文件夹已不存在。",
