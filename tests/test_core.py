@@ -955,7 +955,7 @@ class FixTest(Temp):
             self.assertEqual(redrawn(size, **body), (1.0, None))
 
     def test_a_row_of_merge_is_one_batch_on_one_seed(self):
-        """[MODEL-070] Compare in Merge asks for one batch, a picture of each model on one seed, and is no part
+        """[MODEL-088] Compare in Merge asks for one batch, a picture of each model on one seed, and is no part
         of the form; what cannot be made is refused whole."""
         host = FakeHost()
         works = Works(host, self.folder)

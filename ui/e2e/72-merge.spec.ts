@@ -275,7 +275,7 @@ test('[MODEL-045] eps and v-prediction checkpoints put into one: warned of, and 
   await expect(form.getByRole('note')).toHaveCount(0)
 })
 
-test('[MODEL-071] a row of Compare is one batch: kept by its own line, and a picture that is gone says so', async ({ page, request }) => {
+test('[MODEL-089] a row of Compare is one batch: kept by its own line, and a picture that is gone says so', async ({ page, request }) => {
   await merging(page)
   const [a, b] = await names(page)
   await pickModel(page, 'A', a)
