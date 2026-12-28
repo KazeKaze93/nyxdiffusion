@@ -806,6 +806,26 @@ impl Civitai {
         Ok(found)
     }
 
+    /// The very files of some sha256, of any kind: {sha256: {model, version, file, name, size, safe}}.
+    pub async fn files_by_hash(&self, hashes: &[String]) -> Done<Map<String, Value>> {
+        let mut found = Map::new();
+        let answers = self.get_each(hashes.iter().map(|sha| format!("/model-versions/by-hash/{sha}")).collect(), false).await;
+        for (sha, answer) in hashes.iter().zip(answers) {
+            let version = match answer {
+                Ok(version) => version_of(&version, &or_dict(get(&version, "model")?)?)?,
+                Err(Trouble::Missing(_)) => continue,
+                Err(other) => return Err(other),
+            };
+            // A version that no longer lists the file has a page and nothing to download.
+            let file = version["files"].as_array().into_iter().flatten().find(|file| file["sha256"] == json!(sha));
+            let name = [&version["modelName"], &version["name"]].iter().filter_map(|part| part.as_str()).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ");
+            found.insert(sha.clone(), json!({"model": version["model"], "version": version["id"], "name": name,
+                "file": file.map_or(Value::Null, |file| file["id"].clone()), "size": file.map_or(Value::Null, |file| file["size"].clone()),
+                "safe": file.is_some_and(|file| file["safe"] == json!(true))}));
+        }
+        Ok(found)
+    }
+
     /// Models by their ids: a hundred in a request, and by itself each that did not come so.
     async fn models_of(&self, ids: &[i128]) -> HashMap<i128, Value> {
         let mut found = HashMap::new();
@@ -1129,6 +1149,16 @@ pub async fn answer_model(data: &Path, query: &HashMap<String, String>) -> (u16,
 }
 
 /// GET /civitai/enums: the types and base models Civitai's own filters have.
+/// POST /recipes/find {hashes}: which of a recipe's files Civitai has, by their sha256 alone.
+pub async fn answer_find(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
+    let mut hashes: Vec<String> = body.get("hashes").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
+        .filter(|sha| crate::recipes::is_sha256(sha)).map(str::to_string).collect();
+    hashes.sort();
+    hashes.dedup();
+    hashes.truncate(crate::recipes::MAX_FILES);
+    answered(Civitai::new(data).files_by_hash(&hashes).await.map(|found| json!({"found": found})))
+}
+
 pub async fn answer_enums(data: &Path) -> (u16, Value) {
     let names = |found: &Value, key: &str| -> Vec<String> {
         found.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|one| !one.is_empty() && one.len() <= 60).map(str::to_string).collect()

@@ -59,7 +59,7 @@ import type {
   Options,
   Pack,
   Picture,
-  Recipe,
+  Handout, HandoutExample, Recipe, RecipeFile, RecipeFound, RecipeRead,
   RecipePart,
   SavedSetup,
   Setup,
@@ -584,17 +584,31 @@ export const api = {
   /** Keep the way of working the page has now as a recipe. */
   saveRecipe: (body: { name: string; note: string; request: SheetRequest; finish: FinishHow | null; axes: { x: AxisForm; y: AxisForm; z: AxisForm } | null; parts?: RecipePart[]; id?: string }) =>
     post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/save', body),
-  recipeModel: (id: string, from: string, to: string) => post<{ recipes: Recipe[] }>('/recipes/model', { id, from, to }),
+  /** `accept`: files that are taken by their name from now on, whatever their contents. */
+  recipeModel: (id: string, from: string, to: string, accept?: { kind: string; name: string }[]) => post<{ recipes: Recipe[] }>('/recipes/model', { id, from, to, accept }),
+  copyRecipe: (id: string, name: string) => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/copy', { id, name }),
+  /** What a recipe file holds; nothing is kept. */
+  readRecipe: (file: Blob) => fetch(`${BASE}/recipes/read`, { method: 'POST', body: file }).then((response) => unwrap<RecipeRead>(response)),
+  /** Where the files of a recipe stand; `read` compares those that may be the ones it names, `stop` lets go. */
+  recipeFiles: (body: { recipe: Recipe; read?: true | { kind: string; name: string }[]; stop?: true | { kind: string; name: string }[]; again?: true }) =>
+    post<{ files: RecipeFile[] }>('/recipes/files', body),
+  /** Sends Civitai the sha256 of a recipe's files: only on the user's press. */
+  findRecipeFiles: (hashes: string[]) => post<{ found: Record<string, RecipeFound> }>('/recipes/find', { hashes }),
+  recipeExampleUrl: (id: string) => `${BASE}/recipes/${id}/example`,
+  /** What the file of a recipe would hold; with `save` it is made and waits under `token`. */
+  handout: (body: { id: string; parts?: RecipePart[]; note?: string; example?: (HandoutExample & { adult?: boolean }) | null; inputs?: { for: string; at: number }[]; pages?: unknown[]; read?: boolean; stop?: boolean; save?: boolean }) =>
+    post<Handout>('/recipes/handout', body),
+  handoutExample: (file: Blob) => fetch(`${BASE}/recipes/example`, { method: 'POST', body: file }).then((response) => unwrap<{ token: string; width: number; height: number; size: number }>(response)),
+  handoutUrl: (token: string) => `${BASE}/recipes/handout/${token}`,
   /** A recipe of how a picture was made. */
   recipeFrom: (id: string) => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id }),
   /** A recipe made ready for this host; `notes` say what of it this host does not have. */
-  useRecipe: (id: string) =>
-    post<{ recipe: Recipe; request: SheetRequest; finish: FinishHow | null; axes: Recipe['axes'] | null; notes: string[] }>('/recipes/use', { id }),
+  useRecipe: (id: string, parts?: RecipePart[]) =>
+    post<{ recipe: Recipe; request: SheetRequest; finish: FinishHow | null; axes: Recipe['axes'] | null; notes: string[] }>('/recipes/use', { id, parts }),
   renameRecipe: (id: string, name: string, note: string) => post<{ recipes: Recipe[] }>('/recipes/rename', { id, name, note }),
   deleteRecipe: (id: string) => post<{ recipes: Recipe[] }>('/recipes/delete', { id }),
   importRecipe: (file: Blob) =>
     fetch(`${BASE}/recipes/import`, { method: 'POST', body: file }).then((response) => unwrap<{ recipe: Recipe; recipes: Recipe[] }>(response)),
-  recipeFileUrl: (id: string) => `${BASE}/recipes/${id}/file`,
   setSetup: (setup: Setup | null) => postKept<{ setup: Setup | null }>('/setup', { setup }),
   setups: () => get<{ setups: SavedSetup[] }>('/setups'),
   saveSetup: (setup: Setup) => post<{ saved: SavedSetup; setups: SavedSetup[] }>('/setups/save', { setup }),
@@ -759,8 +773,9 @@ export const api = {
   civitaiModel: (id: number, signal?: AbortSignal) =>
     fetch(`${BASE}/civitai/model?id=${id}`, { signal }).then((response) => unwrap<CivitaiModel>(response)),
   /** `replace`: the model here whose place it takes; that one goes to the bin once the new one is whole. */
-  civitaiDownload: (version: number, file: number, folder: string, replace?: { kind: ModelKind; file: string }) =>
-    post<CivitaiDownload>('/civitai/download', { version, file, folder, ...(replace && { replace }) }),
+  /** With `sha256` it is the version's file of that hash and no other. */
+  civitaiDownload: (version: number, file: number, folder: string, replace?: { kind: ModelKind; file: string }, sha256?: string) =>
+    post<CivitaiDownload>('/civitai/download', { version, file, folder, ...(replace && { replace }), ...(sha256 && { sha256 }) }),
   civitaiEnums: () => get<{ types: string[]; bases: string[] }>('/civitai/enums'),
   civitaiAccount: () => get<SiteAccount>('/civitai/account'),
   /** Put what Civitai knows beside up to 20 models, only where it is missing. */

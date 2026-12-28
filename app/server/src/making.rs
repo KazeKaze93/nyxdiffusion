@@ -154,7 +154,12 @@ pub fn answer_save(recipes: &Recipes, body: &Map<String, Value>, here: &Here) ->
     for key in ["name", "note", "created"] {
         recipe.insert(key.into(), old.get(key).cloned().unwrap_or(Value::Null));
     }
-    kept_answer(recipes, recipe, Some(&id))
+    let (status, answer) = kept_answer(recipes, recipe, Some(&id));
+    if status == 200 {
+        // Its example and its pictures were of what it held before.
+        recipes.forget_pictures(&id);
+    }
+    (status, answer)
 }
 
 /// POST /recipes/from: a recipe of how a picture of a sheet was made, body["id"], body["name"],

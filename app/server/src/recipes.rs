@@ -15,12 +15,16 @@ use serde_json::{json, Map, Value};
 use crate::addons::Addons;
 use crate::adjust;
 use crate::py::{self, Unkept};
+use crate::shared_pictures;
 
 pub const MARK: &str = "nyxdiffusion-recipe";
 /// Recipes saved before the rename (NyxxWorks) carry this mark: still taken in.
 const OLD_MARK: &str = "nyxxworks-recipe";
-const VERSION: i64 = 1;
-pub const MAX_FILE: u64 = 512 * 1024;
+/// Version 2 may hold an example picture, the model files it was made with (their sha256) and the
+/// pictures it was made from. A file of a newer version is read as far as it is understood.
+const VERSION: i64 = 2;
+/// The largest recipe file taken: an example and eight pictures of recipe_pictures.rs fit in it.
+pub const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_NAME: usize = 80;
 const MAX_NOTE: usize = 600;
 const MAX_TEXT: usize = 20000;
@@ -33,6 +37,12 @@ const NAMES: [&str; 4] = ["sampler", "scheduler", "model", "prediction"];
 const EXTRAS: [&str; 6] = ["regions", "sampling", "mix", "switch", "controls", "refs"];
 const MAX_EXTRA: usize = 20000;
 const MAX_REGIONS: usize = 256 * 1024;
+pub const MAX_FILES: usize = 64;
+pub const MAX_INPUTS: usize = 8;
+/// The kinds of model files a recipe names.
+pub const FILE_KINDS: [&str; 5] = ["checkpoint", "lora", "vae", "controlnet", "upscaler"];
+/// What a picture in a recipe file is for: a unit of ControlNet, its mask, a reference.
+pub const INPUTS: [&str; 3] = ["controls", "masks", "refs"];
 const CARD_TEXT: [&str; 6] = ["source", "name", "title", "category", "prompt", "negative"];
 /// detail.STEP_LIMITS: what a finishing step's confidence and strength may be.
 const STEP_LIMITS: [(&str, f64, f64); 2] = [("confidence", 0.05, 0.95), ("strength", 0.05, 1.0)];
@@ -201,9 +211,12 @@ pub fn clean(given: &Value) -> Option<Recipe> {
     kept.insert("cards".into(), Value::Array(cards));
     for key in EXTRAS {
         let Some(value) = request.get(key) else { continue };
+        // Each of the kind the request has: a list of units, or a table. A checkpoint named by a
+        // number would stop the page that shows it.
+        let named = |map: &Map<String, Value>| matches!(map.get("model"), Some(Value::String(name)) if name.chars().count() <= MAX_FIELD);
         let filled = match value {
-            Value::Object(map) => !map.is_empty(),
-            Value::Array(items) => !items.is_empty(),
+            Value::Object(map) => !map.is_empty() && !matches!(key, "controls" | "refs") && (!matches!(key, "mix" | "switch") || named(map)),
+            Value::Array(items) => !items.is_empty() && matches!(key, "controls" | "refs") && items.iter().all(Value::is_object),
             _ => false,
         };
         if filled && py::dumps_ascii_len(value) <= if key == "regions" { MAX_REGIONS } else { MAX_EXTRA } {
@@ -266,12 +279,133 @@ pub fn clean(given: &Value) -> Option<Recipe> {
         }
     }
     only_parts(&mut recipe, given.get("parts"));
+    if let Some(Value::String(app)) = given.get("app") {
+        recipe.insert("app".into(), json!(app.chars().take(40).collect::<String>()));
+    }
+    let files = clean_files(given.get("files"));
+    if !files.is_empty() {
+        recipe.insert("files".into(), Value::Array(files));
+    }
+    // Of the pictures only what they are: the pictures themselves lie beside the recipe.
+    if let Some(example) = object(given.get("example")) {
+        let side = |key: &str| example.get(key).and_then(Value::as_u64).filter(|side| (1..=4096).contains(side));
+        if let (Some(width), Some(height)) = (side("width"), side("height")) {
+            let mut made = json!({"width": width, "height": height});
+            if example.get("adult") == Some(&Value::Bool(true)) {
+                made["adult"] = json!(true);
+            }
+            recipe.insert("example".into(), made);
+        }
+    }
+    let inputs: Vec<Value> = given.get("inputs").and_then(Value::as_array).into_iter().flatten().filter_map(input_of).take(MAX_INPUTS).map(|(what, at)| json!({"for": what, "at": at})).collect();
+    if !inputs.is_empty() {
+        recipe.insert("inputs".into(), Value::Array(inputs));
+    }
+    // The sha256 of the file it was taken in from.
+    if let Some(Value::String(sha)) = given.get("from_file") {
+        if is_sha256(sha) {
+            recipe.insert("from_file".into(), json!(sha));
+        }
+    }
     Some(recipe)
 }
 
-/// What a recipe's file is called when it is handed out.
-pub fn file_name(recipe: &Recipe) -> String {
-    py::file_name(recipe.get("name"), "recipe", ".nyxd.json")
+/// What a picture of a recipe is for, and for which one.
+pub fn input_of(given: &Value) -> Option<(&'static str, u64)> {
+    let what = given.get("for").and_then(Value::as_str)?;
+    let what = INPUTS.into_iter().find(|one| *one == what)?;
+    Some((what, given.get("at").and_then(Value::as_u64).filter(|at| *at < 64)?))
+}
+
+pub fn is_sha256(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// A file's name without the folders before it, of this system or another; "" for none.
+pub fn bare(name: &str) -> &str {
+    let name = &name[name.rfind(['/', '\\']).map_or(0, |at| at + 1)..];
+    // `C:name`, a file of the folder a drive is at.
+    let name = match name.as_bytes() {
+        [drive, b':', ..] if drive.is_ascii_alphabetic() => &name[2..],
+        _ => name,
+    };
+    if name == "." || name == ".." { "" } else { name }
+}
+
+/// The page a file is on, by numbers and names alone: an address is never taken from a recipe.
+fn page_of(given: Option<&Value>) -> Option<Value> {
+    static REPO: OnceLock<Regex> = OnceLock::new();
+    static FILE: OnceLock<Regex> = OnceLock::new();
+    let given = object(given)?;
+    match given.get("site").and_then(Value::as_str)? {
+        "civitai" => {
+            let id = |key: &str| given.get(key).and_then(Value::as_u64).filter(|id| (1..=1 << 53).contains(id));
+            Some(json!({"site": "civitai", "model": id("model")?, "version": id("version")?}))
+        }
+        "huggingface" => {
+            let text = |key: &str| given.get(key).and_then(Value::as_str);
+            let repo = REPO.get_or_init(|| Regex::new(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,95}/[A-Za-z0-9_-][A-Za-z0-9._-]{0,95}$").expect("a fixed pattern"));
+            let file = FILE.get_or_init(|| Regex::new(r"^[A-Za-z0-9_-][A-Za-z0-9 ._-]*(/[A-Za-z0-9_-][A-Za-z0-9 ._-]*)*$").expect("a fixed pattern"));
+            let (at, name) = (text("repo").filter(|one| repo.is_match(one))?, text("file").filter(|one| one.len() <= 300 && file.is_match(one))?);
+            Some(json!({"site": "huggingface", "repo": at, "file": name}))
+        }
+        _ => None,
+    }
+}
+
+/// The model files a recipe was made with: their kind, bare name, size, sha256 and page.
+fn clean_files(given: Option<&Value>) -> Vec<Value> {
+    let mut files = Vec::new();
+    for file in given.and_then(Value::as_array).into_iter().flatten() {
+        let Some(kind) = file.get("kind").and_then(Value::as_str).filter(|kind| FILE_KINDS.contains(kind)) else { continue };
+        let name: String = bare(file.get("name").and_then(Value::as_str).unwrap_or("")).chars().filter(|c| *c >= ' ').take(MAX_FIELD).collect();
+        if name.is_empty() {
+            continue;
+        }
+        let mut one = Map::new();
+        one.insert("kind".into(), json!(kind));
+        one.insert("name".into(), json!(name));
+        if let Some(size) = file.get("size").and_then(Value::as_u64).filter(|size| *size <= 1 << 53) {
+            one.insert("size".into(), json!(size));
+        }
+        if let Some(sha) = file.get("sha256").and_then(Value::as_str).map(str::to_ascii_lowercase).filter(|sha| is_sha256(sha)) {
+            one.insert("sha256".into(), json!(sha));
+        }
+        if let Some(page) = page_of(file.get("page")) {
+            one.insert("page".into(), page);
+        }
+        files.push(Value::Object(one));
+        if files.len() >= MAX_FILES {
+            break;
+        }
+    }
+    files
+}
+
+/// What of a file of a newer version is not understood here, by name: None for a file of a
+/// version this one knows whole.
+pub fn unread(given: &Value) -> Option<Vec<String>> {
+    let version = given.get("version").and_then(Value::as_f64)?;
+    if version <= VERSION as f64 {
+        return None;
+    }
+    let known: [(&str, Vec<&str>); 3] = [
+        ("", vec!["kind", "version", "name", "note", "created", "request", "look", "finish", "axes", "parts", "app", "files", "example", "inputs", "from_file"]),
+        ("request", ["prompt", "negative", "cards"].iter().chain(&NUMBERS).chain(&NAMES).chain(&SET).chain(&EXTRAS).copied().collect()),
+        ("finish", vec!["scale", "denoise", "upscaler", "detail", "tiles", "enlarge_only", "pose", "steps"]),
+    ];
+    let mut found = Vec::new();
+    for (place, known) in &known {
+        let inside = if place.is_empty() { given.as_object() } else { object(given.get(*place)) };
+        for key in inside.into_iter().flat_map(Map::keys).filter(|key| !known.contains(&key.as_str())) {
+            let name = if place.is_empty() { key.clone() } else { format!("{place}.{key}") };
+            found.push(name.chars().filter(|c| *c >= ' ').take(60).collect());
+            if found.len() == 10 {
+                return Some(found);
+            }
+        }
+    }
+    Some(found)
 }
 
 fn id_pattern() -> &'static Regex {
@@ -329,8 +463,8 @@ impl Recipes {
         found
     }
 
-    /// Every recipe, newest first, each with its id; those of add-ons after.
-    pub fn list(&self) -> Vec<Value> {
+    /// The recipes kept here, in the order of their files, each with its id.
+    fn kept(&self) -> Vec<Recipe> {
         let mut names: Vec<String> = std::fs::read_dir(self.folder())
             .map(|entries| entries.flatten().filter_map(|entry| entry.file_name().to_str().map(str::to_string)).collect())
             .unwrap_or_default();
@@ -342,6 +476,12 @@ impl Recipes {
                 mine.push(with(recipe, id, None));
             }
         }
+        mine
+    }
+
+    /// Every recipe, newest first, each with its id; those of add-ons after.
+    pub fn list(&self) -> Vec<Value> {
+        let mut mine = self.kept();
         let created = |recipe: &Recipe| recipe.get("created").and_then(Value::as_f64).unwrap_or(0.0);
         mine.sort_by(|a, b| created(b).partial_cmp(&created(a)).unwrap_or(std::cmp::Ordering::Equal));
         let ids: Vec<Value> = mine.iter().filter_map(|recipe| recipe.get("id").cloned()).collect();
@@ -375,7 +515,121 @@ impl Recipes {
             return false;
         }
         let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        std::fs::remove_file(&path).is_ok()
+        let gone = std::fs::remove_file(&path).is_ok();
+        if gone {
+            self.forget_pictures(id);
+        }
+        gone
+    }
+
+    // ------------------------------------------------------------ the pictures of a recipe
+
+    /// Where a picture of a kept recipe lies: "example", or what it is for and which.
+    fn picture_path(&self, id: &str, what: &str) -> PathBuf {
+        self.folder().join(format!("{id}.{what}.{}", if what == "example" { "webp" } else { "png" }))
+    }
+
+    pub(crate) fn forget_pictures(&self, id: &str) {
+        for what in std::iter::once("example".to_string()).chain(INPUTS.iter().flat_map(|what| (0..64).map(move |at| format!("{what}-{at}")))) {
+            let _ = std::fs::remove_file(self.picture_path(id, &what));
+        }
+    }
+
+    /// The file of an add-on's recipe, whose pictures are inside it.
+    fn added_file(&self, id: &str) -> Option<Value> {
+        let file = Addons::of(&self.data).files("recipes", ".json").into_iter().find(|file| {
+            let base = file.path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+            format!("{:x}", Md5::digest(format!("addon\n{}\n{base}", file.id).as_bytes())) == id
+        })?;
+        if std::fs::metadata(&file.path).ok()?.len() > MAX_FILE {
+            return None;
+        }
+        serde_json::from_slice(&std::fs::read(&file.path).ok()?).ok()
+    }
+
+    /// The example of a recipe, a WebP of our own making.
+    pub fn example(&self, id: &str) -> Option<Vec<u8>> {
+        let kept = self.path(id)?;
+        if kept.is_file() {
+            return std::fs::read(self.picture_path(id, "example")).ok();
+        }
+        shared_pictures::example_in(&self.added_file(id)?).map(|made| made.bytes)
+    }
+
+    /// The pictures a recipe was made from, as it carries them.
+    pub fn inputs(&self, id: &str) -> Vec<(&'static str, u64, crate::pictures::Pixels)> {
+        let Some(kept) = self.path(id) else { return Vec::new() };
+        if !kept.is_file() {
+            return self.added_file(id).map(|given| shared_pictures::inputs_in(&given)).unwrap_or_default();
+        }
+        let Some(recipe) = read_file(&kept) else { return Vec::new() };
+        recipe.get("inputs").and_then(Value::as_array).into_iter().flatten().filter_map(input_of).filter_map(|(what, at)| {
+            let bytes = std::fs::read(self.picture_path(id, &format!("{what}-{at}"))).ok()?;
+            Some((what, at, shared_pictures::decoded(&bytes)?))
+        }).collect()
+    }
+
+    /// Keeps what a recipe file holds, its pictures written anew beside it.
+    pub fn take_in(&self, given: &Value, sha256: &str) -> Result<Recipe, Unkept> {
+        let mut given = clean(given).map(|_| given.as_object().cloned().unwrap_or_default()).ok_or(Unkept::NotOne)?;
+        let whole = Value::Object(given.clone());
+        let example = shared_pictures::example_in(&whole);
+        let inputs = shared_pictures::inputs_in(&whole);
+        given.shift_remove("example");
+        given.shift_remove("inputs");
+        given.insert("from_file".into(), json!(sha256));
+        if let Some(made) = &example {
+            given.insert("example".into(), made.about());
+        }
+        if !inputs.is_empty() {
+            given.insert("inputs".into(), inputs.iter().map(|(what, at, _)| json!({"for": what, "at": at})).collect());
+        }
+        let given = Value::Object(given);
+        // The same file opened and used again is the same recipe, as long as nothing of it was changed.
+        let timed = given.get("created").and_then(Value::as_f64).is_some_and(|created| created != 0.0);
+        if let Some(same) = clean(&given).filter(|_| timed).and_then(|made| {
+            self.kept().into_iter().find(|kept| kept.get("from_file") == Some(&json!(sha256)) && made.iter().all(|(key, value)| kept.get(key) == Some(value)))
+        }) {
+            return Ok(same);
+        }
+        let id = crate::new_id();
+        let written = std::fs::create_dir_all(self.folder()).is_ok()
+            && example.is_none_or(|made| std::fs::write(self.picture_path(&id, "example"), made.bytes).is_ok())
+            && inputs.iter().all(|(what, at, picture)| std::fs::write(self.picture_path(&id, &format!("{what}-{at}")), crate::pictures::png(picture, &[])).is_ok());
+        let saved = if written { self.save(&given, Some(&id)) } else { Err(Unkept::NotSaved) };
+        if saved.is_err() {
+            self.forget_pictures(&id);
+        }
+        saved
+    }
+
+    /// POST /recipes/copy {id, name}: the recipe once more, its pictures with it.
+    pub fn answer_copy(&self, body: &Map<String, Value>) -> (u16, Value) {
+        let id = py::id_text(body.get("id"));
+        let Some(mut recipe) = self.get(&id) else {
+            return (404, json!({"error": "There is no such recipe."}));
+        };
+        if let Some(name @ Value::String(_)) = body.get("name") {
+            recipe.insert("name".into(), name.clone());
+        }
+        let copy = crate::new_id();
+        let mut done = std::fs::create_dir_all(self.folder()).is_ok();
+        if let Some(bytes) = recipe.get("example").and_then(|_| self.example(&id)) {
+            done &= std::fs::write(self.picture_path(&copy, "example"), bytes).is_ok();
+        } else {
+            recipe.shift_remove("example");
+        }
+        for (what, at, picture) in self.inputs(&id) {
+            done &= std::fs::write(self.picture_path(&copy, &format!("{what}-{at}")), crate::pictures::png(&picture, &[])).is_ok();
+        }
+        let saved = if done { self.save(&Value::Object(recipe), Some(&copy)) } else { Err(Unkept::NotSaved) };
+        match saved {
+            Ok(saved) => (200, json!({"recipe": saved, "recipes": self.list()})),
+            Err(refused) => {
+                self.forget_pictures(&copy);
+                refused.answer("That file is not a recipe.")
+            }
+        }
     }
 
     // ------------------------------------------------------------ the routes' answers
@@ -413,14 +667,26 @@ impl Recipes {
         };
         let (from, to) = (text(body.get("from"), MAX_FIELD), text(body.get("to"), MAX_FIELD));
         if let (Some(Value::Object(request)), false, false) = (recipe.get_mut("request"), from.is_empty(), to.is_empty()) {
-            if request.get("model") == Some(&json!(from)) {
+            // As the recipe writes it, or by its file alone, as the list of its files does.
+            let named = |value: Option<&Value>| value.and_then(Value::as_str).is_some_and(|name| name == from || bare(name) == from);
+            if named(request.get("model")) {
                 request.insert("model".into(), json!(to));
             }
             for key in ["mix", "switch"] {
                 if let Some(Value::Object(other)) = request.get_mut(key) {
-                    if other.get("model") == Some(&json!(from)) {
+                    if named(other.get("model")) {
                         other.insert("model".into(), json!(to));
                     }
+                }
+            }
+        }
+        // {"accept": [{"kind", "name"}]}: the file that has this name here is taken for the one the
+        // recipe names, though it is another: from now on it is known by its name alone.
+        for one in body.get("accept").and_then(Value::as_array).into_iter().flatten() {
+            for file in recipe.get_mut("files").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+                if file.get("kind") == one.get("kind") && file.get("name") == one.get("name") {
+                    file.shift_remove("sha256");
+                    file.shift_remove("size");
                 }
             }
         }
@@ -443,29 +709,52 @@ impl Recipes {
         (200, json!({"recipes": self.list()}))
     }
 
+    /// POST /recipes/read: what a recipe file holds, for the window that shows it. Keeps nothing.
+    pub fn answer_read(&self, data: &[u8]) -> (u16, Value) {
+        let given = match opened(data) {
+            Ok(given) => given,
+            Err(refused) => return refused,
+        };
+        let Some(mut recipe) = clean(&given) else { return not_one() };
+        let said = |key: &str| given.get(key).is_some_and(|value| !value.is_null());
+        let example = shared_pictures::example_in(&given);
+        let inputs = shared_pictures::inputs_in(&given);
+        recipe.shift_remove("example");
+        recipe.shift_remove("inputs");
+        recipe.shift_remove("from_file");
+        let shown: Vec<Value> = inputs.iter().map(|(what, at, picture)| json!({"for": what, "at": at, "picture": shared_pictures::thumb(picture)})).collect();
+        let lost = given.get("inputs").and_then(Value::as_array).map_or(0, Vec::len).min(MAX_INPUTS).saturating_sub(inputs.len());
+        (200, json!({"recipe": recipe, "newer": unread(&given), "broken": said("example") && example.is_none(), "lost": lost,
+                     "example": example.map(|made| made.shown()), "inputs": shown}))
+    }
+
     pub fn answer_import(&self, data: &[u8]) -> (u16, Value) {
-        let not_one = || (400, json!({"error": "That file is not a recipe."}));
-        if data.is_empty() {
-            return not_one();
-        }
-        if data.len() as u64 > MAX_FILE {
-            return (400, json!({"error": "That file is too large for a recipe."}));
-        }
-        let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
-        let Ok(text) = std::str::from_utf8(data) else { return not_one() };
-        let Ok(given) = serde_json::from_str::<Value>(text) else { return not_one() };
-        match self.save(&given, None) {
+        let given = match opened(data) {
+            Ok(given) => given,
+            Err(refused) => return refused,
+        };
+        match self.take_in(&given, &format!("{:x}", sha2::Sha256::digest(data))) {
             Ok(saved) => (200, json!({"recipe": saved, "recipes": self.list()})),
             Err(refused) => refused.answer("That file is not a recipe."),
         }
     }
 
-    /// (file name, bytes) of a recipe to hand out, or None. An add-on's keeps its "addon".
-    pub fn file(&self, id: &str) -> Option<(String, Vec<u8>)> {
-        let mut recipe = self.get(id)?;
-        recipe.shift_remove("id");
-        Some((file_name(&recipe), py::dumps(&Value::Object(recipe)).into_bytes()))
+}
+
+fn not_one() -> (u16, Value) {
+    (400, json!({"error": "That file is not a recipe."}))
+}
+
+/// The JSON of a recipe file that was sent, or why it is not taken.
+fn opened(data: &[u8]) -> Result<Value, (u16, Value)> {
+    if data.is_empty() {
+        return Err(not_one());
     }
+    if data.len() as u64 > MAX_FILE {
+        return Err((400, json!({"error": "That file is too large for a recipe."})));
+    }
+    let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
+    std::str::from_utf8(data).ok().and_then(|text| serde_json::from_str::<Value>(text).ok()).ok_or_else(not_one)
 }
 
 #[cfg(test)]

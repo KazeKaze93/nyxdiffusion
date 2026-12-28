@@ -462,11 +462,13 @@ Every picture has the same seed and settings and differs only by its place on on
 
 ![Recipes: the saved recipes, and what each needs](docs/images/recipes.jpg)
 
-A recipe is a way of working kept as one file: the prompt, styles, model, LoRAs, settings, regions, ControlNet and references (by name, without the pictures), Hires fix and, if you like, the plot's axes. You choose what it holds.
+A recipe is a way of working kept as one file: the prompt, styles, model, LoRAs, settings, regions, ControlNet and references, Hires fix and, if you like, the plot's axes. You choose what it holds.
 
-- Save the current settings, or a picture's from the large view, its seed included. `Use it` fills the form, `Use parts` only what you tick. Its card shows the newest pictures made from it.
+- Save the current settings, or a picture's from the large view, its seed included. `Use` fills the form, `Use parts` only what you tick. Its row shows the author's example and the newest pictures made from it.
 - `What it needs` says which models are missing and lets you choose others. A style someone does not have is written into the prompt; whatever was replaced is named.
-- `.nyxd.json` files are handed to others; dropped on the page, one is taken in. Only what a recipe knows is read from it.
+- `Hand over…` saves it as a `.nyxd.json` file: with an example picture (18+ can be marked, it then opens blurred), a note, the parts you tick and, if you want, the pictures the generation went by. Models go by name, size, hash and page, never as files; your folders and your name stay with you.
+- A `.nyxd.json` file dropped on the page is shown first: nothing is kept or changed until you press. Model files are told by their hash, so a renamed one is found and another file of the same name is not mistaken for it.
+- Missing files are looked up on Civitai when you press `Find`, by their hashes alone, and downloaded one by one; a file is kept only when its hash agrees.
 
 A preset is only a set of styles; a recipe is the whole setup.
 

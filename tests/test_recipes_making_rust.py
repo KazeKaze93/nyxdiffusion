@@ -114,6 +114,7 @@ def without_pictures(answer):
         for recipe in answer["recipes"]:
             if isinstance(recipe, dict):
                 pictures = recipe.pop("pictures")
+                recipe.pop("needs", None)  # which of its files are here (recipe_files.rs)
                 assert isinstance(pictures, list) and len(pictures) <= 4 and all(isinstance(one, str) for one in pictures), pictures
     return answer
 

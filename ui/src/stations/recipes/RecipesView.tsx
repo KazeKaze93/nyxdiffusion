@@ -10,107 +10,42 @@ import { CardName, useCardMarks } from '@/components/CardMark'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { modelFile } from '@/lib/captions'
-import { detailsOn, finishingSentence, loraNameOf } from '@/lib/loras'
 import { RECIPE_PARTS } from '@/lib/recipeParts'
 import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { AxisForm, LoraChip, Options, Recipe, RecipePart } from '@/types'
+import type { Recipe, RecipePart } from '@/types'
 import { axisSet } from '@/lib/axes'
+import { contents, FILE_WORDS, isHere, type Content } from './contents'
+import { ExamplePicture } from './parts'
+import { RecipeHandout } from './RecipeHandout'
 import { storedLanguage, t } from '@/lib/i18n'
-import { KIND_LABELS } from '@/stations/compare/axisKinds'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
-const axisWords = (form?: AxisForm) =>
-  !form || form.kind === 'none' ? '' : form.kind.startsWith('cards:') ? t('styles of {0}', form.kind.slice(6)) : (KIND_LABELS[form.kind] ?? form.kind)
-
 const NO_STEPS: { name: string }[] = []
-
-interface Content {
-  part: RecipePart
-  label: string
-  text: string
-}
-
-/** What a recipe holds, part by part. */
-function contents(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'> & { request: { loras?: LoraChip[] } }, detail: { name: string }[]): Content[] {
-  const request = recipe.request
-  const found: Content[] = []
-  const add = (part: RecipePart, label: string, said: (string | number | false | undefined | null)[]) => {
-    const text = said.filter(Boolean).join(' · ')
-    if (text) found.push({ part, label, text })
-  }
-  add('prompt', t('Prompt, negative and LoRAs'), [request.prompt, request.negative && t('negative: {0}', request.negative), ...(request.loras ?? []).map((chip) => chip.name)])
-  add('styles', t('Styles ({0})', request.cards.length), request.cards.map((card) => card.title || card.name))
-  add('model', t('Checkpoint'), [request.model && modelFile(request.model), request.mix?.model && t('with {0} mixed in', modelFile(request.mix.model)), request.switch?.model && t('then {0}', modelFile(request.switch.model))])
-  add('settings', t('Generation settings'), [
-    request.width && request.height && `${request.width} × ${request.height}`,
-    request.steps && t('{0} {0|step|steps}', request.steps),
-    request.cfg && `CFG ${request.cfg}`,
-    request.sampler,
-    request.scheduler,
-  ])
-  add('seed', t('Seed'), [request.seed !== undefined && request.seed >= 0 && String(request.seed)])
-  if (recipe.finish?.scale)
-    add('finish', t('Hires fix'), [
-      finishingSentence({
-        upscaler: recipe.finish.upscaler,
-        scale: recipe.finish.scale,
-        denoise: recipe.finish.denoise,
-        enlargeOnly: recipe.finish.enlarge_only,
-        tiles: recipe.finish.tiles,
-        details: detailsOn(recipe.finish, detail),
-        poseKept: recipe.finish.pose,
-      }),
-    ])
-  add('axes', t('Axes of X/Y/Z plot'), [[recipe.axes?.x, recipe.axes?.y, recipe.axes?.z].map(axisWords).filter(Boolean).join(' × ')])
-  return found
-}
-
-interface Need {
-  kind: 'model' | 'lora' | 'upscaler'
-  name: string
-  here: boolean
-}
-
-/** The files a recipe works with, and whether this computer has each. */
-export function needsOf(recipe: Recipe, options: Pick<Options, 'models' | 'loras' | 'loraAliases' | 'upscalers'>): Need[] {
-  const found: Need[] = []
-  const add = (kind: Need['kind'], name: string | undefined | null, here: boolean) => {
-    if (name && !found.some((one) => one.kind === kind && one.name === name)) found.push({ kind, name, here })
-  }
-  const { request, finish } = recipe
-  const files = options.models.map(modelFile)
-  for (const name of [request.model, request.mix?.model, request.switch?.model]) add('model', name, !!name && (options.models.includes(name) || files.includes(modelFile(name))))
-  const real = loraNameOf(options)
-  const loras = options.loras.map(modelFile)
-  for (const [, name] of (request.prompt ?? '').matchAll(/<lora:([^:>]+)/gi)) add('lora', name.trim(), loras.includes(modelFile(real(name.trim()))))
-  add('upscaler', finish?.upscaler, !!finish?.upscaler && options.upscalers.includes(finish.upscaler))
-  return found
-}
-const NEED_WORDS: Record<Need['kind'], string> = { model: t('Checkpoint'), lora: 'LoRA', upscaler: t('Upscaler') }
+const NO_MODELS: string[] = []
 
 /** What a recipe needs and this computer does not have: a checkpoint can be changed to another,
  * the rest is left out when the recipe is used. `whole`: what is here is listed too. */
 function Needs({ recipe, whole }: { recipe: Recipe; whole: boolean }) {
-  const options = useStore((state) => state.options)
-  if (!options) return null
-  const needs = needsOf(recipe, options)
-  const missing = needs.filter((need) => !need.here)
+  const models = useStore((state) => state.options?.models ?? NO_MODELS)
+  const needs = recipe.needs ?? []
+  const missing = needs.filter((need) => !isHere(need))
   if (!needs.length || (!whole && !missing.length)) return null
   return (
     <section aria-label={t('What it needs')} className={cn('flex flex-col gap-1.5 rounded-md border px-2.5 py-2 text-xs', missing.length ? 'border-warning/50' : 'border-border')}>
       <p className="font-semibold">{missing.length ? t('{0} of {1} files are missing here', missing.length, needs.length) : t('Everything it needs is here')}</p>
       {(whole ? needs : missing).map((need) => (
-        <div key={`${need.kind}:${need.name}`} className="flex items-center gap-2" data-need={need.here ? 'here' : 'missing'}>
-          {need.here ? <Check className="size-3.5 shrink-0 text-chosen" aria-label={t('here')} /> : <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-label={t('missing')} />}
+        <div key={`${need.kind}:${need.name}`} className="flex items-center gap-2" data-need={isHere(need) ? 'here' : 'missing'}>
+          {isHere(need) ? <Check className="size-3.5 shrink-0 text-chosen" aria-label={t('here')} /> : <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-label={t('missing')} />}
           <span className="min-w-0 flex-1 truncate" title={need.name}>
-            <span className="text-muted-foreground">{NEED_WORDS[need.kind]}</span> {modelFile(need.name)}
+            <span className="text-muted-foreground">{FILE_WORDS[need.kind]}</span> {modelFile(need.name)}
+            {need.as && <span className="text-muted-foreground"> · {t('yours: {0}', need.as)}</span>}
           </span>
-          {!need.here &&
-            (need.kind === 'model' && !recipe.addon ? (
+          {!isHere(need) &&
+            (need.kind === 'checkpoint' && !recipe.addon ? (
               <Select
                 small
                 label={t('Use another instead of {0}', modelFile(need.name))}
@@ -118,10 +53,10 @@ function Needs({ recipe, whole }: { recipe: Recipe; whole: boolean }) {
                 value=""
                 className="w-40 shrink-0"
                 onValueChange={(name) => void useStore.getState().recipeModel(recipe.id, need.name, name)}
-                items={options.models.map((name) => ({ value: name, label: modelFile(name) }))}
+                items={models.map((name) => ({ value: name, label: modelFile(name) }))}
               />
             ) : (
-              <span className="shrink-0 text-muted-foreground">{need.kind === 'model' ? t('the current one is used') : t('left out')}</span>
+              <span className="shrink-0 text-muted-foreground">{need.kind === 'checkpoint' ? t('the current one is used') : need.state === 'other' ? t('another file of this name, left out') : t('left out')}</span>
             ))}
         </div>
       ))}
@@ -163,10 +98,12 @@ function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boo
   const markOf = useCardMarks(recipe.request.cards)
   const detail = useStore((state) => state.options?.detail ?? NO_STEPS)
   const held = contents(recipe, detail)
-  const options = useStore((state) => state.options)
-  const needs = options ? needsOf(recipe, options) : []
-  const missing = needs.filter((need) => !need.here).length
+  const needs = recipe.needs
+  const missing = (needs ?? []).filter((need) => !isHere(need)).length
+  const [handing, setHanding] = useState(false)
   const model = recipe.request.model ? modelFile(recipe.request.model) : ''
+  // Four in a row, the example among them.
+  const made = (recipe.pictures ?? []).slice(0, recipe.example ? 3 : 4)
   const rename = () => {
     const next = name.trim()
     if (next && next !== recipe.name) void renameRecipe(recipe.id, next, recipe.note)
@@ -190,19 +127,32 @@ function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boo
         >
           <ChevronRight className={cn('size-4', open && 'rotate-90')} aria-hidden />
         </button>
-        {/* The newest pictures made from it, when there are any: a click opens them large. */}
+        {/* The author's example, then the newest pictures made from it: a click opens them large. */}
+        <div className="flex gap-1">
+        {recipe.example && (
+          <button
+            type="button"
+            aria-label={t('The author’s example')}
+            title={t('The author’s example')}
+            onClick={() => onOpen(true)}
+            className="size-11 shrink-0 overflow-hidden rounded bg-canvas outline-none hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+          >
+            <img src={api.recipeExampleUrl(recipe.id)} alt="" loading="lazy" decoding="async" draggable={false} className={cn('h-full w-full object-cover', recipe.example.adult && 'blur-md')} />
+          </button>
+        )}
         <div role={recipe.pictures?.length ? 'group' : undefined} aria-label={recipe.pictures?.length ? t('Pictures made from it') : undefined} className="flex gap-1">
-          {(recipe.pictures ?? []).map((id, index) => (
+          {made.map((id, index) => (
             <button
               key={id}
               type="button"
               aria-label={t('Picture {0} of {1}, large', index + 1, recipe.pictures!.length)}
               onClick={() => useStore.getState().view({ ids: recipe.pictures!, index, beside: null })}
-              className={cn('size-11 shrink-0 overflow-hidden rounded bg-canvas outline-none hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', index > 0 && 'max-xl:hidden')}
+              className={cn('size-11 shrink-0 overflow-hidden rounded bg-canvas outline-none hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', (index > 0 || recipe.example) && 'max-xl:hidden')}
             >
               <img src={api.imageUrl(id, 'thumb')} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover" />
             </button>
           ))}
+        </div>
         </div>
         <div className="min-w-0">
           <input
@@ -218,13 +168,13 @@ function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boo
             }}
           />
           <p className="truncate text-xs text-muted-foreground">
-            {recipe.addon ? t('From the add-on “{0}”', recipe.addon) : new Date(recipe.created * 1000).toLocaleDateString(storedLanguage())}
+            {recipe.addon ? t('From the add-on “{0}”', recipe.addon) : [new Date(recipe.created * 1000).toLocaleDateString(storedLanguage()), recipe.from_file && t('from a file')].filter(Boolean).join(' · ')}
           </p>
         </div>
         <span className="truncate text-sm max-xl:hidden" title={model}>{model || '—'}</span>
         <span className={cn('flex min-w-0 items-center gap-1.5 text-xs', !missing && 'text-muted-foreground')}>
           {missing > 0 && <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-hidden />}
-          <span className="min-w-0">{missing ? t('{0} of {1} files are missing here', missing, needs.length) : t('Everything it needs is here')}</span>
+          <span className="min-w-0">{!needs ? '' : missing ? t('{0} of {1} files are missing here', missing, needs.length) : t('Everything it needs is here')}</span>
         </span>
         <div className="flex items-center justify-end gap-1">
           {/* Not the page's main button: that one is Save as a recipe, in the form. */}
@@ -253,8 +203,17 @@ function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boo
                   }}
                 >
                   {t('Duplicate')}</button>
-                <a role="menuitem" href={api.recipeFileUrl(recipe.id)} download onClick={() => setMenu(false)} className={MENU_ROW} title={t('The recipe as a file to hand to someone else')}>
-                  {t('Download')}</a>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={MENU_ROW}
+                  title={t('The recipe as a file to hand to someone else')}
+                  onClick={() => {
+                    setMenu(false)
+                    setHanding(true)
+                  }}
+                >
+                  {t('Hand over…')}</button>
                 {!recipe.addon && (
                   <>
                     <button
@@ -284,6 +243,7 @@ function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boo
           </Popover.Root>
         </div>
       </div>
+      {handing && <RecipeHandout recipe={recipe} onClose={() => setHanding(false)} />}
       {sure && (
         <div role="group" aria-label={sure === 'delete' ? t('Delete the recipe?') : t('Update the recipe?')} className="flex items-center gap-2 border-t py-2 pl-[3.75rem] pr-4">
           <p className="min-w-0 flex-1 text-xs">{sure === 'delete' ? t('Delete this recipe for good?') : t('Put the current prompt and settings in place of what it holds?')}</p>
@@ -306,7 +266,9 @@ function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boo
       )}
       {open && (
         <div className="grid grid-cols-[minmax(0,1fr)_240px] gap-x-8 gap-y-4 border-t py-4 pl-[3.75rem] pr-4 max-xl:pl-4 max-xl:gap-x-4 max-xl:grid-cols-[minmax(0,1fr)_200px]">
-          <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex min-w-0 gap-5 max-xl:gap-3">
+          {recipe.example && <ExamplePicture src={api.recipeExampleUrl(recipe.id)} adult={recipe.example.adult} className="h-64 w-44 shrink-0 max-xl:h-44 max-xl:w-28" />}
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
             {recipe.note && <p className="text-sm">{recipe.note}</p>}
             <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-4 gap-y-2 text-sm max-xl:grid-cols-1 max-xl:gap-y-0.5">
               {held.map(({ part, label, text }) => (
@@ -327,6 +289,7 @@ function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boo
             </dl>
             <Needs recipe={recipe} whole={fresh} />
           </div>
+          </div>
           {held.length > 1 && <UseParts recipe={recipe} held={held} />}
         </div>
       )}
@@ -346,12 +309,11 @@ export function RecipesView() {
   const axisY = useStore((state) => state.axisY)
   const axisZ = useStore((state) => state.axisZ)
   const detail = useStore((state) => state.options?.detail ?? NO_STEPS)
-  const { saveRecipe, importRecipe } = useStore.getState()
+  const { saveRecipe, openRecipe } = useStore.getState()
   const [name, setName] = useState('')
   const [note, setNote] = useState('')
   // What is left out of the recipe; the axes until asked for, as they are another station's.
   const [left, setLeft] = useState<RecipePart[]>(['axes'])
-  const [before, setBefore] = useState<string[] | null>(null) // the recipes there were before a file was opened
   const [open, setOpenNow] = useState(lastOpen)
   const file = useRef<HTMLInputElement>(null)
   const setOpen = (id: string) => {
@@ -361,6 +323,10 @@ export function RecipesView() {
   // A recipe just saved or opened from a file is unfolded: what came of it is seen at once.
   const known = useRef<Set<string> | null>(null)
   const awaited = useRef(false)
+  const arrived = useStore((state) => state.arrivedRecipe)
+  useEffect(() => {
+    if (arrived) setOpen(arrived)
+  }, [arrived])
   useEffect(() => {
     const come = known.current && recipes.find((one) => !known.current!.has(one.id))
     known.current = new Set(recipes.map((one) => one.id))
@@ -424,7 +390,6 @@ export function RecipesView() {
             </label>
           ))}
         </fieldset>
-        <p className="text-xs leading-snug text-muted-foreground">{t('A recipe holds the text of its styles and no pictures: it shows the newest four made from it.')}</p>
         <hr />
         <input
           ref={file}
@@ -433,11 +398,7 @@ export function RecipesView() {
           className="hidden"
           onChange={(event) => {
             const picked = event.target.files?.[0]
-            if (picked) {
-              setBefore(recipes.map((recipe) => recipe.id))
-              awaited.current = true
-              void importRecipe(picked)
-            }
+            if (picked) openRecipe(picked)
             event.target.value = ''
           }}
         />
@@ -479,7 +440,7 @@ export function RecipesView() {
               <span />
             </div>
             {recipes.map((recipe) => (
-              <RecipeRow key={`${recipe.id}:${recipe.name}`} recipe={recipe} fresh={!!before && !before.includes(recipe.id)} open={open === recipe.id} onOpen={(next) => setOpen(next ? recipe.id : '')} />
+              <RecipeRow key={`${recipe.id}:${recipe.name}`} recipe={recipe} fresh={recipe.id === arrived} open={open === recipe.id} onOpen={(next) => setOpen(next ? recipe.id : '')} />
             ))}
           </>
         )}

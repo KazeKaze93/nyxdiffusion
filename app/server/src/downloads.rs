@@ -315,11 +315,12 @@ impl Downloads {
     }
 
     /// A download asked for: the version's file, refused at once where it cannot be (add).
-    pub async fn add(self: &Arc<Self>, facts: &Value, version_id: &str, file_id: Option<&str>, subfolder: &str, replaces: Option<Replaces>) -> Done<Value> {
+    /// With `sha256` it is the version's file of that hash and no other.
+    pub async fn add(self: &Arc<Self>, facts: &Value, version_id: &str, file_id: Option<&str>, subfolder: &str, replaces: Option<Replaces>, sha256: Option<&str>) -> Done<Value> {
         let refuse = |why: String| Err(Trouble::Bad(why));
         let civitai = Civitai::new(&self.data);
         let version = civitai.version(version_id).await?;
-        let Value::String(kind) = version["kind"].clone() else {
+        let Value::String(mut kind) = version["kind"].clone() else {
             return refuse("Civitai does not say what kind of model this is, so where it goes is not known.".into());
         };
         let all = version["files"].as_array().cloned().unwrap_or_default();
@@ -330,6 +331,19 @@ impl Downloads {
             .or_else(|| files.iter().find(|one| one["primary"] == json!(true)))
             .or(files.first())
             .cloned();
+        let chosen = match sha256 {
+            None => chosen,
+            Some(sha) => {
+                let Some(same) = version["files"].as_array().into_iter().flatten().find(|one| one["sha256"] == json!(sha)).cloned() else {
+                    return refuse("Civitai no longer has the file of this recipe under that version.".into());
+                };
+                // A VAE offered with a checkpoint goes where a VAE is looked for.
+                if same["type"] == json!("VAE") {
+                    kind = "vae".into();
+                }
+                Some(same)
+            }
+        };
         let Some(file) = chosen else { return refuse("This version has no file to download.".into()) };
         if file["safe"] != json!(true) {
             return refuse("Civitai's scan of this file did not pass: it is not downloaded.".into());
@@ -370,6 +384,9 @@ impl Downloads {
         let Value::Object(mut shown) = shown else { unreachable!("a JSON object") };
         // How `Try again` asks for the same.
         shown.insert("again".into(), json!({"file": file["id"], "folder": subfolder}));
+        if let Some(sha) = sha256 {
+            shown.insert("sha256".into(), json!(sha));
+        }
         if let Some(old) = &replaces {
             shown.insert("replaces".into(), old.said.clone());
         }

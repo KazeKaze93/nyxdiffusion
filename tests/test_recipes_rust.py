@@ -73,8 +73,19 @@ class RecipeMaker(Maker):
             return self.pick([[], {}, "text", 5, None, True])
         if roll < 0.35:
             # Close to the limit: just under, on or just over it.
-            return sized(limit + self.rng.randint(-3, 3), self.pick(ODD_TEXT + ["a"]))
-        return self.json_value(self.rng.randint(4, 300))
+            made = sized(limit + self.rng.randint(-3, 3), self.pick(ODD_TEXT + ["a"]))
+        else:
+            made = self.json_value(self.rng.randint(4, 300))
+        # Of the kind each extra has, mostly.
+        if self.chance(0.2):
+            return made
+        if key in ("controls", "refs"):
+            return [one for one in (made if isinstance(made, list) else [made]) if isinstance(one, dict)]
+        if not isinstance(made, dict):
+            made = {"n": made}
+        if key in ("mix", "switch"):
+            made["model"] = self.text(recipes.MAX_FIELD) if self.chance(0.3) else "b.safetensors"
+        return made
 
     def card(self):
         if self.chance(0.1):
@@ -147,7 +158,32 @@ class RecipeMaker(Maker):
             given["axes"] = axes if self.chance(0.95) else "axes"
         if self.chance(0.05):
             given[self.pick(["id", "addon", "run", "version"])] = self.pick(["x", 9, None])
+        if self.chance(0.4):
+            given["files"] = [self.file() for _ in range(self.pick([0, 1, 4, 70]))] if self.chance(0.95) else self.pick(["files", {}, None])
+        if self.chance(0.2):
+            given["example"] = self.pick([{"width": self.whole(), "height": self.whole(), "adult": self.pick([True, False, 1]), "data": "AAAA"}, "x", [], {}])
+        if self.chance(0.2):
+            given["inputs"] = [self.pick([{"for": self.pick(["controls", "refs", "masks", "x", 5]), "at": self.whole(), "data": "AAAA"}, None, 5]) for _ in range(self.pick([1, 3, 12]))]
+        if self.chance(0.1):
+            given["app"] = self.text(40)
+        if self.chance(0.1):
+            given["from_file"] = self.sha()
         return given
+
+    def whole(self):
+        return self.pick([0, 1, 7, 63, 64, 512, 4096, 4097, 2 ** 53, 2 ** 53 + 1, 2 ** 64, -1, 5.0, True, None, "5"])
+
+    def sha(self):
+        return self.pick(["ab" * 32, "AB" * 32, "ab" * 31, "zz" * 32, "ab" * 32 + "\n", 5, None, u"\u212a" * 64])
+
+    def file(self):
+        if self.chance(0.1):
+            return self.pick([None, 5, [], "x", {"kind": 5, "name": "a"}, {"kind": "checkpoint"}])
+        return {"kind": self.pick(["checkpoint", "lora", "vae", "controlnet", "upscaler", "other"]),
+                "name": self.pick(["a.safetensors", "C:\\Users\\me\\a.safetensors", "sub/b.pt", "..", "C:x", "x/", "\n", u"\u0444.pt", self.text(recipes.MAX_FIELD)]),
+                "size": self.whole(), "sha256": self.sha(),
+                "page": self.pick([None, "http://x", {"site": "civitai", "model": self.whole(), "version": self.whole()}, {"site": "x"},
+                                   {"site": "huggingface", "repo": self.pick(["a/b", "a", "../b", "a/b/c", "a/b\n", 5]), "file": self.pick(["x.pt", "s/x y.pt", "../x", "/x", "s//x", 5])}])}
 
 
 def untimed(value):
@@ -302,6 +338,8 @@ def without_pictures(answer):
         for recipe in answer["recipes"]:
             if isinstance(recipe, dict):
                 pictures = recipe.pop("pictures")
+                needs = recipe.pop("needs", [])  # which of its files are here (recipe_files.rs), when the engine answers
+                assert isinstance(needs, list) and all(one["state"] in ("here", "unread", "other", "missing", "reading") for one in needs), needs
                 assert isinstance(pictures, list) and len(pictures) <= 4 and all(isinstance(one, str) for one in pictures), pictures
     return answer
 
@@ -360,12 +398,15 @@ class RoutesTest(Both):
             if recipe_id == "a" * 32:
                 continue  # given the time it is read: its file differs by that alone
             status, headers, data = self.ask("GET", "/recipes/%s/file" % recipe_id)
-            expected = self.works.recipe_file(recipe_id)
-            if expected is None:
+            kept = self.works.recipes.get(recipe_id)
+            if kept is None:
                 self.assertEqual(status, 404, recipe_id)
                 continue
-            self.assertEqual((status, data), (200, expected[1]), recipe_id)
-            self.assertEqual(headers.get("content-disposition"), 'attachment; filename="%s"' % expected[0])
+            # What goes out is a recipe of its own (recipe_handout.rs): no id, no add-on; the rest as it is kept.
+            given = json.loads(data.decode("utf-8"))
+            self.assertEqual((status, given.pop("app")), (200, "0.1.0"), recipe_id)
+            self.assertEqual(given, dict((key, value) for key, value in kept.items() if key not in ("id", "addon")), recipe_id)
+            self.assertRegex(headers.get("content-disposition"), r'^attachment; filename="[a-z0-9_-]+\.nyxd\.json"$')
             self.assertEqual(headers.get("content-type"), "application/json")
 
     def test_renaming(self):

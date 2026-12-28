@@ -925,6 +925,12 @@ pub fn files_under(folders: &[String]) -> Vec<PathBuf> {
     walked_files(&roots(folders)).0.into_iter().map(|(_, path)| path).collect()
 }
 
+/// Every model file under some folders, each once: (its path from its folder, the path itself).
+pub fn named_under(folders: &[String]) -> Vec<(String, PathBuf)> {
+    let named = |(root, path): (PathBuf, PathBuf)| (path.strip_prefix(&root).map(|inner| inner.to_string_lossy().replace('\\', "/")).unwrap_or_default(), path);
+    walked_files(&roots(folders)).0.into_iter().map(named).collect()
+}
+
 /// Whether a file of the diffusion models' folders is shown: the host makes pictures with it, as
 /// it lists the name, or it is known to make videos, sounds or 3D. A file of the checkpoints' own
 /// folders is always shown, a part of another tool lying among the diffusion models is not.

@@ -228,7 +228,12 @@ export function Select({
   const renderOption = items ? (option: string) => items.find((item) => item.value === option)?.label ?? option : wording
   const off = (option: string) => !!items?.find((item) => item.value === option)?.disabled
   return (
-    <SelectPrimitive.Root value={busy && !options.includes(value) ? '' : inner(value)} onValueChange={(next) => onValueChange(outer(next))} disabled={disabled || busy}>
+    <SelectPrimitive.Root
+      // Nothing chosen: only Radix's own '' shows the placeholder.
+      value={(busy || value === '') && !options.includes(value) ? '' : inner(value)}
+      onValueChange={(next) => onValueChange(outer(next))}
+      disabled={disabled || busy}
+    >
       <SelectPrimitive.Trigger
         id={id}
         aria-label={label}

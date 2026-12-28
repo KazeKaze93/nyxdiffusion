@@ -8,12 +8,14 @@
 use serde_json::{json, Map, Value};
 
 use crate::library::{model_file, py_str, truthy};
+use crate::hashes::Hashes;
 use crate::looks::Looks;
 use crate::making::Here;
+use crate::models::ModelIndex;
 use crate::recipes::Recipes;
 use crate::request::{self, py_eq};
 use crate::composing::{join, PLACEHOLDER};
-use crate::{adjust, luts, py};
+use crate::{adjust, luts, py, recipe_files, references};
 
 
 
@@ -188,9 +190,33 @@ fn missing_luts(stack: &Value, here: &Here) -> Vec<String> {
     notes
 }
 
-/// POST /recipes/use: body["id"].
-pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, here: &Here) -> (u16, Value) {
-    let Some(recipe) = recipes.get(&py::id_text(body.get("id"))) else {
+/// The pictures a recipe carries kept as reference cards, each once however often it is used, and
+/// named where the recipe follows them.
+fn put_pictures(recipes: &Recipes, id: &str, recipe: &Map<String, Value>, given: &mut Map<String, Value>, here: &Here) {
+    use sha2::Digest;
+    let data = &here.places.data;
+    for (what, at, picture) in recipes.inputs(id) {
+        let (list, field) = match what {
+            "masks" => ("controls", "mask"),
+            "controls" => ("controls", "ref"),
+            _ => ("refs", "id"),
+        };
+        let Some(one) = given.get_mut(list).and_then(|list| list.get_mut(at as usize)).and_then(Value::as_object_mut) else { continue };
+        let sha = format!("{:x}", sha2::Sha256::digest(&picture.data));
+        let card = references::kept(data).into_iter().find(|card| card.get("recipe") == Some(&json!(sha))).or_else(|| {
+            let more = Map::from_iter([("recipe".to_string(), json!(sha))]);
+            references::add_with(data, &picture, recipe.get("name").and_then(Value::as_str).unwrap_or("Recipe"), more).ok()
+        });
+        if let Some(card) = card {
+            one.insert(field.into(), card.get("id").cloned().unwrap_or_default());
+        }
+    }
+}
+
+/// POST /recipes/use: body["id"]; body["parts"] when only some of it is taken.
+pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, here: &Here, index: &ModelIndex, hashes: &Hashes) -> (u16, Value) {
+    let id = py::id_text(body.get("id"));
+    let Some(recipe) = recipes.get(&id) else {
         return (404, json!({"error": "There is no such recipe."}));
     };
     let facts = here.facts;
@@ -228,6 +254,15 @@ pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, h
     given.insert("prompt".into(), json!(prompt));
     given.insert("negative".into(), json!(negative));
     given.insert("cards".into(), Value::Array(picks));
+    // Each file under the name it has here.
+    let mut look = recipe.clone();
+    look.insert("request".into(), Value::Object(given));
+    notes.extend(recipe_files::put_in(&mut look, facts, index, hashes));
+    let mut given = look.get("request").and_then(Value::as_object).cloned().unwrap_or_default();
+    // The settings may be left out of what is taken: then no picture is kept for them.
+    if body.get("parts").and_then(Value::as_array).is_none_or(|parts| parts.contains(&json!("settings"))) {
+        put_pictures(recipes, &id, &recipe, &mut given, here);
+    }
     let models = listed(facts, "models");
     let loaded = string_in(facts.get("model"));
     let wanted_value = given.get("model").cloned().unwrap_or(Value::Null);
@@ -289,7 +324,7 @@ pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, h
         }
     }
     let mut finish = Value::Null;
-    if let Some(kept) = recipe.get("finish") {
+    if let Some(kept) = look.get("finish") {
         finish = request::clean_finish(kept, facts);
         let asked = kept.get("upscaler");
         if truthy(asked) && !py_eq(&finish["upscaler"], asked.unwrap_or(&Value::Null)) {
@@ -297,7 +332,7 @@ pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, h
             notes.push(format!("The upscaler {} is not here: {used} is used.", py_str(asked.unwrap_or(&Value::Null))));
         }
     }
-    (200, json!({"recipe": recipe, "request": cleaned, "finish": finish, "axes": recipe.get("axes").cloned().unwrap_or(Value::Null), "notes": notes}))
+    (200, json!({"recipe": recipe, "request": cleaned, "finish": finish, "axes": look.get("axes").cloned().unwrap_or(Value::Null), "notes": notes}))
 }
 
 /// The pairs of names.json for one key, in the file's order (Works.names keeps a dict, whose

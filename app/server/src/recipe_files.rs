@@ -1,0 +1,430 @@
+//! The model files a recipe works with, and which of them are here. A recipe that says the sha256
+//! of a file means that file: another one of the same name is not it, and the same one under
+//! another name is. Files are told apart by what is known already (the index of hashes, a
+//! sidecar), then by their size; only one of the same size is ever read, and only when asked.
+//! A recipe without hashes (of before, or of an add-on) goes by the names, as it always did.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+
+use regex::Regex;
+use serde_json::{json, Map, Value};
+
+use crate::hashes::Hashes;
+use crate::library::{lora_key, model_file};
+use crate::models::{self, ModelIndex};
+use crate::recipes::bare;
+
+/// A file a recipe names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Need {
+    pub kind: &'static str,
+    pub name: String,
+    pub size: Option<u64>,
+    pub sha256: String,
+    pub page: Value,
+}
+
+/// A model of this computer, as the host calls it.
+#[derive(Clone, Debug)]
+pub struct Local {
+    pub host: String,
+    /// From its folder, as it is shown.
+    pub file: String,
+    pub path: Option<PathBuf>,
+    pub size: Option<u64>,
+    side_sha: String,
+    /// Its page on Civitai, where a sidecar says it.
+    pub page: Value,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    /// The very file, or for a recipe that says no hash one of its name.
+    Here,
+    /// The same name and size, not read yet.
+    Unread,
+    /// One of the same name, and it is another file.
+    Other,
+    Missing,
+}
+
+pub struct Judged {
+    pub state: State,
+    pub local: Option<Local>,
+    /// Only the name says so: the recipe has no hash of it.
+    pub by_name: bool,
+    /// Files that may be it and were not read, the likeliest first; and how many could be at all.
+    pub unread: Vec<PathBuf>,
+    pub alike: usize,
+}
+
+/// `<lora:NAME:...>` tags of a text with each NAME changed; None takes the tag out.
+pub fn with_loras(text: &str, change: &mut dyn FnMut(&str) -> Option<String>) -> String {
+    static TAG: OnceLock<Regex> = OnceLock::new();
+    let tag = TAG.get_or_init(|| Regex::new(r"(?i)<lora:([^<>]*)>").expect("a fixed pattern"));
+    tag.replace_all(text, |found: &regex::Captures| {
+        let inner = &found[1];
+        // The colon of a drive is no end of the name.
+        let drive = matches!(inner.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic());
+        let end = inner[if drive { 2 } else { 0 }..].find(':').map_or(inner.len(), |at| at + if drive { 2 } else { 0 });
+        match change(&inner[..end]) {
+            Some(name) => format!("{}{name}{}>", &found[0][..6], &inner[end..]),
+            None => String::new(),
+        }
+    })
+    .into_owned()
+}
+
+/// Every text of a request that may name LoRAs, changed: its own, its styles', its regions'.
+pub fn each_text(request: &mut Map<String, Value>, change: &mut dyn FnMut(&str) -> String) {
+    fn cards(given: Option<&mut Value>, change: &mut dyn FnMut(&str) -> String) {
+        for card in given.and_then(Value::as_array_mut).into_iter().flatten() {
+            for key in ["prompt", "negative"] {
+                if let Some(Value::String(text)) = card.get_mut(key) {
+                    *text = change(text);
+                }
+            }
+        }
+    }
+    for key in ["prompt", "negative"] {
+        if let Some(Value::String(text)) = request.get_mut(key) {
+            *text = change(text);
+        }
+    }
+    cards(request.get_mut("cards"), change);
+    if let Some(Value::Object(regions)) = request.get_mut("regions") {
+        for key in ["prompts", "negatives"] {
+            for text in regions.get_mut(key).and_then(Value::as_array_mut).into_iter().flatten() {
+                if let Value::String(text) = text {
+                    *text = change(text);
+                }
+            }
+        }
+        for part in regions.get_mut("cards").and_then(Value::as_array_mut).into_iter().flatten() {
+            cards(Some(part), change);
+        }
+    }
+}
+
+/// Every model a recipe names, changed: (its kind, its name as written) to the new name, None to
+/// leave it as it is; "" for a LoRA takes its tag out. What a plot tries is changed too.
+pub fn each_name(recipe: &mut Map<String, Value>, change: &mut dyn FnMut(&'static str, &str) -> Option<String>) {
+    fn one(place: Option<&mut Value>, kind: &'static str, change: &mut dyn FnMut(&'static str, &str) -> Option<String>) {
+        if let Some(Value::String(name)) = place {
+            if let Some(new) = (!name.is_empty()).then(|| change(kind, name)).flatten() {
+                *name = new;
+            }
+        }
+    }
+    if let Some(Value::Object(request)) = recipe.get_mut("request") {
+        one(request.get_mut("model"), "checkpoint", change);
+        for key in ["mix", "switch"] {
+            one(request.get_mut(key).and_then(|other| other.get_mut("model")), "checkpoint", change);
+        }
+        each_text(request, &mut |text| {
+            with_loras(text, &mut |name| {
+                let name = name.trim();
+                match change("lora", name) {
+                    None => Some(name.to_string()),
+                    Some(new) if new.is_empty() => None,
+                    new => new,
+                }
+            })
+        });
+        one(request.get_mut("vae"), "vae", change);
+        for unit in request.get_mut("controls").and_then(Value::as_array_mut).into_iter().flatten() {
+            one(unit.get_mut("model"), "controlnet", change);
+        }
+    }
+    one(recipe.get_mut("finish").and_then(|finish| finish.get_mut("upscaler")), "upscaler", change);
+    for form in recipe.get_mut("axes").and_then(Value::as_object_mut).into_iter().flat_map(|axes| axes.iter_mut().map(|(_, form)| form)) {
+        one(form.get_mut("lora"), "lora", change);
+        if form.get("kind") == Some(&json!("model")) {
+            if let Some(Value::String(values)) = form.get_mut("values") {
+                // As a plot reads them: a line or a comma each.
+                static PIECE: OnceLock<Regex> = OnceLock::new();
+                let piece = PIECE.get_or_init(|| Regex::new(r"[^\n,]+").expect("a fixed pattern"));
+                *values = piece
+                    .replace_all(values, |found: &regex::Captures| {
+                        let (text, name) = (&found[0], found[0].trim());
+                        if name.is_empty() { text.to_string() } else { change("checkpoint", name).map_or_else(|| text.to_string(), |new| text.replace(name, &new)) }
+                    })
+                    .into_owned();
+            }
+        }
+    }
+}
+
+/// Two names of one file, as each kind is called.
+fn key_of(kind: &str, name: &str) -> String {
+    if kind == "lora" { lora_key(name) } else { model_file(name).to_lowercase() }
+}
+
+/// An upscaler that is a way of resizing, with no file of its own.
+fn no_file(kind: &str, name: &str) -> bool {
+    kind == "upscaler" && ![".safetensors", ".pth", ".pt", ".ckpt", ".bin", ".gguf", ".sft"].iter().any(|ending| name.to_lowercase().ends_with(ending))
+}
+
+/// The files a recipe works with, each once, with what it says of them. An upscaler that is no
+/// file is one only where the host does not have it.
+pub fn needs(recipe: &Map<String, Value>, facts: &Value) -> Vec<Need> {
+    let mut found: Vec<Need> = Vec::new();
+    let said = recipe.get("files").and_then(Value::as_array);
+    let mut look = recipe.clone();
+    // What a plot tries is not what the recipe works with.
+    look.shift_remove("axes");
+    each_name(&mut look, &mut |kind, name| {
+        if no_file(kind, name) && names_of(facts, kind).iter().any(|one| one == name) {
+            return None;
+        }
+        let key = key_of(kind, name);
+        if key.is_empty() || found.iter().any(|one| one.kind == kind && key_of(kind, &one.name) == key) {
+            return None;
+        }
+        let about = said.into_iter().flatten().find(|file| file.get("kind") == Some(&json!(kind)) && file.get("name").and_then(Value::as_str).is_some_and(|name| key_of(kind, name) == key));
+        let text = |key: &str| about.and_then(|about| about.get(key)).and_then(Value::as_str);
+        found.push(Need {
+            kind,
+            name: text("name").map_or_else(|| bare(name).to_string(), str::to_string),
+            size: about.and_then(|about| about.get("size")).and_then(Value::as_u64),
+            sha256: text("sha256").unwrap_or("").to_string(),
+            page: about.and_then(|about| about.get("page")).cloned().unwrap_or(Value::Null),
+        });
+        None
+    });
+    found.sort_by_key(|need| crate::recipes::FILE_KINDS.iter().position(|kind| *kind == need.kind));
+    found
+}
+
+/// The names the host has for the models of a kind.
+fn names_of(facts: &Value, kind: &str) -> Vec<String> {
+    let listed = |value: Option<&Value>| -> Vec<String> { value.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect() };
+    match kind {
+        "checkpoint" => listed(facts.get("models")),
+        "lora" => listed(facts.get("loras")),
+        "vae" => listed(facts.get("vaes")),
+        "upscaler" => listed(facts.get("upscalers")),
+        _ => {
+            let mut all: Vec<String> = facts.get("controls").and_then(Value::as_object).into_iter().flatten().flat_map(|(_, has)| listed(has.get("models"))).collect();
+            all.sort();
+            all.dedup();
+            all
+        }
+    }
+}
+
+/// The models of this computer, each kind looked up once and only when it is asked for.
+pub struct Locals<'a> {
+    facts: &'a Value,
+    index: &'a ModelIndex,
+    found: HashMap<&'static str, Vec<Local>>,
+}
+
+impl<'a> Locals<'a> {
+    pub fn new(facts: &'a Value, index: &'a ModelIndex) -> Locals<'a> {
+        Locals { facts, index, found: HashMap::new() }
+    }
+
+    fn of(&mut self, kind: &'static str) -> &[Local] {
+        let (facts, index) = (self.facts, self.index);
+        self.found.entry(kind).or_insert_with(|| listed(facts, index, kind))
+    }
+
+    /// Which file of this computer a need is.
+    pub fn judge(&mut self, need: &Need, hashes: &Hashes) -> Judged {
+        let key = key_of(need.kind, &need.name);
+        let alias = (need.kind == "lora").then(|| self.facts.get("loraAliases").and_then(Value::as_object).into_iter().flatten().find(|(alias, _)| alias.to_lowercase() == key).and_then(|(_, name)| name.as_str()).map(lora_key)).flatten();
+        let all = self.of(need.kind);
+        let named = |local: &&Local| key_of(need.kind, &local.host) == key || alias.as_ref().is_some_and(|alias| *alias == key_of(need.kind, &local.host));
+        let same = all.iter().find(named);
+        let differs = |local: &Local| matches!((need.size, local.size), (Some(one), Some(other)) if one != other);
+        if need.sha256.is_empty() {
+            let state = match same {
+                Some(local) if differs(local) => State::Other,
+                Some(_) => State::Here,
+                None => State::Missing,
+            };
+            return Judged { state, local: same.cloned(), by_name: true, unread: Vec::new(), alike: 0 };
+        }
+        let mut judged = Judged { state: State::Missing, local: None, by_name: false, unread: Vec::new(), alike: 0 };
+        // The one of that name first: it is the likeliest.
+        for local in same.into_iter().chain(all.iter().filter(|local| !same.is_some_and(|one| one.path == local.path))) {
+            let Some(path) = local.path.as_ref().filter(|_| !differs(local)) else { continue };
+            let is_named = same.is_some_and(|one| one.path == local.path);
+            let known = need.size.is_some() || is_named;
+            let sha = known.then(|| hashes.known_sha(path)).flatten().or_else(|| Some(local.side_sha.clone()).filter(|sha| !sha.is_empty()));
+            judged.alike += usize::from(known);
+            match sha {
+                Some(sha) if sha == need.sha256 => {
+                    if judged.state != State::Here {
+                        judged.state = State::Here;
+                        judged.local = Some(local.clone());
+                    }
+                }
+                Some(_) => {}
+                None if known => {
+                    judged.unread.push(path.clone());
+                    if is_named {
+                        judged.state = State::Unread;
+                        judged.local = Some(local.clone());
+                    }
+                }
+                None => {}
+            }
+        }
+        if let (State::Missing, Some(local)) = (&judged.state, same) {
+            // A host that does not say where its models are is taken at its word.
+            judged.state = if local.path.is_some() { State::Other } else { State::Here };
+            judged.by_name = local.path.is_none();
+            judged.local = Some(local.clone());
+        }
+        judged
+    }
+}
+
+fn listed(facts: &Value, index: &ModelIndex, kind: &'static str) -> Vec<Local> {
+    let plain = |name: &str| {
+        static HASH: OnceLock<Regex> = OnceLock::new();
+        let name = HASH.get_or_init(|| Regex::new(r"\s*\[[0-9a-fA-F]+\]\s*$").expect("a fixed pattern")).replace(name, "").replace('\\', "/").to_lowercase();
+        if kind == "lora" { lora_key(&name) } else { name }
+    };
+    let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    let files: Vec<Local> = match kind {
+        "checkpoint" | "lora" => models::shown_at(index, facts, if kind == "lora" { "loras" } else { "checkpoints" }, "")
+            .into_iter()
+            .map(|(entry, path)| {
+                let page = entry.get("civitai").filter(|page| page["model"].is_u64() && page["version"].is_u64());
+                Local { host: String::new(), file: text(&entry, "file"), path: Some(path), size: entry.get("size").and_then(Value::as_u64), side_sha: text(&entry, "sha256"),
+                        page: page.map_or(Value::Null, |page| json!({"site": "civitai", "model": page["model"], "version": page["version"]})) }
+            })
+            .collect(),
+        _ => {
+            let folder = match kind { "vae" => "vae", "controlnet" => "controlnet", _ => "upscale_models" };
+            models::named_under(&models::download_folders_of(facts, folder))
+                .into_iter()
+                .map(|(file, path)| Local { host: String::new(), file, size: std::fs::metadata(&path).ok().map(|meta| meta.len()), path: Some(path), side_sha: String::new(), page: Value::Null })
+                .collect()
+        }
+    };
+    let mut by_name: HashMap<String, usize> = HashMap::new();
+    let mut by_file: HashMap<String, usize> = HashMap::new();
+    for (at, local) in files.iter().enumerate() {
+        by_name.entry(plain(&local.file)).or_insert(at);
+        by_file.entry(plain(bare(&local.file))).or_insert(at);
+    }
+    names_of(facts, kind)
+        .into_iter()
+        .map(|host| {
+            let at = by_name.get(&plain(&host)).or_else(|| (bare(&host) == host).then(|| by_file.get(&plain(&host))).flatten());
+            match at {
+                Some(at) => Local { host, ..files[*at].clone() },
+                None => Local { file: host.replace('\\', "/"), host, path: None, size: None, side_sha: String::new(), page: Value::Null },
+            }
+        })
+        .collect()
+}
+
+/// The files of a recipe with where each stands, as the page shows them.
+pub fn shown(recipe: &Map<String, Value>, facts: &Value, index: &ModelIndex, hashes: &Hashes) -> Value {
+    shown_with(recipe, &mut Locals::new(facts, index), hashes)
+}
+
+pub fn shown_with(recipe: &Map<String, Value>, locals: &mut Locals, hashes: &Hashes) -> Value {
+    let rows = needs(recipe, locals.facts).into_iter().map(|need| {
+        let judged = locals.judge(&need, hashes);
+        let reading = if judged.state == State::Here { None } else { judged.unread.iter().find_map(|path| hashes.progress(path)) };
+        let state = match (&judged.state, reading) {
+            (_, Some(_)) => "reading",
+            (State::Here, _) => "here",
+            (State::Unread, _) => "unread",
+            (State::Other, _) => "other",
+            (State::Missing, _) => "missing",
+        };
+        let mut row = json!({"kind": need.kind, "name": need.name, "size": need.size.or_else(|| judged.local.as_ref().filter(|_| judged.state == State::Here).and_then(|local| local.size)),
+                             "sha256": need.sha256, "page": need.page, "state": state, "byName": judged.by_name,
+                             "unread": if judged.state == State::Here { 0 } else { judged.unread.len() }});
+        // One of its name and size is used, though it was not compared.
+        if judged.state == State::Unread {
+            row["local"] = json!(true);
+        }
+        if let Some(local) = judged.local.filter(|local| judged.state == State::Here && key_of(need.kind, &need.name) != key_of(need.kind, &local.file)) {
+            row["as"] = json!(local.file);
+        }
+        if let Some((done, total)) = reading {
+            row["done"] = json!(done);
+            row["total"] = json!(total);
+            row["at"] = json!(judged.alike + 1 - judged.unread.len());
+            row["of"] = json!(judged.alike);
+        }
+        row
+    });
+    rows.collect()
+}
+
+/// POST /recipes/files: `recipe` as POST /recipes/read gave it, or the `id` of a kept one.
+/// `read`: the files that may be the ones it names are read now, all of them or those of
+/// {"kind", "name"} rows; `stop`: they are let go of; `again`: the models are listed anew first.
+pub fn answer_files(recipe: &Map<String, Value>, body: &Map<String, Value>, facts: &Value, index: &ModelIndex, hashes: &Arc<Hashes>) -> (u16, Value) {
+    let mut locals = Locals::new(facts, index);
+    let asked = |key: &str, need: &Need| match body.get(key) {
+        Some(Value::Bool(all)) => *all,
+        Some(Value::Array(rows)) => rows.iter().any(|row| row.get("kind") == Some(&json!(need.kind)) && row.get("name") == Some(&json!(need.name))),
+        _ => false,
+    };
+    let (mut wanted, mut left) = (Vec::new(), Vec::new());
+    for need in needs(recipe, facts) {
+        let judged = locals.judge(&need, hashes);
+        // Found: the others that could have been it need not be read.
+        if judged.state == State::Here || asked("stop", &need) {
+            left.extend(judged.unread);
+        } else if asked("read", &need) {
+            wanted.extend(judged.unread);
+        }
+    }
+    left.retain(|path| !wanted.contains(path));
+    hashes.let_go(&left);
+    hashes.first(&wanted);
+    (200, json!({"files": shown_with(recipe, &mut locals, hashes)}))
+}
+
+/// What a recipe's files are called here, put into it: one known by its hash under the name it
+/// has here, one that is another file of the same name left out. (The recipe, notes on both.)
+pub fn put_in(recipe: &mut Map<String, Value>, facts: &Value, index: &ModelIndex, hashes: &Hashes) -> Vec<String> {
+    let mut locals = Locals::new(facts, index);
+    let (mut notes, mut names) = (Vec::new(), HashMap::new());
+    let mut wanted = needs(recipe, facts);
+    // A plot's checkpoints are known by their files, as the request's are.
+    each_name(&mut recipe.clone(), &mut |kind, name| {
+        let key = key_of(kind, name);
+        if !key.is_empty() && !no_file(kind, name) && !wanted.iter().any(|one| one.kind == kind && key_of(kind, &one.name) == key) {
+            wanted.push(Need { kind, name: bare(name).to_string(), size: None, sha256: String::new(), page: Value::Null });
+        }
+        None
+    });
+    for need in wanted {
+        let judged = locals.judge(&need, hashes);
+        let new = match (judged.state, judged.local) {
+            (State::Here, Some(local)) => Some(local.host),
+            (State::Unread, Some(local)) => {
+                notes.push(format!("{} was found by its name and size; whether it is the very file was not checked.", need.name));
+                Some(local.host)
+            }
+            (State::Other, _) => {
+                notes.push(format!("{} here is another file of that name: it is not used.", need.name));
+                Some(String::new())
+            }
+            _ => None,
+        };
+        if let Some(new) = new {
+            names.insert((need.kind, key_of(need.kind, &need.name)), new);
+        }
+    }
+    each_name(recipe, &mut |kind, name| {
+        // The name as the host has it needs no other.
+        let new = names.get(&(kind, key_of(kind, name)))?;
+        (new.is_empty() || !names_of(facts, kind).iter().any(|one| one == name)).then(|| new.clone())
+    });
+    notes
+}

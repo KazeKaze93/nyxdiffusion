@@ -41,6 +41,7 @@ pub mod host;
 pub mod request;
 pub mod retouch;
 pub mod settings;
+pub mod shared_pictures;
 pub mod library;
 pub mod lineart;
 pub mod lockfile;
@@ -83,6 +84,8 @@ pub mod lut_tables;
 pub mod pictures;
 pub mod png_read;
 pub mod py;
+pub mod recipe_files;
+pub mod recipe_handout;
 pub mod recipes;
 pub mod recycle;
 pub mod references;
@@ -226,6 +229,7 @@ struct Shared {
     page_settings: Arc<page_settings::PageSettings>,
     looks: Arc<looks::Looks>,
     recipes: Arc<recipes::Recipes>,
+    handouts: Arc<recipe_handout::Handouts>,
     host: Arc<host::HostFacts>,
     settings: Arc<settings::Settings>,
     card_pictures: Arc<card_pictures::CardPictures>,
@@ -274,7 +278,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
     let data_folder = config.data.clone();
     let downloads = config.downloads.clone();
-    let shared = Shared { config: Arc::new(config), worker, client, library, setups, page_settings, looks, recipes, host, settings, card_pictures,
+    let shared = Shared { config: Arc::new(config), worker, client, library, setups, page_settings, looks, recipes, handouts: Default::default(), host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), folders: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), own_styles: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
@@ -354,7 +358,16 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/recipes/rename"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_rename)))
         .route(&format!("{PREFIX}/recipes/delete"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_delete)))
         .route(&format!("{PREFIX}/recipes/model"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_model)))
-        .route(&format!("{PREFIX}/recipes/import"), axum::routing::post(recipes_import))
+        .route(&format!("{PREFIX}/recipes/copy"), axum::routing::post(|state, body| recipes_post(state, body, recipes::Recipes::answer_copy)))
+        // A file over the limit still comes in whole, to be told why it is not taken.
+        .route(&format!("{PREFIX}/recipes/read"), axum::routing::post(recipes_read).layer(axum::extract::DefaultBodyLimit::max(RECIPE_BODY)))
+        .route(&format!("{PREFIX}/recipes/import"), axum::routing::post(recipes_import).layer(axum::extract::DefaultBodyLimit::max(RECIPE_BODY)))
+        .route(&format!("{PREFIX}/recipes/files"), axum::routing::post(recipes_files).layer(axum::extract::DefaultBodyLimit::max(RECIPE_BODY)))
+        .route(&format!("{PREFIX}/recipes/find"), axum::routing::post(recipes_find))
+        .route(&format!("{PREFIX}/recipes/example"), axum::routing::post(recipes_example_take).layer(axum::extract::DefaultBodyLimit::max(recipe_handout::MAX_EXAMPLE + 1024 * 1024)))
+        .route(&format!("{PREFIX}/recipes/handout"), axum::routing::post(recipes_handout))
+        .route(&format!("{PREFIX}/recipes/handout/{{token}}"), get(recipes_handout_file))
+        .route(&format!("{PREFIX}/recipes/{{id}}/example"), get(recipes_example))
         .route(&format!("{PREFIX}/recipes/save"), axum::routing::post(recipes_save))
         .route(&format!("{PREFIX}/recipes/from"), axum::routing::post(recipes_from))
         .route(&format!("{PREFIX}/recipes/use"), axum::routing::post(recipes_use))
@@ -841,9 +854,32 @@ async fn finish_settings(State(shared): State<Shared>, body: axum::body::Bytes) 
 // ------------------------------------------------------------------ recipes
 
 async fn recipes_list(State(shared): State<Shared>) -> Response {
-    let (status, answer) = on_files(move || {
-        let (status, answer) = shared.recipes.answer_list();
-        (status, with_pictures(&shared.library, answer))
+    let recipes = shared.recipes.clone();
+    let (status, answer) = on_files(move || recipes.answer_list()).await;
+    recipes_answered(&shared, status, answer).await
+}
+
+/// The most a recipe file is taken with; over recipes::MAX_FILE it is refused in words.
+const RECIPE_BODY: usize = recipes::MAX_FILE as usize + 4 * 1024 * 1024;
+
+/// An answer that lists the recipes, each with the pictures made from it and the state of the
+/// files it needs; without the engine, which knows the folders, nothing is said of the files.
+async fn recipes_answered(shared: &Shared, status: u16, answer: Value) -> Response {
+    if answer.get("recipes").is_none() {
+        return answered(status, answer);
+    }
+    let facts = facts_of(shared).await.ok();
+    let shared = shared.clone();
+    let answer = on_files(move || {
+        let mut answer = with_pictures(&shared.library, answer);
+        if let Some(facts) = facts {
+            let mut locals = recipe_files::Locals::new(&facts, &shared.model_index);
+            for recipe in answer["recipes"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+                let needs = recipe_files::shown_with(recipe, &mut locals, &shared.hashes);
+                recipe.insert("needs".into(), needs);
+            }
+        }
+        answer
     })
     .await;
     answered(status, answer)
@@ -870,12 +906,9 @@ type RecipeAnswer = fn(&recipes::Recipes, &serde_json::Map<String, Value>) -> (u
 
 async fn recipes_post(State(shared): State<Shared>, body: axum::body::Bytes, answer: RecipeAnswer) -> Response {
     let given = object_of(&body);
-    let (status, answer) = on_files(move || {
-        let (status, answer) = answer(&shared.recipes, &given);
-        (status, with_pictures(&shared.library, answer))
-    })
-    .await;
-    answered(status, answer)
+    let recipes = shared.recipes.clone();
+    let (status, answer) = on_files(move || answer(&recipes, &given)).await;
+    recipes_answered(&shared, status, answer).await
 }
 
 /// Keep the way of working the page has now as a recipe (Works.answer_recipe_save).
@@ -886,13 +919,13 @@ async fn recipes_save(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Err(response) => return response,
     };
     let packs = shared.packs();
+    let own = shared.clone();
     let (status, answer) = on_files(move || {
-        let here = making::Here { facts: &facts, cards: &shared.library.cards, places: &packs };
-        let (status, answer) = making::answer_save(&shared.recipes, &given, &here);
-        (status, with_pictures(&shared.library, answer))
+        let here = making::Here { facts: &facts, cards: &own.library.cards, places: &packs };
+        making::answer_save(&own.recipes, &given, &here)
     })
     .await;
-    answered(status, answer)
+    recipes_answered(&shared, status, answer).await
 }
 
 /// A recipe of how a picture of a sheet was made (Works.answer_recipe_from).
@@ -912,10 +945,7 @@ async fn recipes_from(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     })
     .await;
     match answer {
-        Ok((status, answer)) => {
-            let answer = on_files(move || with_pictures(&shared.library, answer)).await;
-            answered(status, answer)
-        }
+        Ok((status, answer)) => recipes_answered(&shared, status, answer).await,
         Err(response) => response,
     }
 }
@@ -2108,6 +2138,8 @@ async fn civitai_download(State(shared): State<Shared>, body: axum::body::Bytes)
     };
     let file = civitai::decimal(&civitai::text_or(given.get("file")));
     let folder = civitai::text_or(given.get("folder"));
+    // A recipe's file: the version's file of this sha256, never another in its place.
+    let sha = given.get("sha256").and_then(Value::as_str).map(str::to_string);
     let facts = match facts_of(&shared).await {
         Ok(facts) => facts,
         Err(response) => return response,
@@ -2135,7 +2167,7 @@ async fn civitai_download(State(shared): State<Shared>, body: axum::body::Bytes)
             }),
         });
     }
-    let (status, answer) = match shared.downloads.add(&facts, &version, file.as_deref(), &folder, replaces).await {
+    let (status, answer) = match shared.downloads.add(&facts, &version, file.as_deref(), &folder, replaces, sha.as_deref()).await {
         Ok(job) => (200, job),
         Err(trouble) => trouble.answer(),
     };
@@ -2554,23 +2586,93 @@ async fn recipes_use(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     let packs = shared.packs();
     let (status, answer) = on_files(move || {
         let here = making::Here { facts: &facts, cards: &shared.library.cards, places: &packs };
-        using::answer_use(&shared.recipes, &shared.looks, &given, &here)
+        using::answer_use(&shared.recipes, &shared.looks, &given, &here, &shared.model_index, &shared.hashes)
     })
     .await;
+    answered(status, answer)
+}
+
+/// What a recipe file holds; nothing of it is kept.
+async fn recipes_read(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = on_files(move || shared.recipes.answer_read(&body)).await;
     answered(status, answer)
 }
 
 async fn recipes_import(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let recipes = shared.recipes.clone();
+    let (status, answer) = on_files(move || recipes.answer_import(&body)).await;
+    recipes_answered(&shared, status, answer).await
+}
+
+/// The files of a recipe and where each stands (recipe_files.rs).
+async fn recipes_files(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    // A file has just come: the engine is asked anew what it has.
+    if given.get("again") == Some(&json!(true)) {
+        shared.host.forget().await;
+    }
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
     let (status, answer) = on_files(move || {
-        let (status, answer) = shared.recipes.answer_import(&body);
-        (status, with_pictures(&shared.library, answer))
+        let recipe = match given.get("recipe") {
+            Some(recipe) => recipes::clean(recipe),
+            None => shared.recipes.get(&py::id_text(given.get("id"))),
+        };
+        match recipe {
+            Some(recipe) => recipe_files::answer_files(&recipe, &given, &facts, &shared.model_index, &shared.hashes),
+            None => (404, json!({"error": "There is no such recipe."})),
+        }
     })
     .await;
     answered(status, answer)
 }
 
+async fn recipes_find(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = civitai::answer_find(&shared.config.data, &object_of(&body)).await;
+    answered(status, answer)
+}
+
+/// A picture taken to be the example of a file that is handed out.
+async fn recipes_example_take(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (status, answer) = on_files(move || shared.handouts.answer_example(&body)).await;
+    answered(status, answer)
+}
+
+async fn recipes_example(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
+    match on_files(move || shared.recipes.example(&id)).await {
+        Some(bytes) => ([(header::CONTENT_TYPE, "image/webp"), (header::CACHE_CONTROL, "no-cache")], bytes).into_response(),
+        None => not_here(),
+    }
+}
+
+/// What a recipe's file would hold, and the file made (recipe_handout.rs).
+async fn recipes_handout(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (status, answer) = on_files(move || shared.handouts.answer(&given, &handing(&shared, &facts))).await;
+    answered(status, answer)
+}
+
+fn handing<'a>(shared: &'a Shared, facts: &'a Value) -> recipe_handout::With<'a> {
+    recipe_handout::With { recipes: &shared.recipes, facts, index: &shared.model_index, hashes: &shared.hashes, data: &shared.config.data, library: shared.library.folder().to_path_buf() }
+}
+
+async fn recipes_handout_file(State(shared): State<Shared>, axum::extract::Path(token): axum::extract::Path<String>) -> Response {
+    match shared.handouts.file(&token) {
+        Some((name, bytes)) => download(&name, bytes),
+        None => not_here(),
+    }
+}
+
 async fn recipes_file(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
-    match on_files(move || shared.recipes.file(&id)).await {
+    // Without the engine nothing is known of the files: the file goes without their hashes.
+    let facts = facts_of(&shared).await.unwrap_or_else(|_| json!({}));
+    match on_files(move || shared.handouts.plain(&id, &handing(&shared, &facts))).await {
         Some((name, bytes)) => download(&name, bytes),
         None => not_here(),
     }
