@@ -21,7 +21,14 @@
 //!   restart, goes on from it, since the sha256 tells at the end whether the pieces make the
 //!   file. So it is when the site does not answer, or says to ask later (429, 5xx): the same three
 //!   tries, and what came stays. A refusal (401, 403, 404) ends it at once and keeps it too; only a
-//!   site with nothing from there on (416) makes it start over. A cancel, a wrong sha256 and a file with no sha256 to check leave no .part.
+//!   site with nothing from there on (416) makes it start over, and a full disk keeps it as well. A
+//!   cancel, a wrong sha256 and a file of which nothing tells that a rest is its own leave no .part.
+//! - What tells it: the sha256, or for a file of the Hub with none in its listing (a gated one hides
+//!   them) its address at one commit and its size. `BEGUN` in the data folder says what each .part
+//!   was begun for: one of another version under the same name is not gone on from.
+//! - A single file is held against the free room before it is asked for, as a set is (kits.rs).
+//! - An old version is taken away into the bin only; where there is none, or it does not fit, it stays
+//!   and the job says where (`stayed`).
 //! - A job of a set of models can also be stopped so that what came stays (`halt`, kits.rs): asked for
 //!   again, even while it is still ending, it goes on.
 //! - The jobs live as long as the server does. An engine restart leaves them alone.
@@ -33,7 +40,7 @@
 
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::http::header;
@@ -52,6 +59,9 @@ const WAIT: Duration = Duration::from_secs(120);
 const WAIT_FIRST: Duration = Duration::from_secs(30);
 /// Where a site says the sha256 of the file it is about to send.
 const LISTED: &str = "x-linked-etag";
+/// What each .part was begun for, by its file: {"of": …, "sha256": what the site named as it handed it out}.
+const BEGUN: &str = "downloads-begun.json";
+const KEPT: &str = "What came is kept: asking for it again goes on from there.";
 const PREVIEW_MOST: usize = 20 * 1024 * 1024;
 /// The pauses before the rest of a file is asked for again after a break, one per try.
 const BREAK_PAUSES: [u64; 3] = [1, 3, 10];
@@ -89,19 +99,55 @@ fn split_ending(name: &str) -> (&str, &str) {
     }
 }
 
+/// The most bytes of a name's stem where names are counted in bytes (255 on Linux), with room for
+/// ".preview.jpeg" and " (old 2)" after it.
+const STEM_BYTES: Option<usize> = if cfg!(windows) { None } else { Some(200) };
+
 /// A file name with nothing that could leave its folder or trouble Windows (safe_name).
 pub fn safe_name(name: &str) -> String {
-    static RESERVED: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let name = harmless(name);
+    let (stem, ending) = split_ending(&name);
+    format!("{}{}", bounded(stem), ending.chars().take(12).collect::<String>())
+}
+
+/// A folder's name the same way: what stands after a dot in it is no ending.
+fn folder_name(name: &str) -> String {
+    bounded(&harmless(name))
+}
+
+/// The folder inside `root` that is asked for, one name after another; one that is there is used by
+/// the name it has.
+pub(crate) fn subfolder(root: &Path, asked: &str) -> PathBuf {
+    let mut folder = root.to_path_buf();
+    for part in asked.replace('\\', "/").split('/') {
+        if part.trim_matches(|c| c == ' ' || c == '.').is_empty() {
+            continue;
+        }
+        let plain = !part.contains(|c: char| "<>:\"|?*".contains(c) || c <= '\u{1f}');
+        let there = plain && folder.join(part).is_dir();
+        folder.push(if there { part.to_string() } else { folder_name(part) });
+    }
+    folder
+}
+
+fn harmless(name: &str) -> String {
     let name = basename(&name.replace('\\', "/")).to_string();
     let name: String = name.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c <= '\u{1f}' { '_' } else { c }).collect();
-    let name = name.trim_matches(|c| c == ' ' || c == '.');
-    let (stem, ending) = split_ending(name);
+    name.trim_matches(|c| c == ' ' || c == '.').to_string()
+}
+
+/// A stem that is no device of Windows and not too long.
+fn bounded(stem: &str) -> String {
+    static RESERVED: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let upper = stem.to_uppercase();
     let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&upper.as_str())
         || py::matches(RESERVED.get_or_init(|| Regex::new(r"^(COM|LPT)\d$").expect("a valid pattern")), &upper);
     let stem = if reserved { format!("_{stem}") } else { stem.to_string() };
-    let stem: String = stem.chars().take(150).collect();
-    format!("{}{}", if stem.is_empty() { "model" } else { &stem }, ending.chars().take(12).collect::<String>())
+    let mut stem: String = stem.chars().take(150).collect();
+    while STEM_BYTES.is_some_and(|most| stem.len() > most) {
+        stem.pop();
+    }
+    if stem.is_empty() { "model".into() } else { stem }
 }
 
 /// `urlsplit(url)`'s scheme (lowered) and place, enough to tell an address on `host`.
@@ -265,6 +311,67 @@ fn start_over(file: &mut std::fs::File) -> std::io::Result<()> {
     file.seek(SeekFrom::Start(0)).map(|_| ())
 }
 
+/// Where what came of a file lies until it is whole.
+pub(crate) fn part_of(target: &str) -> PathBuf {
+    PathBuf::from(format!("{target}.part"))
+}
+
+/// What tells that a part and the rest of a file are of one file; "" when nothing does.
+fn origin(source: &Source, url: &str, sha: &str, size: Option<u64>) -> String {
+    static COMMIT: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    if !sha.is_empty() {
+        return sha.to_string();
+    }
+    let commit = COMMIT.get_or_init(|| Regex::new(r"/resolve/[0-9a-f]{40}/").expect("a valid pattern"));
+    match size {
+        Some(size) if *source == Source::Hub && commit.is_match(url) => format!("{size} {url}"),
+        _ => String::new(),
+    }
+}
+
+static BEGINNING: Mutex<()> = Mutex::new(());
+
+fn begun(data: &Path) -> Map<String, Value> {
+    std::fs::read_to_string(data.join(BEGUN)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+/// What the part of this file was begun for, and the sha256 the site named for it.
+fn begun_for(data: &Path, target: &str) -> Option<(String, String)> {
+    let said = begun(data).into_iter().find(|(one, _)| same_place(one, target))?.1;
+    Some((text_or(said.get("of")), text_or(said.get("sha256"))))
+}
+
+/// Keep what a part is begun for, or with None forget it; with it all whose part is gone.
+fn begin(data: &Path, target: &str, what: Option<(&str, &str)>) {
+    let _one = BEGINNING.lock().unwrap_or_else(PoisonError::into_inner);
+    let was = begun(data);
+    let mut now = was.clone();
+    // One on a disk that is not there now is not gone.
+    now.retain(|one, _| !same_place(one, target) && (part_of(one).is_file() || !Path::new(one).parent().is_some_and(Path::is_dir)));
+    if let Some((of, sha)) = what {
+        now.insert(target.into(), json!({"of": of, "sha256": sha}));
+    }
+    if now != was {
+        // Not written: a part with a sha256 is gone on from all the same, another starts over.
+        if let Err(why) = py::write_whole(&data.join(BEGUN), &Value::Object(now).to_string()) {
+            eprintln!("What the downloads were begun for was not written: {why}");
+        }
+    }
+}
+
+/// How much of this file came before and can be gone on from.
+pub(crate) fn came_before(data: &Path, target: &str, source: &Source, url: &str, sha: &str, size: Option<u64>) -> u64 {
+    let origin = origin(source, url, sha, size);
+    let length = std::fs::metadata(part_of(target)).map_or(0, |about| if about.is_file() { about.len() } else { 0 });
+    let ours = match begun_for(data, target) {
+        Some((of, _)) => of == origin,
+        // From before this was written down: the sha256 tells at the end.
+        None => !sha.is_empty(),
+    };
+    // With no sha256 to catch it, one that is too long is not of this file.
+    if origin.is_empty() || !ours || (sha.is_empty() && size.is_some_and(|size| length > size)) { 0 } else { length }
+}
+
 /// The sha256 of what a file holds so far, and its length.
 pub(crate) fn hashed(path: &Path) -> std::io::Result<(Sha256, u64)> {
     use std::io::Read;
@@ -360,6 +467,28 @@ impl Downloads {
         live.map(|job| (job.target.clone(), job.shown["size"].as_u64().unwrap_or(0).saturating_sub(job.shown["done"].as_u64().unwrap_or(0)))).collect()
     }
 
+    /// Whether the disk has room for a file, with what is on its way to it already.
+    fn room_for(&self, wanted: &Wanted) -> Done<()> {
+        let Some(size) = wanted.size.or(wanted.shown["size"].as_u64()) else { return Ok(()) };
+        let folder = Path::new(&wanted.target).parent().unwrap_or(Path::new(""));
+        let Some(free) = crate::storage::free_space(folder) else { return Ok(()) };
+        let disk = crate::kits::disk_of(folder);
+        let coming: u64 = self.coming().iter().filter(|(one, _)| crate::kits::disk_of(Path::new(one).parent().unwrap_or(Path::new(""))) == disk).map(|(_, left)| left).sum();
+        let came = came_before(&self.data, &wanted.target, &wanted.source, &wanted.url, &wanted.sha, wanted.size);
+        let need = size.saturating_sub(came).saturating_add(coming);
+        if need > free {
+            return Err(Trouble::Bad(crate::kits::no_room(folder, need, free)));
+        }
+        Ok(())
+    }
+
+    /// A single file put in the line, if there is room for it. (A set is counted as a whole, kits.rs.)
+    pub fn ask_for(self: &Arc<Self>, wanted: Wanted) -> Done<Value> {
+        self.free_for(&wanted)?;
+        self.room_for(&wanted)?;
+        self.enqueue(wanted)
+    }
+
     /// The data folder.
     pub fn data(&self) -> &Path {
         &self.data
@@ -367,35 +496,39 @@ impl Downloads {
 
     /// A download asked for: the version's file, refused at once where it cannot be (add).
     /// With `sha256` it is the version's file of that hash and no other.
-    pub async fn add(self: &Arc<Self>, facts: &Value, version_id: &str, file_id: Option<&str>, subfolder: &str, replaces: Option<Replaces>, sha256: Option<&str>) -> Done<Value> {
+    pub async fn add(self: &Arc<Self>, facts: &Value, version_id: &str, file_id: Option<&str>, asked: &str, replaces: Option<Replaces>, sha256: Option<&str>) -> Done<Value> {
         let refuse = |why: String| Err(Trouble::Bad(why));
         let civitai = Civitai::new(&self.data);
         let version = civitai.version(version_id).await?;
         let Value::String(mut kind) = version["kind"].clone() else {
             return refuse("Civitai does not say what kind of model this is, so where it goes is not known.".into());
         };
-        let all = version["files"].as_array().cloned().unwrap_or_default();
-        let models: Vec<Value> = all.iter().filter(|one| one["type"] == json!("Model")).cloned().collect();
-        let files = if models.is_empty() { all } else { models };
-        let wanted = file_id.map(number_of);
-        let chosen = wanted.as_ref().and_then(|id| files.iter().find(|one| same(&one["id"], id)))
-            .or_else(|| files.iter().find(|one| one["primary"] == json!(true)))
-            .or(files.first())
-            .cloned();
-        let chosen = match sha256 {
-            None => chosen,
-            Some(sha) => {
-                let Some(same) = version["files"].as_array().into_iter().flatten().find(|one| one["sha256"] == json!(sha)).cloned() else {
-                    return refuse("Civitai no longer has the file of this recipe under that version.".into());
-                };
-                // A VAE offered with a checkpoint goes where a VAE is looked for.
-                if same["type"] == json!("VAE") {
-                    kind = "vae".into();
-                }
-                Some(same)
-            }
+        let files = version["files"].as_array().cloned().unwrap_or_default();
+        // 0 is no file's id: the main one (Updates).
+        let wanted = file_id.map(number_of).filter(|id| !same(id, &json!(0)));
+        let file = if let Some(sha) = sha256 {
+            let Some(file) = files.iter().find(|one| one["sha256"] == json!(sha)) else {
+                return refuse("Civitai no longer has the file of this recipe under that version.".into());
+            };
+            file
+        } else if let Some(id) = wanted {
+            // The one that was asked for, whatever it is, and never another in its place.
+            let Some(file) = files.iter().find(|one| same(&one["id"], &id)) else {
+                return refuse("Civitai no longer has this file under that version.".into());
+            };
+            file
+        } else {
+            let models: Vec<&Value> = files.iter().filter(|one| one["type"] == json!("Model")).collect();
+            let files = if models.is_empty() { files.iter().collect() } else { models };
+            let Some(file) = files.iter().find(|one| one["primary"] == json!(true)).or(files.first()).copied() else {
+                return refuse("This version has no file to download.".into());
+            };
+            file
         };
-        let Some(file) = chosen else { return refuse("This version has no file to download.".into()) };
+        // A VAE offered with a checkpoint goes where a VAE is looked for.
+        if let Some(own) = file["kind"].as_str() {
+            kind = own.into();
+        }
         if file["safe"] != json!(true) {
             return refuse("Civitai's scan of this file did not pass: it is not downloaded.".into());
         }
@@ -415,13 +548,9 @@ impl Downloads {
                 there.or(listed.first().filter(|_| !models::KINDS.contains(&kind.as_str()))).map(PathBuf::from)
             }
         };
-        let Some(mut folder) = folder else { return refuse(format!("The engine has no folder for {kind}.")) };
-        let subfolder = if replaces.is_some() || kind == civitai::OTHER { "" } else { subfolder };
-        for part in subfolder.replace('\\', "/").split('/') {
-            if !part.trim_matches(|c| c == ' ' || c == '.').is_empty() {
-                folder.push(safe_name(part));
-            }
-        }
+        let Some(folder) = folder else { return refuse(format!("The engine has no folder for {kind}.")) };
+        let asked = if replaces.is_some() || kind == civitai::OTHER { "" } else { asked };
+        let folder = subfolder(&folder, asked);
         // Whatever its folder, it would be no model of the kind the user has there.
         if replaces.as_ref().is_some_and(|old| old.said["kind"] != json!(kind)) {
             return refuse("This is another kind of model: it cannot take the place of the one that is here.".into());
@@ -434,14 +563,14 @@ impl Downloads {
                            "file": name, "kind": kind, "folder": folder.to_string_lossy(), "size": file["size"], "done": 0, "path": ""});
         let Value::Object(mut shown) = shown else { unreachable!("a JSON object") };
         // How `Try again` asks for the same.
-        shown.insert("again".into(), json!({"file": file["id"], "folder": subfolder}));
+        shown.insert("again".into(), json!({"file": file["id"], "folder": asked}));
         if let Some(sha) = sha256 {
             shown.insert("sha256".into(), json!(sha));
         }
         if let Some(old) = &replaces {
             shown.insert("replaces".into(), old.said.clone());
         }
-        self.enqueue(Wanted { shown, target, url, sha, size: None, source: Source::Civitai(version), replaces })
+        self.ask_for(Wanted { shown, target, url, sha, size: None, source: Source::Civitai(version), replaces })
     }
 
     /// Whether a job for this file waits or runs.
@@ -449,29 +578,40 @@ impl Downloads {
         self.state().jobs.iter().any(|one| same_place(&one.target, target) && (one.shown["state"] == json!("waiting") || one.shown["state"] == json!("running")))
     }
 
+    /// Refused when the file is there already or a job is fetching it.
+    fn free_for(&self, wanted: &Wanted) -> Done<()> {
+        Self::free_among(&self.state(), wanted)
+    }
+
+    fn free_among(state: &Jobs, wanted: &Wanted) -> Done<()> {
+        let busy = state.jobs.iter().any(|one| one.live() && same_place(&one.target, &wanted.target));
+        let own = wanted.replaces.as_ref().is_some_and(|old| same_place(&old.path.to_string_lossy(), &wanted.target));
+        if (Path::new(&wanted.target).exists() && !own) || busy {
+            let name = wanted.shown.get("file").and_then(Value::as_str).unwrap_or("The file");
+            return Err(Trouble::Bad(format!("{name} is there already; NyxDiffusion does not write over a file.")));
+        }
+        Ok(())
+    }
+
     /// A file put in the line, unless it is there already or a job is fetching it.
     pub fn enqueue(self: &Arc<Self>, wanted: Wanted) -> Done<Value> {
-        let Wanted { shown, target, url, sha, size, source, replaces } = wanted;
         let start = {
             let mut state = self.state();
-            let busy = state.jobs.iter().any(|one| same_place(&one.target, &target) && (one.shown["state"] == json!("waiting") || one.shown["state"] == json!("running")));
-            let own = replaces.as_ref().is_some_and(|old| same_place(&old.path.to_string_lossy(), &target));
-            if (Path::new(&target).exists() && !own) || busy {
-                let name = shown.get("file").and_then(Value::as_str).unwrap_or("The file");
-                return Err(Trouble::Bad(format!("{name} is there already; NyxDiffusion does not write over a file.")));
-            }
-            state.jobs.push(Job { shown: shown.clone(), target, url, sha, size, source, replaces, stop: false, keep: false });
+            Self::free_among(&state, &wanted)?;
+            let Wanted { shown, target, url, sha, size, source, replaces } = wanted;
+            let answer = shown.clone();
+            state.jobs.push(Job { shown, target, url, sha, size, source, replaces, stop: false, keep: false });
             let free = state.working < SLOTS;
             if free {
                 state.working += 1;
             }
-            free
+            (free, answer)
         };
-        if start {
+        if start.0 {
             let downloads = Arc::clone(self);
             tokio::spawn(async move { downloads.work().await });
         }
-        Ok(Value::Object(shown))
+        Ok(Value::Object(start.1))
     }
 
     /// One worker: the jobs, one after another, until none waits; SLOTS of them at most.
@@ -599,19 +739,24 @@ impl Downloads {
         let folder = PathBuf::from(shown["folder"].as_str().unwrap_or(""));
         let name = shown["file"].as_str().unwrap_or("");
         let target = folder.join(name);
-        let mut part = target.clone().into_os_string();
-        part.push(".part");
-        let part = PathBuf::from(part);
+        let place = target.to_string_lossy().into_owned();
+        let part = part_of(&place);
         if let Source::Cuts(cuts) = source {
             return self.joined(id, cuts, &site, &target, &part).await;
         }
+        let origin = origin(source, &url, sha, size);
+        let listed = size;
+        // One that cannot be read or written on now may be later: it stays.
+        let unwritable = |error: std::io::Error| Ended::Broke(unwritten(error));
         let came = async {
             std::fs::create_dir_all(&folder).map_err(|error| Ended::Failed(unwritten(error)))?;
-            // What an earlier download of this file left, when the sha256 can tell at the end
-            // whether it and the rest make the file.
-            let kept = !sha.is_empty() && part.is_file();
+            // What an earlier download of this file left, when it can be told that it and the rest
+            // make the file.
+            let kept = came_before(&self.data, &place, source, &url, sha, size) > 0;
+            // The sha256 the site itself names, for a file that has none in the list.
+            let mut named = if kept && sha.is_empty() { begun_for(&self.data, &place).map(|(_, named)| named).unwrap_or_default() } else { String::new() };
             let (mut digest, mut written) = if kept {
-                tokio::task::block_in_place(|| hashed(&part)).map_err(|error| Ended::Failed(unwritten(error)))?
+                tokio::task::block_in_place(|| hashed(&part)).map_err(unwritable)?
             } else {
                 (Sha256::new(), 0)
             };
@@ -622,7 +767,10 @@ impl Downloads {
             } else {
                 std::fs::File::create(&part)
             }
-            .map_err(|error| Ended::Failed(unwritten(error)))?;
+            .map_err(unwritable)?;
+            if !origin.is_empty() {
+                begin(&self.data, &place, Some((&origin, &named)));
+            }
             let set_done = |done: u64| {
                 self.set(id, |job| {
                     job.insert("done".into(), json!(done));
@@ -631,11 +779,13 @@ impl Downloads {
             if written > 0 {
                 set_done(written);
                 // All of it came before, and only its place could not be taken.
-                if hex(&digest.clone().finalize()) == sha {
+                let found = hex(&digest.clone().finalize());
+                let whole = if sha.is_empty() { listed == Some(written) } else { found == sha };
+                if whole {
                     self.set(id, |job| {
                         job.insert("size".into(), json!(written));
                     });
-                    return Ok((sha.to_string(), written));
+                    return Ok((found, written, named));
                 }
             }
             let mut breaks = 0;
@@ -651,7 +801,7 @@ impl Downloads {
                         // The site has no rest of what was left (416: the file changed): once,
                         // from the start.
                         anew = true;
-                        start_over(&mut out).map_err(|error| Ended::Failed(unwritten(error)))?;
+                        start_over(&mut out).map_err(unwritable)?;
                         (digest, written) = (Sha256::new(), 0);
                         set_done(0);
                         continue;
@@ -680,6 +830,13 @@ impl Downloads {
                         return Err(if written > 0 { Ended::Broke(other_file(&said)) } else { Ended::Failed(other_file(&said)) });
                     }
                 }
+                if *source == Source::Hub && sha.is_empty() && !origin.is_empty() {
+                    let said = answer.headers().get(civitai::NAMED).and_then(|value| value.to_str().ok()).map(|value| value.trim_matches('"').to_ascii_lowercase());
+                    if let Some(said) = said.filter(|one| one.len() == 64 && one.bytes().all(|byte| byte.is_ascii_hexdigit()) && *one != named) {
+                        begin(&self.data, &place, Some((&origin, &said)));
+                        named = said;
+                    }
+                }
                 let declared = answer.headers().get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()).and_then(|text| text.trim().parse::<u64>().ok()).unwrap_or(0);
                 let mut size = declared;
                 let range = answer.headers().get(header::CONTENT_RANGE).and_then(|value| value.to_str().ok()).and_then(range_start);
@@ -693,7 +850,7 @@ impl Downloads {
                     }
                 } else if written > 0 {
                     // The whole file again: it starts over.
-                    start_over(&mut out).map_err(|error| Ended::Failed(unwritten(error)))?;
+                    start_over(&mut out).map_err(unwritable)?;
                     (digest, written) = (Sha256::new(), 0);
                     set_done(0);
                 }
@@ -722,7 +879,7 @@ impl Downloads {
                         Ok(Some(Ok(frame))) => frame,
                     };
                     let Ok(data) = frame.into_data() else { continue };
-                    tokio::task::block_in_place(|| out.write_all(&data)).map_err(|error| Ended::Failed(unwritten(error)))?;
+                    tokio::task::block_in_place(|| out.write_all(&data)).map_err(unwritable)?;
                     digest.update(&data);
                     written += data.len() as u64;
                     set_done(written);
@@ -734,47 +891,59 @@ impl Downloads {
                 self.pause(id, &mut breaks, why).await.inspect_err(|ended| if matches!(ended, Ended::Broke(_)) { self.unreached(id, source) })?;
             }
             drop(out);
-            Ok((hex(&digest.finalize()), written))
+            Ok((hex(&digest.finalize()), written, named))
         };
         let kept = async {
-            let (found, written) = came.await?;
+            let (found, written, named) = came.await?;
             if !sha.is_empty() && found != sha && *source == Source::Mirror {
                 return Err(Ended::Failed(other_file(&said)));
             }
-            if !sha.is_empty() && found != sha {
+            if (!sha.is_empty() && found != sha) || (!named.is_empty() && found != named) {
                 return Err(Ended::Failed(format!("The downloaded file differs from the one {said} lists (its sha256 differs); it was not saved.")));
             }
             if sha.is_empty() && size.is_some_and(|size| size != written) {
                 return Err(Ended::Failed(format!("The download is not the size {said} lists; it was not saved.")));
             }
-            if replaces.as_ref().is_some_and(|old| same_place(&old.path.to_string_lossy(), &target.to_string_lossy())) {
-                put_away(&target).map_err(|held| {
-                    if sha.is_empty() {
+            // The one it takes the place of steps aside first where the two have one name, or one but for
+            // the ending: the words and the picture beside them would be the same files.
+            let mut old = Vec::new();
+            let stem = |path: &str| split_ending(path).0.to_string();
+            if let Some(one) = replaces.as_ref().filter(|one| one.path.is_file() && same_place(&stem(&one.path.to_string_lossy()), &stem(&place))) {
+                old = tokio::task::block_in_place(|| aside(&one.path)).map_err(|held| {
+                    if origin.is_empty() {
                         return Ended::Failed(in_use(&held));
                     }
                     Ended::Kept(format!("Another program holds the old version: {}. The new one is kept: close that program and try again.", held.display()))
                 })?;
             }
             if target.exists() {
+                back(&old);
                 return Err(Ended::Failed(format!("{name} appeared while it was downloading; NyxDiffusion does not write over a file.")));
             }
-            std::fs::rename(&part, &target).map_err(|error| Ended::Kept(unwritten(error)))?;
-            Ok(found)
+            std::fs::rename(&part, &target).map_err(|error| {
+                // As it was: the next try finds the old one where it looks for it.
+                back(&old);
+                Ended::Kept(unwritten(error))
+            })?;
+            Ok((found, old))
         };
-        let found = match kept.await {
+        let there = || std::fs::metadata(&part).is_ok_and(|about| about.len() > 0);
+        let (found, old) = match kept.await {
             Ok(found) => found,
-            Err(Ended::Broke(why)) if !sha.is_empty() && part.is_file() => {
-                return Err(Ended::Broke(format!("{why} What came is kept: asking for it again goes on from there.")));
-            }
-            Err(Ended::Kept(why)) if !sha.is_empty() => return Err(Ended::Kept(why)),
-            Err(Ended::Stopped) if !sha.is_empty() && self.keeps(id) => return Err(Ended::Stopped),
+            Err(Ended::Broke(why)) if !origin.is_empty() && there() => return Err(Ended::Broke(format!("{why} {KEPT}"))),
+            Err(Ended::Kept(why)) if !origin.is_empty() => return Err(Ended::Kept(why)),
+            Err(Ended::Stopped) if !origin.is_empty() && self.keeps(id) => return Err(Ended::Stopped),
             Err(ended) => {
                 if part.exists() {
                     let _ = std::fs::remove_file(&part);
                 }
+                begin(&self.data, &place, None);
                 return Err(ended);
             }
         };
+        if !origin.is_empty() {
+            begin(&self.data, &place, None);
+        }
         self.set(id, |job| {
             job.insert("path".into(), json!(target.to_string_lossy()));
         });
@@ -785,10 +954,15 @@ impl Downloads {
         // The old one goes with its words and picture before the new one's come: theirs may be the
         // same names. One that is held is said once the new one is whole.
         let mut held = Ok(());
-        if let Some(old) = replaces {
-            (old.after)(&target, &found);
-            if !same_place(&old.path.to_string_lossy(), &target.to_string_lossy()) {
-                held = put_away(&old.path);
+        if let Some(replaced) = replaces {
+            (replaced.after)(&target, &found);
+            let away = if old.is_empty() { own_beside(&replaced.path) } else { old.into_iter().map(|(_, now)| now).collect() };
+            match put_away(&away) {
+                Ok(true) => (),
+                Ok(false) => self.set(id, |job| {
+                    job.insert("stayed".into(), json!(away[0].to_string_lossy()));
+                }),
+                Err(path) => held = Err(path),
             }
         }
         let stem = folder.join(split_ending(name).0).to_string_lossy().into_owned();
@@ -815,18 +989,59 @@ fn in_use(held: &Path) -> String {
     format!("The old version could not be removed, another program holds it: {}.", held.display())
 }
 
-/// A model that was replaced, with its sidecar and preview, into the Recycle Bin where there is one.
-/// The model first: while a program holds it, what lies beside it stays too, and it is given back.
-fn put_away(path: &Path) -> Result<(), PathBuf> {
+/// A model that is here with its sidecar and preview, the model first. What another model of the same
+/// name (`look.ckpt` beside `look.safetensors`) has beside it too is not its own.
+fn own_beside(path: &Path) -> Vec<PathBuf> {
+    let same_stem = |one: &Path| one.file_stem().zip(path.file_stem()).is_some_and(|(one, own)| same_place(&one.to_string_lossy(), &own.to_string_lossy()));
+    let around = path.parent().and_then(|folder| std::fs::read_dir(folder).ok()).into_iter().flatten().flatten().map(|entry| entry.path());
+    let shared = around.into_iter().any(|one| same_stem(&one) && models::is_model(&one.to_string_lossy()) && !same_place(&one.to_string_lossy(), &path.to_string_lossy()));
+    let mut all = models::beside(path);
+    all.retain(|one| one == path || !shared);
+    all
+}
+
+/// A model that was replaced, and what is its own beside it, into the bin. False: there is no bin that
+/// takes it, and it stays, for what goes to the bin can be had back. The model goes first: while a
+/// program holds it, what lies beside it stays too, and it is given back.
+fn put_away(all: &[PathBuf]) -> Result<bool, PathBuf> {
     tokio::task::block_in_place(|| {
-        let (all, bin) = (models::beside(path), crate::recycle::there());
-        let (model, rest): (Vec<PathBuf>, Vec<PathBuf>) = all.into_iter().partition(|one| one == path);
-        if let Some(held) = crate::recycle::delete(&model, bin).pop() {
+        let Some((model, rest)) = all.split_first() else { return Ok(true) };
+        if !crate::recycle::takes(model) {
+            return Ok(false);
+        }
+        if let Some(held) = crate::recycle::delete(std::slice::from_ref(model), true).pop() {
             return Err(held);
         }
-        crate::recycle::delete(&rest, bin);
-        Ok(())
+        crate::recycle::delete(rest, true);
+        Ok(true)
     })
+}
+
+/// A model and what is its own beside it, renamed out of the way of a new one: each with its new
+/// place, the model first. The path of one that is held, and nothing is renamed.
+fn aside(path: &Path) -> Result<Vec<(PathBuf, PathBuf)>, PathBuf> {
+    let all = own_beside(path);
+    let stem = split_ending(&path.to_string_lossy()).0.to_string();
+    let moved = |number: usize| -> Vec<(PathBuf, PathBuf)> {
+        let word = if number == 1 { " (old)".to_string() } else { format!(" (old {number})") };
+        all.iter().map(|one| (one.clone(), PathBuf::from(format!("{stem}{word}{}", &one.to_string_lossy()[stem.len()..])))).collect()
+    };
+    let pairs = (1..).map(moved).find(|pairs| pairs.iter().all(|(_, to)| !to.exists())).unwrap_or_default();
+    for (at, (from, to)) in pairs.iter().enumerate() {
+        if std::fs::rename(from, to).is_err() {
+            back(&pairs[..at]);
+            return Err(from.clone());
+        }
+    }
+    Ok(pairs)
+}
+
+fn back(pairs: &[(PathBuf, PathBuf)]) {
+    for (from, to) in pairs {
+        if let Err(why) = std::fs::rename(to, from) {
+            eprintln!("{} was not put back: {why}", to.display());
+        }
+    }
 }
 
 /// The user's Downloads, where Windows has them; for files nothing here reads.
@@ -1001,6 +1216,39 @@ mod tests {
         }
         let long = format!("{}.safetensors", "x".repeat(200));
         assert_eq!(safe_name(&long), format!("{}.safetensors", "x".repeat(150)));
+    }
+
+    /// [MODEL-054] A folder's name is not cut at a dot; one that is there is used as it is.
+    #[test]
+    fn folders_that_are_asked_for() {
+        let root = std::env::temp_dir().join(format!("nyxd-folders-{}", crate::new_id()));
+        let there = format!("v0.1 {}", "long ".repeat(35).trim_end());
+        std::fs::create_dir_all(root.join(&there)).unwrap();
+        for (asked, want) in [("Flux.1 dev characters", "Flux.1 dev characters"), ("a\\b.c d e f g h i j k", "a/b.c d e f g h i j k"), ("../ . /x", "x"), ("C:/abs", "model/abs"),
+                              ("con/LPT1.x", "_con/LPT1.x"), ("", ""), (there.as_str(), there.as_str()), ("a?b.", "a_b")] {
+            let want = want.split('/').filter(|part| !part.is_empty()).fold(root.clone(), |to, part| to.join(part));
+            assert_eq!(subfolder(&root, asked), want, "{asked:?}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Names are counted in bytes on Linux: 150 Cyrillic letters are 300.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_long_name_fits_where_bytes_are_counted() {
+        assert!(safe_name(&format!("{}.safetensors", "\u{436}".repeat(150))).len() <= 212);
+    }
+
+    /// What tells that a rest is of the same file: a sha256, or an address of one commit with a size.
+    #[test]
+    fn what_a_part_is_begun_for() {
+        let commit = format!("https://huggingface.co/a/b/resolve/{}/x.safetensors", "0a".repeat(20));
+        assert_eq!(origin(&Source::Hub, &commit, "", Some(5)), format!("5 {commit}"));
+        assert_eq!(origin(&Source::Hub, &commit, "ab", Some(5)), "ab");
+        assert_eq!(origin(&Source::Hub, "https://huggingface.co/a/b/resolve/main/x.safetensors", "", Some(5)), "");
+        assert_eq!(origin(&Source::Hub, &commit, "", None), "");
+        assert_eq!(origin(&Source::Mirror, &commit, "", Some(5)), "");
+        assert_eq!(origin(&Source::Web("PyPI"), &commit, "", Some(5)), "");
     }
 
     #[test]

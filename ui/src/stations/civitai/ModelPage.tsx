@@ -275,7 +275,8 @@ function Subfolder({ value, onChange, folders }: { value: string; onChange: (fol
 
 /** One file: its name and size, its format and scan, where it goes and `Download`. */
 function FileCard({ version, file, index }: { version: CivitaiVersion; file: CivitaiFile; index: ModelEntry[] }) {
-  const [folder, setFolder] = useState(() => storedFolder(version.kind))
+  const kind = file.kind === undefined ? version.kind : file.kind
+  const [folder, setFolder] = useState(() => storedFolder(kind))
   const [problem, setProblem] = useState('')
   const there = file.sha256 ? index.find((entry) => entry.sha256 && entry.sha256 === file.sha256) : undefined
   const busy = useStore((state) =>
@@ -284,9 +285,9 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
     ),
   )
   const download = async () => {
-    if (!version.kind) return
+    if (!kind) return
     setProblem('')
-    keepFolder(version.kind, folder.trim())
+    keepFolder(kind, folder.trim())
     try {
       await api.civitaiDownload(version.id, file.id, folder.trim())
       await useStore.getState().readDownloads()
@@ -303,7 +304,7 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
         </span>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{shortSize(file.size)}</span>
       </div>
-      {!version.kind ? (
+      {!kind ? (
         <span className="text-2xs text-muted-foreground">{t('Civitai does not say what kind of model this is, so where it goes is not known.')}</span>
       ) : there ? (
         <div className="flex items-center gap-2">
@@ -322,9 +323,9 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
       ) : (
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{[file.format, scan].filter(Boolean).join(' · ')}</span>
-          {version.kind === 'other' ? (
+          {kind === 'other' ? (
             <span className="shrink-0 text-2xs text-muted-foreground">{t('to your Downloads folder')}</span>
-          ) : <Subfolder value={folder} onChange={setFolder} folders={index.filter((entry) => entry.kind === version.kind).map((entry) => entry.folder)} />}
+          ) : <Subfolder value={folder} onChange={setFolder} folders={index.filter((entry) => entry.kind === kind).map((entry) => entry.folder)} />}
           <button type="button" disabled={busy} onClick={() => void download()} className={cn(BORDERED, 'h-[26px] w-auto')}>
             {busy ? (
               t('In the downloads')

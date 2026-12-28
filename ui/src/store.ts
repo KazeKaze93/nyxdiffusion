@@ -1299,13 +1299,8 @@ ${one.name}`, one])) } }))
         if (arrived.some((job) => job.kind !== 'kit') && before.length) {
           const listed = arrived.map((job) => job.kind).filter((kind): kind is ModelKind => kind === 'checkpoints' || kind === 'loras' || kind === 'embeddings')
           for (const kind of new Set(listed)) void get().readModels(kind, true).catch(() => undefined)
-          void api
-            .options()
-            .then((fresh) => {
-              const now = get().options
-              if (now) set({ options: { ...now, loras: fresh.loras, models: fresh.models, loraAliases: fresh.loraAliases } })
-            })
-            .catch(() => undefined)
+          // All of them: it may be a VAE or an upscaler, and a checkpoint brings its usual values.
+          await get().reloadOptions()
         }
         if (jobs.some((job) => job.state === 'waiting' || job.state === 'running')) {
           downloadTimer = window.setTimeout(() => void get().readDownloads(), 1000)

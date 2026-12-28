@@ -1928,8 +1928,12 @@ async fn civitai_installed(State(shared): State<Shared>, body: axum::body::Bytes
     })
     .await;
     let (status, mut answer) = civitai::answer_installed(&shared.config.data, &kind, &entries).await;
-    if status == 200 && reading > 0 {
-        answer["reading"] = json!(reading);
+    if status == 200 {
+        // Whether the old file of an update can be had back once the new one is here.
+        answer["bin"] = json!(recycle::there());
+        if reading > 0 {
+            answer["reading"] = json!(reading);
+        }
     }
     answered(status, answer)
 }

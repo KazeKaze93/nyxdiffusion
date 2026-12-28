@@ -361,6 +361,26 @@ class HubTest(CivitaiRig):
         self.assertEqual(tries, [None, "bytes=40000-"])
         self.assertEqual(self.on_disk(self.loras), {"look.safetensors": CONTENT})
 
+    def test_model_051_no_room_is_said_before_the_first_byte(self):
+        """[MODEL-051] Only sets were held against the free room."""
+        info = listing()
+        info["siblings"][1]["size"] = 10 ** 16
+        self.script(info=info)
+        status, answer = self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"})
+        self.assertEqual(status, 400, answer)
+        self.assertRegex(answer["error"], r"^Not enough room on the disk of .+: 9313225\.8 GB needed, [0-9.]+ GB free\.$")
+        self.assertFalse([path for _method, path, _auth in self.asked() if "/resolve/" in path])
+        self.assertEqual(self.ask("GET", "/civitai/downloads")[1]["jobs"], [])
+
+    def test_model_054_a_folder_with_a_dot_keeps_its_name(self):
+        """[MODEL-054] What stood after the last dot was cut to 12 signs, as if it were an ending."""
+        self.script()
+        os.makedirs(os.path.join(self.loras, "Flux.1 dev characters"))
+        job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras", "folder": "Flux.1 dev characters/new v0.1 of my own"}))
+        self.assertEqual(job["state"], "done", job)
+        self.assertEqual(os.listdir(self.loras), ["Flux.1 dev characters"])
+        self.assertEqual(os.listdir(os.path.join(self.loras, "Flux.1 dev characters")), ["new v0.1 of my own"])
+
     def test_gated_models(self):
         self.script(info=listing(gated="manual"))
         self.assertEqual(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}), (400, {"error": GATED}))

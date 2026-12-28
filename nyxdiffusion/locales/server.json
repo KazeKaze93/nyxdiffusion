@@ -259,6 +259,7 @@
  "Civitai has no such thing.",
  "Civitai is limiting requests. Try again in a minute.",
  "Civitai no longer has the file of this recipe under that version.",
+ "Civitai no longer has this file under that version.",
  "Civitai rejected the posting API key. A key with media write access is needed.",
  "Civitai returned no ID for the uploaded picture.",
  "Civitai's answer could not be read.",

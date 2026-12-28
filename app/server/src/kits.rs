@@ -39,7 +39,7 @@ use sha2::Digest;
 use serde_json::{json, Map, Value};
 
 use crate::civitai::{text_or, Site, Trouble};
-use crate::downloads::{same_place, Downloads, Source, Wanted};
+use crate::downloads::{came_before, part_of, same_place, Downloads, Source, Wanted};
 use crate::{hf, py};
 
 const LIST: &str = include_str!("kits.json");
@@ -371,7 +371,7 @@ fn kits_of(body: &Map<String, Value>) -> Result<Vec<Kit>, (u16, Value)> {
 }
 
 /// The disk a folder is on, whether the folder is made yet or not, through links.
-fn disk_of(folder: &Path) -> String {
+pub(crate) fn disk_of(folder: &Path) -> String {
     let there = folder.ancestors().find(|one| one.is_dir()).and_then(|one| std::fs::canonicalize(one).ok());
     #[cfg(unix)]
     {
@@ -382,11 +382,6 @@ fn disk_of(folder: &Path) -> String {
     {
         there.and_then(|one| one.components().next().map(|disk| disk.as_os_str().to_string_lossy().to_lowercase())).unwrap_or_default()
     }
-}
-
-/// What came of a file before and is gone on from.
-fn part_of(target: &str) -> PathBuf {
-    PathBuf::from(format!("{target}.part"))
 }
 
 /// A disk that files go to: a folder of them there, the bytes to come, and the room left where it is told.
@@ -441,7 +436,7 @@ fn plan(kits: &[&Kit], downloads: &Downloads, facts: &Value) -> Plan {
         } else if let Some((_, left)) = coming.iter().find(|(one, _)| same_place(one, &target)) {
             plan.coming += left;
         } else {
-            let came = if file.sha256.is_empty() { 0 } else { std::fs::metadata(part_of(&target)).map_or(0, |about| about.len().min(file.size)) };
+            let came = came_before(downloads.data(), &target, &file.site(false).1, &file.url(false), &file.sha256, Some(file.size)).min(file.size);
             plan.missing += file.size - came;
             if let Some(folder) = folder {
                 need(&mut plan.rooms, &folder, file.size - came, true);
@@ -471,6 +466,12 @@ pub fn answer_plan(downloads: &Downloads, facts: &Value, body: &Map<String, Valu
 fn gigabytes(bytes: u64, up: bool) -> String {
     let tenths = bytes as f64 / (1u64 << 30) as f64 * 10.0;
     format!("{:.1}", if up { tenths.ceil() } else { tenths.floor() } / 10.0)
+}
+
+/// What is said when files do not fit on a disk.
+pub(crate) fn no_room(folder: &Path, need: u64, free: u64) -> String {
+    let (need, free) = (gigabytes(need, true), gigabytes(free, false));
+    format!("Not enough room on the disk of {}: {need} GB needed, {free} GB free.", folder.to_string_lossy())
 }
 
 /// The files of these sets with nobody else to want them, each with its place. `others`: the sets
@@ -584,8 +585,7 @@ pub fn answer_install(downloads: &Arc<Downloads>, facts: &Value, body: &Map<Stri
         return (400, json!({"error": refused[0]["error"]}));
     }
     if let Some(room) = plan(&taken, downloads, facts).rooms.iter().find(|room| room.short()) {
-        let (need, free) = (gigabytes(room.need, true), gigabytes(room.free.unwrap_or(0), false));
-        return (400, json!({"error": format!("Not enough room on the disk of {}: {need} GB needed, {free} GB free.", room.folder.to_string_lossy())}));
+        return (400, json!({"error": no_room(&room.folder, room.need, room.free.unwrap_or(0))}));
     }
     // Known before the first byte: a program closed in the middle finds them again.
     change_wanted(downloads.data(), |now| {
