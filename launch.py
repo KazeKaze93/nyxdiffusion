@@ -145,12 +145,33 @@ def unpack(path, into):
         raise Trouble("%s has no server in it." % os.path.basename(path))
 
 
+def replace(folder, fresh, aside):
+    """The fresh folder in the place of another. The old one is taken aside whole and comes back
+    when the fresh one cannot take its place; nothing is touched while a program runs from it."""
+    if os.path.isfile(server_in(folder)):
+        with open(server_in(folder), "r+b"):  # the system refuses this for a program that runs
+            pass
+    shutil.rmtree(aside, ignore_errors=True)
+    if os.path.isdir(folder):
+        os.rename(folder, aside)
+    try:
+        os.rename(fresh, folder)
+    except OSError:
+        if os.path.isdir(aside):
+            os.rename(aside, folder)
+        raise
+    shutil.rmtree(aside, ignore_errors=True)
+
+
 def fetched(engine_dir, given=""):
     """The folder with the server, the page and the engine's code of this version. The ones of
     other versions go once this one is whole; an attempt that failed leaves them."""
     number = version()
     servers = os.path.join(engine_dir, "server")
     folder = os.path.join(servers, number)
+    aside = os.path.join(servers, "%s.old" % number)
+    if not os.path.isdir(folder) and is_whole(aside):
+        os.rename(aside, folder)  # it stopped between the two renames below
     if is_whole(folder) and not given:
         return folder
     fresh = os.path.join(servers, "%s.new" % number)
@@ -163,9 +184,7 @@ def fetched(engine_dir, given=""):
         with open(os.path.join(fresh, "whole"), "w", encoding="utf-8") as handle:
             handle.write(number)
         try:
-            if os.path.isdir(folder):
-                shutil.rmtree(folder)
-            os.rename(fresh, folder)
+            replace(folder, fresh, aside)
         except OSError as error:
             raise Trouble("%s could not be replaced (is NyxDiffusion running from it?): %s" % (folder, error))
     finally:

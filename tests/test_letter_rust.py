@@ -666,6 +666,107 @@ class LetterTest(Both):
         self.assertEqual(status, 200)
         self.same(answer["pages"], lettering.saved_pages(os.path.join(self.engine_folder, "letter")), "saved")
 
+    def test_a_whole_comic_is_renamed_copied_deleted_and_brought_back(self):
+        """[LETTER-039] Only its pages could be; the pictures kept from them follow the comic."""
+        works = web.Works(Host(), self.engine_folder)
+        kept = {}
+        for project, number in (("Book", 1), ("Book", 2), ("Other", 1), ("comic", 1)):
+            folder = os.path.join(self.engine_folder, "letter", "comic-pages", project, "_edit")
+            os.makedirs(os.path.join(folder, "sources"), exist_ok=True)
+            page = {"page": {"panels": {}}, "lettering": {"pins": {}, "regions": []}} if project == "comic" else {"page": {"panels": {"1": {"source": "sources/a.png"}}}}
+            with io.open(os.path.join(folder, "page_%02d.json" % number), "w") as handle:
+                json.dump(page, handle)
+            with io.open(os.path.join(folder, "sources", "a.png"), "wb") as handle:
+                handle.write(png((9, 9, 9)))
+            with io.open(os.path.join(folder, "..", "page_%02d.png" % number), "wb") as handle:
+                handle.write(png((number * 60, 0, 0)))
+            if project != "comic":
+                answer = works.answer_keep_page({"session": "s", "page": {"project": project, "number": number}}, lambda _id: Image.new("RGB", (30, 40)))
+                kept[(project, number)] = answer[1]["picture"]["id"]
+        works.library.close()
+        bin_folder = os.path.join(self.root, "bin")
+        self.env = {"NYXD_BIN": bin_folder}
+        self.start()
+        comics = os.path.join(self.server_folder, "letter", "comic-pages")
+
+        def links():
+            tray = dict((entry["id"], entry["params"]["page"]) for entry in self.get("/library")[1]["tray"])
+            return [(tray[kept[key]]["project"], tray[kept[key]]["number"]) for key in (("Book", 1), ("Book", 2), ("Other", 1))]
+
+        def files():
+            return sorted(os.path.relpath(os.path.join(at, name), comics).replace("\\", "/") for at, _folders, names in os.walk(comics) for name in names)
+
+        ask = lambda what, project, **body: self.post("/letter/comic/" + what, dict({"project": project}, **body))
+        self.assertEqual(ask("rename", "Book", name="other"), (409, {"error": "There is already a comic of that name."}))
+        self.assertEqual(ask("rename", "Book", name="book"), (200, {"project": "book"}))
+        self.assertIn("book", os.listdir(comics))
+        self.assertEqual(ask("rename", "book", name="My book"), (200, {"project": "My_book"}))
+        self.assertEqual(links(), [("My_book", 1), ("My_book", 2), ("Other", 1)])
+        self.assertEqual(ask("rename", "Book", name="X")[0], 404)
+        self.assertEqual(ask("copy", "My_book"), (200, {"project": "My_book_copy"}))
+        self.assertEqual(links()[0], ("My_book", 1))
+
+        before = files()
+        status, gone = ask("bin", "My_book")
+        self.assertEqual((status, gone["binned"], os.path.isdir(os.path.join(comics, "My_book"))), (200, True, False))
+        self.assertTrue(os.path.isfile(os.path.join(bin_folder, "My_book", "_edit", "page_02.json")))
+        self.assertEqual(links(), [("My_book", None), ("My_book", None), ("Other", 1)])
+        self.assertEqual(ask("unbin", "", undo=gone["undo"]), (200, {"project": "My_book"}))
+        self.assertEqual((files(), links()), (before, [("My_book", 1), ("My_book", 2), ("Other", 1)]))
+        self.assertEqual(ask("unbin", "", undo=gone["undo"])[0], 404)
+        for bad in ("", "../../x", "0" * 32):
+            self.assertEqual(ask("unbin", "", undo=bad)[0], 404)
+
+        # Its name taken meanwhile: it comes back beside the other.
+        shutil.rmtree(bin_folder)
+        undo = ask("bin", "Other")[1]["undo"]
+        self.assertEqual(ask("rename", "My_book_copy", name="OTHER"), (200, {"project": "OTHER"}))
+        self.assertEqual(ask("unbin", "", undo=undo), (200, {"project": "Other_2"}))
+        self.assertEqual(links()[2], ("Other_2", 1))
+        # A file another program holds: whole again, and said.
+        if os.name == "nt":
+            held = os.path.join(comics, "My_book", "page_01.png")
+            with open(held, "rb"):
+                before = files()
+                self.assertEqual(ask("rename", "My_book", name="Held")[0], 409)
+                self.assertEqual(ask("bin", "My_book")[0], 409)
+                self.assertEqual((files(), links()[0]), (before, ("My_book", 1)))
+        # The first try with nothing on its page goes by itself, a comic with something stays.
+        self.assertEqual(ask("tidy", "My_book"), (200, {"gone": False}))
+        self.assertEqual(ask("tidy", "comic"), (200, {"gone": True}))
+        self.assertFalse(os.path.isdir(os.path.join(comics, "comic")))
+
+    def test_what_is_lettered_on_a_picture_is_kept_beside_it(self):
+        """[LETTER-034] It was in the browser alone, of the last forty pictures."""
+        works = web.Works(Host(), self.engine_folder)
+        picture = works.library.add(Image.new("RGB", (30, 40)), {"prompt": "a jug"}, "%032x" % 1)["id"]
+        works.library.close()
+        self.start()
+        beside = os.path.join(self.server_folder, "images", picture + ".letter.json")
+        ask = lambda: self.get("/letter/kept?id=" + picture)
+        kept = {"at": 5, "text": u"Привет ♥", "regions": [{"id": "a"}] * 3, "pins": {}}
+        self.assertEqual(ask(), (200, {"kept": None, "damaged": False}))
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 5, "kept": kept}), (200, {}))
+        self.assertEqual(ask(), (200, {"kept": kept, "damaged": False}))
+        # What a browser held for long is older, and changes nothing.
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 4, "kept": dict(kept, at=4)}), (200, {}))
+        self.assertEqual(ask()[1]["kept"]["at"], 5)
+        # Its files are the picture's: pruned, deleted, brought back and moved with it.
+        self.assertIn(os.path.basename(beside), [os.path.basename(path) for path in self.works.library._files_of(picture)])
+        with io.open(beside, "w") as handle:
+            handle.write("{\"at\": 9, ")
+        self.assertEqual(ask(), (200, {"kept": None, "damaged": True}))
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 6, "kept": dict(kept, at=6)}), (200, {}))
+        self.assertEqual(ask()[1]["kept"]["at"], 6)
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 7, "kept": None}), (200, {}))
+        self.assertFalse(os.path.exists(beside))
+        # Of no picture, and nothing to keep; a name that climbs out is no picture.
+        for name in ("0" * 32, "../" + picture, ""):
+            self.assertEqual(self.post("/letter/kept", {"id": name, "at": 1, "kept": kept})[0], 404)
+            self.assertEqual(self.get("/letter/kept?id=" + urllib.parse.quote(name))[0], 404)
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 1})[0], 400)
+        self.assertEqual(self.post("/letter/kept", {"id": picture, "at": 1, "kept": "x"})[0], 400)
+
     def test_the_pages_of_a_comic_move_and_the_pictures_kept_from_them_follow(self):
         works = web.Works(Host(), self.engine_folder)
         root = os.path.join(self.engine_folder, "letter")

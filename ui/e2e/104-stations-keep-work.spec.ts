@@ -59,7 +59,7 @@ test('[VIDEO-026] a video made in full stays on the line of the editor, in place
   const clips = page.getByRole('main', { name: 'Video editor' }).locator('[data-clip]')
   await page.waitForTimeout(300)
   await expect(clips).toHaveCount(1)
-  await expect(clips.locator('img')).toHaveAttribute('src', /f{16}/)
+  await expect(clips.locator('video')).toHaveAttribute('src', /f{16}/)
 })
 
 test('[VIDEO-027] subtitles of a video that cannot be heard now stay, and the failure is said', async ({ page, request }) => {

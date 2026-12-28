@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use md5::Digest;
 use serde_json::{json, Value};
 
-use crate::pictures;
+use crate::{library::token, pictures, recycle};
 
 /// The most pages of a comic: the numbers the engine takes.
 pub const MOST: i64 = 999;
@@ -51,6 +51,12 @@ const NOT_READ: Refused = (500, "A page's picture could not be read. Save that p
 const NO_PAGE: Refused = (404, "That page is not in the comic.");
 const CHANGED: Refused = (409, "The comic has changed meanwhile. Try again.");
 const FULL: Refused = (400, "A comic holds up to 999 pages.");
+const NO_COMIC: Refused = (404, "That comic is no longer there.");
+const TAKEN: Refused = (409, "There is already a comic of that name.");
+const STUCK: Refused = (409, "The comic could not be changed: another program is using its files.");
+
+/// The comics deleted that can be brought back on the page, until the program is started again.
+const KEPT_ASIDE: usize = 5;
 
 pub struct Comic {
     folder: PathBuf,
@@ -321,6 +327,179 @@ impl Comic {
     }
 }
 
+/// The whole comic: named otherwise, copied, deleted and brought back.
+impl Comic {
+    fn beside(&self, name: &str) -> PathBuf {
+        self.folder.with_file_name(name)
+    }
+
+    /// The folder a name stands for beside this one, whatever its case: on Windows "book" is "Book".
+    fn known(&self, name: &str) -> Option<String> {
+        let comics = self.folder.parent()?;
+        names_in(comics).into_iter().find(|there| there.to_lowercase() == name.to_lowercase())
+    }
+
+    /// Whether a comic can have this name. What is left in a folder of it with no pages goes to the bin.
+    fn make_room(&self, name: &str) -> Result<(), Refused> {
+        let Some(there) = self.known(name) else { return Ok(()) };
+        let other = Comic { folder: self.beside(&there) };
+        if !other.numbers().is_empty() {
+            return Err(TAKEN);
+        }
+        if recycle::delete_folder(&other.folder, recycle::there()) { Ok(()) } else { Err(STUCK) }
+    }
+
+    /// The first name no comic has: `name`, then with 2, 3 and on after it.
+    fn free_name(&self, name: &str) -> String {
+        let whole = |end: &str| name.chars().take(60 - end.len()).chain(end.chars()).collect::<String>();
+        let taken = |name: &String| self.known(name).is_some_and(|there| !Comic { folder: self.beside(&there) }.numbers().is_empty());
+        std::iter::once(whole("")).chain((2..).map(|number| whole(&format!("_{number}")))).find(|name| !taken(name)).unwrap_or_default()
+    }
+
+    /// The comic under another name: what it is called now.
+    pub fn rename(&self, name: &str) -> Result<String, Refused> {
+        if self.numbers().is_empty() {
+            return Err(NO_COMIC);
+        }
+        let now = self.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let next = slug(name);
+        if self.known(&next).is_some_and(|there| there != now) {
+            self.make_room(&next)?;
+        }
+        if next != now {
+            std::fs::rename(&self.folder, self.beside(&next)).map_err(|_| STUCK)?;
+        }
+        Ok(next)
+    }
+
+    /// A copy of the comic with everything that opens its pages again: what it is called.
+    pub fn copy(&self) -> Result<String, Refused> {
+        if self.numbers().is_empty() {
+            return Err(NO_COMIC);
+        }
+        let now = self.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = self.free_name(&format!("{}_copy", now.chars().take(55).collect::<String>()));
+        // Written beside the comics and put among them whole.
+        let part = self.folder.parent().map(|comics| comics.with_file_name(format!("{}.part", token()))).ok_or(NOT_WRITTEN)?;
+        let copied = tree(&self.folder, Path::new("")).into_iter().filter(|file| !file.starts_with("_deleted") && !file.starts_with("_debug")).try_for_each(|file| {
+            let to = part.join(&file);
+            std::fs::create_dir_all(to.parent().unwrap_or(&part)).and_then(|()| std::fs::copy(self.folder.join(&file), to)).map(|_| ())
+        });
+        let done = copied.map_err(|_| NOT_WRITTEN).and_then(|()| self.make_room(&name)).and_then(|()| std::fs::rename(&part, self.beside(&name)).map_err(|_| NOT_WRITTEN));
+        if done.is_err() {
+            let _ = std::fs::remove_dir_all(&part);
+        }
+        done.map(|()| name)
+    }
+
+    /// The comic into the Recycle Bin with all its files: what brings it back on the page, and
+    /// whether the bin has it. As with a video (library/deleting.rs), a second name of each file
+    /// stays aside for that. `pictures`: the library's pictures of its pages, written down with it.
+    pub fn bin(&self, pictures: &[(String, i64)]) -> Result<(String, bool), Refused> {
+        if self.numbers().is_empty() {
+            return Err(NO_COMIC);
+        }
+        let undo = token();
+        let place = aside(self.folder.parent().and_then(Path::parent).ok_or(NOT_WRITTEN)?).join(&undo);
+        let files = tree(&self.folder, Path::new(""));
+        let note = json!({"name": self.folder.file_name().unwrap_or_default().to_string_lossy(), "pictures": pictures}).to_string();
+        let kept = std::fs::create_dir_all(&place).is_ok() && std::fs::write(place.join("comic.txt"), note).is_ok() && linked(&files, &self.folder, &place.join("comic"));
+        if !kept {
+            let _ = std::fs::remove_dir_all(&place);
+            return Err(NOT_WRITTEN);
+        }
+        let binned = files.iter().all(|file| recycle::takes(&[self.folder.join(file)]));
+        if !recycle::delete_folder(&self.folder, recycle::there()) {
+            // Another program holds a part of it: whole again.
+            linked(&files, &place.join("comic"), &self.folder);
+            let _ = std::fs::remove_dir_all(&place);
+            return Err(STUCK);
+        }
+        let_go(place.parent().unwrap_or(&place));
+        Ok((undo, binned))
+    }
+
+    /// Whether it is the comic a first try is saved into, and nothing was put on its pages.
+    pub fn blank(&self) -> bool {
+        let empty = |value: &Value| match value {
+            Value::Null => true,
+            Value::String(text) => text.is_empty(),
+            Value::Array(list) => list.is_empty(),
+            Value::Object(map) => map.is_empty(),
+            _ => false,
+        };
+        let numbers = self.numbers();
+        self.folder.ends_with("comic") && !numbers.is_empty() && !self.deleted().is_dir() && numbers.into_iter().all(|number| {
+            let Some(saved) = std::fs::read(self.edit(number)).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok()) else { return false };
+            let (page, lettering) = (&saved["page"], &saved["lettering"]);
+            page.is_object() && [&page["panels"], &page["print"], &lettering["pins"], &lettering["regions"], &lettering["texts"]["text"], &lettering["texts"]["caption"], &lettering["texts"]["sfx"]].into_iter().all(empty)
+        })
+    }
+}
+
+/// Pictures of the library and which page of the comic each is; none: of none any more.
+pub type PagePictures = Vec<(String, Option<i64>)>;
+
+/// A comic deleted, back in its place, or under a free name when another has taken its own: its
+/// name, and the library's pictures of its pages.
+pub fn unbin(root: &Path, undo: &str) -> Result<(String, PagePictures), Refused> {
+    const NOTHING: Refused = (404, "It can no longer be brought back here. Look in the Recycle Bin.");
+    if undo.len() != 32 || !undo.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(NOTHING);
+    }
+    let place = aside(root).join(undo);
+    let note: Value = std::fs::read(place.join("comic.txt")).ok().and_then(|text| serde_json::from_slice(&text).ok()).ok_or(NOTHING)?;
+    let was = Comic::new(root, note["name"].as_str().unwrap_or(""));
+    let name = was.free_name(note["name"].as_str().unwrap_or("comic"));
+    was.make_room(&name)?;
+    std::fs::create_dir_all(root.join("comic-pages")).map_err(|_| NOT_WRITTEN)?;
+    std::fs::rename(place.join("comic"), was.beside(&name)).map_err(|_| NOT_WRITTEN)?;
+    let _ = std::fs::remove_dir_all(&place);
+    let pictures = note["pictures"].as_array().into_iter().flatten().filter_map(|one| Some((one[0].as_str()?.to_string(), one[1].as_i64()))).collect();
+    Ok((name, pictures))
+}
+
+/// Where the deleted comics stay for Undo; `root`: <data>/letter.
+fn aside(root: &Path) -> PathBuf {
+    root.with_file_name("tmp").join("deleted-comics")
+}
+
+/// At a start of the server: no page is left that could undo a deletion.
+pub fn clear_aside(data: &Path) {
+    let _ = std::fs::remove_dir_all(aside(&data.join("letter")));
+}
+
+/// The oldest deletions let go, the newest KEPT_ASIDE left.
+fn let_go(folder: &Path) {
+    let mut dated: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| (entry.metadata().and_then(|about| about.modified()).ok(), entry.path())).collect();
+    dated.sort();
+    for (_, old) in dated.iter().take(dated.len().saturating_sub(KEPT_ASIDE)) {
+        let _ = std::fs::remove_dir_all(old);
+    }
+}
+
+/// The files under a folder, each by its path within it.
+fn tree(folder: &Path, within: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder.join(within)).into_iter().flatten().flatten() {
+        let path = within.join(entry.file_name());
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => found.extend(tree(folder, &path)),
+            Ok(kind) if kind.is_file() => found.push(path),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// These files of one folder in another too, by a second name for each or a copy; what is there stays.
+fn linked(files: &[PathBuf], from: &Path, to: &Path) -> bool {
+    files.iter().all(|file| {
+        let (from, to) = (from.join(file), to.join(file));
+        to.is_file() || (to.parent().is_some_and(|folder| std::fs::create_dir_all(folder).is_ok()) && (std::fs::hard_link(&from, &to).is_ok() || std::fs::copy(&from, &to).is_ok()))
+    })
+}
+
 fn names_in(folder: &Path) -> Vec<String> {
     std::fs::read_dir(folder).map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
 }
@@ -543,6 +722,67 @@ mod tests {
         assert!(comic.numbers().is_empty());
         assert_eq!(comic.restore().unwrap().0, 1);
         assert_eq!(reads(&comic), ["4"]);
+    }
+
+    #[test]
+    fn a_comic_takes_another_name_and_never_the_place_of_another() {
+        let (_kept, comic) = comic("rename", &[1, 2]);
+        let other = Comic { folder: comic.beside("Other") };
+        std::fs::create_dir_all(other.folder.join("_edit")).unwrap();
+        std::fs::write(other.edit(1), "other").unwrap();
+        for taken in ["Other", "other", "OTHER!"] {
+            assert_eq!(comic.rename(taken).unwrap_err(), TAKEN);
+        }
+        assert_eq!(comic.rename("My book").unwrap(), "My_book");
+        // By the case alone, also where both are one folder.
+        assert_eq!(comic.rename("my BOOK").unwrap(), "my_BOOK");
+        assert!(names_in(comic.folder.parent().unwrap()).contains(&"my_BOOK".to_string()));
+        let comic = Comic { folder: comic.beside("my_BOOK") };
+        assert_eq!(comic.rename("Книга 2").unwrap(), "Книга_2");
+        assert_eq!(comic.rename("Again").unwrap_err(), NO_COMIC);
+        assert_eq!(reads(&Comic { folder: comic.beside("Книга_2") }), ["1", "2"]);
+        assert_eq!(std::fs::read_to_string(other.edit(1)).unwrap(), "other");
+    }
+
+    #[test]
+    fn a_copy_of_a_comic_has_its_pages_and_their_pictures() {
+        let (_kept, comic) = comic("whole", &[1, 2, 3]);
+        std::fs::create_dir_all(comic.folder.join("_edit").join("sources")).unwrap();
+        std::fs::write(comic.folder.join("_edit").join("sources").join("a.png"), "a").unwrap();
+        comic.delete(3, &[]).unwrap();
+        assert_eq!(comic.copy().unwrap(), "My_book_copy");
+        assert_eq!(comic.copy().unwrap(), "My_book_copy_2");
+        let copy = Comic { folder: comic.beside("My_book_copy") };
+        assert_eq!(reads(&copy), ["1", "2"]);
+        assert_eq!(std::fs::read_to_string(copy.folder.join("_edit").join("sources").join("a.png")).unwrap(), "a");
+        assert!(!copy.deleted().exists());
+        std::fs::write(copy.edit(1), "changed").unwrap();
+        assert_eq!(std::fs::read_to_string(comic.edit(1)).unwrap(), "1");
+        assert_eq!(Comic { folder: comic.beside("None") }.copy().unwrap_err(), NO_COMIC);
+        let long = Comic { folder: comic.beside(&"x".repeat(60)) };
+        std::fs::rename(&copy.folder, &long.folder).unwrap();
+        assert_eq!(long.copy().unwrap().len(), 60);
+        assert_eq!(names_in(comic.folder.parent().unwrap().parent().unwrap()), ["comic-pages"]); // nothing left beside
+    }
+
+    #[test]
+    fn only_the_first_comic_with_nothing_in_it_is_blank() {
+        let (_kept, book) = comic("blank", &[]);
+        let first = Comic { folder: book.beside("comic") };
+        std::fs::create_dir_all(first.folder.join("_edit")).unwrap();
+        assert!(!first.blank()); // no pages: nothing to take away
+        let empty = json!({"page": {"size": [10, 20], "panels": {}}, "lettering": {"pins": {}, "regions": [], "texts": {"text": "", "caption": "", "sfx": ""}, "settings": {"font": "A"}}});
+        std::fs::write(first.edit(1), empty.to_string()).unwrap();
+        std::fs::write(book.edit(1), empty.to_string()).unwrap();
+        assert_eq!((first.blank(), book.blank()), (true, false));
+        for (part, key, value) in [("page", "panels", json!({"1": {}})), ("page", "print", json!({"dpi": 300})), ("lettering", "regions", json!([{}])), ("lettering", "texts", json!({"text": "Hi"}))] {
+            let mut page = empty.clone();
+            page[part][key] = value;
+            std::fs::write(first.edit(2), page.to_string()).unwrap();
+            assert!(!first.blank(), "{key}");
+        }
+        std::fs::write(first.edit(2), "{ cut").unwrap();
+        assert!(!first.blank());
     }
 
     #[test]

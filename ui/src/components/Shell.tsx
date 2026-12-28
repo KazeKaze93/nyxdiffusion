@@ -14,6 +14,7 @@ import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
 import { useHeaderPlace } from '@/lib/headerPlace'
+import { useMessagePlace } from '@/lib/messagePlace'
 import { canUndo, leave, undo, useMessages, type Said } from '@/lib/messages'
 import { arrive } from '@/lib/motion'
 import { detailerName, detailsOn, finishingSentence, plainWay } from '@/lib/loras'
@@ -21,14 +22,16 @@ import { pageable, PICTURE_DRAG } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { QuickFindButton } from '@/components/QuickFind'
+import { reportProblem } from '@/lib/desktop'
 import { STATIONS } from '@/components/Rail'
 import { TourHint } from '@/components/Tour'
 import { WatchedSign } from '@/components/Watched'
 import { openWatching } from '@/lib/watching'
+import { nameOf, QueuePill } from '@/components/Queue'
 import { DownloadsPill } from '@/stations/civitai/LeftParts'
 import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
-import { modelOf, useStore } from '@/store'
+import { fail, modelOf, unfinished, useStore } from '@/store'
 import { useStore as useLetter } from '@/stations/letter/store'
 import type { DetailStep, Job, Picture } from '@/types'
 import { menuOf } from '@/components/PictureMenu'
@@ -90,6 +93,10 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   mesh: t('3D model'),
   addon_tool: t('Tool of an add-on'),
 }
+
+/** What a job is, in a few words. One that says in words of its own what it does is named by them. */
+export const jobName = (job: Job) =>
+  (['card_pictures', 'adjust', 'addon_tool', 'merge_save', 'lora_extract'].includes(job.kind) && job.label) || (JOB_WORDS[job.kind] ?? t('Picture'))
 
 /** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a
  * run of card pictures waits for it says so. */
@@ -195,10 +202,12 @@ export function TopBar() {
       {fromAddon ? (
         <>
           <AddonStationMenu />
+          <QueuePill />
           <WatchedSign />
         </>
       ) : options && (
         <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-3">
+          <QueuePill />
           <WatchedSign />
           <DownloadsPill />
           <QuickFindButton />
@@ -240,18 +249,25 @@ const NOTICE_MS = 5000
 
 const MESSAGE = 'pointer-events-auto flex max-w-full items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-sm leading-snug shadow-lg'
 
+/** What a job that failed was, by its own words when it has some, and why. */
+const failure = (job: Job) => {
+  const words = (job.words ?? '').replace(/\s+/g, ' ')
+  const what = words ? `${nameOf(job)} “${words.length > 60 ? `${words.slice(0, 60).trim()}…` : words}”` : nameOf(job)
+  return t('Not made: {0}. {1}', what, job.error)
+}
+
 /** The errors and the notices, floating over the bottom of the work area: they move nothing.
  * They lie over the large view too, so that a notice of something done there can be undone
- * there. The newest stands lowest; an error lies under them all. */
+ * there. The newest stands lowest; an error lies under them all. The bar of a selection stays free
+ * under them: an error stays until it is closed. */
 export function Message() {
   const error = useStore((state) => state.error)
   const said = useMessages((state) => state.said)
-  const failed = useStore((state) => {
-    const last = state.jobs[state.jobs.length - 1]
-    return last?.state === 'failed' ? last : undefined
-  })
+  // One that failed among others is told too: those after it would hide it.
+  const failed = useStore((state) => state.jobs.findLast((job) => job.state === 'failed' && !job.passed))
+  const report = reportProblem()
   const [closed, setClosed] = useState('') // the failed job whose message was closed
-  const wrong = error || (failed && failed.id !== closed ? t('The last job failed. {0}', failed.error) : '')
+  const wrong = error || (failed && failed.id !== closed ? failure(failed) : '')
   // None leaves while one is pointed at or has the focus: they would move under the pointer.
   const [held, setHeld] = useState(false)
   // One that went from under the pointer or the focus holds the rest no longer.
@@ -261,6 +277,8 @@ export function Message() {
     if (count < counted.current) setHeld(false)
     counted.current = count
   }, [count])
+  const place = useRef<HTMLDivElement>(null)
+  useMessagePlace(place, held, count)
   if (!count) return null
   const close = () => {
     if (failed) setClosed(failed.id)
@@ -271,11 +289,12 @@ export function Message() {
   const first = cut < 0 ? wrong : wrong.slice(0, cut + 1)
   return (
     <div
+      ref={place}
       onPointerOver={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
-      className="pointer-events-none absolute bottom-2 left-1/2 z-40 flex w-max max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 flex-col items-center gap-1.5"
+      className="pointer-events-none absolute bottom-2 left-1/2 z-40 flex [body:has([data-selection-bar])_&]:bottom-[84px] w-max max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 flex-col items-center gap-1.5"
     >
       {said.map((entry) => (
         <Notice key={entry.id} entry={entry} undoable={canUndo(said, entry)} held={held} />
@@ -287,6 +306,10 @@ export function Message() {
             <span className="font-semibold text-destructive">{first}</span>
             {wrong.slice(first.length)}
           </p>
+          {!error && report && (
+            <button type="button" onClick={() => void report().catch(fail)} className={cn('-my-0.5 min-h-6 shrink-0 rounded text-muted-foreground underline underline-offset-2 hover:text-foreground', FOCUS)}>
+              {t('Report a problem…')}</button>
+          )}
           <CloseMessage onClick={close} />
         </div>
       )}
@@ -296,7 +319,7 @@ export function Message() {
 
 function CloseMessage({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" aria-label={t('Close the message')} onClick={onClick} className={cn(ICON_GHOST, 'size-5 rounded')}>
+    <button type="button" aria-label={t('Close the message')} onClick={onClick} className={cn(ICON_GHOST, '-my-0.5 size-6 rounded')}>
       <X className="size-3.5" aria-hidden />
     </button>
   )
@@ -344,10 +367,21 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
   const posable = useStore((state) => !!state.options?.controls?.types.pose)
   const finish = useStore((state) => state.finish)
   const tray = useStore((state) => state.tray)
+  // Opened for one picture from its menu, whatever was made of it already.
+  const one = useStore((state) => (state.finishFor ? (state.tray.find((entry) => entry.id === state.finishFor) ?? state.find(state.finishFor)) : undefined))
+  const again = !!one && !unfinished(one)
+  // The size it starts from is the picture's own unless a tool of Fix changed it on the way.
+  const [plainly, setPlainly] = useState('')
+  useEffect(() => {
+    if (!one || !again) return
+    let here = true
+    void api.versions(one.id).then(({ versions }) => here && setPlainly(versions.every((version) => version.made === 'draft' || version.made === 'finished') ? one.id : ''), () => undefined)
+    return () => void (here = false)
+  }, [one, again])
   // Two plain values: a selector that makes an object anew each time would never settle.
   const asked = { width: useStore((state) => state.request?.width ?? 0), height: useStore((state) => state.request?.height ?? 0) }
   const said = useStore((state) => state.options?.descriptions)
-  const { setFinish, finishPicked, setOpenPanel } = useStore.getState()
+  const { finishAgain, setFinish, finishPicked, setOpenPanel } = useStore.getState()
   const open = useStore((state) => state.openPanel === 'finish')
   const setOpen = (next: boolean) => setOpenPanel('finish', next)
   const inside = useRef<HTMLDivElement>(null)
@@ -374,13 +408,13 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
   )
   // The size they come out at: of the picked pictures when they are of one size, of the next
   // generation while nothing waits; pictures of several sizes have no one answer.
-  const sizes = [...new Set(tray.filter((picture) => !picture.final).map((picture) => `${picture.width}x${picture.height}`))]
+  const going = one ? [one] : tray.filter(unfinished)
+  const sizes = again && plainly !== one.id ? ['0x0'] : [...new Set(going.map((picture) => `${picture.width}x${picture.height}`))]
   const [width, height] = sizes.length === 1 ? sizes[0].split('x').map(Number) : sizes.length ? [0, 0] : [asked.width, asked.height]
   const becomes = width > 0 && height > 0 ? `${enlarged(width, finish.scale)} × ${enlarged(height, finish.scale)}` : ''
   // In tiles: a finished picture of 1024 or less on both sides is one piece; the picked pictures
   // that cannot go in tiles are finished the plain way (the server judges; this reads ahead).
   const onePiece = width > 0 && height > 0 && enlarged(width, finish.scale) <= 1024 && enlarged(height, finish.scale) <= 1024
-  const going = tray.filter((picture) => !picture.final)
   const plain = going.map((picture) => plainWay(picture.params, posable && !!finish.pose)).filter(Boolean)
   const reasons = [...new Set(plain)]
   const plainLine = !plain.length
@@ -438,7 +472,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
         >
           <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="text-sm font-semibold">{t('Hires fix')}</h2>
+            <h2 className="text-sm font-semibold">{again ? t('Hires fix again') : t('Hires fix')}</h2>
             <span className="text-right text-xs text-muted-foreground">{t('Changes are saved automatically')}</span>
           </div>
           {upscalers.length > 0 && (
@@ -472,7 +506,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
               <span className="text-lg font-semibold">{becomes}</span>
             </p>
           )}
-          {!becomes && going.length > 0 && <p className="text-xs text-muted-foreground">{t('The picked pictures are of several sizes: each is enlarged by this much.')}</p>}
+          {!becomes && going.length > 1 && <p className="text-xs text-muted-foreground">{t('The picked pictures are of several sizes: each is enlarged by this much.')}</p>}
           <Hinted hint={{ name: t('Enlarge only'), value: only ? t('on') : t('off'), entry: { summary: ENLARGE_ONLY, source: 'named' } }}>
             <div className="flex items-start justify-between gap-3">
               <label htmlFor="finish-enlarge-only" className="min-w-0 text-sm">
@@ -574,8 +608,16 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
             >
               {t('Reset')}</Button>
           </div>
-          <FolderFinish />
+          {!one && <FolderFinish />}
           </div>
+          {one && (
+            <div className="flex shrink-0 items-center gap-3 border-t px-4 py-3">
+              <img src={api.imageUrl(one.final || one.id, 'thumb')} alt="" className="h-12 w-10 shrink-0 rounded-[4px] bg-secondary object-cover" />
+              <p className="min-w-0 flex-1 text-2xs leading-snug text-muted-foreground">
+                {again && t('It starts from the version before it was enlarged. What there is already stays among the versions.')}</p>
+              <Button autoFocus className="h-9 shrink-0" onClick={() => void finishAgain(one.id)}>{t('Hires fix')}</Button>
+            </div>
+          )}
           <HintNote />
         </div>
         </HintScope>
@@ -760,7 +802,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
           draggable={pageable(picture)}
           onContextMenu={(event) => {
             now(false)
-            menuOf(picture.id)(event)
+            menuOf(picture.id, { tray: true })(event)
           }}
           onDragStart={(event) => {
             now(false)
@@ -1060,12 +1102,13 @@ export function Tray() {
   // Enlarging and detail belong where pictures are made and chosen; a video, a sound or a 3D model has its own.
   const pictures = useStore((state) => !['video', 'audio', 'mesh'].includes(state.station))
   const finishing = useStore((state) => state.openPanel === 'finish')
+  const single = useStore((state) => !!state.finishFor)
   const [open, setOpen] = useState<string | null>(null)
   const room = useRef<HTMLDivElement>(null)
   const labels = useRef<(HTMLSpanElement | null)[]>([])
   const [width, setWidth] = useState<number | null>(null)
   const [labelWidths, setLabelWidths] = useState<number[]>([])
-  const waiting = tray.filter((picture) => !picture.final).length
+  const waiting = tray.filter(unfinished).length
   const stages = STATES.map((state) => ({ name: STATE_WORDS[state], pictures: tray.filter((picture) => stateOf(picture) === state) })).filter((group) => group.pictures.length)
   // The room of the groups and the width of their names, measured once per change: what fits is
   // worked out from them, never by laying out a long row to see where it is cut.
@@ -1116,7 +1159,7 @@ export function Tray() {
       {tray.length === 0 ? (
         <>
           <span className="truncate text-xs text-muted-foreground">{t('Pick pictures in the results: they stay here, also after a restart.')}</span>
-          {!inTool && pictures && finishing && <Finishing waiting={0} bare />}
+          {((!inTool && pictures) || single) && finishing && <Finishing waiting={0} bare />}
         </>
       ) : (
         <>
@@ -1143,7 +1186,7 @@ export function Tray() {
             </div>
           </div>
           {!inTool && pictures && <WithThese />}
-          {!inTool && pictures && <Finishing waiting={waiting} />}
+          {!inTool && pictures ? <Finishing waiting={waiting} /> : single && finishing && <Finishing waiting={0} bare />}
         </>
       )}
     </footer>

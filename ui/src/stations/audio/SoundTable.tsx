@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { Download, MicVocal, Pause, Play, Trash2, Volume2, VolumeX } from 'lucide-react'
+import { ChevronRight, Download, MicVocal, Pause, Play, Trash2, Volume2, VolumeX } from 'lucide-react'
 
 import { api } from '@/api'
+import { FOCUS } from '@/components/ui/button'
 import { Slider } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { MadeActions, MadeWords } from '@/components/MadeWith'
+import { paramsOf, soundParameters } from '@/lib/made'
 import type { Picture, Sheet } from '@/types'
 
 /* The sounds under each other: their waves on one scale of time, and one player for all of them.
@@ -306,8 +309,37 @@ function SoundRow({ sound, longest, tall, player, onVoice, deleting }: { sound: 
   )
 }
 
+const ACTION = 'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground [&>svg]:size-3.5'
+
+/** What the sounds of a batch were made with, and what is done with it. */
+function SoundFacts({ sound, onUse, why }: { sound: Picture; onUse: () => void; why: string }) {
+  const { prompt, lyrics, model, steps, seconds, bpm, key, meter, language } = paramsOf(sound)
+  const facts: [string, unknown][] = [
+    [t('Model'), model], [t('Steps'), steps], [t('Duration'), seconds && t('{0} s', seconds)],
+    [t('Beats per minute'), bpm], [t('Key'), key], [t('Beats per bar'), meter], [t('Language'), language],
+  ]
+  return (
+    <div className="flex flex-col gap-3 pb-2 pl-4 pt-2">
+      <dl className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
+        {facts.filter(([, value]) => value).map(([name, value]) => (
+          <div key={name} className="min-w-0">
+            <dt className="text-2xs text-muted-foreground">{name}</dt>
+            <dd className="select-text break-words tabular-nums">{String(value)}</dd>
+          </div>
+        ))}
+      </dl>
+      {prompt && <MadeWords label={lyrics ? t('Style') : t('Text')} words={prompt} className="max-w-prose" />}
+      {lyrics && <MadeWords label={t('Words of the song')} words={lyrics} className="max-w-prose" />}
+      <div className="flex flex-wrap gap-2">
+        <MadeActions row={ACTION} text={() => soundParameters(sound)} onUse={onUse} why={why} />
+      </div>
+      {why && <p className="text-xs text-muted-foreground">{why}</p>}
+    </div>
+  )
+}
+
 /** The sounds of one batch, the longest as wide as the scale over them. */
-export function SoundBatch({ sheet, newest, player, onVoice, voiceOf, deleting }: {
+export function SoundBatch({ sheet, newest, player, onVoice, voiceOf, deleting, onUse, whyNotUse }: {
   sheet: Sheet
   newest: boolean
   player: SoundPlayer
@@ -316,7 +348,12 @@ export function SoundBatch({ sheet, newest, player, onVoice, voiceOf, deleting }
   onVoice?: (sound: Picture) => void
   /** The title of the sound another one took its voice from. */
   voiceOf?: (id: string) => string
+  /** Take the words and settings of a sound into the form; `whyNotUse` says what is in the way. */
+  onUse: (sound: Picture) => void
+  whyNotUse: (sound: Picture) => string
 }) {
+  const [open, setOpen] = useState(false)
+  const first = sheet.pictures[0]
   const { voice, sample, speaker } = (sheet.pictures[0]?.params ?? {}) as { voice?: string; sample?: string; speaker?: string }
   const said = [speaker && t('Voice: {0}', readyVoice(speaker)), sample && (voiceOf?.(sample) ? t('Voice from: {0}', voiceOf(sample)) : t('Voice from a sound no longer here')), voice && t('Voice: {0}', voice)].filter(Boolean).join(' · ')
   const unended = sheet.pictures.filter((one) => Number(one.params.unended ?? 0) > 0).length
@@ -325,6 +362,16 @@ export function SoundBatch({ sheet, newest, player, onVoice, voiceOf, deleting }
     <section aria-label={t('Batch of sounds')}>
       <h2 className="line-clamp-2 px-4 pb-2 pt-4 text-sm font-semibold">{sheet.pictures[0]?.params.prompt}</h2>
       {said && <p className="-mt-1 line-clamp-1 px-4 pb-2 text-xs text-muted-foreground" title={said}>{said}</p>}
+      {first && !first.params.imported && first.params.model && (
+        <div className="px-4 pb-2">
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+            className={cn('-ml-1 flex min-h-6 items-center gap-1 rounded px-1 text-xs text-muted-foreground hover:text-foreground', FOCUS)}>
+            <ChevronRight className={cn('size-3.5 transition-transform duration-instant', open && 'rotate-90')} aria-hidden />
+            {t('How it was made')}
+          </button>
+          {open && <SoundFacts sound={first} onUse={() => onUse(first)} why={whyNotUse(first)} />}
+        </div>
+      )}
       {unended > 0 && <p className="-mt-1 px-4 pb-2 text-xs text-warning">{t('The model did not finish a phrase cleanly in {0} {0|sound|sounds}: listen to them, or try another seed.', unended)}</p>}
       {longest > 0 && (
         <div className={cn(GRID, 'h-7 border-y bg-card text-2xs tabular-nums text-muted-foreground')} aria-hidden>

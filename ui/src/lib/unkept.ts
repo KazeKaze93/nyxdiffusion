@@ -6,12 +6,36 @@ import { useStore } from '@/store'
 const away = new Map<string, string>()
 /** What was kept last, by tool and picture. */
 const keptAs = new Map<string, string>()
-/** Of the tool on the page: its title while it holds work that was not kept. */
+/** Of the tool on the page: its title while it holds work that was not kept, and the picture it is of. */
 let here = ''
+let hereOf = ''
+/** Deleted pictures: a tool left with work on one of them has nothing to ask about. */
+const deleted = new Set<string>()
 const tell = () => useStore.getState().setUnkept(here || (away.values().next().value ?? ''))
 /** What a tool held of a picture was kept after the tool was left. */
 export function keptAway(title: string, picture: string) {
   if (away.delete(`${title}|${picture}`)) tell()
+}
+
+/** The tool that holds work on one of these pictures that was not kept, or ''. */
+export function heldOf(pictures: string[]): string {
+  if (here && pictures.includes(hereOf)) return here
+  for (const [key, title] of away) if (pictures.some((picture) => key.endsWith(`|${picture}`))) return title
+  return ''
+}
+/** These pictures are deleted, and what was held of them is nothing to ask about on leaving. The answer
+ * takes that back, when they are. */
+export function letGo(pictures: Set<string>): () => void {
+  const gone = [...away].filter(([key]) => pictures.has(key.slice(key.lastIndexOf('|') + 1)))
+  for (const [key] of gone) away.delete(key)
+  if (here && pictures.has(hereOf)) gone.push([`${here}|${hereOf}`, here])
+  for (const id of pictures) deleted.add(id)
+  if (gone.length) tell()
+  return () => {
+    for (const id of pictures) deleted.delete(id)
+    for (const [key, title] of gone) away.set(key, title)
+    if (gone.length) tell()
+  }
 }
 
 /** Tell the page that the tool on it holds work that was not kept, so that closing the program asks
@@ -40,9 +64,10 @@ export function useUnkept(title: string, signature: string, named = false) {
     if (before.current !== kept) for (const key of [...away.keys()]) if (key.endsWith(`|${fixing}`)) away.delete(key)
     before.current = kept
     here = unkept ? title : ''
+    hereOf = fixing ?? ''
     tell()
     return () => {
-      if (unkept && useStore.getState().kept === kept) away.set(mine, title)
+      if (unkept && !deleted.has(fixing ?? '') && useStore.getState().kept === kept) away.set(mine, title)
       here = ''
       tell()
     }

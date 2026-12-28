@@ -172,7 +172,7 @@ export function UpdatesSection() {
             <div className="flex max-w-md flex-col gap-2 rounded-md border p-3">
               <p className="text-xs">{t('The app closes, the new version is installed, and the app restarts.')}</p>
               {view.password && <p className="text-xs">{t('Linux will ask for the administrator’s password.')}</p>}
-              {view.found.packages && <p className="text-xs">{t('Its first start may also download new Python packages, up to 3–4 GB. If they do not arrive, NyxDiffusion goes on with the ones it has.')}</p>}
+              {view.found.packages && <p className="text-xs">{t('Its first start may also download new Python packages, about 3 GB. If they do not arrive, NyxDiffusion goes on with the ones it has.')}</p>}
               {view.downloading && <p className="text-xs text-destructive">{t('A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.')}</p>}
               {busy && <p className="text-xs text-destructive">{t('A job is still running. Installing stops it, and what it has not made yet is lost.')}</p>}
               <div className="flex gap-2">

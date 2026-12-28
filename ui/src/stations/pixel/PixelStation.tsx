@@ -11,7 +11,7 @@ import { t } from '@/lib/i18n'
 import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useWork } from '@/lib/work'
-import { useStore } from '@/store'
+import { keptAs, useStore } from '@/store'
 import type { Picture } from '@/types'
 
 /* Pixel art, a tool of Fix: large pixels and few colours, no model. The server
@@ -145,7 +145,7 @@ function Pixelating({ picture }: { picture: Picture }) {
     if (!canKeep) return
     try {
       const { tray } = await api.pixelKeep(picture.id, source, settings)
-      useStore.setState({ tray, error: '', unkept: '', kept: useStore.getState().kept + 1, notice: t('Kept.') })
+      useStore.setState(keptAs(picture, tray))
     } catch (error) {
       useStore.setState({ error: said(error) })
     }

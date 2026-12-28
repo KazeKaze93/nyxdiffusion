@@ -4,6 +4,8 @@ import { ChevronRight, ImageOff, TriangleAlert, X } from 'lucide-react'
 import { create } from 'zustand'
 
 import { api } from '@/api'
+import { BatchMenu } from '@/components/BatchMenu'
+import { goingWords, oldestTrial, PinButton } from '@/components/Sheet'
 import { WordsField } from '@/components/WordsField'
 import { Button, FOCUS } from '@/components/ui/button'
 import { Field, Input, Select, Slider, SliderField, Switch, TEXTAREA, ToggleGroup } from '@/components/ui/controls'
@@ -34,10 +36,11 @@ const GROUPS: [string, string, (block: string) => boolean][] = [
 ]
 
 type Tab = 'mix' | 'bake' | 'extract'
-/** Results on one seed: what each is, the share it was made at, and the batch it is in. */
+/** Results on one seed: what each is, the share it was made at; they are one batch. */
 interface Trial {
   tab: Tab
-  items: { label: string; sheet: string; ratio?: number }[]
+  sheet: string
+  items: { label: string; ratio?: number }[]
 }
 
 interface MergeState {
@@ -634,6 +637,8 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
   const prompt = useStore((state) => state.request?.prompt ?? '')
   const styles = useStore((state) => state.request?.cards.length ?? 0)
   const rows = trials.filter((one) => one.tab === tab)
+  const oldest = useStore((state) => oldestTrial(state)?.id ?? '')
+  const [lost, setLost] = useState<string[]>([]) // whose file does not open any more
   return (
     <section aria-label={t('What comes out')} className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -644,23 +649,41 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
       <WordsField rows={2} aria-label={t('Prompt')} className={TEXTAREA} value={prompt} placeholder={t('What the comparison pictures show, e.g. {0}', '1girl, city street')} onChange={(text) => useStore.getState().setRequest({ prompt: text })} />
       {styles > 0 && <p className="-mt-1.5 text-2xs text-muted-foreground">{t('and {0} {0|style|styles} chosen in Generate', styles)}</p>}
       {rows.map((row) => {
-        const ids = row.items.map((item) => sheets.find((sheet) => sheet.id === item.sheet)?.pictures[0]?.id)
-        const made = ids.filter((id): id is string => !!id)
+        const sheet = sheets.find((one) => one.id === row.sheet)
+        const ids = row.items.map((_, at) => sheet?.pictures.find((picture) => picture.params.compare?.at === at)?.id)
+        const made = ids.filter((id): id is string => !!id && !lost.includes(id))
+        const job = jobs.find((one) => one.sheet === row.sheet)
+        const working = job?.state === 'waiting' || job?.state === 'running'
+        const name = row.items.map((item) => item.label).join(' · ')
+        // They are made in their order: the first with no picture yet is at work.
+        const next = ids.findIndex((id) => !id)
         return (
-          <div key={row.items[0].sheet} role="group" aria-label={row.items.map((item) => item.label).join(' · ')} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.max(3, row.items.length)}, minmax(0, 1fr))` }}>
+          <div key={row.sheet} className="flex flex-col gap-1">
+          {sheet && !working && (
+            <div className="flex h-7 items-center justify-end gap-2 text-xs text-muted-foreground">
+              {oldest === sheet.id && <span data-going className={cn('min-w-0 truncate', sheet.deletable && 'text-warning')}>{goingWords(sheet)}</span>}
+              <PinButton sheet={sheet.id} />
+              <BatchMenu sheet={sheet} name={name} />
+            </div>
+          )}
+          <div role="group" aria-label={name} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.max(3, row.items.length)}, minmax(0, 1fr))` }}>
             {row.items.map((item, at) => {
-              const id = ids[at]
-              const job = jobs.find((one) => one.sheet === item.sheet)
+              const id = ids[at] && !lost.includes(ids[at]) ? ids[at] : undefined
+              const deleted = !!ids[at] || sheet?.gone?.some((place) => place[0] === at)
+              const share = job ? Math.max(0, Math.min(99, Math.round((job.progress * job.total - job.done) * 100))) : 0
+              const said = working
+                ? job.state === 'running' && at === next ? `${share}%` : t('waiting')
+                : deleted ? t('No longer here') : job?.state === 'failed' ? t('Failed') : job?.state === 'cancelled' ? t('cancelled') : t('No longer here')
               const now = item.ratio !== undefined && shareOf(item.ratio) === shareOf(ratio)
               return (
-                <figure key={item.sheet} className={cn('flex min-w-0 flex-col overflow-hidden rounded-panel border bg-raised', now && 'border-chosen shadow-[inset_0_0_0_1px_hsl(var(--chosen))]')}>
+                <figure key={at} className={cn('flex min-w-0 flex-col overflow-hidden rounded-panel border bg-raised', now && 'border-chosen shadow-[inset_0_0_0_1px_hsl(var(--chosen))]')}>
                   {id ? (
                     <button type="button" aria-label={t('Open {0}', item.label)} className={cn('relative z-[1] bg-secondary', FOCUS)} onClick={() => useStore.getState().view({ ids: made, index: made.indexOf(id), beside: null })}>
-                      <img src={api.imageUrl(id, 'full')} alt="" className="block h-auto w-full" />
+                      <img src={api.imageUrl(id, 'full')} alt="" className="block h-auto w-full" onError={() => setLost((were) => [...were, id])} />
                     </button>
                   ) : (
                     <div className="flex aspect-square items-center justify-center bg-secondary text-xs text-muted-foreground">
-                      {job?.state === 'failed' ? t('Failed') : job?.state === 'running' ? `${Math.round(job.progress * 100)}%` : job?.state === 'cancelled' ? t('cancelled') : t('waiting')}
+                      {said}
                     </div>
                   )}
                   <figcaption className="flex min-h-9 items-center gap-2 px-2.5 text-xs" title={item.label}>
@@ -677,6 +700,7 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
               )
             })}
           </div>
+          </div>
         )
       })}
     </section>
@@ -685,10 +709,10 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
 
 /** Ask for the pictures of a row, and put it first among the results. */
 async function tryRow(tab: Tab, asked: { label: string; of: MergeRecipe | string; ratio?: number }[]) {
-  const sheets = await useStore.getState().tryBeside(asked.map((one) => one.of))
-  if (!sheets.length) return
+  const sheet = await useStore.getState().tryBeside(asked.map(({ label, of }) => ({ label, of })))
+  if (!sheet) return
   const { trials, set } = useMerge.getState()
-  set({ trials: [{ tab, items: sheets.map((sheet, at) => ({ label: asked[at].label, sheet, ratio: asked[at].ratio })) }, ...trials].slice(0, 12) })
+  set({ trials: [{ tab, sheet, items: asked.map(({ label, ratio }) => ({ label, ratio })) }, ...trials].slice(0, 12) })
 }
 
 /** What a mix is compared at: A alone, two shares of the usual ones with the chosen one among them, B alone. */

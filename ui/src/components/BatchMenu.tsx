@@ -15,6 +15,8 @@ const ROW =
 /** What can be done with a whole batch, at the end of its line. */
 export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
   const plot = !!sheet.pictures[0]?.params.matrix
+  // Of several models: there is no one request to make again.
+  const compared = !!sheet.pictures[0]?.params.compare
   const asked = useStore((state) => !!state.matrixAsked[sheet.id]?.sent)
   const pinned = useStore((state) => state.pinned === sheet.id)
   const { batchFromPicked, hideSheet, mark, pinSheet, repeatMatrix, repeatSheet, takeSheet } = useStore.getState()
@@ -57,11 +59,11 @@ export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} onKeyDown={(event) => event.stopPropagation()} className="z-50 min-w-64 rounded-panel border bg-popover p-1 shadow-elevation-3 outline-none">
-          <DropdownMenu.Item className={ROW} disabled={!made || (plot && !asked)} onSelect={() => void (plot ? repeatMatrix(sheet.id) : repeatSheet(sheet.id))}>
+          <DropdownMenu.Item className={ROW} disabled={!made || compared || (plot && !asked)} onSelect={() => void (plot ? repeatMatrix(sheet.id) : repeatSheet(sheet.id))}>
             <RefreshCw aria-hidden />
             {t('Generate again with new seeds')}
           </DropdownMenu.Item>
-          <DropdownMenu.Item className={cn(ROW, 'h-auto min-h-8 items-start py-1.5')} disabled={!made || !taken} onSelect={() => void batchFromPicked(sheet.id, lean.most)}>
+          <DropdownMenu.Item className={cn(ROW, 'h-auto min-h-8 items-start py-1.5')} disabled={!made || compared || !taken} onSelect={() => void batchFromPicked(sheet.id, lean.most)}>
             <Images aria-hidden className="mt-0.5" />
             <span className="flex max-w-64 flex-col">
               {t('New batch from the picked')}

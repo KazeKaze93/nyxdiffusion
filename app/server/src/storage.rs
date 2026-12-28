@@ -94,7 +94,7 @@ const CUT_OFF: std::time::Duration = std::time::Duration::from_secs(3600);
 /// What work that was cut off left: half-made films, sounds and meshes, and archives of an export
 /// in tmp/ (one that is being made, or that was just handed out, is younger).
 fn cut_off(data: &Path) -> Vec<PathBuf> {
-    let name = regex::Regex::new(r"^[0-9a-f]{32}\.making\.(mp4|flac|glb)$").expect("a fixed pattern");
+    let name = regex::Regex::new(r"^[0-9a-f]{32}\.(making\.(mp4|flac|glb)|taking)$").expect("a fixed pattern");
     let half = std::fs::read_dir(data.join("images")).into_iter().flatten().flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()) && name.is_match(&entry.file_name().to_string_lossy())).map(|entry| entry.path());
     half.chain(files_in(&data.join("tmp").join("exports"), false))
@@ -216,11 +216,13 @@ fn parts(data: &Path, facts: Option<&Value>) -> Vec<Part> {
 /// Whether a part has files outside the program's own folder (`root`) and the library's, where others
 /// may read them too. The library may lie anywhere, so the folder around it says nothing.
 fn shared(root: &Path, data: &Path, part: &Part) -> bool {
-    let own: Vec<PathBuf> = [root, data].into_iter().filter_map(models::realpath).collect();
-    part.files.iter().any(|path| {
-        let path = models::realpath(path).unwrap_or(path.clone());
-        !own.iter().any(|own| path.starts_with(own))
-    })
+    part.files.iter().any(|path| outside(root, data, path))
+}
+
+/// `shared` of one file.
+pub fn outside(root: &Path, data: &Path, path: &Path) -> bool {
+    let path = models::realpath(path).unwrap_or(path.to_path_buf());
+    ![root, data].into_iter().filter_map(models::realpath).any(|own| path.starts_with(own))
 }
 
 /// How much room the disk of a path has left; None where that cannot be told.
@@ -468,7 +470,7 @@ mod tests {
         std::fs::write(data.join(image(&format!("{one}.png"))), png).unwrap();
         std::fs::remove_file(data.join(image(&format!("{three}.png")))).unwrap();
         let old = image(&format!("{}.making.mp4", "a".repeat(32)));
-        let going = image(&format!("{}.making.mp4", "b".repeat(32)));
+        let going = image(&format!("{}.taking", "b".repeat(32)));
         let small = |id: &str| image(&format!("{id}-thumb.jpg"));
         let all = [small(&one), small(&two), small(&three), old.clone(), going, "tmp/exports/old.zip".into(), "tmp/exports/new.zip".into(), "tmp/kept-by-hand.txt".into(), "cache/font-samples/a.woff2".into(),
                    "card_pictures/d.made.webp".into(), "card_pictures/.removed/d.made.webp".into(), "backups/library-20260101.db".into(), "recipes/r.json".into(), "settings.json".into(), "edits/x.png".into(), "references/r-thumb.jpg".into(),

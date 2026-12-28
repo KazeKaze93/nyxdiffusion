@@ -67,7 +67,8 @@ test('a film made into a seamless loop, and saved as a GIF', async ({ page, requ
   await open(page)
   await goTo(page, 'Video')
   const before = await films(page).count()
-  await films(page).last().click()
+  // The newest is of the test above; the oldest may be a film another file left.
+  await films(page).first().click()
   const player = page.getByRole('complementary', { name: 'Chosen video' })
   const maker = player.getByRole('region', { name: 'Make a loop' })
   await expect(maker.getByRole('radio', { name: 'Blend' })).toHaveAttribute('aria-checked', 'true')

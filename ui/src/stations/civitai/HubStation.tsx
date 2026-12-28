@@ -9,6 +9,7 @@ import { MoreOnScroll } from '@/components/ui/more'
 import { SearchField } from '@/components/ui/search'
 import { FOLDER_WORDS, shortCount, shortSize, storedFilters } from '@/lib/civitai'
 import { advised, baseName, forgetAbout, forgetRefusals, heavy, held, needed, precision, readAbout, sorted, type FileGroup, type Held } from '@/lib/hub'
+import { UNFIT_WORDS, familyBy, partWords, unfit, unfitWhy } from '@/lib/runs'
 import { storedLanguage, t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -21,7 +22,7 @@ import { ModelTile, TilePlaces, WIDE_GRID, columnsOf } from './ModelTile'
 /* The Hugging Face tab of the Catalog: repositories as tiles that say whether they fit this
  * computer; a repository's page advises which of its files to take, and what goes with it. */
 
-const HUB_KINDS: HubKind[] = ['checkpoints', 'loras', 'embeddings', 'diffusion_models', 'text_encoders', 'vae', 'controlnet', 'upscale_models']
+const HUB_KINDS: HubKind[] = ['checkpoints', 'loras', 'embeddings', 'diffusion_models', 'text_encoders', 'clip_vision', 'vae', 'controlnet', 'upscale_models']
 /** What a model makes, by the Hub's own names: these are the ones that run here. */
 const PURPOSES: Record<string, string> = {
   'text-to-image': t('Text to image'),
@@ -336,6 +337,9 @@ function Means({ item, about }: { item: HubItem; about: HubModel | null }): Reac
   if (main.some((group) => group.files.some((file) => file.here))) return <span className="text-chosen-text">{t('Already here')}</span>
   if (item.gated && !about.token) return t('Needs access')
   const big = main.find((group) => heavy(group.kind))
+  const family = familyBy([big?.name, item.id, item.baseModel])
+  const how = main.length ? unfit(family, big?.kind === 'checkpoints' || (!big && main[0].kind === 'loras')) : ''
+  if (family && how) return <span className="text-warning" title={unfitWhy(family, how)}>{UNFIT_WORDS[how]}</span>
   if (big) {
     const file = advised(big, about.memory)
     const size = file.size ? shortSize(file.size) : ''
@@ -411,6 +415,12 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
     if (kind === 'diffusion_models') await takeBeside()
   }
   // The model is here already and something it needs is not: that is taken by itself.
+  const familyOf = (group: FileGroup) => (heavy(group.kind) || group.kind === 'loras' ? familyBy([group.name, model.id, model.baseModel]) : null)
+  const unfitOf = (group: FileGroup) => unfit(familyOf(group), group.kind !== 'diffusion_models')
+  const stranger = main.map((group) => ({ family: familyOf(group), how: unfitOf(group) })).find((one) => one.how)
+  // What a model in parts needs and this repository does not have.
+  const inParts = main.find((group) => group.kind === 'diffusion_models')
+  const elsewhere = inParts ? partWords(familyOf(inParts), beside.map((group) => group.kind)) : ''
   const mainHere = main.some((group) => group.kind === 'diffusion_models' && group.files.some((file) => file.here))
   return (
     <>
@@ -430,6 +440,7 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
       ) : (
         DOES[model.pipeline] && <p className="text-sm">{DOES[model.pipeline]}</p>
       )}
+      {stranger?.family && stranger.how && <p role="note" className="text-xs leading-snug text-warning">{unfitWhy(stranger.family, stranger.how)}</p>}
       {model.gated && (
         <p className="text-xs leading-snug">
           <Lock className="mr-1 inline size-3" aria-hidden />
@@ -446,8 +457,8 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
         <section aria-label={t('Model files')} className="flex flex-col gap-2">
           <h3 className="mt-1 text-sm font-semibold">{count > 1 ? t('Which file to take') : t('The file')}</h3>
           {few.map((group) => {
-            const best = heavy(group.kind) && group.files.length + main.length > 2 ? advised(group, model.memory) : null
-            return <Files key={`${group.kind} ${group.name}`} id={model.id} group={group} memory={model.memory} best={best} take={take} />
+            const best = !unfitOf(group) && heavy(group.kind) && group.files.length + main.length > 2 ? advised(group, model.memory) : null
+            return <Files key={`${group.kind} ${group.name}`} id={model.id} group={group} memory={model.memory} best={best} unfit={unfitOf(group)} take={take} />
           })}
           {!all && count > few.reduce((sum, group) => sum + group.files.length, 0) && (
             <button type="button" className={cn(QUIET_LINK, 'flex items-center gap-1 self-start')} onClick={() => setAll(true)}>
@@ -509,6 +520,7 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
           {besideWrong && <p role="alert" className="text-2xs text-destructive">{besideWrong}</p>}
         </section>
       )}
+      {elsewhere && <p className="text-xs leading-snug">{t('It needs parts that are not in this repository, if you do not have them yet: {0}.', elsewhere)}</p>}
       <p className="text-2xs text-muted-foreground">{t('Check the licence on its page before you use a model.')}</p>
     </>
   )
@@ -518,7 +530,7 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
 const MOST_FILES = 8
 
 /** One model of a repository in its precisions, and the folder they go to. */
-function Files({ id, group, memory, best, take }: { id: string; group: FileGroup; memory: number | undefined; best: HubFile | null; take: (file: HubFile, kind: HubKind) => Promise<void> }) {
+function Files({ id, group, memory, best, unfit, take }: { id: string; group: FileGroup; memory: number | undefined; best: HubFile | null; unfit: 'no' | 'maybe' | ''; take: (file: HubFile, kind: HubKind) => Promise<void> }) {
   const [kind, setKind] = useState<HubKind | ''>(group.kind)
   const [placing, setPlacing] = useState(!group.kind)
   const alone = group.files.length < 2
@@ -542,14 +554,14 @@ function Files({ id, group, memory, best, take }: { id: string; group: FileGroup
         />
       )}
       <ul className="flex flex-col gap-1.5">
-        {group.files.map((file) => <FileRow key={file.path} id={id} file={file} kind={kind} alone={alone} memory={memory} best={best === file} take={take} />)}
+        {group.files.map((file) => <FileRow key={file.path} id={id} file={file} kind={kind} alone={alone} memory={memory} best={best === file} unfit={unfit} take={take} />)}
       </ul>
     </div>
   )
 }
 
 /** One file: its precision and size, how it goes with this computer, and `Download`. */
-function FileRow({ id, file, kind, alone, memory, best, take }: {
+function FileRow({ id, file, kind, alone, memory, best, unfit, take }: {
   id: string
   file: HubFile
   kind: HubKind | ''
@@ -557,6 +569,8 @@ function FileRow({ id, file, kind, alone, memory, best, take }: {
   alone: boolean
   memory: number | undefined
   best: boolean
+  /** Of a family that is not put together here: said in the place of how it fits the card. */
+  unfit: 'no' | 'maybe' | ''
   take: (file: HubFile, kind: HubKind) => Promise<void>
 }) {
   const jobs = useStore((state) => state.downloads)
@@ -586,7 +600,7 @@ function FileRow({ id, file, kind, alone, memory, best, take }: {
             <b className="font-semibold">{name}</b>
             {file.size !== null && <span className="ml-1.5 tabular-nums text-muted-foreground">{shortSize(file.size)}</span>}
           </span>
-          {how && <span className={cn('text-2xs', how === 'no' ? 'text-warning' : 'text-muted-foreground')}>{best && how === 'whole' ? t('Take this one: it fits in the {0} GB of your card', gigabytes) : HELD_WORDS[how](gigabytes)}</span>}
+          {unfit ? <span className="text-2xs text-warning">{UNFIT_WORDS[unfit]}</span> : how && <span className={cn('text-2xs', how === 'no' ? 'text-warning' : 'text-muted-foreground')}>{best && how === 'whole' ? t('Take this one: it fits in the {0} GB of your card', gigabytes) : HELD_WORDS[how](gigabytes)}</span>}
         </div>
         {file.here ? (
           <span className="shrink-0 text-xs text-chosen-text" title={file.here}>{t('already here')}</span>

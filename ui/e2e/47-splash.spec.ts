@@ -21,7 +21,7 @@ async function withShell(page: Page, fake: Fake) {
     const global = globalThis as unknown as Record<string, unknown>
     global.__calls = calls
     global.__TAURI__ = {
-      event: { listen: async () => () => undefined },
+      event: { listen: async (name: string, hear: (event: unknown) => void) => ((((global.__heard ??= {}) as Record<string, unknown>)[name] = hear), () => undefined) },
       core: {
         invoke: async (command: string, args: Record<string, unknown> = {}) => {
           calls.push([command, args])
@@ -148,6 +148,26 @@ test('an install shows its steps first, with the packages counted and the figure
   await expect(page.locator('#figure .spark-figure')).toBeVisible()
   // Only the step at work has a line; the waiting ones are plain rows.
   await expect(page.locator('#stages .step-line:visible')).toHaveCount(1)
+})
+
+test('[SHELL-029] the first download is told in megabytes, and goes on while the largest package comes', async ({ page }) => {
+  await withShell(page, { look: ['light', 'system', 'list', 'spark'], configured: true, lines: INSTALL })
+  await page.goto(SPLASH + '#start')
+  const came = (came: number, all: number) =>
+    page.evaluate((payload) => (globalThis as unknown as { __heard: Record<string, (event: unknown) => void> }).__heard['install-came']({ payload }), { came: came * 1048576, all: all * 1048576 })
+  const count = page.locator('#download-count')
+  const share = page.locator('#stages li.now .step-line i')
+  await expect(count).toHaveText('14 of 37')
+  // Nothing is known of it yet: the packages stay counted.
+  await came(0, 0)
+  await expect(count).toHaveText('14 of 37')
+  await came(641, 2564)
+  await expect(count).toHaveText('about 641 of 2,564 MB')
+  await expect(share).toHaveAttribute('style', /width: 25%/)
+  // No package has ended meanwhile, and the line went on.
+  await came(1282, 2564)
+  await expect(count).toHaveText('about 1,282 of 2,564 MB')
+  await expect(share).toHaveAttribute('style', /width: 50%/)
 })
 
 test('the path shows the steps as parts, the done ones full, and the figure where the whole start is', async ({ page }) => {
@@ -299,7 +319,7 @@ test('the first start: a picture beside the form, the own list for folders, the 
   await more.locator('summary').click()
   await expect(more.locator('p').first()).toBeVisible()
   // The facts: the download and where it goes; no warning without one to give.
-  await expect(page.locator('#download-size')).toHaveText('about 3–4 GB, once')
+  await expect(page.locator('#download-size')).toHaveText('about 3 GB, once')
   await expect(page.locator('#root')).toHaveText('D:/Nyx')
   await expect(page.locator('#python-hint')).toBeHidden()
   // One wide button, 44 px high, that saves what was chosen.
@@ -407,7 +427,7 @@ test('with a card the processor can be chosen: the size and the warning follow t
   await page.goto(SPLASH + '#setup')
   const box = page.getByRole('checkbox', { name: 'Run on the processor, without the graphics card' })
   await expect(box).not.toBeChecked()
-  await expect(page.locator('#download-size')).toHaveText('about 3–4 GB, once')
+  await expect(page.locator('#download-size')).toHaveText('about 3 GB, once')
   await expect(page.locator('#python-hint')).toContainText('The GeForce GTX 1050 has 4 GB')
   await box.check()
   await expect(page.locator('#download-size')).toHaveText('about 500 MB, once')

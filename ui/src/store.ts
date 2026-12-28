@@ -63,7 +63,7 @@ import type {
 } from './types'
 import { mergeWords } from '@/lib/merge'
 import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, withoutExtras } from '@/lib/session'
-import { isSet, type Seed } from '@/lib/seeds'
+import { type Seed } from '@/lib/seeds'
 import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
 import { placeWords, requestAt, valuesOfAxis } from '@/lib/axes'
@@ -263,13 +263,13 @@ interface State {
   fixTool: FixTool
   setFixTool: (tool: FixTool) => void
   /** Ask for variants of the picture in Fix on a larger canvas; gives the job's id, or null. */
-  extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean) => Promise<string | null>
+  extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean, loras: boolean) => Promise<string | null>
   /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
    * Strokes with a colour are colour hints, the others mark the spot. */
-  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; face?: string; faceBox?: Box; mask?: string }) => Promise<string | null>
+  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; loras?: boolean; face?: string; faceBox?: Box; mask?: string }) => Promise<string | null>
   /** Keep a variant of the picture in Fix. */
   /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
-  redraw: (prompt: string, strength: number, count: number) => Promise<string | null>
+  redraw: (prompt: string, strength: number, count: number, size?: 'model' | 'full') => Promise<string | null>
   /** A tool of Fix of an add-on run on the picture in Fix: its job's id, or null (the page says why). */
   fixAddon: (tool: string, settings: Record<string, unknown>, words: string, strokes: Stroke[], count: number) => Promise<string | null>
   /** Edit the picture in Fix with words, by an edit model: the job's id, or null. */
@@ -340,7 +340,8 @@ name`. */
   /** The sheet asked for here a moment ago: the results go to it once. */
   toSheet: string
   /** The picture whose menu is open (the right button), and where. */
-  pictureMenu: { id: string; x: number; y: number } | null
+  /** `tray`: opened on the tray, which takes off and deletes nothing. `picture`: one of the library, whose batch may be on no page. */
+  pictureMenu: { id: string; x: number; y: number; tray?: boolean; picture?: Picture & { final?: string } } | null
   /** The picture of the results last clicked or reached with the keyboard: its prompt is the one shown. */
   pointedPicture: string
   /** Take a picture into work, unless it is, and open it at a station. */
@@ -363,7 +364,8 @@ name`. */
   repeatSheet: (id: string) => Promise<void>
   /** A new batch of this one's settings that leans to its picked pictures (pickedBlock says when not). */
   batchFromPicked: (id: string, most: number) => Promise<void>
-  showCleared: () => void
+  /** Those taken off the screen back on it; of `ids` alone when they are given. */
+  showCleared: (ids?: string[]) => void
   /** Put a card into the request, or take it out; into the part `Cards go to` names, or out of it. */
   /** `copies`: the packs that have this very style; whichever of them is chosen is taken out. */
   /** Put a style in or take it out; `add`: put in, and left alone when it is there. */
@@ -371,6 +373,11 @@ name`. */
   start: () => Promise<void>
   /** Read the options anew (an add-on was switched: its sampling options came or went). */
   reloadOptions: () => Promise<void>
+  /** Counts the times the files of the models were found changed: the shelf reads its list again. */
+  modelsSeen: number
+  /** Whether models came or went on the disk since the last look; then every list of them is read
+   * again. `now`: known to have changed. */
+  lookForModels: (now?: boolean) => Promise<void>
   setRequest: (changes: Partial<SheetRequest>) => void
   setFinish: (changes: Partial<FinishHow>) => void
   setLikeness: (value: number) => void
@@ -378,10 +385,15 @@ name`. */
   /** A sheet of the request on a merge not saved yet (the Merge station's trial), shown in the results. */
   trySheet: (merge: MergeRecipe) => Promise<void>
   /** One picture of each on one seed, without leaving the page: a merge, or a checkpoint as it
-   * is. The batches made, in the order asked for; empty when nothing could be asked. */
-  tryBeside: (asked: (MergeRecipe | string)[]) => Promise<string[]>
+   * is. The one batch they are made into; '' when nothing could be asked. */
+  tryBeside: (asked: { label: string; of: MergeRecipe | string }[]) => Promise<string>
   moreLike: (id: string) => Promise<void>
   finishPicked: () => Promise<void>
+  /** One picture, whatever was made of it: from the version before its first Hires fix, never on top of an enlarged one. */
+  finishAgain: (id: string) => Promise<void>
+  /** The picture the settings of Hires fix are open for, '' for those picked; and them opened for one. */
+  finishFor: string
+  openFinish: (id: string) => void
   /** Finish every picture of a folder on the host's machine with the panel's settings; '' when
    * the job started, else the server's sentence. */
   finishFolder: (folder: string, prompt: string) => Promise<string>
@@ -409,6 +421,8 @@ name`. */
   putTags: (from: Blob | { id: string }, said?: string) => Promise<void>
   /** A version opened in another program; the page then asks every few seconds whether it came back. */
   editElsewhere: (id: string, editor: string) => Promise<void>
+  /** An older version of a picture on top again, as a new one; nothing is deleted. `notice` says it. */
+  makeCurrent: (id: string, notice: string) => Promise<boolean>
   /** A file edited elsewhere, dropped on the version `id`: its picture's newest version. */
   takeEdit: (id: string, file: Blob) => Promise<void>
   /** Compose's own words written out by TIPO, with Undo. */
@@ -416,18 +430,26 @@ name`. */
   /** A picture described in sentences by the captioner, put at the end of Compose's own words. */
   putDescription: (from: Blob | { id: string }) => Promise<void>
   cancel: (job: string) => Promise<void>
+  /** Take jobs that wait out of the queue; one that has begun meanwhile goes on. */
+  dropWaiting: (jobs: string[]) => Promise<void>
   /** Whether the library took it; a failure is said. */
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => Promise<boolean>
   /** How many marks the library took. */
   marks: number
+  /** The picture marked last, as it is now. */
+  marked: Picture | null
+  /** The pictures the Library shows, of any batch: `sheets` holds the newest ones only. */
+  shelf: Picture[]
   view: (viewing: Viewing | null) => void
   find: (id: string) => Picture | undefined
-  /** The same, of any version of it: the picture of a sheet that `id` is, or is the newest version of. */
+  /** The same, of any version of it: the picture of a sheet, or of the Library, that `id` is, or is the newest version of. */
   draftOf: (id: string) => Picture | undefined
   /** The host's models of each kind as the index has them, read once a kind is wanted. */
   models: Partial<Record<ModelKind, ModelEntry[]>>
   /** Read the models of a kind (again, with `fresh`). */
   readModels: (kind: ModelKind, fresh?: boolean) => Promise<ModelEntry[]>
+  /** A list of models was read outside a look at the folders; `part`: only what a search found. */
+  sawModels: (kind: ModelKind, seen: ModelEntry[], part?: boolean) => void
   /** Change NyxDiffusion's own note on a model; gives the note as kept, or null when that failed. */
   noteModel: (kind: ModelKind, file: string, changes: { [key in keyof ModelNote]?: ModelNote[key] | null }) => Promise<ModelNote | null>
   /** Put a LoRA into the request as a chip, at the end; nothing when it is in already. */
@@ -598,6 +620,15 @@ let downloadsRead = 0
 
 /** The finishing settings are sent this long after their last change (POST /finish/settings). */
 const FINISH_SAVE_MS = 500
+/** Between two looks at the folders of models. */
+const LOOK_MODELS_MS = 3000
+/** What the folders of models were like when their lists were last read. */
+let modelsRev = ''
+/** The word after a list was read that holds other files than the one before it: it may be of a
+ *  moment no look has seen (a file that came and went between two), so the next look reads again. */
+const READ_BETWEEN = 'read between two looks'
+let modelsLooked = 0
+let modelsAgain = 0
 /** How soon the page asks again when it was opened before the engine was ready. */
 const START_AGAIN_MS = 2000
 let finishSaving: number | undefined
@@ -962,7 +993,7 @@ export const useStore = create<State>((write, get, store) => {
   }
 
   /** The large view moved to a new version of the picture it shows (an edit that came back). */
-  const showNewest = async (newest: string) => {
+  const showNewest = async (newest: string, before: '' | null = null) => {
     if (!get().viewing) return
     const { versions } = await api.versions(newest)
     const viewing = get().viewing
@@ -971,7 +1002,7 @@ export const useStore = create<State>((write, get, store) => {
     if (!versions.some((version) => version.id === viewing.ids[viewing.index])) return
     const ids = [...viewing.ids]
     ids[viewing.index] = newest
-    set({ viewing: { ...viewing, ids, before: null }, versions: {} })
+    set({ viewing: { ...viewing, ids, before }, versions: {} })
     void get().loadVersions(newest)
   }
 
@@ -1067,6 +1098,8 @@ export const useStore = create<State>((write, get, store) => {
           const was = before.find((entry) => entry.id === job.id)
           const otherwise = [
             job.notes?.gone && (job.kind === 'finish' ? t('The checkpoint {0} is not here: Hires fix used the one that is loaded.', job.notes.gone) : t('The checkpoint {0} is not here: the one that is loaded was used.', job.notes.gone)),
+            job.notes?.moved && t('It was cropped or outpainted since it was generated: Hires fix left out its regions and its pose.'),
+            job.notes?.loras_gone?.length && t('{0|LoRA|LoRAs} not here any more: {1}. It was drawn without {0|it|them}.', job.notes.loras_gone.length, job.notes.loras_gone.join(', ')),
             job.notes?.lost && t('A reference picture was deleted before this was made: it was made without it.'),
           ].filter(Boolean)
           if (otherwise.length && was && was.state !== job.state && job.state === 'done') {
@@ -1368,6 +1401,7 @@ ${one.name}`, one])) } }))
           ...(extra?.blur ? { blur: extra.blur } : {}),
           ...(extra?.inpaint ? { inpaint: true } : {}),
           ...(extra?.take ? { take: true } : {}),
+          ...(extra?.loras ? { loras: true } : {}),
           ...(extra?.face ? { face: extra.face, ...(extra.faceBox ? { face_box: extra.faceBox } : {}) } : {}),
           ...(extra?.mask ? { mask: extra.mask } : {}),
           ...(get().turbo ? { turbo: true } : {}),
@@ -1380,7 +1414,7 @@ ${one.name}`, one])) } }))
       }
     },
 
-    extend: async (sides, prompt, strength, count, inpaint) => {
+    extend: async (sides, prompt, strength, count, inpaint, loras) => {
       const id = get().fixing
       if (!id) return null
       try {
@@ -1391,6 +1425,7 @@ ${one.name}`, one])) } }))
           strength,
           count,
           ...(inpaint ? { inpaint: true } : {}),
+          ...(loras ? { loras: true } : {}),
           ...(get().turbo ? { turbo: true } : {}),
         })
         started(job)
@@ -1401,12 +1436,12 @@ ${one.name}`, one])) } }))
       }
     },
 
-    redraw: async (prompt, strength, count) => {
+    redraw: async (prompt, strength, count, size) => {
       const id = get().fixing
       if (!id) return null
       try {
         // A new seed each time, as Repaint has (-1).
-        const { job } = await api.redraw({ id, prompt, strength, count, seed: -1 })
+        const { job } = await api.redraw({ id, prompt, strength, count, seed: -1, ...(size === 'model' && { size }) })
         started(job)
         return job.id
       } catch (error) {
@@ -1445,10 +1480,11 @@ ${one.name}`, one])) } }))
     promote: async (variant, made = t('repainted')) => {
       const id = get().fixing
       if (!id || promoting) return false // one press at a time: the second would find it kept already
+      const was = get().tray.find((entry) => entry.id === id)
       promoting = true
       try {
         const { tray } = await api.promote(id, variant)
-        set({ tray, error: '', unkept: '', kept: get().kept + 1, notice: t('Kept: the {0} picture stands in the tray in place of the one it was made from.', made) })
+        set(keptAs(was, tray, t('Kept: the {0} picture stands in the tray in place of the one it was made from.', made)))
         return true
       } catch (error) {
         fail(error)
@@ -1526,9 +1562,9 @@ ${one.name}`, one])) } }))
     sendTo: async (id, where) => {
       const picture = get().tray.find((entry) => entry.id === id) ?? get().find(id)
       // Fix and Letter work on what is in the tray.
-      if (picture && !picture.picked) await get().mark(id, { picked: true })
+      if (!picture?.picked) await get().mark(id, { picked: true })
       // Deleted a moment ago: mark has said so.
-      if (picture && !get().tray.some((entry) => entry.id === id)) return
+      if (!get().tray.some((entry) => entry.id === id)) return
       const shown = picture?.final || id
       if (where === 'fix') get().openFix(id)
       else if (where === 'letter') get().openLetter(id)
@@ -1537,8 +1573,8 @@ ${one.name}`, one])) } }))
     },
     openPanel: '',
     setOpenPanel: (panel, open) => {
-      if (open) set({ openPanel: panel })
-      else if (get().openPanel === panel) set({ openPanel: '' })
+      if (open) set({ openPanel: panel, finishFor: '' })
+      else if (get().openPanel === panel) set({ openPanel: '', finishFor: '' })
     },
     pinSheet: async (id) => {
       const before = get().pinned
@@ -1633,9 +1669,10 @@ ${one.name}`, one])) } }))
         fail(error)
       }
     },
-    showCleared: () => {
-      keepCleared([])
-      set({ clearedSheets: [] })
+    showCleared: (ids) => {
+      const left = ids ? get().clearedSheets.filter((id) => !ids.includes(id)) : []
+      keepCleared(left)
+      set({ clearedSheets: left })
     },
     openFix: (id) => set({ station: 'fix', fixing: id, fixTool: shownTool(get().fixTool, get().options?.setup, get().options?.fixAddons), viewing: null, error: '', notice: '' }),
 
@@ -1953,15 +1990,20 @@ ${one.name}`, one])) } }))
           if (!taken.includes('styles')) some = { ...some, ...(await ownWords(whole)), cards: now.request!.cards.map(({ source, name }) => ({ source, name })) }
           some = { ...some, loras: undefined, pieces: undefined }
         }
-        set({
-          // All of it takes the place of the form's request; a part of it goes over what is there.
-          request: { ...(all ? whole : { ...now.request!, ...some }), recipe: id },
-          finish: (taken.includes('finish') ? finish : null) ?? now.finish,
+        // All of it takes the place of the form's request; a part of it goes over what is there.
+        const made: SheetRequest = { ...(all ? whole : { ...now.request!, ...some }), recipe: id }
+        // Hires fix and the plot are beside the request: Undo puts back those the recipe changed and nobody has since.
+        const beside: Partial<Pick<State, 'finish' | 'axisX' | 'axisY' | 'axisZ'>> = {
+          ...(finish && taken.includes('finish') ? { finish } : {}),
           ...(axes && taken.includes('axes') ? { axisX: axes.x ?? NO_AXIS, axisY: axes.y ?? NO_AXIS, axisZ: axes.z ?? NO_AXIS } : {}),
-          station: 'compose',
-          error: '',
-          notice: [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), ...notes].join(' '),
-        })
+        }
+        const run = () => {
+          const { request: held } = get()
+          const back = (Object.keys(beside) as (keyof typeof beside)[]).filter((key) => get()[key] === beside[key]).map((key) => [key, now[key]])
+          set({ ...Object.fromEntries(back), ...(held && now.request ? { request: takenBack(held, now.request, made) } : {}), notice: '', noticeUndo: null })
+        }
+        const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), ...notes].join(' ')
+        set({ request: made, ...beside, station: 'compose', error: '', notice, noticeUndo: now.request ? { notice, run } : null })
       } catch (error) {
         fail(error)
       }
@@ -2141,13 +2183,7 @@ ${one.name}`, one])) } }))
         const picture = get().tray.find((entry) => entry.id === id)
         const from = picture ? (lettered ? picture.clean || picture.id : picture.final || picture.id) : ''
         const { tray } = await api.keep(session, id, (lettered ? 'letter' : get().fixTool) as Parameters<typeof api.keep>[2], from)
-        set({
-          tray,
-          error: '',
-          unkept: '',
-          kept: get().kept + 1,
-          notice: lettered ? t('Kept: the lettered picture replaces its source picture in the tray.') : t('Kept: the fixed picture replaces its source picture in the tray.'),
-        })
+        set(keptAs(picture, tray, lettered ? t('Kept: the lettered picture replaces its source picture in the tray.') : t('Kept: the fixed picture replaces its source picture in the tray.')))
       } catch (error) {
         fail(error)
       }
@@ -2159,7 +2195,9 @@ ${one.name}`, one])) } }))
         const options = await api.options()
         const { options: before, request, finish } = get()
         // The layout is the page's own: it may have been changed while this was asked for.
-        set({ options: { ...options, model: before?.model || options.model, ...(before ? { setup: before.setup } : {}) } })
+        // The model the page knows as loaded may have been deleted since.
+        const kept = before?.model && (options.models.includes(before.model) || !before.models.includes(before.model)) ? before.model : options.model
+        set({ options: { ...options, model: kept, ...(before ? { setup: before.setup } : {}) } })
         // The first model came while the page was open: the form takes the values it is made for.
         if (before && !before.model && options.model && request && !request.model) {
           const { steps, cfg, sampler, scheduler, width, height } = options.settings
@@ -2172,9 +2210,39 @@ ${one.name}`, one])) } }))
       }
     },
 
+    modelsSeen: 0,
+
+    lookForModels: async (now = false) => {
+      if (!get().options) return
+      window.clearTimeout(modelsAgain)
+      const since = Date.now() - modelsLooked
+      if (!now && since < LOOK_MODELS_MS) {
+        // Put off, never left out: the shelf may show a file the other lists do not know yet.
+        modelsAgain = window.setTimeout(() => void get().lookForModels(), LOOK_MODELS_MS - since + 50)
+        return
+      }
+      modelsLooked = Date.now()
+      try {
+        const { rev } = await api.modelsRev()
+        if (rev === modelsRev && !now) return
+        const first = !modelsRev
+        modelsRev = rev
+        if (first && !now) return
+        await get().reloadOptions()
+        await Promise.all((Object.keys(get().models) as ModelKind[]).map((kind) => get().readModels(kind, true).catch(() => [])))
+        set({ modelsSeen: get().modelsSeen + 1 })
+        // A large file may still be on its way into the folder: looked at again until it stands still.
+        if (!now) modelsAgain = window.setTimeout(() => void get().lookForModels(), LOOK_MODELS_MS + 1000)
+      } catch {
+        // No answer now: the next look asks again.
+      }
+    },
+
     start: async () => {
       void readStations()
       try {
+        // Before the lists themselves: what comes in between is found at the next look.
+        if (!modelsRev) modelsRev = await api.modelsRev().then((answer) => answer.rev, () => '')
         const options = await api.options()
         // The library is read before the page is shown, so that it opens on its station at once.
         const { sheets, tray, keep, pinned = '' } = await api.library()
@@ -2273,26 +2341,21 @@ ${one.name}`, one])) } }))
 
     tryBeside: async (asked) => {
       const request = get().request
-      if (!request) return []
+      if (!request) return ''
       const blocked = requestBlock(get())
       if (blocked) {
         set({ error: blocked, notice: '' })
-        return []
+        return ''
       }
-      const seed = isSet(request.seed) ? request.seed : Math.floor(Math.random() * 2 ** 31)
-      const made: string[] = []
       try {
-        for (const one of asked) {
-          const own = typeof one === 'string' ? { model: one, merge: undefined } : { model: one.a, merge: one }
-          const sent: SheetRequest = { ...sendable(get(), request), ...own, seed, count: 1, batch: 1, mix: undefined, switch: undefined }
-          const { job } = await api.sheet(sent, false, false)
-          made.push(job.sheet)
-          started(job)
-        }
+        const sent: SheetRequest = { ...sendable(get(), request), count: 1, batch: 1, mix: undefined, switch: undefined }
+        const { job, sheet } = await api.beside(sent, asked.map(({ label, of }) => (typeof of === 'string' ? { label, model: of } : { label, model: of.a, merge: of })))
+        started(job)
+        return sheet
       } catch (error) {
         fail(error)
+        return ''
       }
-      return made
     },
 
     moreLike: async (id) => {
@@ -2308,10 +2371,26 @@ ${one.name}`, one])) } }))
     finishPicked: async () => {
       const { tray, finish } = get()
       // What is finished already is not finished again by this button.
-      const ids = tray.filter((picture) => !picture.final).map((picture) => picture.id)
+      const ids = tray.filter(unfinished).map((picture) => picture.id)
       if (!finish || !ids.length) return
       try {
         started((await api.finish(ids, finish, get().turbo)).job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    finishFor: '',
+    openFinish: (id) => set({ finishFor: id, openPanel: 'finish' }),
+    finishAgain: async (id) => {
+      const { tray, find, finish, turbo } = get()
+      const picture = tray.find((entry) => entry.id === id) ?? find(id)
+      if (!finish) return
+      get().setOpenPanel('finish', false)
+      try {
+        // A draft goes the usual way: finished, it leaves the tray.
+        const again = !picture || !unfinished(picture)
+        started((await api.finish([id], finish, turbo, again)).job)
       } catch (error) {
         fail(error)
       }
@@ -2365,6 +2444,20 @@ ${one.name}`, one])) } }))
         watchEdits(made.draft)
       } catch (error) {
         fail(error)
+      }
+    },
+
+    makeCurrent: async (id, notice) => {
+      try {
+        const { picture, tray } = await api.makeCurrent(id)
+        set({ tray, versions: {}, error: '', notice, noticeUndo: null })
+        await loadLibrary()
+        // Two versions side by side stay so: the new one, and the one it was put over.
+        await showNewest(picture.id, get().viewing?.before ? '' : null)
+        return true
+      } catch (error) {
+        fail(error)
+        return false
       }
     },
 
@@ -2549,8 +2642,19 @@ ${one.name}`, one])) } }))
         fail(error)
       }
     },
+    dropWaiting: async (ids) => {
+      try {
+        const gone = new Set((await api.dropWaiting(ids)).jobs.map((job) => job.id))
+        set({ jobs: get().jobs.map((job) => (gone.has(job.id) ? { ...job, state: 'cancelled' as const } : job)) })
+        watch()
+      } catch (error) {
+        fail(error)
+      }
+    },
 
     marks: 0,
+    marked: null,
+    shelf: [],
     mark: async (id, changes) => {
       if (changes.picked) play('pick')
       // Shown at once; the answer brings what the library really holds.
@@ -2561,14 +2665,15 @@ ${one.name}`, one])) } }))
         if (changes.rejected) next.picked = false
         return next
       }
-      set({ sheets: get().sheets.map((sheet) => ({ ...sheet, pictures: sheet.pictures.map(apply) })) })
+      const was = get().shelf.find((one) => one.id === id)
+      set({ sheets: get().sheets.map((sheet) => ({ ...sheet, pictures: sheet.pictures.map(apply) })), ...(was && { shelf: get().shelf.map(apply) }) })
       // One mark of a picture after the other, in the order they were made; the answer to one that
       // was followed by another says what is no longer so (a double click marks and takes it back).
       const asked = (marking.get(id) ?? Promise.resolve()).catch(() => undefined).then(() => api.mark(id, changes))
       marking.set(id, asked)
       try {
         const { picture, cleared, sheets, tray } = await asked
-        set({ marks: get().marks + 1 })
+        set({ marks: get().marks + 1, ...(picture && { marked: picture }) })
         if (marking.get(id) !== asked) return false
         // Several at once are answered in any order, each with the tray as it was then: read anew after the last.
         if (marking.size > 1) crowded = true
@@ -2594,6 +2699,7 @@ ${one.name}`, one])) } }))
         return true
       } catch (error) {
         fail(error)
+        if (was) set({ shelf: get().shelf.map((one) => (one.id === id ? was : one)) })
         void loadLibrary().catch(() => undefined)
         return false
       } finally {
@@ -2624,10 +2730,18 @@ ${one.name}`, one])) } }))
 
     models: {},
 
+    sawModels: (kind, seen, part = false) => {
+      const kept = get().models[kind]
+      if (!kept || !modelsRev) return
+      const files = new Set(kept.map((entry) => entry.file))
+      if ((!part && seen.length !== kept.length) || seen.some((entry) => !files.has(entry.file))) modelsRev = READ_BETWEEN
+    },
+
     readModels: async (kind, fresh = false) => {
       const kept = get().models[kind]
       if (kept && !fresh) return kept
       const { models } = await api.models(kind)
+      get().sawModels(kind, models)
       set({ models: { ...get().models, [kind]: models } })
       return models
     },
@@ -2801,7 +2915,7 @@ ${one.name}`, one])) } }))
         const found = sheet.pictures.find((picture) => picture.id === id)
         if (found) return found
       }
-      return undefined
+      return get().shelf.find((picture) => picture.id === id)
     },
 
     draftOf: (id) => {
@@ -2809,7 +2923,7 @@ ${one.name}`, one])) } }))
         const found = sheet.pictures.find((picture) => picture.id === id || picture.final === id)
         if (found) return found
       }
-      return undefined
+      return get().shelf.find((picture) => picture.id === id || picture.final === id)
     },
   }
 })
@@ -2848,3 +2962,14 @@ useStore.subscribe((state) => {
 
 /** What went wrong, said in the page's line of messages. */
 export const fail = (error: unknown) => useStore.setState({ notice: '', error: error instanceof Error ? error.message : String(error) })
+
+/** Whether Hires fix is still to be made of a picture in the tray: nothing was made of it, or the picture itself is on top again. */
+export const unfinished = (picture: Picture) => !picture.final || picture.last === 'draft'
+
+/** What the page is told once an edit of `was` (its state before) is kept: the notice can put the version before back on top. */
+export function keptAs(was: Picture | undefined, tray: Picture[], notice: string = t('Kept.')) {
+  const before = was && (was.final || was.id)
+  const now = was && tray.find((entry) => entry.id === was.id)?.final
+  const run = () => void useStore.getState().makeCurrent(before!, t('The version before it is the current one again. The one kept stays among the versions.'))
+  return { tray, error: '', unkept: '', kept: useStore.getState().kept + 1, notice, noticeUndo: before && now && now !== before ? { notice, run } : null }
+}

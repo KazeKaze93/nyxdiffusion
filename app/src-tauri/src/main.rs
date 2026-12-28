@@ -494,6 +494,12 @@ fn open_logs(app: AppHandle, state: tauri::State<AppState>) -> Result<(), String
     app.opener().open_path(state.places.logs.to_string_lossy(), None::<&str>).map_err(|error| error.to_string())
 }
 
+/// From the engine's page (Settings, Model folders): the settings of the start, as from the tray.
+#[tauri::command]
+fn open_setup(app: AppHandle) {
+    ask_to_restart(&app, "setup");
+}
+
 /// A folder chosen in the system's own window: no path is ever typed on the page.
 #[tauri::command]
 async fn pick_folder(app: AppHandle, start: Option<String>) -> Option<String> {
@@ -538,6 +544,24 @@ fn show_saved(app: AppHandle, downloads: tauri::State<downloads::Downloads>, num
         return app.opener().open_path(folder.to_string_lossy(), None::<&str>).map_err(|error| error.to_string());
     }
     app.opener().reveal_item_in_dir(&path).map_err(|error| error.to_string())
+}
+
+/// The file of a picture of the library, by its id: 32 letters and digits, so that no path is ever named.
+fn picture_of(library: &std::path::Path, id: &str) -> Option<PathBuf> {
+    let known = id.len() == 32 && id.bytes().all(|one| matches!(one, b'0'..=b'9' | b'a'..=b'f'));
+    known.then(|| library.join("images").join(format!("{id}.png"))).filter(|file| file.is_file())
+}
+
+/// A picture of the library shown in its folder; where the file manager cannot point at a file, the
+/// folder is opened.
+#[tauri::command]
+fn show_picture(app: AppHandle, state: tauri::State<AppState>, id: String) -> Result<(), String> {
+    let path = picture_of(&state.places.library, &id).ok_or("no such picture")?;
+    if app.opener().reveal_item_in_dir(&path).is_ok() {
+        return Ok(());
+    }
+    let folder = state.places.library.join("images");
+    app.opener().open_path(folder.to_string_lossy(), None::<&str>).map_err(|error| error.to_string())
 }
 
 /// A report kept as a file in Logs/reports, shown in its folder.
@@ -834,7 +858,7 @@ fn ask_to_update(app: &AppHandle) {
     let words = &state.words;
     let mut text = vec![words.tr("NyxDiffusion {0} will download, install and restart.").replace("{0}", &found.version)];
     if found.packages {
-        text.push(words.tr("Its first start may also download new Python packages, up to 3–4 GB. If they do not arrive, NyxDiffusion goes on with the ones it has."));
+        text.push(words.tr("Its first start may also download new Python packages, about 3 GB. If they do not arrive, NyxDiffusion goes on with the ones it has."));
     }
     if updates.password {
         text.push(words.tr("Linux will ask for the administrator’s password."));
@@ -964,6 +988,8 @@ fn main() {
             // so that the start after this one has it.
             let listener = usual.then(|| std::net::TcpListener::bind(("127.0.0.1", engine::free_port(wanted)))).transpose()?;
             let page_port = listener.as_ref().map_or(Ok(wanted), |listener| listener.local_addr().map(|address| address.port()))?;
+            // Before the first download: the engine's packages, and the look for a new version.
+            nyxd_server::proxy::open(&places.library);
             let worker = nyxd_server::Worker::default();
             // A key for this run: the server sends it to the engine, which takes nothing without it.
             let worker_key = nyxd_server::new_key();
@@ -1033,9 +1059,11 @@ fn main() {
             open_log_window,
             problem_report,
             open_logs,
+            open_setup,
             pick_folder,
             open_folder,
             show_saved,
+            show_picture,
             save_folders,
             save_place,
             save_report,
@@ -1070,7 +1098,24 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{fitted, install_trouble, look_of, repairing, update, zoom_of, AtWork, Loss, PageState, Phase};
+    use super::{fitted, install_trouble, look_of, picture_of, repairing, update, zoom_of, AtWork, Loss, PageState, Phase};
+
+    /// [SHELL-032] Only a picture that is there is shown, and nothing that names a way out of the folder.
+    #[test]
+    fn shell_032_a_picture_is_known_by_its_id_alone() {
+        let library = std::env::temp_dir().join(format!("nyx-show-{}", std::process::id()));
+        std::fs::create_dir_all(library.join("images")).unwrap();
+        let id = "0a".repeat(16);
+        assert_eq!(picture_of(&library, &id), None);
+        let file = library.join("images").join(format!("{id}.png"));
+        std::fs::write(&file, b"x").unwrap();
+        std::fs::write(library.join("settings.png"), b"x").unwrap();
+        assert_eq!(picture_of(&library, &id), Some(file));
+        for wrong in ["", "../settings", "0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A", &format!("{id}0"), "..\\..\\0a0a0a0a0a0a0a0a0a0a0a0a0a"] {
+            assert_eq!(picture_of(&library, wrong), None, "{wrong}");
+        }
+        std::fs::remove_dir_all(&library).unwrap();
+    }
 
     #[test]
     fn shell_009_what_stopping_the_engine_loses_is_asked_about() {

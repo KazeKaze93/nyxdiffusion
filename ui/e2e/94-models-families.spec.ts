@@ -93,7 +93,7 @@ for (const language of ['en', 'ru', 'zh-CN'])
         const before = await own.boundingBox()
         await own.click()
         const beside = page.locator('aside').filter({ has: page.getByRole('heading', { name: used }) }).first()
-        await beside.locator('button').last().click()
+        await beside.locator('button:has(svg.lucide-plus)').last().click() // `Use it`, in any language
         await beside.locator('h2 ~ button').last().click()
         await expect(tag).toHaveCount(1)
         expect((await own.boundingBox())!.height).toBe(before!.height)
@@ -101,7 +101,7 @@ for (const language of ['en', 'ru', 'zh-CN'])
       await expect(tag).toHaveCount(1)
       const places = await card(page).evaluateAll((all) =>
         all.map((one) => {
-          const [name, line] = [one.querySelector('[title]')!, one.querySelectorAll('[title]')[1]]
+          const [name, line] = one.querySelectorAll('[title]:not([role="checkbox"])')
           const box = one.getBoundingClientRect()
           const tag = one.querySelector('[data-in-use]')?.getBoundingClientRect()
           return { name: name.getBoundingClientRect().left - box.left, line: line.getBoundingClientRect().left - box.left, top: line.getBoundingClientRect().top - box.top, tag: tag ? tag.right <= box.right && tag.width > 20 && tag.height < 24 : true }

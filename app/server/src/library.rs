@@ -215,6 +215,8 @@ struct Rec {
     sheet: Value,
     created: f64,
     gone: bool,
+    /// Deleted by the user, who may bring it back, and not with its old batch.
+    binned: bool,
     picked: bool,
     /// Picked, or picked once and taken off the tray by its own Hires fix: the choice counted.
     chosen: bool,
@@ -224,6 +226,9 @@ struct Rec {
     model: Option<Value>,
     settings: [Option<Value>; 4],
     size: String,
+    /// Where on an X/Y/Z plot, or in a row of a comparison of Merge ([at, 0, 0]), it stands; None for
+    /// any other. Known of a deleted one too.
+    place: Option<[i64; 3]>,
     cards: Vec<(String, String)>,
     loras: Vec<String>,
     /// The checkpoints and LoRAs it was made with, as `recipes.model_use` counts them.
@@ -283,6 +288,19 @@ fn cards_of(params: &Map<String, Value>) -> Vec<(String, String)> {
         .collect()
 }
 
+/// library.trial and library.place_of.
+fn place_of(params: &Map<String, Value>) -> Option<[i64; 3]> {
+    let (matrix, compare) = (params.get("matrix"), params.get("compare"));
+    let at = |given: Option<&Value>, key: &str| given.and_then(|given| given.get(key)).and_then(Value::as_i64).unwrap_or(0);
+    if truthy(matrix) {
+        Some([at(matrix, "x"), at(matrix, "y"), at(matrix, "z")])
+    } else if truthy(compare) {
+        Some([at(compare, "at"), 0, 0])
+    } else {
+        None
+    }
+}
+
 impl Rec {
     fn of(seq: i64, record: Map<String, Value>) -> Rec {
         let empty = Map::new();
@@ -309,6 +327,7 @@ impl Rec {
             sheet: record.get("sheet").cloned().unwrap_or(Value::Null),
             created: float_of(record.get("created")),
             gone,
+            binned: record.get("binned").is_some_and(Value::is_object),
             picked: truthy(record.get("picked")),
             chosen: truthy(record.get("picked")) || truthy(record.get("chosen")),
             rejected: truthy(record.get("rejected")),
@@ -321,6 +340,7 @@ impl Rec {
             model: params.get("model").cloned(),
             settings: ["sampler", "scheduler", "steps", "cfg"].map(|key| params.get(key).cloned()),
             size,
+            place: place_of(params),
             cards: cards_of(params),
             loras: loras_of(params.get("prompt")),
             uses: models_used(params),
@@ -343,6 +363,21 @@ impl Rec {
     /// Brought in from outside: it takes no place among the batches made here and is not deleted by itself.
     fn is_taken(&self) -> bool {
         self.imported
+    }
+
+    /// Of an X/Y/Z plot or a comparison of Merge: kept apart from the batches of Generate, as many of them.
+    fn is_trial(&self) -> bool {
+        self.place.is_some()
+    }
+
+    /// What an older version was made by, when this is that version put on top again.
+    fn restored(&self) -> Option<&Map<String, Value>> {
+        self.body.as_ref()?.get("restored")?.as_object()
+    }
+
+    /// The version it was made from, as its record names it.
+    fn from(&self) -> String {
+        self.body.as_ref().map_or_else(String::new, |body| text_or_empty(body.get("from")))
     }
 
     fn params(&self) -> Option<&Map<String, Value>> {
@@ -538,7 +573,7 @@ impl Library {
     }
 
     /// `Library.final_of`: the record of what was finished from a picture last by the model
-    /// (enlarged and gone over), gone or not, or None: how it was finished is in its
+    /// (enlarged and gone over) and is still there, or None: how it was finished is in its
     /// params["finish"].
     pub fn final_of(&self, id: &str) -> Result<Option<Map<String, Value>>, Trouble> {
         self.with(|state| {
@@ -838,41 +873,53 @@ fn newest_first<'a>(drafts: Vec<(&'a String, &'a Rec)>) -> Vec<(Value, Vec<(&'a 
     ranked.into_iter().map(|(_, entry)| entry).collect()
 }
 
-/// The newest `limit` sheets made here and as many of pictures brought in ("taken"), which are counted
-/// apart and never deleted by themselves; the pinned one after them where it is older.
+/// The newest `limit` sheets of Generate, as many plots and comparisons ("trial", with the places of
+/// their deleted pictures in "gone") and as many of pictures brought in ("taken"), each counted apart;
+/// those brought in are never deleted by themselves. The pinned one after them where it is older.
 fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value> {
     let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
     let parents = state.parents();
-    let mut finished: HashMap<&str, (&str, &str)> = HashMap::new();
+    let mut finished: HashMap<&str, (&str, &str, &Rec)> = HashMap::new();
     for (id, rec) in state.in_order() {
         if rec.kind == "final" && rec.medium == medium && !rec.parent.is_empty() && !rec.gone {
-            finished.insert(rec.parent.as_str(), (id.as_str(), rec.params().map_or("finished", made_by)));
+            finished.insert(rec.parent.as_str(), (id.as_str(), made_by(state, rec), rec));
         }
     }
-    let mut ranks = [0usize; 2];
+    let mut lost: HashMap<&str, Vec<[i64; 3]>> = HashMap::new();
+    for (_, rec) in state.in_order().filter(|(_, rec)| rec.is_draft() && rec.gone) {
+        if let (Some(place), Some(sheet)) = (rec.place, rec.sheet.as_str()) {
+            lost.entry(sheet).or_default().push(place);
+        }
+    }
+    let mut ranks = [0usize; 3];
     newest_first(drafts)
         .into_iter()
         .map(|(sheet, pictures)| {
             let taken = pictures.iter().all(|(_, rec)| rec.is_taken());
-            let rank = &mut ranks[usize::from(taken)];
+            let trial = !taken && pictures[0].1.is_trial();
+            let rank = &mut ranks[if taken { 1 } else if trial { 2 } else { 0 }];
             *rank += 1;
-            (*rank <= limit.max(1), !pinned.is_empty() && sheet.as_str() == Some(pinned), taken, sheet, pictures)
+            (*rank <= limit.max(1), !pinned.is_empty() && sheet.as_str() == Some(pinned), (taken, trial), sheet, pictures)
         })
         .filter(|(near, held, ..)| *near || *held)
-        .map(|(_, held, taken, sheet, pictures)| {
+        .map(|(_, held, (taken, trial), sheet, pictures)| {
             let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || medium != "picture" || rec.is_taken() || rec.picked || parents.contains(*id))).map(|(id, _)| *id).collect();
             let created = pictures[0].1.body.as_ref().and_then(|body| body.get("created")).cloned().unwrap_or(Value::Null);
             let listed: Vec<Value> = pictures
                 .iter()
                 .map(|(id, rec)| {
                     let mut record = whole(rec);
-                    let (newest, last) = finished.get(id.as_str()).copied().unwrap_or(("", ""));
+                    let made = finished.get(id.as_str()).copied();
+                    let (newest, last) = made.map_or(("", ""), |(id, how, _)| (id, how));
                     if medium == "picture" {
                         // The newest version made from it, and by what: the page shows that one.
                         record.insert("final".into(), Value::String(newest.into()));
                         record.insert("last".into(), Value::String(last.into()));
                     } else {
                         record.insert("finished".into(), Value::String(newest.into()));
+                        if let Some(steps) = made.and_then(|(_, _, rec)| rec.params()?.get("steps")) {
+                            record.insert("finishedSteps".into(), steps.clone());
+                        }
                     }
                     Value::Object(record)
                 })
@@ -881,15 +928,43 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
             if taken {
                 shown["taken"] = json!(true);
             }
+            if trial {
+                shown["trial"] = json!(true);
+                if let Some(places) = sheet.as_str().and_then(|sheet| lost.get(sheet)) {
+                    shown["gone"] = json!(places);
+                }
+            }
             shown
         })
         .collect()
 }
 
-/// What a version was made by last: "fixed", "lettered" or "finished" (Hires fix).
-fn made_by(params: &Map<String, Value>) -> &'static str {
+/// The marks of the tools of Fix that are a version's own: one carries those of the version it was made
+/// from, whose params are `before` (None when that is not known). Nothing for one made by another tool
+/// since, which its "fixed" names.
+fn own_marks(params: &Map<String, Value>, before: Option<&Map<String, Value>>) -> Vec<&'static str> {
+    let marks: Vec<&str> = FIX_MARKS.iter().copied().filter(|mark| params.contains_key(*mark)).collect();
+    let own: Vec<&str> = marks.iter().copied().filter(|mark| before.and_then(|before| before.get(*mark)) != params.get(*mark)).collect();
+    if !own.is_empty() {
+        own
+    } else if truthy(params.get("fixed")) && before.is_some() {
+        Vec::new()
+    } else {
+        marks
+    }
+}
+
+/// What a version was made by last: "fixed", "lettered" or "finished" (Hires fix); "draft" for the
+/// picture itself put on top again (Library.make_current).
+fn made_by(state: &State, rec: &Rec) -> &'static str {
+    let empty = Map::new();
+    let params = rec.params().unwrap_or(&empty);
+    if rec.restored().is_some_and(|was| was.get("made").and_then(Value::as_str) == Some("draft")) {
+        return "draft";
+    }
     let fixed = params.get("fixed");
-    if FIX_MARKS.iter().any(|mark| params.contains_key(*mark)) {
+    let from = rec.from();
+    if !own_marks(params, state.live(&from).and_then(Rec::params)).is_empty() {
         "fixed"
     } else if fixed == Some(&Value::String(LETTERED.into())) {
         "lettered"
@@ -898,6 +973,18 @@ fn made_by(params: &Map<String, Value>) -> &'static str {
     } else {
         "finished"
     }
+}
+
+/// The grade of an adjusted version and the version it was graded from, "" when that is gone.
+fn graded_of(state: &State, rec: &Rec) -> Option<Value> {
+    let params = rec.params()?;
+    let made = params.get("adjust")?.as_object()?;
+    if params.get("fixed").and_then(Value::as_str) != Some(ADJUSTED) {
+        return None;
+    }
+    let source = text_or_empty(made.get("from"));
+    let from = if state.live(&source).is_some() { source } else { String::new() };
+    Some(json!({"from": from, "stack": made.get("stack").cloned().unwrap_or(Value::Null)}))
 }
 
 fn tray(state: &State) -> Vec<Value> {
@@ -910,7 +997,7 @@ fn tray(state: &State) -> Vec<Value> {
     let mut graded: HashMap<String, Value> = HashMap::new();
     let empty = Map::new();
     for (id, rec) in state.in_order() {
-        if rec.kind != "final" || rec.parent.is_empty() {
+        if rec.kind != "final" || rec.parent.is_empty() || rec.gone {
             continue;
         }
         let params = rec.params().unwrap_or(&empty);
@@ -918,23 +1005,28 @@ fn tray(state: &State) -> Vec<Value> {
         finals.insert(parent.clone(), id.clone());
         let fixed = params.get("fixed");
         let is_lettered = fixed == Some(&Value::String(LETTERED.into()));
-        let last = made_by(params);
+        let last = made_by(state, rec);
         lasts.insert(parent.clone(), last);
         words.insert(parent.clone(), text_or_empty(params.get("prompt")));
         if !is_lettered {
             cleans.insert(parent.clone(), id.clone());
             reached.insert(parent.clone(), last);
-            match params.get("adjust") {
-                Some(Value::Object(made)) if fixed == Some(&Value::String(ADJUSTED.into())) => {
-                    let source = text_or_empty(made.get("from"));
-                    let from = if state.live(&source).is_some() { source } else { String::new() };
-                    graded.insert(parent, json!({"from": from, "stack": made.get("stack").cloned().unwrap_or(Value::Null)}));
-                }
-                _ => {
-                    graded.remove(&parent);
-                }
-            }
+            match graded_of(state, rec) {
+                Some(made) => graded.insert(parent, made),
+                None => graded.remove(&parent),
+            };
         } else {
+            // An older lettered version put on top again: what it was lettered from is what is lettered anew.
+            let under = rec.restored().map(|_| rec.from()).and_then(|from| state.live(&from).map(|below| (from, below)));
+            if let Some((from, below)) = under {
+                let itself = below.is_draft();
+                reached.insert(parent.clone(), if itself { "draft" } else { made_by(state, below) });
+                cleans.insert(parent.clone(), from);
+                match graded_of(state, below) {
+                    Some(made) if !itself => graded.insert(parent.clone(), made),
+                    _ => graded.remove(&parent),
+                };
+            }
             lettered.insert(parent);
         }
     }
@@ -991,13 +1083,22 @@ fn versions(state: &State, id: &str) -> Option<(String, Vec<Value>)> {
                 }
             }
             source = named;
+        }
+        let was = entry.get("restored").and_then(Value::as_object);
+        if let Some(was) = was {
+            // An older version put on top again: what it was made by then.
+            made = ["finished", "fixed", "adjusted", "lettered"].into_iter().find(|one| was.get("made").and_then(Value::as_str) == Some(*one)).unwrap_or("draft");
+            (tool, look) = (text_or_empty(was.get("tool")), text_or_empty(was.get("look")));
+            if made == "finished" {
+                finish = Some(params.get("finish").and_then(Value::as_object).cloned().unwrap_or_default());
+            }
+        } else if index > 0 {
+            let graded = params.get("adjust").and_then(Value::as_object).cloned().unwrap_or_default();
             let fixed = params.get("fixed");
-            let marks: Vec<&str> = FIX_MARKS.iter().copied().filter(|mark| params.contains_key(*mark)).collect();
-            if !marks.is_empty() {
-                let earlier = records[place[&source]].1.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
-                let own: Vec<&str> = marks.iter().copied().filter(|mark| earlier.get(*mark) != params.get(*mark)).collect();
+            let marks = own_marks(params, Some(records[place[&source]].1.get("params").and_then(Value::as_object).unwrap_or(&empty)));
+            if let Some(mark) = marks.last() {
                 made = "fixed";
-                tool = (if own.is_empty() { &marks } else { &own }).last().unwrap().to_string();
+                tool = mark.to_string();
             } else if fixed == Some(&Value::String(LETTERED.into())) {
                 made = "lettered";
             } else if fixed == Some(&Value::String(ADJUSTED.into())) {
@@ -1021,6 +1122,9 @@ fn versions(state: &State, id: &str) -> Option<(String, Vec<Value>)> {
         }
         if let Some(took) = entry.get("took") {
             version["took"] = took.clone();
+        }
+        if was.is_some() {
+            version["again"] = json!(true);
         }
         listed.push(version);
     }
@@ -1261,7 +1365,7 @@ fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &Has
             continue;
         }
         if rec.gone {
-            gone += 1;
+            gone += usize::from(!rec.binned);
         } else {
             found.push((id, rec));
         }
@@ -1281,7 +1385,10 @@ fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &Has
     let total = found.len();
     if query.ids {
         let ids: Vec<&str> = found.iter().map(|(id, _)| finals.get(id.as_str()).copied().unwrap_or(id)).collect();
-        return Ok(json!({"ids": ids, "total": total}));
+        // `drafts`: the pictures themselves, in the same order; `imported` those brought in, by their place.
+        let drafts: Vec<&String> = found.iter().map(|(id, _)| *id).collect();
+        let imported: Vec<usize> = found.iter().enumerate().filter(|(_, (_, rec))| rec.imported).map(|(at, _)| at).collect();
+        return Ok(json!({"ids": ids, "total": total, "drafts": drafts, "imported": imported}));
     }
     let pictures: Vec<Value> = found
         .iter()

@@ -29,6 +29,7 @@ pub mod fontjoin;
 pub mod fontsource;
 pub mod export;
 pub mod film;
+pub mod film_import;
 pub mod frame;
 pub mod openverse;
 pub mod polyhaven;
@@ -37,15 +38,18 @@ pub mod kits;
 pub mod edits;
 pub mod fonts;
 pub mod posts;
+pub mod proxy;
 pub mod host;
 pub mod request;
 pub mod retouch;
 pub mod settings;
 pub mod shared_pictures;
+pub mod lettered;
 pub mod library;
 pub mod lineart;
 pub mod lockfile;
 pub mod making;
+pub mod model_folders;
 pub mod models;
 pub mod motion;
 pub mod moving;
@@ -92,6 +96,7 @@ pub mod recipes;
 pub mod recycle;
 pub mod references;
 pub mod setups;
+pub mod shelf;
 pub mod slices;
 pub mod sound_drive;
 pub mod sound_import;
@@ -247,6 +252,7 @@ struct Shared {
     /// One writer of the own styles and the packs taken in at a time.
     own_styles: Arc<std::sync::Mutex<()>>,
     model_index: Arc<models::ModelIndex>,
+    shelf: Arc<shelf::Shelf>,
     hashes: Arc<hashes::Hashes>,
     line: Arc<jobs::Line>,
     tags: Arc<tags::TagList>,
@@ -259,6 +265,7 @@ struct Shared {
     watching: Arc<watching::Watching>,
     exports: Arc<export::Exports>,
     rereading: Arc<rereading::Rereading>,
+    takes: Arc<film_import::Takes>,
 }
 
 impl Shared {
@@ -289,8 +296,14 @@ pub fn router(config: Config, worker: Worker) -> Router {
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default() };
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default(), shelf: Default::default(), takes: Default::default() };
     library::clear_aside(&data_folder);
+    comics::clear_aside(&data_folder);
+    let asker = shared.clone();
+    shared.downloads.told_by(Box::new(move |path, kind| {
+        let shared = asker.clone();
+        Box::pin(async move { tell_model(&shared, path, kind).await })
+    }));
     if shared.edits.watched() {
         watch_edits(&shared);
     }
@@ -319,7 +332,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
             &format!("{PREFIX}/sounds/import"),
             axum::routing::post(sounds_import).layer(axum::extract::DefaultBodyLimit::max(sound_import::MAX_SOUND + 1024 * 1024)),
         )
+        .route(&format!("{PREFIX}/videos/import"), get(videos_import_told).post(videos_import).layer(axum::extract::DefaultBodyLimit::disable()))
+        .route(&format!("{PREFIX}/videos/import/stop"), axum::routing::post(videos_import_stop))
         .route(&format!("{PREFIX}/fix/promote"), axum::routing::post(library_promote))
+        .route(&format!("{PREFIX}/picture/current"), axum::routing::post(library_current))
         .route(&format!("{PREFIX}/collage"), axum::routing::post(collage_make))
         .route(&format!("{PREFIX}/mockups"), get(mockups_list))
         .route(&format!("{PREFIX}/mockups/thumb"), get(mockup_thumb))
@@ -410,6 +426,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/letter/comic/export"), get(comic_export))
         .route(&format!("{PREFIX}/letter/comic/{{what}}"), axum::routing::post(comic_change))
         .route(&format!("{PREFIX}/letter/font"), get(letter_font))
+        .route(&format!("{PREFIX}/letter/kept"), get(letter_kept).post(letter_keep).layer(axum::extract::DefaultBodyLimit::max(lettered::LARGEST)))
         .route(&format!("{PREFIX}/edits/editors"), axum::routing::post(edits_editors))
         .route(&format!("{PREFIX}/edits/open"), axum::routing::post(edits_open))
         .route(&format!("{PREFIX}/edits/state"), get(edits_state))
@@ -440,6 +457,13 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/cards/packs/add"), axum::routing::post(cards_pack_add).layer(axum::extract::DefaultBodyLimit::max(own_styles::PACK_LARGEST + 1024)))
         .route(&format!("{PREFIX}/cards/packs/remove"), axum::routing::post(|state, body| cards_own(state, body, "remove")))
         .route(&format!("{PREFIX}/models"), get(models_list))
+        .route(&format!("{PREFIX}/models/rev"), get(models_rev))
+        .route(&format!("{PREFIX}/models/folders"), get(folders_list))
+        .route(&format!("{PREFIX}/models/folders/look"), axum::routing::post(|state, body| folders_do(state, body, false)))
+        .route(&format!("{PREFIX}/models/folders/add"), axum::routing::post(|state, body| folders_do(state, body, true)))
+        .route(&format!("{PREFIX}/models/delete"), axum::routing::post(models_delete))
+        .route(&format!("{PREFIX}/models/restore"), axum::routing::post(models_restore))
+        .route(&format!("{PREFIX}/models/reveal"), axum::routing::post(models_reveal))
         .route(&format!("{PREFIX}/models/{{kind}}/picture"), get(models_picture))
         .route(&format!("{PREFIX}/models/note"), axum::routing::post(models_note))
         .route(
@@ -479,6 +503,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/civitai/downloads"), get(civitai_downloads))
         .route(&format!("{PREFIX}/civitai/downloads/cancel"), axum::routing::post(civitai_cancel))
         .route(&format!("{PREFIX}/hf/key"), get(hf_key).post(hf_key_set))
+        .route(&format!("{PREFIX}/proxy"), get(proxy_shown).post(proxy_set))
+        .route(&format!("{PREFIX}/proxy/check"), axum::routing::post(proxy_check))
         .route(&format!("{PREFIX}/hf/search"), get(hf_search))
         .route(&format!("{PREFIX}/hf/model"), get(hf_model))
         .route(&format!("{PREFIX}/hf/download"), axum::routing::post(hf_download))
@@ -599,6 +625,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
 
 /// Serve on a listener until the process ends.
 pub async fn serve(listener: tokio::net::TcpListener, config: Config, worker: Worker) -> std::io::Result<()> {
+    proxy::open(&config.data);
     axum::serve(listener, router(config, worker)).await
 }
 
@@ -748,6 +775,23 @@ fn open_folder(path: &std::path::Path) -> std::io::Result<()> {
     }
     let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
     std::process::Command::new(program).arg(shown).spawn().map(|_| ())
+}
+
+/// Shows a file in its folder, chosen, as "Show in folder" of a browser does.
+fn reveal(path: &std::path::Path) -> std::io::Result<()> {
+    if cfg!(all(unix, not(target_os = "macos"))) || std::env::var_os("NYXD_OPENED_LOG").is_some_and(|log| !log.is_empty()) {
+        return open_folder(if cfg!(windows) { path } else { path.parent().unwrap_or(path) });
+    }
+    let path = std::fs::canonicalize(path)?;
+    let shown = path.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Explorer reads its line itself: the quotes stand inside, round the path alone.
+        std::process::Command::new("explorer").raw_arg(format!("/select,\"{shown}\"")).spawn().map(|_| ())
+    }
+    #[cfg(not(windows))]
+    std::process::Command::new("open").arg("-R").arg(shown).spawn().map(|_| ())
 }
 
 fn opened(done: std::io::Result<()>) -> Response {
@@ -1214,6 +1258,41 @@ async fn letter_page_picture(State(shared): State<Shared>, Query(pairs): Query<V
     }
 }
 
+/// What is lettered on a picture of the library (?id=): {"kept": what the page gave, or null};
+/// `damaged` when its file cannot be read.
+async fn letter_kept(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    let id = card_answers::query_of(pairs).remove("id").unwrap_or_default();
+    let answer = ask_library(&shared, move |library, _| Ok(library.record(&id)?.map(|_| lettered::read(library.folder(), &id)))).await;
+    match answer {
+        Ok(Some(kept)) => answered(200, json!({"damaged": kept.is_err(), "kept": kept.unwrap_or(None)})),
+        Ok(None) => answered(404, json!({"error": "That picture is not in the library."})),
+        Err(response) => response,
+    }
+}
+
+/// POST /letter/kept {id, at, kept}: keeps what is lettered on a picture beside it, null for
+/// nothing. `at` is when it was lettered, in ms: what is there and newer stays.
+async fn letter_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let mut given = object_of(&body);
+    let id = importing::text_or_empty(given.get("id"));
+    let kept = match given.remove("kept") {
+        Some(Value::Object(kept)) => Some(kept),
+        Some(Value::Null) => None,
+        _ => return answered(400, json!({"error": "There is nothing to keep."})),
+    };
+    let at = given.get("at").and_then(Value::as_f64).unwrap_or(0.0);
+    let answer = ask_library(&shared, move |library, _| Ok(library.record(&id)?.map(|_| lettered::keep(library.folder(), &id, at, kept.as_ref())))).await;
+    match answer {
+        Ok(Some(Ok(()))) => answered(200, json!({})),
+        Ok(Some(Err(_))) => {
+            let (status, why) = py::not_saved();
+            answered(status, why)
+        }
+        Ok(None) => answered(404, json!({"error": "That picture is not in the library."})),
+        Err(response) => response,
+    }
+}
+
 /// A page of a comic as a small picture for the strip (?project=, ?number=).
 async fn comic_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
     let mut asked = card_answers::query_of(pairs);
@@ -1297,9 +1376,56 @@ async fn comic_exported(shared: &Shared, mut asked: std::collections::HashMap<St
     }
 }
 
+/// A change of a whole comic, None when `what` is one of its pages: rename {name}, copy, bin,
+/// unbin {undo}, tidy (the first comic, gone when nothing was put into it). Answers the comic's
+/// name from now on; bin what brings it back and whether the Recycle Bin has it.
+fn whole_comic(library: &library::Library, root: &std::path::Path, what: &str, project: &str, given: &serde_json::Map<String, Value>) -> Result<Option<(u16, Value)>, library::Trouble> {
+    let comic = comics::Comic::new(root, project);
+    let refused = |(status, why): comics::Refused| Ok(Some((status, json!({"error": why}))));
+    let text = |key: &str| given.get(key).and_then(Value::as_str).unwrap_or("");
+    match what {
+        "rename" => {
+            let pictures: Vec<(String, Option<i64>)> = library.of_comic(project)?.into_iter().map(|(id, number)| (id, Some(number))).collect();
+            match comic.rename(text("name")) {
+                Ok(name) => {
+                    library.link_pages(&name, &pictures)?;
+                    Ok(Some((200, json!({"project": name}))))
+                }
+                Err(why) => refused(why),
+            }
+        }
+        "copy" => match comic.copy() {
+            Ok(name) => Ok(Some((200, json!({"project": name})))),
+            Err(why) => refused(why),
+        },
+        "bin" => {
+            let pictures = library.of_comic(project)?;
+            match comic.bin(&pictures) {
+                Ok((undo, binned)) => {
+                    library.link_pages(project, &pictures.into_iter().map(|(id, _)| (id, None)).collect::<Vec<_>>())?;
+                    Ok(Some((200, json!({"project": project, "undo": undo, "binned": binned}))))
+                }
+                Err(why) => refused(why),
+            }
+        }
+        "unbin" => match comics::unbin(root, text("undo")) {
+            Ok((name, pictures)) => {
+                library.link_pages(&name, &pictures)?;
+                Ok(Some((200, json!({"project": name}))))
+            }
+            Err(why) => refused(why),
+        },
+        "tidy" => {
+            let blank = comic.blank() && library.of_comic(project)?.is_empty();
+            Ok(Some((200, json!({"gone": blank && comic.bin(&[]).is_ok()}))))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// POST /letter/comic/{arrange, duplicate, delete, restore} {project, order or number}: answers
 /// what moved, [[old, new], ...], and the number of the page that came (a copy, one brought back).
-/// The library's pictures kept from pages follow their pages.
+/// The library's pictures kept from pages follow their pages. The whole comic: `whole_comic`.
 async fn comic_change(State(shared): State<Shared>, axum::extract::Path(what): axum::extract::Path<String>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
     let project = comics::slug(given.get("project").and_then(Value::as_str).unwrap_or(""));
@@ -1308,6 +1434,9 @@ async fn comic_change(State(shared): State<Shared>, axum::extract::Path(what): a
         // One change at a time: two would number the same files.
         static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(answer) = whole_comic(library, &root, &what, &project, &given)? {
+            return Ok(answer);
+        }
         let comic = comics::Comic::new(&root, &project);
         let number = given.get("number").and_then(Value::as_i64).unwrap_or(0);
         let mut links = std::collections::BTreeMap::new();
@@ -1763,6 +1892,79 @@ async fn models_list(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
     answered(status, answer)
 }
 
+/// Whether the files of the models are still those the page has read (shelf.rs).
+async fn models_rev(State(shared): State<Shared>) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let rev = on_files(move || shelf::revision(&shared.model_index, &facts)).await;
+    answered(200, json!({"rev": rev}))
+}
+
+/// The folders models are read from (model_folders.rs).
+async fn folders_list(State(shared): State<Shared>) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (status, answer) = on_files(move || model_folders::answer_list(&shared.config.data, &facts)).await;
+    answered(status, answer)
+}
+
+async fn folders_do(State(shared): State<Shared>, body: axum::body::Bytes, add: bool) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (host, given) = (shared.host.clone(), object_of(&body));
+    let (status, answer) = on_files(move || {
+        if add {
+            model_folders::answer_add(&shared.config.data, &shared.folders, &facts, &given)
+        } else {
+            model_folders::answer_look(&facts, &given)
+        }
+    })
+    .await;
+    if add {
+        host.forget().await;
+    }
+    answered(status, answer)
+}
+
+async fn models_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let (host, given) = (shared.host.clone(), object_of(&body));
+    let (status, answer) = on_files(move || {
+        shared.shelf.answer_delete(&shared.model_index, &facts, &shared.config.root, &shared.config.data, &shared.line, &given)
+    })
+    .await;
+    host.forget().await;
+    answered(status, answer)
+}
+
+async fn models_restore(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let (host, given) = (shared.host.clone(), object_of(&body));
+    let (status, answer) = on_files(move || shared.shelf.answer_restore(&given)).await;
+    host.forget().await;
+    answered(status, answer)
+}
+
+async fn models_reveal(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    let given = object_of(&body);
+    let Some(path) = on_files(move || shelf::file_of(&shared.model_index, &facts, &given)).await else {
+        return answered(404, json!({"error": "There is no such model here."}));
+    };
+    opened(on_files(move || reveal(&path)).await)
+}
+
 /// The booru tags offered while the words are typed (tags.rs, Works.answer_tag_list): the
 /// tagger's own list, found from the host's model folders, and the data folder's lists.
 async fn tags_list(State(shared): State<Shared>) -> Response {
@@ -1961,6 +2163,25 @@ async fn hf_key_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     }
     let (status, answer) = on_files(move || hf::answer_key_set(&shared.config.data, &given)).await;
     answered(status, answer)
+}
+
+/// The proxy the sites are asked through (proxy.rs).
+async fn proxy_shown() -> Response {
+    answered(200, on_files(proxy::shown).await)
+}
+
+async fn proxy_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || proxy::answer_set(&shared.config.data, &given)).await;
+    answered(status, answer)
+}
+
+/// Whether a site answers the way it is asked now: Hugging Face, with no token.
+async fn proxy_check() -> Response {
+    answered(200, match hf::reachable().await {
+        Ok(()) => json!({"ok": true}),
+        Err(why) => json!({"ok": false, "error": why.said()}),
+    })
 }
 
 /// The refresh of Danbooru's tags into the data folder's tags (danbooru.rs). Needs no engine.
@@ -2399,6 +2620,23 @@ async fn ask_engine(shared: &Shared, method: axum::http::Method, path: &str, bod
     serde_json::from_slice::<Value>(&bytes).ok()
 }
 
+/// What a model file that came is, for the downloads (downloads::Told): nothing where the engine does not say.
+async fn tell_model(shared: &Shared, path: std::path::PathBuf, kind: String) -> downloads::Told {
+    let asked = json!({"path": path.to_string_lossy(), "kind": kind});
+    let Some(told) = ask_engine(shared, axum::http::Method::POST, "/worker/models/what", Some(asked), std::time::Duration::from_secs(20)).await else {
+        return downloads::Told::default();
+    };
+    let unfit = if told["runs"] == json!(false) { told["called"].as_str().unwrap_or_default().to_string() } else { String::new() };
+    let belongs = match told["kind"].as_str() {
+        Some(other) if !other.is_empty() && other != kind => {
+            let facts = facts_of(shared).await;
+            facts.ok().and_then(|facts| models::download_folders_of(&facts, other).into_iter().next()).map(|folder| (other.to_string(), std::path::PathBuf::from(folder)))
+        }
+        _ => None,
+    };
+    downloads::Told { belongs, unfit }
+}
+
 /// GET /jobs (Works.answer_jobs): every remembered job, oldest first, those in the engine's
 /// hands as it says now, and the checkpoint it has loaded (a job may have changed it).
 async fn jobs_list(State(shared): State<Shared>) -> Response {
@@ -2414,9 +2652,14 @@ async fn jobs_list(State(shared): State<Shared>) -> Response {
 }
 
 /// POST /jobs/cancel (Works.answer_cancel): a waiting job is dropped; one the engine holds is
-/// told to stop, a running one interrupted.
+/// told to stop, a running one interrupted. {waiting: [ids]}: those of them that still wait are
+/// dropped, and nothing that has begun is touched.
 async fn jobs_cancel(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
+    if let Some(ids) = given.get("waiting").and_then(Value::as_array) {
+        let ids: Vec<String> = ids.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        return answered(200, json!({"jobs": shared.line.drop_waiting(&ids)}));
+    }
     let id = given.get("job").filter(|value| library::truthy(Some(value))).map(py::py_str).unwrap_or_default();
     engine_gone(&shared);
     match shared.line.cancel(&id) {
@@ -3081,9 +3324,19 @@ async fn library_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(S
 }
 
 /// POST /library/delete: one film, sound or 3D model.
+fn ids_in(answer: &Value, key: &str) -> Vec<String> {
+    answer[key].as_array().map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+}
+
 async fn library_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
-    let (line, given) = (shared.line.clone(), object_of(&body));
-    match ask_library(&shared, move |library, _| library.answer_delete(&given, &|id| line.uses(id))).await {
+    let (line, watching, given) = (shared.line.clone(), shared.watching.clone(), object_of(&body));
+    let done = ask_library(&shared, move |library, _| {
+        let (status, answer) = library.answer_delete(&given, &line.in_use())?;
+        // The original of one from the watched folder stays there: it is not brought in again.
+        watching.let_be(&ids_in(&answer, "deleted"));
+        Ok((status, answer))
+    });
+    match done.await {
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
@@ -3091,7 +3344,13 @@ async fn library_delete(State(shared): State<Shared>, body: axum::body::Bytes) -
 
 async fn library_restore(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
-    match ask_library(&shared, move |library, _| library.answer_restore(&given)).await {
+    let watching = shared.watching.clone();
+    let done = ask_library(&shared, move |library, _| {
+        let (status, answer) = library.answer_restore(&given)?;
+        watching.take_up(&ids_in(&answer, "restored"));
+        Ok((status, answer))
+    });
+    match done.await {
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
@@ -3197,6 +3456,94 @@ async fn sounds_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
         Ok(answer) => answered(200, answer),
         Err(response) => response,
     }
+}
+
+/// GET /videos/import?take=: how far a video on its way is (film_import.rs `Takes`).
+async fn videos_import_told(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>) -> Response {
+    answered(200, shared.takes.told(query.get("take").map_or("", String::as_str)))
+}
+
+/// POST /videos/import/stop {"take"}
+async fn videos_import_stop(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    shared.takes.stop(&importing::text_or_empty(object_of(&body).get("take")));
+    answered(200, json!({}))
+}
+
+/// POST /videos/import?name=&take=&seconds=: a video from outside (the file as the body, of any
+/// size) kept as a film of the library on a sheet of its own, `seconds` of its beginning when
+/// asked. `take` is the page's token for it. {"film"}, with "short": the seconds that could be read
+/// of a damaged one.
+async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>, headers: axum::http::HeaderMap, body: Body) -> Response {
+    let images = shared.config.data.join("images");
+    let said = |why: String| answered(400, json!({"error": why}));
+    let size = headers.get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
+    if let Some(why) = film_import::no_room(&images, size) {
+        return said(why);
+    }
+    let own = library::token();
+    let token = query.get("take").filter(|token| !token.is_empty()).cloned().unwrap_or_else(|| own.clone());
+    let (given, out) = (images.join(format!("{own}.taking")), images.join(format!("{own}.making.mp4")));
+    let take = shared.takes.begin(&token);
+    take.whole.store(size, Ordering::Relaxed);
+    let held = film_import::Held { takes: shared.takes.clone(), token, take: take.clone(), files: vec![given.clone(), out.clone()] };
+    if let Err(why) = film_kept(body, &given, &take).await {
+        return said(why);
+    }
+    let most = query.get("seconds").and_then(|seconds| seconds.parse::<f64>().ok()).filter(|seconds| seconds.is_finite() && *seconds > 0.0);
+    let (code, made) = (shared.config.code.clone(), out.clone());
+    let taken = on_files(move || {
+        let done = film::find(&code).ok_or_else(|| film::NO_FFMPEG.to_string()).and_then(|ffmpeg| film_import::take_in(&ffmpeg, &given, &made, most, &take));
+        // Here too: a page that left could not delete what ffmpeg still held.
+        let _ = std::fs::remove_file(&given);
+        if done.is_err() || take.stopped() {
+            let _ = std::fs::remove_file(&made);
+        }
+        done
+    })
+    .await;
+    let (cover, about, short) = match taken {
+        Ok(done) => done,
+        Err(why) => return said(why),
+    };
+    let name: String = query.get("name").map_or("", String::as_str).chars().take(200).collect();
+    let answer = ask_library(&shared, move |library, packs| {
+        let mut params = serde_json::Map::new();
+        params.insert("prompt".into(), json!(sound_import::words_of(&name)));
+        params.insert("imported".into(), json!(name));
+        params.insert("width".into(), json!(cover.width));
+        params.insert("height".into(), json!(cover.height));
+        let sheet = library::token();
+        let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: "", took: None };
+        let beside = library::Beside { key: "video", about, file: out.clone() };
+        let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name))?;
+        Ok(json!({"film": kept, "short": short}))
+    })
+    .await;
+    drop(held);
+    match answer {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+/// The body of a request written to `path` as it comes; why not, in words.
+async fn film_kept(body: Body, path: &std::path::Path, take: &film_import::Take) -> Result<(), String> {
+    use http_body_util::BodyExt;
+    use std::io::Write;
+    let _ = std::fs::create_dir_all(path.parent().unwrap_or(path));
+    let mut file = std::fs::File::create(path).map_err(|error| film_import::not_written(&error))?;
+    let mut body = body;
+    let mut came = 0u64;
+    while let Some(frame) = body.frame().await {
+        let Ok(data) = frame.map_err(|_| ()).and_then(|frame| frame.into_data().map_err(|_| ())) else { return Err(film_import::CUT_SHORT.into()) };
+        if take.stopped() {
+            return Err(film_import::STOPPED.into());
+        }
+        came += data.len() as u64;
+        file.write_all(&data).map_err(|error| film_import::not_written(&error))?;
+        take.came.store(came, Ordering::Relaxed);
+    }
+    if came == 0 { Err(film_import::EMPTY.into()) } else { Ok(()) }
 }
 
 /// What a picture file says of how it was made, judged against this host
@@ -5862,6 +6209,22 @@ async fn library_promote(State(shared): State<Shared>, body: axum::body::Bytes) 
         mark.insert("station".into(), json!("letter"));
         library.answer_mark(&mark)?;
         Ok((200, json!({"picture": record, "tray": library.tray()?})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// POST /picture/current {"id"}: an older version of a picture is its newest one again, as a copy on top.
+async fn library_current(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, _| {
+        let Some((record, made)) = library.make_current(&importing::text_or_empty(given.get("id")))? else {
+            return Ok((404, json!({"error": "That version is no longer in the library."})));
+        };
+        Ok((200, json!({"picture": record, "made": made, "tray": library.tray()?})))
     })
     .await;
     match answer {

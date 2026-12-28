@@ -212,9 +212,12 @@ class Served(object):
 
 
 def plain(found):
-    """A description with its id put by the job's label, which both sides share."""
+    """A description with its id put by the job's label, which both sides share.
+
+    What the server alone adds for the list of the queue (its own tests are in jobs.rs) is left out."""
     found = dict(found)
-    found.pop("id", None)
+    for own in ("id", "words", "tries", "width", "height", "passed"):
+        found.pop(own, None)
     return found
 
 

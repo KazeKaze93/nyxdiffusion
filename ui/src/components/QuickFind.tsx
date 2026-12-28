@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CircleStop, FolderClock, ImagePlus, Images, LayoutPanelTop, Moon, Puzzle, Search, Settings, Shapes, SlidersHorizontal, Sun } from 'lucide-react'
+import { CircleStop, FolderClock, ImagePlus, Images, LayoutPanelTop, MessageSquareWarning, Moon, Puzzle, Search, Settings, Shapes, SlidersHorizontal, Sun } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 
 import { StationSign } from '@/components/AddonFolder'
@@ -10,6 +10,7 @@ import { ICON_GHOST } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Row } from '@/components/ui/row'
 import { folderRows } from '@/lib/addonStations'
+import { reportProblem } from '@/lib/desktop'
 import { foundOf } from '@/lib/found'
 import { shown, type StationId, type ToolId } from '@/lib/layout'
 import { choosePictures, windowOpen } from '@/lib/openPictures'
@@ -18,7 +19,7 @@ import { pageable } from '@/lib/pages'
 import { chooseTheme, currentBase } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { sectionGroups, settingRows } from '@/stations/settings/rows'
-import { useStore } from '@/store'
+import { fail, useStore } from '@/store'
 import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 
@@ -56,10 +57,11 @@ function entriesNow(): Entry[] {
   const setup = options?.setup
   const noPicture = tray.length ? undefined : t('Pick a picture first')
   const stations = [...(shown('stations', setup) as StationId[]), 'settings' as const].filter(
-    (id) => (id !== 'merge' || options?.merge?.can) && (id !== 'audio' || options?.audio?.models.length) && (id !== 'mesh' || options?.mesh?.models.length),
+    (id) => id !== 'merge' || options?.merge?.can,
   )
   const rows = folderRows(allStations, setup?.addonPins ?? [], station)
   const running = active(jobs).find((job) => job.state === 'running')
+  const report = reportProblem()
   const light = currentBase() === 'light'
   const sections = new Map(sectionGroups().flatMap(([, list]) => list))
   return [
@@ -80,6 +82,7 @@ function entriesNow(): Entry[] {
     { id: 'theme', kind: 'action', label: light ? t('Switch to the dark theme') : t('Switch to the light theme'), note: t('Appearance'), icon: light ? <Moon /> : <Sun />, run: () => chooseTheme(light ? 'dark' : 'light') },
     { id: 'comic', kind: 'action', label: t('Make a comic page…'), note: t('From the tray pictures'), icon: <LayoutPanelTop />, off: tray.some(pageable) ? undefined : t('No tray pictures to place on a page'), run: () => state.setComicOpen(true) },
     { id: 'collage', kind: 'action', label: t('Make a collage…'), note: t('From the tray pictures'), icon: <Shapes />, off: tray.length ? undefined : t('No tray pictures to place on a canvas'), run: () => state.setCollageOpen(true) },
+    ...(report ? [{ id: 'report', kind: 'action', label: t('Report a problem…'), note: t('With what the program runs on and its last log lines, to be sent on GitHub'), icon: <MessageSquareWarning />, run: () => void report().catch(fail) } satisfies Entry] : []),
     ...[...sections].map(([id, label]): Entry => ({ id: `section:${id}`, kind: 'setting', label, note: STATIONS.settings.label, icon: <Settings />, run: () => state.showSettings(id) })),
     ...settingRows(setup).map(([section, label, hint, at]): Entry => ({
       id: `setting:${section}:${at || label}`,

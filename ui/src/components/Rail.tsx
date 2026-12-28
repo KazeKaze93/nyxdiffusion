@@ -62,8 +62,6 @@ export function Rail() {
   const picked = useStore((state) => state.tray.length)
   const setup = useStore((state) => state.options?.setup)
   const canMerge = useStore((state) => !!state.options?.merge?.can)
-  const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
-  const hasShapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
   const downloading = useStore((state) => state.downloads.some((job) => job.state === 'waiting' || job.state === 'running'))
   const allStations = useStore((state) => state.allStations)
   const pins = setup?.addonPins
@@ -71,9 +69,7 @@ export function Rail() {
   const low = useLow(FOLD_HEIGHT)
   const [kept, setKept] = useState(false)
 
-  const ids = shown('stations', setup).filter(
-    (id) => (id !== 'merge' || canMerge) && (id !== 'audio' || hasSounds) && (id !== 'mesh' || hasShapes),
-  ) as StationId[]
+  const ids = shown('stations', setup).filter((id) => id !== 'merge' || canMerge) as StationId[]
   const group = (name: 'path' | 'beside' | 'side') => ids.filter((id) => STATION_GROUP[id] === name)
   const dot = <span aria-label={t('downloading')} className="absolute right-2.5 top-1.5 size-1.5 rounded-full bg-progress" />
 
@@ -116,7 +112,7 @@ export function Rail() {
   const everyId = shown('stations', setup).join(',')
   // Measured again whenever what stands in the rail or the room it has changes: all the pins
   // first, then one fewer while the rail runs over.
-  useLayoutEffect(() => setFit(rows.pinned.length), [pinnedWords, height, low, everyId, canMerge, hasSounds, hasShapes, rows.pinned.length])
+  useLayoutEffect(() => setFit(rows.pinned.length), [pinnedWords, height, low, everyId, canMerge, rows.pinned.length])
   useLayoutEffect(() => {
     const rail = nav.current
     if (rail && fit > 0 && rail.scrollHeight > rail.clientHeight) setFit(fit - 1)

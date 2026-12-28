@@ -240,7 +240,8 @@ export interface ComicPageEntry {
 /** A page opened from a file: saved by the editor, or a page of a spec. */
 export interface OpenedPage {
   page: Partial<PageDoc> & { panels: Record<string, PanelFill> }
-  lettering: { pins: Record<string, Pin>; regions: Region[]; flags?: Record<string, Flags>; texts?: Texts }
+  /** `settings`: the look the page was made with; a page saved before 0.1 has none. */
+  lettering: { pins: Record<string, Pin>; regions: Region[]; flags?: Record<string, Flags>; texts?: Texts; settings?: Settings }
   tray: PageImage[]
   warnings: string[]
 }
@@ -319,4 +320,19 @@ export interface HostImage {
   url: string | null
   index: number
   count: number
+}
+
+/** What was written and placed for a picture of the library, and the look it was made with. */
+export interface Kept {
+  at: number
+  width: number
+  height: number
+  text: string
+  caption: string
+  sfx: string
+  pins: Slot['pins']
+  regions: Region[]
+  flags?: Slot['flags']
+  /** None in what was kept before 0.1. */
+  settings?: Settings
 }

@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Box, Check, ChevronRight, Hash, Layers, NotebookPen, Plus, SlidersHorizontal, Star, X } from 'lucide-react'
+import { Box, Check, ChevronRight, FolderOpen, Hash, Layers, NotebookPen, Plus, SlidersHorizontal, Star, Trash2, X } from 'lucide-react'
 
-import { ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
+import { Button, ICON_GHOST, SMALL_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
 import { FilterMany } from '@/components/ui/filter'
 import { FoldAll, FoldButton } from '@/components/ui/fold'
@@ -10,9 +10,10 @@ import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
 import { FamilyChoice, FamilyWhy, hasFamily } from '@/components/FamilyChoice'
 import { FIT_WORDS, MAKES, embeddingWord, entryOfCheckpoint, fitOf, madeFor, makesOf, makesPictures, type Makes, otherBase, ownSettingsLine, recommendedOf, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
+import { useDeleteModels } from '@/lib/deleteModels'
 import { modelTitle } from '@/lib/modelTitle'
 import { cn } from '@/lib/utils'
-import { modelOf, notesKept, useStore } from '@/store'
+import { fail, modelOf, notesKept, useStore } from '@/store'
 import type { ModelEntry, ModelKind } from '@/types'
 
 import { NO_CHIPS, TriggerChips } from './LoraChips'
@@ -199,7 +200,11 @@ const Tile = memo(function Tile({
   tag,
   compact,
   selected,
+  marked,
+  marking,
   onSelect,
+  onMark,
+  onDelete,
   loaded = false,
   settings = '',
   onMain,
@@ -212,7 +217,12 @@ const Tile = memo(function Tile({
   /** No model beside it has a picture: a row of its icon and its words. */
   compact: boolean
   selected: boolean
+  /** Ticked among several, and whether any is. */
+  marked: boolean
+  marking: boolean
   onSelect: (entry: ModelEntry) => void
+  onMark: (entry: ModelEntry, range: boolean) => void
+  onDelete: (entry: ModelEntry) => void
   onMain: (entry: ModelEntry) => void
   onStar: (entry: ModelEntry) => void
   /** A checkpoint that lies in the memory now. */
@@ -247,6 +257,28 @@ const Tile = memo(function Tile({
       <SlidersHorizontal className="size-3.5" aria-hidden />
     </button>
   )
+  const tick = (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={marked}
+      aria-label={t('Select {0}', entry.name)}
+      title={t('Select it, to delete several at once (also Ctrl+click, Shift+click)')}
+      onClick={(event) => {
+        event.stopPropagation()
+        onMark(entry, event.shiftKey)
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+      className={cn(
+        'absolute flex size-5 items-center justify-center rounded border outline-none focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:opacity-100',
+        compact ? 'inset-0' : 'left-1.5 top-1.5',
+        marked ? 'border-chosen bg-chosen text-chosen-foreground' : compact ? 'border-foreground/70 bg-card' : 'border-foreground/70 bg-[hsl(var(--canvas)/0.6)]',
+        !marked && !marking && 'opacity-0',
+      )}
+    >
+      {marked && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
+    </button>
+  )
   return (
     <div
       role="button"
@@ -254,27 +286,38 @@ const Tile = memo(function Tile({
       data-model-file={entry.file}
       aria-pressed={selected}
       aria-label={entry.name}
-      onClick={() => onSelect(entry)}
-      onDoubleClick={() => onMain(entry)}
+      onClick={(event) => (event.ctrlKey || event.metaKey || event.shiftKey ? onMark(entry, event.shiftKey) : onSelect(entry))}
+      // Shift and a click would mark the words between.
+      onMouseDown={(event) => event.shiftKey && event.preventDefault()}
+      onDoubleClick={(event) => !event.ctrlKey && !event.metaKey && !event.shiftKey && onMain(entry)}
       onKeyDown={(event) => {
-        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+        if (event.target !== event.currentTarget) return
+        if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
           onSelect(entry)
+        } else if (event.key === 'Delete' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !event.repeat) {
+          event.preventDefault()
+          event.stopPropagation()
+          onDelete(entry)
         }
       }}
       className={cn(
-        'min-w-0 cursor-pointer rounded-[6px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+        'group min-w-0 cursor-pointer rounded-[6px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
         compact
           ? cn('flex items-start gap-2.5 bg-card px-2.5 py-2.5 hover:bg-accent', selected ? 'shadow-[inset_0_0_0_2px_hsl(var(--foreground))]' : 'shadow-[inset_0_0_0_1px_hsl(var(--border))]')
           : 'flex flex-col gap-1',
       )}
     >
       {compact ? (
-        <Icon className={cn('mt-0.5 size-5 shrink-0 text-muted-foreground', other && 'opacity-45')} aria-hidden />
+        <span className="relative mt-0.5 size-5 shrink-0">
+          <Icon className={cn('size-5 text-muted-foreground', other && 'opacity-45')} aria-hidden />
+          {tick}
+        </span>
       ) : (
         <div className="relative aspect-[25/32] w-full overflow-hidden rounded-[6px]">
           <Picture entry={entry} className={cn('size-full', other && 'opacity-45')} />
           {selected && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[6px] shadow-[inset_0_0_0_2px_hsl(var(--foreground))]" />}
+          {tick}
           <span className="absolute right-1.5 top-1.5 flex gap-1">
             {take}
             <StarButton entry={entry} onStar={() => onStar(entry)} className="bg-[hsl(var(--canvas)/0.75)]" />
@@ -418,6 +461,7 @@ function Detail({
   onStar,
   onSettings,
   onChange,
+  onDelete,
   onClose,
 }: {
   entry: ModelEntry
@@ -426,6 +470,7 @@ function Detail({
   onStar: () => void
   onSettings: () => void
   onChange: (entry: ModelEntry) => void
+  onDelete: () => void
   onClose: () => void
 }) {
   const options = useStore((state) => state.options)
@@ -602,6 +647,16 @@ function Detail({
             {t('Add to the prompt')}</>
         )}
       </button>
+      <div className="mt-1.5 flex flex-wrap justify-between gap-1">
+        <button type="button" className={cn(SMALL_GHOST, 'px-1.5')} onClick={() => void api.revealModel(entry.kind, entry.file).catch(fail)}>
+          <FolderOpen aria-hidden />
+          {t('Show in folder')}
+        </button>
+        <button type="button" className={cn(SMALL_GHOST, 'px-1.5 text-destructive hover:text-destructive')} title={t('Into the Recycle Bin, with its preview and its settings file. The Delete key does the same.')} onClick={onDelete}>
+          <Trash2 aria-hidden />
+          {t('Delete')}
+        </button>
+      </div>
     </div>
     </>
   )
@@ -624,6 +679,10 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   const [found, setFound] = useState<ModelEntry[] | null>(null)
   const [selected, setSelected] = useState(select ?? '')
   const [othersOpen, setOthersOpen] = useState<string[]>([])
+  /** Ticked for what is done to several at once, and the one ticked last. */
+  const [marked, setMarked] = useState<string[]>([])
+  const lastMarked = useRef('')
+  const seen = useStore((state) => state.modelsSeen)
   const asked = useRef(0)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => setSelected(select ?? ''), [select, kind])
@@ -642,7 +701,8 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
 
   useEffect(() => {
     void readModels('checkpoints').catch(() => undefined)
-  }, [readModels])
+    void useStore.getState().lookForModels()
+  }, [readModels, kind])
 
   // The models shown follow the kind, the search, the favourites and the order, a moment after the last key.
   useEffect(() => {
@@ -651,7 +711,10 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     const plainList = !query && !favourites && !order
     const timer = window.setTimeout(
       () => {
-        const asking = plainList ? readModels(kind, true) : (favourites ? notesKept() : Promise.resolve()).then(() => api.models(kind, { q: query, favourites, sort: order })).then((answer) => answer.models)
+        const asking = plainList ? readModels(kind, true) : (favourites ? notesKept() : Promise.resolve()).then(() => api.models(kind, { q: query, favourites, sort: order })).then((answer) => {
+          useStore.getState().sawModels(kind, answer.models, true)
+          return answer.models
+        })
         asking
           .then((models) => {
             if (mine === asked.current) setFound(models)
@@ -666,7 +729,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
       query ? 250 : 0,
     )
     return () => window.clearTimeout(timer)
-  }, [kind, query, favourites, sort, readModels])
+  }, [kind, query, favourites, sort, readModels, seen])
   // Another kind starts as a new search.
   useEffect(() => {
     setFound(null)
@@ -676,6 +739,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     setBases([])
     setLines([])
     setTypes([])
+    setMarked([])
   }, [kind])
 
   const searching = !!query || favourites || types.length > 0 || bases.length > 0 || lines.length > 0
@@ -778,6 +842,9 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     }
   }
 
+  const order = sort === '' ? 'folder' : sort === 'base' ? 'base' : ''
+  const headings = order ? [...new Set(shown.map((entry) => groupOf(entry, order)))] : []
+  if (order === 'base') headings.sort((a, b) => Number(a.endsWith(UNKNOWN)) - Number(b.endsWith(UNKNOWN)) || a.localeCompare(b))
   /** With no picture among them, models are rows of words, not empty frames. */
   const compact = (list: ModelEntry[]) => !list.some((entry) => entry.picture)
   // The same three functions at every drawing, so that a tile whose model did not change stays.
@@ -785,17 +852,35 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     const name = hosts.get(entry.file)
     if (name) pickModel(name, true)
   }
-  const now = useRef({ main, star, settings })
-  now.current = { main, star, settings }
+  // In the order they stand in, for a range and for the next one after a deletion.
+  const inPlace = [...shown.toSorted((a, b) => (order ? headings.indexOf(groupOf(a, order)) - headings.indexOf(groupOf(b, order)) : 0)), ...others.flatMap((group) => group.entries)]
+  const ticked = inPlace.filter((entry) => marked.includes(entry.file))
+  const mark = (entry: ModelEntry, range: boolean) => {
+    const from = inPlace.findIndex((one) => one.file === lastMarked.current)
+    const to = inPlace.findIndex((one) => one.file === entry.file)
+    lastMarked.current = entry.file
+    if (range && from >= 0 && to >= 0) {
+      const between = inPlace.slice(Math.min(from, to), Math.max(from, to) + 1).map((one) => one.file)
+      setMarked((was) => [...new Set([...was, ...between])])
+    } else setMarked((was) => (was.includes(entry.file) ? was.filter((file) => file !== entry.file) : [...was, entry.file]))
+  }
+  const deleting = useDeleteModels(kind, inPlace, (files) => {
+    setMarked((was) => was.filter((file) => !files.includes(file)))
+    if (files.includes(selected)) setSelected('')
+  })
+  // Delete on one of those ticked is for all of them, on another one for it alone.
+  const remove = (entry: ModelEntry) => deleting.remove(ticked.some((one) => one.file === entry.file) ? [entry, ...ticked.filter((one) => one.file !== entry.file)] : [entry])
+  const now = useRef({ main, star, settings, mark, remove })
+  now.current = { main, star, settings, mark, remove }
   const [tileDo] = useState(() => ({
     select: (entry: ModelEntry) => setSelected(entry.file),
     main: (entry: ModelEntry) => now.current.main(entry),
     star: (entry: ModelEntry) => now.current.star(entry),
     settings: (entry: ModelEntry) => now.current.settings(entry),
+    mark: (entry: ModelEntry, range: boolean) => now.current.mark(entry, range),
+    remove: (entry: ModelEntry) => now.current.remove(entry),
   }))
 
-  const order = sort === '' ? 'folder' : sort === 'base' ? 'base' : ''
-  const headings = order ? [...new Set(shown.map((entry) => groupOf(entry, order)))] : []
   /** The tiles of some models, by folder or by family when that is the order. */
   const tiles = (list: ModelEntry[], by: '' | 'folder' | 'base') => {
     const groups: { folder: string; entries: ModelEntry[] }[] = []
@@ -830,7 +915,11 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               tag={inRequest(entry)}
               compact={group.rows}
               selected={entry.file === selected}
+              marked={marked.includes(entry.file)}
+              marking={ticked.length > 0}
               onSelect={tileDo.select}
+              onMark={tileDo.mark}
+              onDelete={tileDo.remove}
               onMain={tileDo.main}
               onStar={tileDo.star}
               onSettings={tileDo.settings}
@@ -846,7 +935,14 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
 
   return (
     <div className="relative flex min-h-0 flex-1 [container-type:inline-size]">
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div
+        className="relative flex min-w-0 flex-1 flex-col"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !marked.length || (event.target as HTMLElement).closest('input')) return
+          event.stopPropagation()
+          setMarked([])
+        }}
+      >
         {/* Where the middle column is narrow (1280 px), the count goes under the rest and the search gives way first. */}
         <div className="mt-[10px] flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-4">
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
@@ -889,7 +985,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               {t('Set it')}</button>{' '}
             {t('to hide LoRAs for other families.')}</p>
         )}
-        <div ref={list} className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-3 pt-3">
+        <div ref={list} className={cn('scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3', ticked.length > 0 ? 'pb-20' : 'pb-3')}>
           {found === null ? (
             <p className="text-xs text-muted-foreground">{t('Reading the model folders…')}</p>
           ) : entries.length === 0 && filtering && all.length > 0 ? (
@@ -929,10 +1025,20 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             </>
           )}
         </div>
+        {ticked.length > 0 && (
+          <div role="group" aria-label={t('Selected models')} className="absolute inset-x-4 bottom-4 z-10 mx-auto flex w-fit flex-wrap items-center gap-2 rounded-panel border bg-popover px-3 py-2 shadow-elevation-3">
+            <span className="text-sm tabular-nums">{t('{0} {0|model|models}', ticked.length)} · {megabytes(ticked.reduce((sum, entry) => sum + entry.size, 0))}</span>
+            <Button size="sm" variant="ghost" onClick={() => setMarked([])}>{t('Clear the selection')}</Button>
+            <Button size="sm" variant="destructive" busy={deleting.busy} onClick={() => deleting.remove(ticked)}>
+              <Trash2 aria-hidden /> {t('Delete')}
+            </Button>
+          </div>
+        )}
+        {deleting.dialog}
       </div>
       {chosen && (
         <aside aria-label={t('The chosen model')} className="flex w-[300px] shrink-0 flex-col overflow-hidden border-l bg-background [@container(max-width:600px)]:absolute [@container(max-width:600px)]:inset-0 [@container(max-width:600px)]:z-20 [@container(max-width:600px)]:w-full [@container(max-width:600px)]:border-l-0">
-          <Detail key={chosen.file} entry={chosen} tag={inRequest(chosen)} onMain={() => main(chosen)} onStar={() => star(chosen)} onSettings={() => settings(chosen)} onChange={change} onClose={() => setSelected('')} />
+          <Detail key={chosen.file} entry={chosen} tag={inRequest(chosen)} onMain={() => main(chosen)} onStar={() => star(chosen)} onSettings={() => settings(chosen)} onChange={change} onDelete={() => deleting.remove([chosen])} onClose={() => setSelected('')} />
         </aside>
       )}
     </div>

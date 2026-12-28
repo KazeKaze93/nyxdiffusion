@@ -7,6 +7,8 @@ import type { Theme } from '@/lib/theme'
 import type { Box, Outfit } from '@/types'
 import type {
   EngineAbout,
+  ModelFolders,
+  ModelFoldersLook,
   TransferLook,
   TransferPart,
   StoragePart,
@@ -37,6 +39,8 @@ import type {
   CivitaiInstalled,
   CivitaiItem,
   CivitaiKey,
+  ProxyMode,
+  ProxyState,
   CivitaiModel,
   DraftPreview,
   Card,
@@ -201,6 +205,34 @@ const post = <T,>(path: string, body: unknown, more: RequestInit = {}) =>
  * after. The browser takes only small ones so (64 KB in all). */
 const postKept = <T,>(path: string, body: unknown) => post<T>(path, body, { keepalive: JSON.stringify(body).length < 16_000 })
 
+/** What is asked before something of the library is deleted: how many pictures, their versions, the videos
+ * and 3D models made from them, the picked, those in use, which stay; whether it is for good. */
+export interface ToDelete {
+  pictures: number
+  versions: number
+  used: number
+  picked: number
+  busy: number
+  forever: boolean
+  /** The version that can go alone. */
+  version: string | null
+  /** The file it was brought in from, '' for one made here, and its seed. */
+  name: string
+  seed: string
+}
+export interface Deleted {
+  ask?: ToDelete
+  /** The ids that went, versions too, and how many pictures that is. */
+  deleted?: string[]
+  pictures?: number
+  failed?: { id: string; why: 'busy' | 'held'; name: string; seed: string }[]
+  binned?: boolean
+  undo?: string
+  newest?: string | null
+  name?: string
+  seed?: string
+}
+
 export const api = {
   options: () => get<Options>('/options'),
   library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number; pinned?: string }>('/library'),
@@ -221,6 +253,8 @@ export const api = {
    * `places` ([x, y, z] each), only those pictures, into that sheet. */
   matrix: (asked: { request: SheetRequest; x: unknown; y: unknown; z: unknown; sheet?: string; places?: number[][] }) =>
     post<{ job: Job; sheet: string; seed: Seed }>('/matrix', asked),
+  /** One picture of each model or merge on one seed, as one batch. */
+  beside: (request: SheetRequest, of: { label: string; model: string; merge?: MergeRecipe }[]) => post<{ job: Job; sheet: string; seed: Seed }>('/matrix/beside', { request, of }),
   /** A sheet of pictures like one that is there. */
   like: (id: string, strength: number, count: number, early = false, turbo = false, batch = 1) =>
     post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count, batch }, early, turbo }),
@@ -228,7 +262,8 @@ export const api = {
   turbo: (request: SheetRequest | null) => post<TurboState>('/turbo/for', request ? { request } : {}),
   turboInstall: () => post<{ job?: Job; installed?: boolean }>('/turbo/install', {}),
   ggufInstall: () => post<{ job?: Job; installed?: boolean }>('/gguf/install', {}),
-  finish: (ids: string[], how: FinishHow, turbo = false) => post<{ job: Job }>('/finish', { ids, how, turbo }),
+  /** `again`: one finished or fixed already, from the version before its first Hires fix. */
+  finish: (ids: string[], how: FinishHow, turbo = false, again = false) => post<{ job: Job }>('/finish', { ids, how, turbo, ...(again && { again }) }),
   /** Keep how pictures are finished with no finish: a reload and a new start bring it back. */
   finishSettings: (how: FinishHow) => postKept<{ finish: FinishHow }>('/finish/settings', { how }),
   /** Every picture of a folder on the host's machine, taken in as one sheet and finished. A
@@ -299,7 +334,8 @@ export const api = {
     )
   },
   /** The whole picture drawn again with new words, as variants. */
-  redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: Seed }) => post<{ job: Job }>('/fix/redraw', body),
+  /** `size` "model": worked on at about the model's own size and brought back to the picture's. */
+  redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: Seed; size?: 'model' | 'full' }) => post<{ job: Job }>('/fix/redraw', body),
   /** A tool of Fix an add-on brings, on the picked picture `id`: its variants come as Repaint's. */
   fixAddon: (body: { id: string; tool: string; settings: Record<string, unknown>; words: string; strokes: Stroke[]; count: number; seed: Seed }) =>
     post<{ job: Job }>('/fix/addon', body),
@@ -321,6 +357,8 @@ export const api = {
   favouriteCard: (source: string, name: string, favourite: boolean) =>
     post<{ source: string; name: string; favourite: boolean }>('/cards/favourite', { source, name, favourite }),
   cancel: (job: string) => post<{ job: Job }>('/jobs/cancel', { job }),
+  /** Those of them that still wait are taken out; the answer names them. */
+  dropWaiting: (waiting: string[]) => post<{ jobs: Job[] }>('/jobs/cancel', { waiting }),
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected' | 'station'>>) =>
     post<{ picture?: Picture; cleared?: boolean; sheets?: Sheet[]; tray: Picture[] }>('/mark', { id, ...changes }),
   /** What a picture file says of how it was made; nothing is written. */
@@ -357,6 +395,8 @@ export const api = {
     inpaint?: boolean
     turbo?: boolean
     take?: boolean
+    /** The LoRAs the picture was made with go on in the spot. */
+    loras?: boolean
     /** A reference card whose face is put on in the spot. */
     face?: string
     /** Which part of the card is the face; not given: the one found on it. */
@@ -425,6 +465,7 @@ export const api = {
     count: number
     inpaint?: boolean
     turbo?: boolean
+    loras?: boolean
   }) => post<{ job: Job }>('/fix/extend', body),
   /** What the model is shown of a card by a guide's preprocessor, as a picture; `signal` drops a request no longer wanted. */
   guidePreview: (guide: Pick<Guide, 'ref' | 'type' | 'preprocessor' | 'resolution' | 'settings'>, signal?: AbortSignal) => {
@@ -441,6 +482,8 @@ export const api = {
     })
   },
   /** A variant chosen: it takes the place of the picked picture in the tray. */
+  /** An older version put on top as the newest one, as a copy; `made` is false when it is the newest already. */
+  makeCurrent: (id: string) => post<{ picture: Picture; made: boolean; tray: Picture[] }>('/picture/current', { id }),
   promote: (id: string, variant: string) => post<{ picture: Picture; tray: Picture[] }>('/fix/promote', { id, variant }),
   /** Adjust: the version `source` with the stack on it at `long` on its longer side, as a JPEG. */
   adjustPreview: async (source: string, stack: unknown, long: number, signal?: AbortSignal) => {
@@ -632,11 +675,13 @@ export const api = {
   },
   searchLibrary: (query: LibraryQuery) => post<LibraryFound>('/library/search', query),
   /** The ids of all a search finds, the newest version of each picked one. */
-  libraryIds: (query: LibraryQuery) => post<{ ids: string[]; total: number }>('/library/search', { ...query, ids: true }),
+  libraryIds: (query: LibraryQuery) => post<{ ids: string[]; total: number; /** The pictures themselves, in the same order. */ drafts: string[]; /** Places of the imported. */ imported: number[] }>('/library/search', { ...query, ids: true }),
   /** One video, sound or 3D model deleted. `ask`: what the user should know before; asked again with `sure`. */
-  deleteMade: (id: string, sure: boolean) =>
-    post<{ ask?: { versions: number; used: number }; deleted?: string[]; binned?: boolean; undo?: string }>('/library/delete', { id, sure }),
-  restoreMade: (undo: string) => post<Record<string, never>>('/library/restore', { undo }),
+  deleteMade: (id: string, sure: boolean, forever: boolean) => post<Deleted>('/library/delete', { id, sure, forever }),
+  /** Pictures deleted, each with its versions, or `alone` the version named. `look`: only asked about. `forever`: for
+   * good, where the bin does not take them. `undo`: of the part before, so that all have one Undo. */
+  deletePictures: (what: { ids: string[]; alone?: boolean; look?: boolean; sure?: boolean; forever?: boolean; undo?: string }) => post<Deleted>('/library/delete', what),
+  restoreMade: (undo: string) => post<{ restored: string[] }>('/library/restore', { undo }),
   /** The data of imported pictures read anew: a look at these, or at all; then what it found written. */
   reread: (ids?: string[]) => post<Rereading>('/library/reread', ids ? { ids } : {}),
   rereading: () => get<Rereading>('/library/reread'),
@@ -757,8 +802,13 @@ export const api = {
   smoothVideo: (id: string, times: number, slow: boolean) => post<{ job: Job; sheet: string }>('/video/smooth', { id, times, slow }),
   /** Fix's Face: what it still needs here ("" when it can run), a film of a face from outside, a run. */
   portraitState: () => get<{ missing: string }>('/portrait'),
-  addPortraitFilm: (file: Blob, name: string) =>
-    fetch(`${BASE}/portrait/film?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) => unwrap<{ film: Picture }>(response)),
+  /** A video of one's own kept as a film of the library, its first `seconds` when given; `take`: a token
+   *  to ask how far it is and to stop it by. `short`: the seconds that could be read of a damaged one. */
+  addFilm: (file: Blob, name: string, { take = '', seconds, signal }: { take?: string; seconds?: number; signal?: AbortSignal } = {}) =>
+    fetch(`${BASE}/videos/import?name=${encodeURIComponent(name)}&take=${take}${seconds ? `&seconds=${seconds}` : ''}`, { method: 'POST', body: file, signal })
+      .then((response) => unwrap<{ film: Picture; short: number | null }>(response)),
+  filmComing: (take: string) => get<{ copied: number; written: number }>(`/videos/import?take=${take}`),
+  stopFilm: (take: string) => post<Record<string, never>>('/videos/import/stop', { take }),
   makePortrait: (body: { id: string; source: string; film: string; strength: number; sound: boolean }) =>
     post<{ job: Job; sheet: string }>('/portrait', body),
   soundUrl: (id: string) => `${BASE}/library/${id}/sound`,
@@ -773,6 +823,16 @@ export const api = {
   meshes: () => get<{ sheets: Sheet[]; keep: number }>('/meshes'),
   makeMesh: (body: MeshAsked) => post<{ job: Job; sheet: string }>('/mesh', body),
   /** The host's models of a kind, with what their files say and NyxDiffusion's own note. */
+  /** Changes whenever a file of any kind of model came, went or was written. */
+  modelsRev: () => get<{ rev: string }>('/models/rev'),
+  /** One or several models into the Recycle Bin. `ask`: what has to be known before; `sure` answers the first, `forever` the second. */
+  deleteModels: (kind: ModelKind, files: string[], sure: boolean, forever: boolean) =>
+    post<{ ask?: { loaded?: string[]; folders?: string[]; forever?: string[]; bytes?: number }; deleted?: string[]; left?: string[]; binned?: boolean; undo?: string }>('/models/delete', { kind, files, sure, forever }),
+  restoreModels: (undo: string) => post<Record<string, never>>('/models/restore', { undo }),
+  modelFolders: () => get<ModelFolders>('/models/folders'),
+  lookModelFolder: (folder: string) => post<ModelFoldersLook>('/models/folders/look', { folder }),
+  addModelFolder: (folder: string, kind: string) => post<{ folder: string; models: number }>('/models/folders/add', { folder, kind }),
+  revealModel: (kind: ModelKind, file: string) => post<Record<string, never>>('/models/reveal', { kind, file }),
   models: (kind: ModelKind, query: { q?: string; favourites?: boolean; sort?: string } = {}) => {
     const params = new URLSearchParams({ kind })
     if (query.q) params.set('q', query.q)
@@ -843,6 +903,10 @@ export const api = {
   hfAccount: () => get<SiteAccount>('/hf/account'),
   hfKey: () => get<CivitaiKey>('/hf/key'),
   setHfKey: (key: string) => post<CivitaiKey>('/hf/key', { key }),
+  proxy: () => get<ProxyState>('/proxy'),
+  /** Without `password` the one kept stays, for the same proxy and name. */
+  setProxy: (body: { mode: ProxyMode; address?: string; name?: string; password?: string }) => post<ProxyState>('/proxy', body),
+  checkProxy: () => post<{ ok: boolean; error?: string }>('/proxy/check', {}),
   draftPreview: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean }) =>
     post<DraftPreview>('/civitai/post/preview', body),
   draftPost: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean; token: string }) =>

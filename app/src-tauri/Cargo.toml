@@ -24,7 +24,8 @@ tauri-plugin-updater = "2"
 semver = "1"
 # Both are in the build already, under the updater and the server: the status GitHub answered
 # with, which the updater does not tell, and the sha256 of the list of Python packages.
-reqwest = { version = "0.13", default-features = false }
+# socks: such a proxy too (proxy.rs of the server), for the updater, which uses the same build.
+reqwest = { version = "0.13", default-features = false, features = ["socks"] }
 sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]

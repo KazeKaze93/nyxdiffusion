@@ -94,7 +94,7 @@ On the first start it shows one screen, a picture beside a short form (the night
 2. Whether to copy, once, from a ComfyUI it finds: the models of the ControlNet preprocessors (the `ckpts` of `comfyui_controlnet_aux`), the text tool's detector models (those of sd-text-fix), the ComfyUI Style Grid's packs and thumbnails, and its `extra_model_paths.yaml`, whose folders of models the engine then reads too (a ComfyUI of Stability Matrix keeps its models elsewhere and lists them only there). From an A1111, Forge or reForge with Style Grid it finds, the Style Grid's packs (those beside `styles.csv` and in the extension's `styles/`) and thumbnails. Each install found is a line with its own box, all ticked at the first start and none when these settings are opened later; `Add another folder…` adds one it did not find. NyxDiffusion then does not need them again.
 3. Whether to copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name.
 
-Nothing in the folders it copies from is changed. Then it installs its own Python beside the program: Python 3.12 with every package at a tested version, about 3–4 GB downloaded, or about 500 MB when it runs on the processor (no NVIDIA card, or `Run on the processor, without the graphics card` ticked). A stopped install goes on from where it was at the next start. A settings file of an earlier version that named a ComfyUI install is taken over: that install's `models` becomes the folder of models, and the one-time copy is made on the next start.
+Nothing in the folders it copies from is changed. Then it installs its own Python beside the program: Python 3.12 with every package at a tested version, about 3 GB downloaded, or about 500 MB when it runs on the processor (no NVIDIA card, or `Run on the processor, without the graphics card` ticked). A stopped install goes on from where it was at the next start. A settings file of an earlier version that named a ComfyUI install is taken over: that install's `models` becomes the folder of models, and the one-time copy is made on the next start.
 
 Everything it keeps is beside the program: `Library`, `Engine`, `Logs` and `settings.toml` (see [Where things are kept](#where-things-are-kept)); uninstalling leaves them. The tray icon shows the window, opens the pictures folder and the engine's log, puts together a report of a problem for GitHub (sent by you, signed in there), restarts the engine, and opens these settings again. Closing the window quits, and asks first while a job runs or a tool holds work that was not kept. When the engine stops on its own, the window says so with the last lines of its log.
 
@@ -111,6 +111,8 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 5. Point at a picture in the tray and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
 
 `Ctrl+K` from any place opens quick find: a few letters of a station, a tool of `Fix`, an action or a setting, and Enter goes there.
+
+The queue stands in the top bar of every station while anything is made or waits: what it is, which station asked for it and its own prompt. The cross takes out one waiting job, `Take out all waiting` all of them, and `Stop` ends the one being made. `Cancel` beside `Generate` is only for what was asked for there: it does not touch a film or a job of `Fix`.
 
 The rail at the left holds the stations: `Generate` and `Fix`, then `X/Y/Z plot`, `Letter`, `Video`, `Audio` and `3D`; lower down `Library`, `Recipes`, `Statistics`, `Catalog`, `Merge` and `Add-ons`; `Settings` at the foot. In a low window the lower group folds under `More`. The logo at the top opens the list of layouts. The top bar says where you are and which checkpoint is loaded.
 
@@ -166,7 +168,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 - The newest batch stands on top and is scrolled to. The size `Automatic` fits the pictures to the room: one stands large, many make a grid.
 - Click or `Space` picks, `X` rejects, `M` makes more like it (the same seed with a variation seed for each), `V` or a double click opens it large. `?` lists the keys.
 - `New batch from the picked`, in the menu of a batch, makes a batch with the same settings and new seeds that leans to the pictures you picked: they are put in as Character references, three at most, and each new picture follows one of them in turn. The frame is laid out before they are followed, so the batch stays varied. Where the model or the batch cannot take them, the menu says why.
-- The newest 12 batches are kept. When a new one starts, the unpicked drafts of the oldest are deleted; `Batch history` warns before that. Picked pictures are never deleted, nor are pictures you added from outside: they take no place among the 12.
+- The newest 12 batches are kept. When a new one starts, the unpicked drafts of the oldest are deleted; `Batch history` warns before that. Picked pictures are never deleted, nor are pictures you added from outside: they take no place among the 12. X/Y/Z plots and comparisons of Merge are counted apart, 12 of them too: they never push drafts of Generate out, and what goes next is said on their own line.
 - The pin on the line of a batch keeps that batch large and in sight while new ones come beside it, for example to compare ten weights of a LoRA with the first. One batch is pinned at a time. It stays over a restart and past the 12 kept batches, and its drafts are not deleted until it is unpinned.
 - One job runs at a time, the rest wait. Every picture is a PNG with its parameters as the A1111 family writes them.
 
@@ -175,6 +177,8 @@ The line above the button opens them: the prompt's side turns into a panel with 
 `Checkpoints`, `LoRAs` and `Embeddings` at the top of the list on `Generate` open the models of your folder as tiles.
 
 - Search over names, trigger words and tags; filter by type (pictures, video, sound, 3D) and family; sort by folder, date or use. A press on a folder's name folds it. A click opens a model's details: its preview, description, trigger words, your note and, for a LoRA, its weight.
+- `Delete` in a model's details, or the Delete key, puts the file with its preview and its settings file into the Recycle Bin; `Undo` brings them back. Several are ticked with Ctrl or Shift and a click. A question comes first when the model is loaded or lies in a folder other programs read too, and a separate one where no bin takes it. `Show in folder` opens the file's place.
+- A model copied into the folder while the program is open is listed when you come back to the window. No restart is needed.
 - A LoRA made for another base than the checkpoint goes under `For other bases (`…`)`. `Family`, on an SDXL checkpoint, says which LoRAs fit it: NoobAI and Illustrious count as one, and you can write a name of your own.
 - A checkpoint's card says its family, its size, whether it is loaded, and how many pictures it made. The sliders on it choose it with its recommended settings: its own if it has any, else those usual for its family; `Undo` puts the form back.
 - A checkpoint can keep settings of its own, used whenever it is chosen.
@@ -284,7 +288,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 
 ![Two pictures side by side in the large view, zoomed and moved together](docs/images/viewer-compare.jpg)
 
-**Before and after.** A picture opened from the tray can stand beside any of its earlier versions, in two panes that move together or under one line to drag. Split needs two pictures of one shape.
+**Before and after.** A picture opened from the tray can stand beside any of its earlier versions, in two panes that move together or under one line to drag. Split needs two pictures of one shape. `Make … the current version` in the list of versions puts an older one on top again as a new version, and `Undo` in the notice after `Keep` does the same; nothing is deleted.
 
 ![A lettered picture against its earlier version, under one line](docs/images/before-after.jpg)
 
@@ -299,6 +303,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 - `Keep the pose` follows the pose references and pose ControlNet again.
 - Kandinsky ImageSR 2.0 is offered as an upscaler when its file is among the diffusion models and FLUX.1's `ae.safetensors` among the VAEs: 2× or 4× in one step, with fine detail drawn back.
 - `Hires fix a folder…` does the same for every picture of a folder.
+- `Hires fix again…` in the menu of a picture makes it once more with other settings, from the version before it was enlarged. The former result stays among the versions.
 - `Watch the folder for new pictures…` (under `Hires fix for a folder…`, and where a preset of Adjust is put on a folder) goes on with it: each new picture that comes into the folder is put through Hires fix or the preset, after your own jobs. Its sign in the top bar opens how it stands and pauses it. The originals are only read; the results are in the Library, `Made with` › `Watched folder`, and push no batch of yours out of the kept ones. A picture whose checkpoint is not here is done with the one that was in use when the watch was turned on, and the block says so; the checkpoint you work with stays as it is. A folder NyxDiffusion saves into (`Downloads`, unless you chose another in `Settings` › `Storage`) cannot be watched. After a restart it waits, paused.
 
 `Details` is what ADetailer does: detectors find the places, and each is redrawn large with the picture's prompt.
@@ -337,6 +342,8 @@ A tool whose model is missing offers to install it: the size, the licence, the f
 
 - Describe the spot, not the picture: `red balloon`. `Click a thing` selects an object with Segment Anything (a SAM or SAM 2 folder in `sams`), `Auto-find` selects faces, hands or bodies. `Colour` lays paint down first: a red stroke with `a bush of red roses` turns into roses at a high strength.
 - `Remove it` takes a thing away: the spot is filled from around it (with LaMa when `big-lama.pt` is in an `inpaint` folder) and smoothed by the model.
+- Inpaint, and Outpaint once words of its own are typed, draw with the LoRAs the picture was made with: a switch with their names, on at first. One that is gone is named. `Remove it` goes without them.
+- img2img of a picture much larger than its model draws (over about four times the area) works at the model's size and brings the result back to the picture's. `Working resolution` switches it to the full size.
 - `Another face` (SD 1.5 and SDXL) puts the face of a reference image into the painted spot.
 - `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima, FLUX.2 Klein and Krea 2 by extra steps, in two to three times the time. It is shown only where it works. `Feather` softens the edge.
 
@@ -375,9 +382,10 @@ The editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-letter
 - Double-click a bubble and type in it. The tools stand at the left: `Bubble`, `Caption`, `Effect`, `Brush`, `Eraser`. What is picked has its own settings at the right, and `Objects` lists everything on the picture.
 - `All text` sets fonts, colours, mood and edges for the whole picture, with ready looks for each kind of text.
 - `Keep` puts the lettered picture into the tray. Lettering always starts from the newest version with no lettering, so keeping again replaces the letters.
-- What was placed is kept in the browser for the last 40 pictures.
+- What was placed, and the look it has, is kept with the picture in the library: deleted with it, and back with Undo.
+- The wheel zooms the picture or the page, the middle button or `Space` moves it, `Fit` shows all of it. Over a panel the wheel zooms its image; with `Ctrl` it zooms the page.
 
-**Comics.** `Comic page` lays pictures of the tray, the library or your disk out in panels: ready layouts or panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions and a `Voice box` for someone outside the panel. A strip at the bottom holds the pages of a comic: add, reorder, copy, open again. `Export` gives the page as a PNG, or the whole comic as a CBZ or a ZIP of PNGs. For paper choose a size under `For print` in `Page`: US comic, manga B5, A5, A4, a square or your own, at 300 dpi with bleed. The line of the cut and the line text stays inside of are seen while you work and are never saved, and a picture too small for 300 dpi is named with the dpi it comes to. `PDF for print` is then an RGB file (sRGB) with the cut and the bleed marked in it for the printer. A page can also be built from a text spec in a folder.
+**Comics.** `Comic page` lays pictures of the tray, the library or your disk out in panels: ready layouts or panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions and a `Voice box` for someone outside the panel. A strip at the bottom holds the pages of a comic: add, reorder, copy, open again; the menu at its name renames, copies or deletes a whole comic, with Undo. Each page keeps the fonts and colours it was made with, and a font that is gone is named. `Export` gives the page as a PNG, or the whole comic as a CBZ or a ZIP of PNGs. For paper choose a size under `For print` in `Page`: US comic, manga B5, A5, A4, a square or your own, at 300 dpi with bleed. The line of the cut and the line text stays inside of are seen while you work and are never saved, and a picture too small for 300 dpi is named with the dpi it comes to. `PDF for print` is then an RGB file (sRGB) with the cut and the bleed marked in it for the printer. A page can also be built from a text spec in a folder.
 
 Fonts come with the program (`fonts/bundled/`); put your own into `fonts/`, or install Google's in `Settings` › `Fonts`. Letters the chosen font lacks (Chinese, Japanese, Korean, signs) are drawn in a font of your system that has them; those no font has are left out and named.
 
@@ -405,16 +413,18 @@ The Video station makes short videos from text or pictures with a video model of
 - `Save as a wallpaper` and `Save as a scene wallpaper` make a folder for Wallpaper Engine; the scene has layers that move with the mouse.
 - `Voice`, with Wan 2.1 image to video (14B) and InfiniteTalk (`wan2.1_infiniteTalk_single` in `model_patches`, a `wav2vec2` encoder in `audio_encoders`), makes the picture speak or sing; `wan2.1_infiniteTalk_multi` lets two people of it speak in turn.
 - `Edit video` opens the editor: clips on a timeline, trimmed, sped up or slowed, with cuts or crossfades, music, titles, and a shape for Shorts or Reels. `Subtitles from speech` writes down what is said in the clips, in 30 languages, each line at its time; they can be mended, drawn into the video and saved as `.srt`. It is a download of 3.7 GB in `Settings › Optional models › Audio`. With music the picture can move to it: `Zoom closer`, `Flash` or `RGB split`, by the beat or by the loudness; the wave under the clips shows where and how strongly. Never more than three flashes a second.
+- `Add a video…`, in the station and in the editor, or a file dropped on the page takes in a video of your own, of any length: from a phone (upright), a camera or the screen. What the player shows as it is, is copied; the rest is written again as H.264, HDR in ordinary colours, 4K at most. The room on the disk and the memory are looked at first, and it can be stopped.
+- Beside the chosen video stand its model, steps, frames and words. `Use its prompt and settings` fills the form and names what is no longer here; `Copy all metadata` copies them as text.
 - On a 16 GB card at 864×480: MiniMax H3, two 3-second drafts with sound in about 70 s; Wan 2.1 1.3B, 2 s in 67 s; Wan 2.2 5B, 2 s in 37 s; LTX-Video 2B, 3 s in 21 s. Wan 2.2 14B at 640×640: 5 s in about 65 s with the pair of LoRAs, in 8 to 9 minutes with 20 steps. LTX-2.5 at 1280×704: 5 s with sound in 35 to 55 s, longer for the first; 10 s in 75 s, 15 s in about 2 minutes; 5 s at 1920×1088 in about 90 s, 15 s in nearly 7 minutes. On Windows the usual film needs 26 GB of memory, the page file included (what the card holds counts too); longer and larger ones need more, up to 41 GB, and the program says so before it starts. Upscaling, interpolation and motion from another video are refused the same way when there is no memory for the frames. With more memory free it takes up to 37 GB and starts sooner.
 
 ## Audio
 
-The Audio station makes sounds and songs from words with an audio model of ComfyUI's core, the way ComfyUI's own template for that model makes them. It is in the rail when an audio model is on disk.
+The Audio station makes sounds and songs from words with an audio model of ComfyUI's core, the way ComfyUI's own template for that model makes them. Without a model it offers one to install; sounds of your own can be added and put under a video all the same.
 
 | Family | The model | Beside it | Made |
 |---|---|---|---|
 | Stable Audio Open 1.0 | `stable-audio-open-1.0` in `checkpoints`, its VAE inside | `t5-base` in `text_encoders` | sounds and music from words, 1 to 47 seconds; 50 steps, CFG 5 |
-| ACE-Step 1.5 | `acestep_v1.5_...` in `diffusion_models` | `qwen_0.6b_ace15` and `qwen_1.7b_ace15` (or `_4b_`) in `text_encoders`; `ace_1.5_vae` in `vae` | songs with words, or instrumentals, 10 to 240 seconds; tempo, key, metre and language; 8 steps |
+| ACE-Step 1.5 | `acestep_v1.5_...` in `diffusion_models` | `qwen_0.6b_ace15` and `qwen_1.7b_ace15` (or `_4b_`) in `text_encoders`; `ace_1.5_vae` in `vae`; nothing beside `ace_step_1.5_..._aio` in `checkpoints`, which has them inside | songs with words, or instrumentals, 10 to 240 seconds; tempo, key, metre and language; 8 steps |
 | ACE Music V1 Flash | `ace_music_v1_flash_...` in `checkpoints`, its text encoders and VAE inside | nothing | songs with words, or instrumentals, up to 10 minutes, 48 kHz stereo; it plans tempo, key and language itself from the style (name them there), writes a score, then the music; the length is a ceiling, the song may end sooner; 15 steps |
 | VoxCPM2 | its four files in `voxcpm`, 5 GB; `Settings › Optional models › Audio` or the Audio station downloads them | nothing | speech, 48 kHz, as long as the text; 10 steps, CFG 2 |
 | Supertonic 3 | its files in `speech`, 0.4 GB; downloaded the same way | nothing | speech, 44.1 kHz, in ten ready voices, on the processor; 8 steps |
@@ -431,13 +441,13 @@ The Audio station makes sounds and songs from words with an audio model of Comfy
 - OmniVoice, Qwen3-TTS and the engines of the last three rows run in a process of their own, with their packages from their own folder; it ends when the card is needed for something else. The last three rows run on [audio.cpp](https://github.com/0xShug0/audio.cpp), 40 MB, downloaded with the first of them: on any card with Vulkan, on Apple's with Metal.
 - `Speaks` under the text names the languages an engine is offered for: those that were heard to come out well. A text in letters it does not read is refused with a word about it. `Language` is there for the engines that want it named; `By the text` guesses it.
 - Say what it should sound like and, for a song, its words; then the duration and the seed, and for ACE-Step the tempo, the beats per bar, the key and the language.
-- Sounds come as rows with a player and their wave, newest first, and are saved as `.flac`. `Add a sound file` takes in one of your own, 256 MB at most.
+- Sounds come as rows with a player and their wave, newest first, and are saved as `.flac`. `Add a sound file` takes in one of your own, 256 MB at most. `How it was made` shows the model, the words, the tempo and the key, with `Use its prompt and settings` and `Copy all metadata`.
 - `Use this sound` in the Video station puts a sound under a video.
 - On a 16 GB card: Stable Audio, 10 s of rain in 10 s; ACE-Step 1.5, a song of 40 s in 13 s; ACE Music V1 Flash, a song of 40 s in 34 s; VoxCPM2, 33 s of speech in 19 s. Supertonic 3 on the processor, 42 s of speech in 4 s.
 
 ## 3D
 
-The 3D station makes a model of an object from one picture in work, the way ComfyUI's own template for the model makes it, and shows it in a viewer that turns. It is in the rail when a 3D model is on disk.
+The 3D station makes a model of an object from one picture in work, the way ComfyUI's own template for the model makes it, and shows it in a viewer that turns. Without a model it offers to install Hunyuan 3D 2.1 with the cut of the background, 7.3 GB; 3D models made before stay in sight.
 
 | Family | The model | Beside it | Made |
 |---|---|---|---|
@@ -451,7 +461,7 @@ The 3D station makes a model of an object from one picture in work, the way Comf
 - `Light` in the viewer is the studio's lamps or an HDRI around the model. `More light…` lists Poly Haven's free (CC0) HDRIs, searched by name and kind of place (outdoor, indoor, studio, skies, night); `Fetch it` at 1k (enough for light) or 2k (the place sharper behind the model) puts one into `hdri/` of the data folder, and the viewer says `Powered by Poly Haven` while one is used. Poly Haven is asked only when the list is opened.
 - Tried live on a 16 GB card: Hunyuan 3D 2.1, about 200 000 faces in 40 to 50 s; TRELLIS.2 with textures in 120 s at detail 1024 (510 s at 1536, hardly a difference to see). Made finer by Direct3D-V3 1.1 (int8): Hunyuan 49 s to `A little`, 234 s to `The most`; TRELLIS.2 179 s to `More`. Detail painted on the picture (a pattern) does not become relief; a clay or normal-map picture gives it most.
 
-Each model has a licence of its own, and NyxDiffusion downloads none of them: Hunyuan 3D's, for one, does not cover the EU, the UK and South Korea, and Stable Audio's is Stability AI's community licence.
+Each model has a licence of its own, named before a download: Hunyuan 3D's, for one, does not cover the EU, the UK and South Korea, and Stable Audio's is Stability AI's community licence.
 
 ## X/Y/Z plot
 
@@ -470,7 +480,7 @@ Every picture has the same seed and settings and differs only by its place on on
 
 A recipe is a way of working kept as one file: the prompt, styles, model, LoRAs, settings, regions, ControlNet and references, Hires fix and, if you like, the plot's axes. You choose what it holds.
 
-- Save the current settings, or a picture's from the large view, its seed included. `Use` fills the form, `Use parts` only what you tick. Its row shows the author's example and the newest pictures made from it.
+- Save the current settings, or a picture's from the large view, its seed included. `Use` fills the form, `Use parts` only what you tick; Undo brings the whole form back. Its row shows the author's example and the newest pictures made from it.
 - `What it needs` says which models are missing and lets you choose others. A style someone does not have is written into the prompt; whatever was replaced is named.
 - `Hand over…` saves it as a `.nyxd.json` file: with an example picture (18+ can be marked, it then opens blurred), a note, the parts you tick and, if you want, the pictures the generation went by. Models go by name, size, hash and page, never as files; your folders and your name stay with you.
 - A `.nyxd.json` file dropped on the page is shown first: nothing is kept or changed until you press. Model files are told by their hash, so a renamed one is found and another file of the same name is not mistaken for it.
@@ -488,6 +498,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 
 - **Civitai**: words or a pasted link; base model, type, period, author, tag. Adult models and previews are hidden unless `Adult models` is on. A model's page has its versions, files, trigger words and examples; `Use these settings` fills the form.
 - **Hugging Face**: words or `owner/name`; a model's files are listed and each goes into the folder it belongs to, checked by its sha256.
+- A model of a family that is not put together here says `Does not run here` in the place of `Fits`; it can be downloaded all the same. For one loaded in parts the page names the text encoder and the VAE it needs. After a download the file's header is read: one of another kind goes to the folder of that kind, and one that will not run is named under `Downloads`.
 - **Downloads** go one at a time into your model folders. One that broke off goes on from where it stood when you ask for the file again, also after a restart, wherever the whole file can be checked at the end. A file Civitai's scan did not pass is marked. A language model of no use here is said to be one.
 - **Updates**: `Look for newer versions` sends the hashes of your files to Civitai, only when you press it.
 - **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment; one pasted on the page goes first. A key goes only to the site it was given for, over https; the engine and add-ons do not get it.
@@ -498,7 +509,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 - **Checkpoint merge**: `Weighted sum` or `Add difference`, with one share, a share for each part (`By blocks`) or for each block; the text encoder apart; LoRAs baked in. The new file's architecture, precision and size are said before it is written.
 - **Bake LoRA**: LoRAs written into one checkpoint for good.
 - **Extract LoRA**: the difference of a trained checkpoint from the one it was trained from, at a rank of 4 to 256.
-- **Comparison on one seed** makes the first model, the merge and the second side by side, or the merge at several shares, with nothing written.
+- **Comparison on one seed** makes the first model, the merge and the second side by side, or the merge at several shares, with nothing written. The row is one batch.
 
 Files go to a `NyxDiffusion` folder beside the models they were made from, with a note of how; none is written over. Checkpoints of two kinds are not merged, nor are models loaded in parts (Anima, FLUX.2 klein, Z-Image). A v-prediction checkpoint with one that is not marked as such can be merged, after a warning: the pictures usually come out washed out or broken.
 
@@ -510,6 +521,7 @@ Files go to a `NyxDiffusion` folder beside the models they were made from, with 
 - **Layouts**: `Standard`, `Minimal` and others made for drawing, comics, research or video; your own saved, handed on as a `.nyxd-setup.json` file. The logo opens the same list.
 - **Stations, `Fix tools`, `Generation settings`, `Generate panel`, `Anatomy panel`**: what is shown and in what order, with a preview beside it. The eye hides, a drag or the arrows move. A hidden field keeps its value, and the page says when one is in use.
 - **Optional models**: every set of files a tool needs, installed with one button.
+- **Model folders**: the main folder of models, and more beside it: a ComfyUI, an A1111, Forge or reForge, a folder on another disk. Their models are used where they are; adding a folder or taking it off moves and deletes nothing.
 - **Tag suggestions**: the tag lists, each switched on or off, one of them offered before the others if you like; add a tagcomplete `.csv` or fetch Danbooru's tags. Which goes first, tags, trigger words or styles, after how many letters they come, how many, and whether a tag is put in with spaces and a comma.
 - **Fonts**: Google's fonts shown in their own letters, with your own sample text and a filter for Cyrillic, and the weights and italics each family has. `Favourites` shows the ones you starred in one style, and only the ticked of them, to compare them; installed for Letter and Text.
 - **Sounds**: off at first; the volume, and each event by itself.
@@ -545,17 +557,18 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 | The logs of the window and the engine | `Logs` |
 | The app's settings: the folder of models, the port | `settings.toml` |
 | Your own fonts | `fonts/` |
-| What was written on Letter for each picture | The browser, for the last 40 pictures |
+| What was written on Letter for each picture | `<id>.letter.json` beside the picture in the library |
 | Comics | `letter/comic-pages/` of the data folder; the page being worked on is also kept in the browser |
 | LUTs taken in on Adjust | `luts/` of the data folder |
 | Your notes on models | `model-notes.json` of the data folder |
 | The Civitai key, when pasted on the page | `civitai-key.json` of the data folder |
 | The Hugging Face token, when pasted on the page | `hf-token.json` of the data folder |
+| The proxy, when set in Settings, its password too (not encrypted) | `proxy.json` of the data folder |
 | What you save and export | `Downloads`, or the folders chosen in Settings, `Storage`, for each kind of file (`save-folders.json` of the data folder) |
 | Watermark pictures | `marks/` of the data folder |
 | Fonts and HDRIs fetched, tag lists | `fonts/`, `hdri/` and `tags/` of the data folder |
 
-Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the newest 12 batches; the unpicked drafts of older ones are deleted when a new batch starts. What you picked, and every picture made from it, is never deleted; nor are videos, sounds, 3D models and pictures you added, which you delete yourself: a video, a sound or a 3D model on its own station (the bin button, or `Delete` on it in the list; `Undo` brings it back), a whole kind in `Settings` › `Storage`. `Statistics` › `On disk` says how much room they take. Uninstalling leaves `Library` as it is, wherever it is.
+Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the newest 12 batches; the unpicked drafts of older ones are deleted when a new batch starts. What you picked, and every picture made from it, is never deleted; nor are videos, sounds, 3D models and pictures you added, which you delete yourself: a picture in `Library`, one or all selected (`Delete`, the menu of the right button, or the large view), a video, a sound or a 3D model on its own station (the bin button, or `Delete` on it in the list), a whole kind in `Settings` › `Storage`. What you delete goes into the Recycle Bin, and `Undo` brings it back. The menu of a picture has `Copy picture` too (`Ctrl+C` in the large view), to paste it into another program, and `Show in folder`, in the window of the program. `Statistics` › `On disk` says how much room they take. Uninstalling leaves `Library` as it is, wherever it is.
 
 `Library` can read the data of imported pictures anew, for example when a prompt, a sampler or a schedule type was read wrong: the button with the file and the lens at the top for all of them, `Read data anew` for those you selected. It says first how many would change and which could not be read; picks, rejections and later versions stay, and the former values can be brought back. A JPEG, a WebP or a ComfyUI picture that came in without its data is read from the original file, if it came from the watched folder and still lies there; otherwise add the file again.
 
@@ -579,11 +592,13 @@ The library can be moved to another folder or disk in Settings, `Storage`, with 
 | The page looks old after an update | Hard-refresh the page (Ctrl+F5) |
 | `Fix` and `Letter` in the rail are grey | They work on a picked picture: pick one in the results first |
 | No `Details` in the settings of `Hires fix` | The `ultralytics` folders of the models have no file with `face`, `hand` or `ntd11` in its name |
-| The model list is empty | No checkpoint was found in the folder of models. Check the folder, or the links in it, in the settings from the tray icon, and restart the engine |
+| The model list is empty | No checkpoint was found in the folder of models. Check it in `Settings` › `Model folders`, or add the folder where yours are |
 | A LoRA is missing on the shelf | It is made for another base than the checkpoint: look under the models for other bases, or set the checkpoint's `Family` |
 | A reference kind is not offered | The model cannot follow it, or a file it needs is not on disk: see [docs/REFERENCES.md](docs/REFERENCES.md) |
 | A sampling option is not offered | The model or the request cannot take it: FreeU, SAG and PAG need a UNet model, SAG and PAG go without regions |
 | `Split` is grey in the large view | The two versions have different shapes, as after Extend: they show side by side |
+| Downloads fail behind a proxy | The proxy of Windows and the variables `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` are followed. Another one is set in Settings › `Connection`, where `Check the connection` says what is wrong. A setup script (PAC) is not read: write the address by hand. The GGUF loader and add-ons follow only the system's proxy |
+| Something else is wrong | `Report a problem…` in Settings › `Diagnostics`, in Ctrl+K, beside a failed job and in the tray: it shows what would be sent, without keys, and opens GitHub |
 | Civitai: a download or a draft post is refused | It needs an API key: paste one in the Catalog |
 | A job says a text encoder or a VAE is missing | A model loaded in parts needs both beside it: see the table under [Models](#models) |
 

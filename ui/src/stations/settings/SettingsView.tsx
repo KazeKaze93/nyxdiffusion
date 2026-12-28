@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 import { useSayPlace } from '@/lib/headerPlace'
 import { useStore } from '@/store'
 import type { SavedSetup, Setup } from '@/types'
+import { ConnectionSection } from './ConnectionSection'
 import { DeveloperSection } from './DeveloperSection'
 import { FontsSection } from './FontsSection'
 import { LookSection } from './LookSection'
@@ -26,6 +27,7 @@ import { MiniWindow, PlacePreview } from './Preview'
 import { SoundsSection } from './SoundsSection'
 import { StorageSection } from './StorageSection'
 import { TagsSection } from './TagsSection'
+import { ModelFoldersSection } from './ModelFoldersSection'
 import { TransferSection } from './TransferSection'
 import { UpdatesSection } from './UpdatesSection'
 import { InsertLine, useOrdering } from '@/lib/ordering'
@@ -126,8 +128,6 @@ function PartList({ place, parts, only, absent, waits }: { place: PlaceName; par
 function StationsSection() {
   const setup = useStore((state) => state.options?.setup)
   const canMerge = useStore((state) => !!state.options?.merge?.can)
-  const hasSounds = useStore((state) => (state.options?.audio?.models.length ?? 0) > 0)
-  const hasShapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
   const setSetup = useStore((state) => state.setSetup)
   const parts = arranged('stations', setup)
   const named = names()
@@ -148,7 +148,7 @@ function StationsSection() {
             place="stations"
             parts={parts}
             only={(id) => STATION_GROUP[id as StationId] === group}
-            absent={(id) => (id === 'merge' && !canMerge) || (id === 'audio' && !hasSounds) || (id === 'mesh' && !hasShapes)}
+            absent={(id) => id === 'merge' && !canMerge}
           />
         </section>
       ))}
@@ -645,12 +645,16 @@ export function SettingsView() {
               <TagsSection />
             ) : section === 'fonts' ? (
               <FontsSection />
+            ) : section === 'modelFolders' ? (
+              <ModelFoldersSection />
             ) : section === 'models' ? (
               <ModelsSection />
             ) : section === 'transfer' ? (
               <TransferSection />
             ) : section === 'storage' ? (
               <StorageSection />
+            ) : section === 'connection' ? (
+              <ConnectionSection />
             ) : section === 'sounds' ? (
               <SoundsSection />
             ) : section === 'updates' ? (

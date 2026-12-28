@@ -791,3 +791,244 @@ test('[LETTER-031] Save page pressed twice makes one page', async ({ page }) => 
   await expect(page.getByText(/^Replaced /)).toBeVisible()
   expect(await saved(page, 'Twice')).toEqual([1])
 })
+
+/** The caption's font on the open page, by the list under its row. */
+const captionFont = (page: Page) => page.locator('aside').last().getByRole('combobox', { name: 'Font', exact: true }).first()
+async function captioned(page: Page, text: string, font: string) {
+  await page.keyboard.press('v')
+  await page.locator('aside').last().getByRole('button', { name: '+ Caption' }).click()
+  await page.keyboard.type(text)
+  await page.keyboard.press('Enter')
+  await captionFont(page).click()
+  await page.getByRole('option', { name: font, exact: true }).click()
+}
+
+test('[LETTER-037] a page opens, and is saved again, in the look it was made with', async ({ page, request }) => {
+  const save = page.locator('header').getByRole('button', { name: 'Save page' })
+  const drawn: { caption: string; settings: Record<string, unknown> }[] = []
+  page.on('request', (sent) => {
+    if (sent.url().endsWith('/letter/render')) drawn.push(sent.postDataJSON())
+  })
+  const font = () => drawn.at(-1)?.settings.caption_font
+  const picture = async (number: number) => (await (await request.get(`/nyxdiffusion/letter/comic/thumb?project=Looks&number=${number}`)).body()).toString('base64')
+  const { fonts } = (await (await request.get('/nyxdiffusion/letter/options')).json()) as { fonts: string[] }
+  const [first, second] = [fonts[1], fonts[fonts.length - 1]]
+  await comic(page, 'Looks')
+  await put(page, 0)
+  await captioned(page, 'By the first hand', first)
+  await expect.poll(font).toBe(first)
+  await save.click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  const made = await picture(1)
+
+  // A new page of the comic begins with the look of the page before it; another font is its own.
+  await strip(page).getByRole('button', { name: 'New page' }).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await captioned(page, 'By the second hand', second)
+  await expect.poll(font).toBe(second)
+  await tile(page, 1).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect.poll(() => [drawn.at(-1)?.caption, font()]).toEqual(['By the first hand', first])
+  // Opened alone it is no changed page; saved again it is the same picture.
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await save.click()
+  await expect(page.getByText(/^Replaced /)).toBeVisible()
+  expect(await picture(1)).toBe(made)
+  // Undo goes back to the other page with its look, and the single picture has none of them.
+  await tile(page, 2).click()
+  await expect.poll(() => [drawn.at(-1)?.caption, font()]).toEqual(['By the second hand', second])
+  await page.locator('header').getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect.poll(() => [drawn.at(-1)?.caption, font()]).toEqual(['By the first hand', first])
+
+  // After a reload the open page has its look, whatever the editor's own is by then.
+  await page.waitForTimeout(700)
+  const { settings } = (await (await request.get('/nyxdiffusion/letter/options')).json()) as { settings: Record<string, unknown> }
+  await request.post('/nyxdiffusion/letter/settings', { data: { settings: { ...settings, caption_font: second }, auto: { enabled: false, text: '', caption: '', sfx: '' } } })
+  await page.reload()
+  await page.getByRole('button', { name: 'Comic page', exact: true }).click()
+  await expect.poll(() => [drawn.at(-1)?.caption, font()]).toEqual(['By the first hand', first])
+})
+
+test('[LETTER-038] a page of an earlier version opens in the present look; a font that is gone is named and kept', async ({ page }) => {
+  await twoPages(page, 'Former')
+  const change = { settings: undefined as Record<string, unknown> | undefined }
+  await page.route('**/letter/page/load', async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { lettering: { settings?: Record<string, unknown> } }
+    if (change.settings) body.lettering.settings = { ...body.lettering.settings, ...change.settings }
+    else delete body.lettering.settings
+    await route.fulfill({ json: body })
+  })
+  const status = page.locator('footer', { hasText: /^Opened Former/ })
+  await tile(page, 2).click()
+  await expect(status).toContainText('Opened Former / page 2')
+  await expect(status).not.toContainText('Not on this computer')
+  await expect(tile(page, 2)).toHaveAccessibleName('Page 2')
+
+  change.settings = { font: 'Gone Hand', sfx_font: 'Gone Too' }
+  await tile(page, 1).click()
+  await expect(status).toContainText('Not on this computer: the fonts Gone Hand, Gone Too. Another one is drawn instead.')
+  const sent = page.waitForRequest((request) => request.url().endsWith('/letter/page/export'))
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  const { lettering } = (await sent).postDataJSON() as { lettering: { settings: Record<string, unknown> } }
+  expect([lettering.settings.font, lettering.settings.sfx_font]).toEqual(['Gone Hand', 'Gone Too'])
+})
+
+const menu = (page: Page) => page.getByRole('menu', { name: 'Comics' })
+const listed = async (page: Page) => (await menu(page).getByRole('menuitem').allInnerTexts()).map((text) => text.split('\n')[0])
+/** One of the actions on a whole comic, from its row in the list. */
+async function whole(page: Page, name: string, what: string) {
+  await strip(page).getByRole('button', { name: /^Comic: / }).click()
+  await menu(page).getByRole('button', { name: `What to do with the comic ${name}`, exact: true }).click()
+  await page.getByRole('menu', { name, exact: true }).getByRole('menuitem', { name: what, exact: true }).click()
+}
+const pictured = async (page: Page, project: string) => (await page.request.get(`/nyxdiffusion/letter/comic/thumb?project=${project}&number=1`)).status()
+
+test('[LETTER-039] a comic is renamed: the open page, its changes, Undo and the pictures of the panels go with it', async ({ page }) => {
+  await twoPages(page, 'Working')
+  await choose(page, 'Neighbour')
+  await expect(filled(page)).toHaveCount(0)
+  await put(page, 0)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await choose(page, 'Working')
+  await expect(filled(page)).toHaveCount(2)
+  await layout(page, 'Two columns').click() // a change that is not saved
+
+  await whole(page, 'Working', 'Rename')
+  const field = menu(page).getByRole('textbox', { name: 'New name of Working' })
+  await expect(field).toBeFocused()
+  await field.fill('neighbour')
+  await field.press('Enter')
+  await expect(menu(page).getByRole('alert')).toHaveText('There is already a comic of that name.')
+  // Esc leaves the field and nothing else.
+  await field.press('Escape')
+  await expect(field).toHaveCount(0)
+  await expect(menu(page)).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Stations' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await whole(page, 'Working', 'Rename')
+  await field.fill('Second title')
+  await field.press('Enter')
+  await expect(strip(page).getByRole('button', { name: 'Comic: Second_title' })).toBeVisible()
+  await expect(field).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+  expect([await saved(page, 'Working'), await saved(page, 'Second_title')]).toEqual([[], [1, 2]])
+  await page.locator('header').getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1') // as it was saved: known under the new name
+  // By the case alone, and then the engine starts anew: the panels find their pictures.
+  await whole(page, 'Second_title', 'Rename')
+  await menu(page).getByRole('textbox', { name: 'New name of Second_title' }).fill('SECOND title')
+  await page.keyboard.press('Enter')
+  await expect(strip(page).getByRole('button', { name: 'Comic: SECOND_title' })).toBeVisible()
+  await restarted(page)
+  await expect(filled(page)).toHaveCount(2)
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  expect(await kept(page, 'SECOND_title', 1)).toBe(2)
+})
+
+test('[LETTER-040] a whole comic is copied and deleted, and Undo brings it back with what was not saved', async ({ page }) => {
+  await twoPages(page, 'Chapter')
+  await whole(page, 'Chapter', 'Duplicate')
+  await expect(strip(page).getByRole('button', { name: 'Comic: Chapter_copy' })).toBeVisible()
+  await expect(tiles(page)).toHaveCount(2)
+  await expect(filled(page)).toHaveCount(2)
+
+  await layout(page, 'Two columns').click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
+  await whole(page, 'Chapter_copy', 'Delete')
+  await expect(page.getByText(/^Deleted: Chapter_copy\./)).toBeVisible()
+  await expect(strip(page).getByRole('button', { name: 'Comic: Chapter_copy' })).toHaveCount(0)
+  expect([await saved(page, 'Chapter_copy'), await saved(page, 'Chapter')]).toEqual([[], [1, 2]])
+  await page.getByRole('status').or(page.getByRole('region')).getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await expect(strip(page).getByRole('button', { name: 'Comic: Chapter_copy' })).toBeVisible()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  expect(await saved(page, 'Chapter_copy')).toEqual([1, 2])
+  await expect(layout(page, 'Two columns')).toHaveAttribute('aria-checked', 'true')
+
+  // Another than the open one: the page stays where it is.
+  await whole(page, 'Chapter', 'Delete')
+  await expect(page.getByText(/^Deleted: Chapter\./)).toBeVisible()
+  await expect(strip(page).getByRole('button', { name: 'Comic: Chapter_copy' })).toBeVisible()
+  await expect(filled(page)).toHaveCount(2)
+  expect(await pictured(page, 'Chapter')).toBe(404)
+})
+
+test('[LETTER-041] the first comic with nothing on its page does not stay in the list', async ({ page }) => {
+  // One of that name with pages, left by another file, is not the first comic.
+  await page.request.post('/nyxdiffusion/letter/comic/bin', { data: { project: 'comic' } })
+  await comic(page, 'comic')
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await choose(page, 'Named')
+  await expect.poll(() => saved(page, 'comic')).toEqual([])
+  await strip(page).getByRole('button', { name: 'Comic: Named' }).click()
+  await expect.poll(() => listed(page)).not.toContain('comic')
+  await page.keyboard.press('Escape')
+  // With a picture on it, it stays.
+  await choose(page, 'comic')
+  await put(page, 0)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await choose(page, 'Named')
+  await strip(page).getByRole('button', { name: 'Comic: Named' }).click()
+  expect(await listed(page)).toContain('comic')
+})
+
+test('[LETTER-043] a page is zoomed with Ctrl over a panel and by the wheel beside it; the wheel over a panel zooms its image, and the page says so', async ({ page }) => {
+  await twoPages(page, 'Near')
+  await page.keyboard.press('g')
+  const canvas = page.locator('[data-letter-canvas]')
+  const sheet = canvas.locator('img[alt="The original image"], img[alt="The lettered image"]')
+  const size = async () => Math.round((await sheet.boundingBox())!.width)
+  const zoomOf = async () => {
+    const label = await filled(page).first().locator('span').last().innerText()
+    return Number(/×([\d.]+)/.exec(label)![1])
+  }
+  await expect(canvas.getByText('Ctrl + wheel zooms the page.')).toBeVisible()
+  const [fit, image] = [await size(), await zoomOf()]
+  await filled(page).first().hover()
+  await page.mouse.wheel(0, -300)
+  await expect.poll(zoomOf).toBeGreaterThan(image)
+  expect(await size()).toBe(fit)
+  const kept = await zoomOf()
+  await page.keyboard.down('Control')
+  await page.mouse.wheel(0, -60)
+  await page.keyboard.up('Control')
+  await expect.poll(size).toBeGreaterThan(fit * 1.5)
+  expect(await zoomOf()).toBe(kept)
+  // Another page starts fitted; its tools say nothing of panels with the arrow.
+  await tile(page, 2).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await expect.poll(size).toBe(fit)
+  await page.keyboard.press('v')
+  await expect(canvas.getByText('Ctrl + wheel zooms the page.')).toHaveCount(0)
+  const box = (await sheet.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, -300)
+  await expect.poll(size).toBeGreaterThan(fit * 1.2)
+})
+
+test('[LETTER-044] a new comic named and a picture put on its page at once: the picture stays there, none goes into another comic', async ({ page }) => {
+  await comic(page, 'Slow start', 2)
+  await comic(page, 'comic', 2)
+  const before = await saved(page, 'comic')
+  // The page is drawn slowly, as on a computer at work.
+  await page.route('**/letter/page/compose', async (route) => {
+    await new Promise((done) => setTimeout(done, 1200))
+    await route.continue()
+  })
+  await layout(page, 'Two columns').click()
+  await strip(page).getByRole('button', { name: /^Comic: / }).click()
+  await page.getByRole('textbox', { name: 'Name of a new comic' }).fill('Quick')
+  await page.keyboard.press('Enter')
+  await page.locator('#cl-pictures-body').getByRole('button', { name: /^seed / }).first().click()
+  await expect(strip(page).getByRole('button', { name: 'Comic: Quick' })).toBeVisible()
+  await page.waitForTimeout(3000) // for what would come late to come
+  await expect(filled(page)).toHaveCount(1)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  expect([await saved(page, 'Quick'), await saved(page, 'comic')]).toEqual([[1], before])
+})

@@ -15,7 +15,7 @@ import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { keptAs, useStore } from '@/store'
 import type { Picture } from '@/types'
 
 import { filmSize } from '../motion/MotionStation'
@@ -370,7 +370,7 @@ function Warping({ picture }: { picture: Picture }) {
     setBusy(t('Warping the picture at its size…'))
     try {
       const { tray } = await api.warpKeep(picture.id, source, asking)
-      useStore.setState({ tray, error: '', unkept: '', kept: useStore.getState().kept + 1, notice: t('Kept.') })
+      useStore.setState(keptAs(picture, tray))
     } catch (failed) {
       useStore.setState({ error: said(failed) })
     } finally {

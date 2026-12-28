@@ -238,6 +238,13 @@ pub(super) fn files_of(folder: &Path, id: &str) -> Vec<std::path::PathBuf> {
         images.join(format!("{id}.mp4")),
         images.join(format!("{id}.flac")),
         images.join(format!("{id}.glb")),
+        // What is lettered on it in Letter (lettered.rs).
+        crate::lettered::file(folder, id),
+        images.join(format!("{id}.letter-damaged.json")),
+        // Its depth map, and the eyes repainted for Motion.
+        images.join(format!("{id}.depth.png")),
+        images.join(format!("{id}.eyes-closed.png")),
+        images.join(format!("{id}.eyes-aside.png")),
     ]
 }
 
@@ -375,9 +382,12 @@ fn older<'a>(state: &'a State, kept: usize, pinned: &str) -> Vec<(&'a String, &'
     let parents = state.parents();
     let drafts: Vec<(&String, &Rec)> =
         state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && !rec.is_taken() && rec.medium == "picture").collect();
-    newest_first(drafts)
+    // Plots and comparisons are counted apart: as many of them, and none pushes a batch of Generate out.
+    let (trials, batches): (Vec<_>, Vec<_>) = newest_first(drafts).into_iter().partition(|(_, pictures)| pictures[0].1.is_trial());
+    batches
         .into_iter()
         .skip(kept)
+        .chain(trials.into_iter().skip(kept))
         .filter(|(sheet, _)| pinned.is_empty() || sheet.as_str() != Some(pinned))
         .flat_map(|(_, pictures)| pictures)
         .filter(|(id, rec)| !rec.picked && !parents.contains(*id))
@@ -399,6 +409,9 @@ fn pruned(state: &State, folder: &Path) -> Vec<(String, i64, Map<String, Value>)
         })
         .collect()
 }
+
+/// The version that stands for a picture, and whether it was put on top just now.
+pub type Current = (Map<String, Value>, bool);
 
 impl Library {
     /// How many drafts, and how many bytes of them, each number of kept sheets leaves outside; 0
@@ -591,7 +604,7 @@ impl Library {
             }
             let mut newest = id.to_string();
             for (other, rec) in state.in_order() {
-                if rec.kind == "final" && rec.parent == id {
+                if rec.kind == "final" && rec.parent == id && !rec.gone {
                     newest = other.clone();
                 }
             }
@@ -624,6 +637,50 @@ impl Library {
         })
     }
 
+    /// An older version put on top as the newest one, a copy of it: nothing is deleted, and what
+    /// stood on top stays a version. `id` is the picture itself or any version of it. The newest
+    /// version is answered as it is, with false. None when it is not there, or a variant.
+    pub fn make_current(&self, id: &str) -> Result<Option<Current>, Trouble> {
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        let copied = token();
+        let done = self.with(|state| {
+            let (Some(rec), Some((draft, listed))) = (state.live(id), super::versions(state, id)) else { return Ok(None) };
+            let Some(was) = listed.iter().find(|version| version["id"] == id) else { return Ok(None) };
+            if listed.last().is_some_and(|newest| newest["id"] == id) {
+                return Ok(Some((whole(rec), false)));
+            }
+            let mut record = whole(rec);
+            let from = if rec.is_draft() { draft.clone() } else { was["from"].as_str().unwrap_or(&draft).to_string() };
+            for key in ["early", "final", "last", "chosen", "binned"] {
+                record.shift_remove(key);
+            }
+            record.insert("restored".into(), json!({"of": id, "made": was["made"], "tool": was["tool"], "look": was["look"]}));
+            record.insert("id".into(), json!(copied));
+            record.insert("created".into(), json!(py::seconds_now()));
+            record.insert("picked".into(), json!(false));
+            record.insert("rejected".into(), json!(false));
+            record.insert("station".into(), json!("pick"));
+            record.insert("kind".into(), json!("final"));
+            record.insert("parent".into(), json!(draft));
+            record.insert("from".into(), json!(from));
+            for small in [false, true] {
+                let (old, new) = (picture_file(&self.folder, id, small), picture_file(&self.folder, &copied, small));
+                match std::fs::copy(old, new) {
+                    // The small one is made anew from the picture when it is asked for.
+                    Err(error) if !small => return Err(Trouble::Database(error.to_string())),
+                    _ => {}
+                }
+            }
+            let seq = next_seq(state)?;
+            save(state, vec![(copied.clone(), seq, record.clone())], &[])?;
+            Ok(Some((record, true)))
+        });
+        if done.is_err() {
+            remove_files(&self.folder, &copied);
+        }
+        done
+    }
+
     /// The records of a medium still there.
     pub fn of_medium(&self, medium: &str) -> Result<Vec<String>, Trouble> {
         self.with(|state| Ok(state.in_order().filter(|(_, rec)| rec.medium == medium && !rec.gone).map(|(id, _)| id.clone()).collect()))
@@ -644,8 +701,8 @@ impl Library {
                 .filter_map(|id| state.live(id).map(|rec| (id, rec)))
                 .map(|(id, rec)| {
                     let mut record = whole(rec);
-                    record.shift_remove("early");
-                    record.insert("binned".into(), serde_json::json!({"picked": rec.picked}));
+                    let early = record.shift_remove("early").unwrap_or(Value::Null);
+                    record.insert("binned".into(), serde_json::json!({"picked": rec.picked, "early": early}));
                     record.insert("picked".into(), Value::Bool(false));
                     record.insert("gone".into(), Value::Bool(true));
                     (id.clone(), rec.seq, record)
@@ -672,6 +729,9 @@ impl Library {
                     return None;
                 }
                 record.insert("picked".into(), was["picked"].clone());
+                if truthy(was.get("early")) {
+                    record.insert("early".into(), was["early"].clone());
+                }
                 record.shift_remove("gone");
                 Some((id, seq, record))
             }).collect())
@@ -711,6 +771,28 @@ impl Library {
                     };
                     let mut record = whole(rec);
                     record.get_mut("params")?.as_object_mut()?.insert("page".into(), json!({"project": comic, "number": next}));
+                    Some((id.clone(), rec.seq, record))
+                })
+                .collect();
+            if rows.is_empty() { Ok(()) } else { save(state, rows, &[]) }
+        })
+    }
+
+    /// The pictures kept from the pages of a comic, each with its page's number.
+    pub fn of_comic(&self, comic: &str) -> Result<Vec<(String, i64)>, Trouble> {
+        self.with(|state| Ok(state.in_order().filter_map(|(id, rec)| page_of(rec).filter(|(named, _)| *named == comic).map(|(_, number)| (id.clone(), number))).collect()))
+    }
+
+    /// These pictures are of these pages of `comic` from now on; None for a page that is gone.
+    pub fn link_pages(&self, comic: &str, pictures: &[(String, Option<i64>)]) -> Result<(), Trouble> {
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        self.with(|state| {
+            let rows: Vec<(String, i64, Map<String, Value>)> = pictures
+                .iter()
+                .filter_map(|(id, number)| {
+                    let rec = state.get(id)?;
+                    let mut record = whole(rec);
+                    record.get_mut("params")?.as_object_mut()?.insert("page".into(), json!({"project": comic, "number": number}));
                     Some((id.clone(), rec.seq, record))
                 })
                 .collect();

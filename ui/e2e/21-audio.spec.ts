@@ -9,6 +9,8 @@ test.describe.configure({ mode: 'serial' })
 const sounds = (page: import('@playwright/test').Page) => page.locator('[data-sound]')
 
 test('a sheet of songs is made with their words and kept apart from pictures', async ({ page, request }) => {
+  // The files before this one may have left sounds of their own.
+  const before = (await (await request.get('/nyxdiffusion/sounds')).json()).sheets.flatMap((sheet: { pictures: unknown[] }) => sheet.pictures).length
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.audio.form'))
   await open(page)
   await goTo(page, 'Audio')
@@ -24,7 +26,7 @@ test('a sheet of songs is made with their words and kept apart from pictures', a
   await page.getByRole('option', { name: 'E minor', exact: true }).click()
   await make.click()
   await settled(request)
-  await expect(sounds(page)).toHaveCount(2)
+  await expect(sounds(page)).toHaveCount(before + 2)
   // One player for all: starting the second stops the first.
   const audio = page.locator('main audio')
   await sounds(page).first().getByRole('button', { name: 'Play' }).click()

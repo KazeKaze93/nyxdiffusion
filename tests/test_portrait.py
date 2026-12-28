@@ -1,12 +1,11 @@
-"""Fix's Face: a face moved as a face in a film moves (nyxdiffusion/portrait.py), its routes and
-the films taken in from outside to move faces by."""
+"""Fix's Face: a face moved as a face in a film moves (nyxdiffusion/portrait.py) and its routes."""
 import os
 import shutil
-import struct
 import sys
 import tempfile
 import time
 import unittest
+import uuid
 
 import numpy as np
 from PIL import Image
@@ -199,10 +198,9 @@ class RoutesTest(unittest.TestCase):
     def film(self, works, sound=False, frames=12, name="face.mp4"):
         path = os.path.join(self.root, os.path.basename(name))
         write_film(path, frames=frames, sound=sound)
-        with open(path, "rb") as handle:
-            status, answer = works.answer_portrait_film(handle.read(), {"name": name})
-        self.assertEqual(status, 200, answer)
-        return answer["film"]
+        about = {"frames": frames, "fps": 12, "seconds": round(frames / 12.0, 2), "sound": sound}
+        params = {"prompt": os.path.splitext(os.path.basename(name))[0], "imported": name, "width": 48, "height": 32}
+        return works.library.add_video(path, video.frame_at(path, 0), params, uuid.uuid4().hex, about)
 
     def test_a_host_without_it_says_what_is_needed(self):
         host = FakeHost()
@@ -214,83 +212,6 @@ class RoutesTest(unittest.TestCase):
         status, answer = works.answer_portrait({"id": picture["id"], "film": film["id"]})
         self.assertEqual((status, answer["error"]), (400, Host.portrait_missing(host)))
         self.assertEqual(works.queue.list() if hasattr(works.queue, "list") else [], [])
-
-    def test_a_film_from_outside_is_taken_in(self):
-        works = self.works(FakeHost())
-        film = self.film(works, sound=True, frames=15, name="C:/phone/my face.MOV")
-        self.assertEqual((film["video"]["frames"], film["video"]["fps"], film["video"]["seconds"], film["video"]["sound"]),
-                         (15, 12, 1.25, True))
-        self.assertEqual((film["params"]["prompt"], film["params"]["imported"]), ("my face", "C:/phone/my face.MOV"))
-        self.assertEqual((film["width"], film["height"]), (48, 32))
-        path = works.video_file(film["id"])[0]
-        self.assertTrue(os.path.isfile(path))
-        import av
-
-        with av.open(path) as opened:
-            self.assertEqual(opened.streams.video[0].codec_context.name, "h264")
-            self.assertEqual(len(opened.streams.audio), 1)
-        # A film with no sound stays without one; the Video station lists both.
-        quiet = self.film(works, name="quiet.mp4")
-        self.assertFalse(quiet["video"]["sound"])
-        listed = [one["id"] for sheet in works.answer_videos()[1]["sheets"] for one in sheet["pictures"]]
-        self.assertEqual(sorted(listed), sorted([film["id"], quiet["id"]]))
-        # Nothing left behind.
-        self.assertFalse([name for name in os.listdir(works.library.images) if name.endswith((".taking", ".making.mp4", ".pictures.mp4"))])
-
-    def test_a_phone_s_film_is_taken_in_as_it_was_held(self):
-        """[VIDEO-061] A phone held upright writes a lying film and how far to turn it."""
-        import av
-
-        lying = os.path.join(self.root, "lying.mp4")
-        with av.open(lying, "w") as out:  # its left third red, the rest blue
-            stream = out.add_stream("libx264", rate=12)
-            stream.width, stream.height, stream.pix_fmt = 96, 64, "yuv420p"
-            picture = Image.new("RGB", (96, 64), (20, 20, 220))
-            picture.paste((220, 20, 20), (0, 0, 32, 64))
-            for _ in range(6):
-                out.mux(stream.encode(av.VideoFrame.from_image(picture)))
-            out.mux(stream.encode())
-        with open(lying, "rb") as handle:
-            film = handle.read()
-        one, less = 0x10000, 0xFFFF0000
-        works = self.works(FakeHost())
-        # The turn (clockwise) as the file's matrix says it; where the red side is then.
-        for matrix, size, red, blue in (((one, 0, 0, one), (96, 64), (10, 32), (80, 32)),
-                                        ((0, one, less, 0), (64, 96), (32, 10), (32, 80)),
-                                        ((less, 0, 0, less), (96, 64), (85, 32), (15, 32)),
-                                        ((0, less, one, 0), (64, 96), (32, 85), (32, 15))):
-            at = film.index(b"tkhd") + 4 + 40
-            a, b, c, d = matrix
-            turned = film[:at] + struct.pack(">9I", a, b, 0, c, d, 0, 0, 0, 0x40000000) + film[at + 36:]
-            status, answer = works.answer_portrait_film(turned, {"name": "phone.mov"})
-            self.assertEqual(status, 200, answer)
-            self.assertEqual((answer["film"]["width"], answer["film"]["height"]), size, matrix)
-            with av.open(works.video_file(answer["film"]["id"])[0]) as opened:
-                frame = next(opened.decode(video=0))
-                self.assertEqual((frame.width, frame.height, frame.rotation), size + (0,))
-                shown = frame.to_image()
-            self.assertGreater(shown.getpixel(red)[0], 150, matrix)
-            self.assertGreater(shown.getpixel(blue)[2], 150, matrix)
-
-    def test_a_file_that_is_no_film_is_refused(self):
-        works = self.works(FakeHost())
-        self.assertEqual(works.answer_portrait_film(b"", {"name": "x.mp4"}), (400, {"error": "That file is empty."}))
-        status, answer = works.answer_portrait_film(b"not a film at all", {"name": "x.mp4"})
-        self.assertEqual((status, answer["error"]), (400, "That file is not a readable video."))
-        buffer = os.path.join(self.root, "still.png")
-        Image.new("RGB", (8, 8)).save(buffer)
-        with open(buffer, "rb") as handle:
-            status, answer = works.answer_portrait_film(handle.read(), None)
-        self.assertEqual((status, answer["error"]), (400, "That file is a still picture, not a video."))
-        self.assertFalse([name for name in os.listdir(works.library.images) if name.endswith((".taking", ".making.mp4", ".pictures.mp4"))])
-
-    def test_only_the_first_minute_of_a_long_film_is_taken(self):
-        original = portrait.MOST_SECONDS
-        portrait.MOST_SECONDS = 0.5
-        self.addCleanup(setattr, portrait, "MOST_SECONDS", original)
-        works = self.works(FakeHost())
-        film = self.film(works, frames=20)
-        self.assertEqual(film["video"]["frames"], 6)
 
     def test_a_face_is_moved_as_the_film_moves(self):
         works = self.works(FakeHost())

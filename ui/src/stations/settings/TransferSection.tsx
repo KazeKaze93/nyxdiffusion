@@ -116,16 +116,6 @@ export function TransferSection() {
     }
     setBusy('')
   }
-  const disconnect = async (path: string) => {
-    setProblem('')
-    try {
-      await api.transferDisconnect(path)
-      await after()
-      if (look) setLook(await api.transferLook(look.folder))
-    } catch (error) {
-      setProblem((error as Error).message)
-    }
-  }
   return (
     <div className="flex flex-col gap-5">
       <h2 className="sr-only">{t('Transfer from WebUI')}</h2>
@@ -200,14 +190,10 @@ export function TransferSection() {
       {connected.length > 0 && (
         <section aria-label={t('Connected model folders')} className="flex flex-col gap-2 border-t pt-4">
           <h3 className="text-sm font-medium">{t('Connected model folders')}</h3>
-          <ul className="divide-y rounded-[6px] border bg-card">
-            {connected.map((path) => (
-              <li key={path} className="flex items-center gap-3 px-3 py-1.5 text-sm">
-                <span className="min-w-0 flex-1 break-all">{path}</span>
-                <Button variant="outline" size="sm" title={t('Its models are no longer listed here; the files stay where they are.')} onClick={() => void disconnect(path)}>{t('Disconnect')}</Button>
-              </li>
-            ))}
-          </ul>
+          <p className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+            <span className="min-w-0 flex-1 break-all">{connected.join(' · ')}</span>
+            <Button variant="outline" size="sm" onClick={() => useStore.getState().showSettings('modelFolders', '[data-setting="models-more"]')}>{t('Model folders')}</Button>
+          </p>
         </section>
       )}
     </div>
