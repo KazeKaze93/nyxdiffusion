@@ -411,16 +411,18 @@ The Video station makes short videos from text or pictures with a video model of
 - `Save as a wallpaper` and `Save as a scene wallpaper` make a folder for Wallpaper Engine; the scene has layers that move with the mouse.
 - `Voice`, with Wan 2.1 image to video (14B) and InfiniteTalk (`wan2.1_infiniteTalk_single` in `model_patches`, a `wav2vec2` encoder in `audio_encoders`), makes the picture speak or sing; `wan2.1_infiniteTalk_multi` lets two people of it speak in turn.
 - `Edit video` opens the editor: clips on a timeline, trimmed, sped up or slowed, with cuts or crossfades, music, titles, and a shape for Shorts or Reels. `Subtitles from speech` writes down what is said in the clips, in 30 languages, each line at its time; they can be mended, drawn into the video and saved as `.srt`. It is a download of 3.7 GB in `Settings › Optional models › Audio`. With music the picture can move to it: `Zoom closer`, `Flash` or `RGB split`, by the beat or by the loudness; the wave under the clips shows where and how strongly. Never more than three flashes a second.
+- `Add a video…`, in the station and in the editor, or a file dropped on the page takes in a video of your own, of any length: from a phone (upright), a camera or the screen. What the player shows as it is, is copied; the rest is written again as H.264, HDR in ordinary colours, 4K at most. The room on the disk and the memory are looked at first, and it can be stopped.
+- Beside the chosen video stand its model, steps, frames and words. `Use its prompt and settings` fills the form and names what is no longer here; `Copy all metadata` copies them as text.
 - On a 16 GB card at 864×480: MiniMax H3, two 3-second drafts with sound in about 70 s; Wan 2.1 1.3B, 2 s in 67 s; Wan 2.2 5B, 2 s in 37 s; LTX-Video 2B, 3 s in 21 s. Wan 2.2 14B at 640×640: 5 s in about 65 s with the pair of LoRAs, in 8 to 9 minutes with 20 steps. LTX-2.5 at 1280×704: 5 s with sound in 35 to 55 s, longer for the first; 10 s in 75 s, 15 s in about 2 minutes; 5 s at 1920×1088 in about 90 s, 15 s in nearly 7 minutes. On Windows the usual film needs 26 GB of memory, the page file included (what the card holds counts too); longer and larger ones need more, up to 41 GB, and the program says so before it starts. With more memory free it takes up to 37 GB and starts sooner.
 
 ## Audio
 
-The Audio station makes sounds and songs from words with an audio model of ComfyUI's core, the way ComfyUI's own template for that model makes them. It is in the rail when an audio model is on disk.
+The Audio station makes sounds and songs from words with an audio model of ComfyUI's core, the way ComfyUI's own template for that model makes them. Without a model it offers one to install; sounds of your own can be added and put under a video all the same.
 
 | Family | The model | Beside it | Made |
 |---|---|---|---|
 | Stable Audio Open 1.0 | `stable-audio-open-1.0` in `checkpoints`, its VAE inside | `t5-base` in `text_encoders` | sounds and music from words, 1 to 47 seconds; 50 steps, CFG 5 |
-| ACE-Step 1.5 | `acestep_v1.5_...` in `diffusion_models` | `qwen_0.6b_ace15` and `qwen_1.7b_ace15` (or `_4b_`) in `text_encoders`; `ace_1.5_vae` in `vae` | songs with words, or instrumentals, 10 to 240 seconds; tempo, key, metre and language; 8 steps |
+| ACE-Step 1.5 | `acestep_v1.5_...` in `diffusion_models` | `qwen_0.6b_ace15` and `qwen_1.7b_ace15` (or `_4b_`) in `text_encoders`; `ace_1.5_vae` in `vae`; nothing beside `ace_step_1.5_..._aio` in `checkpoints`, which has them inside | songs with words, or instrumentals, 10 to 240 seconds; tempo, key, metre and language; 8 steps |
 | ACE Music V1 Flash | `ace_music_v1_flash_...` in `checkpoints`, its text encoders and VAE inside | nothing | songs with words, or instrumentals, up to 10 minutes, 48 kHz stereo; it plans tempo, key and language itself from the style (name them there), writes a score, then the music; the length is a ceiling, the song may end sooner; 15 steps |
 | VoxCPM2 | its four files in `voxcpm`, 5 GB; `Settings › Optional models › Audio` or the Audio station downloads them | nothing | speech, 48 kHz, as long as the text; 10 steps, CFG 2 |
 | Supertonic 3 | its files in `speech`, 0.4 GB; downloaded the same way | nothing | speech, 44.1 kHz, in ten ready voices, on the processor; 8 steps |
@@ -437,13 +439,13 @@ The Audio station makes sounds and songs from words with an audio model of Comfy
 - OmniVoice, Qwen3-TTS and the engines of the last three rows run in a process of their own, with their packages from their own folder; it ends when the card is needed for something else. The last three rows run on [audio.cpp](https://github.com/0xShug0/audio.cpp), 40 MB, downloaded with the first of them: on any card with Vulkan, on Apple's with Metal.
 - `Speaks` under the text names the languages an engine is offered for: those that were heard to come out well. A text in letters it does not read is refused with a word about it. `Language` is there for the engines that want it named; `By the text` guesses it.
 - Say what it should sound like and, for a song, its words; then the duration and the seed, and for ACE-Step the tempo, the beats per bar, the key and the language.
-- Sounds come as rows with a player and their wave, newest first, and are saved as `.flac`. `Add a sound file` takes in one of your own, 256 MB at most.
+- Sounds come as rows with a player and their wave, newest first, and are saved as `.flac`. `Add a sound file` takes in one of your own, 256 MB at most. `How it was made` shows the model, the words, the tempo and the key, with `Use its prompt and settings` and `Copy all metadata`.
 - `Use this sound` in the Video station puts a sound under a video.
 - On a 16 GB card: Stable Audio, 10 s of rain in 10 s; ACE-Step 1.5, a song of 40 s in 13 s; ACE Music V1 Flash, a song of 40 s in 34 s; VoxCPM2, 33 s of speech in 19 s. Supertonic 3 on the processor, 42 s of speech in 4 s.
 
 ## 3D
 
-The 3D station makes a model of an object from one picture in work, the way ComfyUI's own template for the model makes it, and shows it in a viewer that turns. It is in the rail when a 3D model is on disk.
+The 3D station makes a model of an object from one picture in work, the way ComfyUI's own template for the model makes it, and shows it in a viewer that turns. Without a model it offers to install Hunyuan 3D 2.1 with the cut of the background, 7.3 GB; 3D models made before stay in sight.
 
 | Family | The model | Beside it | Made |
 |---|---|---|---|
@@ -457,7 +459,7 @@ The 3D station makes a model of an object from one picture in work, the way Comf
 - `Light` in the viewer is the studio's lamps or an HDRI around the model. `More light…` lists Poly Haven's free (CC0) HDRIs, searched by name and kind of place (outdoor, indoor, studio, skies, night); `Fetch it` at 1k (enough for light) or 2k (the place sharper behind the model) puts one into `hdri/` of the data folder, and the viewer says `Powered by Poly Haven` while one is used. Poly Haven is asked only when the list is opened.
 - Tried live on a 16 GB card: Hunyuan 3D 2.1, about 200 000 faces in 40 to 50 s; TRELLIS.2 with textures in 120 s at detail 1024 (510 s at 1536, hardly a difference to see). Made finer by Direct3D-V3 1.1 (int8): Hunyuan 49 s to `A little`, 234 s to `The most`; TRELLIS.2 179 s to `More`. Detail painted on the picture (a pattern) does not become relief; a clay or normal-map picture gives it most.
 
-Each model has a licence of its own, and NyxDiffusion downloads none of them: Hunyuan 3D's, for one, does not cover the EU, the UK and South Korea, and Stable Audio's is Stability AI's community licence.
+Each model has a licence of its own, named before a download: Hunyuan 3D's, for one, does not cover the EU, the UK and South Korea, and Stable Audio's is Stability AI's community licence.
 
 ## X/Y/Z plot
 
