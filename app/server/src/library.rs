@@ -856,7 +856,7 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
     let mut finished: HashMap<&str, (&str, &str)> = HashMap::new();
     for (id, rec) in state.in_order() {
         if rec.kind == "final" && rec.medium == medium && !rec.parent.is_empty() && !rec.gone {
-            finished.insert(rec.parent.as_str(), (id.as_str(), made_by(rec)));
+            finished.insert(rec.parent.as_str(), (id.as_str(), made_by(state, rec)));
         }
     }
     let mut ranks = [0usize; 2];
@@ -896,16 +896,32 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
         .collect()
 }
 
+/// The marks of the tools of Fix that are a version's own: one carries those of the version it was made
+/// from, whose params are `before` (None when that is not known). Nothing for one made by another tool
+/// since, which its "fixed" names.
+fn own_marks(params: &Map<String, Value>, before: Option<&Map<String, Value>>) -> Vec<&'static str> {
+    let marks: Vec<&str> = FIX_MARKS.iter().copied().filter(|mark| params.contains_key(*mark)).collect();
+    let own: Vec<&str> = marks.iter().copied().filter(|mark| before.and_then(|before| before.get(*mark)) != params.get(*mark)).collect();
+    if !own.is_empty() {
+        own
+    } else if truthy(params.get("fixed")) && before.is_some() {
+        Vec::new()
+    } else {
+        marks
+    }
+}
+
 /// What a version was made by last: "fixed", "lettered" or "finished" (Hires fix); "draft" for the
 /// picture itself put on top again (Library.make_current).
-fn made_by(rec: &Rec) -> &'static str {
+fn made_by(state: &State, rec: &Rec) -> &'static str {
     let empty = Map::new();
     let params = rec.params().unwrap_or(&empty);
     if rec.restored().is_some_and(|was| was.get("made").and_then(Value::as_str) == Some("draft")) {
         return "draft";
     }
     let fixed = params.get("fixed");
-    if FIX_MARKS.iter().any(|mark| params.contains_key(*mark)) {
+    let from = rec.from();
+    if !own_marks(params, state.live(&from).and_then(Rec::params)).is_empty() {
         "fixed"
     } else if fixed == Some(&Value::String(LETTERED.into())) {
         "lettered"
@@ -946,7 +962,7 @@ fn tray(state: &State) -> Vec<Value> {
         finals.insert(parent.clone(), id.clone());
         let fixed = params.get("fixed");
         let is_lettered = fixed == Some(&Value::String(LETTERED.into()));
-        let last = made_by(rec);
+        let last = made_by(state, rec);
         lasts.insert(parent.clone(), last);
         words.insert(parent.clone(), text_or_empty(params.get("prompt")));
         if !is_lettered {
@@ -961,7 +977,7 @@ fn tray(state: &State) -> Vec<Value> {
             let under = rec.restored().map(|_| rec.from()).and_then(|from| state.live(&from).map(|below| (from, below)));
             if let Some((from, below)) = under {
                 let itself = below.is_draft();
-                reached.insert(parent.clone(), if itself { "draft" } else { made_by(below) });
+                reached.insert(parent.clone(), if itself { "draft" } else { made_by(state, below) });
                 cleans.insert(parent.clone(), from);
                 match graded_of(state, below) {
                     Some(made) if !itself => graded.insert(parent.clone(), made),
@@ -1036,12 +1052,10 @@ fn versions(state: &State, id: &str) -> Option<(String, Vec<Value>)> {
         } else if index > 0 {
             let graded = params.get("adjust").and_then(Value::as_object).cloned().unwrap_or_default();
             let fixed = params.get("fixed");
-            let marks: Vec<&str> = FIX_MARKS.iter().copied().filter(|mark| params.contains_key(*mark)).collect();
-            if !marks.is_empty() {
-                let earlier = records[place[&source]].1.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
-                let own: Vec<&str> = marks.iter().copied().filter(|mark| earlier.get(*mark) != params.get(*mark)).collect();
+            let marks = own_marks(params, Some(records[place[&source]].1.get("params").and_then(Value::as_object).unwrap_or(&empty)));
+            if let Some(mark) = marks.last() {
                 made = "fixed";
-                tool = (if own.is_empty() { &marks } else { &own }).last().unwrap().to_string();
+                tool = mark.to_string();
             } else if fixed == Some(&Value::String(LETTERED.into())) {
                 made = "lettered";
             } else if fixed == Some(&Value::String(ADJUSTED.into())) {

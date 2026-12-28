@@ -74,6 +74,36 @@ test('[FIX-039] the version menu of the large view makes an older version the cu
   await expect(menu.getByRole('menuitem', { name: 'Make “Fixed · Crop” the current version' })).toBeVisible()
 })
 
+test('[FIX-043] Hires fix again from the menu: with the settings of now, from the picture it was first made from', async ({ page, request }) => {
+  const id = await picked(request, 'a stone bridge')
+  await open(page)
+  await results(page)
+  const tile = page.getByRole('main').getByRole('button', { name: /^Seed / }).first()
+  const panel = page.getByRole('dialog', { name: 'Hires fix' })
+  const press = async (name: string, scale: string) => {
+    await tile.click({ button: 'right' })
+    await page.getByRole('menuitem', { name, exact: true }).click()
+    await panel.getByRole('spinbutton', { name: 'Upscale by' }).fill(scale)
+    await page.keyboard.press('Tab')
+    await expect(panel).toContainText(`${896 * Number(scale)} × ${1152 * Number(scale)}`)
+    await panel.getByRole('button', { name: 'Hires fix', exact: true }).click()
+    await expect(panel).toHaveCount(0)
+    await settled(request)
+  }
+  const { finish } = await (await request.get('/nyxdiffusion/options')).json()
+  await press('Hires fix…', '2')
+  await expect.poll(async () => (await versionsOf(request, id)).length).toBe(2)
+  // Off the tray by now, and the tray empty: the settings are to be had all the same.
+  await expect(page.getByRole('button', { name: /^Hires fix: / })).toHaveCount(0)
+  await press('Hires fix again…', '1.5')
+  await expect.poll(async () => (await versionsOf(request, id)).length).toBe(3)
+  const [draft, first, second] = await versionsOf(request, id)
+  expect([first.from, second.from]).toEqual([draft.id, draft.id])
+  expect([first.width, second.width]).toEqual([draft.width * 2, draft.width * 1.5])
+  // The settings of Hires fix as they were, for the files after this one.
+  expect((await request.post('/nyxdiffusion/finish/settings', { data: { how: finish } })).ok()).toBe(true)
+})
+
 test('[FIX-040] a version deleted meanwhile is said, not made current', async ({ page, request }) => {
   const id = await picked(request, 'a quiet harbour')
   await page.route('**/nyxdiffusion/picture/current', (route) => route.fulfill({ status: 404, json: { error: 'That version is no longer in the library.' } }))

@@ -20,6 +20,7 @@ import { useStore } from '@/store'
 import type { Box, Finds, ReferenceCard, Stroke } from '@/types'
 import { t } from '@/lib/i18n'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
+import { PictureLoras } from '@/components/PictureLoras'
 import { VariantStrip } from '@/components/VariantStrip'
 import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
@@ -68,7 +69,7 @@ function store(key: string, value: unknown) {
 }
 const HEX = /^#[0-9a-f]{6}$/
 const isColours = (value: unknown): value is string[] => Array.isArray(value) && value.every((entry) => typeof entry === 'string' && HEX.test(entry))
-type Switches = { feather: number; inpaint: boolean }
+type Switches = { feather: number; inpaint: boolean; loras: boolean }
 /** The widest edge, in pixels, and the one the switch "Soft edges" of before stood for. */
 const MOST_FEATHER = 64
 const SOFT_EDGE = 24
@@ -76,7 +77,7 @@ const SOFT_EDGE = 24
 function storedSwitches(): Switches {
   const was = stored(SWITCHES_KEY, {}, (value): value is Record<string, unknown> => !!value && typeof value === 'object')
   const feather = typeof was.feather === 'number' && was.feather >= 0 ? Math.min(MOST_FEATHER, was.feather) : was.soft === true ? SOFT_EDGE : 0
-  return { feather, inpaint: was.inpaint === true }
+  return { feather, inpaint: was.inpaint === true, loras: was.loras !== false }
 }
 
 /** The colour of the picture shown at a pixel, read from the picture itself, not from the screen. */
@@ -317,6 +318,7 @@ export function RepaintStation() {
       ...(switches.feather ? { soft: true, blur: switches.feather } : {}),
       inpaint: switches.inpaint && canFit,
       take,
+      loras: switches.loras && !take,
       ...(faceMode && donor ? { face: donor, faceBox } : {}),
       ...(whole ? { mask: whole } : {}),
     })
@@ -731,6 +733,7 @@ export function RepaintStation() {
             <Switch className="mt-0.5" checked={switches.inpaint} onCheckedChange={(value) => setSwitch({ inpaint: value })} />
           </label>
         )}
+        {!take && picture && <PictureLoras picture={picture} checked={switches.loras} onChange={(loras) => setSwitch({ loras })} />}
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-1.5 border-t bg-card p-3">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">

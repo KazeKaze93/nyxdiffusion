@@ -1,12 +1,12 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { Box, Check, Copy, CopyPlus, Download, Film, FileOutput, Maximize2, MessageSquare, Undo2, Wand2, X } from 'lucide-react'
+import { Box, Check, Copy, CopyPlus, Download, Film, FileOutput, Maximize2, MessageSquare, Sparkles, Undo2, Wand2, X } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 
 import { openExport } from '@/components/ExportDialog'
 import { t } from '@/lib/i18n'
 import { copyText, parametersOf } from '@/lib/parameters'
 import { newestOf, savePictures } from '@/lib/saving'
-import { useStore } from '@/store'
+import { unfinished, useStore } from '@/store'
 
 /** Open the picture's menu where the right button was pressed. */
 export const menuOf = (id: string) => (event: MouseEvent) => {
@@ -32,7 +32,7 @@ export function PictureMenu() {
   })
   const films = useStore((state) => (state.options?.video?.models.length ?? 0) > 0)
   const shapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
-  const { mark, moreLike, sendTo, view } = useStore.getState()
+  const { mark, openFinish, moreLike, sendTo, view } = useStore.getState()
   const close = () => useStore.setState({ pictureMenu: null })
   const row = (icon: ReactNode, label: string, run: () => void, key?: string) => (
     <DropdownMenu.Item className={ROW} onSelect={run}>
@@ -73,6 +73,7 @@ export function PictureMenu() {
             {!picture.early && row(<Download />, t('Download'), () => void savePictures([picture]))}
             {!picture.early && row(<FileOutput />, t('Export…'), () => openExport([newestOf(picture)]))}
             {line}
+            {!page && !picture.early && row(<Sparkles />, unfinished(picture) ? t('Hires fix…') : t('Hires fix again…'), () => openFinish(picture.id))}
             {row(<Wand2 />, t('Send to Fix'), () => void sendTo(picture.id, 'fix'), 'F')}
             {!page && row(<MessageSquare />, t('Send to Letter'), () => void sendTo(picture.id, 'letter'))}
             {films && row(<Film />, t('Animate'), () => void sendTo(picture.id, 'video'))}

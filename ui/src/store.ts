@@ -263,13 +263,13 @@ interface State {
   fixTool: FixTool
   setFixTool: (tool: FixTool) => void
   /** Ask for variants of the picture in Fix on a larger canvas; gives the job's id, or null. */
-  extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean) => Promise<string | null>
+  extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean, loras: boolean) => Promise<string | null>
   /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
    * Strokes with a colour are colour hints, the others mark the spot. */
-  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; face?: string; faceBox?: Box; mask?: string }) => Promise<string | null>
+  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; loras?: boolean; face?: string; faceBox?: Box; mask?: string }) => Promise<string | null>
   /** Keep a variant of the picture in Fix. */
   /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
-  redraw: (prompt: string, strength: number, count: number) => Promise<string | null>
+  redraw: (prompt: string, strength: number, count: number, size?: 'model' | 'full') => Promise<string | null>
   /** A tool of Fix of an add-on run on the picture in Fix: its job's id, or null (the page says why). */
   fixAddon: (tool: string, settings: Record<string, unknown>, words: string, strokes: Stroke[], count: number) => Promise<string | null>
   /** Edit the picture in Fix with words, by an edit model: the job's id, or null. */
@@ -387,6 +387,11 @@ name`. */
   tryBeside: (asked: (MergeRecipe | string)[]) => Promise<string[]>
   moreLike: (id: string) => Promise<void>
   finishPicked: () => Promise<void>
+  /** One picture, whatever was made of it: from the version before its first Hires fix, never on top of an enlarged one. */
+  finishAgain: (id: string) => Promise<void>
+  /** The picture the settings of Hires fix are open for, '' for those picked; and them opened for one. */
+  finishFor: string
+  openFinish: (id: string) => void
   /** Finish every picture of a folder on the host's machine with the panel's settings; '' when
    * the job started, else the server's sentence. */
   finishFolder: (folder: string, prompt: string) => Promise<string>
@@ -1080,6 +1085,8 @@ export const useStore = create<State>((write, get, store) => {
           const was = before.find((entry) => entry.id === job.id)
           const otherwise = [
             job.notes?.gone && (job.kind === 'finish' ? t('The checkpoint {0} is not here: Hires fix used the one that is loaded.', job.notes.gone) : t('The checkpoint {0} is not here: the one that is loaded was used.', job.notes.gone)),
+            job.notes?.moved && t('It was cropped or outpainted since it was generated: Hires fix left out its regions and its pose.'),
+            job.notes?.loras_gone?.length && t('{0|LoRA|LoRAs} not here any more: {1}. It was drawn without {0|it|them}.', job.notes.loras_gone.length, job.notes.loras_gone.join(', ')),
             job.notes?.lost && t('A reference picture was deleted before this was made: it was made without it.'),
           ].filter(Boolean)
           if (otherwise.length && was && was.state !== job.state && job.state === 'done') {
@@ -1381,6 +1388,7 @@ ${one.name}`, one])) } }))
           ...(extra?.blur ? { blur: extra.blur } : {}),
           ...(extra?.inpaint ? { inpaint: true } : {}),
           ...(extra?.take ? { take: true } : {}),
+          ...(extra?.loras ? { loras: true } : {}),
           ...(extra?.face ? { face: extra.face, ...(extra.faceBox ? { face_box: extra.faceBox } : {}) } : {}),
           ...(extra?.mask ? { mask: extra.mask } : {}),
           ...(get().turbo ? { turbo: true } : {}),
@@ -1393,7 +1401,7 @@ ${one.name}`, one])) } }))
       }
     },
 
-    extend: async (sides, prompt, strength, count, inpaint) => {
+    extend: async (sides, prompt, strength, count, inpaint, loras) => {
       const id = get().fixing
       if (!id) return null
       try {
@@ -1404,6 +1412,7 @@ ${one.name}`, one])) } }))
           strength,
           count,
           ...(inpaint ? { inpaint: true } : {}),
+          ...(loras ? { loras: true } : {}),
           ...(get().turbo ? { turbo: true } : {}),
         })
         started(job)
@@ -1414,12 +1423,12 @@ ${one.name}`, one])) } }))
       }
     },
 
-    redraw: async (prompt, strength, count) => {
+    redraw: async (prompt, strength, count, size) => {
       const id = get().fixing
       if (!id) return null
       try {
         // A new seed each time, as Repaint has (-1).
-        const { job } = await api.redraw({ id, prompt, strength, count, seed: -1 })
+        const { job } = await api.redraw({ id, prompt, strength, count, seed: -1, ...(size === 'model' && { size }) })
         started(job)
         return job.id
       } catch (error) {
@@ -1551,8 +1560,8 @@ ${one.name}`, one])) } }))
     },
     openPanel: '',
     setOpenPanel: (panel, open) => {
-      if (open) set({ openPanel: panel })
-      else if (get().openPanel === panel) set({ openPanel: '' })
+      if (open) set({ openPanel: panel, finishFor: '' })
+      else if (get().openPanel === panel) set({ openPanel: '', finishFor: '' })
     },
     pinSheet: async (id) => {
       const before = get().pinned
@@ -2353,10 +2362,26 @@ ${one.name}`, one])) } }))
     finishPicked: async () => {
       const { tray, finish } = get()
       // What is finished already is not finished again by this button.
-      const ids = tray.filter((picture) => !picture.final).map((picture) => picture.id)
+      const ids = tray.filter(unfinished).map((picture) => picture.id)
       if (!finish || !ids.length) return
       try {
         started((await api.finish(ids, finish, get().turbo)).job)
+      } catch (error) {
+        fail(error)
+      }
+    },
+
+    finishFor: '',
+    openFinish: (id) => set({ finishFor: id, openPanel: 'finish' }),
+    finishAgain: async (id) => {
+      const { tray, find, finish, turbo } = get()
+      const picture = tray.find((entry) => entry.id === id) ?? find(id)
+      if (!finish) return
+      get().setOpenPanel('finish', false)
+      try {
+        // A draft goes the usual way: finished, it leaves the tray.
+        const again = !picture || !unfinished(picture)
+        started((await api.finish([id], finish, turbo, again)).job)
       } catch (error) {
         fail(error)
       }
@@ -2907,6 +2932,9 @@ useStore.subscribe((state) => {
 
 /** What went wrong, said in the page's line of messages. */
 export const fail = (error: unknown) => useStore.setState({ notice: '', error: error instanceof Error ? error.message : String(error) })
+
+/** Whether Hires fix is still to be made of a picture in the tray: nothing was made of it, or the picture itself is on top again. */
+export const unfinished = (picture: Picture) => !picture.final || picture.last === 'draft'
 
 /** What the page is told once an edit of `was` (its state before) is kept: the notice can put the version before back on top. */
 export function keptAs(was: Picture | undefined, tray: Picture[], notice: string = t('Kept.')) {

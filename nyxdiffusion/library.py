@@ -761,13 +761,9 @@ class Library(object):
                 finish = params.get("finish") if isinstance(params.get("finish"), dict) else {}
             elif index:
                 fixed = params.get("fixed")
-                marks = [mark for mark in ("repaint", "redraw", "instruct", "extend", "addon_tool") if mark in params]
+                marks = own_marks(params, records[place[source]].get("params") or {})
                 if marks:
-                    # A tool of Fix carries the marks of what it was made from: its own is the one
-                    # that version does not have as it is.
-                    before = records[place[source]].get("params") or {}
-                    own = [mark for mark in marks if before.get(mark) != params.get(mark)]
-                    made, tool = "fixed", (own or marks)[-1]
+                    made, tool = "fixed", marks[-1]
                 elif fixed == LETTERED:
                     made = "lettered"
                 elif fixed == ADJUSTED:
@@ -897,7 +893,7 @@ class Library(object):
             for record in records:
                 newest = finished.get(record["id"])
                 if medium == "picture":
-                    record["final"], record["last"] = (newest["id"], made_by(newest)) if newest else ("", "")
+                    record["final"], record["last"] = (newest["id"], made_by(newest, self._live(str(newest.get("from") or "")))) if newest else ("", "")
                 else:
                     record["finished"] = newest["id"] if newest else ""
         if limit is None:
@@ -960,7 +956,7 @@ class Library(object):
                     fixed = record["params"].get("fixed")
                     # A repainted, redrawn or extended picture carries the marks of the version it
                     # was made from, so its own mark is looked at first: all three are tools of Fix.
-                    lasts[record["parent"]] = made_by(record)
+                    lasts[record["parent"]] = made_by(record, self._live(str(record.get("from") or "")))
                     words[record["parent"]] = str(record["params"].get("prompt") or "")
                     # An older lettered version put on top again: what it was lettered from is what is lettered anew.
                     under = self._live(str(record.get("from") or "")) if fixed == LETTERED and restored(record) else None
@@ -970,7 +966,7 @@ class Library(object):
                     if clean is not None:
                         itself = clean.get("kind", "draft") == "draft"
                         cleans[record["parent"]] = clean["id"]
-                        reached[record["parent"]] = "draft" if itself else made_by(clean)
+                        reached[record["parent"]] = "draft" if itself else made_by(clean, self._live(str(clean.get("from") or "")))
                         made = None if itself else graded_of(clean)
                         if made is not None:
                             source = str(made.get("from") or "")
@@ -1102,15 +1098,25 @@ def restored(record):
     return was if isinstance(was, dict) else None
 
 
-def made_by(record):
-    # type: (Dict[str, Any]) -> str
+def own_marks(params, before):
+    # type: (Dict[str, Any], Optional[Dict[str, Any]]) -> List[str]
+    """The marks of the tools of Fix that are a version's own: one carries those of the version it was made from,
+    whose params are `before` (None when that is not known). Nothing for one made by another tool since, which
+    its "fixed" names."""
+    marks = [mark for mark in ("repaint", "redraw", "instruct", "extend", "addon_tool") if mark in params]
+    own = [mark for mark in marks if (before or {}).get(mark) != params.get(mark)]
+    return own or ([] if params.get("fixed") and before is not None else marks)
+
+
+def made_by(record, before=None):
+    # type: (Dict[str, Any], Optional[Dict[str, Any]]) -> str
     """What a version was made by last: "fixed", "lettered" or "finished" (Hires fix); "draft" for the picture
-    itself put on top again."""
+    itself put on top again. `before`: the version it was made from."""
     if (restored(record) or {}).get("made") == "draft":
         return "draft"
     params = record["params"]
     fixed = params.get("fixed")
-    return "fixed" if FIX_MARKS.intersection(params) else "lettered" if fixed == LETTERED else "fixed" if fixed else "finished"
+    return "fixed" if own_marks(params, before["params"] if before else None) else "lettered" if fixed == LETTERED else "fixed" if fixed else "finished"
 
 
 def survives_pruning(record, parents):

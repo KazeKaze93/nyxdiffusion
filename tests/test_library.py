@@ -60,6 +60,25 @@ class VersionsTest(unittest.TestCase):
         self.assertEqual(self.listed(adjusted), (draft, expected))
         self.assertIsNone(self.library.versions("nope"))
 
+    def test_another_tool_after_inpaint_is_named_as_itself(self):
+        """[FIX-044] A version carries the marks of what it was made from: cropped, adjusted or lettered after Inpaint
+        it was named Inpaint, and the tray lost the lettering."""
+        add = self.library.add
+        draft = add(picture(), {"seed": 3}, "sheet")["id"]
+        self.library.mark(draft, {"picked": True})
+        mark = {"repaint": {"seed": 5}}
+        inpainted = add(picture(), dict(mark, seed=3), "sheet", parent=draft, kind="final", made_from=draft)["id"]
+        cropped = add(picture(), dict(mark, seed=3, fixed="frame"), "sheet", parent=draft, kind="final", made_from=inpainted)["id"]
+        lettered = add(picture(), dict(mark, seed=3, fixed="letter"), "sheet", parent=draft, kind="final", made_from=cropped)["id"]
+        self.assertEqual([entry[1:3] for entry in self.listed(draft)[1]], [("draft", ""), ("fixed", "repaint"), ("fixed", "frame"), ("lettered", "")])
+        tray = self.library.tray()[0]
+        self.assertEqual((tray["last"], tray["relettering"], tray["clean"]), ("lettered", False, cropped))
+        self.assertEqual(self.library.sheets()[0]["pictures"][0]["last"], "lettered")
+        # Inpainted over the lettering, with a mark of its own: Inpaint again.
+        add(picture(), {"repaint": {"seed": 6}, "seed": 3, "fixed": "letter"}, "sheet", parent=draft, kind="final", made_from=lettered)
+        self.assertEqual([entry[1:3] for entry in self.listed(draft)[1]][-1], ("fixed", "repaint"))
+        self.assertEqual(self.library.tray()[0]["last"], "fixed")
+
     def test_a_version_taken_away_drops_out_and_what_was_made_from_it_falls_back(self):
         draft, finished, anatomy, adjusted, lettered = self.chain()
         # Taken back on another host, say: its record is gone from the index.

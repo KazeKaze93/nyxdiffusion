@@ -431,13 +431,13 @@ class SameAnswersTest(Both):
                 library.close()
 
         first, before = seen()
-        self.assertEqual([one["made"] for one in first], ["draft", "finished", "fixed", "fixed", "lettered"])
+        self.assertEqual([one["made"] for one in first], ["draft", "finished", "fixed", "adjusted", "lettered"])
         self.assertEqual((before["last"], before["clean"]), ("lettered", ids["adjusted"]))
         # The newest is left as it is.
         status, answer = current(ids["lettered"])
         self.assertEqual((status, answer["made"], answer["picture"]["id"]), (200, False, ids["lettered"]))
         was = first
-        for name, made, last, reached in (("adjusted", "fixed", "fixed", "fixed"), ("lettered", "lettered", "lettered", "fixed"),
+        for name, made, last, reached in (("adjusted", "adjusted", "fixed", "fixed"), ("lettered", "lettered", "lettered", "fixed"),
                                           ("draft", "draft", "draft", "draft"), ("finished", "finished", "finished", "finished"),
                                           ("repainted", "fixed", "fixed", "fixed")):
             status, answer = current(ids[name])
@@ -460,7 +460,7 @@ class SameAnswersTest(Both):
         for odd in (gone, variant, "nope", "", None, 5):
             self.assertEqual(current(odd)[0], 404, odd)
         # A picture with no versions is its own newest.
-        alone = ids["drafts"][-1]
+        alone = ids["early"]
         self.assertEqual((current(alone)[0], current(alone)[1]["made"]), (200, False))
 
     def test_a_pinned_sheet_on_both(self):
