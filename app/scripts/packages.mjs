@@ -1,9 +1,10 @@
 // Whether a build made the packages it should: one of each kind, of this version, neither empty
 // nor swollen, with what the app cannot start without in it.
 //
-//   node scripts/packages.mjs KIND... [--bundle FOLDER]      KIND: nsis, appimage, deb
+//   node scripts/packages.mjs KIND... [--bundle FOLDER] [--listing FILE]      KIND: nsis, appimage, deb
 //
 // Looks inside with what each system has: 7z (nsis), dpkg-deb (deb), the AppImage itself.
+// --listing: what that tool said, kept in a file, where the tool is not there.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -12,8 +13,9 @@ import { fileURLToPath } from 'node:url'
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
-const at = args.indexOf('--bundle')
-const bundle = path.resolve(at < 0 ? path.join(app, 'src-tauri', 'target', 'release', 'bundle') : args.splice(at, 2)[1])
+const given = (name, usual) => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : usual)
+const bundle = path.resolve(given('--bundle', path.join(app, 'src-tauri', 'target', 'release', 'bundle')))
+const listing = given('--listing', '')
 const { version } = JSON.parse(fs.readFileSync(path.join(app, 'src-tauri', 'tauri.conf.json'), 'utf8'))
 
 const MB = 1024 * 1024
@@ -26,7 +28,7 @@ if (!page) {
 }
 const always = ['nyxdiffusion/engine.py', 'ui/dist/index.html', `ui/dist/${page}`, 'core/nodes.py', 'LICENSE', 'SOURCES.md']
 const linux = [...always, 'uv/uv', 'ffmpeg/bin/ffmpeg', 'python-linux.lock', 'python-cpu-linux.lock'].map((one) => `/code/${one}`)
-const run = (program, given, cwd) => execFileSync(program, given, { cwd, encoding: 'utf8', maxBuffer: 256 * MB, stdio: ['ignore', 'pipe', 'inherit'] })
+const run = (program, words, cwd) => (listing ? fs.readFileSync(listing, 'utf8') : execFileSync(program, words, { cwd, encoding: 'utf8', maxBuffer: 256 * MB, stdio: ['ignore', 'pipe', 'inherit'] }))
 
 const KINDS = {
   nsis: {

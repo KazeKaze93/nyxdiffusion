@@ -3,8 +3,10 @@
 // signatures, and the sha256 of each list of Python packages (`python`), by which the app tells
 // before an update whether its first start will download packages again.
 //
-//   node scripts/latest.mjs [--notes FILE] [--url BASE] [--bundle FOLDER] [--out FILE]
+//   node scripts/latest.mjs [--notes FILE] [--url BASE] [--bundle FOLDER] [--out FILE] [--require PLATFORMS]
 //
+// --require names the platforms a release must have, by commas (windows-x86_64,linux-x86_64,
+// linux-x86_64-deb): without one of them, or without its signature, nothing is written.
 // Run it after `npx tauri build`, on the same files: the lists are hashed as they were shipped.
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -30,6 +32,11 @@ for (const [platform, folder, ending] of [
   const names = fs.existsSync(path.join(bundle, folder)) ? fs.readdirSync(path.join(bundle, folder)) : []
   const name = names.find((one) => one.includes(`_${version}_`) && one.endsWith(ending) && names.includes(`${one}.sig`))
   if (name) platforms[platform] = { signature: fs.readFileSync(path.join(bundle, folder, `${name}.sig`), 'utf8').trim(), url: `${base}/${encodeURIComponent(name)}` }
+}
+const missing = given('--require', '').split(',').filter((one) => one && !platforms[one])
+if (missing.length) {
+  console.error(`No signed package of ${version} in ${bundle} for ${missing.join(', ')}: latest.json is not written.`)
+  process.exit(1)
 }
 if (!Object.keys(platforms).length) {
   console.error(`No signed installer of ${version} in ${bundle}: build it first, with the updater's key.`)

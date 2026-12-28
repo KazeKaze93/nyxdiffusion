@@ -1,0 +1,354 @@
+"""The scripts a release is made with (app/scripts: versions, latest, verify, released,
+packages, smoke, appimage-tools): each passes what is right and stops at what is wrong, in a copy of the files they
+read, with no key of the project and nothing from the network."""
+import base64
+import functools
+import hashlib
+import http.server
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import threading
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NODE = shutil.which("node")
+COPIED = ["pyproject.toml", "app/package.json", "app/package-lock.json", "app/appimage-tools.json", "app/src-tauri/tauri.conf.json", "app/src-tauri/Cargo.toml",
+          "app/src-tauri/Cargo.lock", "app/server/Cargo.toml", "app/server/Cargo.lock", "app/python/python.lock", "app/python/python-linux.lock"]
+PLATFORMS = "windows-x86_64,linux-x86_64,linux-x86_64-deb"
+PACKAGES = ["nsis/NyxDiffusion_%s_x64-setup.exe", "appimage/NyxDiffusion_%s_amd64.AppImage", "deb/NyxDiffusion_%s_amd64.deb"]
+# minisign's own form, as `tauri signer` writes it: `keys FILE` or `sign KEYS FILE VERSION`.
+SIGNER = r"""
+const c = require('crypto'), fs = require('fs')
+const [, how, keys, file, version] = process.argv
+const b64 = (...parts) => Buffer.concat(parts.map((one) => Buffer.from(one))).toString('base64')
+if (how === 'keys') {
+  const { publicKey, privateKey } = c.generateKeyPairSync('ed25519'), id = c.randomBytes(8)
+  const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(12)
+  fs.writeFileSync(keys, JSON.stringify({ id: id.toString('hex'), key: privateKey.export({ format: 'pem', type: 'pkcs8' }) }))
+  fs.writeFileSync(keys + '.pub', b64('untrusted comment: minisign public key\n' + b64('Ed', id, raw) + '\n'))
+} else {
+  const { id, key } = JSON.parse(fs.readFileSync(keys, 'utf8'))
+  const signature = c.sign(null, c.createHash('blake2b512').update(fs.readFileSync(file)).digest(), key)
+  const comment = 'timestamp:1\tfile:x' + (version ? '\tversion:' + version : '')
+  fs.writeFileSync(file + '.sig', b64(`untrusted comment: signature\n${b64('ED', Buffer.from(id, 'hex'), signature)}\ntrusted comment: ${comment}\n${c.sign(null, Buffer.concat([signature, Buffer.from(comment)]), key).toString('base64')}\n`))
+}
+"""
+
+
+@unittest.skipUnless(NODE, "node is not here")
+class ReleaseScriptsTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-release-")
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        for name in COPIED:
+            os.makedirs(os.path.dirname(self.at(name)), exist_ok=True)
+            shutil.copy(os.path.join(ROOT, name), self.at(name))
+        shutil.copytree(os.path.join(ROOT, "app", "scripts"), self.at("app/scripts"))
+        self.write("ui/dist/index.html", '<script src="/assets/index-Ab_1-x.js"></script>')
+        with open(self.at("app/src-tauri/tauri.conf.json"), encoding="utf-8") as handle:
+            self.version = json.load(handle)["version"]
+        self.bundle = self.at("bundle")
+
+    def at(self, name):
+        return os.path.join(self.folder, *name.split("/"))
+
+    def write(self, name, text):
+        os.makedirs(os.path.dirname(self.at(name)), exist_ok=True)
+        with open(self.at(name), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+
+    def change(self, name, before, after):
+        with open(self.at(name), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn(before, text)
+        self.write(name, text.replace(before, after, 1))
+
+    def served(self):
+        """The address the folder served/ is given out at."""
+        class Quiet(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+        os.makedirs(self.at("served"), exist_ok=True)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=self.at("served")))
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return "http://127.0.0.1:%d/" % server.server_port
+
+    def run_node(self, *args):
+        done = subprocess.run([NODE, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        return done.returncode, done.stdout + done.stderr
+
+    def script(self, name, *args):
+        return self.run_node(self.at("app/scripts/%s.mjs" % name), *args)
+
+    def passes(self, name, *args):
+        code, said = self.script(name, *args)
+        self.assertEqual(code, 0, said)
+        return said
+
+    def stops(self, why, name, *args):
+        code, said = self.script(name, *args)
+        self.assertEqual(code, 1, said)
+        self.assertIn(why, said)
+
+    def signed(self, *without, keys="keys", version=None):
+        """The three packages under bundle/, signed by the key in `keys`."""
+        if not os.path.exists(self.at(keys)):
+            self.assertEqual(self.run_node("-e", SIGNER, "keys", self.at(keys))[0], 0)
+        for one in PACKAGES:
+            name = "bundle/" + one % self.version
+            self.write(name, "the package " + name)
+            if one.split("/")[0] not in without:
+                code, said = self.run_node("-e", SIGNER, "sign", self.at(keys), self.at(name), self.version if version is None else version)
+                self.assertEqual(code, 0, said)
+
+    # versions.mjs
+
+    def test_the_version_is_one_everywhere(self):
+        self.assertEqual(self.passes("versions").strip(), self.version)
+        self.assertEqual(self.passes("versions", "v" + self.version).strip(), self.version)
+
+    def test_a_tag_of_another_version_is_refused(self):
+        for tag in ("v99.0.0", self.version, "v%s-beta" % self.version):
+            self.stops("The tag is " + tag, "versions", tag)
+
+    def test_each_place_left_behind_is_named(self):
+        line = 'version = "%s"' % self.version
+        for name, before, after in [
+            ("app/package.json", '"version": "%s"' % self.version, '"version": "99.0.0"'),
+            ("app/package-lock.json", '"version": "%s"' % self.version, '"version": "99.0.0"'),
+            ("pyproject.toml", line, 'version = "99.0.0"'),
+            ("app/server/Cargo.toml", line, 'version = "99.0.0"'),
+            ("app/src-tauri/Cargo.toml", line, 'version = "99.0.0"'),
+        ]:
+            with self.subTest(name):
+                self.change(name, before, after)
+                self.stops(name + " says 99.0.0", "versions")
+                self.change(name, after, before)
+        for name in ("app/server/Cargo.lock", "app/src-tauri/Cargo.lock"):
+            with self.subTest(name):
+                crate = 'name = "nyxd-server"\n'
+                self.change(name, crate + line, crate + 'version = "99.0.0"')
+                self.stops(name + ", nyxd-server says 99.0.0", "versions")
+                self.change(name, crate + 'version = "99.0.0"', crate + line)
+
+    # latest.mjs
+
+    def latest(self, *more):
+        return ("latest", "--bundle", self.bundle, "--out", self.at("latest.json"), *more)
+
+    def test_rel_001_a_platform_that_is_missing_stops_the_release(self):
+        """[REL-001] Without the signature of one package latest.json was written without it."""
+        for kind, platform in (("nsis", "windows-x86_64"), ("appimage", "linux-x86_64"), ("deb", "linux-x86_64-deb")):
+            with self.subTest(kind):
+                shutil.rmtree(self.bundle, True)
+                self.signed(kind)
+                self.stops("for %s:" % platform, *self.latest("--require", PLATFORMS))
+                self.assertFalse(os.path.exists(self.at("latest.json")))
+
+    def test_latest_names_every_package_and_the_locks_as_they_are(self):
+        self.signed()
+        self.write("notes.md", "What is new\n")
+        self.passes(*self.latest("--require", PLATFORMS, "--notes", self.at("notes.md")))
+        with open(self.at("latest.json"), encoding="utf-8") as handle:
+            latest = json.load(handle)
+        self.assertEqual((latest["version"], latest["notes"], ",".join(latest["platforms"])), (self.version, "What is new", PLATFORMS))
+        self.assertTrue(latest["platforms"]["linux-x86_64-deb"]["url"].endswith("/v%s/NyxDiffusion_%s_amd64.deb" % (self.version, self.version)))
+        with open(self.at("app/python/python.lock"), "rb") as handle:
+            self.assertEqual(latest["python"]["python.lock"], hashlib.sha256(handle.read()).hexdigest())
+
+    def test_rel_002_the_locks_are_the_same_bytes_on_every_system(self):
+        """[REL-002] A lock with CRLF from Windows and LF from Linux are two lists to the app."""
+        done = subprocess.run(["git", "check-attr", "eol", "--", "app/python/python.lock", "app/python/python-cpu-linux.lock"], cwd=ROOT, capture_output=True, text=True)
+        if done.returncode:
+            self.skipTest("not a git checkout")
+        self.assertEqual([line.split(": ")[-1] for line in done.stdout.splitlines()], ["lf", "lf"])
+
+    # verify.mjs
+
+    def verify(self, *more, keys="keys"):
+        return ("verify", self.bundle, "--pubkey", self.at(keys + ".pub"), *more)
+
+    def test_signatures_that_fit(self):
+        self.signed()
+        self.assertEqual(self.passes(*self.verify()).count("fits, " + self.version), 3)
+        self.passes(*self.latest())
+        self.assertEqual(self.passes(*self.verify("--latest", self.at("latest.json"), "--version", self.version)).count("fits"), 3)
+
+    def test_rel_003_what_the_installed_app_would_refuse_is_refused(self):
+        """[REL-003] `tauri signer sign` signs with any key and says nothing."""
+        self.signed()
+        self.stops("signed with another key", "verify", self.bundle)  # the project's own key is asked for
+        self.assertEqual(self.run_node("-e", SIGNER, "keys", self.at("other"))[0], 0)
+        self.stops("signed with another key", *self.verify(keys="other"))
+        self.stops("signed for version %s, not 99.0.0" % self.version, *self.verify("--version", "99.0.0"))
+        self.signed(version="")
+        self.stops("signed for version (none)", *self.verify())
+        self.signed()
+        package = "bundle/" + PACKAGES[2] % self.version
+        self.write(package, "another file")
+        self.stops("the signature is not of this file", *self.verify())
+        self.write(package + ".sig", "bm90aGluZw==")
+        self.stops("its signature cannot be read", *self.verify())
+        os.remove(self.at(package + ".sig"))
+        self.stops("it has no signature", *self.verify())
+
+    def test_a_changed_comment_or_key_under_the_same_id_is_refused(self):
+        self.signed()
+        self.passes(*self.verify())
+        with open(self.at("bundle/" + PACKAGES[0] % self.version) + ".sig", encoding="utf-8") as handle:
+            text = base64.b64decode(handle.read()).decode()
+        self.write("bundle/" + PACKAGES[0] % self.version + ".sig", base64.b64encode(text.replace("version:" + self.version, "version:99.0.0").encode()).decode())
+        self.stops("the signature's comment was changed", *self.verify("--version", "99.0.0"))
+
+    def test_a_folder_without_packages_is_no_pass(self):
+        os.makedirs(self.bundle)
+        self.assertEqual(self.run_node("-e", SIGNER, "keys", self.at("keys"))[0], 0)
+        self.stops("No package in", *self.verify())
+
+    def test_latest_that_names_a_file_that_is_not_there(self):
+        self.signed()
+        self.passes(*self.latest())
+        os.remove(self.at("bundle/" + PACKAGES[1] % self.version))
+        self.stops("the file is not there", *self.verify("--latest", self.at("latest.json")))
+        self.stops("latest.json is of " + self.version, *self.verify("--latest", self.at("latest.json"), "--version", "99.0.0"))
+
+    # released.mjs
+
+    def test_a_published_release_is_taken_as_the_app_takes_it(self):
+        self.signed()
+        address = self.served()
+        self.passes("latest", "--bundle", self.bundle, "--out", self.at("served/latest.json"), "--url", address)
+        names = [one.split("/")[1] % self.version for one in PACKAGES]
+        sums = []
+        for one, name in zip(PACKAGES, names):
+            shutil.copy(self.at("bundle/" + one % self.version), self.at("served/" + name))
+            with open(self.at("served/" + name), "rb") as handle:
+                sums.append("%s  %s\n" % (hashlib.sha256(handle.read()).hexdigest(), name))
+        got = ("released", address + "latest.json", self.at("got"))
+        self.stops("SHA256SUMS answered 404", *got)
+        self.write("served/SHA256SUMS", "".join(sums))
+        self.assertEqual(self.passes(*got).count("as in SHA256SUMS"), 3)
+        self.passes("verify", self.at("got"), "--latest", self.at("got/latest.json"), "--pubkey", self.at("keys.pub"))
+        self.write("served/" + names[0], "another file")
+        self.stops(names[0] + ": not what SHA256SUMS says", *got)
+        self.stops("the signature is not of this file", "verify", self.at("got"), "--latest", self.at("got/latest.json"), "--pubkey", self.at("keys.pub"))
+        os.remove(self.at("served/" + names[2]))
+        self.stops(names[2] + " answered 404", *got)
+
+    # packages.mjs
+
+    def deb(self, megabytes=61, version=None, without=""):
+        name = self.at("bundle/" + PACKAGES[2] % (version or self.version))
+        os.makedirs(os.path.dirname(name), exist_ok=True)
+        with open(name, "wb") as handle:
+            handle.truncate(megabytes * 1024 * 1024)
+        inside = ["usr/bin/nyxdiffusion"] + ["usr/lib/NyxDiffusion/code/" + one for one in (
+            "nyxdiffusion/engine.py", "ui/dist/index.html", "ui/dist/assets/index-Ab_1-x.js", "core/nodes.py", "LICENSE", "SOURCES.md", "uv/uv", "ffmpeg/bin/ffmpeg", "python-linux.lock", "python-cpu-linux.lock")]
+        self.write("listing.txt", "".join("-rw-r--r-- 0/0 12 2026-12-28 01:00 ./%s\n" % one for one in inside if not without or not one.endswith(without)))
+        return ("packages", "deb", "--bundle", self.bundle, "--listing", self.at("listing.txt"))
+
+    def test_a_whole_package_passes(self):
+        self.assertIn("whole", self.passes(*self.deb()))
+
+    def test_a_package_that_lacks_something_is_refused(self):
+        for lost in ("core/nodes.py", "uv/uv", "assets/index-Ab_1-x.js", "python-cpu-linux.lock"):
+            with self.subTest(lost):
+                self.stops(lost, *self.deb(without=lost))
+
+    def test_a_package_missing_doubled_or_of_another_version_or_size(self):
+        self.stops("found nothing", "packages", "deb", "--bundle", self.bundle)
+        self.stops("0.0 MB", *self.deb(megabytes=0))
+        self.stops("301.0 MB", *self.deb(megabytes=301))
+        self.deb()
+        self.stops("is wanted, found", *self.deb(version="99.0.0"))
+        self.stops("not a kind", "packages", "rpm")
+        self.stops("Which packages?", "packages")
+
+    # appimage-tools.mjs
+
+    def test_the_appimage_tools_are_checked(self):
+        self.write("served/tool", "a tool")
+        address = self.served()
+        with open(self.at("app/appimage-tools.json"), encoding="utf-8") as handle:
+            pins = json.load(handle)
+        right = hashlib.sha256(b"a tool").hexdigest()
+        pins["files"] = {"some/Tool.AppImage": {"url": address + "tool", "sha256": right}}
+        self.write("app/appimage-tools.json", json.dumps(pins))
+        self.passes("appimage-tools", self.at("cache"))
+        self.write("cache/some/Tool.AppImage", "a tool of somebody else")  # one in the cache is checked too
+        self.passes("appimage-tools", self.at("cache"))
+        with open(self.at("cache/some/Tool.AppImage"), "rb") as handle:
+            self.assertEqual(handle.read(), b"a tool")
+        self.write("served/tool", "a newer tool")
+        self.passes("appimage-tools", self.at("cache"))
+        self.stops("app/appimage-tools.json says " + right, "appimage-tools", self.at("empty"))
+        self.assertFalse(os.path.exists(self.at("empty/some/Tool.AppImage")))
+        self.change("app/appimage-tools.json", '"tauri": "', '"tauri": "0.')
+        self.stops("are those of Tauri 0.", "appimage-tools", self.at("cache"))
+
+    # smoke.mjs
+
+    def app(self, body):
+        """A stand-in for the app: `body` runs with `log(text)`, `serve(script)`, `root` and `settings`."""
+        self.write("app.py", textwrap.dedent("""
+            import http.server, os, subprocess, sys, threading, time, tomllib
+            root = os.environ["NYXDIFFUSION_ROOT"]
+            with open(os.path.join(root, "settings.toml"), "rb") as handle:
+                settings = tomllib.load(handle)
+            os.makedirs(os.path.join(root, "Logs"))
+            def log(text):
+                with open(os.path.join(root, "Logs", "shell.log"), "a") as handle:
+                    handle.write("12:00:00 " + text + "\\n")
+            def serve(script=True):
+                class Page(http.server.BaseHTTPRequestHandler):
+                    def do_GET(self):
+                        body = b'<script src="/assets/index-a.js">' if self.path == "/" else b"{}"
+                        self.send_response(200 if script or self.path != "/assets/index-a.js" else 404)
+                        self.end_headers()
+                        self.wfile.write(body)
+                    def log_message(self, *_): pass
+                server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                return server.server_port
+        """) + textwrap.dedent(body))
+        return sys.executable, self.at("app.py")
+
+    def test_an_app_that_comes_up(self):
+        said = self.passes("smoke", *self.app("""
+            assert os.path.isdir(settings["models"]["root"]) and settings["models"]["layout"] == "comfyui" and settings["engine"]["port"] != 8190
+            port = serve()
+            log("engine ready on port %d, the page at http://127.0.0.1:%d/" % (port, port))
+            time.sleep(60)
+        """))
+        self.assertIn("the app came up and ended whole", said)
+
+    def test_an_app_that_does_not(self):
+        self.stops("the app ended by itself (3)", "smoke", *self.app("log('oh no'); sys.exit(3)"))
+        self.stops("no engine after", "smoke", "--minutes", "0.03", *self.app("time.sleep(60)"))
+        self.stops("could not be started", "smoke", self.at("nothing-here"))
+        self.stops("no page at", "smoke", *self.app("""
+            port = serve(script=False)
+            log("engine ready on port %d, the page at http://127.0.0.1:%d/" % (port, port))
+            time.sleep(60)
+        """))
+
+    def test_an_engine_left_behind_is_found(self):
+        self.stops("the engine was still there", "smoke", *self.app("""
+            engine = "import socket, time; s = socket.create_server(('127.0.0.1', 0)); print(s.getsockname()[1], flush=True); time.sleep(40)"
+            how = {"start_new_session": True} if os.name != "nt" else {}
+            left = subprocess.Popen([sys.executable, "-c", engine], stdout=subprocess.PIPE, text=True, **how)
+            log("engine ready on port %d, the page at http://127.0.0.1:%d/" % (int(left.stdout.readline()), serve()))
+            time.sleep(60)
+        """))
+
+
+if __name__ == "__main__":
+    unittest.main()

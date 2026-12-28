@@ -1,0 +1,129 @@
+# The tests on Linux, which the project's own machine does not run: Rust, Python and, by hand or on
+# a branch with `page` in its name, the page's. Started by hand or by a branch ci/**; no gate of a
+# release. Nothing here starts from a pull request, and it has no secret.
+name: linux-check
+
+on:
+  push:
+    branches: ['ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-check-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE: 24
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  rust:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE }}
+          package-manager-cache: false
+      - name: Rust and Tauri's packages
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal -c clippy
+          rustup default 1.100.1
+          sudo apt-get update -q
+          sudo apt-get install -y -q libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: What the app ships
+        run: for one in core uv ffmpeg; do node app/scripts/$one.mjs; done
+      - name: The server
+        working-directory: app/server
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: The shell
+        if: ${{ !cancelled() }}
+        working-directory: app/src-tauri
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+  python:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE }}
+          package-manager-cache: false
+      - name: What the app ships
+        run: for one in core uv ffmpeg; do node app/scripts/$one.mjs; done
+      - name: The app's own Python, for the processor
+        run: |
+          app/uv/uv venv "$RUNNER_TEMP/venv" --python 3.12.12 --python-preference only-managed --no-config
+          app/uv/uv pip sync app/python/python-cpu-linux.lock --python "$RUNNER_TEMP/venv/bin/python" --index-strategy unsafe-best-match --no-config
+      - name: The server
+        working-directory: app/server
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          cargo build --locked --bins
+      - name: Tests
+        run: '"$RUNNER_TEMP/venv/bin/python" scripts/run_tests.py --workers 4 --most-skipped 60'
+
+  page:
+    if: github.event_name == 'workflow_dispatch' || contains(github.ref, 'page')
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NYXD_E2E_CHANNEL: chromium
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE }}
+          package-manager-cache: false
+      - name: What the app ships
+        run: for one in core uv ffmpeg; do node app/scripts/$one.mjs; done
+      - name: The app's own Python, for the processor
+        run: |
+          app/uv/uv venv "$RUNNER_TEMP/venv" --python 3.12.12 --python-preference only-managed --no-config
+          app/uv/uv pip sync app/python/python-cpu-linux.lock --python "$RUNNER_TEMP/venv/bin/python" --index-strategy unsafe-best-match --no-config
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - name: The page
+        working-directory: ui
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npm run build
+      - name: Its tests
+        working-directory: ui
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          export NYXD_PYTHON="$RUNNER_TEMP/venv/bin/python"
+          npx playwright test --shard "$PART/6"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: page-${{ matrix.part }}
+          path: ui/test-results
+          retention-days: 7
