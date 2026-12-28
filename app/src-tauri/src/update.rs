@@ -468,6 +468,7 @@ mod tests {
 
     /// The updater asked this computer for the address of the site, which only the proxy may know.
     #[test]
+    #[allow(deprecated)] // As the server does (civitai.rs).
     fn net_010_behind_socks_the_proxy_is_told_the_name_of_the_site() {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
