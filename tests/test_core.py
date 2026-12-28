@@ -2076,6 +2076,24 @@ class ReferencesTest(Temp):
         self.assertEqual([[pick["id"] for pick in one["params"]["refs"]] for one in made],
                          [[cards[0], cards[1]], [cards[0], cards[2]], [cards[0], cards[1]]])
 
+    def test_references_that_take_turns_where_the_words_draw(self):
+        """[GEN-096] The pictures of a batch whose words draw something are made each by itself: every one
+        followed all the references that take turns, and Anima, which follows one, made nothing."""
+        works = Works(FakeHost(), self.folder)
+        ids = [self.card(works)["id"] for _ in range(3)]
+        refs = [{"id": ids[0], "kind": "pose", "weight": 1.0}] + [{"id": one, "kind": "character", "weight": 1.0, "turn": True} for one in ids[1:]]
+        followed = []
+        works.host.generate = lambda request, count, on_image, stopped: followed.append([pick["id"] for pick in request["refs"]])
+        cell = dict(works.clean({"prompt": "a cat"}), refs=refs)
+        job = mock.Mock(stop=False, notes={}, total=3)
+        cells = [dict(cell, seed=seed) for seed in (7, 8, 9)]
+        works._make_sheet(job, {"cells": cells}, None)
+        self.assertEqual(followed, [[ids[0], ids[1]], [ids[0], ids[2]], [ids[0], ids[1]]])
+        # The pictures of a plot differ by its axes alone: all follow the same one.
+        del followed[:]
+        works._make_sheet(job, {"cells": [dict(one, matrix={"x": at}) for at, one in enumerate(cells)]}, None)
+        self.assertEqual(followed, [[ids[0], ids[1]]] * 3)
+
     def test_a_face_reference_is_the_chosen_face_and_never_a_guess(self):
         """[GEN-070] The host gets the face cut out of the card; none or several stop the batch
         before anything is drawn, with the card's name, unless the request says which."""

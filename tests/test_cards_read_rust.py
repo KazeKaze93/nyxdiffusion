@@ -380,6 +380,24 @@ class CardsReadTest(Folders):
         self.assertEqual(drop_shared_tags("a, b", "B"), ("a", ["b"]))
         self.assertTrue(is_sentences("Hello world. Bye"))
 
+    def test_commas_inside_brackets_take_nothing_apart(self):
+        """[GEN-095] With a style chosen the words were cut at every comma: a piece said twice inside
+        two groups was dropped from the second, its weight or its {sg:} token broken."""
+        whole = ["(worst quality, low quality:1.4), (worst quality, bad anatomy:1.2)", "(red hair, detailed:1.2), (blue eyes, detailed:1.2)",
+                 "{sg:hair:Red,Long}, {sg:dress:Blue,Long}", "[red, soft], [blue, soft]", "((a, b), c), (d, b)", "<lora:x,y:1>, <lora:z,y:1>",
+                 "{red, big|blue, big} hat, {green, big|white, big} bag", "(a \\(b, c\\), d:1.2), (e, d:1.2)", "(a, [b), c:1.1), (e, c:1.1)"]
+        # Without a whole pair of brackets the words are taken apart as they were.
+        before = [("(a, b, a, b", "(a, b, a"), ("a), b, a)", "a), b"), ("\\(a, b\\), c, b\\)", "\\(a, b\\), c"), (">_<, smile, >_<, smile", ">_<, smile"),
+                  ("(a, b:1.2), c, (a, b:1.2)", "(a, b:1.2), c"), ("a, (b, a:1.2), a", "a, (b, a:1.2)"), ("(a, (b, b", "(a, (b, b"), ("x, (a:1.1), X, (a:1.3)", "x, (a:1.3)")]
+        for prompt, wanted in [(one, one) for one in whole] + before:
+            self.assertEqual(dedup_prompt(prompt), wanted)
+            for other in ("", "b", "soft, big", "(worst quality, low quality:1.4)", prompt):
+                body = {"prompt": prompt, "negative": other, "cards": [{"source": "pack.csv", "name": "Plain"}]}
+                found = post(self.port, "/cards/compose", json.dumps(body).encode("utf-8"))
+                self.same_json(list(found), list(self.works.answer_compose(body)), repr(body))
+                self.assertEqual(found[1]["prompt"], wanted + ", plain")
+        self.assertEqual(drop_shared_tags("(blur, noise:1.2), noise", "noise"), ("(blur, noise:1.2)", ["noise"]))
+
     def test_without_the_engine_and_from_another_page(self):
         # The engine is not running at all (the worker port is free): reading cards needs it not.
         status, _headers, _data = get(self.port, "/cards")

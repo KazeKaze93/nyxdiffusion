@@ -91,6 +91,56 @@ pub fn is_sentences(text: &str) -> bool {
     })
 }
 
+/// `split_tags`: the segments between the commas that are in no bracket, bare of spaces, none
+/// empty. Only a bracket that has its pair holds commas; one without a pair and an escaped one
+/// are letters as any other. `<` opens a tag with a name (`<lora:`) only: `>_<` is a face.
+fn split_tags(prompt: &str) -> Vec<&str> {
+    const OPENS: &[u8; 4] = b"([{<";
+    const CLOSES: &[u8; 4] = b")]}>";
+    let text = prompt.as_bytes();
+    let named = |at: usize| {
+        let letters = text[at + 1..].iter().take_while(|c| c.is_ascii_alphabetic() || **c == b'_').count();
+        letters > 0 && text.get(at + 1 + letters) == Some(&b':')
+    };
+    let mut opened: Vec<(usize, usize)> = Vec::new();
+    let mut waiting = [0usize; 4];
+    let mut depth = vec![0i64; text.len()];
+    let mut at = 0;
+    while at < text.len() {
+        let letter = text[at];
+        if letter == b'\\' {
+            at += 1; // the letter after it is one; of a longer one the rest are no brackets
+        } else if let Some(kind) = OPENS.iter().position(|one| *one == letter) {
+            if letter != b'<' || named(at) {
+                opened.push((kind, at));
+                waiting[kind] += 1;
+            }
+        } else if let Some(kind) = CLOSES.iter().position(|one| *one == letter) {
+            if waiting[kind] > 0 {
+                while let Some((other, start)) = opened.pop() {
+                    waiting[other] -= 1;
+                    if other == kind {
+                        depth[start] += 1;
+                        depth[at] -= 1;
+                        break;
+                    }
+                }
+            }
+        }
+        at += 1;
+    }
+    let (mut found, mut inside, mut start) = (Vec::new(), 0, 0);
+    for (at, letter) in text.iter().enumerate() {
+        inside += depth[at];
+        if *letter == b',' && inside == 0 {
+            found.push(&prompt[start..at]);
+            start = at + 1;
+        }
+    }
+    found.push(&prompt[start..]);
+    found.into_iter().map(py::strip).filter(|segment| !segment.is_empty()).collect()
+}
+
 /// `_parse`: (tag, weight) of a bare tag or of (tag:w); None for one that is opaque.
 fn parse(segment: &str) -> Option<(String, f64)> {
     let balanced = [('(', ')'), ('[', ']'), ('<', '>'), ('{', '}')]
@@ -128,11 +178,7 @@ pub fn dedup_prompt(prompt: &str) -> String {
     }
     let mut slots: Vec<Slot> = Vec::new();
     let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    for raw in prompt.split(',') {
-        let segment = py::strip(raw);
-        if segment.is_empty() {
-            continue;
-        }
+    for segment in split_tags(prompt) {
         if segment.to_uppercase() == BREAK {
             slots.push(Slot { text: segment.to_string(), tag: None, weight: 1.0 });
             continue;
@@ -161,18 +207,12 @@ pub fn dedup_prompt(prompt: &str) -> String {
 
 /// `drop_shared_tags`: the tags of `prompt` that are not in `other`, and those left out.
 pub fn drop_shared_tags(prompt: &str, other: &str) -> (String, Vec<String>) {
-    let others: std::collections::HashSet<String> = other
-        .split(',')
-        .map(py::strip)
-        .filter(|segment| !segment.is_empty())
+    let others: std::collections::HashSet<String> = split_tags(other)
+        .into_iter()
         .map(|segment| tag_key(segment, &parse(segment)))
         .collect();
     let (mut kept, mut dropped) = (Vec::new(), Vec::new());
-    for raw in prompt.split(',') {
-        let segment = py::strip(raw);
-        if segment.is_empty() {
-            continue;
-        }
+    for segment in split_tags(prompt) {
         if segment.to_uppercase() != BREAK && others.contains(&tag_key(segment, &parse(segment))) {
             dropped.push(segment.to_string());
         } else {
@@ -320,6 +360,11 @@ mod tests {
         assert_eq!(dedup_prompt("(a:0.8), (a:1.5)"), "(a:0.8)");
         assert_eq!(dedup_prompt("(a:1.2), a"), "(a:1.2)");
         assert_eq!(dedup_prompt("<lora:x:1>, <LORA:X:1>, (a, a"), "<lora:x:1>, (a, a");
+        // [GEN-095] Commas inside brackets take nothing apart.
+        for whole in ["(a, b:1.4), (a, c:1.2)", "{sg:hair:Red,Long}, {sg:dress:Blue,Long}", "(a \\(b, c\\), d:1.2), (é, d:1.2)"] {
+            assert_eq!(dedup_prompt(whole), whole);
+        }
+        assert_eq!(dedup_prompt(">_<, smile, >_<, smile"), ">_<, smile");
         assert_eq!(dedup_prompt("a, (a:12345678)"), "(a:1.23457e+07)");
         assert_eq!(drop_shared_tags("x, (y:1.2), BREAK, z", "Y, break"), ("x, BREAK, z".into(), vec!["(y:1.2)".into()]));
         assert!(is_sentences("A cat sat. Then it slept"));

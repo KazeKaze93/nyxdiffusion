@@ -1591,9 +1591,12 @@ class Works(object):
             # picture for each cell, each with a request of its own. The server drew what each
             # draws when the job was asked for (app/server/src/wildcards.rs).
             failed = []  # type: List[Exception]
-            for cell in request["cells"]:
+            for number, cell in enumerate(request["cells"]):
                 if job.stop:
                     return
+                if cell.get("refs"):
+                    # As in a batch: one of those that take turns; the same one in all of a plot.
+                    cell = dict(cell, refs=dealt(cell["refs"], 0 if cell.get("matrix") else number))
                 try:
                     self.host.generate(self._with_references(cell, job), 1, on_image, lambda: job.stop)
                 except Exception as error:  # one that fails leaves the others to be made

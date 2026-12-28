@@ -704,7 +704,8 @@ export const MOST_PART_CARDS = 20
 export const cardTargetOf = (state: Pick<State, 'cardTarget' | 'request'>) =>
   state.cardTarget >= 0 && state.cardTarget < (state.request?.regions?.prompts.length ?? 0) ? state.cardTarget : -1
 
-/** The request as it is sent: a model of a family of its own takes no guides, and its regions
+/** The request as it is sent, for the model of `state` (a batch made again brings its own):
+ * a model of a family of its own takes no guides, and its regions
  * are not kept apart in the early steps. The words of its styles and LoRAs are in its texts already. */
 export const sendable = (state: Pick<State, 'request' | 'options'>, request: SheetRequest): SheetRequest => {
   const family = familyOf(state)
@@ -1604,7 +1605,7 @@ ${one.name}`, one])) } }))
       // Without a part of it, it would be another picture under the same name: said, not made.
       if (made.missing.length) return set({ error: t('This batch cannot be generated again. No longer here: {0}.', made.missing.join(', ')), notice: '' })
       try {
-        startedHere((await api.sheet(sendable(get(), { ...made.request, seed: -1 }), get().early, get().turbo)).job)
+        startedHere((await api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, seed: -1 }), get().early, get().turbo)).job)
       } catch (error) {
         fail(error)
       }
@@ -1622,7 +1623,7 @@ ${one.name}`, one])) } }))
           set({ refCards: cards })
           if (!refs.some((pick) => pick.id === card.id)) refs.push({ id: card.id, ...PICKED })
         }
-        startedHere((await api.sheet(sendable(get(), { ...made.request, refs, seed: -1 }), get().early, get().turbo)).job)
+        startedHere((await api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, refs, seed: -1 }), get().early, get().turbo)).job)
       } catch (error) {
         fail(error)
       }
