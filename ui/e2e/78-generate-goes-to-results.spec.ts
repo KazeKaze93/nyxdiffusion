@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { makeSheet, onResults, open, results, settled, tab } from './helpers'
+import { current, goTo, makeSheet, onResults, open, results, settled, station, tab } from './helpers'
 
 const panel = (page: Page) => page.locator('aside').last()
 const list = (page: Page) => page.locator('main .scroll-thin').first()
@@ -84,4 +84,23 @@ test('[GEN-001] Generate over an editor shows the results', async ({ page, reque
   await onResults(page)
   await expect(page.getByRole('heading', { name: 'Pick the picture for ControlNet 1' })).toHaveCount(0)
   await generated(page, request, 'over the picker')
+})
+
+test('[GEN-106] a station gone to before the engine answered Generate stays open', async ({ page, request }) => {
+  await open(page)
+  await page.locator('aside').getByLabel('Prompt', { exact: true }).fill('a kite asked for and left')
+  let answer: () => void = () => undefined
+  const held = new Promise<void>((done) => { answer = done })
+  await page.route('**/nyxdiffusion/sheet', async (route) => { await held; await route.continue() })
+  await page.locator('aside').getByRole('button', { name: /^(Generate|Add) ?/ }).last().click()
+  await goTo(page, 'Library')
+  const answered = page.waitForResponse((one) => one.url().endsWith('/nyxdiffusion/sheet') && one.request().method() === 'POST')
+  answer()
+  expect((await answered).ok()).toBe(true)
+  await settled(request)
+  await expect(current(page)).toHaveText('Library')
+  // Back at Generate the results are what is shown, with the batch in them.
+  await station(page, 'Generate').click()
+  await onResults(page)
+  await expect(page.locator('main section > header').first()).toContainText('a kite asked for and left')
 })

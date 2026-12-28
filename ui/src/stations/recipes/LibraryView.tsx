@@ -219,6 +219,22 @@ export function LibraryView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrived])
 
+  // Pictures made while the top of the list is looked at come in by themselves too. Further down
+  // they would move what is looked at: they are there the next time the library is asked.
+  const landed = useStore((state) => state.sheets.reduce((sum, sheet) => sum + sheet.pictures.length, 0))
+  const had = useRef(landed)
+  useEffect(() => {
+    const more = landed - had.current
+    had.current = landed
+    if (more <= 0 || !found || (scroll.current?.scrollTop ?? 0) > 8) return
+    const number = asking.current
+    api
+      .searchLibrary({ ...query(0), limit: Math.min(200, found.pictures.length + more) })
+      .then((answer) => number === asking.current && setFound((now) => ({ ...answer, pictures: withMore(answer.pictures, now?.pictures ?? []) })))
+      .catch(() => undefined) // the next one that lands asks again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landed])
+
   /** Where the page stood before each deletion, for its Undo. */
   const before = useRef<{ top: number; many: number }[]>([])
   /** The picture the keys go to once the list is there anew. */
