@@ -32,6 +32,8 @@ import random
 import struct
 from typing import Any, Dict, List, Optional
 
+from . import seeds
+
 FAMILIES = {
     # Hunyuan 3D 2.1: the shape of an object from one picture of it.
     "hunyuan3d21": {"graph": "hunyuan3d", "tell": [("t_embedder.mlp.2.weight", "blocks.0.attn1.k_norm.weight", "x_embedder.weight")],
@@ -127,6 +129,7 @@ def clean(body, family, seed=None, refines=()):
     given_seed = body.get("seed")
     if isinstance(given_seed, bool) or not isinstance(given_seed, int) or given_seed < 0:
         given_seed = random.randrange(0, 2 ** 31) if seed is None else seed
+    given_seed = min(given_seed, seeds.MOST)
     detail = body.get("detail")
     request = {
         "image": str(body.get("image") or ""),

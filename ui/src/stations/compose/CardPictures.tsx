@@ -20,6 +20,7 @@ import { WordsField } from '@/components/WordsField'
 import { useStore } from '@/store'
 import type { Card, CardPictureModel, CardPictureSettings, CardRef, Job, MadeWith } from '@/types'
 import { inEnglish, t } from '@/lib/i18n'
+import type { Seed } from '@/lib/seeds'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
@@ -88,7 +89,7 @@ const fail = (error: unknown) => useStore.setState({ error: error instanceof Err
 
 /** Start a run of card pictures with the model kept for them (`model`; null: the request's,
  * for a run before any was kept). `label` names the run in the queue. */
-async function startRun(cards: CardRef[], base: string, negative: string, seed: number, label: string, model: CardPictureModel | null) {
+async function startRun(cards: CardRef[], base: string, negative: string, seed: Seed, label: string, model: CardPictureModel | null) {
   const request = useStore.getState().request
   if (!request) return
   try {
@@ -509,7 +510,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
   const [which, setWhich] = useState<'without' | 'all'>('without')
   const [base, setBase] = useState('')
   const [negative, setNegative] = useState('')
-  const [seed, setSeed] = useState(0)
+  const [seed, setSeed] = useState<Seed>(0)
   const [model, setModel] = useState<CardPictureModel | null>(null)
   const [sure, setSure] = useState(false)
 

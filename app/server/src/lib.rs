@@ -48,6 +48,7 @@ pub mod lockfile;
 pub mod making;
 pub mod models;
 pub mod motion;
+pub mod moving;
 pub mod watching;
 pub mod warp;
 pub mod relight;
@@ -330,7 +331,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/stats"), get(library_stats))
         .route(&format!("{PREFIX}/storage"), get(storage_list))
         .route(&format!("{PREFIX}/storage/keep"), axum::routing::post(storage_keep))
+        .route(&format!("{PREFIX}/library/pin"), axum::routing::post(library_pin))
         .route(&format!("{PREFIX}/storage/delete"), axum::routing::post(storage_delete))
+        .route(&format!("{PREFIX}/storage/clear"), axum::routing::post(storage_clear))
         .route(&format!("{PREFIX}/storage/open"), axum::routing::post(storage_open))
         .route(&format!("{PREFIX}/image/{{id}}/{{size}}"), get(library_image))
         .route(&format!("{PREFIX}/library/{{id}}/video"), get(|state, path, request| library_beside(state, path, request, "video")))
@@ -2055,11 +2058,33 @@ async fn storage_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     answered(status, answer)
 }
 
+/// The batch pinned in Results (Library::answer_pin).
+async fn library_pin(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    match ask_library(&shared, move |library, _| library.answer_pin(&given)).await {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
 /// One part of the storage deleted; the page asked the user first.
 async fn storage_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let facts = facts_of(&shared).await.ok();
     let (data, given) = (shared.config.data.clone(), object_of(&body));
     match ask_library(&shared, move |library, _| storage::answer_delete(library, &data, facts.as_ref(), &given)).await {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+/// What can be made again, cleared together; not while a job may be using it.
+async fn storage_clear(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    if shared.line.busy() {
+        return answered(409, json!({"error": "Wait until the work in progress ends."}));
+    }
+    let facts = facts_of(&shared).await.ok();
+    let (data, given) = (shared.config.data.clone(), object_of(&body));
+    match ask_library(&shared, move |library, _| storage::answer_clear(library, &data, facts.as_ref(), &given)).await {
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
@@ -4200,7 +4225,7 @@ async fn motion_source(shared: &Shared, given: serde_json::Map<String, Value>) -
     .await?;
     let (source, picture, params, closed, aside) = opened.map_err(|(status, answer)| answered(status, answer))?;
     // The particles follow the picture's own seed: a preview and its Keep show the same ones.
-    settings.seed = params.get("seed").and_then(Value::as_i64).unwrap_or(0) as u64;
+    settings.seed = params.get("seed").and_then(|seed| seed.as_u64().or(seed.as_i64().map(|seed| seed as u64))).unwrap_or(0);
     let depth = if settings.moving.by_depth() {
         if let Err(why) = ensure_depth(shared, &source).await {
             let why = if why == grade::NO_DEPTH { motion::NO_DEPTH.to_string() } else { why };
@@ -5048,7 +5073,7 @@ async fn library_webm(State(shared): State<Shared>, axum::extract::Path(id): axu
     .await;
     match made {
         Ok(data) => {
-            let seed = record.get("params").and_then(|params| params.get("seed")).and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+            let seed = record.get("params").and_then(|params| params.get("seed")).filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
             let disposition = format!("attachment; filename=\"film{seed}.webm\"");
             ([(header::CONTENT_TYPE, "video/webm".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
                 .into_response()
@@ -5077,7 +5102,7 @@ async fn library_gif(State(shared): State<Shared>, axum::extract::Path(id): axum
     .await;
     match made {
         Ok(data) => {
-            let seed = record.get("params").and_then(|params| params.get("seed")).and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+            let seed = record.get("params").and_then(|params| params.get("seed")).filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
             let disposition = format!("attachment; filename=\"film{seed}.gif\"");
             ([(header::CONTENT_TYPE, "image/gif".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
                 .into_response()
@@ -5858,7 +5883,7 @@ async fn library_wallpaper(State(shared): State<Shared>, axum::extract::Path(id)
     };
     let code = shared.config.code.clone();
     let title = wallpaper::title(&params);
-    let seed = params.get("seed").and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+    let seed = params.get("seed").filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
     let name = format!("wallpaper{seed}");
     let folder = name.clone();
     let made = on_files(move || {
@@ -5900,7 +5925,7 @@ async fn library_scene_wallpaper(State(shared): State<Shared>, axum::extract::Pa
     }
     let Some(depth) = depth_map(shared.library.folder(), &id) else { return answered(400, json!({"error": scene_wallpaper::NO_DEPTH})) };
     let title = wallpaper::title(&params);
-    let seed = params.get("seed").and_then(Value::as_i64).map(|seed| format!("-{seed}")).unwrap_or_default();
+    let seed = params.get("seed").filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
     let name = format!("scene-wallpaper{seed}");
     let folder = name.clone();
     match on_files(move || scene_wallpaper::package(&picture, &depth, &title, &folder)).await {

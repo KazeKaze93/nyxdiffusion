@@ -5,7 +5,8 @@
 //!   developing, the install folder once installed);
 //! - root: settings.toml and the folders below (NYXDIFFUSION_ROOT names another one). On
 //!   Linux the install folder cannot be written (an AppImage is mounted read-only, a .deb puts
-//!   it under /usr), so the root is $XDG_DATA_HOME/NyxDiffusion, ~/.local/share by default.
+//!   it under /usr), so the root is $XDG_DATA_HOME/NyxDiffusion, ~/.local/share by default;
+//! - library: `Library` of the root, or the folder it was moved to.
 
 use std::path::{Path, PathBuf};
 
@@ -13,6 +14,9 @@ pub struct Places {
     pub root: PathBuf,
     pub code: PathBuf,
     pub library: PathBuf,
+    /// The library was moved, and is not where it was moved to (nyxd_server::moving): nothing is
+    /// started or made then; `library` is the place it is missing from.
+    pub gone: bool,
     pub engine: PathBuf,
     pub logs: PathBuf,
     pub settings: PathBuf,
@@ -74,8 +78,13 @@ impl Places {
             _ if cfg!(windows) => exe_dir,
             _ => data_home(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME")).unwrap_or(exe_dir),
         };
+        let (library, gone) = match nyxd_server::moving::find(&root) {
+            nyxd_server::moving::Found::Here(folder) => (folder, false),
+            nyxd_server::moving::Found::Gone(folder) => (folder.unwrap_or_else(|| root.join("Library")), true),
+        };
         Places {
-            library: root.join("Library"),
+            library,
+            gone,
             engine: root.join("Engine"),
             logs: root.join("Logs"),
             settings: root.join("settings.toml"),
@@ -85,9 +94,15 @@ impl Places {
     }
 
     pub fn make(&self) {
-        for folder in [&self.library, &self.engine, &self.logs] {
+        for folder in [&self.library, &self.engine, &self.logs].into_iter().skip(self.gone.into()) {
             let _ = std::fs::create_dir_all(folder);
         }
+    }
+
+    /// The folder for models offered to somebody who has none: beside the library's usual place,
+    /// where neither an update nor the uninstaller deletes anything.
+    pub fn new_models(&self) -> PathBuf {
+        self.root.join("Models")
     }
 
     /// Packs of cards put in by hand.

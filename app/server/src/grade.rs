@@ -168,9 +168,9 @@ pub struct Ctx {
     pub depth: Option<Arc<Mat>>,
 }
 
-/// `context(seed, full_size, size)`: a seed that is not a whole number 0 ≤ seed < 2⁶³ is 0.
+/// `context(seed, full_size, size)`: a seed that is not a whole number 0 ≤ seed < 2⁶⁴ is 0.
 pub fn context(seed: Option<&Value>, full: (usize, usize), size: (usize, usize)) -> Ctx {
-    let seed = seed.and_then(|seed| if seed.is_i64() || seed.is_u64() { seed.as_u64() } else { None }).filter(|seed| *seed < 1 << 63).unwrap_or(0);
+    let seed = seed.and_then(|seed| if seed.is_i64() || seed.is_u64() { seed.as_u64() } else { None }).unwrap_or(0);
     Ctx { seed, full, scale: size.0.max(size.1) as f64 / full.0.max(full.1).max(1) as f64, depth: None }
 }
 

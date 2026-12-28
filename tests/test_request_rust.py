@@ -145,6 +145,9 @@ class Host(object):
     def card_memory(self):
         return 0
 
+    def system_memory(self):
+        return 0
+
     def batches(self):
         return self.spec["batches"]
 
@@ -618,7 +621,8 @@ class RequestTest(unittest.TestCase):
         self.assertNotIn("batch", answer["ok"])
         self.assertEqual(self.one("rich", {"batch": 3})["ok"]["batch"], 3)
         self.assertNotIn("batch", self.one("nodetail", {"batch": 3})["ok"])  # a host that cannot make several at once
-        self.assertEqual(self.one("rich", {"seed": 2 ** 64 - 1})["ok"]["seed"], 4294967295)
+        for given, seed in ((2 ** 64 - 1, 2 ** 64 - 1), (2 ** 53 + 1, 2 ** 53 + 1), (2 ** 63, 2 ** 63), (2 ** 70, 2 ** 64 - 1), (1e19, 10 ** 19), (4294967296, 4294967296)):
+            self.assertEqual(self.one("rich", {"seed": given})["ok"]["seed"], seed, "[GEN-093]")
         self.assertEqual(self.one("rich", {"seed": -2 ** 63})["ok"]["seed"], -1)
         odd = self.one("odd", {})["ok"]
         self.assertEqual((odd["sampler"], odd["scheduler"], odd["width"], odd["extra"]), ("ddim", "simple", 1000, [1, 2]))

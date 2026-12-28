@@ -243,7 +243,7 @@ impl OwnPython {
             command.creation_flags(CREATE_NO_WINDOW);
         }
         crate::job::own_group(&mut command);
-        let mut child = command.spawn().map_err(|error| format!("uv could not be started: {error}"))?;
+        let mut child = command.spawn().map_err(|error| format!("The uv tool could not be started: {error}."))?;
         if let Some(job) = job {
             job.add(&child);
         }
@@ -267,7 +267,7 @@ impl OwnPython {
         if status.success() {
             Ok(())
         } else {
-            Err(format!("Installing NyxDiffusion's Python stopped at \"uv {}\" ({status}). The lines above say why; starting again goes on from there.", args[0]))
+            Err(format!("Installing NyxDiffusion's Python stopped at uv {} ({status}). The lines above say why; starting again goes on from there.", args[0]))
         }
     }
 }

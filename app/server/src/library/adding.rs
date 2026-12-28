@@ -93,7 +93,7 @@ pub fn read_parameters_with_other(text: &str) -> (Map<String, Value>, Vec<Value>
             }
             let read = match name {
                 "Steps" => py::int(&value).map(|n| ("steps", json!(n))),
-                "Seed" => py::int(&value).map(|n| ("seed", json!(n))),
+                "Seed" => py::seed(&value).map(|n| ("seed", n)),
                 "Clip skip" => py::int(&value).map(|n| ("clipSkip", json!(n))),
                 "CFG scale" => py::float(py::strip(&value)).and_then(serde_json::Number::from_f64).map(|n| ("cfg", Value::Number(n))),
                 "Sampler" => Some(("sampler", json!(value))),
@@ -272,6 +272,38 @@ fn write_files(folder: &Path, id: &str, made: &Made, texts: &[(&str, &str)]) -> 
     std::fs::write(picture_file(folder, id, true), pictures::jpeg(&thumb, THUMB_QUALITY))
 }
 
+/// Whether a picture's small copy can be made from it: a whole PNG, by its first and last bytes.
+pub fn can_remake(picture: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    const END: &[u8; 12] = b"\0\0\0\0IEND\xaeB`\x82";
+    let ends = || -> std::io::Result<bool> {
+        let (mut file, mut head, mut tail) = (std::fs::File::open(picture)?, [0u8; 8], [0u8; 12]);
+        file.read_exact(&mut head)?;
+        file.seek(SeekFrom::End(-12))?;
+        file.read_exact(&mut tail)?;
+        Ok(&head == b"\x89PNG\r\n\x1a\n" && &tail == END)
+    };
+    ends().unwrap_or(false)
+}
+
+/// The small copy made anew from the picture, as `write_files` made it; whether it is there now.
+pub(super) fn remake_thumb(folder: &Path, id: &str) -> bool {
+    let picture = picture_file(folder, id, false);
+    if !can_remake(&picture) {
+        return false;
+    }
+    let Some(opened) = std::fs::read(&picture).ok().and_then(|data| pictures::open(&data)) else { return false };
+    let thumb = pictures::jpeg(&pictures::thumbnail(&opened.flat(), THUMB_SIDE), THUMB_QUALITY);
+    // Beside and renamed: two asked for it at once, or the picture was deleted meanwhile.
+    let path = picture_file(folder, id, true);
+    let fresh = path.with_extension(format!("{}.tmp", token()));
+    let made = std::fs::write(&fresh, thumb).is_ok() && picture.is_file() && std::fs::rename(&fresh, &path).is_ok();
+    if !made {
+        let _ = std::fs::remove_file(&fresh);
+    }
+    made || path.is_file()
+}
+
 // ------------------------------------------------------------------ the rows
 
 fn upsert(transaction: &rusqlite::Transaction, id: &str, seq: i64, record: &Map<String, Value>, rev: i64) -> Result<(), Trouble> {
@@ -337,13 +369,16 @@ fn next_seq(state: &State) -> Result<i64, Trouble> {
 }
 
 /// The drafts of the sheets older than the newest `kept` of each medium, not picked and not a
-/// parent of anything.
-fn older(state: &State, kept: usize) -> Vec<(&String, &Rec)> {
+/// parent of anything. The batch pinned in Results is never among them.
+fn older<'a>(state: &'a State, kept: usize, pinned: &str) -> Vec<(&'a String, &'a Rec)> {
     let parents = state.parents();
     let mut found = Vec::new();
     for medium in MEDIA {
         let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
-        for (_, pictures) in newest_first(drafts).into_iter().skip(kept) {
+        for (sheet, pictures) in newest_first(drafts).into_iter().skip(kept) {
+            if !pinned.is_empty() && sheet.as_str() == Some(pinned) {
+                continue;
+            }
             found.extend(pictures.into_iter().filter(|(id, rec)| !rec.picked && !parents.contains(*id)));
         }
     }
@@ -354,7 +389,7 @@ fn older(state: &State, kept: usize) -> Vec<(&String, &Rec)> {
 /// marked gone.
 fn pruned(state: &State, folder: &Path) -> Vec<(String, i64, Map<String, Value>)> {
     let Some(kept) = crate::storage::kept_sheets(folder) else { return Vec::new() };
-    older(state, kept)
+    older(state, kept, &crate::storage::pinned(folder))
         .into_iter()
         .map(|(id, rec)| {
             remove_files(folder, id);
@@ -370,11 +405,12 @@ impl Library {
     /// How many drafts, and how many bytes of them, each number of kept sheets leaves outside; 0
     /// keeps all.
     pub fn outside(&self, choices: &[usize]) -> Result<Vec<(usize, u64)>, Trouble> {
+        let pinned = crate::storage::pinned(&self.folder);
         self.with(|state| {
             Ok(choices
                 .iter()
                 .map(|kept| {
-                    let drafts = if *kept == 0 { Vec::new() } else { older(state, *kept) };
+                    let drafts = if *kept == 0 { Vec::new() } else { older(state, *kept, &pinned) };
                     let bytes = drafts.iter().flat_map(|(id, _)| files_of(&self.folder, id)).filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum();
                     (drafts.len(), bytes)
                 })

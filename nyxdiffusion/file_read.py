@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
+from . import seeds
 from .library import read_parameters
 
 CHUNK = "nyxdiffusion"
@@ -186,7 +187,86 @@ def _empty_start(graph, node_id):
 MAX_GRAPH = 8 * 1024 * 1024
 MAX_SAMPLERS = 100
 MAX_WORDS_COST = 1000000
-MAX_SEED = 2 ** 53 - 1
+# The words of an encoder: one text, or one for each of its models (SDXL, Flux, SD 3).
+TEXTS = ("text", "text_g", "text_l", "clip_l", "clip_g", "t5xxl")
+
+
+def _raw(graph, value):
+    # type: (Dict[str, Any], Any) -> Tuple[str, Dict[str, Any]]
+    """The node an input is joined to: its class and its inputs, ("", {}) for none."""
+    node = graph.get(_link(value))
+    if not isinstance(node, dict):
+        return "", {}
+    inputs = node.get("inputs")
+    return str(node.get("class_type") or ""), inputs if isinstance(inputs, dict) else {}
+
+
+def _said(graph, value, left=None):
+    # type: (Dict[str, Any], Any, Optional[List[int]]) -> Any
+    """An input as written, or as ComfyUI's own boxes, switches and joined texts before it say;
+    the link to the node that says something else. `left`: how many nodes and letters more."""
+    left = [100, 200000] if left is None else left
+    while True:
+        kind, inputs = _raw(graph, value)
+        left[0] -= 1
+        if left[0] < 0:
+            return value
+        if kind.startswith("Primitive"):
+            value = inputs.get("value")
+        elif kind == "ComfySwitchNode":
+            on = _said(graph, inputs.get("switch"), left)
+            if not isinstance(on, bool):
+                return value
+            value = inputs.get("on_true" if on else "on_false")
+        elif kind == "PreviewAny":
+            source = _said(graph, inputs.get("source"), left)
+            return source if isinstance(source, str) or _link(source) is not None else value
+        elif kind == "StringConcatenate":
+            parts = [_said(graph, inputs.get(key, ""), left) for key in ("string_a", "string_b", "delimiter")]
+            if not all(isinstance(part, str) for part in parts):
+                return value
+            letters = sum(len(part) for part in parts)
+            if letters > left[1]:
+                return value
+            left[1] -= letters
+            return parts[2].join(parts[:2])
+        else:
+            return value
+
+
+def _node(graph, value):
+    # type: (Dict[str, Any], Any) -> Tuple[str, Dict[str, Any]]
+    """The node an input comes from, past the switches."""
+    return _raw(graph, _said(graph, value))
+
+
+def _sampled(graph, node):
+    # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
+    """The inputs of a sampler as KSampler has them. SamplerCustom and SamplerCustomAdvanced have
+    theirs in nodes of their own: the noise, the guider, the sampler and the sigmas."""
+    inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+    made = dict(inputs)
+    if str(node.get("class_type") or "").startswith("SamplerCustom"):
+        kind, noise = _node(graph, inputs.get("noise"))
+        if kind == "RandomNoise":
+            made["noise_seed"] = noise.get("noise_seed")
+        kind, guider = _node(graph, inputs.get("guider"))
+        if kind:
+            made["model"] = guider.get("model")
+        if kind in ("CFGGuider", "DualModelGuider"):
+            made.update((key, guider.get(key)) for key in ("positive", "negative", "cfg"))
+        elif kind == "BasicGuider":  # the words alone, as a CFG of 1 has them
+            made.update(positive=guider.get("conditioning"), cfg=1)
+        kind, sampler = _node(graph, inputs.get("sampler"))
+        if kind == "KSamplerSelect":
+            made["sampler_name"] = sampler.get("sampler_name")
+        kind, sigmas = _node(graph, inputs.get("sigmas"))
+        if kind.endswith("Scheduler"):
+            made.update((key, sigmas.get(key)) for key in ("steps", "scheduler"))
+    for key in ("steps", "cfg", "sampler_name", "scheduler", "seed", "noise_seed", "model", "positive", "negative"):
+        if key in made:
+            made[key] = _said(graph, made[key])
+    return made
 
 
 def _words(graph, node_id, left, depth=0):
@@ -198,30 +278,28 @@ def _words(graph, node_id, left, depth=0):
         return None, "nothing"
     kind = str(node.get("class_type") or "")
     inputs = node.get("inputs") or {}
-    left[0] -= 100 + len(inputs) + sum(len(inputs[key]) for key in ("text", "text_g", "text_l") if isinstance(inputs, dict) and isinstance(inputs.get(key), str))
+    left[0] -= 100 + len(inputs)
     if left[0] < 0:
         return None, "nothing"
-    if kind.startswith("CLIPTextEncode"):
-        texts = [inputs.get(key) for key in ("text", "text_g", "text_l") if key in inputs]
+    if kind.startswith("CLIPTextEncode") or kind.startswith("TextEncode"):
+        given = [inputs.get(key) for key in (TEXTS if kind.startswith("CLIP") else ("prompt",)) if key in inputs]
+        texts = [_said(graph, text) for text in given]
+        left[0] -= sum(len(text) for text in texts if isinstance(text, str))
+        if left[0] < 0:
+            return None, "nothing"
         if texts and all(isinstance(text, str) for text in texts):
             unique = []
             for text in texts:
                 if text not in unique:
                     unique.append(text)
             return ", ".join(text for text in unique if text), None
-        bad = next((_link(text) for text in texts if not isinstance(text, str)), None)
+        bad = next((_link(text) or _link(first) for first, text in zip(given, texts) if not isinstance(text, str)), None)
         other = graph.get(bad) if bad is not None else None
-        # A text box of ComfyUI's own, joined to the one input.
-        if len(texts) == 1 and isinstance(other, dict) and str(other.get("class_type") or "").startswith("PrimitiveString"):
-            text = (other.get("inputs") or {}).get("value")
-            if isinstance(text, str):
-                left[0] -= len(text)
-                return (text, None) if left[0] >= 0 else (None, "nothing")
         return None, str(other.get("class_type") if isinstance(other, dict) else kind)
     if kind.startswith("ConditioningCombine") or kind.startswith("ConditioningConcat"):
         parts = []
         for key in sorted(inputs):
-            link = _link(inputs[key])
+            link = _link(_said(graph, inputs[key]))
             if link is None:
                 continue
             text, why = _words(graph, link, left, depth + 1)
@@ -233,8 +311,9 @@ def _words(graph, node_id, left, depth=0):
     # Emptied: nothing is left of the words it came from (the negative of Flux and Z-Image).
     if kind == "ConditioningZeroOut":
         return "", None
-    if kind.startswith("ConditioningSet") or kind == "FluxGuidance":
-        link = _link(inputs.get("conditioning"))
+    # So do those that lay a picture beside them.
+    if kind.startswith("ConditioningSet") or kind in ("FluxGuidance", "ReferenceLatent", "FluxKontextMultiReferenceLatentMethod"):
+        link = _link(_said(graph, inputs.get("conditioning")))
         if link is not None:
             return _words(graph, link, left, depth + 1)
     return None, kind
@@ -254,15 +333,15 @@ def _model(graph, node_id):
         kind = str(node.get("class_type") or "")
         inputs = node.get("inputs") or {}
         if kind.startswith("CheckpointLoader") or kind in ("UNETLoader", "UnetLoaderGGUF"):
-            name = inputs.get("ckpt_name") or inputs.get("unet_name")
+            name = _said(graph, inputs.get("ckpt_name") or inputs.get("unet_name"))
             return (str(name) if isinstance(name, str) else None), list(reversed(loras))
         if kind.startswith("LoraLoader"):
-            name = inputs.get("lora_name")
+            name = _said(graph, inputs.get("lora_name"))
             if isinstance(name, str):
-                weight = inputs.get("strength_model")
+                weight = _said(graph, inputs.get("strength_model"))
                 loras.append({"name": re.sub(r"\.safetensors$", "", name.replace("\\", "/").split("/")[-1]),
                               "weight": float(weight) if isinstance(weight, (int, float)) else 1.0})
-        node_id = _link(inputs.get("model"))
+        node_id = _link(_said(graph, inputs.get("model")))
     return None, list(reversed(loras))
 
 
@@ -278,7 +357,7 @@ def read_graph(graph):
         return found
     first = []
     for node_id, node in samplers:
-        start = _empty_start(graph, _link((node.get("inputs") or {}).get("latent_image")))
+        start = _empty_start(graph, _link(_said(graph, (node.get("inputs") or {}).get("latent_image"))))
         if start is not None:
             first.append((node_id, node, start))
     comfy = {"samplers": len(samplers), "read_from": None, "why": None}  # type: Dict[str, Any]
@@ -290,7 +369,7 @@ def read_graph(graph):
     node_id, node, start = first[0]
     kind = str(node.get("class_type") or "")
     comfy["read_from"] = "%s · %s" % (node_id, kind)
-    inputs = node.get("inputs") or {}
+    inputs = _sampled(graph, node)
     empty = graph[start].get("inputs") or {}
     settings = {}  # type: Dict[str, Any]
     for key, name in (("steps", "steps"), ("cfg", "cfg"), ("sampler", "sampler_name"), ("scheduler", "scheduler")):
@@ -300,8 +379,9 @@ def read_graph(graph):
     if isinstance(seed, int) and not isinstance(seed, bool):
         settings["seed"] = seed
     for key in ("width", "height"):
-        if isinstance(empty.get(key), int):
-            settings[key] = empty[key]
+        side = _said(graph, empty.get(key))
+        if isinstance(side, int):
+            settings[key] = side
     model, loras = _model(graph, _link(inputs.get("model")))
     if model:
         settings["model"] = model
@@ -348,7 +428,7 @@ def params_of_graph(text, named, longest):
             found[key] = named(key, value) or value
         elif key == "model":
             found[key] = value
-        elif key == "seed" and whole and 0 <= value <= MAX_SEED:
+        elif key == "seed" and whole and 0 <= value <= seeds.MOST:
             found[key] = value
         elif key in ("steps", "width", "height") and whole and value > 0:
             found[key] = value

@@ -278,6 +278,34 @@ test('the list cannot be read: said, and asked for again', async ({ page }) => {
   await expect(aside(page).locator('[data-kit="colour"]')).toBeVisible()
 })
 
+test('[VIDEO-057] a set behind a licence says where to accept it and takes the token, and how much RAM it asks for', async ({ page }) => {
+  const kits = new Kits()
+  Object.assign(kits.set('face'), { gated: true, ram: 48 })
+  await kits.play(page)
+  let ram = 32
+  await page.route('**/nyxdiffusion/kits', (route) => route.fulfill({ json: { kits: kits.shown(), ram: ram * 1024 ** 3 - 1e8 } }))
+  await fix(page, 'LivePortrait')
+  const kit = aside(page).locator('[data-kit="face"]')
+  await expect(kit).toContainText('Needs about 48 GB of RAM, this computer has 32: it may be very slow or fail.')
+  await expect(kit.getByRole('link', { name: 'The model’s page' })).toHaveAttribute('href', 'https://huggingface.co/a/b')
+  await kit.getByRole('button', { name: 'No token' }).click()
+  await expect(page.getByRole('dialog', { name: 'Hugging Face token' }).getByLabel('Token', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+  const row = (id: string) => page.locator(`main [data-kit="${id}"]`)
+  await expect(row('face').getByRole('link', { name: 'The model’s page' })).toBeVisible()
+  await expect(row('colour').getByRole('link', { name: 'The model’s page' })).toHaveCount(0)
+  // Enough of it: said, not warned of; and nothing about the licence once the set is here.
+  ram = 48
+  kits.arrive('face')
+  await page.reload()
+  await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+  await expect(row('face')).toContainText('Needs about 48 GB of RAM.')
+  await expect(row('face').getByRole('link', { name: 'The model’s page' })).toHaveCount(0)
+})
+
 test('[UI-008] a set that is partly here says all three sizes: the whole, what is here, what is to come', async ({ page }) => {
   const kits = new Kits()
   kits.set('face').files[0].here = true

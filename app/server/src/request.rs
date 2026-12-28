@@ -21,7 +21,7 @@ const LIMITS: [(&str, f64, f64); 8] = [
     ("height", 256.0, 2048.0),
     ("steps", 1.0, 150.0),
     ("cfg", 1.0, 30.0),
-    ("seed", -1.0, 4294967295.0),
+    ("seed", -1.0, u64::MAX as f64),
     ("count", 1.0, 64.0),
     ("clipSkip", 0.0, 12.0),
     ("batch", 1.0, 8.0),
@@ -81,6 +81,8 @@ pub fn constants() -> Value {
 fn bounds(key: &str, low: f64, high: f64) -> Value {
     if key == "cfg" {
         json!([low, high])
+    } else if key == "seed" {
+        json!([low as i64, u64::MAX])
     } else {
         json!([low as i64, high as i64])
     }
@@ -198,6 +200,23 @@ fn whole_in(value: &Value, low: f64, high: f64) -> Option<i64> {
     number.as_f64().map(|x| py::round_whole(clamp(x, low, high)))
 }
 
+/// `whole_in` of a seed: -1, or 0 to 2^64 - 1, digit for digit.
+fn seed_in(value: &Value) -> Value {
+    if let Some(seed) = value.as_u64() {
+        return Value::from(seed);
+    }
+    match value.as_f64() {
+        Some(x) if x >= 9_007_199_254_740_992.0 => Value::from(x as u64),
+        Some(x) => Value::from(py::round_whole(x.max(-1.0))),
+        None => Value::from(-1),
+    }
+}
+
+/// `seeds.after`: the seed `number` further on; after the largest comes 0.
+pub fn seed_after(seed: i128, number: i128) -> u64 {
+    (seed + number).rem_euclid(1 << 64) as u64
+}
+
 fn list(value: Option<&Value>) -> &[Value] {
     match value {
         Some(Value::Array(items)) => items,
@@ -246,6 +265,8 @@ pub fn clean(given: &Value, facts: &Value, has_card: &dyn Fn(&str, &str) -> bool
         let Some(value) = given.get(key).filter(|value| value.is_number()) else { continue };
         let made = if key == "cfg" {
             float(clamp(number(Some(value)).unwrap_or(low), low, high))
+        } else if key == "seed" {
+            seed_in(value)
         } else {
             Value::from(whole_in(value, low, high).unwrap_or(low as i64))
         };

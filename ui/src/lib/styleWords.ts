@@ -17,7 +17,10 @@ export function plainPrompt(prompt: string): string {
     .join(', ')
 }
 
+/** What the pack says the style is, without the advice at its end; '' where it says nothing. */
+export const described = (card: { description?: string }) => (card.description ?? '').replace(ADVICE, '').trim()
+
 /** The description where the pack has one, else the prompt, else the negative prompt. */
 export function styleWords(card: { description?: string; prompt: string; negative: string }): string {
-  return (card.description ?? '').replace(ADVICE, '').trim() || plainPrompt(card.prompt) || plainPrompt(card.negative)
+  return described(card) || plainPrompt(card.prompt) || plainPrompt(card.negative)
 }

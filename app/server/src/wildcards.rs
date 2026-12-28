@@ -746,7 +746,7 @@ pub fn expand_job(kind: &str, request: &mut Map<String, Value>, total: i64, sour
             let cells: Vec<Value> = (0..total.max(0) as i128)
                 .map(|index| {
                     let mut cell = request.clone();
-                    cell.insert("seed".into(), json!(seed + index));
+                    cell.insert("seed".into(), json!(crate::request::seed_after(seed, index)));
                     Value::Object(drawn(&cell, seed, index, &mut read))
                 })
                 .collect();

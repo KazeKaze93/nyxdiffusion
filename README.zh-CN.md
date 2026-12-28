@@ -62,7 +62,7 @@
 | **修复** | 十五个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、局部重绘、扩图、图生图、用文字说明修改、重新打光、上色、LivePortrait、色彩与影调、裁剪、动态、图钉变形和像素画。也可以在 Photoshop、Krita 或 GIMP 中打开，每次保存都会作为新版本回来。 |
 | **前后对比** | 图片的任一旧版本可与最新版并排，或放在同一条分割线下。 |
 | **文字** | 对话气泡、说明文字、拟声词和整页漫画，不需要模型（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)）。 |
-| **视频** | 文生视频、图生视频、首尾帧、关键帧、会说话的图片、取自另一段视频的动作：MiniMax H3、Wan 2.1 和 2.2、Wan Animate 2、LTX-Video。放大、插帧、循环、剪辑、导出到 Wallpaper Engine。 |
+| **视频** | 文生视频、图生视频、首尾帧、关键帧、会说话的图片、取自另一段视频的动作：MiniMax H3、Wan 2.1 和 2.2、Wan Animate 2、LTX-Video、带声音的 LTX-2.5。放大、插帧、循环、剪辑、导出到 Wallpaper Engine。 |
 | **音频** | 由文字生成声音和歌曲：Stable Audio Open、ACE-Step 1.5、ACE Music V1 Flash。 |
 | **3D** | 由一张图片生成物体模型：Hunyuan 3D 2.1 和 TRELLIS.2，保存为 `.glb`。 |
 | **X/Y/Z plot** | 同一种子上最多三个轴：以表格显示、一起缩放、带标题存为一张 PNG。 |
@@ -92,8 +92,8 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 
 第一次启动时它会显示一个界面：一幅图片旁边是一张简短的表单（深色外观下是夜景，浅色外观下是同一场景的清晨）。表单里会问几件事，并自动填入在这台电脑上找到的内容：
 
-1. 模型文件夹。它可以按 Stability Matrix 的共享模型方式排列（`StableDiffusion`、`Lora`……），也可以按 ComfyUI 的 `models` 文件夹排列（`checkpoints`、`loras`、`diffusion_models`……）：排列方式由文件夹本身判断。
-2. 是否从找到的 ComfyUI 中一次性复制：ControlNet 预处理器的模型（`comfyui_controlnet_aux` 的 `ckpts`）、文字工具的检测模型（sd-text-fix 的模型），ComfyUI 版 Style Grid 的样式包和缩略图，以及它的 `extra_model_paths.yaml`，引擎也会读取其中列出的模型文件夹（Stability Matrix 的 ComfyUI 把模型放在别处，只在这个文件里列出）。从找到的装有 Style Grid 的 A1111、Forge 或 reForge：Style Grid 的样式包（`styles.csv` 旁边的和扩展 `styles/` 里的）和缩略图。找到的每个安装各占一行，各有自己的勾选框，起初全部勾选；`Add another folder…` 可以添加没有找到的。之后 NyxDiffusion 不再需要它们。
+1. 模型文件夹。它可以按 Stability Matrix 的共享模型方式排列（`StableDiffusion`、`Lora`……）、按 ComfyUI 的 `models` 文件夹（`checkpoints`、`loras`、`diffusion_models`……），或按 A1111、Forge、reForge 的 `models`（`Stable-diffusion`、`Lora`……，旁边是 `embeddings`）排列：排列方式由文件夹本身判断，下载的文件会放到那个程序也能读取的位置。如果还没有模型，会预先选好 `Library` 旁边的新文件夹 `Models`，继续时才创建；也可以改选任意空文件夹。
+2. 是否从找到的 ComfyUI 中一次性复制：ControlNet 预处理器的模型（`comfyui_controlnet_aux` 的 `ckpts`）、文字工具的检测模型（sd-text-fix 的模型），ComfyUI 版 Style Grid 的样式包和缩略图，以及它的 `extra_model_paths.yaml`，引擎也会读取其中列出的模型文件夹（Stability Matrix 的 ComfyUI 把模型放在别处，只在这个文件里列出）。从找到的装有 Style Grid 的 A1111、Forge 或 reForge：Style Grid 的样式包（`styles.csv` 旁边的和扩展 `styles/` 里的）和缩略图。找到的每个安装各占一行，各有自己的勾选框，首次启动时全部勾选，以后再打开这些设置时都不勾选；`Add another folder…` 可以添加没有找到的。之后 NyxDiffusion 不再需要它们。
 3. 是否复制 NyxxWorks（NyxDiffusion 以前的名字）的图片、配方和笔记。
 
 被复制的文件夹里的内容不会有任何改动。然后它在程序旁边安装自己的 Python：Python 3.12，所有包都是测试过的版本，下载约 3–4 GB；用处理器运行时（没有 NVIDIA 显卡，或勾选了 `使用处理器运行，不用显卡`）约 500 MB。安装中断后，下次启动会从中断处继续。旧版本的设置文件如果指定了某个 ComfyUI，会被接管：那个 ComfyUI 的 `models` 成为模型文件夹，一次性复制在下次启动时进行。
@@ -120,12 +120,13 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 ![生成页：模型和样式列表、样式卡片、右侧的提示词和设置](docs/images/compose.jpg)
 
-中间显示可选的 `样式` 或 `结果`；提示词和设置始终在右侧。
+中间显示可选的 `样式` 或 `结果`；提示词和设置始终在右侧。左侧列表和右侧面板都可以用标题处的按钮分别收起；`样式` 和 `结果` 分别记住各自的状态，已输入的内容不会丢失。面板收起后，边缘仍保留一个小的生成按钮。
 
 ### 样式
 
 - 一个样式就是 A1111 系列样式 CSV 的一行。左侧的 **样式包** 选择一个样式包或 `全部样式包`；选择会被记住（启动时不打开任何分类），下面的分类和搜索都在其中进行。拖动列表边缘可以加宽。
 - 单击添加，再次单击移除。选中卡片上的数字是它在提示词中的位置。星标加入收藏。
+- 卡片上方的 `大小`：S 只有名称，M 是预览图或样式说明，L 还显示样式的标签及其权重和负面提示词。
 - `预设` 是有名字的一组样式，一键加入提示词或替换当前所选；可以导入 Style Grid 的 `presets.json`。
 - 预览可以是你选的图、为样式生成的图，或 Style Grid 已有的缩略图。样式包、分类、收藏或搜索上的 `生成预览图…` 会在后台补齐缺少的预览；期间要求的生成优先。
 - 样式由样式包和名称共同确定：两个包里的同名样式是两个样式。
@@ -162,6 +163,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 - 最新一批在最上面，页面会自动滚动过去。`自动` 尺寸让图片适应空间：一张就放大，多张排成网格。
 - 单击或 `Space` 挑选，`X` 淘汰，`M` 生成更多相似的（同一种子，各有自己的 variation seed），`V` 或双击放大查看。`?` 列出按键。
 - 保留最新的 12 批。开始新的一批时，最旧一批中未挑中的草稿会被删除；`批次历史` 会提前提醒。挑中的图片永远不会删除。
+- 批次标题行上的图钉会让这一批保持放大显示，新批次出现在它旁边，例如把一个 LoRA 的十种权重与第一种对比。一次只能固定一批。重启后仍然保留，也不受 12 批的限制；取消固定之前，其中的草稿不会被删除。
 - 任务一次运行一个，其余排队。每张图都是 PNG，参数按 A1111 系列的写法保存。
 
 ## 模型
@@ -170,10 +172,11 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 - 按名称、触发词和标签搜索；按文件夹、日期或使用情况排序。单击打开模型详情：预览、说明、触发词、你的备注，LoRA 还有权重。
 - 为其他基础模型制作的 LoRA 收在折叠的列表里。SDXL 大模型上的 `系列` 决定哪些 LoRA 适合它：NoobAI 和 Illustrious 算同一系列，也可以自己填写名称。
+- 大模型卡片显示系列、文件大小、是否已加载，以及用它生成了多少张图片。卡片上的滑块按钮会选中它并采用推荐设置：有自带设置就用自带的，否则用该系列的常用设置；`撤销` 可恢复表单。
 - 大模型可以有自己的设置，选中时自动使用。
 - `<lora:name:0@0,1@0.5>` 让 LoRA 的权重随步数变化。`作用范围` 只在部分块上启用它（SD 1.5 和 SDXL）：只要画风不要内容，或相反。标签与 sd-webui-lora-block-weight 相同：`<lora:name:1:lbw=STYLE>`。
 
-这里的文件夹按 ComfyUI 的 `models` 命名；按 Stability Matrix 排列时用它自己的名字（`StableDiffusion` 对应 `checkpoints`，以及 `Lora`、`DiffusionModels`、`TextEncoders`、`VAE` 等）。
+这里的文件夹按 ComfyUI 的 `models` 命名；按 Stability Matrix 排列时用它自己的名字（`StableDiffusion` 对应 `checkpoints`，以及 `Lora`、`DiffusionModels`、`TextEncoders`、`VAE` 等），按 A1111、Forge、reForge 排列时用它们的名字（`Stable-diffusion`、`Lora`、`VAE`、`ESRGAN`、`ControlNet`）；WebUI 没有对应文件夹的种类沿用 ComfyUI 的名字。
 
 - **大模型**：来自 `checkpoints`，SD 1.5 和 SDXL，整体加载。
 - **分部件加载的模型**，限 NyxDiffusion 知道如何组装的系列。这类模型是 `diffusion_models` 中的文件；它属于哪个系列，由文件头判断，而不是看文件名。NyxDiffusion 会在它旁边加载一个文本编码器和一个 VAE，与 ComfyUI 为该系列提供的官方工作流相同；缺少其中之一时，任务会说明缺的是哪个。
@@ -381,15 +384,16 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 | Wan 2.2 14B | `diffusion_models` 中的两个文件：`wan2.2_t2v_high_noise_14B...` 和 `..._low_noise_...`（或 `i2v`），文件名只有这一处不同，在列表中显示为一个模型 | `umt5_xxl...`；`wan_2.1_vae` | T2V 由文字生成，I2V 由首帧、尾帧或两者生成；每秒 16 帧；20 步，两个文件各一半，CFG 3.5（有尾帧时为 4）；配合 lightx2v 的一对 LoRA（文件名含 `lightx2v`、`t2v` 或 `i2v`，以及 `high_noise` / `low_noise`）为 4 步、CFG 1 |
 | Wan 2.2 S2V（14B） | `diffusion_models` 中的 `wan2.2_s2v_14B_...` | `umt5_xxl...`；`wan_2.1_vae`；`audio_encoders` 中的 `wav2vec2_large_english` | 由声音带动图片（必须选 `Voice`）；每秒 16 帧，视频与声音等长，每段 77 帧；20 步，CFG 6，配合 lightx2v 的 Wan 2.2 t2v LoRA（文件名含 `lightx2v`、`t2v` 和 `high_noise`）为 4 步、CFG 1 |
 | LTX-Video 0.9.x | `checkpoints` 中的 `ltx-video-2b-...`，VAE 在文件内 | `t5xxl...` | 由文字或首帧图片生成；每秒 24 帧；30 步，CFG 3 |
+| LTX-2.5（22B，distilled） | `diffusion_models` 中的 `ltx-2.5-22b-distilled...` | `gemma4-12b-with-proj-ltx...`; `ltx-2.5-video-vae`, `ltx-2.5-audio-vae`; `ltx-2.5-latent-spatial`（在 `latent_upscale_models` 中） | 带声音和语音；由文字、首帧、尾帧或首尾帧生成；每秒 24 帧；两边均为 64 的倍数；步数固定：半尺寸 8 步加全尺寸 3 步，有尾帧时全尺寸 8 步；不使用 CFG，因此没有反向提示词 |
 
-- 系列由文件头判断，而不是文件名；Wan 2.2 14B 的两个文件除外，因为它们的文件头相同。配套文件按名称中的片段查找。缺少另一半时会说明缺哪个文件。Wan 2.2 14B 可在 `设置` › `可选模型` 中下载，文生视频和图生视频各约 35 GB；其他系列需自行放入。
+- 系列由文件头判断，而不是文件名；Wan 2.2 14B 的两个文件除外，因为它们的文件头相同。配套文件按名称中的片段查找。缺少另一半时会说明缺哪个文件。Wan 2.2 14B 可在 `设置` › `可选模型` 中下载，文生视频和图生视频各约 35 GB；LTX-2.5 也可下载，40 GB：需先在模型页面接受许可协议，Hugging Face 才会凭您的令牌提供文件。其他系列需自行放入。
 - 模式由素材位决定：没有图片就是文生视频；`首帧` 是图生视频；模型支持时还有 `尾帧`、`添加关键帧`、`语音` 或 `动作来自` 另一段视频。按钮会说明将生成什么。然后是提示词、分辨率、1 到 15 秒、种子，以及磁盘上有加速 LoRA 时的快速步数。
 - 大舞台播放所选视频，旁边是它的各个版本。`用完整步数生成` 用同一种子和全部步数重做草稿。`从结尾继续生成` 从最后一帧开始下一段，`与它接续的视频合并` 把一串连成一段，`在「修复」中打开此帧` 把这一帧变成图片。可保存为 MP4、WebM 或 GIF。
 - `让它更流畅` 插入中间帧（`frame_interpolation` 中的 RIFE 或 FILM），`慢动作` 拉长视频，`放大视频` 运行 SeedVR2（文件在 `diffusion_models`，VAE 在 `vae`），`制作循环` 首尾相接。
 - `保存为壁纸` 和 `保存为场景壁纸` 生成 Wallpaper Engine 文件夹；场景壁纸的图层会随鼠标移动。
 - `语音` 配合 Wan 2.1 图生视频（14B）和 InfiniteTalk（`model_patches` 中的 `wan2.1_infiniteTalk_single`，`audio_encoders` 中的 `wav2vec2` 编码器）让图片说话或唱歌；有 `wan2.1_infiniteTalk_multi` 时两个人可以轮流说话。
 - `剪辑视频` 打开剪辑器：时间线上的片段可修剪、加速或减速，直接切换或叠化，加音乐、字幕，以及适合 Shorts 或 Reels 的画幅。有音乐时，画面可以随音乐变化：`推近`、`闪光`或`RGB 分离`，跟随节拍或响度；片段下方的波形会显示效果出现的位置和强度。每秒最多三次闪光。
-- 在 16 GB 显卡上以 864×480：MiniMax H3，两段 3 秒带声音的草稿约 70 秒；Wan 2.1 1.3B，2 秒用 67 秒；Wan 2.2 5B，2 秒用 37 秒；LTX-Video 2B，3 秒用 21 秒。Wan 2.2 14B 以 640×640：使用一对 LoRA 时 5 秒约用 65 秒，20 步时用 8 到 9 分钟。
+- 在 16 GB 显卡上以 864×480：MiniMax H3，两段 3 秒带声音的草稿约 70 秒；Wan 2.1 1.3B，2 秒用 67 秒；Wan 2.2 5B，2 秒用 37 秒；LTX-Video 2B，3 秒用 21 秒。Wan 2.2 14B 以 640×640：使用一对 LoRA 时 5 秒约用 65 秒，20 步时用 8 到 9 分钟。LTX-2.5 以 1280×704：5 秒带声音用 35 到 55 秒，第一段更久；10 秒用 75 秒，15 秒约 2 分钟；1920×1088 的 5 秒约 90 秒，15 秒将近 7 分钟。在 Windows 上，常用长度的视频需要 26 GB 内存（包括页面文件，显卡上占用的也计算在内）；更长或更大的需要更多，最多 41 GB，程序会在开始前说明。内存充足时最多占用 37 GB，开始得更快。
 
 ## Audio
 
@@ -484,7 +488,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 - **标签提示**：各个标签列表可单独开关，也可让其中一个优先；可添加 tagcomplete 的 `.csv` 或下载 Danbooru 标签。还可设置标签、触发词、样式的先后顺序，输入几个字母后提示，显示多少条，以及是否用空格代替下划线、是否加逗号。
 - **字体**：Google 字体以自身字形显示，可输入示例文字，可筛选西里尔字母，并列出每个字体的字重和斜体。`收藏` 中可用同一字形显示收藏的字体，并只看勾选的几个来比较；安装后用于漫画文字和文字工具。
 - **声音**：默认关闭；可调音量，每个事件单独开关。
-- **存储**：图片占用多少空间。
+- **存储**：各类文件占用的空间、保存位置、用于整个图库的`移动到其他文件夹…`，以及用于程序可自行重新生成内容的`全部清除…`。
 
 ### 主题
 
@@ -511,6 +515,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 | 你自己的样式包 | `Library/styles` |
 | Style Grid 样式包和缩略图的副本，来自 ComfyUI 或 WebUI | `Library/style_grid` |
 | 引擎：它的 Python、核心的文件、预处理器的模型、文字工具的模型 | `Engine`，其中有 `Engine/preprocessors` 和 `Engine/textfix` |
+| 模型：原先没有模型并保留了所提供的文件夹时 | `Library` 旁边的 `Models` |
 | 其他模型文件夹，来自复制过来的 ComfyUI 的 `extra_model_paths.yaml` | `Engine/extra_model_paths.yaml` |
 | 窗口和引擎的日志 | `Logs` |
 | 应用的设置：模型文件夹、端口 | `settings.toml` |
@@ -524,14 +529,16 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 | 导出到文件夹的图片，以及水印图片 | 数据文件夹的 `exports/<date>` 和 `marks/` |
 | 获取的字体和 HDRI、标签列表 | 数据文件夹的 `fonts/`、`hdri/` 和 `tags/` |
 
-图片是完整的 PNG，SDXL 尺寸下每张约 1.3 MB。`结果` 显示最新的 12 批；开始新的一批时，更旧批次中未挑中的草稿会被删除。你挑中的图片以及由它制作的所有图片永远不会删除。`统计` › `磁盘占用` 显示占用的空间。卸载程序时 `Library` 保持不变。
+图片是完整的 PNG，SDXL 尺寸下每张约 1.3 MB。`结果` 显示最新的 12 批；开始新的一批时，更旧批次中未挑中的草稿会被删除。你挑中的图片以及由它制作的所有图片永远不会删除。`统计` › `磁盘占用` 显示占用的空间。卸载程序时 `Library` 保持不变，无论它在哪里。
+
+可以在设置的`存储`中把图库连同全部内容移动到其他文件夹或磁盘。程序会重启、复制并核对每个文件，之后才使用新位置；旧副本会保留到你将其删除。如果移动中断，图库在旧文件夹中完好无损，下次启动时可以继续。不支持网络驱动器。
 
 ## 限制
 
 - 这里不能编辑样式包。
 - 参考图：没有风格参考；Z-Image 不支持；Krea 2 使用姿势时不能同时使用区域和其他参考图；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
 - 不组装以下模型：FLUX.2 dev、FLUX.1（只有 Kontext，用于编辑）、Lumina Image 2.0、Qwen Image（Qwen-Image 2.1，以及用于编辑的 Qwen-Image-Edit）。它们不会被列出。
-- 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 14B、5B 和 S2V、Wan Animate 2 以及 LTX-Video 0.9.x；不支持 LTX-2、HunyuanVideo、Wan VACE、Wan Fun 和 AnimateDiff。SeedVR2 是唯一的视频放大器。
+- 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 14B、5B 和 S2V、Wan Animate 2、LTX-Video 0.9.x 以及 LTX-2.5 distilled；不支持 LTX-2、完整版 LTX-2.5（dev）、HunyuanVideo、Wan VACE、Wan Fun 和 AnimateDiff。SeedVR2 是唯一的视频放大器。
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
 - 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.2 klein 4B 与 9B、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw 未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。

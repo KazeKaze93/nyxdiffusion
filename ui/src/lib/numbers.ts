@@ -23,8 +23,10 @@ export function stepFrom(value: number, by: number, step: number, min: number, m
 /** As it is written: 5, 0.4, never 5.0 or 1e-7. */
 export const showNumber = (value: number) => String(Number(value.toFixed(6)))
 
+import { asSeed, isSet, type Seed } from './seeds'
+
 /** The seed of the picture made last, of batches listed newest first. */
-export const lastSeedOf = (sheets: { pictures: { params: { seed?: unknown } }[] }[]): number | undefined => {
-  const seed = Number(sheets.find((sheet) => sheet.pictures.length)?.pictures.at(-1)?.params.seed ?? NaN)
-  return Number.isInteger(seed) && seed >= 0 ? seed : undefined
+export const lastSeedOf = (sheets: { pictures: { params: { seed?: unknown } }[] }[]): Seed | undefined => {
+  const seed = asSeed(sheets.find((sheet) => sheet.pictures.length)?.pictures.at(-1)?.params.seed)
+  return seed !== undefined && isSet(seed) ? seed : undefined
 }

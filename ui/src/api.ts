@@ -1,5 +1,7 @@
 import type { LiveWork } from '@/lib/liveFrames'
 import { translateAnswer, type Language } from '@/lib/i18n'
+import { inTurn } from '@/lib/inTurn'
+import { readJson, writeJson, type Seed } from '@/lib/seeds'
 import type { SaidLine } from '@/lib/subtitles'
 import type { Theme } from '@/lib/theme'
 import type { Box, Outfit } from '@/types'
@@ -78,7 +80,7 @@ import type {
 } from './types'
 
 /** What a card shows after a change to its picture. */
-export type CardShows = CardRef & { picture: CardPictureKind; pv: number; pictureAt: string; stylegrid: boolean; hidden?: boolean; pictureModel?: string; pictureSeed?: number }
+export type CardShows = CardRef & { picture: CardPictureKind; pv: number; pictureAt: string; stylegrid: boolean; hidden?: boolean; pictureModel?: string; pictureSeed?: Seed }
 
 /** An export as it goes (export.rs, Run::describe). */
 export interface ExportRun {
@@ -147,7 +149,7 @@ export const says = (error: unknown, words: RegExp) => error instanceof Answered
 async function unwrap<T>(response: Response): Promise<T> {
   let body: unknown = null
   try {
-    body = await response.json()
+    body = readJson(await response.text()) as typeof body
   } catch {
     // not JSON: the status text has to do
   }
@@ -191,7 +193,7 @@ export type CardPreset = {
 const get = <T,>(path: string) => fetch(BASE + path).then((response) => unwrap<T>(response))
 
 const post = <T,>(path: string, body: unknown, more: RequestInit = {}) =>
-  fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...more }).then(
+  fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: writeJson(body), ...more }).then(
     (response) => unwrap<T>(response),
   )
 /** For a choice kept by the server: it arrives though the page is loaded anew or closed right
@@ -200,7 +202,9 @@ const postKept = <T,>(path: string, body: unknown) => post<T>(path, body, { keep
 
 export const api = {
   options: () => get<Options>('/options'),
-  library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number }>('/library'),
+  library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number; pinned?: string }>('/library'),
+  /** The batch that stays in sight in Results, and is never thrown away by the limit; '' for none. */
+  pinSheet: (sheet: string) => inTurn('pin', () => post<{ pinned: string; sheets: Sheet[] }>('/library/pin', { sheet })),
   watching: () => get<WatchTold>('/watching'),
   /** How many pictures are in a folder; refused when it may not be watched. */
   watchLook: (folder: string) => post<{ pictures: number }>('/watching/look', { folder }),
@@ -215,7 +219,7 @@ export const api = {
   /** A sheet varied along one to three axes, every picture with the same seed; with `sheet` and
    * `places` ([x, y, z] each), only those pictures, into that sheet. */
   matrix: (asked: { request: SheetRequest; x: unknown; y: unknown; z: unknown; sheet?: string; places?: number[][] }) =>
-    post<{ job: Job; sheet: string; seed: number }>('/matrix', asked),
+    post<{ job: Job; sheet: string; seed: Seed }>('/matrix', asked),
   /** A sheet of pictures like one that is there. */
   like: (id: string, strength: number, count: number, early = false, turbo = false, batch = 1) =>
     post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count, batch }, early, turbo }),
@@ -236,7 +240,7 @@ export const api = {
     })
     let body: { error?: string; skipped?: string[]; job?: Job; sheet?: string; pictures?: number } = {}
     try {
-      body = await response.json()
+      body = readJson(await response.text()) as typeof body
     } catch {
       // not JSON: the status text has to do
     }
@@ -282,8 +286,8 @@ export const api = {
       unwrap<{ picture: Picture; tray: Picture[] }>(response),
     ),
   /** Short words written out by TIPO: more tags after tags, sentences carried on. */
-  writeOut: (body: { words: string; negative: string; width: number; height: number; seed: number; model?: string }) =>
-    post<{ text: string; added: string; model: string; seed: number }>('/words/write-out', body),
+  writeOut: (body: { words: string; negative: string; width: number; height: number; seed: Seed; model?: string }) =>
+    post<{ text: string; added: string; model: string; seed: Seed }>('/words/write-out', body),
   /** A dropped file, or a picture of the library, described in sentences by a captioner. */
   describe: (from: Blob | { id: string }, captioner?: string) => {
     const query = new URLSearchParams()
@@ -294,12 +298,12 @@ export const api = {
     )
   },
   /** The whole picture drawn again with new words, as variants. */
-  redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: number }) => post<{ job: Job }>('/fix/redraw', body),
+  redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: Seed }) => post<{ job: Job }>('/fix/redraw', body),
   /** A tool of Fix an add-on brings, on the picked picture `id`: its variants come as Repaint's. */
-  fixAddon: (body: { id: string; tool: string; settings: Record<string, unknown>; words: string; strokes: Stroke[]; count: number; seed: number }) =>
+  fixAddon: (body: { id: string; tool: string; settings: Record<string, unknown>; words: string; strokes: Stroke[]; count: number; seed: Seed }) =>
     post<{ job: Job }>('/fix/addon', body),
   /** The picture changed as the words say, by an edit model (FLUX.2 Klein, Qwen-Image-Edit, FLUX.1 Kontext): variants, as Redraw's. */
-  instruct: (body: { id: string; words: string; model: string; count: number; seed: number; references?: string[]; each?: string[]; outfit?: Outfit }) =>
+  instruct: (body: { id: string; words: string; model: string; count: number; seed: Seed; references?: string[]; each?: string[]; outfit?: Outfit }) =>
     post<{ job: Job }>('/fix/instruct', body),
   /** The views of a character sheet, each with the words Change tells an edit model for it. */
   characterViews: () => get<{ views: { key: string; label: string; words: string }[] }>('/character/views'),
@@ -534,7 +538,7 @@ export const api = {
     })
     let body: { error?: string; skipped?: string[]; job?: Job; sheet?: string; pictures?: number } = {}
     try {
-      body = await response.json()
+      body = readJson(await response.text()) as typeof body
     } catch {
       // not JSON: the status text has to do
     }
@@ -559,16 +563,16 @@ export const api = {
   themes: () => get<{ themes: Theme[]; folder: string }>('/themes'),
   /** The languages the page can be in besides English, and the folder a translation of one's own goes into. */
   languages: () => get<{ languages: Language[]; folder: string }>('/locales'),
-  references: (model = '') => get<{ cards: ReferenceCard[]; ways: RefWay[] }>(`/references${model ? `?model=${encodeURIComponent(model)}` : ''}`),
+  references: (model = '') => inTurn('references', () => get<{ cards: ReferenceCard[]; ways: RefWay[] }>(`/references${model ? `?model=${encodeURIComponent(model)}` : ''}`)),
   addReference: (file: Blob, name: string) =>
-    fetch(`${BASE}/references/add?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
+    inTurn('references', () => fetch(`${BASE}/references/add?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) =>
       unwrap<{ card: ReferenceCard; cards: ReferenceCard[] }>(response),
-    ),
+    )),
   /** A QR code of the text kept as a reference card, for a QR guide. */
-  referenceQr: (text: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/qr', { text }),
+  referenceQr: (text: string) => inTurn('references', () => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/qr', { text })),
   /** A picture of the library kept as a reference card. */
-  referenceFrom: (id: string) => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/from', { id }),
-  deleteReference: (id: string) => post<{ cards: ReferenceCard[] }>('/references/delete', { id }),
+  referenceFrom: (id: string) => inTurn('references', () => post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/references/from', { id })),
+  deleteReference: (id: string) => inTurn('references', () => post<{ cards: ReferenceCard[] }>('/references/delete', { id })),
   /** The faces on a reference card, the largest first. */
   referenceFaces: (id: string) => get<{ faces: Box[]; detector: boolean }>(`/references/faces?ref=${encodeURIComponent(id)}`),
   referenceUrl: (id: string, size: 'thumb' | 'full') => `${BASE}/reference/${id}/${size}`,
@@ -582,13 +586,13 @@ export const api = {
   /** Keep a pose set by hand as a reference card of its own. */
   poseSave: (figures: PoseFigure[], width: number, height: number, name: string) =>
     post<{ card: ReferenceCard; cards: ReferenceCard[] }>('/pose/save', { figures, width, height, name }),
-  recipes: () => get<{ recipes: Recipe[] }>('/recipes'),
+  recipes: () => inTurn('recipes', () => get<{ recipes: Recipe[] }>('/recipes')),
   /** Keep the way of working the page has now as a recipe. */
   saveRecipe: (body: { name: string; note: string; request: SheetRequest; finish: FinishHow | null; axes: { x: AxisForm; y: AxisForm; z: AxisForm } | null; parts?: RecipePart[]; id?: string }) =>
-    post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/save', body),
+    inTurn('recipes', () => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/save', body)),
   /** `accept`: files that are taken by their name from now on, whatever their contents. */
-  recipeModel: (id: string, from: string, to: string, accept?: { kind: string; name: string }[]) => post<{ recipes: Recipe[] }>('/recipes/model', { id, from, to, accept }),
-  copyRecipe: (id: string, name: string) => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/copy', { id, name }),
+  recipeModel: (id: string, from: string, to: string, accept?: { kind: string; name: string }[]) => inTurn('recipes', () => post<{ recipes: Recipe[] }>('/recipes/model', { id, from, to, accept })),
+  copyRecipe: (id: string, name: string) => inTurn('recipes', () => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/copy', { id, name })),
   /** What a recipe file holds; nothing is kept. */
   readRecipe: (file: Blob) => fetch(`${BASE}/recipes/read`, { method: 'POST', body: file }).then((response) => unwrap<RecipeRead>(response)),
   /** Where the files of a recipe stand; `read` compares those that may be the ones it names, `stop` lets go. */
@@ -603,22 +607,22 @@ export const api = {
   handoutExample: (file: Blob) => fetch(`${BASE}/recipes/example`, { method: 'POST', body: file }).then((response) => unwrap<{ token: string; width: number; height: number; size: number }>(response)),
   handoutUrl: (token: string) => `${BASE}/recipes/handout/${token}`,
   /** A recipe of how a picture was made. */
-  recipeFrom: (id: string) => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id }),
+  recipeFrom: (id: string) => inTurn('recipes', () => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id })),
   /** A recipe made ready for this host; `notes` say what of it this host does not have. */
   useRecipe: (id: string, parts?: RecipePart[]) =>
     post<{ recipe: Recipe; request: SheetRequest; finish: FinishHow | null; axes: Recipe['axes'] | null; notes: string[] }>('/recipes/use', { id, parts }),
-  renameRecipe: (id: string, name: string, note: string) => post<{ recipes: Recipe[] }>('/recipes/rename', { id, name, note }),
-  deleteRecipe: (id: string) => post<{ recipes: Recipe[] }>('/recipes/delete', { id }),
+  renameRecipe: (id: string, name: string, note: string) => inTurn('recipes', () => post<{ recipes: Recipe[] }>('/recipes/rename', { id, name, note })),
+  deleteRecipe: (id: string) => inTurn('recipes', () => post<{ recipes: Recipe[] }>('/recipes/delete', { id })),
   importRecipe: (file: Blob) =>
-    fetch(`${BASE}/recipes/import`, { method: 'POST', body: file }).then((response) => unwrap<{ recipe: Recipe; recipes: Recipe[] }>(response)),
-  setSetup: (setup: Setup | null) => postKept<{ setup: Setup | null }>('/setup', { setup }),
-  setups: () => get<{ setups: SavedSetup[] }>('/setups'),
-  saveSetup: (setup: Setup) => post<{ saved: SavedSetup; setups: SavedSetup[] }>('/setups/save', { setup }),
-  useSetup: (id: string) => post<{ setup: Setup }>('/setups/use', { id }),
-  renameSetup: (id: string, name: string, note: string) => post<{ setups: SavedSetup[] }>('/setups/rename', { id, name, note }),
-  deleteSetup: (id: string) => post<{ setups: SavedSetup[] }>('/setups/delete', { id }),
+    inTurn('recipes', () => fetch(`${BASE}/recipes/import`, { method: 'POST', body: file }).then((response) => unwrap<{ recipe: Recipe; recipes: Recipe[] }>(response))),
+  setSetup: (setup: Setup | null) => inTurn('setups', () => postKept<{ setup: Setup | null }>('/setup', { setup })),
+  setups: () => inTurn('setups', () => get<{ setups: SavedSetup[] }>('/setups')),
+  saveSetup: (setup: Setup) => inTurn('setups', () => post<{ saved: SavedSetup; setups: SavedSetup[] }>('/setups/save', { setup })),
+  useSetup: (id: string) => inTurn('setups', () => post<{ setup: Setup }>('/setups/use', { id })),
+  renameSetup: (id: string, name: string, note: string) => inTurn('setups', () => post<{ setups: SavedSetup[] }>('/setups/rename', { id, name, note })),
+  deleteSetup: (id: string) => inTurn('setups', () => post<{ setups: SavedSetup[] }>('/setups/delete', { id })),
   importSetup: (file: Blob) =>
-    fetch(`${BASE}/setups/import`, { method: 'POST', body: file }).then((response) => unwrap<{ saved: SavedSetup; setups: SavedSetup[] }>(response)),
+    inTurn('setups', () => fetch(`${BASE}/setups/import`, { method: 'POST', body: file }).then((response) => unwrap<{ saved: SavedSetup; setups: SavedSetup[] }>(response))),
   setupFileUrl: (id: string) => `${BASE}/setups/${id}/file`,
   stats: (query: { since?: number | null; until?: number | null; model?: string; models?: string[]; source?: string } = {}) => {
     const asked = new URLSearchParams(Object.entries(query).filter(([, value]) => value).map(([key, value]) => [key, Array.isArray(value) ? value.join('\n') : String(value)]))
@@ -684,7 +688,7 @@ export const api = {
     cards: CardRef[]
     base: string
     negative: string
-    seed: number
+    seed: Seed
     /** The run's label: a category, a pack, `Favourites` or `“<words>”`. */
     label: string
     model: CardPictureModel | null
@@ -805,12 +809,14 @@ export const api = {
   keepBatches: (batches: number) => post<{ keep: number }>('/storage/keep', { batches }),
   /** `files`: how many were shown before the user said yes. */
   deleteStorage: (id: StoragePart['id'], files: number) => post<{ freed: number; left: number; first: string | null }>('/storage/delete', { id, files }),
+  /** Parts that can be made again, together, each with the files that were shown; `changed`: left as they are, for another number is there now. */
+  clearStorage: (parts: Partial<Record<StoragePart['id'], number>>) => post<{ freed: number; left: number; first: string | null; changed: string[] }>('/storage/clear', { parts }),
   openStorage: (id: StoragePart['id'] | 'diffusion_models') => post<Record<string, never>>('/storage/open', { id }),
   transfer: () => get<{ found: string[]; connected: string[] }>('/transfer'),
   transferLook: (folder: string) => post<TransferLook>('/transfer/look', { folder }),
   transferTake: (folder: string, parts: TransferPart[]) => post<Partial<Record<TransferPart, number>> & { leftOut: number }>('/transfer/take', { folder, parts }),
   transferDisconnect: (folder: string) => post<Record<string, never>>('/transfer/disconnect', { folder }),
-  kits: () => get<{ kits: Kit[]; free: number | null; memory?: number }>('/kits'),
+  kits: () => get<{ kits: Kit[]; free: number | null; memory?: number; ram?: number }>('/kits'),
   installKit: (id: KitId, from?: 'modelscope') => post<{ jobs: CivitaiDownload[] }>('/kits/install', { id, from }),
   /** Several sets together: counted, fetched, stopped with what came kept, given up. */
   planKits: (ids: KitId[]) => post<KitPlan>('/kits/plan', { ids }),

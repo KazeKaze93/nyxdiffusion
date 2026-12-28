@@ -1,3 +1,5 @@
+import type { Seed } from '@/lib/seeds'
+
 /** Image pixels, x then y. */
 export type Point = [number, number]
 export type Line = [Point, Point]
@@ -120,7 +122,7 @@ export interface Model {
   padding: number
   blur: number
   count: number
-  seed: number
+  seed: Seed
   /** Soft edges: each pixel repainted as strongly as the strength map says. */
   soft: boolean
 }
@@ -193,7 +195,7 @@ export interface DraftInfo {
 }
 
 export interface VariantRow {
-  seed: number
+  seed: Seed
   tips: number | null
   score: number
   /** How unlike the two eyes are: 0 for twins. */

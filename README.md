@@ -60,7 +60,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Fix** | Fifteen tools for a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), inpaint, retouch, outpaint, img2img, changes said in plain words, relighting, colorizing, LivePortrait, colour and tone, crop, motion, puppet warp and pixel art. Or the picture opened in Photoshop, Krita or GIMP, each save coming back as a new version. |
 | **Before and after** | Any version of a picture beside the newest, side by side or under one line to drag. |
 | **Letter** | Speech bubbles, captions, sound effects and whole comic pages, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)). |
-| **Video** | Text to video, image to video, first and last frame, keyframes, a picture that speaks, motion taken from another video: MiniMax H3, Wan 2.1 and 2.2, Wan Animate 2, LTX-Video. Upscaling, frame interpolation, loops, an editor, Wallpaper Engine export. |
+| **Video** | Text to video, image to video, first and last frame, keyframes, a picture that speaks, motion taken from another video: MiniMax H3, Wan 2.1 and 2.2, Wan Animate 2, LTX-Video, LTX-2.5 with sound. Upscaling, frame interpolation, loops, an editor, Wallpaper Engine export. |
 | **Audio** | Sounds and songs from text: Stable Audio Open, ACE-Step 1.5, ACE Music V1 Flash. |
 | **3D** | A model of an object from one picture: Hunyuan 3D 2.1 and TRELLIS.2, saved as `.glb`. |
 | **X/Y/Z plot** | Up to three axes on one seed, shown as a table, zoomed together, saved as one PNG with its headings. |
@@ -90,8 +90,8 @@ NyxDiffusion is a program of its own, in its own window. It brings its own copy 
 
 On the first start it shows one screen, a picture beside a short form (the night picture with the dark look, the same scene in the morning with the light one), each choice filled in with what it finds on the machine:
 
-1. The folder of models. It may be laid out as Stability Matrix's shared models (`StableDiffusion`, `Lora`, ...) or as ComfyUI's `models` folder (`checkpoints`, `loras`, `diffusion_models`, ...): the layout is told from the folder.
-2. Whether to copy, once, from a ComfyUI it finds: the models of the ControlNet preprocessors (the `ckpts` of `comfyui_controlnet_aux`), the text tool's detector models (those of sd-text-fix), the ComfyUI Style Grid's packs and thumbnails, and its `extra_model_paths.yaml`, whose folders of models the engine then reads too (a ComfyUI of Stability Matrix keeps its models elsewhere and lists them only there). From an A1111, Forge or reForge with Style Grid it finds, the Style Grid's packs (those beside `styles.csv` and in the extension's `styles/`) and thumbnails. Each install found is a line with its own box, all ticked at first; `Add another folder…` adds one it did not find. NyxDiffusion then does not need them again.
+1. The folder of models. It may be laid out as Stability Matrix's shared models (`StableDiffusion`, `Lora`, ...) as ComfyUI's `models` folder (`checkpoints`, `loras`, `diffusion_models`, ...) or as the `models` of A1111, Forge or reForge (`Stable-diffusion`, `Lora`, ..., with `embeddings` beside it): the layout is told from the folder, and what you download goes where that program reads it too. With no models yet, a new folder `Models` beside `Library` is chosen already and is made when you go on; any empty folder can be chosen instead.
+2. Whether to copy, once, from a ComfyUI it finds: the models of the ControlNet preprocessors (the `ckpts` of `comfyui_controlnet_aux`), the text tool's detector models (those of sd-text-fix), the ComfyUI Style Grid's packs and thumbnails, and its `extra_model_paths.yaml`, whose folders of models the engine then reads too (a ComfyUI of Stability Matrix keeps its models elsewhere and lists them only there). From an A1111, Forge or reForge with Style Grid it finds, the Style Grid's packs (those beside `styles.csv` and in the extension's `styles/`) and thumbnails. Each install found is a line with its own box, all ticked at the first start and none when these settings are opened later; `Add another folder…` adds one it did not find. NyxDiffusion then does not need them again.
 3. Whether to copy the pictures, recipes and notes of NyxxWorks, NyxDiffusion's earlier name.
 
 Nothing in the folders it copies from is changed. Then it installs its own Python beside the program: Python 3.12 with every package at a tested version, about 3–4 GB downloaded, or about 500 MB when it runs on the processor (no NVIDIA card, or `Run on the processor, without the graphics card` ticked). A stopped install goes on from where it was at the next start. A settings file of an earlier version that named a ComfyUI install is taken over: that install's `models` becomes the folder of models, and the one-time copy is made on the next start.
@@ -120,12 +120,13 @@ Point at a setting, and the foot of its panel explains it.
 
 ![Generate: the list of models and styles, the styles as tiles, the prompt and settings at the right](docs/images/compose.jpg)
 
-The middle shows the `Styles` to choose from or the `Results`; the prompt and settings stay at the right.
+The middle shows the `Styles` to choose from or the `Results`; the prompt and settings stay at the right. The list and the panel at the right each fold away by the button in their heading; `Styles` and `Results` remember this apart, and nothing typed is lost. With the panel folded, a small `Generate` stays at the edge.
 
 ### Styles
 
 - A style is one row of a styles CSV of the A1111 family. **Style pack** at the left chooses one pack or `All packs`; the choice is remembered (a start opens no category of it), the categories under it and the search work inside it. Drag the edge of the list to make it wider.
 - A click adds a style, one more removes it. The number on a chosen tile is its place in the prompt. The star makes it a favourite.
+- `Size` over the tiles: S is the name alone, M the preview or what the style is, L also its tags with their weights and its negative prompt.
 - `Presets` are named sets of styles, added to the prompt or put in its place in one click; Style Grid's `presets.json` can be imported, and those it has deleted are found in its backups.
 - A preview is one you chose, one made for the style, or the thumbnail Style Grid already has. `Make previews…` on a pack, a category, the favourites or a search makes the missing ones in the background; a generation asked for meanwhile goes first.
 - A style is known by its pack and its name together: the same name in two packs is two styles.
@@ -166,6 +167,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 - Click or `Space` picks, `X` rejects, `M` makes more like it (the same seed with a variation seed for each), `V` or a double click opens it large. `?` lists the keys.
 - `New batch from the picked`, in the menu of a batch, makes a batch with the same settings and new seeds that leans to the pictures you picked: they are put in as Character references, three at most, and each new picture follows one of them in turn. The frame is laid out before they are followed, so the batch stays varied. Where the model or the batch cannot take them, the menu says why.
 - The newest 12 batches are kept. When a new one starts, the unpicked drafts of the oldest are deleted; `Batch history` warns before that. Picked pictures are never deleted.
+- The pin on the line of a batch keeps that batch large and in sight while new ones come beside it, for example to compare ten weights of a LoRA with the first. One batch is pinned at a time. It stays over a restart and past the 12 kept batches, and its drafts are not deleted until it is unpinned.
 - One job runs at a time, the rest wait. Every picture is a PNG with its parameters as the A1111 family writes them.
 
 ## Models
@@ -174,10 +176,11 @@ The line above the button opens them: the prompt's side turns into a panel with 
 
 - Search over names, trigger words and tags; filter by type (pictures, video, sound, 3D) and family; sort by folder, date or use. A press on a folder's name folds it. A click opens a model's details: its preview, description, trigger words, your note and, for a LoRA, its weight.
 - A LoRA made for another base than the checkpoint goes under `For other bases (`…`)`. `Family`, on an SDXL checkpoint, says which LoRAs fit it: NoobAI and Illustrious count as one, and you can write a name of your own.
+- A checkpoint's card says its family, its size, whether it is loaded, and how many pictures it made. The sliders on it choose it with its recommended settings: its own if it has any, else those usual for its family; `Undo` puts the form back.
 - A checkpoint can keep settings of its own, used whenever it is chosen.
 - `<lora:name:0@0,1@0.5>` changes a LoRA's weight over the steps. `Where it works` puts it on some blocks only, on SD 1.5 and SDXL: its style without its content or the other way round. The tag is that of sd-webui-lora-block-weight, `<lora:name:1:lbw=STYLE>`.
 
-The folders are named here as in ComfyUI's `models`; in Stability Matrix's layout they have its own names (`StableDiffusion` for `checkpoints`, `Lora`, `DiffusionModels`, `TextEncoders`, `VAE` and the rest).
+The folders are named here as in ComfyUI's `models`; in Stability Matrix's layout they have its own names (`StableDiffusion` for `checkpoints`, `Lora`, `DiffusionModels`, `TextEncoders`, `VAE` and the rest), in that of A1111, Forge or reForge theirs (`Stable-diffusion`, `Lora`, `VAE`, `ESRGAN`, `ControlNet`); the kinds a WebUI has no folder for keep ComfyUI's names there.
 
 - **Checkpoints** of `checkpoints`: SD 1.5 and SDXL, loaded whole.
 - **Models loaded in parts**, of the families NyxDiffusion knows how to put together. Such a model is a file of `diffusion_models`; its family is told by the header of the file, not by its name. Beside it NyxDiffusion loads a text encoder and a VAE, as ComfyUI's own workflow for that family does; without one of them the job says which is missing.
@@ -393,15 +396,16 @@ The Video station makes short videos from text or pictures with a video model of
 | Wan 2.2 14B | two files, `wan2.2_t2v_high_noise_14B...` and `..._low_noise_...` (or `i2v`), in `diffusion_models`: their names differ in the half alone, and the list shows them as one model | `umt5_xxl...`; `wan_2.1_vae` | T2V from words, I2V from a first picture, a last one or both; 16 frames a second; 20 steps, half on each file, CFG 3.5 (4 with a last picture); 4 at CFG 1 with lightx2v's pair of LoRAs (`lightx2v`, `t2v` or `i2v`, and `high_noise` / `low_noise` in the names) |
 | Wan 2.2 S2V (14B) | `wan2.2_s2v_14B_...` in `diffusion_models` | `umt5_xxl...`; `wan_2.1_vae`; `wav2vec2_large_english` in `audio_encoders` | a picture moved by a voice (a `Voice` is needed); 16 frames a second, as long as the voice, in pieces of 77 frames; 20 steps, CFG 6, 4 at CFG 1 with lightx2v's Wan 2.2 t2v LoRA (a file with `lightx2v`, `t2v` and `high_noise` in its name) |
 | LTX-Video 0.9.x | `ltx-video-2b-...` in `checkpoints`, its VAE inside | `t5xxl...` | from words or a first picture; 24 frames a second; 30 steps, CFG 3 |
+| LTX-2.5 (22B, distilled) | `ltx-2.5-22b-distilled...` in `diffusion_models` | `gemma4-12b-with-proj-ltx...`; `ltx-2.5-video-vae`, `ltx-2.5-audio-vae`; `ltx-2.5-latent-spatial` in `latent_upscale_models` | with sound and speech, from words, a first picture, a last one or both; 24 frames a second; both sides multiples of 64; steps fixed at 8 at half the size and 3 at the full one, 8 at the full size with a last picture; no CFG, so no negative prompt |
 
-- A family is told by the header of the file, not by its name, except for the halves of Wan 2.2 14B, whose headers are alike; the files beside it are found by parts of their names. A half without the other is named, with what is missing. Wan 2.2 14B can be downloaded in `Settings › Optional models`, about 35 GB for words and as much for pictures; the other families you bring yourself.
+- A family is told by the header of the file, not by its name, except for the halves of Wan 2.2 14B, whose headers are alike; the files beside it are found by parts of their names. A half without the other is named, with what is missing. Wan 2.2 14B can be downloaded in `Settings › Optional models`, about 35 GB for words and as much for pictures, LTX-2.5 too, 40 GB: Hugging Face gives its files after you accept the licence on the model's page, with your token. The other families you bring yourself.
 - The slots decide the mode: with no picture it is text to video; a `First frame` makes image to video; a `Last frame`, `Add a keyframe`, a `Voice` or `Motion from` another video where the model takes them. The button says what will be made. Then the prompt, the resolution, 1 to 15 seconds, the seed, and fast steps where a fast LoRA is on disk.
 - The large stage plays the video chosen, with its versions beside it. `Make in full` makes a draft again with the same seed and all the steps. `Carry on from its end` starts the next one on its last frame, `Join with preceding videos` makes one of the chain, `Send this frame to Fix` makes the frame a picture. It saves as MP4, WebM or GIF.
 - `Make it smoother` puts frames between its frames (RIFE or FILM in `frame_interpolation`), `Slow motion` makes it longer, `Enlarge video` runs SeedVR2 (its file in `diffusion_models`, its VAE in `vae`), `Make a loop` joins its end to its start.
 - `Save as a wallpaper` and `Save as a scene wallpaper` make a folder for Wallpaper Engine; the scene has layers that move with the mouse.
 - `Voice`, with Wan 2.1 image to video (14B) and InfiniteTalk (`wan2.1_infiniteTalk_single` in `model_patches`, a `wav2vec2` encoder in `audio_encoders`), makes the picture speak or sing; `wan2.1_infiniteTalk_multi` lets two people of it speak in turn.
 - `Edit video` opens the editor: clips on a timeline, trimmed, sped up or slowed, with cuts or crossfades, music, titles, and a shape for Shorts or Reels. `Subtitles from speech` writes down what is said in the clips, in 30 languages, each line at its time; they can be mended, drawn into the video and saved as `.srt`. It is a download of 3.7 GB in `Settings › Optional models › Audio`. With music the picture can move to it: `Zoom closer`, `Flash` or `RGB split`, by the beat or by the loudness; the wave under the clips shows where and how strongly. Never more than three flashes a second.
-- On a 16 GB card at 864×480: MiniMax H3, two 3-second drafts with sound in about 70 s; Wan 2.1 1.3B, 2 s in 67 s; Wan 2.2 5B, 2 s in 37 s; LTX-Video 2B, 3 s in 21 s. Wan 2.2 14B at 640×640: 5 s in about 65 s with the pair of LoRAs, in 8 to 9 minutes with 20 steps.
+- On a 16 GB card at 864×480: MiniMax H3, two 3-second drafts with sound in about 70 s; Wan 2.1 1.3B, 2 s in 67 s; Wan 2.2 5B, 2 s in 37 s; LTX-Video 2B, 3 s in 21 s. Wan 2.2 14B at 640×640: 5 s in about 65 s with the pair of LoRAs, in 8 to 9 minutes with 20 steps. LTX-2.5 at 1280×704: 5 s with sound in 35 to 55 s, longer for the first; 10 s in 75 s, 15 s in about 2 minutes; 5 s at 1920×1088 in about 90 s, 15 s in nearly 7 minutes. On Windows the usual film needs 26 GB of memory, the page file included (what the card holds counts too); longer and larger ones need more, up to 41 GB, and the program says so before it starts. With more memory free it takes up to 37 GB and starts sooner.
 
 ## Audio
 
@@ -509,7 +513,7 @@ Files go to a `NyxDiffusion` folder beside the models they were made from, with 
 - **Tag suggestions**: the tag lists, each switched on or off, one of them offered before the others if you like; add a tagcomplete `.csv` or fetch Danbooru's tags. Which goes first, tags, trigger words or styles, after how many letters they come, how many, and whether a tag is put in with spaces and a comma.
 - **Fonts**: Google's fonts shown in their own letters, with your own sample text and a filter for Cyrillic, and the weights and italics each family has. `Favourites` shows the ones you starred in one style, and only the ticked of them, to compare them; installed for Letter and Text.
 - **Sounds**: off at first; the volume, and each event by itself.
-- **Storage**: how much room the pictures take.
+- **Storage**: how much room each kind of file takes, where what you save goes, `Move to another folder…` for the whole library, and `Clear all of it…` for what the program makes again by itself: small copies of pictures, temporary files, samples of fonts.
 
 ### Themes
 
@@ -536,6 +540,7 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 | Your own style packs | `Library/styles` |
 | The copy of the Style Grid's packs and thumbnails, of ComfyUI or a WebUI | `Library/style_grid` |
 | The engine: its Python, the core's files, the preprocessors' models, the text tool's models | `Engine`, with `Engine/preprocessors` and `Engine/textfix` |
+| Models, when there were none before and the offered folder was kept | `Models` beside `Library` |
 | Other folders of models, from the copied `extra_model_paths.yaml` of a ComfyUI | `Engine/extra_model_paths.yaml` |
 | The logs of the window and the engine | `Logs` |
 | The app's settings: the folder of models, the port | `settings.toml` |
@@ -550,14 +555,16 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 | Watermark pictures | `marks/` of the data folder |
 | Fonts and HDRIs fetched, tag lists | `fonts/`, `hdri/` and `tags/` of the data folder |
 
-Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the newest 12 batches; the unpicked drafts of older ones are deleted when a new batch starts. What you picked, and every picture made from it, is never deleted. `Statistics` › `On disk` says how much room they take. Uninstalling leaves `Library` as it is.
+Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the newest 12 batches; the unpicked drafts of older ones are deleted when a new batch starts. What you picked, and every picture made from it, is never deleted. `Statistics` › `On disk` says how much room they take. Uninstalling leaves `Library` as it is, wherever it is.
+
+The library can be moved to another folder or disk in Settings, `Storage`, with everything in it. The program restarts, copies it, compares every file, and only then uses the new place; the old copy stays until you remove it there. If the move is broken off, by a full disk, a disk pulled out or the power, the library is whole in its old folder, and the next start offers to go on. If the folder is not there at a start, the program says so and begins no empty library in its stead. A network drive is refused: the database could be damaged there.
 
 ## Limits
 
 - Style packs are not edited here.
 - Reference pictures: no style; the face alone only with FLUX.2 Klein, Qwen-Image 2.1 and Krea 2; nothing with Z-Image; with Krea 2 a pose goes without regions and without other references; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
 - Not put together: FLUX.2 dev, FLUX.1 (Kontext only, for editing), Lumina Image 2.0, Qwen Image (Qwen-Image 2.1, and Qwen-Image-Edit for editing). They are not listed.
-- Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V), Wan 2.2 14B, 5B and S2V, Wan Animate 2 and LTX-Video 0.9.x only; not LTX-2, HunyuanVideo, Wan VACE, Wan Fun or AnimateDiff. SeedVR2 is the only video upscaler.
+- Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V), Wan 2.2 14B, 5B and S2V, Wan Animate 2, LTX-Video 0.9.x and LTX-2.5 distilled only; not LTX-2, the full LTX-2.5 (dev), HunyuanVideo, Wan VACE, Wan Fun or AnimateDiff. SeedVR2 is the only video upscaler.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view.
 - Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B, Qwen-Image 2.1 (int8: about 10 s a picture at 1024, an edit with a second picture about 12 s on 16 GB), Krea 2 Turbo (int8: about 7 s a picture at 1024 on 16 GB; a Q4_K_M GGUF draws too; Raw was not tried); for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.

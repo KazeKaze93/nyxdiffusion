@@ -39,6 +39,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, PngImagePlugin
 
+from . import seeds
 from .shared import Guard
 
 THUMB_SIDE = 448           # the longer side of a sheet picture
@@ -120,6 +121,18 @@ def kept_sheets(folder):
     if type(batches) is not int or batches <= 0:
         return None
     return max(KEEP_SHEETS, batches)
+
+
+def pinned_sheet(folder):
+    # type: (str) -> str
+    """The sheet pinned in Results, "" for none: "pinned" of the same storage.json. Its drafts are
+    never thrown away, however old it is."""
+    try:
+        with open(os.path.join(folder, "storage.json"), encoding="utf-8") as file:
+            pinned = json.load(file).get("pinned")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return pinned if isinstance(pinned, str) else ""
 
 
 class Library(object):
@@ -447,8 +460,10 @@ class Library(object):
             return 0
         drafts = [record for record in self._records.values()
                   if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record)]
+        pinned = pinned_sheet(self.folder)
         older = [pictures for medium in MEDIA
-                 for _sheet, pictures in newest_first([one for one in drafts if medium_of(one) == medium])[kept:]]
+                 for sheet, pictures in newest_first([one for one in drafts if medium_of(one) == medium])[kept:]
+                 if not pinned or sheet != pinned]
         if not older:
             return 0
         parents = self._parents()
@@ -876,10 +891,14 @@ class Library(object):
                     record["finished"] = newest["id"] if newest else ""
         if limit is None:
             limit = KEEP_SHEETS if medium == "picture" else len(records)
-        latest = newest_first(records)[:max(1, int(limit))]
+        pinned = pinned_sheet(self.folder)
+        ranked = newest_first(records)
+        # The pinned one stands after them where it is older than they are.
+        latest = ranked[:max(1, int(limit))] + [entry for entry in ranked[max(1, int(limit)):] if pinned and entry[0] == pinned]
+        held = lambda sheet: bool(pinned) and sheet == pinned  # nothing of it is thrown away
         return [{"id": sheet, "created": pictures[0]["created"], "pictures": pictures,
-                 "deletable": sum(1 for picture in pictures if not survives_pruning(picture, parents)),
-                 "deletes": [picture["id"] for picture in pictures if not survives_pruning(picture, parents)]}
+                 "deletable": sum(1 for picture in pictures if not (held(sheet) or survives_pruning(picture, parents))),
+                 "deletes": [picture["id"] for picture in pictures if not (held(sheet) or survives_pruning(picture, parents))]}
                 for sheet, pictures in latest]
 
     def cleared(self, picture_id):
@@ -1145,6 +1164,8 @@ def read_parameters(text, other=None):
                     found[key] = kind(value)
                 except ValueError:
                     pass
+                if key == "seed" and found.get(key, 0) > seeds.MOST:
+                    del found[key]  # no seed at all: another would be another picture
             elif other is not None and name.strip():
                 other.append({"key": name.strip(), "value": value})
     prompt, negative, target = [], [], None

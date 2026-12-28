@@ -37,9 +37,9 @@ from .jobs import Job, ServerQueue, make_queue
 from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
-from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, outfit, subtitles, video
+from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, outfit, seeds, subtitles, video
 from .shared import Guard, read_kept, settled
-from .library import ADJUSTED, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, read_parameters
+from .library import ADJUSTED, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, pinned_sheet, read_parameters
 from .library import describe as a1111_text
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -62,7 +62,7 @@ DEFAULTS = {
 # their file says: at SDXL's they draw a second body.
 SMALL_SIZES = {"SD 1.5": {"width": 512, "height": 768}, "SD 2": {"width": 768, "height": 768}}
 LIMITS = {
-    "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, 2 ** 32 - 1),
+    "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, seeds.MOST),
     "count": (1, 64), "clipSkip": (0, 12),
     # Pictures made together in one pass of the model, where the host can (nyxdiffusion.batching).
     "batch": (1, 8),
@@ -729,6 +729,7 @@ class Works(object):
             return 400, {"error": "The size and the seed are whole numbers."}
         if seed < 0:
             seed = random.randrange(2 ** 31 - 1)
+        seed = min(seed, seeds.MOST)
         lists, listed, folder = self._tag_lists()
         chosen = next((one for one in found if one.name == body.get("model")), found[0])
         try:
@@ -1374,7 +1375,7 @@ class Works(object):
                  "unlistedReferences": list(self.host.references("\x00")),
                  # Where each kind of model is kept, for the server's index of them (models.rs).
                  "modelFolders": model_folders_of(self.host), "partFolders": part_folders_of(self.host),
-                 "kitFolders": kit_folders_of(self.host, self.folder), "cardMemory": int(self.host.card_memory()),
+                 "kitFolders": kit_folders_of(self.host, self.folder), "cardMemory": int(self.host.card_memory()), "systemMemory": int(self.host.system_memory()),
                  "samplingOptions": [{"name": name, "settings": [[key] + list(limits) for key, limits in sampling.settings_of(name).items()]}
                                      for name in sampling.order()]}
         facts["rev"] = hashlib.md5(json.dumps(facts, sort_keys=True, default=str).encode("utf-8")).hexdigest()
@@ -1446,15 +1447,17 @@ class Works(object):
         # type: (Job) -> None
         self.live.open(job.id, lambda: len(job.pictures), job.kind in ("sheet", "like", "matrix", "finish"))
         # A paused job lets another run inside it: its own time goes on where it stopped.
-        above = getattr(self._making, "job", None)
+        above, drew = getattr(self._making, "job", None), self.host.drawing
         began = time.time()
         self._making.job = {"since": began, "share": 0.0, "left": 0,
                             "batch": self._at_once(job), "total": job.total}
+        self.host.drawing = job.kind != "audio"
         try:
-            if job.kind != "audio":
+            if self.host.drawing:
                 self.host.rest()
             self._run_kind(job)
         finally:
+            self.host.drawing = drew
             self._making.job = above
             if above is not None:
                 above["since"] += time.time() - began
@@ -1608,7 +1611,7 @@ class Works(object):
                 if job.stop:
                     return
                 own = dict(request, refs=dealt(request["refs"], number))
-                own[seed] = int(request[seed]) + number
+                own[seed] = seeds.after(request[seed], number)
                 self.host.generate(self._with_references(own, job), 1, on_image, lambda: job.stop)
             return
         self.host.generate(self._with_references(request, job), job.total, on_image, lambda: job.stop)
@@ -3490,9 +3493,6 @@ class Works(object):
         if "seed" not in found:
             request["seed"] = -1
         params = dict((key, request[key]) for key in request if key != "count")
-        if graph and "seed" in found and request["seed"] != found["seed"]:
-            # Larger than a request takes: the record keeps the true one, the request none.
-            params["seed"], request["seed"] = found["seed"], -1
         params["model"] = str(found.get("model") or "")
         params["imported"] = str(name or "")[:200]
         record = self.library.add(image, params, sheet or uuid.uuid4().hex, text if isinstance(text, str) else "")
@@ -3829,7 +3829,7 @@ class Works(object):
                 return
             film_number, part = divmod(number, stretches)
             params = dict((key, value) for key, value in request.items() if key not in ("sheet", "label", "parent", "between"))
-            params["seed"] = int(request["seed"]) + film_number
+            params["seed"] = seeds.after(request["seed"], film_number)
             if stretches > 1:
                 params["first"], params["last"] = ids[part], ids[part + 1]
                 params["keys"] = {"film": film_number, "part": part, "of": stretches}
@@ -3935,6 +3935,8 @@ class Works(object):
         if name not in models:
             return 400, {"error": "There is no audio model named %s here." % name}
         request = audio.clean(body, models[name])
+        if audio.FAMILIES[models[name]].get("apart") and request["seed"] > audio.MOST_APART:
+            return 400, {"error": "This model takes seeds up to %d." % audio.MOST_APART}
         if not request["prompt"].strip():
             return 400, {"error": "Write what the sound should be."}
         if audio.FAMILIES[models[name]].get("speech"):
@@ -3947,6 +3949,10 @@ class Works(object):
             wrong = self._words_of(request)
             if wrong:
                 return 400, {"error": wrong}
+        elif len(str(body.get("prompt"))) > audio.MAX_TEXT:
+            return 400, {"error": "The description is longer than %d characters: shorten it." % audio.MAX_TEXT}
+        elif audio.FAMILIES[models[name]]["lyrics"] and len(str(body.get("lyrics") or "")) > audio.MAX_TEXT:
+            return 400, {"error": "The words of the song are longer than %d characters: shorten them." % audio.MAX_TEXT}
         elif audio.unspoken(request):
             return 400, {"error": "This model understands English and Chinese only: describe the sound in one of them."}
         request["sheet"] = uuid.uuid4().hex
@@ -3978,7 +3984,7 @@ class Works(object):
             if job.stop:
                 return
             params = dict((key, value) for key, value in request.items() if key not in ("sheet", "label", "parent"))
-            params["seed"] = int(request["seed"]) + number
+            params["seed"] = seeds.after(request["seed"], number)
             sound = os.path.join(self.library.images, "%s.making.flac" % uuid.uuid4().hex)
             try:
                 sample = self._voice_of(params["sample"])[0] if params.get("sample") else None
@@ -4031,7 +4037,7 @@ class Works(object):
             if job.stop:
                 return
             params = dict((key, value) for key, value in request.items() if key not in ("sheet", "label"))
-            params["seed"] = int(request["seed"]) + number
+            params["seed"] = seeds.after(request["seed"], number)
             made = os.path.join(self.library.images, "%s.making.glb" % uuid.uuid4().hex)
             try:
                 shape = self.host.make_mesh(params, seen, made, lambda: job.stop, figure=(image, mask))
@@ -4267,7 +4273,9 @@ class Works(object):
         return 200, {"job": job}
 
     def answer_library(self, _body=None):
-        return 200, {"sheets": self.library.sheets(), "tray": self.library.tray(), "keep": kept_sheets(self.folder) or 0}
+        sheets, pinned = self.library.sheets(), pinned_sheet(self.folder)
+        return 200, {"sheets": sheets, "tray": self.library.tray(), "keep": kept_sheets(self.folder) or 0,
+                     "pinned": pinned if any(sheet["id"] == pinned for sheet in sheets) else ""}
 
     def answer_mark(self, body):
         """Pick or reject a picture. The answer brings the sheets again: picking changes how many
@@ -4393,7 +4401,7 @@ class Works(object):
             value = max(low, min(high, value))
             return int(round(value)) if whole else round(float(value), 3)
 
-        seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
+        seed = number("seed", -1, -1, seeds.MOST, whole=True)
         request = {"picture": picture_id, "source": source, "strokes": strokes, "colours": colours, "prompt": prompt[:MAX_TEXT],
                    "strength": (number("strength", TAKE["strength"], *TAKE_LIMITS["strength"]) if take
                                 else number("strength", REPAINT["strength"], *REPAINT_LIMITS["strength"])),
@@ -4479,7 +4487,7 @@ class Works(object):
         for index in range(job.total):
             if job.stop:
                 return
-            how = {"prompt": prompt, "negative": negative, "strength": request["strength"], "seed": request["seed"] + index}
+            how = {"prompt": prompt, "negative": negative, "strength": request["strength"], "seed": seeds.after(request["seed"], index)}
             if region >= 0:
                 how["region"] = region
             if request.get("soft"):
@@ -4523,7 +4531,7 @@ class Works(object):
             value = max(low, min(high, value))
             return int(round(value)) if whole else round(float(value), 3)
 
-        seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
+        seed = number("seed", -1, -1, seeds.MOST, whole=True)
         negative = body.get("negative") if isinstance(body.get("negative"), str) else str(record["params"].get("negative") or "")
         request = {"picture": picture_id, "source": source, "prompt": prompt[:MAX_TEXT], "negative": negative[:MAX_TEXT],
                    "strength": number("strength", REDRAW["strength"], *REDRAW_LIMITS["strength"]),
@@ -4552,7 +4560,7 @@ class Works(object):
         for index in range(job.total):
             if job.stop:
                 return
-            params = dict(given, prompt=request["prompt"], negative=request["negative"], seed=request["seed"] + index)
+            params = dict(given, prompt=request["prompt"], negative=request["negative"], seed=seeds.after(request["seed"], index))
             params.pop("variation", None)
             params.pop("subseed", None)
             out, infotext = self.host.finish(image, params, how)
@@ -4610,7 +4618,7 @@ class Works(object):
                 value = default
             return int(round(max(low, min(high, value))))
 
-        seed = whole("seed", -1, -1, 2 ** 32 - 1)
+        seed = whole("seed", -1, -1, seeds.MOST)
         given = body.get("references") if isinstance(body.get("references"), list) else []
         references = []
         for one in given:
@@ -4740,7 +4748,7 @@ class Works(object):
             if job.stop:
                 return
             said = request["each"][index] if request.get("each") else request["words"]
-            how = {"words": said, "model": request["model"], "seed": request["seed"] + index}
+            how = {"words": said, "model": request["model"], "seed": seeds.after(request["seed"], index)}
             if others:
                 how["references"] = list(request["references"])
             if dressed:
@@ -4811,7 +4819,7 @@ class Works(object):
             value = max(low, min(high, value))
             return int(round(value)) if whole else round(float(value), 3)
 
-        seed = number("seed", -1, -1, 2 ** 32 - 1, whole=True)
+        seed = number("seed", -1, -1, seeds.MOST, whole=True)
         request = {"picture": picture_id, "source": source, "sides": sides, "prompt": prompt[:MAX_TEXT],
                    "strength": number("strength", EXTEND["strength"], *EXTEND_LIMITS["strength"]),
                    "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31),
@@ -4845,13 +4853,13 @@ class Works(object):
             if job.stop:
                 return
             how = {"prompt": request["prompt"], "negative": str(params.get("negative") or ""),
-                   "strength": request["strength"], "seed": request["seed"] + index}
+                   "strength": request["strength"], "seed": seeds.after(request["seed"], index)}
             if request.get("inpaint"):
                 how = self._fitted(how, record)
             # One pass a spot, each on what the one before drew, with a seed of its own.
             out, infotext = larger, ""
             for number, spot in enumerate(spots):
-                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), sheet, dict(how, seed=how["seed"] + 1000 * number))
+                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), sheet, dict(how, seed=seeds.after(how["seed"], 1000 * number)))
                 out = canvas.blend_in(out, drawn, spot)
                 if job.stop:
                     return  # given up half-way: not kept
@@ -5200,7 +5208,7 @@ class Works(object):
                 value = default
             return int(round(max(low, min(high, value))))
 
-        seed = whole("seed", -1, -1, 2 ** 32 - 1)
+        seed = whole("seed", -1, -1, seeds.MOST)
         request = {"picture": picture_id, "source": source, "tool": body["tool"], "label": tool["label"], "settings": settings,
                    "words": words[:MAX_TEXT], "strokes": strokes, "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
         if drawn is not None:
@@ -5245,7 +5253,7 @@ class Works(object):
         for index in range(job.total):
             if job.stop:
                 return
-            seed = request["seed"] + index
+            seed = seeds.after(request["seed"], index)
             ctx = {"seed": seed, "words": request["words"], "index": index, "stopped": lambda: bool(job.stop)}  # type: Dict[str, Any]
             if tool["model"]:
                 def repaint(given, area, words, strength, seed=None, _seed=seed):

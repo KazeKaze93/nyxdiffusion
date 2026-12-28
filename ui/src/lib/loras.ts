@@ -316,6 +316,16 @@ export function ownFormValues(own: CheckpointDefaults, options: Options): Partia
   return made
 }
 
+/** The settings to make a picture with this checkpoint: its own over its family's, or over the usual ones
+ * with the size it was made for. `whose`: the strongest of them that says anything. */
+export function recommendedOf(options: Options, model: string): { values: CheckpointDefaults; whose: 'own' | 'family' | 'usual' } {
+  const family = options.modelDefaults?.[model]
+  const own = options.checkpointDefaults?.[model]
+  const { steps, cfg, sampler, scheduler, width, height } = family ?? { ...options.defaults, ...options.usualSizes?.[model] }
+  const values = { steps, cfg, sampler, scheduler, width, height, ...own }
+  return { values, whose: own && Object.keys(ownFormValues(own, options)).length ? 'own' : family ? 'family' : 'usual' }
+}
+
 /** What changed between two forms, as the notice says it: `30 steps, CFG 6`. */
 export function changesLine(before: SheetRequest, after: SheetRequest): string {
   const parts: string[] = []

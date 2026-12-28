@@ -117,12 +117,6 @@ pub fn take_in(
     }
     let mut params: Map<String, Value> = request.as_object().cloned().unwrap_or_default();
     params.shift_remove("count");
-    // ComfyUI's seeds are mostly larger than those a request takes: the record keeps the true one,
-    // the request none, for the largest it takes would be another picture.
-    if let Some(seed) = found.get("seed").filter(|seed| graph && request["seed"] != **seed).cloned() {
-        params.insert("seed".into(), seed);
-        request["seed"] = json!(-1);
-    }
     let model = text_or_empty(found.get("model"));
     params.insert("model".into(), json!(if model.is_empty() { from.model.to_string() } else { model }));
     params.insert("imported".into(), json!(name.chars().take(MAX_NAME).collect::<String>()));

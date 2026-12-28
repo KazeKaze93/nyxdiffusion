@@ -1,5 +1,6 @@
 import { modelFile } from '@/lib/captions'
 import { t } from '@/lib/i18n'
+import { isSet } from '@/lib/seeds'
 import { detailsOn, finishingSentence } from '@/lib/loras'
 import { KIND_LABELS } from '@/stations/compare/axisKinds'
 import type { AxisForm, LoraChip, Recipe, RecipeFile, RecipePart } from '@/types'
@@ -34,7 +35,7 @@ export function contents(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'> & {
     request.sampler,
     request.scheduler,
   ])
-  add('seed', t('Seed'), [request.seed !== undefined && request.seed >= 0 && String(request.seed)])
+  add('seed', t('Seed'), [request.seed !== undefined && isSet(request.seed) && String(request.seed)])
   if (recipe.finish?.scale)
     add('finish', t('Hires fix'), [
       finishingSentence({

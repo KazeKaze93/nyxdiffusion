@@ -161,15 +161,26 @@ impl Engine {
 
     /// Stop the engine and everything it started. It is not said to have failed.
     pub fn stop(&self) {
+        if let Some(job) = self.let_go() {
+            job.kill();
+        }
+    }
+
+    /// The same before the app itself ends: only when nothing of it runs any more.
+    pub fn stop_whole(&self) {
+        if let Some(job) = self.let_go() {
+            job.end();
+        }
+    }
+
+    fn let_go(&self) -> Option<Arc<Job>> {
         self.worker.clear();
         let mut inner = self.inner.lock().unwrap();
         inner.run += 1;
         inner.phase = Phase::Stopped;
         inner.message.clear();
         inner.url.clear();
-        if let Some(job) = inner.job.take() {
-            job.kill();
-        }
+        inner.job.take()
     }
 
     fn is_current(&self, run: u64) -> bool {
@@ -207,6 +218,18 @@ pub fn free_port(wanted: u16) -> u16 {
         .and_then(|listener| listener.local_addr())
         .map(|address| address.port())
         .unwrap_or(settings::DEFAULT_PORT)
+}
+
+/// A free port for the engine, never one of those the system gives to outgoing connections (from
+/// 32768 on Linux, 49152 on Windows), as launch.py chooses it: one of them can be taken between
+/// this and the engine's listening.
+fn worker_port() -> u16 {
+    use std::hash::{BuildHasher, Hasher};
+    let start = std::collections::hash_map::RandomState::new().build_hasher().finish() % 12000;
+    (0..200u64)
+        .map(|step| 20000 + ((start + step * 61) % 12000) as u16)
+        .find(|port| TcpListener::bind(("127.0.0.1", *port)).is_ok())
+        .unwrap_or_else(|| free_port(0))
 }
 
 /// Whether NyxDiffusion answers on the port: one plain HTTP request, no client library, with
@@ -319,11 +342,8 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
     };
     let script = places.own_engine();
     if !script.is_file() {
-        return fail(&app, run, &format!("{} is missing: reinstall NyxDiffusion.", script.display()));
+        return fail(&app, run, &format!("The file {} is missing: reinstall NyxDiffusion.", script.display()));
     }
-    // A port of its own: the page's port is the app's server's.
-    let port = free_port(0);
-
     let log_path = places.engine_log();
     turn_logs(&places.logs);
     let log: Log = Arc::new(Mutex::new(File::create(&log_path).ok()));
@@ -343,7 +363,7 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
     let mut kept_back: Option<String> = None;
     let python = {
         let (Some(uv), Some(lock)) = (places.uv(), places.python_lock(processor)) else {
-            return fail(&app, run, "uv or the list of NyxDiffusion's Python packages is missing: reinstall NyxDiffusion.");
+            return fail(&app, run, "The uv tool or the list of NyxDiffusion's Python packages is missing: reinstall NyxDiffusion.");
         };
         let own_python = OwnPython::new(&places.engine);
         if !own_python.is_ready(&lock) {
@@ -375,6 +395,9 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
         own_python.python()
     };
 
+    // A port of its own: the page's port is the app's server's. Chosen now, not before an install
+    // of many minutes, in which another program could take it.
+    let port = worker_port();
     let mut command = Command::new(&python);
     command.arg("-u").arg(&script);
     command
@@ -389,6 +412,13 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
     }
     let models = if settings.models.layout == settings::STABILITY_MATRIX { "--models-root" } else { "--models-dir" };
     command.arg(models).arg(&settings.models.root);
+    if settings.models.layout == settings::WEBUI {
+        let file = places.engine.join("webui_paths.yaml");
+        if let Err(message) = detect::write_webui_folders(Path::new(&settings.models.root), &file) {
+            return fail(&app, run, &message);
+        }
+        command.arg("--model-folders").arg(file);
+    }
     command.arg("--styles").arg(places.styles()).arg("--style-grid").arg(places.tool_folders().style_grid);
     // The engine puts the core's files under Engine/comfy by itself.
     command.arg("--core").arg(&core);
@@ -417,7 +447,7 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
     places.note(&format!("engine: {} on the {} with the models of {} on port {port}", python.display(), if processor { "processor" } else { "graphics card" }, settings.models.root));
     let mut child = match command.spawn() {
         Ok(child) => child,
-        Err(error) => return fail(&app, run, &format!("The engine could not be started: {error}")),
+        Err(error) => return fail(&app, run, &format!("The engine could not be started: {error}.")),
     };
     if let Some(job) = &job {
         if !job.add(&child) {
@@ -479,7 +509,7 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
                 });
             }
             Ok(None) => {}
-            Err(error) => return fail(&app, run, &format!("The engine cannot be watched: {error}")),
+            Err(error) => return fail(&app, run, &format!("The engine cannot be watched: {error}.")),
         }
         if answers(port, &engine.worker_key) {
             break;
@@ -488,7 +518,7 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
             if let Some(job) = &job {
                 job.kill();
             }
-            return fail(&app, run, "ComfyUI could not load NyxDiffusion: the lines above say why.");
+            return fail(&app, run, "The core could not load NyxDiffusion: the lines above say why.");
         }
         if began.elapsed() > STARTING_TIMEOUT {
             if let Some(job) = &job {
@@ -577,6 +607,13 @@ mod tests {
         assert_eq!(again(2, quick), Some((3, Duration::from_secs(30))));
         assert_eq!(again(3, quick), None);
         assert_eq!(again(40, quick), None);
+    }
+
+    #[test]
+    fn shell_028_the_engines_port_is_below_those_of_outgoing_connections() {
+        for _ in 0..50 {
+            assert!((20000..32768).contains(&worker_port()));
+        }
     }
 
     #[test]

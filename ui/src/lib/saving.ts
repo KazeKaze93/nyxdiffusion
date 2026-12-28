@@ -5,7 +5,7 @@ import type { Picture } from '@/types'
 
 type Invoke = (command: string, args?: unknown) => Promise<unknown>
 /** The app's own window, when the page is in it; undefined in a browser. Asked anew each time. */
-const shell = () => (window as unknown as { __TAURI__?: { core?: { invoke?: Invoke } } }).__TAURI__?.core?.invoke
+export const shell = () => (window as unknown as { __TAURI__?: { core?: { invoke?: Invoke } } }).__TAURI__?.core?.invoke
 
 /** A file the app's window wrote (app/src-tauri, downloads.rs). */
 export interface SavedFile {

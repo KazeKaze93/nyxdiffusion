@@ -17,6 +17,18 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NODE = shutil.which("node")
+
+
+def a_bash():
+    """On Windows the one of Git: the first on PATH may be WSL's, which has no node."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    git = shutil.which("git") or ""
+    places = [os.path.join(os.path.dirname(os.path.dirname(git)), "bin", "bash.exe"), os.path.expandvars("%ProgramFiles%/Git/bin/bash.exe")]
+    return next((one for one in places if os.path.isfile(one)), None)
+
+
+BASH = a_bash()
 COPIED = ["pyproject.toml", "app/package.json", "app/package-lock.json", "app/appimage-tools.json", "app/src-tauri/tauri.conf.json", "app/src-tauri/Cargo.toml",
           "app/src-tauri/Cargo.lock", "app/server/Cargo.toml", "app/server/Cargo.lock", "app/python/python.lock", "app/python/python-linux.lock"]
 PLATFORMS = "windows-x86_64,linux-x86_64,linux-x86_64-deb"
@@ -241,6 +253,55 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.stops("the signature is not of this file", "verify", self.at("got"), "--latest", self.at("got/latest.json"), "--pubkey", self.at("keys.pub"))
         os.remove(self.at("served/" + names[2]))
         self.stops(names[2] + " answered 404", *got)
+
+    # gather.sh
+
+    @unittest.skipUnless(BASH, "bash is not here")
+    def test_a_release_has_the_packages_and_the_two_archives_of_the_server(self):
+        self.signed()
+        archives = ["NyxDiffusion_%s_server_%s" % (self.version, one) for one in ("windows-x64.zip", "linux-x64.tar.gz")]
+        self.write("notes.md", "What is new")
+
+        def gather():
+            done = subprocess.run([BASH, "scripts/gather.sh", "../bundle", "../release", PLATFORMS, "../notes.md"], cwd=self.at("app"),
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+            return done.returncode, done.stdout + done.stderr
+
+        self.write("bundle/server/" + archives[0], "for Windows")
+        code, said = gather()
+        self.assertNotEqual(code, 0, said)
+        self.assertIn("linux-x64.tar.gz", said)
+        self.write("bundle/server/" + archives[1], "for Linux")
+        code, said = gather()
+        self.assertEqual(code, 0, said)
+        with open(self.at("release/SHA256SUMS"), encoding="utf-8") as handle:
+            sums = {line.split()[1].lstrip("*"): line.split()[0] for line in handle}
+        self.assertEqual(sorted(sums), sorted([one.split("/")[1] % self.version for one in PACKAGES] + archives + ["latest.json"]))
+        self.assertEqual(sums[archives[1]], hashlib.sha256(b"for Linux").hexdigest())
+
+    # smoke-server.mjs
+
+    def test_the_server_that_comes_up_and_one_that_does_not(self):
+        launcher = '''
+            import http.server, sys
+            port = int(sys.argv[sys.argv.index("--port") + 1])
+            class Page(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200 if %s or self.path == "/" else 404)
+                    self.end_headers()
+                    self.wfile.write(b'<script src="/assets/index.js">' if self.path == "/" else b"{}")
+                def log_message(self, *_): pass
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Page)
+            print("NyxDiffusion is ready: http://127.0.0.1:%%d/" %% port, flush=True)
+            server.serve_forever()
+        '''
+        start = ("smoke-server", "archive.zip", sys.executable, self.at("launcher.py"))
+        self.write("launcher.py", textwrap.dedent(launcher % True))
+        self.assertIn("the page came up and all of it ended", self.passes(*start))
+        self.write("launcher.py", textwrap.dedent(launcher % False))
+        self.stops("no page at", *start)
+        self.write("launcher.py", "import sys; sys.exit('no torch')")
+        self.stops("launch.py ended by itself (1)", *start)
 
     # packages.mjs
 

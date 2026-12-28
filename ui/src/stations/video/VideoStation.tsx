@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { lastSeedOf } from '@/lib/numbers'
+import type { Seed } from '@/lib/seeds'
 import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { cn } from '@/lib/utils'
@@ -31,7 +32,7 @@ interface Form {
   prompt: string
   size: string
   seconds: number
-  seed: number
+  seed: Seed
   fast: boolean
   /** Whether EasyCache skips steps, and its threshold; none chosen yet: the server's. */
   cache: boolean
@@ -53,6 +54,9 @@ interface Form {
 }
 
 const sizeKey = (width: number, height: number) => `${width}x${height}`
+
+/** The sizes offered for a model: its family's own, or those of all. */
+const sizesFor = (video: VideoOptions, name: string) => video.families[video.models.find((one) => one.name === name)?.family ?? '']?.sizes ?? video.sizes
 
 function startForm(video: VideoOptions): Form {
   const model = video.models[0]
@@ -81,7 +85,11 @@ function startForm(video: VideoOptions): Form {
     const merged = { ...usual, ...kept, between: [], motion: '', voice: '', voice2: '', ...left.form }
     if (merged.firstSide !== 'right') merged.firstSide = 'left'
     if (!video.models.some((one) => one.name === merged.model)) merged.model = usual.model
-    if (!video.sizes.some((one) => sizeKey(one.width, one.height) === merged.size)) merged.size = usual.size
+    const sizes = sizesFor(video, merged.model)
+    if (!sizes.some((one) => sizeKey(one.width, one.height) === merged.size)) {
+      const own = video.families[video.models.find((one) => one.name === merged.model)?.family ?? '']?.defaults
+      merged.size = own ? sizeKey(own.width, own.height) : usual.size
+    }
     return merged
   } catch {
     return usual
@@ -802,7 +810,7 @@ export function VideoStation() {
           <NoModel purpose="text-to-video" folder="diffusion_models" className="py-1" />
           <LaterModels later={video?.later} />
           {VIDEO_KITS.map((id) => <KitInstall key={id} id={id} className="border-t pt-3" />)}
-          <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2 and LTX-Video.')}</p>
+          <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.5 with its sound.')}</p>
           <p>{t('Without a model, Motion in Fix makes a looping video from a still picture. Its videos appear here.')}</p>
           {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         </aside>
@@ -813,7 +821,10 @@ export function VideoStation() {
   }
   const model = video.models.find((one) => one.name === form.model) ?? video.models[0]
   const family = video.families[model.family]
-  const size = video.sizes.find((one) => sizeKey(one.width, one.height) === form.size) ?? video.sizes[0]
+  // A size of another model's becomes the nearest of the same shape here, and is back with that model.
+  const sizes = family.sizes ?? video.sizes
+  const [askedWidth, askedHeight] = form.size.split('x').map(Number)
+  const size = sizes.find((one) => sizeKey(one.width, one.height) === form.size) ?? sizeLike(sizes, askedWidth, askedHeight, { width: askedWidth, height: askedHeight })
   // Keyframes: only between a first and a last picture, on a model that ends on one.
   const carried = family.firstFrame && after ? allFilms.find((one) => one.id === after || one.finished === after) : undefined
   const wantsPicture = !!family.pictureNeeded && !first && !last && !carried
@@ -846,14 +857,14 @@ export function VideoStation() {
     }
   }
   const sizeLabel = (key: string) => {
-    const found = video.sizes.find((one) => sizeKey(one.width, one.height) === key)
+    const found = sizes.find((one) => sizeKey(one.width, one.height) === key)
     if (!found) return key
     const shape = found.width > found.height ? t('landscape') : found.width < found.height ? t('portrait') : t('square')
     return `${found.width}×${found.height} · ${shape}`
   }
   const shape = { width: size.width, height: size.height, tall: sheets.length ? 200 : 380 }
   const cropped = (id: string) => ({ crop: crops[id] ?? MIDDLE, onCrop: (crop: Crop) => setCrops((was) => ({ ...was, [id]: crop })) })
-  const steps = fast ? family.defaults.fast_steps : family.defaults.steps
+  const steps = fast ? family.defaults.fast_steps : last && family.lastFrame && family.defaults.last_steps ? family.defaults.last_steps : family.defaults.steps
   // How long the last one like it took: the same model, size, length and quality.
   const like = allFilms.find((one) => one.params.took && one.params.model === model.name && one.params.width === size.width && one.params.height === size.height
     && one.params.seconds === form.seconds && !!one.params.fast === fast && (one.params.skipped !== undefined) === cache)
@@ -909,7 +920,7 @@ export function VideoStation() {
         {family.motion && (
           <FilmPicker label={t('Motion from')} value={form.motion} films={allFilms.slice(0, 24)} onChange={(id) => {
             const film = allFilms.find((one) => one.id === id)
-            const like = film ? sizeLike(video.sizes, film.width, film.height, size) : size
+            const like = film ? sizeLike(sizes, film.width, film.height, size) : size
             setForm({ motion: id, size: sizeKey(like.width, like.height) })
           }} />
         )}
@@ -954,7 +965,7 @@ export function VideoStation() {
           <LaterModels later={video.later} />
         </Field>
         <Field label={t('Resolution')}>
-          <Select label={t('Resolution')} value={sizeKey(size.width, size.height)} options={video.sizes.map((one) => sizeKey(one.width, one.height))}
+          <Select label={t('Resolution')} value={sizeKey(size.width, size.height)} options={sizes.map((one) => sizeKey(one.width, one.height))}
             renderOption={sizeLabel} onValueChange={(key) => setForm({ size: key })} />
         </Field>
         {!talking && (

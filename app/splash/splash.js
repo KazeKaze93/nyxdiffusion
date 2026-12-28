@@ -58,7 +58,7 @@
   }
 
   function show(step) {
-    ;['setup', 'start', 'failed', 'report'].forEach(function (name) {
+    ;['setup', 'start', 'failed', 'report', 'library'].forEach(function (name) {
       $(name).hidden = name !== step
     })
     // The first start fills the window: a picture on one side, the choices on the other.
@@ -92,9 +92,16 @@
     return document.querySelector('.picker[data-for="' + select.id + '"]')
   }
 
+  // The folder made for somebody who has no models: what it is for is said under the list.
+  var offered = ''
   function drawPicker(select) {
     var picker = pickerOf(select)
     if (!picker) return
+    if (select.id === 'models-root') {
+      $('models-hint').textContent = offered && select.value === offered
+        ? T('No models were found, so NyxDiffusion makes this folder for them. The models you download go there. You can choose another folder.')
+        : T('The models folder of Stability Matrix, ComfyUI, A1111, Forge or reForge, or an empty folder. The models in it stay as they are; what you download goes there too.')
+    }
     picker.innerHTML = ''
     var button = document.createElement('button')
     button.type = 'button'
@@ -199,10 +206,11 @@
     })
   }
 
-  // The installs to copy from, each with a box ticked at first.
+  // The installs to copy from. Those found are ticked at the first set-up only: later their boxes
+  // would copy again what was once left out. One added by hand is ticked.
   var KINDS = { comfyui: 'ComfyUI', webui: 'A1111, Forge or reForge' }
 
-  function addSource(folder, kind) {
+  function addSource(folder, kind, ticked) {
     var list = $('sources')
     var known = Array.prototype.some.call(list.querySelectorAll('input'), function (box) {
       return box.value.toLowerCase() === folder.toLowerCase()
@@ -213,7 +221,7 @@
     label.className = 'choice check'
     var box = document.createElement('input')
     box.type = 'checkbox'
-    box.checked = true
+    box.checked = ticked
     box.value = folder
     var what = document.createElement('span')
     what.className = 'what'
@@ -243,7 +251,7 @@
         if (!folder) return
         return invoke('source_kind', { folder: folder }).then(function (kind) {
           error.hidden = !!kind
-          if (kind) addSource(folder, kind)
+          if (kind) addSource(folder, kind, true)
           else error.textContent = T('That folder is neither ComfyUI nor an A1111, Forge or reForge with Style Grid.')
         })
       })
@@ -287,15 +295,17 @@
     }
     $('processor').onchange = onWhat
     onWhat()
-    fill($('models-root'), info.models, saved.models.root)
+    // With nothing found the folder offered for models is chosen already; it is made on "Set up and start".
+    offered = info.models.length ? '' : info.new_models || ''
+    fill($('models-root'), offered ? [offered] : info.models, saved.models.root || offered)
     $('sources').innerHTML = ''
     $('no-sources').hidden = false
     $('source-error').hidden = true
     info.comfyui.forEach(function (folder) {
-      addSource(folder, 'comfyui')
+      addSource(folder, 'comfyui', !info.configured)
     })
     info.webui.forEach(function (folder) {
-      addSource(folder, 'webui')
+      addSource(folder, 'webui', !info.configured)
     })
     if (info.old_data.length && !info.library_has_data) {
       $('old-field').hidden = false
@@ -554,6 +564,126 @@
     })
   }
 
+  // The library moved, or gone from its place (app/src-tauri/src/library.rs). The shell starts the
+  // app anew when it is settled; this only shows it and takes the answers.
+  var following_move = 0
+  function stepWords(step) {
+    if (step === 'copy') return T('Copying: {0} of {1} files, {2} of {3} GB')
+    if (step === 'compare') return T('Comparing the copy with the original: {0} of {1} files, {2} of {3} GB')
+    return step === 'switch' ? T('Changing over to the new folder…') : T('Looking through the library…')
+  }
+  function gb(bytes) {
+    return (bytes / 1073741824).toFixed(bytes < 1073741824 ? 2 : 1)
+  }
+  function values(text, all) {
+    return text.replace(/\{(\d)\}/g, function (whole, at) {
+      return at in all ? all[at] : whole
+    })
+  }
+  function drawLibrary(state) {
+    show('library')
+    var gone = state.run === 'gone'
+    var moving = state.at_work
+    $('library-title').textContent = gone ? T('The library is not in its place') : moving ? T('Moving the library') : T('The library was not moved')
+    $('library-lead').textContent = gone
+      ? values(T('It was in {0}. If it is on a disk that is not connected, connect the disk and look again. Nothing has been changed.'), [state.from])
+      : moving
+        ? T('Everything is copied and compared first; the old folder stays as it is. This may take a while.')
+        : T('It is whole in its old folder and nothing in it has changed. Go on from where the move stopped, or stay.')
+    var error = $('library-error')
+    error.textContent = T(state.trouble || '')
+    error.hidden = !state.trouble || moving
+    $('library-facts').hidden = gone
+    $('library-from').textContent = state.from
+    $('library-to').textContent = state.to
+    $('library-progress').hidden = !moving
+    if (moving) {
+      var now = state.progress
+      var share = now.of_bytes ? now.bytes / now.of_bytes : -1
+      // The copying is the first half of the way, the comparing the second.
+      var whole = now.step === 'copy' ? share / 2 : now.step === 'compare' ? 0.5 + share / 2 : now.step === 'switch' ? 1 : -1
+      $('library-line').classList.toggle('roam', whole < 0)
+      $('library-line').firstElementChild.style.width = whole < 0 ? '' : (Math.min(1, whole) * 100).toFixed(1) + '%'
+      if (whole >= 0) $('library-progress').setAttribute('aria-valuenow', String(Math.round(Math.min(1, whole) * 100)))
+      $('library-count').textContent = values(stepWords(now.step), [now.files, now.of, gb(now.bytes), gb(now.of_bytes)])
+    }
+    $('library-go').hidden = gone || moving
+    $('library-stay').hidden = gone
+    $('library-stay').textContent = moving ? T('Stop and stay in the old folder') : T('Stay in the old folder')
+    ;['library-again', 'library-choose', 'library-anew'].forEach(function (id) {
+      $(id).hidden = !gone
+    })
+  }
+  function library() {
+    clearInterval(following_move)
+    var look = function () {
+      invoke('library_state').then(function (state) {
+        drawLibrary(state)
+        if (!state.at_work) clearInterval(following_move)
+      })
+    }
+    look()
+    following_move = setInterval(look, 400)
+  }
+  /** An answer given: its buttons rest until the app starts anew or says why not. */
+  function settle(command, args) {
+    var buttons = $('library').querySelectorAll('button')
+    var rest = function (on) {
+      Array.prototype.forEach.call(buttons, function (button) {
+        button.disabled = on
+      })
+    }
+    rest(true)
+    $('library-error').hidden = true
+    return invoke(command, args).then(
+      function (answer) {
+        if (command === 'library_again' && answer === false) {
+          rest(false)
+          say(T('It is still not there.'))
+        }
+      },
+      function (why) {
+        rest(false)
+        say(String(why))
+      },
+    )
+  }
+  function say(why) {
+    $('library-error').textContent = T(why)
+    $('library-error').hidden = false
+  }
+  $('library-go').addEventListener('click', function () {
+    invoke('library_go').then(library)
+  })
+  $('library-stay').addEventListener('click', function () {
+    clearInterval(following_move)
+    settle('library_stay')
+  })
+  $('library-again').addEventListener('click', function () {
+    settle('library_again')
+  })
+  $('library-choose').addEventListener('click', function () {
+    askFolder().then(function (folder) {
+      if (folder) settle('library_choose', { folder: folder })
+    })
+  })
+  function sure(open) {
+    $('library-sure').hidden = !open
+    $('library-actions').hidden = open
+    $(open ? 'library-sure-no' : 'library-anew').focus()
+  }
+  $('library-anew').addEventListener('click', function () {
+    sure(true)
+  })
+  $('library-sure-no').addEventListener('click', function () {
+    sure(false)
+  })
+  $('library-sure-yes').addEventListener('click', function () {
+    settle('library_anew').then(function () {
+      if (!$('library-error').hidden) sure(false)
+    })
+  })
+
   // The report of a problem, in the log window: what the user says first, then the app's part.
   var reportPart = ''
   function reportBody() {
@@ -672,13 +802,17 @@
         return
       }
       $('back-to-log').hidden = true
-      if (step === 'failed') {
-        invoke('engine_status').then(failed)
-      } else {
-        invoke('setup_info').then(function (info) {
-          if (step === 'setup' || !info.configured) setup(info)
-          else start()
-        })
-      }
+      invoke('library_state').then(function (state) {
+        if (state && state.run !== 'usual') {
+          library()
+        } else if (step === 'failed') {
+          invoke('engine_status').then(failed)
+        } else {
+          invoke('setup_info').then(function (info) {
+            if (step === 'setup' || !info.configured) setup(info)
+            else start()
+          })
+        }
+      })
     })
 })()

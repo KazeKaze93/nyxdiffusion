@@ -1,4 +1,6 @@
 import { translateAnswer } from '@/lib/i18n'
+import { inTurn } from '@/lib/inTurn'
+import { readJson, writeJson, type Seed } from '@/lib/seeds'
 import { Refused } from '@/lib/refused'
 import type { BoneItem, DraftInfo, Job, Line, Model, Options, Prompts, RunState, SessionInfo, Settings } from './types'
 
@@ -7,7 +9,7 @@ const BASE = '/nyxdiffusion/anatomy'
 async function unwrap<T>(response: Response): Promise<T> {
   let body: unknown = null
   try {
-    body = await response.json()
+    body = readJson(await response.text()) as typeof body
   } catch {
     // not JSON: the status text has to do
   }
@@ -22,11 +24,11 @@ function post<T>(path: string, body: unknown): Promise<T> {
   return fetch(BASE + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: writeJson(body),
   }).then((response) => unwrap<T>(response))
 }
 
-export type ImageWhich = 'image' | 'draft' | 'levels' | 'guide' | 'result' | `variant-${number}`
+export type ImageWhich = 'image' | 'draft' | 'levels' | 'guide' | 'result' | `variant-${Seed}`
 
 export const api = {
   options: () => fetch(`${BASE}/options`).then((response) => unwrap<Options>(response)),
@@ -50,7 +52,7 @@ export const api = {
 
   stop: (session: string) => post<RunState>('/run/stop', { session }),
 
-  pick: (session: string, seed: number) => post<{ version: number }>('/pick', { session, seed }),
+  pick: (session: string, seed: Seed) => post<{ version: number }>('/pick', { session, seed }),
 
   apply: (session: string) => post<SessionInfo>('/apply', { session }),
 
@@ -58,7 +60,7 @@ export const api = {
 
   save: (session: string, tab: string) => post<{ path: string }>('/save', { session, tab }),
 
-  saveSettings: (settings: Settings) => post<{ settings: Settings }>('/settings', settings),
+  saveSettings: (settings: Settings) => inTurn('fix', () => post<{ settings: Settings }>('/settings', settings)),
 
-  imageUrl: (session: string, which: ImageWhich, version: number) => `${BASE}/image/${session}/${which}?v=${version}`,
+  imageUrl: (session: string, which: ImageWhich, version: Seed) => `${BASE}/image/${session}/${which}?v=${version}`,
 }

@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, Settings2, Plus, Star, TriangleAlert, Upload } from 'lucide-react'
+import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Play, Settings2, Plus, Star, TriangleAlert, Upload } from 'lucide-react'
 
 import { api } from '@/api'
 import { MoreOnScroll } from '@/components/ui/more'
@@ -13,6 +13,7 @@ import { useFolds } from '@/lib/folds'
 import { Select, TileSizes, ToggleGroup } from '@/components/ui/controls'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { useSayPlace } from '@/lib/headerPlace'
+import { foldPanel, useSidePanels, type Side } from '@/lib/sidePanels'
 import { packName } from '@/lib/packName'
 import { CancelJob, ClearButton, HiddenInUse, RequestForm, ResultsBar, Sheets, useShownSheets } from '@/components/Sheet'
 import { active, counted, jobLine } from '@/components/Shell'
@@ -25,7 +26,8 @@ import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, categoryOf, drawFrom, holdsToken, packWord, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
 import { focusTile, moveInTiles } from '@/lib/tileKeys'
 import { cn } from '@/lib/utils'
-import { styleWords } from '@/lib/styleWords'
+import { styleTags } from '@/lib/styleTags'
+import { described, styleWords } from '@/lib/styleWords'
 import { WordsField } from '@/components/WordsField'
 import { baseOfState, cardTargetOf, requestBlock, useStore } from '@/store'
 import type { Card, CardGroup, CardRef, Composed, ModelKind, Pack } from '@/types'
@@ -98,6 +100,29 @@ let leftAt = { place: '', top: 0, count: 0 }
 const ELSEWHERE = '\u0000elsewhere'
 /** In place of a pack's name in the choice of packs: every pack. */
 const ALL_PACKS = '*'
+
+/** The button that folds a side panel, in its heading. */
+function FoldPanel({ side, label, onFold }: { side: Side; label: string; onFold: () => void }) {
+  const Icon = side === 'left' ? PanelLeftClose : PanelRightClose
+  return (
+    <button type="button" data-fold={side} aria-expanded aria-label={label} title={t('{0}. Styles and Results each remember this.', label)} className={cn(ICON_GHOST, 'shrink-0')} onClick={onFold}>
+      <Icon aria-hidden />
+    </button>
+  )
+}
+
+/** What a folded side panel leaves in its place: the way back, and what is needed without opening it. */
+function FoldedPanel({ side, label, onOpen, children }: { side: Side; label: string; onOpen: () => void; children?: ReactNode }) {
+  const Icon = side === 'left' ? PanelLeftOpen : PanelRightOpen
+  return (
+    <div data-folded={side} className={cn('flex w-10 shrink-0 flex-col items-center bg-card py-2', side === 'left' ? 'border-r' : 'border-l')}>
+      <button type="button" data-fold={side} aria-expanded={false} aria-label={label} title={label} className={ICON_GHOST} onClick={onOpen}>
+        <Icon aria-hidden />
+      </button>
+      {children}
+    </div>
+  )
+}
 
 const LIST = keptWidth('nyxdiffusion.styleList', { least: 176, usual: 224, most: 420 })
 
@@ -175,6 +200,8 @@ function PackList({
   askCategory,
   onNewStyle,
   onAddPack,
+  folded,
+  onFold,
 }: {
   packs: Pack[]
   /** The different styles of all packs together, and of each category. */
@@ -192,6 +219,9 @@ function PackList({
   askCategory: (ask: CategoryAsk) => void
   onNewStyle: () => void
   onAddPack: () => void
+  /** Folded away: kept as it is, out of sight. */
+  folded: boolean
+  onFold: () => void
 }) {
   // How many models of each kind there are, once that kind was read.
   const counts = useStore((state) => state.models)
@@ -231,9 +261,12 @@ function PackList({
   const inPack = source === pack
   const whole = inPack && category === ''
   return (
-    <div className="relative flex min-h-0 max-w-[40%] shrink-0" style={{ width }}>
+    <div className={cn('relative min-h-0 max-w-[40%] shrink-0', folded ? 'hidden' : 'flex')} style={{ width }}>
       <nav aria-label={t('Style packs')} className="scroll-thin flex w-full min-w-0 flex-col gap-0.5 overflow-y-auto border-r bg-card p-2">
-        <h3 className="px-2 pb-1 pt-1.5 text-sm font-semibold text-foreground">{t('Models')}</h3>
+        <div className="sticky -top-2 z-10 -mt-2 flex shrink-0 items-center gap-0.5 bg-card pt-2">
+          <h3 className="mr-auto px-2 pb-1 pt-1.5 text-sm font-semibold text-foreground">{t('Models')}</h3>
+          <FoldPanel side="left" label={t('Fold the list away')} onFold={onFold} />
+        </div>
         {KINDS.map((kind) => row(kind, KIND_NAMES[kind].many, counts[kind]?.length ?? null, source === MODELS + kind, () => choose(MODELS + kind, '')))}
         <hr className="my-1" />
         {row('references', t('Reference images'), references, source === REFERENCES, () => choose(REFERENCES, ''))}
@@ -332,13 +365,14 @@ function PackList({
   )
 }
 
-/** The size of the card tiles: S a line with the name, M and L a picture at 3 : 4. Kept in the
+/** The size of the card tiles: S a line with the name, M a picture at 3 : 4 or the name and what it is,
+ * L that and what the style writes: its tags with their weights, and its negative. Kept in the
  * browser, apart from Pick's. */
 type CardTiles = 'S' | 'M' | 'L'
 const CARD_TILES_KEY = 'nyxdiffusion.cardTiles'
-const CARD_TILE_WIDTH: Record<CardTiles, number> = { S: 150, M: 132, L: 170 }
+const CARD_TILE_WIDTH: Record<CardTiles, number> = { S: 150, M: 132, L: 200 }
 /** A style without a picture is a low tile, wide enough for a line of words. */
-const WORD_TILE_WIDTH = { M: 200, L: 250 }
+const WORD_TILE_WIDTH = { M: 200, L: 280 }
 const storedCardTiles = (): CardTiles => {
   try {
     const value = window.localStorage.getItem(CARD_TILES_KEY)
@@ -503,6 +537,39 @@ const CardTile = memo(function CardTile({
   )
 })
 
+/** The tags a large tile shows: the rest is told by its tooltip. */
+const TILE_TAGS = 14
+
+/** What a style writes, on a large tile: its tags, each with its weight where it has one, and its negative. */
+function StyleWrites({ card, className }: { card: Card; className?: string }) {
+  const { tags, count } = useMemo(() => styleTags(card.prompt, TILE_TAGS), [card.prompt])
+  const less = useMemo(() => styleTags(card.negative, TILE_TAGS), [card.negative])
+  const line = (list: typeof tags) =>
+    list.map((tag, index) => (
+      <Fragment key={index}>
+        {index > 0 && ', '}
+        {tag.text}
+        {tag.weight !== 1 && <span className="tabular-nums text-muted-foreground">:{tag.weight}</span>}
+      </Fragment>
+    ))
+  return (
+    <span className={cn('flex min-w-0 flex-col gap-1 text-xs leading-snug', className)}>
+      {tags.length > 0 && (
+        <span data-tags className="line-clamp-3 min-w-0 break-words">
+          {line(tags)}
+          {count > tags.length && ' …'}
+        </span>
+      )}
+      {less.tags.length > 0 && (
+        <span data-negative className="line-clamp-2 min-w-0 break-words text-muted-foreground">
+          <span className="font-semibold">{t('Negative: {0}', '').trim()}</span> {line(less.tags)}
+          {less.count > less.tags.length && ' …'}
+        </span>
+      )}
+    </span>
+  )
+}
+
 /** A card as a tile (M and L): its picture at 3 : 4 with the name along the foot, or, with no
  * picture, a low tile with its name and two lines of what it is. Chosen, it is framed and numbered. */
 const PictureTile = memo(function PictureTile({
@@ -514,6 +581,7 @@ const PictureTile = memo(function PictureTile({
   events,
   making = false,
   waiting = '',
+  full = false,
 }: {
   card: Card
   place: number
@@ -524,6 +592,8 @@ const PictureTile = memo(function PictureTile({
   /** A run of card pictures is making this one now, or will (`Waiting · 2nd`). */
   making?: boolean
   waiting?: string
+  /** L: with what the style writes. */
+  full?: boolean
 }) {
   const liked = !!card.favourite
   const shown = !!card.picture
@@ -535,7 +605,7 @@ const PictureTile = memo(function PictureTile({
   return (
     <div
       data-cell
-      className={cn('group relative min-w-0', shown ? 'aspect-[3/4]' : 'h-[84px]')}
+      className={cn('group relative min-w-0', full ? 'flex min-h-[84px]' : shown ? 'aspect-[3/4]' : 'h-[84px]')}
       onContextMenu={(event) => {
         event.preventDefault()
         menu(event)
@@ -549,12 +619,15 @@ const PictureTile = memo(function PictureTile({
         data-tip-beside
         onClick={() => toggle(card)}
         className={cn(
-          'relative block h-full w-full overflow-hidden rounded-panel text-left shadow-elevation-1 outline-none transition-shadow duration-quick hover:shadow-elevation-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
-          shown ? 'bg-canvas' : 'bg-raised',
+          'relative overflow-hidden rounded-panel text-left shadow-elevation-1 outline-none transition-shadow duration-quick hover:shadow-elevation-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+          // Tiles of one row are as tall as the tallest of them.
+          full ? 'flex min-w-0 flex-1 flex-col' : 'block h-full w-full',
+          shown && !full ? 'bg-canvas' : 'bg-raised',
         )}
       >
         {shown ? (
           <>
+            <span className={cn('block', full ? 'relative aspect-[3/4] w-full shrink-0 overflow-hidden bg-canvas' : 'absolute inset-0')}>
             <img
               src={api.cardPictureUrl(card, card.pv)}
               alt=""
@@ -575,11 +648,13 @@ const PictureTile = memo(function PictureTile({
               )}
               <span className="line-clamp-2 min-w-0 flex-1 break-words text-xs font-semibold leading-tight">{card.title}</span>
             </span>
+            </span>
+            {full && <StyleWrites card={card} className="px-2.5 py-2" />}
           </>
         ) : (
           <>
             {/* A card without a picture: a neutral tile. Its category is said by the heading over the group. */}
-            <span className="flex h-full flex-col gap-1 px-3 py-2.5">
+            <span className={cn('flex flex-col gap-1 px-3 py-2.5', !full && 'h-full')}>
               <span className="flex min-w-0 items-start gap-1.5">
                 {holds && (
                   <span role="img" aria-label={t('only holds back')} title={t('Adds nothing to the prompt, only to the negative prompt')} className="shrink-0 text-sm font-semibold text-muted-foreground">
@@ -588,7 +663,11 @@ const PictureTile = memo(function PictureTile({
                 )}
                 <span className={cn('min-w-0 truncate text-sm font-semibold leading-snug', (place > 0 || parts) && 'pr-6')}>{card.title}</span>
               </span>
-              <span className={cn('line-clamp-2 min-w-0 break-words text-xs leading-snug text-muted-foreground', parts && 'pr-6')}>{styleWords(card)}</span>
+              {/* At L its words are written out under it: said again as a description, they would stand twice. */}
+              {(!full || described(card)) && (
+                <span className={cn('line-clamp-2 min-w-0 break-words text-xs leading-snug text-muted-foreground', parts && 'pr-6')}>{styleWords(card)}</span>
+              )}
+              {full && <StyleWrites card={card} />}
             </span>
           </>
         )}
@@ -800,6 +879,13 @@ export function ComposeStation() {
   const middle = useStore((state) => state.middle)
   const made = useShownSheets().reduce((sum, sheet) => sum + sheet.pictures.length, 0)
   const { setMiddle } = useStore.getState()
+  // The side panels folded away for what the middle shows.
+  const folded = useSidePanels((state) => state[middle])
+  const fold = (side: Side, away: boolean) => {
+    foldPanel(middle, side, away)
+    // The button pressed is gone: its other half takes the focus.
+    window.requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>(`[data-fold="${side}"]`)].find((one) => one.getClientRects().length)?.focus({ preventScroll: true }))
+  }
   // Where the grid of cards was left when the results (or an editor) took the middle.
   const gridTop = useRef(leftAt.place === `${source}\n${category ?? ''}\n` ? leftAt.top : 0)
   const gridBox = useRef<HTMLDivElement | null>(null)
@@ -1318,7 +1404,7 @@ export function ComposeStation() {
       }
       const runs = runPlace(run, card)
       if (tiles === 'S') tilesOf.push(<CardTile key={keyOf(card)} {...shared} />)
-      else (card.picture ? tilesOf : low).push(<PictureTile key={keyOf(card)} {...shared} making={runs?.making} waiting={runs?.waiting} />)
+      else (card.picture ? tilesOf : low).push(<PictureTile key={keyOf(card)} {...shared} making={runs?.making} waiting={runs?.waiting} full={tiles === 'L'} />)
     }
     cells.push(
       <h3
@@ -1372,7 +1458,7 @@ export function ComposeStation() {
     if (open && !mine.length && !group.count) cells.push(<p key={`none:${group.category}`} className="col-span-full text-sm text-muted-foreground">{t('Nothing found in this pack.')}</p>)
     if (low.length && tiles !== 'S')
       cells.push(
-        <div key={`words:${group.category}`} className="col-span-full grid gap-[6px]" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${WORD_TILE_WIDTH[tiles]}px, 1fr))` }}>
+        <div key={`words:${group.category}`} className="col-span-full grid gap-[6px]" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${WORD_TILE_WIDTH[tiles]}px), 1fr))` }}>
           {low}
         </div>,
       )
@@ -1380,8 +1466,11 @@ export function ComposeStation() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
+      {folded.left && <FoldedPanel side="left" label={t('Show the list')} onOpen={() => fold('left', false)} />}
       {packs && (
         <PackList
+          folded={folded.left}
+          onFold={() => fold('left', true)}
           packs={packs}
           together={together}
           references={refCount}
@@ -1675,7 +1764,7 @@ export function ComposeStation() {
         )}
       </main>
       <aside
-        className={cn('flex shrink-0 flex-col border-l bg-card', form ? 'w-[420px]' : 'w-[360px]')}
+        className={cn('shrink-0 flex-col border-l bg-card', form ? 'w-[420px]' : 'w-[360px]', folded.right ? 'hidden' : 'flex')}
         onKeyDown={(event) => {
           // Esc goes back from the settings to the prompt; in a list or a box open over them it closes that alone.
           if (event.key === 'Escape' && form && !event.defaultPrevented && !document.querySelector('[role="listbox"], [role="dialog"]')) return setForm(false)
@@ -1688,11 +1777,13 @@ export function ComposeStation() {
         {form && <RequestForm onClose={() => setForm(false)} />}
         {/* Kept behind the settings, as it was left. */}
         <div className={cn('scroll-thin min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3', form ? 'hidden' : 'flex')}>
-          <div className="-my-1 flex items-center gap-2">
-            <h2 className="text-base font-semibold">{t('Prompt and settings')}</h2>
-            <span className="ml-auto">
+          {/* The heading stays while the panel scrolls: the button that folds it is always at hand. */}
+          <div className="sticky -top-3 z-10 -mb-1 -mr-2 -mt-3 flex items-center gap-1 bg-card pb-1 pt-2">
+            <h2 className="min-w-0 truncate text-base font-semibold">{t('Prompt and settings')}</h2>
+            <span className="ml-auto shrink-0 whitespace-nowrap">
               <ClearButton />
             </span>
+            <FoldPanel side="right" label={t('Fold the prompt and settings away')} onFold={() => fold('right', true)} />
           </div>
           {(() => {
             // The blocks in the setup's order (lib/layout.ts). A hidden block keeps what it holds,
@@ -1940,6 +2031,20 @@ export function ComposeStation() {
           {why && <p id="why-not" className="text-xs leading-snug text-muted-foreground">{why}</p>}
         </div>
       </aside>
+      {folded.right && (
+        <FoldedPanel side="right" label={t('Show the prompt and settings')} onOpen={() => fold('right', false)}>
+          <Button
+            size="icon-sm"
+            className="mt-auto"
+            aria-disabled={why ? true : undefined}
+            aria-label={busy ? t('Add {0} to the queue', request.count) : t('Generate {0}', request.count)}
+            title={why || (busy ? t('Add {0} to the queue', request.count) : t('Generate {0}', request.count))}
+            onClick={() => !why && void makeSheet()}
+          >
+            <Play aria-hidden />
+          </Button>
+        </FoldedPanel>
+      )}
     </div>
   )
 }

@@ -1,3 +1,5 @@
+import type { Seed } from './lib/seeds'
+
 /** What a sheet of pictures is asked with. */
 /** How a seamless loop is made from a film (POST /video/loop). */
 /** A film of the film editor (server cutting.rs): films of the library trimmed, sped up or slowed, joined by cuts or crossfades. */
@@ -70,7 +72,7 @@ export interface SheetRequest {
   sampler: string
   scheduler: string
   /** -1: a new one each time. */
-  seed: number
+  seed: Seed
   count: number
   /** Pictures made together in one pass, where `options.batch.can`; absent: one at a time. */
   batch?: number
@@ -774,7 +776,7 @@ export interface AxisChange {
   replace?: [string, string]
   card?: CardRef
   without?: CardRef
-  seed?: number
+  seed?: Seed
   cfg?: number
   steps?: number
   sampler?: string
@@ -929,7 +931,7 @@ export interface LibraryQuery {
   until?: number | null
   mark?: '' | 'picked' | 'rejected' | 'unmarked'
   shape?: string
-  /** What it was made by: 'sheet' | 'plot' | 'similar' | 'imported' | 'watched'. */
+  /** What it was made by: 'sheet' | 'plot' | 'similar' | 'imported' | 'watched'; 'here': all but the last two. */
   source?: string
   /** 'draft' (nothing made of it) | 'finished' (hires fix) | 'fixed'. */
   stage?: string
@@ -986,7 +988,7 @@ export interface Picture {
   height: number
   /** `prompt` is the whole prompt the picture was made with, the cards' parts included. */
   params: Partial<SheetRequest> & {
-    subseed?: number
+    subseed?: Seed
     variation?: number
     /** A character sheet: the colours laid under its views, `#rrggbb`. */
     palette?: string[]
@@ -1097,7 +1099,10 @@ export interface VideoFamily {
   cache?: boolean
   /** It makes nothing from words alone (Wan 2.2 14B, image to video). */
   pictureNeeded?: boolean
-  defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number }
+  /** `last_steps`: the steps of a film with a last frame, where they are others. */
+  defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number; last_steps?: number }
+  /** The sizes it is made for, where they are not those of all. */
+  sizes?: { label: string; width: number; height: number }[]
   /** The LoRA that makes drafts in few steps, '' for none on disk. */
   fast: string
 }
@@ -1166,6 +1171,8 @@ export interface AudioOptions {
   most: number
   /** The most characters said in one go. */
   mostSpeech: number
+  /** Characters of a description, and of the words of a song, at most. */
+  mostText: number
 }
 
 export interface MeshOptions {
@@ -1189,7 +1196,7 @@ export interface MeshAsked {
   refine: number
   texture: boolean
   count: number
-  seed: number
+  seed: Seed
 }
 
 export interface AudioAsked {
@@ -1197,7 +1204,7 @@ export interface AudioAsked {
   prompt: string
   seconds?: number
   count: number
-  seed: number
+  seed: Seed
   /** Speech: how the voice sounds or speaks, and the sound of the library it is taken from. */
   voice?: string
   sample?: string
@@ -1215,7 +1222,7 @@ export interface VideoAsked {
   height: number
   seconds: number
   count: number
-  seed: number
+  seed: Seed
   fast: boolean
   first: string
   last: string
@@ -1268,7 +1275,7 @@ export interface EngineAbout {
 
 /** One kind of thing on the disk, with the folder its button opens. */
 export interface StoragePart {
-  id: 'pictures' | 'films' | 'sounds' | 'meshes' | 'references' | 'previews' | 'fonts' | 'backups' | 'cache' | 'checkpoints' | 'loras' | 'embeddings' | 'tools'
+  id: 'pictures' | 'films' | 'sounds' | 'meshes' | 'references' | 'previews' | 'fonts' | 'backups' | 'cache' | 'small' | 'temporary' | 'checkpoints' | 'loras' | 'embeddings' | 'tools'
   files: number
   bytes: number
   folder: string
@@ -1276,6 +1283,8 @@ export interface StoragePart {
   folders: string[]
   /** Some lie outside the program's own folder. */
   shared: boolean
+  /** The program makes it again when it is wanted. */
+  again: boolean
 }
 
 export interface StorageState {
@@ -1484,7 +1493,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-look' | 'krea-pose'
+export type KitId = 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'
@@ -1552,6 +1561,10 @@ export interface Kit {
   files: KitFile[]
   /** Gigabytes of video memory it asks for; 0: not known. */
   memory?: number
+  /** Gigabytes of the computer's own memory it asks for; 0: nothing special. */
+  ram?: number
+  /** Hugging Face gives its files only to an account that accepted the licence on the model's page. */
+  gated?: boolean
   /** Its files are on ModelScope too. */
   mirror?: boolean
   facts?: KitFacts | null
@@ -1725,7 +1738,7 @@ export interface FileRead {
   height: number
   words: string | null
   negative: string | null
-  settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; seed?: number | null; model?: string | null; clipSkip?: number | null; vae?: string | null }
+  settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; seed?: Seed | null; model?: string | null; clipSkip?: number | null; vae?: string | null }
   /** NyxDiffusion pictures only: the cards it was made with, and whether each is in the packs here. */
   cards: (CardRef & { title: string; here: boolean })[]
   own_words: string | null

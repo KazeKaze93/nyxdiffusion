@@ -3,13 +3,14 @@ import type { CSSProperties } from 'react'
 
 import { FIX_TOOLS, TOOL_GROUPS } from '@/components/FixPalette'
 import { STATIONS } from '@/components/Rail'
-import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, STATION_GROUP, TOOL_GROUP, columnsOf, shown, type LayoutName, type PlaceName, type StationId, type ToolId } from '@/lib/layout'
+import { STATION_GROUP, TOOL_GROUP, shown, type LayoutName, type PlaceName, type StationId, type ToolId } from '@/lib/layout'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Setup } from '@/types'
 
 import { names } from './names'
+import { PanelCopy } from './PanelCopy'
 
 /* Drawings of the page beside its settings: what is shown, in its order, with its names. They are
  * drawings, not the page: nothing in them is pressed. */
@@ -90,9 +91,6 @@ export function MiniWindow({ setup = null, kind = 'standard', className, style }
   )
 }
 
-const BOX = 'rounded-lg border bg-card p-3 text-xs'
-const Row = ({ label }: { label: string }) => <span className="flex h-7 items-center rounded-md border px-2 text-muted-foreground"><span className="truncate">{label}</span></span>
-
 /** One place of the page as its settings leave it now. */
 export function PlacePreview({ place, lit = '' }: { place: PlaceName; /** The part pointed at in the list. */ lit?: string }) {
   const LIT = 'rounded-[5px] bg-chosen-soft text-foreground'
@@ -153,32 +151,5 @@ export function PlacePreview({ place, lit = '' }: { place: PlaceName; /** The pa
           })}
       </div>
     )
-  if (place === 'request') {
-    const two = columnsOf('request', setup) === 2
-    return (
-      <div className={cn(BOX, 'flex flex-col gap-3')}>
-        {REQUEST_GROUPS.map((group) => {
-          const fields = ids.filter((id) => REQUEST_GROUP[id] === group)
-          return fields.length === 0 ? null : (
-            <div key={group} className={cn('grid gap-1.5', two && 'grid-cols-2')}>
-              {fields.map((id) => (
-                <span key={id} data-preview={id} className={cn(two && !REQUEST_HALF.includes(id) && 'col-span-2', lit === id && LIT)}>
-                  <Row label={label(id)} />
-                </span>
-              ))}
-            </div>
-          )
-        })}
-      </div>
-    )
-  }
-  return (
-    <div className={cn(BOX, 'flex flex-col gap-1.5')}>
-      {ids.map((id) => (
-        <span key={id} data-preview={id} className={cn(lit === id && LIT)}>
-          <Row label={label(id)} />
-        </span>
-      ))}
-    </div>
-  )
+  return <PanelCopy place={place} setup={setup} lit={lit} litClass={LIT} />
 }

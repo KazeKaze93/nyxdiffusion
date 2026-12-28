@@ -29,6 +29,7 @@ import type {
   ToolSettings,
 } from './types'
 import { t } from '@/lib/i18n'
+import type { Seed } from '@/lib/seeds'
 import { leftWork } from '@/lib/leftWork'
 import { isGone } from '@/lib/refused'
 
@@ -109,7 +110,7 @@ interface State {
   draft: DraftInfo | null
   showing: Showing
   run: RunState | null
-  seed: number | null
+  seed: Seed | null
   resultVersion: number
 }
 
@@ -711,7 +712,7 @@ export async function stopRun() {
   }
 }
 
-export function showVariant(seed: number) {
+export function showVariant(seed: Seed) {
   set({ seed, showing: 'variant' })
 }
 

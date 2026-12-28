@@ -68,7 +68,7 @@ import numpy as np
 from PIL import Image
 from scipy.interpolate import PchipInterpolator
 
-from . import luts
+from . import luts, seeds
 from .shared import Guard, read_kept, settled
 
 VERSION = 1
@@ -1546,7 +1546,7 @@ def context(seed, full_size, size):
     # type: (Any, Tuple[int, int], Tuple[int, int]) -> Dict[str, Any]
     """What an operation may need besides its settings: the picture's seed (0 when it has none),
     its full size and the scale of the copy being worked on."""
-    usable = isinstance(seed, int) and not isinstance(seed, bool) and 0 <= seed < 2 ** 63
+    usable = isinstance(seed, int) and not isinstance(seed, bool) and 0 <= seed <= seeds.MOST
     return {"seed": seed if usable else 0, "full": tuple(full_size),
             "scale": float(max(size)) / float(max(1, max(full_size)))}
 

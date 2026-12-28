@@ -115,6 +115,26 @@ class EngineTest(unittest.TestCase):
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
+    def test_why_the_engine_does_not_start_is_said_in_every_language(self):
+        """[SHELL-027] What the shell says of a failed start is a text of the languages: a sentence
+        the list of texts cannot read stayed in English under a translated title."""
+        import json
+        import re
+
+        shell = os.path.join(engine.REPO, "app", "src-tauri", "src")
+        said = []
+        for name, call in (("engine.rs", r"""fail\(&app, run, (?:&format!\()?"((?:[^"\\]|\\.)*)\""""), ("python.rs", r"""Err\(format!\("(Installing (?:[^"\\]|\\.)*)\"""")):
+            with open(os.path.join(shell, name), encoding="utf-8") as text:
+                found = re.findall(call, text.read())
+            self.assertTrue(found, name)
+            said += found
+        for name in ("template", "ru", "zh-CN"):
+            with open(os.path.join(engine.HERE, "locales", name + ".json"), encoding="utf-8") as text:
+                strings = json.load(text)["strings"]
+            for one in said:
+                numbers = iter(range(9))
+                self.assertIn(re.sub(r"\{[a-z_]*\}", lambda _: "{%d}" % next(numbers), one), strings, name)
+
     def test_address(self):
         self.assertEqual(engine.address("0.0.0.0", 8190), "http://127.0.0.1:8190/")
         self.assertEqual(engine.address("::1", 8190), "http://[::1]:8190/")

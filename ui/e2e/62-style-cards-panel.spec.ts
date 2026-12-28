@@ -127,9 +127,12 @@ test('a style with a picture is a tall tile, one without a low one under them', 
     await page.getByLabel('Size of the tiles').getByText(size, { exact: true }).click()
     const tall = (await tile('Unicorn').boundingBox())!
     const low = (await tile('Dragon').boundingBox())!
-    expect(low.height).toBeLessThanOrEqual(88)
+    // L writes out what the style adds, so it is taller ([STYLE-041]); still a low tile.
+    expect(low.height).toBeLessThanOrEqual(size === 'M' ? 88 : 130)
     expect(low.width).toBeGreaterThan(low.height * 2)
-    expect(Math.abs(tall.height / tall.width - 4 / 3)).toBeLessThan(0.03)
+    const picture = (await tile('Unicorn').locator('img').boundingBox())!
+    expect(Math.abs(picture.height / picture.width - 4 / 3)).toBeLessThan(0.03)
+    if (size === 'M') expect(Math.abs(tall.height - picture.height)).toBeLessThan(3)
     // Unicorn is the last of its group in the pack, and stands over the others for its picture.
     expect(low.y).toBeGreaterThanOrEqual(tall.y + tall.height)
     // Still under its own heading, over the next one.
