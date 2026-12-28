@@ -5,18 +5,23 @@ use std::path::{Path, PathBuf};
 
 /// Whether deleted files go to a bin here. NYXD_NO_BIN: the tests leave nothing in the user's.
 pub fn there() -> bool {
-    stand_in().is_some() || (cfg!(windows) && std::env::var_os("NYXD_NO_BIN").is_none())
+    match stand_in() {
+        Some(folder) => !folder.is_file(),
+        None => cfg!(windows) && std::env::var_os("NYXD_NO_BIN").is_none(),
+    }
 }
 
-/// A folder in the bin's place (tests).
+/// A folder in the bin's place (tests); a file there instead is a disk without a bin.
 fn stand_in() -> Option<PathBuf> {
     std::env::var_os("NYXD_BIN").filter(|given| !given.is_empty()).map(PathBuf::from)
 }
 
-/// Whether the bin takes this file: one that is too large for it, or on a disk without a bin (a stick,
-/// the network), would be deleted for good.
-pub fn takes(path: &Path) -> bool {
-    there() && (stand_in().is_some() || std::fs::metadata(path).is_ok_and(|about| room(path).is_none_or(|most| about.len() < most)))
+/// Whether the bin takes these files, all of one disk: more than there is room for in it, or files on
+/// a disk without a bin (a stick, the network), would be deleted for good.
+pub fn takes(paths: &[PathBuf]) -> bool {
+    let Some(first) = paths.first() else { return true };
+    let most = if stand_in().is_some() { std::env::var("NYXD_BIN_ROOM").ok().and_then(|most| most.parse().ok()) } else { room(first) };
+    there() && most.is_none_or(|most| paths.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>() < most)
 }
 
 #[cfg(windows)]
@@ -40,6 +45,11 @@ pub fn delete(paths: &[PathBuf], bin: bool) -> Vec<PathBuf> {
         // In parts, so that one file that is held does not stop all the rest.
         for part in paths.chunks(64) {
             shell::recycle(part);
+            // The shell gives the rest of the part up at the first that is held.
+            let left: Vec<&PathBuf> = part.iter().filter(|path| is_there(path)).collect();
+            for path in left {
+                shell::recycle(std::slice::from_ref(path));
+            }
         }
     } else {
         for path in paths {
@@ -251,7 +261,7 @@ mod tests {
         let path = crate::models::realpath(&folder).unwrap().join("назад 1.safetensors");
         let one = std::slice::from_ref(&path);
         std::fs::write(&path, b"first").unwrap();
-        if takes(&path) {
+        if takes(std::slice::from_ref(&path)) {
             let began = std::time::SystemTime::now();
             assert!(delete(one, true).is_empty());
             std::fs::write(&path, b"second").unwrap();

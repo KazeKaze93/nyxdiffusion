@@ -243,7 +243,8 @@ const MESSAGE = 'pointer-events-auto flex max-w-full items-start gap-3 rounded-m
 
 /** The errors and the notices, floating over the bottom of the work area: they move nothing.
  * They lie over the large view too, so that a notice of something done there can be undone
- * there. The newest stands lowest; an error lies under them all. */
+ * there. The newest stands lowest; an error lies under them all. The bar of a selection stays free
+ * under them: an error stays until it is closed. */
 export function Message() {
   const error = useStore((state) => state.error)
   const said = useMessages((state) => state.said)
@@ -277,7 +278,7 @@ export function Message() {
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
-      className="pointer-events-none absolute bottom-2 left-1/2 z-40 flex w-max max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 flex-col items-center gap-1.5"
+      className="pointer-events-none absolute bottom-2 left-1/2 z-40 flex [body:has([data-selection-bar])_&]:bottom-[84px] w-max max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 flex-col items-center gap-1.5"
     >
       {said.map((entry) => (
         <Notice key={entry.id} entry={entry} undoable={canUndo(said, entry)} held={held} />
@@ -785,7 +786,7 @@ function TrayItem({ picture, small, open, setOpen }: { picture: Picture; small: 
           draggable={pageable(picture)}
           onContextMenu={(event) => {
             now(false)
-            menuOf(picture.id)(event)
+            menuOf(picture.id, { tray: true })(event)
           }}
           onDragStart={(event) => {
             now(false)

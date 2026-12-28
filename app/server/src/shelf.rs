@@ -127,7 +127,7 @@ impl Shelf {
             folders.dedup();
             return (200, json!({"ask": {"loaded": loaded, "folders": folders}}));
         }
-        let lost: Vec<&(&str, PathBuf)> = found.iter().filter(|(_, path)| !recycle::takes(path)).collect();
+        let lost: Vec<&(&str, PathBuf)> = found.iter().filter(|(_, path)| !recycle::takes(std::slice::from_ref(path))).collect();
         if !lost.is_empty() && !yes("forever") {
             let bytes: u64 = lost.iter().filter_map(|(_, path)| std::fs::metadata(path).ok()).map(|about| about.len()).sum();
             return (200, json!({"ask": {"forever": lost.iter().map(|(file, _)| file).collect::<Vec<_>>(), "bytes": bytes}}));

@@ -205,6 +205,34 @@ const post = <T,>(path: string, body: unknown, more: RequestInit = {}) =>
  * after. The browser takes only small ones so (64 KB in all). */
 const postKept = <T,>(path: string, body: unknown) => post<T>(path, body, { keepalive: JSON.stringify(body).length < 16_000 })
 
+/** What is asked before something of the library is deleted: how many pictures, their versions, the videos
+ * and 3D models made from them, the picked, those in use, which stay; whether it is for good. */
+export interface ToDelete {
+  pictures: number
+  versions: number
+  used: number
+  picked: number
+  busy: number
+  forever: boolean
+  /** The version that can go alone. */
+  version: string | null
+  /** The file it was brought in from, '' for one made here, and its seed. */
+  name: string
+  seed: string
+}
+export interface Deleted {
+  ask?: ToDelete
+  /** The ids that went, versions too, and how many pictures that is. */
+  deleted?: string[]
+  pictures?: number
+  failed?: { id: string; why: 'busy' | 'held'; name: string; seed: string }[]
+  binned?: boolean
+  undo?: string
+  newest?: string | null
+  name?: string
+  seed?: string
+}
+
 export const api = {
   options: () => get<Options>('/options'),
   library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number; pinned?: string }>('/library'),
@@ -645,11 +673,13 @@ export const api = {
   },
   searchLibrary: (query: LibraryQuery) => post<LibraryFound>('/library/search', query),
   /** The ids of all a search finds, the newest version of each picked one. */
-  libraryIds: (query: LibraryQuery) => post<{ ids: string[]; total: number }>('/library/search', { ...query, ids: true }),
+  libraryIds: (query: LibraryQuery) => post<{ ids: string[]; total: number; /** The pictures themselves, in the same order. */ drafts: string[]; /** Places of the imported. */ imported: number[] }>('/library/search', { ...query, ids: true }),
   /** One video, sound or 3D model deleted. `ask`: what the user should know before; asked again with `sure`. */
-  deleteMade: (id: string, sure: boolean) =>
-    post<{ ask?: { versions: number; used: number }; deleted?: string[]; binned?: boolean; undo?: string }>('/library/delete', { id, sure }),
-  restoreMade: (undo: string) => post<Record<string, never>>('/library/restore', { undo }),
+  deleteMade: (id: string, sure: boolean, forever: boolean) => post<Deleted>('/library/delete', { id, sure, forever }),
+  /** Pictures deleted, each with its versions, or `alone` the version named. `look`: only asked about. `forever`: for
+   * good, where the bin does not take them. `undo`: of the part before, so that all have one Undo. */
+  deletePictures: (what: { ids: string[]; alone?: boolean; look?: boolean; sure?: boolean; forever?: boolean; undo?: string }) => post<Deleted>('/library/delete', what),
+  restoreMade: (undo: string) => post<{ restored: string[] }>('/library/restore', { undo }),
   /** The data of imported pictures read anew: a look at these, or at all; then what it found written. */
   reread: (ids?: string[]) => post<Rereading>('/library/reread', ids ? { ids } : {}),
   rereading: () => get<Rereading>('/library/reread'),

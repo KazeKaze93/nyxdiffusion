@@ -35,6 +35,27 @@ const goneTo = (files: SavedFile[]) =>
 export const showSaved = (file: SavedFile) =>
   void shell()?.('show_saved', { number: file.number }).catch(() => useStore.setState({ error: t('The file is not there any more: it was moved or deleted.'), notice: '' }))
 
+/** Put a picture on the clipboard, this very version, to paste it into another program. */
+export async function copyPicture(id: string) {
+  try {
+    const read = async () => {
+      const answer = await fetch(api.imageUrl(id, 'full'))
+      if (!answer.ok) throw new Error(String(answer.status))
+      return new Blob([await answer.arrayBuffer()], { type: 'image/png' })
+    }
+    // Handed over before it is read: the window allows it only in the moment of the press.
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': read() })])
+    useStore.setState({ error: '', notice: t('Picture copied.'), noticeUndo: null })
+  } catch {
+    useStore.setState({ error: t('The picture could not be copied. Download it instead.'), notice: '' })
+  }
+}
+/** Whether the file of a picture can be shown in its folder: in the window of the program. */
+export const canShow = () => !!shell()
+/** The file of a picture, this very version, shown in the folder of the library. */
+export const showPicture = (id: string) =>
+  void shell()?.('show_picture', { id }).catch(() => useStore.setState({ error: t('The file is not there any more: it was moved or deleted.'), notice: '' }))
+
 /** Hear of every file the app's window writes, whichever button it came from. */
 export function onSaved(hear: (file: SavedFile | null) => void) {
   const on = (event: Event) => {

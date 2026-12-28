@@ -11,16 +11,20 @@ import type { Picture } from '@/types'
 /* One video, sound or 3D model deleted on its own station: at once, with Undo. Asked before only
  * where something else is lost with it. */
 
-/** Counts what was deleted and brought back: the stations read their lists again. */
-export const useMade = create<{ changed: number }>(() => ({ changed: 0 }))
-const changed = () => useMade.setState((state) => ({ changed: state.changed + 1 }))
+/** Counts what was deleted and brought back (`back`): the stations and the library read their lists again. */
+export const useMade = create<{ changed: number; back: boolean; gone: string[] }>(() => ({ changed: 0, back: false, gone: [] }))
+const changed = () => useMade.setState((state) => ({ changed: state.changed + 1, back: false, gone: [] }))
 
 interface Asked {
   one: Picture
   title: string
   versions: number
   used: number
+  forever: boolean
 }
+
+/** Said before what the bin does not take is deleted. */
+export const NO_BIN = () => t('The Recycle Bin does not take it: it is off for this disk or has too little room. Only Undo, right after, brings it back.')
 
 /** `list`: what the station shows, in its order. `onGone` is told the ids that went and what stands
  * next to them now, null when nothing is left. */
@@ -39,13 +43,13 @@ export function useDeleteMade(attribute: 'data-film' | 'data-sound' | 'data-shap
     ;(next.matches('button') ? next : next.querySelector<HTMLElement>('button'))?.focus()
   }, [list, attribute])
 
-  const go = async (one: Picture, title: string, sure: boolean, id = one.id) => {
+  const go = async (one: Picture, title: string, sure: boolean, id = one.id, forever = false) => {
     if (working.current) return
     working.current = true
     setBusy(true)
     const byKey = !!document.activeElement?.closest(`[${attribute}]`)
     try {
-      const answer = await api.deleteMade(id, sure)
+      const answer = await api.deleteMade(id, sure, forever)
       if (answer.ask) {
         setWhat('both')
         setAsked({ one, title, ...answer.ask })
@@ -74,8 +78,9 @@ export function useDeleteMade(attribute: 'data-film' | 'data-sound' | 'data-shap
 
   const full = asked?.one.finished
   const dialog: ReactNode = asked && (
-    <Ask title={t('Delete “{0}”?', asked.title)} yes={t('Delete')} destructive busy={busy} onClose={() => setAsked(null)}
-      onYes={() => void go(asked.one, asked.title, true, what === 'full' && full ? full : asked.one.id)}>
+    <Ask title={asked.forever ? t('Delete “{0}” for good?', asked.title) : t('Delete “{0}”?', asked.title)} yes={asked.forever ? t('Delete for good') : t('Delete')} destructive busy={busy} onClose={() => setAsked(null)}
+      onYes={() => void go(asked.one, asked.title, true, what === 'full' && full ? full : asked.one.id, asked.forever)}>
+      {asked.forever && <p>{NO_BIN()}</p>}
       {asked.versions > 0 && (full ? (
         <ToggleGroup label={t('What to delete')} columns={2} value={what} onValueChange={(value) => setWhat(value as 'both' | 'full')}
           items={[{ value: 'both', label: t('Draft and full steps') }, { value: 'full', label: t('Only full steps') }]} />

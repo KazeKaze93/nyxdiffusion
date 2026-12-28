@@ -215,6 +215,8 @@ struct Rec {
     sheet: Value,
     created: f64,
     gone: bool,
+    /// Deleted by the user, who may bring it back, and not with its old batch.
+    binned: bool,
     picked: bool,
     /// Picked, or picked once and taken off the tray by its own Hires fix: the choice counted.
     chosen: bool,
@@ -325,6 +327,7 @@ impl Rec {
             sheet: record.get("sheet").cloned().unwrap_or(Value::Null),
             created: float_of(record.get("created")),
             gone,
+            binned: record.get("binned").is_some_and(Value::is_object),
             picked: truthy(record.get("picked")),
             chosen: truthy(record.get("picked")) || truthy(record.get("chosen")),
             rejected: truthy(record.get("rejected")),
@@ -570,7 +573,7 @@ impl Library {
     }
 
     /// `Library.final_of`: the record of what was finished from a picture last by the model
-    /// (enlarged and gone over), gone or not, or None: how it was finished is in its
+    /// (enlarged and gone over) and is still there, or None: how it was finished is in its
     /// params["finish"].
     pub fn final_of(&self, id: &str) -> Result<Option<Map<String, Value>>, Trouble> {
         self.with(|state| {
@@ -994,7 +997,7 @@ fn tray(state: &State) -> Vec<Value> {
     let mut graded: HashMap<String, Value> = HashMap::new();
     let empty = Map::new();
     for (id, rec) in state.in_order() {
-        if rec.kind != "final" || rec.parent.is_empty() {
+        if rec.kind != "final" || rec.parent.is_empty() || rec.gone {
             continue;
         }
         let params = rec.params().unwrap_or(&empty);
@@ -1362,7 +1365,7 @@ fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &Has
             continue;
         }
         if rec.gone {
-            gone += 1;
+            gone += usize::from(!rec.binned);
         } else {
             found.push((id, rec));
         }
@@ -1382,7 +1385,10 @@ fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &Has
     let total = found.len();
     if query.ids {
         let ids: Vec<&str> = found.iter().map(|(id, _)| finals.get(id.as_str()).copied().unwrap_or(id)).collect();
-        return Ok(json!({"ids": ids, "total": total}));
+        // `drafts`: the pictures themselves, in the same order; `imported` those brought in, by their place.
+        let drafts: Vec<&String> = found.iter().map(|(id, _)| *id).collect();
+        let imported: Vec<usize> = found.iter().enumerate().filter(|(_, (_, rec))| rec.imported).map(|(at, _)| at).collect();
+        return Ok(json!({"ids": ids, "total": total, "drafts": drafts, "imported": imported}));
     }
     let pictures: Vec<Value> = found
         .iter()

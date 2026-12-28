@@ -1,4 +1,4 @@
-"""One film, sound or 3D model deleted and brought back, and the data of imported pictures read anew
+"""One film, sound or 3D model, or pictures, deleted and brought back, and the data of imported pictures read anew
 (app/server: library/deleting.rs, rereading.rs, library/patching.rs). The server alone does both: a
 folder is built with the engine's Library, and nyxd-serve is asked over HTTP."""
 import io
@@ -38,6 +38,12 @@ class Served(Both):
         with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), timeout=60) as answer:
             return json.loads(answer.read().decode("utf-8"))
 
+    def ask(self, path, body):
+        status, answer = Both.ask(self, path, body)
+        for key in ("name", "seed"):  # of the first, for the page's words
+            (answer.get("ask") or {}).pop(key, None)
+        return status, answer
+
     def image(self, name):
         return os.path.join(self.server_folder, "images", name)
 
@@ -54,6 +60,9 @@ class Served(Both):
             except OSError:
                 time.sleep(0.05)
         self.fail("nyxd-serve did not start again")
+
+
+ASK = {"pictures": 1, "versions": 0, "used": 0, "picked": 0, "busy": 0, "forever": False, "version": None}
 
 
 class DeletingTest(Served):
@@ -105,7 +114,7 @@ class DeletingTest(Served):
                 self.assertTrue(os.path.exists(os.path.join(self.bin, id + ending)))
                 self.assertTrue(self.records()[id]["gone"])
                 self.assertEqual(self.ask("/library/delete", {"id": id})[0], 404)
-                self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]}), (200, {}))
+                self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]}), (200, {"restored": [id]}))
                 self.assertEqual(self.shown(path), before)
                 self.assertTrue(os.path.exists(self.image(id + ending)))
                 self.assertEqual(self.records()[id], record)
@@ -122,8 +131,8 @@ class DeletingTest(Served):
         said before, nothing touched until the user is sure; the others stay whole."""
         ids = self.build()
         self.start()
-        self.assertEqual(self.ask("/library/delete", {"id": ids["film"]}), (200, {"ask": {"versions": 1, "used": 1}}))
-        self.assertEqual(self.ask("/library/delete", {"id": ids["voice"]}), (200, {"ask": {"versions": 0, "used": 1}}))
+        self.assertEqual(self.ask("/library/delete", {"id": ids["film"]}), (200, {"ask": dict(ASK, versions=1, used=1, version=ids["full"])}))
+        self.assertEqual(self.ask("/library/delete", {"id": ids["voice"]}), (200, {"ask": dict(ASK, used=1)}))
         self.assertTrue(os.path.exists(self.image(ids["full"] + ".mp4")))
         # Only the full version: the draft stays, as if it had never been made in full.
         status, answer = self.ask("/library/delete", {"id": ids["full"], "sure": True})
@@ -141,10 +150,9 @@ class DeletingTest(Served):
         self.assertTrue(os.path.exists(self.image(ids["said"] + ".flac")))
 
     def test_what_is_not_deleted(self):
-        """[LIB-018] A picture, a nonsense id, one the work in progress takes, one another program holds."""
+        """[LIB-018] A nonsense id, one the work in progress takes, one another program holds."""
         ids = self.build()
         self.start()
-        self.assertEqual(self.ask("/library/delete", {"id": ids["picture"], "sure": True})[0], 400)
         for wrong in ("", "../library", None, 5, "0" * 32):
             self.assertEqual(self.ask("/library/delete", {"id": wrong, "sure": True})[0], 404, wrong)
         for wrong in ("", "..", "../../images", None, "z" * 32, "0" * 32):
@@ -178,6 +186,241 @@ class DeletingTest(Served):
             shutil.move(os.path.join(self.bin, name), self.image(name))
         self.restart()
         self.assertIn(ids["lone"], self.shown("/videos"))
+
+
+class PicturesTest(Served):
+    """Pictures of the library deleted: library/deleting.rs."""
+
+    def build(self, plain=3):
+        library = Library(self.engine_folder)
+        cover = Image.new("RGB", (64, 48), (10, 80, 90))
+        ids = {"plain": [library.add(cover, {"prompt": "a jug", "seed": 10 + at}, "%032x" % (20 + at % 3))["id"] for at in range(plain)]}
+        ids["draft"] = library.add(cover, {"prompt": "a mill", "seed": 5}, "%032x" % 1)["id"]
+        ids["hires"] = library.add(cover, {"prompt": "a mill", "seed": 5, "finish": {"scale": 2}}, "%032x" % 1, kind="final", parent=ids["draft"])["id"]
+        ids["fixed"] = library.add(cover, {"prompt": "a mill", "seed": 5, "finish": {"scale": 2}, "fixed": "redraw"}, "%032x" % 1, kind="final", parent=ids["draft"])["id"]
+        ids["variant"] = library.add(cover, {"prompt": "a mill"}, "%032x" % 1, kind="variant", parent=ids["draft"])["id"]
+        library.mark(ids["draft"], {"picked": True})
+        made = os.path.join(self.engine_folder, "made")
+
+        def beside(add, params, about, sheet):
+            with open(made, "wb") as handle:
+                handle.write(b"made")
+            return add(made, cover, params, "%032x" % sheet, about)["id"]
+        ids["film"] = beside(library.add_video, {"first": ids["fixed"], "seed": 1}, {"frames": 8, "fps": 8, "seconds": 1}, 2)
+        ids["last"] = beside(library.add_video, {"last": ids["draft"], "seed": 2}, {"frames": 8, "fps": 8, "seconds": 1}, 3)
+        ids["mesh"] = beside(library.add_mesh, {"image": ids["hires"]}, {"vertices": 8, "faces": 12}, 4)
+        library.close()
+        return ids
+
+    def records(self):
+        return records_of(self.server_folder)
+
+    def found(self, **query):
+        return self.ask("/library/search", query)[1]
+
+    def files(self, id):
+        return sorted(name for name in os.listdir(os.path.join(self.server_folder, "images")) if name.startswith(id))
+
+    def test_one_goes_with_all_that_lies_beside_it(self):
+        """[LIB-026] One picture goes at once with its depth map and eyes, and Undo brings it back as it
+        was: rejected, half-way, in its pinned batch. The library does not call it one of an old batch."""
+        ids = self.build()
+        one = ids["plain"][1]
+        for ending in (".depth.png", ".eyes-closed.png", ".eyes-aside.png", ".early"):
+            with open(os.path.join(self.engine_folder, "images", one + ending), "wb") as handle:
+                handle.write(b"beside")
+        library = Library(self.engine_folder)
+        library.mark(one, {"rejected": True})
+        with library._lock:
+            library._records[one]["early"] = {"step": 3}
+            library._touch(one)
+            library._save()
+        library.close()
+        self.start()
+        self.assertEqual(self.ask("/library/pin", {"sheet": "%032x" % 21})[0], 200)
+        before, files, record = self.get("/library"), self.files(one), self.records()[one]
+        self.assertEqual((len(files), record["early"]), (6, {"step": 3}))
+        found = self.found()
+        status, answer = self.ask("/library/delete", {"ids": [one]})
+        self.assertEqual((status, answer["deleted"], answer["binned"], answer["failed"]), (200, [one], True, []))
+        self.assertEqual((self.files(one), sorted(os.listdir(self.bin))), ([], files))
+        now = self.found()
+        self.assertEqual((now["total"], now["gone"]), (found["total"] - 1, 0))
+        self.assertEqual(self.found(mark="rejected")["total"], 0)
+        self.assertEqual(self.get("/library")["pinned"], "")
+        self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]}), (200, {"restored": [one]}))
+        self.assertEqual((self.records()[one], self.files(one)), (record, files))
+        self.assertEqual((self.get("/library"), self.found()), (before, found))
+
+    def test_versions_and_what_was_made_from_it(self):
+        """[LIB-027] Asked by its newest version, the picture goes with all versions and variants, and what
+        was made from any of them is said first; or this version alone, and the one before stands for it."""
+        ids = self.build()
+        self.start()
+        ask = dict(ASK, versions=2, used=3, picked=1, version=ids["fixed"])
+        for asked in ("draft", "fixed"):
+            self.assertEqual(self.ask("/library/delete", {"ids": [ids[asked]]}), (200, {"ask": ask}))
+        self.assertEqual(self.ask("/library/delete", {"ids": [ids["hires"]]}), (200, {"ask": dict(ask, version=ids["hires"])}))
+        before, found = self.get("/library"), self.found(words="mill")
+        self.assertEqual(before["tray"][0]["final"], ids["fixed"])
+        status, answer = self.ask("/library/delete", {"ids": [ids["fixed"]], "alone": True, "sure": True})
+        self.assertEqual((status, answer["deleted"], answer["newest"]), (200, [ids["fixed"]], ids["hires"]))
+        tray = self.get("/library")["tray"][0]
+        self.assertEqual((tray["final"], tray["last"], tray["clean"]), (ids["hires"], "finished", ids["hires"]))
+        self.assertEqual(self.found(words="mill")["pictures"][0]["final"], ids["hires"])
+        # The engine says the same of the same folder.
+        engine = Library(self.server_folder)
+        self.assertEqual((engine.tray()[0]["final"], engine.latest(ids["draft"])), (ids["hires"], ids["hires"]))
+        engine.close()
+        second = self.ask("/library/delete", {"ids": [ids["hires"]], "alone": True, "sure": True})[1]
+        self.assertEqual(second["newest"], ids["draft"])
+        self.assertEqual(self.get("/library")["tray"][0]["final"], "")
+        for undo in (second["undo"], answer["undo"]):
+            self.assertEqual(self.ask("/library/restore", {"undo": undo})[0], 200)
+        self.assertEqual((self.get("/library"), self.found(words="mill")), (before, found))
+        status, answer = self.ask("/library/delete", {"ids": [ids["fixed"]], "sure": True})
+        self.assertEqual(sorted(answer["deleted"]), sorted(ids[name] for name in ("draft", "hires", "fixed", "variant")))
+        self.assertEqual((self.get("/library")["tray"], self.found(words="mill")["total"]), ([], 0))
+        # What was made from them is whole.
+        self.assertTrue(all(os.path.exists(self.image(name)) for name in (ids["film"] + ".mp4", ids["mesh"] + ".glb")))
+        self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]})[0], 200)
+        self.assertEqual((self.get("/library"), self.found(words="mill")), (before, found))
+
+    def test_many_go_in_parts_and_come_back_together(self):
+        """[LIB-028] Ten are asked about, and so are two when one of them is picked; the parts of many have
+        one Undo, and the last five deletions keep theirs."""
+        ids = self.build(plain=12)
+        self.start()
+        plain = ids["plain"]
+        self.assertEqual(self.ask("/library/delete", {"ids": plain}), (200, {"ask": dict(ASK, pictures=12)}))
+        self.assertEqual(self.ask("/library/delete", {"ids": [plain[0], ids["draft"], plain[0], "nonsense", 5]}),
+                         (200, {"ask": dict(ASK, pictures=2, versions=2, used=3, picked=1)}))
+        self.assertEqual(self.ask("/library/delete", {"ids": []})[0], 404)
+        self.assertEqual(self.ask("/library/delete", {"ids": ["../library"]})[0], 404)
+        self.assertEqual(self.ask("/library/delete", {"ids": [plain[0]], "look": True}), (200, {"ask": ASK}))
+        before = self.get("/library")
+        first = self.ask("/library/delete", {"ids": plain[:5], "sure": True})[1]
+        second = self.ask("/library/delete", {"ids": plain[5:], "sure": True, "undo": first["undo"]})[1]
+        self.assertEqual((second["undo"], sorted(first["deleted"] + second["deleted"])), (first["undo"], sorted(plain)))
+        self.assertEqual(self.found()["total"], 1)
+        # A picture gone since the page listed it is no failure of the others.
+        status, answer = self.ask("/library/delete", {"ids": plain, "sure": True})
+        self.assertEqual((status, answer["deleted"], answer["pictures"], answer["undo"]), (200, [], 0, ""))
+        self.assertEqual(sorted(self.ask("/library/restore", {"undo": first["undo"]})[1]["restored"]), sorted(plain))
+        self.assertEqual(self.get("/library"), before)
+        # An Undo that is no longer kept, or that is no token, is not written into.
+        for wrong in ("0" * 32, "../../images", ""):
+            one = plain.pop()
+            answer = self.ask("/library/delete", {"ids": [one], "undo": wrong})[1]
+            self.assertEqual((answer["deleted"], answer["undo"]), ([one], ""))
+        undos = [self.ask("/library/delete", {"ids": [one]})[1]["undo"] for one in plain[:7]]
+        self.assertEqual(sorted(os.listdir(os.path.join(self.server_folder, "tmp", "deleted"))), sorted(undos[-5:]))
+
+    def test_the_bubbles_on_them_go_and_come_back(self):
+        """[LIB-041] What is lettered on a picture goes with it and is there again after Undo: of one, of a
+        version alone, and of many deleted in parts, each its own."""
+        ids = self.build()
+        self.start()
+        lettered = {ids[name]: {"at": 5, "text": name, "regions": [{"text": "Hey, " + name}]} for name in ("draft", "hires", "fixed")}
+        lettered.update({id: {"at": 6, "text": "one of many", "regions": [{"text": id}]} for id in ids["plain"]})
+        for id, kept in lettered.items():
+            self.assertEqual(self.ask("/letter/kept", {"id": id, "at": kept["at"], "kept": kept})[0], 200)
+
+        def there(id):
+            with open(self.image(id + ".letter.json"), encoding="utf-8") as handle:
+                return self.get("/letter/kept?id=" + id)["kept"] == lettered[id] == json.load(handle)
+
+        def gone(id):
+            return not os.path.exists(self.image(id + ".letter.json")) and os.path.exists(os.path.join(self.bin, id + ".letter.json"))
+        self.assertTrue(all(map(there, lettered)))
+        one = ids["plain"][0]
+        undo = self.ask("/library/delete", {"ids": [one]})[1]["undo"]
+        self.assertTrue(gone(one))
+        # The page may still hand over what it held: it is refused, and nothing is written for a deleted picture.
+        self.assertEqual(self.ask("/letter/kept", {"id": one, "at": 9, "kept": {"text": "late"}})[0], 404)
+        self.assertTrue(gone(one))
+        self.assertEqual(self.ask("/library/restore", {"undo": undo})[0], 200)
+        self.assertTrue(there(one))
+        # The newest version alone: the bubbles of the others stay where they are.
+        undo = self.ask("/library/delete", {"ids": [ids["fixed"]], "alone": True, "sure": True})[1]["undo"]
+        self.assertEqual([gone(ids["fixed"]), there(ids["hires"]), there(ids["draft"])], [True] * 3)
+        self.assertEqual(self.ask("/library/restore", {"undo": undo})[0], 200)
+        self.assertTrue(all(map(there, lettered)))
+        # Many, in two parts with one Undo.
+        undo = self.ask("/library/delete", {"ids": ids["plain"], "sure": True})[1]["undo"]
+        self.ask("/library/delete", {"ids": [ids["draft"]], "sure": True, "undo": undo})
+        self.assertTrue(all(map(gone, lettered)))
+        self.assertEqual(self.ask("/library/restore", {"undo": undo})[0], 200)
+        self.assertTrue(all(map(there, lettered)))
+
+    def test_of_a_plot_and_a_version_put_on_top_again(self):
+        """[LIB-042] A cell of an X/Y/Z plot deleted is named as gone, and is a cell again after Undo; an
+        older version put on top again goes alone, and the one below stands for the picture as before."""
+        ids = self.build()
+        library = Library(self.engine_folder)
+        plot = [library.add(Image.new("RGB", (64, 48)), {"prompt": "p", "seed": 1, "matrix": {"x": at, "y": 0, "z": 0}}, "%032x" % 77)["id"] for at in range(3)]
+        library.close()
+        self.start()
+
+        def cells():
+            sheet = next(one for one in self.get("/library")["sheets"] if one["id"] == "%032x" % 77)
+            return sorted(one["id"] for one in sheet["pictures"]), sheet.get("gone")
+        self.assertEqual(cells(), (sorted(plot), None))
+        undo = self.ask("/library/delete", {"ids": [plot[1]]})[1]["undo"]
+        self.assertEqual(cells(), (sorted([plot[0], plot[2]]), [[1, 0, 0]]))
+        self.assertEqual(self.ask("/library/restore", {"undo": undo})[0], 200)
+        self.assertEqual(cells(), (sorted(plot), None))
+        before = self.get("/library")
+        status, answer = self.ask("/picture/current", {"id": ids["hires"]})
+        self.assertEqual(status, 200)
+        top = self.get("/library")["tray"][0]["final"]
+        self.assertNotIn(top, ids.values())
+        answer = self.ask("/library/delete", {"ids": [top], "alone": True, "sure": True})[1]
+        self.assertEqual((answer["deleted"], answer["newest"]), ([top], ids["fixed"]))
+        self.assertEqual(self.get("/library")["tray"], before["tray"])
+        self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]})[0], 200)
+        self.assertEqual(self.get("/library")["tray"][0]["final"], top)
+
+    @unittest.skipUnless(os.name == "nt", "Windows holds the files its programs read")
+    def test_one_that_is_held_is_named(self):
+        """[LIB-029] Of several, one another program holds stays whole and is named; the rest go, and Undo
+        does not touch it."""
+        import ctypes
+        ids = self.build()
+        self.start()
+        held = ids["hires"]
+        handle = ctypes.windll.kernel32.CreateFileW(self.image(held + ".png"), 0x80000000, 1, None, 3, 0, None)
+        files = {id: self.files(id) for id in (ids["draft"], ids["hires"], ids["fixed"])}
+        try:
+            status, answer = self.ask("/library/delete", {"ids": [ids["draft"]] + ids["plain"], "sure": True})
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
+        self.assertEqual((status, answer["deleted"]), (200, ids["plain"]))
+        self.assertEqual(answer["failed"], [{"id": ids["draft"], "why": "held", "name": "", "seed": "5"}])
+        self.assertEqual({id: self.files(id) for id in files}, files)
+        self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]})[0], 200)
+        self.assertEqual({id: self.files(id) for id in files}, files)
+
+    def test_for_good_only_when_told(self):
+        """[LIB-030] What the bin has no room for, or a disk without a bin, deletes nothing, also of films,
+        until the user has said that it may go for good."""
+        ids = self.build()
+        for env, value in (("NYXD_BIN_ROOM", "20"), ("NYXD_NO_BIN", "1")):
+            with self.subTest(env):
+                if env == "NYXD_NO_BIN":
+                    os.environ.pop("NYXD_BIN")
+                os.environ[env] = value
+                self.addCleanup(os.environ.pop, env, None)
+                self.start() if env == "NYXD_BIN_ROOM" else self.restart()
+                one = ids["plain"].pop()
+                for body in ({"ids": [one]}, {"ids": [one], "sure": True}):
+                    self.assertEqual(self.ask("/library/delete", body), (200, {"ask": dict(ASK, forever=True)}))
+                self.assertEqual(len(self.files(one)), 2)
+                self.assertTrue(self.ask("/library/delete", {"id": ids["mesh"]})[1]["ask"]["forever"])
+                answer = self.ask("/library/delete", {"ids": [one], "sure": True, "forever": True})[1]
+                self.assertEqual((answer["deleted"], answer["binned"], os.path.exists(self.bin)), ([one], False, False))
+                self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]})[0], 200)
+                os.environ.pop(env)
 
 
 A1111 = "a stone bridge\nNegative prompt: blurry\nSteps: 28, Sampler: Euler a Karras, CFG scale: 6, Seed: 8234567890123456, Size: 512x640, Model: dream"

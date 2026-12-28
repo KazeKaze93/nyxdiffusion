@@ -819,7 +819,7 @@ class Library(object):
         with self._lock:
             found = None
             for record in self._records.values():
-                if record.get("kind") == "final" and record.get("parent") == picture_id and "finish" in record["params"]:
+                if record.get("kind") == "final" and record.get("parent") == picture_id and not record.get("gone") and "finish" in record["params"]:
                     found = record
             return dict(found) if found else None
 
@@ -961,7 +961,7 @@ class Library(object):
             lettered = set()  # type: set
             graded = {}  # type: Dict[str, Any]
             for record in self._records.values():
-                if record.get("kind") == "final" and record.get("parent"):
+                if record.get("kind") == "final" and record.get("parent") and not record.get("gone"):
                     finals[record["parent"]] = record["id"]  # the index is in the order of making: the last one wins
                     fixed = record["params"].get("fixed")
                     # A repainted, redrawn or extended picture carries the marks of the version it
@@ -1001,7 +1001,7 @@ class Library(object):
                 return None
             newest = picture_id
             for other in self._records.values():
-                if other.get("kind") == "final" and other.get("parent") == picture_id:
+                if other.get("kind") == "final" and other.get("parent") == picture_id and not other.get("gone"):
                     newest = other["id"]
             return newest
 

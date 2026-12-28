@@ -3319,9 +3319,19 @@ async fn library_import(State(shared): State<Shared>, Query(pairs): Query<Vec<(S
 }
 
 /// POST /library/delete: one film, sound or 3D model.
+fn ids_in(answer: &Value, key: &str) -> Vec<String> {
+    answer[key].as_array().map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+}
+
 async fn library_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
-    let (line, given) = (shared.line.clone(), object_of(&body));
-    match ask_library(&shared, move |library, _| library.answer_delete(&given, &|id| line.uses(id))).await {
+    let (line, watching, given) = (shared.line.clone(), shared.watching.clone(), object_of(&body));
+    let done = ask_library(&shared, move |library, _| {
+        let (status, answer) = library.answer_delete(&given, &line.in_use())?;
+        // The original of one from the watched folder stays there: it is not brought in again.
+        watching.let_be(&ids_in(&answer, "deleted"));
+        Ok((status, answer))
+    });
+    match done.await {
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
@@ -3329,7 +3339,13 @@ async fn library_delete(State(shared): State<Shared>, body: axum::body::Bytes) -
 
 async fn library_restore(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
-    match ask_library(&shared, move |library, _| library.answer_restore(&given)).await {
+    let watching = shared.watching.clone();
+    let done = ask_library(&shared, move |library, _| {
+        let (status, answer) = library.answer_restore(&given)?;
+        watching.take_up(&ids_in(&answer, "restored"));
+        Ok((status, answer))
+    });
+    match done.await {
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
