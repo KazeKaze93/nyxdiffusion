@@ -139,8 +139,8 @@ class InstructRouteTest(unittest.TestCase):
         self.done(works, works.answer_instruct({"id": picture["id"], "words": "x", "count": 1, "seed": -1}))
         self.assertTrue(0 <= host.asked[0][3]["seed"] < 2 ** 31)
         host.asked[:] = []
-        self.done(works, works.answer_instruct({"id": picture["id"], "words": "x", "count": 1, "seed": 2 ** 40}))
-        self.assertEqual(host.asked[0][3]["seed"], 2 ** 32 - 1)
+        self.done(works, works.answer_instruct({"id": picture["id"], "words": "x", "count": 1, "seed": 2 ** 70}))
+        self.assertEqual(host.asked[0][3]["seed"], 2 ** 64 - 1)
 
     def test_a_new_try_throws_the_unkept_variants_away(self):
         works, picture = self.works(Asked())

@@ -62,6 +62,7 @@ import type {
   Addon,
 } from './types'
 import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, withoutExtras } from '@/lib/session'
+import { isSet, type Seed } from '@/lib/seeds'
 import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
 import { placeWords, requestAt } from '@/lib/axes'
@@ -246,7 +247,7 @@ interface State {
   /** A plot asked for from this page once more, with a new seed. */
   repeatMatrix: (sheet: string) => Promise<void>
   /** The pictures a plot lacks (its run was stopped or failed), made into it: [x, y, z] each. */
-  fillMatrix: (sheet: string, seed: number | undefined, places: number[][]) => Promise<void>
+  fillMatrix: (sheet: string, seed: Seed | undefined, places: number[][]) => Promise<void>
   /** What the axes changed for this picture of a plot, into the form. */
   applyPlace: (picture: Picture) => void
   /** What the tool on the page has in the top bar, or null on a station with no tool. */
@@ -2256,7 +2257,7 @@ ${one.name}`, one])) } }))
         set({ error: blocked, notice: '' })
         return []
       }
-      const seed = request.seed >= 0 ? request.seed : Math.floor(Math.random() * 2 ** 31)
+      const seed = isSet(request.seed) ? request.seed : Math.floor(Math.random() * 2 ** 31)
       const made: string[] = []
       try {
         for (const one of asked) {

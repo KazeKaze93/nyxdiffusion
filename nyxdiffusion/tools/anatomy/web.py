@@ -49,7 +49,7 @@ MODEL_DEFAULTS = {
 }
 LIMITS = {
     "steps": (4, 80), "cfg": (1.0, 15.0), "resolution": (512, 1536), "padding": (8, 256), "blur": (0, 32),
-    "count": (1, 64), "seed": (-1, 2 ** 31 - 1),
+    "count": (1, 64), "seed": (-1, 2 ** 64 - 1),
     "outline": (0.0, 6.0), "shading": (0.0, 1.0), "surface": (0.0, 1.0), "depth": (0.0, 1.0), "lash": (0.0, 0.6),
     "drawn": (0.1, 0.9), "erased": (0.3, 1.0), "split": (0.1, 0.9), "copy": (0.1, 0.9), "edge": (0.1, 0.9),
     "eye": (0.1, 0.9), "teeth": (0.1, 0.9), "top": (0.0, 1.0), "bottom": (0.0, 1.0), "gaps": (0, 24),
@@ -579,7 +579,7 @@ def answer_run(body, host):
             for n in range(run.count):
                 if run.stopped:
                     break
-                made = J.run(session.rgb, built, inpaint, count=1, seed=seed + n, prompt=model["prompt"],
+                made = J.run(session.rgb, built, inpaint, count=1, seed=(seed + n) % 2 ** 64, prompt=model["prompt"],
                              background=model["background"], negative=model["negative"])
                 with _lock:
                     run.variants = sorted(run.variants + made, key=lambda v: (v.score, v.seed))

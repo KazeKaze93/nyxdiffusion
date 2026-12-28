@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFilter
 
+from . import seeds
 from .live import Frame, Live
 
 # The parts a model loaded in parts is made of, by the host's folder for each.
@@ -843,7 +844,7 @@ class FakeHost(Host):
             if stopped():
                 return None
             if first is None:
-                picture = self.draw(int(request["seed"]), size[0], size[1], int(request["seed"]) + 1, step / 6.0)
+                picture = self.draw(int(request["seed"]), size[0], size[1], seeds.after(request["seed"], 1), step / 6.0)
             elif last is None:
                 picture = first.resize(size)
             else:
@@ -1050,7 +1051,7 @@ class FakeHost(Host):
             self.live.begin(1, interrupt=self.interrupt)
             if self.delay:
                 shown = dict(request)
-                shown["seed" if strength is None else "subseed"] = int(request["seed" if strength is None else "subseed"]) + index
+                shown["seed" if strength is None else "subseed"] = seeds.after(request["seed" if strength is None else "subseed"], index)
                 self._drawn_live(self._drawn_for(shown))
             if self.live.end():
                 self.interrupted = False
@@ -1058,9 +1059,9 @@ class FakeHost(Host):
             params = dict(request, model=request.get("model") or self.model())
             params.pop("early", None)
             if strength is None:
-                params["seed"] = int(request["seed"]) + index
+                params["seed"] = seeds.after(request["seed"], index)
             else:
-                params["subseed"] = int(request["subseed"]) + index
+                params["subseed"] = seeds.after(request["subseed"], index)
             # The nodes of the pass add-ons bring that work without a model: the words, and the
             # picture as soon as it is made. The words they give are written along the bottom.
             from . import sampling

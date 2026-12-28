@@ -1,5 +1,6 @@
 import { t } from '@/lib/i18n'
 import { piecesIn } from '@/lib/pieces'
+import { asSeed } from '@/lib/seeds'
 import type { CardRef, Options, SheetRequest } from '@/types'
 
 /** What stands in the prompt panel, kept in the browser from one start to the next: the prompt,
@@ -105,7 +106,7 @@ export function restored(kept: Record<string, unknown>, base: SheetRequest, here
     const limits = here.options.limits?.[key]
     if (typeof value === 'number' && Number.isFinite(value) && value > 0 && (!limits || (value >= limits[0] && value <= limits[1]))) request[key] = value
   }
-  if (Number.isInteger(kept.seed) && (kept.seed as number) >= -1) request.seed = kept.seed as number
+  request.seed = asSeed(kept.seed) ?? request.seed
   if (typeof kept.sampler === 'string' && here.options.samplers.includes(kept.sampler)) request.sampler = kept.sampler
   if (typeof kept.scheduler === 'string' && here.options.schedulers.includes(kept.scheduler)) request.scheduler = kept.scheduler
   const model = (name: unknown) => typeof name === 'string' && here.options.models.includes(name)

@@ -93,7 +93,7 @@ pub fn read_parameters_with_other(text: &str) -> (Map<String, Value>, Vec<Value>
             }
             let read = match name {
                 "Steps" => py::int(&value).map(|n| ("steps", json!(n))),
-                "Seed" => py::int(&value).map(|n| ("seed", json!(n))),
+                "Seed" => py::seed(&value).map(|n| ("seed", n)),
                 "Clip skip" => py::int(&value).map(|n| ("clipSkip", json!(n))),
                 "CFG scale" => py::float(py::strip(&value)).and_then(serde_json::Number::from_f64).map(|n| ("cfg", Value::Number(n))),
                 "Sampler" => Some(("sampler", json!(value))),

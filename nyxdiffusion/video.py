@@ -40,7 +40,7 @@ import re
 from fractions import Fraction
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from . import sampling
+from . import sampling, seeds
 
 # All the numbers are those of ComfyUI's own workflow for the model (its templates).
 # The negative prompt of ComfyUI's Wan workflows, as Wan's own authors wrote it.
@@ -419,6 +419,7 @@ def clean(body, family, seed=None):
     given_seed = body.get("seed")
     if isinstance(given_seed, bool) or not isinstance(given_seed, int) or given_seed < 0:
         given_seed = random.randrange(0, 2 ** 31) if seed is None else seed
+    given_seed = min(given_seed, seeds.MOST)
     seconds = round(number("seconds", SECONDS[0], SECONDS[1], defaults["seconds"]), 2)
     request = {
         "prompt": str(body.get("prompt") or "")[:MAX_TEXT],

@@ -300,7 +300,7 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
       said.push(scheduler)
     } else left.push(t('Its schedule “{0}” is missing from this engine.', scheduler))
   }
-  if (typeof settings.seed === 'number') {
+  if (settings.seed !== undefined) {
     changes.seed = settings.seed
     said.push(t('seed {0}', settings.seed))
   }

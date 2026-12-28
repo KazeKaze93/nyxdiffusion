@@ -78,6 +78,15 @@ pub fn int(text: &str) -> Option<i64> {
     Some(if negative { -held } else { held })
 }
 
+/// `int(text)` of a seed: whole up to 2^64 - 1, the largest there is; None past it.
+pub fn seed(text: &str) -> Option<serde_json::Value> {
+    let digits = strip(text).replace('_', "");
+    match int(text)? {
+        i64::MAX => digits.trim_start_matches('+').chars().map(|c| ascii_digit(c).unwrap_or(c)).collect::<String>().parse::<u64>().ok().map(serde_json::Value::from),
+        held => Some(serde_json::Value::from(held)),
+    }
+}
+
 /// `os.path.splitext(name)`: (root, extension); a dot that only begins the name is no extension.
 pub fn splitext(name: &str) -> (&str, &str) {
     let start = name.rfind(['/', '\\']).map_or(0, |at| at + 1);

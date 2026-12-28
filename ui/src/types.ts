@@ -1,3 +1,5 @@
+import type { Seed } from './lib/seeds'
+
 /** What a sheet of pictures is asked with. */
 /** How a seamless loop is made from a film (POST /video/loop). */
 /** A film of the film editor (server cutting.rs): films of the library trimmed, sped up or slowed, joined by cuts or crossfades. */
@@ -70,7 +72,7 @@ export interface SheetRequest {
   sampler: string
   scheduler: string
   /** -1: a new one each time. */
-  seed: number
+  seed: Seed
   count: number
   /** Pictures made together in one pass, where `options.batch.can`; absent: one at a time. */
   batch?: number
@@ -774,7 +776,7 @@ export interface AxisChange {
   replace?: [string, string]
   card?: CardRef
   without?: CardRef
-  seed?: number
+  seed?: Seed
   cfg?: number
   steps?: number
   sampler?: string
@@ -986,7 +988,7 @@ export interface Picture {
   height: number
   /** `prompt` is the whole prompt the picture was made with, the cards' parts included. */
   params: Partial<SheetRequest> & {
-    subseed?: number
+    subseed?: Seed
     variation?: number
     /** A character sheet: the colours laid under its views, `#rrggbb`. */
     palette?: string[]
@@ -1189,7 +1191,7 @@ export interface MeshAsked {
   refine: number
   texture: boolean
   count: number
-  seed: number
+  seed: Seed
 }
 
 export interface AudioAsked {
@@ -1197,7 +1199,7 @@ export interface AudioAsked {
   prompt: string
   seconds?: number
   count: number
-  seed: number
+  seed: Seed
   /** Speech: how the voice sounds or speaks, and the sound of the library it is taken from. */
   voice?: string
   sample?: string
@@ -1215,7 +1217,7 @@ export interface VideoAsked {
   height: number
   seconds: number
   count: number
-  seed: number
+  seed: Seed
   fast: boolean
   first: string
   last: string
@@ -1727,7 +1729,7 @@ export interface FileRead {
   height: number
   words: string | null
   negative: string | null
-  settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; seed?: number | null; model?: string | null; clipSkip?: number | null; vae?: string | null }
+  settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; seed?: Seed | null; model?: string | null; clipSkip?: number | null; vae?: string | null }
   /** NyxDiffusion pictures only: the cards it was made with, and whether each is in the packs here. */
   cards: (CardRef & { title: string; here: boolean })[]
   own_words: string | null

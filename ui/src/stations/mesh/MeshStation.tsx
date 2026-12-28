@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { lastSeedOf } from '@/lib/numbers'
+import type { Seed } from '@/lib/seeds'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { FrameSlot } from '@/stations/video/Stage'
 import { Field, Select, SwitchField } from '@/components/ui/controls'
@@ -31,7 +32,7 @@ interface Form {
   cut: boolean
   texture: boolean
   refine: number
-  seed: number
+  seed: Seed
 }
 
 function startForm(shapes: MeshOptions): Form {

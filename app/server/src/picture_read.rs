@@ -296,6 +296,101 @@ const MAX_GRAPH: usize = 8 * 1024 * 1024;
 const MAX_SAMPLERS: usize = 100;
 /// How much looking for the words of one side may cost: a node 100, each input and letter 1.
 const MAX_WORDS_COST: usize = 1_000_000;
+/// The words of an encoder: one text, or one for each of its models (SDXL, Flux, SD 3).
+const TEXTS: [&str; 6] = ["text", "text_g", "text_l", "clip_l", "clip_g", "t5xxl"];
+
+/// `_raw`: the node an input is joined to.
+fn raw_of<'a>(graph: &'a Map<String, Value>, value: Option<&Value>) -> Option<(String, &'a Map<String, Value>)> {
+    let node = graph.get(&link(value)?)?.as_object()?;
+    Some((kind_of(node), inputs_of(node)))
+}
+
+/// `_said`: an input as written, or as ComfyUI's own boxes, switches and joined texts before it
+/// say; the link to the node that says something else.
+fn said(graph: &Map<String, Value>, value: Option<&Value>) -> Value {
+    said_within(graph, value, &mut (100, 200_000))
+}
+
+/// `left`: how many nodes and letters more.
+fn said_within(graph: &Map<String, Value>, value: Option<&Value>, left: &mut (usize, usize)) -> Value {
+    static NULL: Value = Value::Null;
+    let mut value = value.unwrap_or(&NULL);
+    loop {
+        let Some(nodes) = left.0.checked_sub(1) else { return value.clone() };
+        left.0 = nodes;
+        let Some((kind, inputs)) = raw_of(graph, Some(value)) else { return value.clone() };
+        if kind.starts_with("Primitive") {
+            value = inputs.get("value").unwrap_or(&NULL);
+        } else if kind == "ComfySwitchNode" {
+            let Value::Bool(on) = said_within(graph, inputs.get("switch"), left) else { return value.clone() };
+            value = inputs.get(if on { "on_true" } else { "on_false" }).unwrap_or(&NULL);
+        } else if kind == "PreviewAny" {
+            let source = said_within(graph, inputs.get("source"), left);
+            return if source.is_string() || link(Some(&source)).is_some() { source } else { value.clone() };
+        } else if kind == "StringConcatenate" {
+            let none = json!("");
+            let parts = ["string_a", "string_b", "delimiter"].map(|key| said_within(graph, Some(inputs.get(key).unwrap_or(&none)), left));
+            let [Value::String(first), Value::String(second), Value::String(between)] = &parts else { return value.clone() };
+            let Some(letters) = left.1.checked_sub([first, second, between].iter().map(|part| part.chars().count()).sum()) else { return value.clone() };
+            left.1 = letters;
+            return json!(format!("{first}{between}{second}"));
+        } else {
+            return value.clone();
+        }
+    }
+}
+
+/// `_node`: the node an input comes from, past the switches.
+fn node_of<'a>(graph: &'a Map<String, Value>, value: Option<&Value>) -> Option<(String, &'a Map<String, Value>)> {
+    raw_of(graph, Some(&said(graph, value)))
+}
+
+/// `_sampled`: the inputs of a sampler as KSampler has them. SamplerCustom and
+/// SamplerCustomAdvanced have theirs in nodes of their own: the noise, the guider, the sampler
+/// and the sigmas.
+fn sampled(graph: &Map<String, Value>, node: &Map<String, Value>) -> Map<String, Value> {
+    let inputs = inputs_of(node);
+    let mut made = inputs.clone();
+    let mut take = |from: &Map<String, Value>, keys: &[(&str, &str)]| {
+        for (key, name) in keys {
+            made.insert((*key).into(), from.get(*name).cloned().unwrap_or(Value::Null));
+        }
+    };
+    if kind_of(node).starts_with("SamplerCustom") {
+        if let Some((kind, noise)) = node_of(graph, inputs.get("noise")) {
+            if kind == "RandomNoise" {
+                take(noise, &[("noise_seed", "noise_seed")]);
+            }
+        }
+        if let Some((kind, guider)) = node_of(graph, inputs.get("guider")).filter(|(kind, _)| !kind.is_empty()) {
+            take(guider, &[("model", "model")]);
+            if kind == "CFGGuider" || kind == "DualModelGuider" {
+                take(guider, &[("positive", "positive"), ("negative", "negative"), ("cfg", "cfg")]);
+            } else if kind == "BasicGuider" {
+                // The words alone, as a CFG of 1 has them.
+                take(guider, &[("positive", "conditioning")]);
+                take(json!({"cfg": 1}).as_object().expect("an object"), &[("cfg", "cfg")]);
+            }
+        }
+        if let Some((kind, sampler)) = node_of(graph, inputs.get("sampler")) {
+            if kind == "KSamplerSelect" {
+                take(sampler, &[("sampler_name", "sampler_name")]);
+            }
+        }
+        if let Some((kind, sigmas)) = node_of(graph, inputs.get("sigmas")) {
+            if kind.ends_with("Scheduler") {
+                take(sigmas, &[("steps", "steps"), ("scheduler", "scheduler")]);
+            }
+        }
+    }
+    for key in ["steps", "cfg", "sampler_name", "scheduler", "seed", "noise_seed", "model", "positive", "negative"] {
+        if let Some(value) = made.get(key) {
+            let value = said(graph, Some(value));
+            made.insert(key.into(), value);
+        }
+    }
+    made
+}
 
 fn is_sampler(kind: &str) -> bool {
     SAMPLERS.contains(&kind) || kind.starts_with("SamplerCustom")
@@ -337,10 +432,12 @@ fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize, left: 
     let kind = kind_of(node);
     let inputs = inputs_of(node);
     // Two inputs from one node, twenty times over, are a million ways to the same words.
-    let letters: usize = ["text", "text_g", "text_l"].iter().filter_map(|key| inputs.get(*key)?.as_str()).map(|text| text.chars().count()).sum();
-    *left = left.checked_sub(100 + inputs.len() + letters).ok_or("nothing")?;
-    if kind.starts_with("CLIPTextEncode") {
-        let texts: Vec<&Value> = ["text", "text_g", "text_l"].iter().filter_map(|key| inputs.get(*key)).collect();
+    *left = left.checked_sub(100 + inputs.len()).ok_or("nothing")?;
+    if kind.starts_with("CLIPTextEncode") || kind.starts_with("TextEncode") {
+        let keys: &[&str] = if kind.starts_with("CLIP") { &TEXTS } else { &["prompt"] };
+        let given: Vec<&Value> = keys.iter().filter_map(|key| inputs.get(*key)).collect();
+        let texts: Vec<Value> = given.iter().map(|text| said(graph, Some(text))).collect();
+        *left = left.checked_sub(texts.iter().filter_map(Value::as_str).map(|text| text.chars().count()).sum()).ok_or("nothing")?;
         if !texts.is_empty() && texts.iter().all(|text| text.is_string()) {
             let mut unique: Vec<&str> = Vec::new();
             for text in &texts {
@@ -351,13 +448,8 @@ fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize, left: 
             }
             return Ok(unique.into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(", "));
         }
-        let bad = texts.iter().find(|text| !text.is_string()).and_then(|text| link(Some(text)));
+        let bad = given.iter().zip(&texts).find(|(_, text)| !text.is_string()).and_then(|(first, text)| link(Some(text)).or_else(|| link(Some(first))));
         let other = bad.and_then(|id| graph.get(&id)).and_then(Value::as_object);
-        // A text box of ComfyUI's own, joined to the one input.
-        if let (1, Some(Value::String(text))) = (texts.len(), other.filter(|other| kind_of(other).starts_with("PrimitiveString")).and_then(|other| inputs_of(other).get("value"))) {
-            *left = left.checked_sub(text.chars().count()).ok_or("nothing")?;
-            return Ok(text.clone());
-        }
         return Err(match other {
             Some(other) => py::py_str(other.get("class_type").unwrap_or(&Value::Null)),
             None => kind,
@@ -368,7 +460,7 @@ fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize, left: 
         keys.sort();
         let mut parts = Vec::new();
         for key in keys {
-            let Some(from) = link(inputs.get(key)) else { continue };
+            let Some(from) = link(Some(&said(graph, inputs.get(key)))) else { continue };
             parts.push(words(graph, Some(&from), depth + 1, left)?);
         }
         return Ok(parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", "));
@@ -377,8 +469,9 @@ fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize, left: 
     if kind == "ConditioningZeroOut" {
         return Ok(String::new());
     }
-    if kind.starts_with("ConditioningSet") || kind == "FluxGuidance" {
-        if let Some(from) = link(inputs.get("conditioning")) {
+    // Nodes that set the area, strength or timing of words, or lay a picture beside them, pass them on.
+    if kind.starts_with("ConditioningSet") || ["FluxGuidance", "ReferenceLatent", "FluxKontextMultiReferenceLatentMethod"].contains(&kind.as_str()) {
+        if let Some(from) = link(Some(&said(graph, inputs.get("conditioning")))) {
             return words(graph, Some(&from), depth + 1, left);
         }
     }
@@ -403,20 +496,20 @@ fn model(graph: &Map<String, Value>, node_id: Option<String>) -> (Option<String>
         if kind.starts_with("CheckpointLoader") || kind == "UNETLoader" || kind == "UnetLoaderGGUF" {
             let name = if truthy(inputs.get("ckpt_name")) { inputs.get("ckpt_name") } else { inputs.get("unet_name") };
             loras.reverse();
-            return (name.and_then(Value::as_str).map(str::to_string), loras);
+            return (said(graph, name).as_str().map(str::to_string), loras);
         }
         if kind.starts_with("LoraLoader") {
-            if let Some(Value::String(name)) = inputs.get("lora_name") {
+            if let Value::String(name) = said(graph, inputs.get("lora_name")) {
                 let file = name.replace('\\', "/");
                 let file = file.rsplit('/').next().unwrap_or("");
-                let weight = match inputs.get("strength_model") {
-                    Some(Value::Number(number)) => number.as_f64().unwrap_or(1.0),
+                let weight = match said(graph, inputs.get("strength_model")) {
+                    Value::Number(number) => number.as_f64().unwrap_or(1.0),
                     _ => 1.0,
                 };
                 loras.push(json!({"name": ending.replace(file, "").into_owned(), "weight": weight}));
             }
         }
-        node_id = link(inputs.get("model"));
+        node_id = link(Some(&said(graph, inputs.get("model"))));
     }
     loras.reverse();
     (None, loras)
@@ -436,7 +529,7 @@ fn read_graph(graph: &Map<String, Value>, found: &mut Map<String, Value>) {
     }
     let first: Vec<(&String, &Map<String, Value>, String)> = samplers
         .iter()
-        .filter_map(|(id, node)| empty_start(graph, link(inputs_of(node).get("latent_image"))).map(|start| (*id, *node, start)))
+        .filter_map(|(id, node)| empty_start(graph, link(Some(&said(graph, inputs_of(node).get("latent_image"))))).map(|start| (*id, *node, start)))
         .collect();
     let mut comfy = json!({"samplers": samplers.len(), "read_from": null, "why": null});
     if first.len() != 1 {
@@ -451,7 +544,7 @@ fn read_graph(graph: &Map<String, Value>, found: &mut Map<String, Value>) {
     let (id, node, start) = &first[0];
     let kind = kind_of(node);
     comfy["read_from"] = json!(format!("{id} · {kind}"));
-    let inputs = inputs_of(node);
+    let inputs = &sampled(graph, node);
     let empty = graph.get(start).and_then(Value::as_object).map(inputs_of);
     let mut settings = Map::new();
     for (key, name) in [("steps", "steps"), ("cfg", "cfg"), ("sampler", "sampler_name"), ("scheduler", "scheduler")] {
@@ -466,9 +559,9 @@ fn read_graph(graph: &Map<String, Value>, found: &mut Map<String, Value>) {
         }
     }
     for key in ["width", "height"] {
-        if let Some(value @ Value::Number(number)) = empty.and_then(|empty| empty.get(key)) {
+        if let Value::Number(number) = said(graph, empty.and_then(|empty| empty.get(key))) {
             if number.is_i64() || number.is_u64() {
-                settings.insert(key.into(), value.clone());
+                settings.insert(key.into(), Value::Number(number));
             }
         }
     }
@@ -525,8 +618,7 @@ pub fn params_of_graph(text: &str, named: &dyn Fn(&str, &Value) -> Option<String
         let known = match key.as_str() {
             "sampler" | "scheduler" if value.is_string() => Some(json!(named(key, value).unwrap_or_else(|| text_of(Some(value))))),
             "model" => Some(value.clone()),
-            // Past what the page can count exactly there is no telling it: better none.
-            "seed" => value.as_u64().filter(|seed| *seed <= MAX_SEED).map(Value::from),
+            "seed" => value.as_u64().map(Value::from),
             "steps" | "width" | "height" if value.as_u64().is_some_and(|number| number > 0) => Some(value.clone()),
             "cfg" if value.as_f64().is_some_and(|number| number > 0.0) => Some(value.clone()),
             _ => None,
@@ -552,9 +644,6 @@ pub fn params_of_graph(text: &str, named: &dyn Fn(&str, &Value) -> Option<String
     }
     (found, tags)
 }
-
-/// The largest whole number a page counts exactly (2^53 - 1); ComfyUI's own seeds stay below it.
-const MAX_SEED: u64 = 9_007_199_254_740_991;
 
 // ------------------------------------------------------------------ the file
 

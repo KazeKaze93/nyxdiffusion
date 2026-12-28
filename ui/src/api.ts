@@ -1,5 +1,6 @@
 import type { LiveWork } from '@/lib/liveFrames'
 import { translateAnswer, type Language } from '@/lib/i18n'
+import { readJson, writeJson, type Seed } from '@/lib/seeds'
 import type { SaidLine } from '@/lib/subtitles'
 import type { Theme } from '@/lib/theme'
 import type { Box, Outfit } from '@/types'
@@ -78,7 +79,7 @@ import type {
 } from './types'
 
 /** What a card shows after a change to its picture. */
-export type CardShows = CardRef & { picture: CardPictureKind; pv: number; pictureAt: string; stylegrid: boolean; hidden?: boolean; pictureModel?: string; pictureSeed?: number }
+export type CardShows = CardRef & { picture: CardPictureKind; pv: number; pictureAt: string; stylegrid: boolean; hidden?: boolean; pictureModel?: string; pictureSeed?: Seed }
 
 /** An export as it goes (export.rs, Run::describe). */
 export interface ExportRun {
@@ -147,7 +148,7 @@ export const says = (error: unknown, words: RegExp) => error instanceof Answered
 async function unwrap<T>(response: Response): Promise<T> {
   let body: unknown = null
   try {
-    body = await response.json()
+    body = readJson(await response.text()) as typeof body
   } catch {
     // not JSON: the status text has to do
   }
@@ -191,7 +192,7 @@ export type CardPreset = {
 const get = <T,>(path: string) => fetch(BASE + path).then((response) => unwrap<T>(response))
 
 const post = <T,>(path: string, body: unknown, more: RequestInit = {}) =>
-  fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...more }).then(
+  fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: writeJson(body), ...more }).then(
     (response) => unwrap<T>(response),
   )
 /** For a choice kept by the server: it arrives though the page is loaded anew or closed right
@@ -217,7 +218,7 @@ export const api = {
   /** A sheet varied along one to three axes, every picture with the same seed; with `sheet` and
    * `places` ([x, y, z] each), only those pictures, into that sheet. */
   matrix: (asked: { request: SheetRequest; x: unknown; y: unknown; z: unknown; sheet?: string; places?: number[][] }) =>
-    post<{ job: Job; sheet: string; seed: number }>('/matrix', asked),
+    post<{ job: Job; sheet: string; seed: Seed }>('/matrix', asked),
   /** A sheet of pictures like one that is there. */
   like: (id: string, strength: number, count: number, early = false, turbo = false, batch = 1) =>
     post<{ job: Job; sheet: string }>('/sheet', { like: { id, strength, count, batch }, early, turbo }),
@@ -238,7 +239,7 @@ export const api = {
     })
     let body: { error?: string; skipped?: string[]; job?: Job; sheet?: string; pictures?: number } = {}
     try {
-      body = await response.json()
+      body = readJson(await response.text()) as typeof body
     } catch {
       // not JSON: the status text has to do
     }
@@ -284,8 +285,8 @@ export const api = {
       unwrap<{ picture: Picture; tray: Picture[] }>(response),
     ),
   /** Short words written out by TIPO: more tags after tags, sentences carried on. */
-  writeOut: (body: { words: string; negative: string; width: number; height: number; seed: number; model?: string }) =>
-    post<{ text: string; added: string; model: string; seed: number }>('/words/write-out', body),
+  writeOut: (body: { words: string; negative: string; width: number; height: number; seed: Seed; model?: string }) =>
+    post<{ text: string; added: string; model: string; seed: Seed }>('/words/write-out', body),
   /** A dropped file, or a picture of the library, described in sentences by a captioner. */
   describe: (from: Blob | { id: string }, captioner?: string) => {
     const query = new URLSearchParams()
@@ -296,12 +297,12 @@ export const api = {
     )
   },
   /** The whole picture drawn again with new words, as variants. */
-  redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: number }) => post<{ job: Job }>('/fix/redraw', body),
+  redraw: (body: { id: string; prompt: string; strength: number; count: number; seed: Seed }) => post<{ job: Job }>('/fix/redraw', body),
   /** A tool of Fix an add-on brings, on the picked picture `id`: its variants come as Repaint's. */
-  fixAddon: (body: { id: string; tool: string; settings: Record<string, unknown>; words: string; strokes: Stroke[]; count: number; seed: number }) =>
+  fixAddon: (body: { id: string; tool: string; settings: Record<string, unknown>; words: string; strokes: Stroke[]; count: number; seed: Seed }) =>
     post<{ job: Job }>('/fix/addon', body),
   /** The picture changed as the words say, by an edit model (FLUX.2 Klein, Qwen-Image-Edit, FLUX.1 Kontext): variants, as Redraw's. */
-  instruct: (body: { id: string; words: string; model: string; count: number; seed: number; references?: string[]; each?: string[]; outfit?: Outfit }) =>
+  instruct: (body: { id: string; words: string; model: string; count: number; seed: Seed; references?: string[]; each?: string[]; outfit?: Outfit }) =>
     post<{ job: Job }>('/fix/instruct', body),
   /** The views of a character sheet, each with the words Change tells an edit model for it. */
   characterViews: () => get<{ views: { key: string; label: string; words: string }[] }>('/character/views'),
@@ -536,7 +537,7 @@ export const api = {
     })
     let body: { error?: string; skipped?: string[]; job?: Job; sheet?: string; pictures?: number } = {}
     try {
-      body = await response.json()
+      body = readJson(await response.text()) as typeof body
     } catch {
       // not JSON: the status text has to do
     }
@@ -686,7 +687,7 @@ export const api = {
     cards: CardRef[]
     base: string
     negative: string
-    seed: number
+    seed: Seed
     /** The run's label: a category, a pack, `Favourites` or `“<words>”`. */
     label: string
     model: CardPictureModel | null

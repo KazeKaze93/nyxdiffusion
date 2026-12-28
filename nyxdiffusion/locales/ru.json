@@ -2789,6 +2789,7 @@
   "There is no audio model here: put one in the diffusion_models or checkpoints folder.": "Здесь нет аудиомодели. Поместите её в папку diffusion_models или checkpoints.",
   "There is no audio model here. Put one in the diffusion models or checkpoints folder, with its text encoder beside it.": "Здесь нет аудиомодели. Положите её в папку диффузионных моделей или чекпоинтов вместе с текстовым энкодером.",
   "There is no audio model named {0} here.": "Аудиомодели {0} здесь нет.",
+  "This model takes seeds up to {0}.": "Эта модель принимает сиды не больше {0}.",
   "Write what the sound should be.": "Опишите, каким должен быть звук.",
   "[verse]\nMorning light across the river\n\n[chorus]\nLet the day go easy now": "[verse]\nУтренний свет над рекой\n\n[chorus]\nПусть день идёт легко",
   "Audio": "Аудио",

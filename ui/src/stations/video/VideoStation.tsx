@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { lastSeedOf } from '@/lib/numbers'
+import type { Seed } from '@/lib/seeds'
 import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { cn } from '@/lib/utils'
@@ -31,7 +32,7 @@ interface Form {
   prompt: string
   size: string
   seconds: number
-  seed: number
+  seed: Seed
   fast: boolean
   /** Whether EasyCache skips steps, and its threshold; none chosen yet: the server's. */
   cache: boolean

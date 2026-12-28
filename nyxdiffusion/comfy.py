@@ -30,6 +30,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import around, audio, batching, live, lora_blocks, lora_halves, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
 from .host import PART_KINDS, Host
+from .seeds import after as seed_after
 from .shared import tensors_of
 
 STOPPED = "ComfyUI was told to stop while the pass was running."
@@ -783,7 +784,7 @@ class _NoisePerPicture(object):
             if seed is None or isinstance(seed, (list, tuple)) or x.shape[0] != len(seeds):
                 return make(x, *args, **kwargs)
             moved = int(seed) - seeds[0]
-            parts = [make(x[index:index + 1], *args, **dict(kwargs, seed=one + moved)) for index, one in enumerate(seeds)]
+            parts = [make(x[index:index + 1], *args, **dict(kwargs, seed=seed_after(one, moved))) for index, one in enumerate(seeds)]
 
             def draw(sigma, sigma_next):
                 import torch
@@ -2422,14 +2423,14 @@ class ComfyHost(Host):
                 guider.set_conds(piece_positive, piece_negative)
                 guider.set_cfg(parts["cfg"])
                 samples = latent["samples"]
-                noise = nodes_custom_sampler.Noise_RandomNoise(request["seed"] + number).generate_noise({"samples": samples})
+                noise = nodes_custom_sampler.Noise_RandomNoise(seed_after(request["seed"], number)).generate_noise({"samples": samples})
                 steps = max(1, sigmas.shape[-1] - 1)
 
                 def step(at, *_):
                     comfy.model_management.throw_exception_if_processing_interrupted()
                     self._part = min(1.0, (number + (at + 1) / float(steps)) / float(pieces_count))
 
-                made = guider.sample(noise, samples, sampler, sigmas, callback=step, disable_pbar=True, seed=request["seed"] + number)
+                made = guider.sample(noise, samples, sampler, sigmas, callback=step, disable_pbar=True, seed=seed_after(request["seed"], number))
                 made = made.to(comfy.model_management.intermediate_device())[:, :, int(trim_latent):]
                 frames = nodes.VAEDecode().decode(vae, {"samples": made})[0]
                 if frames.dim() == 5:
@@ -2526,14 +2527,14 @@ class ComfyHost(Host):
                 guider.set_cfg(parts["cfg"])
                 sigmas = comfy.samplers.calculate_sigmas(talking.get_model_object("model_sampling"), parts["scheduler"], request["steps"]).cpu()
                 samples = latent["samples"]
-                noise = nodes_custom_sampler.Noise_RandomNoise(request["seed"] + number).generate_noise({"samples": samples})
+                noise = nodes_custom_sampler.Noise_RandomNoise(seed_after(request["seed"], number)).generate_noise({"samples": samples})
                 steps = max(1, sigmas.shape[-1] - 1)
 
                 def step(at, *_):
                     comfy.model_management.throw_exception_if_processing_interrupted()
                     self._part = min(1.0, (number + (at + 1) / float(steps)) / float(pieces_count))
 
-                sampled = guider.sample(noise, samples, sampler, sigmas, callback=step, disable_pbar=True, seed=request["seed"] + number)
+                sampled = guider.sample(noise, samples, sampler, sigmas, callback=step, disable_pbar=True, seed=seed_after(request["seed"], number))
                 frames = nodes.VAEDecode().decode(vae, {"samples": sampled.to(comfy.model_management.intermediate_device())})[0]
                 if frames.dim() == 5:
                     frames = frames.reshape(-1, *frames.shape[-3:])
@@ -2622,14 +2623,14 @@ class ComfyHost(Host):
                 guider.set_conds(piece_positive, piece_negative)
                 guider.set_cfg(parts["cfg"])
                 samples = empty["samples"]
-                noise = nodes_custom_sampler.Noise_RandomNoise(request["seed"] + number).generate_noise({"samples": samples})
+                noise = nodes_custom_sampler.Noise_RandomNoise(seed_after(request["seed"], number)).generate_noise({"samples": samples})
                 steps = max(1, sigmas.shape[-1] - 1)
 
                 def step(at, *_):
                     comfy.model_management.throw_exception_if_processing_interrupted()
                     self._part = min(1.0, (number + (at + 1) / float(steps)) / float(pieces_count))
 
-                sampled = guider.sample(noise, samples, sampler, sigmas, callback=step, disable_pbar=True, seed=request["seed"] + number)
+                sampled = guider.sample(noise, samples, sampler, sigmas, callback=step, disable_pbar=True, seed=seed_after(request["seed"], number))
                 sampled = sampled.to(comfy.model_management.intermediate_device())
                 latent = sampled if latent is None else torch.cat([latent, sampled], dim=2)
         finally:
@@ -4407,7 +4408,7 @@ class ComfyHost(Host):
             if subseed is not None and strength > 0:
                 noise = _slerp(noise, comfy.sample.prepare_noise(own, int(subseed)), float(strength))
         if latent_image.shape[0] > 1 and noise.shape[0] < latent_image.shape[0]:
-            noise = torch.cat([comfy.sample.prepare_noise(latent_image[:-1], int(seed) + 1), noise])
+            noise = torch.cat([comfy.sample.prepare_noise(latent_image[:-1], seed_after(seed, 1)), noise])
         steps = steps_for(request["steps"], float(denoise))
         shown = latent_preview.prepare_callback(model, steps)
         # The guess of the clean picture at each step, for the page (nyxdiffusion.live). It never
@@ -4531,7 +4532,7 @@ class ComfyHost(Host):
                                                disable_pbar=quiet, seed=int(seed))
             return comfy.sample.sample_custom(switch["model"], torch.zeros_like(begun), float(request["cfg"]), sampler, sigmas[cut:],
                                               switch["positive"], switch["negative"], begun, noise_mask=latent.get("noise_mask"),
-                                              callback=callback, disable_pbar=quiet, seed=int(seed) + 1)
+                                              callback=callback, disable_pbar=quiet, seed=seed_after(seed, 1))
         if discard or parts or turns:
             # The schedule comfy.sample.sample would run, given to the sampler by hand: as one
             # step less (Discard penultimate sigma), or for a sampler that stops, goes on or takes turns.
@@ -5291,9 +5292,9 @@ class ComfyHost(Host):
             for number in todo[:at_once]:
                 params = dict(request)
                 if variation is None:
-                    params["seed"] = int(request["seed"]) + number
+                    params["seed"] = seed_after(request["seed"], number)
                 else:
-                    params["subseed"] = int(request["subseed"]) + number
+                    params["subseed"] = seed_after(request["subseed"], number)
                 batch.append(params)
             self.live.begin(len(batch), interrupt=self.interrupt)
             try:
