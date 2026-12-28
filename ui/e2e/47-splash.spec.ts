@@ -12,7 +12,7 @@ const SPLASH = new URL('../../app/splash/index.html', import.meta.url).href
 const styleOf = (locator: import('@playwright/test').Locator, name: string) =>
   locator.evaluate((element, name) => (globalThis as unknown as { getComputedStyle: (of: unknown) => Record<string, string> }).getComputedStyle(element)[name], name)
 
-type Fake = { look?: string[]; failed?: string; waits?: string; configured?: boolean; lines?: string[]; setup?: Record<string, unknown>; words?: Record<string, string> }
+type Fake = { look?: string[]; failed?: string; waits?: string; configured?: boolean; lines?: string[]; setup?: Record<string, unknown>; words?: Record<string, string>; proxy?: Record<string, unknown> }
 
 async function withShell(page: Page, fake: Fake) {
   await page.addInitScript((fake: Fake) => {
@@ -35,6 +35,8 @@ async function withShell(page: Page, fake: Fake) {
           if (command === 'setup_info') {
             return { root: 'D:/Nyx', settings: { models: { root: 'D:/Models' } }, nvidia: true, cards: 'a card', small: 0, models: ['D:/Models'], comfyui: [], old_data: [], library_has_data: true, configured: !!fake.configured, ...fake.setup }
           }
+          if (command === 'proxy_state') return fake.proxy
+          if (command === 'proxy_set' && (args.proxy as { address?: string }).address === 'nonsense') throw 'That does not look like the address of a proxy: write it as http://host:8080 or socks5://host:1080.'
           return undefined
         },
       },
@@ -468,6 +470,65 @@ test('a failure is one card: its title, the cause in words, start again, and the
   await expect(page.getByRole('heading', { name: 'Starting the engine' })).toBeVisible()
   await expect(card).toBeHidden()
 })
+
+// What uv said behind a proxy that asks for a password.
+const STOPPED = "Installing NyxDiffusion's Python stopped at uv python install (exit code: 1). The lines above say why; starting again goes on from there."
+const NO_WAY = ['uv python install 3.12', '  Caused by: error sending request for url (https://github.com/x.tar.gz)', '  Caused by: client error (Connect)', '  Caused by: tunnel error: proxy authorization required']
+const PROXY = { mode: 'system', address: '', name: '', password: false, system: { address: 'http://proxy.example:8080', from: 'windows', script: false } }
+
+test('[NET-009] a first install that cannot reach the web asks for the proxy there and goes on with it', async ({ page }) => {
+  await withShell(page, { failed: STOPPED, lines: NO_WAY, proxy: PROXY })
+  await page.goto(SPLASH + '#failed')
+  const card = page.locator('#failed')
+  await expect(card.getByRole('radio', { name: 'From the system' })).toBeChecked()
+  await expect(card).toContainText('Set in Windows: http://proxy.example:8080')
+  await expect(card.getByLabel('Address', { exact: true })).toBeHidden()
+  await card.getByRole('radio', { name: 'Own address' }).check()
+  // What is no address is refused in place, and nothing starts.
+  await card.getByLabel('Address', { exact: true }).fill('nonsense')
+  await card.getByRole('button', { name: 'Start again' }).click()
+  await expect(card.getByText('That does not look like the address of a proxy')).toBeVisible()
+  expect(await calls(page, 'start_engine')).toHaveLength(0)
+  await card.getByLabel('Address', { exact: true }).fill(' socks5://127.0.0.1:1080 ')
+  await card.getByLabel('Name, if it asks for one').fill('me')
+  await card.getByLabel('Password').fill('pa ss')
+  await card.getByLabel('Password').press('Enter')
+  await expect.poll(async () => (await calls(page, 'start_engine')).length).toBe(1)
+  expect((await calls(page, 'proxy_set')).at(-1)?.[1]).toEqual({ proxy: { mode: 'own', address: 'socks5://127.0.0.1:1080', name: 'me', password: 'pa ss' } })
+  // The same failure again, a password kept: it is not shown, and stays when nothing is typed.
+  await expect(card).toBeVisible()
+})
+
+test('[NET-009] a password kept is not shown, stays unless typed over, and one can go without a proxy', async ({ page }) => {
+  await withShell(page, { failed: STOPPED, lines: NO_WAY, proxy: { ...PROXY, mode: 'own', address: 'http://dead.example:1', name: 'me', password: true } })
+  await page.goto(SPLASH + '#failed')
+  const card = page.locator('#failed')
+  await expect(card.getByLabel('Address', { exact: true })).toHaveValue('http://dead.example:1')
+  await expect(card.getByLabel('Password')).toHaveValue('')
+  await expect(card.getByLabel('Password')).toHaveAttribute('placeholder', 'A password is kept')
+  await card.getByRole('button', { name: 'Start again' }).click()
+  await expect.poll(async () => (await calls(page, 'proxy_set')).at(-1)?.[1]).toEqual({ proxy: { mode: 'own', address: 'http://dead.example:1', name: 'me' } })
+  await expect(card).toBeVisible()
+  await card.getByRole('radio', { name: 'No proxy' }).check()
+  await card.getByRole('button', { name: 'Start again' }).click()
+  await expect.poll(async () => (await calls(page, 'proxy_set')).at(-1)?.[1]).toEqual({ proxy: { mode: 'off' } })
+})
+
+for (const [why, fake] of Object.entries({
+  'the disk is full': { failed: STOPPED, lines: ['uv pip sync', 'error: failed to write: No space left on device'] },
+  'the engine itself stopped': { failed: 'The engine stopped while starting (exit code: 1).', lines: NO_WAY },
+})) {
+  test(`[NET-009] the proxy is not asked for when ${why}`, async ({ page }) => {
+    await withShell(page, { ...fake, proxy: PROXY })
+    await page.goto(SPLASH + '#failed')
+    await expect(page.locator('#console-box')).toContainText(fake.lines[0])
+    await expect(page.locator('#proxy')).toBeHidden()
+    expect(await calls(page, 'proxy_state')).toHaveLength(0)
+    await page.locator('#again').click()
+    await expect.poll(async () => (await calls(page, 'start_engine')).length).toBe(1)
+    expect(await calls(page, 'proxy_set')).toHaveLength(0)
+  })
+}
 
 test('the engine page tells the shell its theme, motion and the look of the start, once and on each change', async ({ page }) => {
   await withShell(page, {})

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { clip } from '@/lib/civitai'
+import { clip, outside } from '@/lib/civitai'
 
 /* A Civitai video plays under the mouse (as in ruledesk's video preview): the tile shows its still
  * frame; held over it for HOVER_DELAY, a small muted copy plays on top in a loop and is unloaded
@@ -29,7 +29,7 @@ export function useHoverClip(url: string, width: number) {
   const video =
     on && source ? (
       <video
-        src={source}
+        src={outside(source)}
         muted
         loop
         autoPlay

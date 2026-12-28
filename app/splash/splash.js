@@ -566,9 +566,61 @@
     var installing = /^(Installing NyxDiffusion's Python|The Python packages need|The engine does not start on the old Python packages)/.test(status.message || '')
     $('failed-title').textContent = installing ? T('Installing Python stopped') : T('The engine stopped')
     $('failed-message').textContent = T(status.message || 'The engine stopped.')
+    $('proxy').hidden = true
+    $('again').disabled = false
     invoke('engine_lines').then(function (lines) {
       setLines(lines.length ? lines : [T('The engine wrote nothing.')])
       toEnd()
+      if (installing && lines.some(notReached)) invoke('proxy_state').then(drawProxy)
+    })
+  }
+
+  // uv could not reach the web, or was not let through (its own words): the proxy is asked for here,
+  // since the Settings that hold it open only once the engine has run.
+  function notReached(line) {
+    return /error sending request|client error \(Connect\)|tunnel error|operation timed out|response body/.test(line)
+  }
+  var passwordTyped = false
+  function proxyMode() {
+    return document.querySelector('[name="proxy-mode"]:checked').value
+  }
+  function drawProxyMode() {
+    $('proxy-own').hidden = proxyMode() !== 'own'
+    $('proxy-system').hidden = proxyMode() !== 'system'
+    $('proxy-error').hidden = true
+  }
+  function drawProxy(kept) {
+    var system = kept.system
+    document.querySelector('[name="proxy-mode"][value="' + kept.mode + '"]').checked = true
+    $('proxy-address').value = kept.address
+    $('proxy-name').value = kept.name
+    $('proxy-password').value = ''
+    $('proxy-password').placeholder = kept.password ? T('A password is kept') : ''
+    passwordTyped = false
+    $('proxy-system').textContent = system.address
+      ? (system.from === 'windows' ? T('Set in Windows: {0}') : T('Set in the environment variables: {0}')).replace('{0}', system.address)
+      : system.script
+        ? T('Windows finds its proxy by a setup script, which is not read here. If downloads fail, write the address under “Own address”.')
+        : T('The system has no proxy set: downloads go straight.')
+    drawProxyMode()
+    $('proxy').hidden = false
+  }
+  /** "Start again": with the proxy as it stands in the fields, when they are asked for. */
+  function again() {
+    if ($('proxy').hidden) return start()
+    var chosen = { mode: proxyMode() }
+    if (chosen.mode === 'own') {
+      chosen.address = $('proxy-address').value.trim()
+      chosen.name = $('proxy-name').value.trim()
+      if (passwordTyped) chosen.password = $('proxy-password').value
+    }
+    $('again').disabled = true
+    $('proxy-error').hidden = true
+    invoke('proxy_set', { proxy: chosen }).then(start, function (why) {
+      $('again').disabled = false
+      $('proxy-error').textContent = T(String(why))
+      $('proxy-error').hidden = false
+      if (chosen.mode === 'own') $('proxy-address').focus()
     })
   }
 
@@ -745,7 +797,16 @@
   $('pick-models').addEventListener('click', function () {
     pickInto($('models-root'))
   })
-  $('again').addEventListener('click', start)
+  $('proxy').addEventListener('submit', function (event) {
+    event.preventDefault()
+    again()
+  })
+  $('proxy').addEventListener('change', function (event) {
+    if (event.target.name === 'proxy-mode') drawProxyMode()
+  })
+  $('proxy-password').addEventListener('input', function () {
+    passwordTyped = true
+  })
   $('failed-details').addEventListener('click', function () {
     setFailedDetails(!failedOpen)
   })

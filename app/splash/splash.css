@@ -166,6 +166,7 @@ input[type='checkbox'] {
 
 select,
 input[type='text'],
+input[type='password'],
 textarea {
   border: 1px solid hsl(var(--input));
   border-radius: 6px;
@@ -182,6 +183,7 @@ select {
 }
 
 input[type='text'],
+input[type='password'],
 textarea {
   width: 100%;
   padding: 7px 8px;
@@ -724,6 +726,41 @@ button.small {
 
 #failed .lead {
   color: hsl(var(--foreground));
+}
+
+/* The proxy, asked for when the packages could not come. */
+#proxy .label {
+  margin-top: 14px;
+}
+
+#proxy .row {
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+#proxy .choice {
+  cursor: pointer;
+}
+
+#proxy input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: hsl(var(--chosen));
+}
+
+#proxy-own .field {
+  flex: 1 1 200px;
+  margin: 10px 0 0;
+}
+
+#proxy .hint,
+#proxy .error {
+  overflow-wrap: anywhere;
+}
+
+#proxy .error {
+  margin-top: 10px;
 }
 
 /* The library on its way, or gone from its place. */

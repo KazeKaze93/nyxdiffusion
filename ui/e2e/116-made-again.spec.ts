@@ -173,6 +173,59 @@ test('[VIDEO-071] the words and settings of a video are taken, undone, and what 
   await expect(form.getByRole('combobox', { name: 'Model' })).not.toContainText('gone_model')
 })
 
+// No page.route in these two: with one the browser keeps nothing, and it is what it keeps that is tried.
+test('[VIDEO-083] a picture deleted after it was shown is named as gone, though the browser still has it', async ({ page, request }) => {
+  const { video } = await (await request.get('/nyxdiffusion/options')).json()
+  const able = video.models.find((one: { family: string }) => video.families[one.family].firstFrame && video.families[one.family].lastFrame)
+  await makeSheet(request, 'two bridges', 2)
+  const [first, last] = (await sheets(request))[0].pictures
+  expect((await request.post('/nyxdiffusion/video', { data: { model: able.name, prompt: 'from bridge to bridge', seconds: 2, count: 1, seed: 77, first: first.id, last: last.id } })).ok()).toBe(true)
+  await settled(request)
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
+  await open(page)
+  await goTo(page, 'Video')
+  const use = async () => {
+    await page.locator('[data-film]').first().click()
+    await panel(page).getByRole('button', { name: 'Use its prompt and settings' }).click()
+  }
+  await use()
+  const shown = frameSlot(page, 'Last frame').locator('img')
+  await expect(shown).toHaveAttribute('src', new RegExp(last.id))
+  await expect.poll(() => shown.evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBeGreaterThan(0)
+
+  expect((await request.post('/nyxdiffusion/library/delete', { data: { ids: [last.id], sure: true, forever: true } })).ok()).toBe(true)
+  await page.reload()
+  await goTo(page, 'Video')
+  await use()
+  await expect(notice(page)).toContainText('No longer here: Last frame.')
+  await expect(shown).toHaveCount(0)
+  await expect(frameSlot(page, 'First frame').locator('img')).toHaveAttribute('src', new RegExp(first.id))
+})
+
+test('[VIDEO-084] a video deleted after it was shown leaves the timeline of the editor', async ({ page, request }) => {
+  const { video } = await (await request.get('/nyxdiffusion/options')).json()
+  const able = video.models.find((one: { family: string }) => video.families[one.family].firstFrame)
+  for (const prompt of ['the one that stays', 'the one that goes']) {
+    expect((await request.post('/nyxdiffusion/video', { data: { model: able.name, prompt, seconds: 2, count: 1, seed: 5 } })).ok()).toBe(true)
+    await settled(request)
+  }
+  const made = (await (await request.get('/nyxdiffusion/videos')).json()).sheets as { pictures: { id: string; params: { prompt: string } }[] }[]
+  const [goes, stays] = made.map((sheet) => sheet.pictures[0])
+  expect([goes.params.prompt, stays.params.prompt]).toEqual(['the one that goes', 'the one that stays'])
+  await open(page)
+  await page.evaluate(async ([one, other]) => {
+    localStorage.setItem('nyxdiffusion.video.edit', JSON.stringify({ clips: [one, other].map((id) => ({ id, from: 0, to: 2, speed: 1, fade: 0 })) }))
+    await (await fetch(`/nyxdiffusion/image/${one}/thumb`)).blob()
+  }, [goes.id, stays.id])
+  expect((await request.post('/nyxdiffusion/library/delete', { data: { ids: [goes.id], sure: true, forever: true } })).ok()).toBe(true)
+  await page.reload()
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  const editor = page.getByRole('main', { name: 'Video editor' })
+  await expect(editor.locator('[data-clip]')).toHaveCount(1)
+  await page.evaluate(() => localStorage.removeItem('nyxdiffusion.video.edit'))
+})
+
 test('[VIDEO-072] a LoRA tag in the prompt of a video is said to do nothing', async ({ page }) => {
   await open(page)
   await goTo(page, 'Video')

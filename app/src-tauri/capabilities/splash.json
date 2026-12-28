@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "splash",
-  "description": "The app's own start page: setting up, starting the engine, saying why it stopped, moving the library and looking for one that is gone.",
+  "description": "The app's own start page: setting up, starting the engine, saying why it stopped, setting the proxy when the packages could not come, moving the library and looking for one that is gone.",
   "windows": ["main", "log"],
   "permissions": [
     "core:default",
@@ -25,6 +25,8 @@
     "allow-library-stay",
     "allow-library-again",
     "allow-library-choose",
-    "allow-library-anew"
+    "allow-library-anew",
+    "allow-proxy-state",
+    "allow-proxy-set"
   ]
 }

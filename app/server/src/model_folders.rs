@@ -152,9 +152,14 @@ pub fn answer_list(data: &Path, facts: &Value) -> (u16, Value) {
             .map(|(kind, all)| (kind.clone(), all.as_array().into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).collect())).collect();
         let there = Path::new(program).is_dir();
         let counts: Vec<Value> = kinds.iter().map(|(kind, all)| json!({"kind": kind, "models": all.iter().map(|one| models_under(one).len()).sum::<usize>()})).collect();
-        json!({"folder": program, "there": there, "kinds": counts})
+        // Of one name in two folders the engine loads the first: the others are not in the lists.
+        let hidden: usize = if there { kinds.iter().flat_map(|(kind, all)| all.iter().map(move |one| (kind, one))).map(|(kind, one)| {
+            let read = models::download_folders_of(facts, kind);
+            read.iter().position(|folder| Path::new(folder) == one).map_or(0, |at| models::hidden(&read[..=at]))
+        }).sum() } else { 0 };
+        json!({"folder": program, "there": there, "kinds": counts, "hidden": hidden})
     }).collect();
-    let main = models::folders_of(facts, "checkpoints").first().and_then(|first| Path::new(first).parent().map(|parent| parent.to_string_lossy().into_owned())).unwrap_or_default();
+    let main = models::main_folder(facts).map(|main| main.to_string_lossy().into_owned()).unwrap_or_default();
     (200, json!({"folder": main, "added": added}))
 }
 
