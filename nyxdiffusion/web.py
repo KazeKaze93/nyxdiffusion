@@ -1398,6 +1398,7 @@ class Works(object):
         """The request of the last sheet, cleaned: what the form starts with. Before the first
         sheet, the values the model the host starts with is made for."""
         saved = self._saved()
+        saved.pop("merge", None)  # settings.json written before a trial was left out of it
         if "steps" not in saved:
             saved = dict(self.usual_values(self.host.model()), **saved)
         return self.clean(saved)
@@ -2296,7 +2297,8 @@ class Works(object):
             # What is remembered for the form is the text as written and the cards beside it;
             # what the pictures are made with, and what they say of themselves, is the two put
             # together. The cards stay named on each picture.
-            self._remember(request=request)
+            if "merge" not in request:  # a trial of the Merge station never becomes the form
+                self._remember(request=request)
             request["own"] = {"prompt": request["prompt"], "negative": request["negative"]}
             request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
             self._composed_regions(request)

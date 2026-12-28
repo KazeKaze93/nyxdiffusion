@@ -6704,6 +6704,20 @@
   "The core could not load NyxDiffusion: the lines above say why.": "核心无法加载 NyxDiffusion：原因见上方各行。",
   "The uv tool or the list of NyxDiffusion's Python packages is missing: reinstall NyxDiffusion.": "缺少 uv 工具或 NyxDiffusion 的 Python 软件包列表：请重新安装 NyxDiffusion。",
   "The uv tool could not be started: {0}.": "无法启动 uv 工具：{0}。",
-  "Made here": "在此创建"
+  "Made here": "在此创建",
+  "{0} is a v-prediction checkpoint and {1} is not marked as one: their merge usually gives washed-out or broken pictures. Compare before you save.": "{0} 是 v-prediction 大模型，而 {1} 没有这样的标记：两者融合后的图片通常发灰或损坏。保存前请先对比。",
+  "ControlNet in use: {0}.": "使用中的 ControlNet：{0}。",
+  "ControlNet left out, their picture or model is not here: {0}.": "已略去 ControlNet，其图片或模型不在这里：{0}。",
+  "Found by its name and size, its contents were not compared: {0}.": "按名称和大小找到，未比对内容：{0}。",
+  "Its merge of checkpoints is not in it: save the merge to use it again.": "其中不含大模型融合：要再次使用，请先保存该融合。",
+  "Made on a merge that was not saved": "使用未保存的融合生成",
+  "Made on a merge that was not saved, and is not in this recipe: {0}": "使用未保存的融合生成，此配方中不含该融合：{0}",
+  "Not used, the file of that name here is another one: {0}.": "未使用，这里的同名文件是另一个文件：{0}。",
+  "Reference images in use: {0}.": "使用中的参考图：{0}。",
+  "Reference images left out, their picture or model is not here: {0}.": "已略去参考图，其图片或模型不在这里：{0}。",
+  "The folder has {0} already; NyxDiffusion does not write over a file.": "文件夹中已有 {0}；NyxDiffusion 不会覆盖文件。",
+  "The LoRA {0} is not here: left out.": "LoRA {0} 不在这里：已略去。",
+  "the merge {0}": "融合 {0}",
+  "The prediction type set in Generate ({0}) is used in the trials only: the file keeps the one of the first checkpoint.": "「生成」中设置的预测类型（{0}）只用于试图：文件保留第一个大模型的类型。"
  }
 }

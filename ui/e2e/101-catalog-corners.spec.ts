@@ -160,7 +160,7 @@ test('[MODEL-025] Hugging Face: what a model lacks comes by itself when the mode
   await page.route('**/nyxdiffusion/hf/download', (route: Route) => {
     const path = (route.request().postDataJSON() as { path: string }).path
     taken.push(path)
-    return path.includes('words') ? route.fulfill({ status: 400, json: { error: 'words.safetensors is there already; NyxDiffusion does not write over a file.' } }) : route.fulfill({ json: { ...JOB, source: 'huggingface' } })
+    return path.includes('words') ? route.fulfill({ status: 400, json: { error: 'The folder has words.safetensors already; NyxDiffusion does not write over a file.' } }) : route.fulfill({ json: { ...JOB, source: 'huggingface' } })
   })
   jobs = [{ ...JOB, id: 'h1', source: 'huggingface', model: 'maker/fits', remote: 'text_encoders/more.safetensors' }]
   await open(page)
@@ -171,7 +171,7 @@ test('[MODEL-025] Hugging Face: what a model lacks comes by itself when the mode
   await beside.getByRole('button', { name: 'Download what is missing' }).click()
   // One refused, and the other still comes.
   await expect.poll(() => [...taken].sort()).toEqual(['text_encoders/words.safetensors', 'vae/ae.safetensors'])
-  await expect(beside.getByRole('alert')).toContainText('words.safetensors is there already')
+  await expect(beside.getByRole('alert')).toContainText('The folder has words.safetensors already')
   expect(reads).toBeGreaterThan(0)
 })
 

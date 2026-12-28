@@ -390,8 +390,9 @@ pub fn answer_files(recipe: &Map<String, Value>, body: &Map<String, Value>, fact
 }
 
 /// What a recipe's files are called here, put into it: one known by its hash under the name it
-/// has here, one that is another file of the same name left out. (The recipe, notes on both.)
-pub fn put_in(recipe: &mut Map<String, Value>, facts: &Value, index: &ModelIndex, hashes: &Hashes) -> Vec<String> {
+/// has here, one that is another file of the same name left out, and so is a LoRA that is not
+/// here: its tag would fail the generation. Notes on each; on LoRAs only where the `words` are taken.
+pub fn put_in(recipe: &mut Map<String, Value>, facts: &Value, index: &ModelIndex, hashes: &Hashes, words: bool) -> Vec<String> {
     let mut locals = Locals::new(facts, index);
     let (mut notes, mut names) = (Vec::new(), HashMap::new());
     let mut wanted = needs(recipe, facts);
@@ -408,11 +409,18 @@ pub fn put_in(recipe: &mut Map<String, Value>, facts: &Value, index: &ModelIndex
         let new = match (judged.state, judged.local) {
             (State::Here, Some(local)) => Some(local.host),
             (State::Unread, Some(local)) => {
-                notes.push(format!("{} was found by its name and size; whether it is the very file was not checked.", need.name));
+                notes.push(format!("Found by its name and size, its contents were not compared: {}.", need.name));
                 Some(local.host)
             }
             (State::Other, _) => {
-                notes.push(format!("{} here is another file of that name: it is not used.", need.name));
+                notes.push(format!("Not used, the file of that name here is another one: {}.", need.name));
+                Some(String::new())
+            }
+            // The other kinds are said to be missing where they are put into the form.
+            (State::Missing, _) if need.kind == "lora" && facts.get("loras").is_some_and(Value::is_array) => {
+                if words {
+                    notes.push(format!("The LoRA {} is not here: left out.", need.name));
+                }
                 Some(String::new())
             }
             _ => None,

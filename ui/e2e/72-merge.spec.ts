@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 
-import { choose, current, goTo, open } from './helpers'
+import { choose, current, goTo, makeSheet, open, results, sheets } from './helpers'
 
 // The Merge station: three tasks, the models as tiles with the share between them, results on
 // one seed, and what the file will be before it is written. The fake engine cannot
@@ -184,4 +184,84 @@ test('one checkpoint only: said, with the way to the Catalog; baking works', asy
   await page.getByRole('tab', { name: 'Mix two models' }).click()
   await page.getByRole('button', { name: 'Open the Catalog' }).click()
   await expect(current(page)).toHaveText('Catalog')
+})
+
+test('[MODEL-043] a trial merge kept by an older version is no part of the form after a start', async ({ page }) => {
+  await page.route('**/nyxdiffusion/options', async (route: Route) => {
+    const answer = await (await route.fetch()).json()
+    return route.fulfill({ json: { ...answer, settings: { ...answer.settings, merge: { a: answer.models[1], b: answer.models[0], c: '', method: 'sum', ratio: 0.5, blocks: {}, clip: 0, loras: [] } } } })
+  })
+  const sent: Sent[] = []
+  await page.route('**/nyxdiffusion/sheet', (route: Route) => {
+    sent.push((route.request().postDataJSON() as { request: Sent }).request)
+    return route.fulfill({ status: 400, json: { error: 'Stopped here by the test.' } })
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  const words = page.locator('aside').getByLabel('Prompt', { exact: true })
+  await words.fill('a quiet harbour')
+  await words.press('Control+Enter')
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0].merge).toBeUndefined()
+})
+
+test('[MODEL-044] a picture made on a merge says so, large and in a recipe of it', async ({ page }) => {
+  await makeSheet(page.request, 'a merged harbour', 2)
+  const [sheet] = await sheets(page.request)
+  const merge = { a: 'one.safetensors', b: 'sub/two.safetensors', c: '', method: 'sum', ratio: 0.3, blocks: {}, clip: 0, loras: [{ name: 'style', weight: 0.7 }] }
+  await page.route('**/nyxdiffusion/library*', async (route: Route) => {
+    const answer = await (await route.fetch()).json()
+    for (const one of answer.sheets ?? []) if (one.id === sheet.id) for (const picture of one.pictures) picture.params.merge = merge
+    return route.fulfill({ json: answer })
+  })
+  // A click on the tile marks the picture, and the answer holds its record anew.
+  await page.route('**/nyxdiffusion/mark', async (route: Route) => {
+    const answer = await (await route.fetch()).json()
+    answer.picture.params.merge = merge
+    return route.fulfill({ json: answer })
+  })
+  const kept: { note?: string }[] = []
+  await page.route('**/nyxdiffusion/recipes/from', (route: Route) => {
+    kept.push(route.request().postDataJSON() as { note?: string })
+    return route.continue()
+  })
+  await open(page)
+  await results(page)
+  const batch = page.locator(`[data-sheet="${sheet.id}"]`)
+  await expect(batch).toBeVisible()
+  await batch.locator('[data-tile]').first().dblclick()
+  const large = page.getByRole('dialog', { name: 'Picture, large' })
+  await expect(large).toBeVisible()
+  await large.getByRole('button', { name: 'How it was made' }).click()
+  await expect(page.getByRole('dialog', { name: 'How it was made' })).toContainText('one 70% + two 30%; LoRAs baked in: style 0.7')
+  await large.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Save as a recipe' }).click()
+  await expect(page.getByText('Its merge of checkpoints is not in it', { exact: false })).toBeVisible()
+  expect(kept[0].note).toContain('one 70% + two 30%')
+})
+
+test('[MODEL-045] eps and v-prediction checkpoints put into one: warned of, and not refused', async ({ page }) => {
+  const { sent } = await merging(page)
+  const [a, b] = await names(page)
+  let v: Record<string, boolean | null> = { [a]: false, [b]: true }
+  await page.route('**/nyxdiffusion/merge/about', (route: Route) => {
+    const { models } = route.request().postDataJSON() as { models: string[] }
+    return route.fulfill({ json: { files: Object.fromEntries(models.map((model) => [model, { size: 1024 ** 3, precision: 'f16', v: v[model], loraSizes: {} }])), folder: 'D:/models', folders: ['NyxDiffusion'], free: 100 * 1024 ** 3, taken: false } })
+  })
+  const form = page.getByRole('region', { name: 'Save the model' })
+  await pickModel(page, 'A', a)
+  await expect(form.getByRole('note')).toHaveCount(0)
+  await pickModel(page, 'B', b)
+  await expect(form.getByRole('note')).toContainText('is a v-prediction checkpoint and')
+  await expect(form.getByRole('button', { name: 'Save the checkpoint', exact: true })).toBeEnabled()
+  await expect(comparing(page)).toBeEnabled()
+  expect(sent).toEqual([])
+  // Two of one kind, and one that cannot be read, are no reason.
+  v = { [a]: true, [b]: true }
+  await form.getByLabel("The new checkpoint's name").fill('mine')
+  await expect(form.getByRole('note')).toHaveCount(0)
+  v = { [a]: null, [b]: true }
+  await form.getByLabel("The new checkpoint's name").fill('mine too')
+  await page.waitForTimeout(600)
+  await expect(form.getByRole('note')).toHaveCount(0)
 })

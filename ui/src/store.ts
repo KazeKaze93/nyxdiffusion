@@ -61,6 +61,7 @@ import type {
   AddonStation,
   Addon,
 } from './types'
+import { mergeWords } from '@/lib/merge'
 import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, withoutExtras } from '@/lib/session'
 import { isSet, type Seed } from '@/lib/seeds'
 import { basesBlock } from '@/lib/controls'
@@ -221,7 +222,8 @@ interface State {
   /** A checkpoint a recipe names, changed to one that is here. */
   recipeModel: (id: string, from: string, to: string) => Promise<void>
   /** Keep how a picture was made as a recipe. */
-  recipeFrom: (id: string) => Promise<void>
+  /** `merge`: the merge the picture was made on, which a recipe cannot hold: said in its note. */
+  recipeFrom: (id: string, merge?: MergeRecipe) => Promise<void>
   /** Fill the forms from a recipe and go to Pick. */
   /** Fills the form from a recipe, all it holds or only `parts` of it. */
   useRecipe: (id: string, parts?: RecipePart[]) => Promise<void>
@@ -1153,7 +1155,9 @@ export const useStore = create<State>((write, get, store) => {
     const words = own ?? { prompt: params.prompt, negative: params.negative }
     const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, prediction: undefined, vae: '', clipSkip: 0, transparent: false, seamless: false, batch: 1 }
     const regions = params.regions?.own ? { ...params.regions, ...params.regions.own, own: undefined } : params.regions
-    return putBack({ ...params, ...words, regions, width: first.width, height: first.height, count: sheet.pictures.length } as Record<string, unknown>, empty, options)
+    const made = await putBack({ ...params, ...words, regions, width: first.width, height: first.height, count: sheet.pictures.length } as Record<string, unknown>, empty, options)
+    // A merge that was only tried is no part of the form.
+    return params.merge ? { ...made, missing: [...made.missing, t('the merge {0}', mergeWords(params.merge))] } : made
   }
 
   /** A sheet asked for on this page: the results go to it, and are shown at once unless the
@@ -1919,10 +1923,10 @@ ${one.name}`, one])) } }))
       }
     },
 
-    recipeFrom: async (id) => {
+    recipeFrom: async (id, merge) => {
       try {
-        const { recipe, recipes } = await api.recipeFrom(id)
-        set({ recipes, viewing: null, station: 'recipes', error: '', notice: t('Saved how that picture was made as the recipe “{0}”.', recipe.name) })
+        const { recipe, recipes } = await api.recipeFrom(id, merge && t('Made on a merge that was not saved, and is not in this recipe: {0}', mergeWords(merge)))
+        set({ recipes, viewing: null, station: 'recipes', error: '', notice: t('Saved how that picture was made as the recipe “{0}”.', recipe.name) + (merge ? ` ${t('Its merge of checkpoints is not in it: save the merge to use it again.')}` : '') })
       } catch (error) {
         fail(error)
       }

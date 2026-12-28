@@ -473,7 +473,7 @@ class DownloadsTest(CivitaiRig):
         with open(os.path.join(self.loras, "Watercolor Look v12.safetensors"), "wb") as handle:
             handle.write(b"mine")
         answers, _jobs, files = self.both([{"version": 12}])
-        self.assertEqual(answers[0], (400, {"error": "Watercolor Look v12.safetensors is there already; NyxDiffusion does not write over a file."}))
+        self.assertEqual(answers[0], (400, {"error": "The folder has Watercolor Look v12.safetensors already; NyxDiffusion does not write over a file."}))
         self.assertEqual(files["models/loras/Watercolor Look v12.safetensors"], b"mine")
         # Nor twice at once: the second asking, while the first still runs, is refused.
         self.script(13, file_answer=self.slow())
@@ -856,7 +856,7 @@ class DownloadsTest(CivitaiRig):
         status, answer = self.ask("POST", "/civitai/download", {"version": 12, "file": 99}, port=port)
         self.assertEqual((status, answer), (400, {"error": "Civitai no longer has this file under that version."}))
         for body in ({"version": 12}, {"version": 12, "file": 0}):
-            self.assertEqual(self.ask("POST", "/civitai/download", body, port=port), (400, {"error": "main.safetensors is there already; NyxDiffusion does not write over a file."}))
+            self.assertEqual(self.ask("POST", "/civitai/download", body, port=port), (400, {"error": "The folder has main.safetensors already; NyxDiffusion does not write over a file."}))
 
     def test_model_054_a_folder_with_a_dot_keeps_its_name(self):
         """[MODEL-054] What stood after the last dot was cut to 12 signs, and a second folder made."""

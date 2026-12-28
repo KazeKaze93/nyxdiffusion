@@ -6704,6 +6704,20 @@
   "The core could not load NyxDiffusion: the lines above say why.": "Ядро не смогло загрузить NyxDiffusion: причина в строках выше.",
   "The uv tool or the list of NyxDiffusion's Python packages is missing: reinstall NyxDiffusion.": "Нет программы uv или списка пакетов Python для NyxDiffusion: переустановите NyxDiffusion.",
   "The uv tool could not be started: {0}.": "Не удалось запустить программу uv: {0}.",
-  "Made here": "Созданные здесь"
+  "Made here": "Созданные здесь",
+  "{0} is a v-prediction checkpoint and {1} is not marked as one: their merge usually gives washed-out or broken pictures. Compare before you save.": "{0} — чекпоинт с v-prediction, а {1} так не помечен: их слияние обычно даёт блёклые или испорченные картинки. Сравните, прежде чем сохранять.",
+  "ControlNet in use: {0}.": "ControlNet в работе: {0}.",
+  "ControlNet left out, their picture or model is not here: {0}.": "ControlNet пропущены, их картинки или модели здесь нет: {0}.",
+  "Found by its name and size, its contents were not compared: {0}.": "Найден по имени и размеру, содержимое не сверялось: {0}.",
+  "Its merge of checkpoints is not in it: save the merge to use it again.": "Слияния чекпоинтов в нём нет: чтобы повторить, сохраните само слияние.",
+  "Made on a merge that was not saved": "Сделано на слиянии, которое не сохранили",
+  "Made on a merge that was not saved, and is not in this recipe: {0}": "Сделано на слиянии, которое не сохранили и которого в этом рецепте нет: {0}",
+  "Not used, the file of that name here is another one: {0}.": "Не используется, здесь под этим именем другой файл: {0}.",
+  "Reference images in use: {0}.": "Референсы в работе: {0}.",
+  "Reference images left out, their picture or model is not here: {0}.": "Референсы пропущены, их картинки или модели здесь нет: {0}.",
+  "The folder has {0} already; NyxDiffusion does not write over a file.": "В папке уже есть {0}; NyxDiffusion не пишет поверх файла.",
+  "The LoRA {0} is not here: left out.": "LoRA {0} отсутствует и не будет использована.",
+  "the merge {0}": "слияние {0}",
+  "The prediction type set in Generate ({0}) is used in the trials only: the file keeps the one of the first checkpoint.": "Тип предсказания из «Генерации» ({0}) действует только в пробах: в файле останется тип первого чекпоинта."
  }
 }

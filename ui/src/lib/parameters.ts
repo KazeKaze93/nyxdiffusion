@@ -1,4 +1,5 @@
 import { t } from '@/lib/i18n'
+import { mergeWords } from '@/lib/merge'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
@@ -14,6 +15,7 @@ export function parametersOf(picture: Pick<Picture, 'params' | 'width' | 'height
     ['Seed', params.seed],
     ['Size', `${picture.width}x${picture.height}`],
     ['Model', params.model],
+    ['Merge', params.merge && JSON.stringify(mergeWords(params.merge, (text) => text))],
     ['Clip skip', params.clipSkip || undefined],
     ['VAE', params.vae],
   ]

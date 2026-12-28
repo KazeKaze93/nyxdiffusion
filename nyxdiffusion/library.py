@@ -39,7 +39,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, PngImagePlugin
 
-from . import seeds
+from . import merging, seeds
 from .shared import Guard
 
 THUMB_SIDE = 448           # the longer side of a sheet picture
@@ -1198,8 +1198,10 @@ def describe(params, size):
     """The generation parameters as the A1111 family writes them into a PNG."""
     parts = [("Steps", params.get("steps")), ("Sampler", params.get("sampler")), ("Schedule type", params.get("scheduler")),
              ("CFG scale", params.get("cfg")), ("Seed", params.get("seed")), ("Size", "%dx%d" % tuple(size)),
-             ("Model", params.get("model")), ("Clip skip", params.get("clipSkip") or None),
-             ("VAE", params.get("vae") or None)]
+             ("Model", params.get("model")),
+             # Made on a merge that was not saved: the model is its first checkpoint alone.
+             ("Merge", json.dumps(merging.short(params["merge"]), ensure_ascii=False) if params.get("merge") else None),
+             ("Clip skip", params.get("clipSkip") or None), ("VAE", params.get("vae") or None)]
     line = ", ".join("%s: %s" % (name, value) for name, value in parts if value not in (None, ""))
     text = str(params.get("prompt") or "")
     if params.get("negative"):

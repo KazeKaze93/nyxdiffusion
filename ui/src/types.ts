@@ -351,7 +351,7 @@ export interface RefPick {
  * each block of the UNet in place of r where given; the text encoder's share; LoRAs baked in. */
 /** What the engine says of checkpoints before a merge (web.py answer_merge_about). */
 export interface MergeAbout {
-  files: Record<string, { size: number; precision: string; loraSizes: Record<string, number> }>
+  files: Record<string, { size: number; precision: string; v?: boolean | null; loraSizes: Record<string, number> }>
   folder: string
   /** The folders of the models folder it can go to, '' the folder itself. */
   folders?: string[]
