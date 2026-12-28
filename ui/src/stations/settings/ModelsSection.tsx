@@ -18,7 +18,7 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Recognition'), note: t('Of the two that find text, one is enough.'), ids: ['text-light', 'text-full', 'tags', 'faces'] },
   { title: t('Animation'), ids: ['face'] },
   { title: t('Video'), note: t('The two share a text encoder and a VAE, which are downloaded once.'), ids: [...VIDEO_KITS] },
-  { title: t('Generation'), ids: ['control', 'transparent'] },
+  { title: t('Generation'), ids: ['control', 'transparent', 'krea-look', 'krea-pose'] },
   { title: t('Audio'), ids: [...SPEECH_KITS, 'speech-words', 'sound-effects'] },
 ]
 /** How many of the three columns a group takes, so that two small ones stand side by side. */

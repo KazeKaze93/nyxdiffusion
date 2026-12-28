@@ -2195,5 +2195,75 @@
     "sha256": "879db523c30d3b9017143d56705015e15a2cb5628762c11d086fed9538abd7fd"
    }
   ]
+ },
+ {
+  "id": "krea",
+  "name": "Krea 2 Turbo",
+  "license": "Krea 2 Community License",
+  "license_url": "https://huggingface.co/Comfy-Org/Krea-2/blob/588feaf955b08b9ac4723eeb751752ab045dba71/LICENSE.pdf",
+  "memory": 16,
+  "mirror": true,
+  "files": [
+   {
+    "repo": "Comfy-Org/Krea-2",
+    "rev": "588feaf955b08b9ac4723eeb751752ab045dba71",
+    "path": "text_encoders/qwen3vl_4b_fp8_scaled.safetensors",
+    "folder": "text_encoders",
+    "size": 5242467968,
+    "sha256": "54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094",
+    "also": [
+     4858559240,
+     8875719384
+    ]
+   },
+   {
+    "repo": "Comfy-Org/Krea-2",
+    "rev": "588feaf955b08b9ac4723eeb751752ab045dba71",
+    "path": "vae/qwen_image_vae.safetensors",
+    "folder": "vae",
+    "size": 253806246,
+    "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"
+   },
+   {
+    "repo": "Comfy-Org/Krea-2",
+    "rev": "588feaf955b08b9ac4723eeb751752ab045dba71",
+    "path": "diffusion_models/krea2_turbo_int8_convrot.safetensors",
+    "folder": "diffusion_models",
+    "size": 13492686496,
+    "sha256": "8e4eeda70dd5037ab1ba2bef6b417f9f901e26093117cf397f741fc1fdaaf3f1"
+   }
+  ]
+ },
+ {
+  "id": "krea-look",
+  "name": "Krea 2 Identity Edit V2",
+  "license": "Krea 2 Identity Edit V2 License (non-commercial)",
+  "license_url": "https://huggingface.co/conradlocke/krea2-identity-edit/blob/f33b26291c640e8ec50b0da420bfee3c9a660daa/LICENSE_V2.md",
+  "files": [
+   {
+    "repo": "conradlocke/krea2-identity-edit",
+    "rev": "f33b26291c640e8ec50b0da420bfee3c9a660daa",
+    "path": "krea2_identity_edit_v2_r64.safetensors",
+    "folder": "loras",
+    "size": 457140008,
+    "sha256": "2b35d52aec027fa627fd0b98adff405ee030edecbb816608ed7fc445a69a756b"
+   }
+  ]
+ },
+ {
+  "id": "krea-pose",
+  "name": "Krea 2 OpenPose",
+  "license": "Apache-2.0",
+  "mirror": true,
+  "files": [
+   {
+    "repo": "thedeoxen/Krea-2-pose-controlnet",
+    "rev": "1da9762ca46e6c9e4014b309bf0147889f10982a",
+    "path": "krea2_turbo_openpose_controlnet.safetensors",
+    "folder": "loras",
+    "size": 228587504,
+    "sha256": "0ddc3aafce4abdf7af3309b2f00c1bacdf15df1f2b4fb7adc9ff71795da90ecf"
+   }
+  ]
  }
 ]

@@ -44,6 +44,9 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'video-picture': { title: t('Video from a picture'), about: t('Wan 2.2 14B: starts on your picture, ends on it, or goes from one to another. With fast LoRAs for drafts.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
   photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
+  krea: { title: t('Large, for detail and style'), about: t('Pictures from a detailed description, photographed or drawn, with readable lettering in them.') },
+  'krea-look': { title: t('Krea 2: follow a person'), about: t('The person or the face of a reference image, for Krea 2. Not for commercial use.') },
+  'krea-pose': { title: t('Krea 2: follow a pose'), about: t('The pose of a reference image, for Krea 2.') },
   light: { title: t('For weaker video cards'), about: t('The smallest download. Draws and paints in many styles, at a smaller size.') },
 }
 
@@ -57,7 +60,7 @@ export const SPEECH_KITS = ['speech', 'speech-supertonic', 'speech-omnivoice', '
 export const VIDEO_KITS = ['video-words', 'video-picture'] as const satisfies readonly KitId[]
 
 /** The models offered while there is none, in this order (Compose, Starters). */
-export const STARTERS = ['anime', 'photo', 'edit', 'light'] as const satisfies readonly KitId[]
+export const STARTERS = ['anime', 'photo', 'krea', 'edit', 'light'] as const satisfies readonly KitId[]
 export type StarterId = (typeof STARTERS)[number]
 /** What a set is for as a model to start with, where a tool names it otherwise. */
 export const STARTER_WORDS: Partial<Record<KitId, { title: string; about: string }>> = {

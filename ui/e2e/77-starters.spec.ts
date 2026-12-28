@@ -19,6 +19,7 @@ class Start {
     { id: 'edit', name: 'FLUX.2 klein 4B', license: 'Apache-2.0', files: [this.shared, file('klein.safetensors', 7 * GB)] },
     { id: 'anime', name: 'Animagine XL 4.0', license: 'OpenRAIL++', files: [file('anime.safetensors', 6 * GB)] },
     { id: 'photo', name: 'Z-Image Turbo', license: 'Apache-2.0', files: [this.shared, file('zimage.safetensors', 6 * GB)] },
+    { id: 'krea', name: 'Krea 2 Turbo', license: 'Krea 2 Community License', files: [file('krea2.safetensors', 13 * GB)] },
     { id: 'light', name: 'DreamShaper 8', license: 'other', files: [file('dream.safetensors', 2 * GB)] },
   ]
 
@@ -71,10 +72,10 @@ const start = async (page: Page, state: Start) => {
 }
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
-test('no model: four are offered with a picture, the size and the licence; one that came ends it', async ({ page }) => {
+test('no model: five are offered with a picture, the size and the licence; one that came ends it', async ({ page }) => {
   const state = new Start()
   await start(page, state)
-  await expect(offer(page).locator('[data-starter]')).toHaveCount(4)
+  await expect(offer(page).locator('[data-starter]')).toHaveCount(5)
   await expect(card(page, 'anime')).toContainText('Animagine XL 4.0 · 1 file · 6.0 GB · licence OpenRAIL++')
   await expect(card(page, 'edit')).toContainText('Fast, and edits pictures')
   await expect(card(page, 'light').getByRole('link', { name: 'licence on its page' })).toHaveAttribute('href', /dream\.safetensors$/)
@@ -143,7 +144,7 @@ test('Settings keeps them apart from the models of the tools', async ({ page }) 
   expect(await main.locator('[data-kit]').evaluateAll((all) => all.map((one) => one.getAttribute('data-kit')))).toEqual(['colour', 'edit'])
   await main.getByRole('button', { name: 'Catalog › Where to start' }).click()
   await expect(page.getByRole('tab', { name: 'Where to start' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('region', { name: 'Where to start' }).locator('[data-starter]')).toHaveCount(4)
+  await expect(page.getByRole('region', { name: 'Where to start' }).locator('[data-starter]')).toHaveCount(5)
 })
 
 test('[FIRST-002] Results without a model lead to a model, not to a prompt', async ({ page }) => {
@@ -156,7 +157,7 @@ test('[FIRST-002] Results without a model lead to a model, not to a prompt', asy
   await expect(page.getByText('There is no model yet')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Write a prompt' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Choose a model', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Where to start' }).locator('[data-starter]')).toHaveCount(4)
+  await expect(page.getByRole('region', { name: 'Where to start' }).locator('[data-starter]')).toHaveCount(5)
   // Asked for once: the next opening of the Catalog is the person's own.
   await page.getByRole('tab', { name: 'Hugging Face' }).click()
   await goTo(page, 'Generate')

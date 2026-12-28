@@ -318,7 +318,7 @@ class RegionsTest(unittest.TestCase):
             return real(*args, **kwargs)
 
         with mock.patch.object(regions, "JointRegions", side_effect=record):
-            for family, strength in (("anima", 0.0), ("zimage", 0.5), ("flux2klein", 0.5)):
+            for family, strength in (("anima", 0.0), ("zimage", 0.5), ("flux2klein", 0.5), ("krea2", 0.5)):
                 ComfyHost._joint_regional(family, Patcher(), conditioning("a"), conditioning(""), given, 64, 64, conditioning)
                 self.assertEqual(made["strength"], strength, family)
 

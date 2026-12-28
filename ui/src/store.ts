@@ -1256,6 +1256,7 @@ ${one.name}`, one])) } }))
         if (arrived.some((job) => job.kind === 'kit')) {
           await get().readKits()
           await get().reloadOptions()
+          void get().loadReferences() // a set may be what a model follows references by
           void get().readModels('checkpoints', true).catch(() => undefined)
         }
         if (arrived.some((job) => job.kind !== 'kit') && before.length) {

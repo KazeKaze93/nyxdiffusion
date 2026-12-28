@@ -242,6 +242,7 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(sampling.slg_blocks(blocks, "anima", on["slg"]), ("blocks", [15, 16, 17]))
         self.assertEqual(sampling.slg_blocks(blocks, "zimage", dict(on["slg"], block=2, count=1)), ("layers", [2]))
         self.assertEqual(sampling.slg_blocks(blocks, "flux2klein", on["slg"]), ("single_block", [7, 8, 9]))
+        self.assertEqual(sampling.slg_blocks(blocks, "krea2", on["slg"]), ("blocks", [14, 15, 16]))
         with self.assertRaises(RuntimeError):
             sampling.slg_blocks(blocks, "anima", dict(on["slg"], block=26))   # 26 to 28 of 28
         with self.assertRaises(RuntimeError):

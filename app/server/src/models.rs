@@ -230,6 +230,8 @@ fn base_by_tensors(names: &[String]) -> &'static str {
             // Wan, a whole model or a LoRA: its layers are q, k, v, o, where Anima's are q_proj, k_proj.
             (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v|o|k_img|v_img)\.", "Video"),
             (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
+            // Krea 2, a whole model or a LoRA, by its own names or those of diffusers (text_fusion, attn.to_gate).
+            (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
             (r"double_stream_modulation_img", "FLUX.2"),
             (r"(^|\.)double_blocks\.\d+\..*single_blocks|^single_blocks\.", "FLUX.1"),
             (r"cap_embedder|context_refiner", "Z-Image"),
@@ -256,6 +258,7 @@ fn base_of(meta: &Map<String, Value>) -> &'static str {
         &TABLE,
         &[
             (VIDEO, "Video"),
+            (r"krea.?2", "Krea 2"),
             (r"flux.?2", "FLUX.2"),
             (r"flux", "FLUX.1"),
             (r"z.?image", "Z-Image"),
@@ -1077,6 +1080,12 @@ mod tests {
         }
         assert_eq!(said("ss_sd_model_name", "swan_2_sdxl.safetensors"), "SDXL", "a word that only ends so");
         assert_eq!(base(&["transformer_blocks.0.img_mlp.gate_up.weight"]), "Qwen-Image 2.1");
+        for krea in ["txtfusion.projector.weight", "diffusion_model.blocks.0.attn.wq.lora_A.weight", "transformer.text_fusion.projector.lora_A.weight",
+                     "lora_unet_blocks_0_attn_wv.lora_down.weight", "diffusion_model.blocks.0.attn.to_gate.lora_A.weight"] {
+            assert_eq!(base(&[krea]), "Krea 2", "{krea}");
+        }
+        assert_ne!(base(&["blocks.0.attn.to_gate_compress.weight"]), "Krea 2");
+        assert_eq!(said("modelspec.architecture", "krea2/lora"), "Krea 2");
         assert_eq!(base(&["conditioner.embedders.1.model.ln_final.weight", "model.diffusion_model.out.0.weight"]), "SDXL");
     }
 

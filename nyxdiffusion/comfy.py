@@ -106,6 +106,13 @@ FAMILIES = {
                     "encoder": ("qwen3vl_8b",), "clip_type": "qwen_image", "vae": ("qwen_image_2.1_vae",),
                     "defaults": {"steps": 25, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
                     "named": [("turbo", {"steps": 8, "cfg": 1.0})]},
+    # Krea 2: its words go in through a fusion of 12 layers of Qwen3-VL 4B (txtfusion). Turbo as its
+    # template; most of what is made from Krea 2 is made from Turbo, so a file that does not say is
+    # taken for it. Raw as its card, whose CFG of 3.5 is 4.5 here: Krea counts it from 0.
+    "krea2": {"tell": [("txtfusion.projector.weight", None), ("blocks.0.attn.wq.weight", None)],
+              "encoder": ("qwen3vl_4b",), "clip_type": "krea2", "vae": ("qwen_image_vae",),
+              "defaults": {"steps": 8, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
+              "named": [(word, {"steps": 52, "cfg": 4.5}) for word in ("_raw", "-raw", "2raw")] + [("turbo", {"steps": 8, "cfg": 1.0})]},
 }  # type: Dict[str, Dict[str, Any]]
 # What follows a pose with an Anima model: a control patch (LLLite) that takes any guide.
 ANIMA_CONTROL = ("lllite", "any")
@@ -380,18 +387,28 @@ def split_loras(prompt):
 
 
 # The families whose joint attention parts of the frame are put on (_joint_regional).
-REGION_FAMILIES = ("anima", "zimage", "flux2klein")
+REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2")
 # The families of models that change a picture as words say, the picture read as their reference
 # (ComfyUI's ReferenceLatent): FLUX.2 Klein; Qwen-Image 2.1, whose text encoder sees them too.
 EDIT_FAMILIES = ("flux2klein", "qwenimage21")
+# The families that read a reference picture beside the words, not by an adapter in the model's
+# attention: those, and Krea 2, which was not taught to and does it by a LoRA (KREA_LOOK).
+READING_FAMILIES = EDIT_FAMILIES + ("krea2",)
 # The kinds of a reference that follow someone: all of the picture, or the face cut out of it.
 LOOKS = ("character", "face")
+# What Krea 2 follows a reference picture by: a LoRA each, told by the start of its name (the newest
+# version and the smallest file of it first). For a person conradlocke's Identity Edit, for a pose
+# thedeoxen's OpenPose. Both read the picture twice, by the text encoder and as a reference latent.
+KREA_LOOK = ("krea2_identity_edit_v2_r64", "krea2_identity_edit_v2", "krea2_identity_edit")
+KREA_POSE = ("krea2_turbo_openpose", "krea2_openpose", "krea2-openpose")
+# The longest side of the picture the text encoder is shown for each, as they were taught.
+KREA_SEEN = {"look": 768, "pose": 384}
 # What the models of EDIT_FAMILIES are told of the pictures they read beside a drawing: without
 # it they may take them for pictures to change. The page shows it under the reference.
 LOOK_WORDS = {1: "The person is the one in the reference image.", 2: "The person is the one in the reference images."}
 # The flow families a request's "shift" goes to, with the shift ComfyUI gives them (its
 # supported_models' sampling_settings). FLUX.2 has a schedule of its own by size instead.
-SHIFTS = {"anima": 3.0, "zimage": 3.0}
+SHIFTS = {"anima": 3.0, "zimage": 3.0, "krea2": 3.16}  # Krea 2: e to the 1.15 of its flow
 # A request's "prediction", for an SD 1.x or SDXL checkpoint: ModelSamplingDiscrete's sampling
 # and zero terminal SNR.
 PREDICTIONS = {"eps": ("eps", False), "v": ("v_prediction", False), "vz": ("v_prediction", True)}
@@ -539,16 +556,40 @@ def edit_pixels(picture, width, height):
     return torch.from_numpy(np.asarray(seen).astype(np.float32) / 255.0)[None]
 
 
+def edit_pixels_of(pixels, width, height):
+    """ComfyUI's IMAGE at another size; as it is when it has that one."""
+    if tuple(pixels.shape[1:3]) == (int(height), int(width)):
+        return pixels
+    import comfy.utils
+
+    return comfy.utils.common_upscale(pixels.movedim(-1, 1), int(width), int(height), "lanczos", "disabled").movedim(1, -1)
+
+
 def finish_size(width, height, scale, step=8):
     # type: (int, int, float, int) -> Tuple[int, int]
     """The size a picture is finished at: enlarged, each side a multiple of `step` (size_step)."""
     return max(64, int(round(width * scale / step)) * step), max(64, int(round(height * scale / step)) * step)
 
 
+def krea_beside(given):
+    # type: (Dict[str, Any]) -> Dict[str, Any]
+    """A patch of Krea 2 (post_input): the reference pictures stand to the right of the picture
+    drawn, one after another, instead of on it. Their places alone say so to the model."""
+    lengths = given["transformer_options"].get("reference_image_num_tokens") or []
+    ids = given["img_ids"].clone()
+    at = ids.shape[1] - sum(lengths)
+    edge = float(ids[:, :at, 2].max()) + 1.0
+    for length in lengths:
+        ids[:, at:at + length, 2] += edge
+        edge = float(ids[:, at:at + length, 2].max()) + 1.0
+        at += length
+    return dict(given, img_ids=ids)
+
+
 def size_step(family):
     # type: (Optional[str]) -> int
     """The pixels of one cell of a family's latent: a side between two would be cut."""
-    return 16 if family in EDIT_FAMILIES else 8
+    return 16 if family in READING_FAMILIES else 8
 
 
 # Schedules ComfyUI has as nodes that give the sigmas, not as names KSampler takes:
@@ -1923,6 +1964,15 @@ class ComfyHost(Host):
             # Read whole, beside the drawing: there is no share of the steps to weigh.
             told = {"with": "the model's own reading of reference pictures", "weight": False, "words": LOOK_WORDS[1]}
             return [dict(told, kind=kind) for kind in LOOKS]
+        if family == "krea2":
+            ways = []
+            pose, look = self._krea_lora("pose"), self._krea_lora("look")
+            if pose and POSE_NODE in mappings:
+                ways.append({"kind": "pose", "with": "DWPose with %s" % pose})
+            if look:
+                told = {"with": "the LoRA %s" % look, "weight": False, "words": LOOK_WORDS[1]}
+                ways += [dict(told, kind=kind) for kind in LOOKS]
+            return ways
         if family:
             return []
         ways = []
@@ -3939,6 +3989,43 @@ class ComfyHost(Host):
                     clip.add_patches(patches, weight * share)
         return model, clip
 
+    @staticmethod
+    def _krea_lora(what):
+        # type: (str) -> Optional[str]
+        """The LoRA Krea 2 follows a person ("look") or a pose ("pose") by; None: not on disk."""
+        return part_named(_files("loras"), KREA_POSE if what == "pose" else KREA_LOOK)
+
+    @staticmethod
+    def _krea_seen(clip, text, pictures, what):
+        """The words encoded with the pictures they are about, for a LoRA of Krea 2: as the nodes
+        those LoRAs were taught for do it (comfyui-krea2edit, ComfyUI-Krea2-Ostris-Edit)."""
+        import comfy.utils
+        from comfy.text_encoders.krea2 import KREA2_TEMPLATE
+
+        from . import prompt_syntax
+
+        shown = []
+        for one in pictures:
+            side = one.movedim(-1, 1)
+            share = min(1.0, KREA_SEEN[what] / float(max(side.shape[2:])))
+            height, width = [max(16, int(round(length * share))) for length in side.shape[2:]]
+            shown.append(comfy.utils.common_upscale(side, width, height, "area", "disabled").movedim(1, -1)[..., :3])
+        mark = "<|vision_start|><|image_pad|><|vision_end|>"
+        before = "Picture 1: " + mark if what == "pose" else mark * len(shown)
+        return clip.encode_from_tokens_scheduled(clip.tokenize(before + prompt_syntax._plain(text), images=shown, llama_template=KREA2_TEMPLATE))
+
+    def _krea_look(self, model, tags):
+        """Krea 2 with its LoRA for a person, the reference pictures set beside the picture drawn
+        and not under it: under it the frame of the reference comes over with the person."""
+        name = self._krea_lora("look")
+        if name is None:
+            raise RuntimeError("Krea 2 can no longer follow a person. It needs the LoRA krea2_identity_edit in the loras folder.")
+        if lora_name(name).lower() not in [tag.lower() for tag, _ in tags]:  # twice, it draws noise
+            model = self._with_loras(model, None, [(lora_name(name), 1.0)])[0]
+        model = model.clone()
+        model.set_model_post_input_patch(krea_beside)
+        return model
+
     def _reading(self, looks, clip, vae, prompt, negative, positive, negative_c, family):
         """(positive, negative) with the reference pictures `looks` read beside the drawing, the way
         the family's own template does: FLUX.2 Klein as latents; Qwen-Image 2.1 by its text
@@ -3951,6 +4038,10 @@ class ComfyHost(Host):
 
             images = dict(("image_%d" % (place + 1), edit_pixels(one["image"], *one["image"].size)) for place, one in enumerate(looks))
             seen = _v3(nodes_qwen.TextEncodeQwenImage21, clip, prompt, negative, vae, 1024, images)[:2]
+        elif family == "krea2":
+            pixels = [edit_pixels(one["image"], *edit_size(*one["image"].size)) for one in looks]
+            read = {"reference_latents": [vae.encode(one) for one in pixels], "reference_latents_method": "index"}
+            seen = tuple(node_helpers.conditioning_set_values(self._krea_seen(clip, words, pixels, "look"), read) for words in (prompt, negative))
         else:
             read = [vae.encode(edit_pixels(one["image"], *edit_size(*one["image"].size))) for one in looks]
             seen = tuple(node_helpers.conditioning_set_values(one, {"reference_latents": read}, append=True) for one in (positive, negative_c))
@@ -3973,7 +4064,7 @@ class ComfyHost(Host):
         theirs elsewhere (_like, _like_anima)."""
         checkpoint = self._checkpoint_for(request_model)
         family = self.family(checkpoint)
-        looks = (looks or []) if family in EDIT_FAMILIES else []
+        looks = (looks or []) if family in READING_FAMILIES else []
         if looks:
             prompt = "%s %s" % (prompt.rstrip(), LOOK_WORDS[min(2, len(looks))])
         model, clip, vae = self._models(checkpoint)
@@ -3982,8 +4073,10 @@ class ComfyHost(Host):
         bare = clip
         model, (positive, negative_c) = self._worded(model, clip, prompt, negative, steps)
         if looks:
-            if family == "qwenimage21":  # its encoder reads the pictures with the words, under the same LoRAs
+            if family in ("qwenimage21", "krea2"):  # its encoder reads the pictures with the words, under the same LoRAs
                 bare = self._with_loras(None, clip, split_loras(prompt)[1])[1]
+            if family == "krea2":
+                model = self._krea_look(model, split_loras(prompt)[1])
             positive, negative_c = self._reading(looks, bare, vae, split_loras(prompt)[0], split_loras(negative)[0], positive, negative_c, family)
         return model, vae, positive, negative_c
 
@@ -4058,7 +4151,7 @@ class ComfyHost(Host):
 
         name = self._checkpoint_for(request.get("model"))
         if self.family(name) and self.family(name) not in REGION_FAMILIES:
-            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image and FLUX.2 Klein for now, not on %s." % name)
+            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.2 Klein and Krea 2 for now, not on %s." % name)
         _, clip, _ = self._models(name)
         from . import lora_steps
 
@@ -4248,7 +4341,7 @@ class ComfyHost(Host):
 
         positive = over_steps(0, positive, given["prompts"])
         negative = over_steps(1, negative, given["negatives"])
-        # The picture is cut into tokens of 16 × 16 pixels in all three; Z-Image pads their count.
+        # The picture is cut into tokens of 16 × 16 pixels in all of them; Z-Image pads their count.
         rows, columns = int(math.ceil(height / 16.0)), int(math.ceil(width / 16.0))
         tokens = rows * columns
         if family == "zimage":
@@ -4569,7 +4662,7 @@ class ComfyHost(Host):
         from .tools.anatomy import passes as P
 
         model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
-        if self.family(self._checkpoint_for(checkpoint)) in EDIT_FAMILIES:
+        if self.family(self._checkpoint_for(checkpoint)) in READING_FAMILIES:
             looks = None  # read with the words
         if settings.get("sampling"):
             model = sampling.apply(model, settings["sampling"], node=self._node, empty=lambda: self._empty(checkpoint),
@@ -4704,6 +4797,38 @@ class ComfyHost(Host):
         skeleton = self._skeleton(node, reference, width, height)
         return nodes.ControlNetApplyAdvanced().apply_controlnet(
             positive, negative, self._control(name, "skeleton"), skeleton, float(reference["weight"]), 0.0, 1.0, vae=vae)[:2]
+
+    def _posed_krea(self, model, prompt, negative, vae, reference, width, height, request, references):
+        """(model, positive, negative) of Krea 2 made to follow a pose: its skeleton, read by the
+        DWPose node or set by hand, given to the model as a reference picture under its LoRA for
+        poses, whose strength is the weight. The skeleton's tokens are told as clean ones
+        ("index_timestep_zero"), as the LoRA was taught."""
+        import node_helpers
+        import numpy as np
+        import torch
+
+        from . import lora_steps, pose_edit
+
+        name = self._krea_lora("pose")
+        node = (_node_mappings() or {}).get(POSE_NODE)
+        if name is None or (node is None and reference.get("pose") is None):
+            raise RuntimeError("Krea 2 can no longer follow a pose. It needs the LoRA krea2_turbo_openpose_controlnet in the loras folder.")
+        if request.get("regions"):
+            raise RuntimeError("Krea 2 cannot follow a pose together with regions: remove one of them.")
+        if len(references) > 1:
+            raise RuntimeError("Krea 2 follows a pose alone, without other references: keep the pose or the others.")
+        if reference.get("pose") is not None:
+            drawn = np.asarray(pose_edit.draw(reference["pose"], width, height), dtype=np.float32) / 255.0
+            skeleton = torch.from_numpy(drawn)[None]
+        else:
+            skeleton = self._skeleton(node, reference, width, height)
+        steps = int(request.get("steps") or 25)
+        text, tags = split_loras(lora_steps.flat(prompt, steps))
+        clip = self._with_loras(None, self._models(self._checkpoint_for(request.get("model")))[1], tags)[1]
+        model = self._with_loras(model, None, [(lora_name(name), float(reference["weight"]))])[0]
+        read = {"reference_latents": [vae.encode(edit_pixels_of(skeleton, width, height))], "reference_latents_method": "index_timestep_zero"}
+        return (model,) + tuple(node_helpers.conditioning_set_values(self._krea_seen(clip, words, [skeleton], "pose"), read)
+                                for words in (text, split_loras(lora_steps.flat(negative, steps))[0]))
 
     def _posed_anima(self, model, reference, width, height):
         """An Anima model made to follow the figure of a reference picture: the edges of the
@@ -5243,7 +5368,7 @@ class ComfyHost(Host):
         looks = [one for one in references if one["kind"] in LOOKS]
         model, vae, positive, negative = self._conditioning(request.get("model"), words["prompt"], words["negative"],
                                                             request.get("steps") or 25, request.get("mix"), looks)
-        if family in EDIT_FAMILIES:
+        if family in READING_FAMILIES:
             looks = []  # read with the words
         model, positive, negative = self._regional(model, positive, negative, request, width, height)
         encoded = sampling.run_pass("conditioning", chosen, {"positive": positive, "negative": negative}, ctx)
@@ -5256,6 +5381,8 @@ class ComfyHost(Host):
         for one in references:
             if one["kind"] == "pose" and family == "anima":
                 model = self._posed_anima(model, one, width, height)
+            elif one["kind"] == "pose" and family == "krea2":
+                model, positive, negative = self._posed_krea(model, words["prompt"], words["negative"], vae, one, width, height, request, references)
             elif one["kind"] == "pose":
                 positive, negative = self._posed(positive, negative, vae, one, width, height)
         if request.get("_controls"):
@@ -5541,7 +5668,7 @@ class ComfyHost(Host):
             looks = [one for one in params.get("_references") or [] if one["kind"] in LOOKS] if not how.get("tiles") else []
             model, vae, positive, negative = self._conditioning(params.get("model"), str(params.get("prompt") or ""),
                                                                 str(params.get("negative") or ""), request["steps"], params.get("mix"), looks)
-            if self.family(self._checkpoint_for(params.get("model"))) in EDIT_FAMILIES:
+            if self.family(self._checkpoint_for(params.get("model"))) in READING_FAMILIES:
                 looks = []  # read with the words
             # A picture made with regions is finished with them.
             model, positive, negative = self._regional(model, positive, negative, params, width, height)
@@ -5557,6 +5684,9 @@ class ComfyHost(Host):
                 for one in poses:
                     if family == "anima":
                         model = self._posed_anima(model, one, width, height)
+                    elif family == "krea2":
+                        model, positive, negative = self._posed_krea(model, str(params.get("prompt") or ""), str(params.get("negative") or ""), vae,
+                                                                     one, width, height, params, params.get("_references") or [])
                     else:
                         positive, negative = self._posed(positive, negative, vae, one, width, height)
             # The pose guides of the request, with all their own settings ("_controls" opened by
@@ -5637,7 +5767,7 @@ class ComfyHost(Host):
         # made to follow: followed inside the spot by the model's own attention, or by Anima's adapter.
         looks = how.get("looks") or None
         if looks:
-            if self.family(self._checkpoint_for(params.get("model"))) not in ((None, "anima") + EDIT_FAMILIES if how.get("looks_own") else (None,)):
+            if self.family(self._checkpoint_for(params.get("model"))) not in ((None, "anima") + READING_FAMILIES if how.get("looks_own") else (None,)):
                 raise RuntimeError("Face replacement works with SD 1.5 and SDXL checkpoints only.")
             sheet = None  # turbo's engine does not take the reference beside the picture
 

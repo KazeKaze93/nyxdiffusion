@@ -4,6 +4,8 @@ const KNOWN: [RegExp, (found: RegExpMatchArray) => string][] = [
   [/flux[-_. ]?2.*klein/i, () => 'FLUX.2 Klein'],
   [/flux.*kontext/i, () => 'FLUX.1 Kontext'],
   [/qwen.*image.*edit[-_ ]?(\d{4})?/i, (found) => `Qwen-Image-Edit${found[1] ? ` ${found[1]}` : ''}`],
+  [/krea[-_ ]?2.*raw/i, () => 'Krea 2 Raw'],
+  [/krea[-_ ]?2.*turbo/i, () => 'Krea 2 Turbo'],
   [/ic[-_]?light.*fbc/i, () => 'IC-Light FBC'],
   [/ic[-_]?light.*fc/i, () => 'IC-Light FC'],
   [/promax/i, () => 'ControlNet Union ProMax'],

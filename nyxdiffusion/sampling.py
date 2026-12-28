@@ -179,7 +179,7 @@ FAMILY_ONLY = {"nag": ("flux2klein",)}  # type: Dict[str, Tuple[str, ...]]
 # skipping three blocks was found harmless at the default scale. Anima has 40
 # blocks; Z-Image 30, falling apart from 4 and from 14 at scale 3, whole from 7; Klein's are
 # its 20 single-stream blocks (the 4B).
-SLG_FIRST = {"anima": 15, "zimage": 7, "flux2klein": 7}
+SLG_FIRST = {"anima": 15, "zimage": 7, "flux2klein": 7, "krea2": 14}
 
 
 # Options added by add-ons, by name: {"label", "module", "kind" (a core node) or "patch"
@@ -506,10 +506,10 @@ def slg_blocks(diffusion, family, settings):
     # type: (Any, str, Dict[str, Any]) -> Tuple[str, List[int]]
     """Which blocks skip-layer guidance skips: (where they are, their numbers). Where is
     "single_block" for FLUX.2 Klein (skipped through ComfyUI's "dit" replace patches), else the
-    name of the model's own list of blocks: "blocks" (Anima), "layers" (Z-Image)."""
-    where = {"anima": "blocks", "zimage": "layers", "flux2klein": "single_blocks"}.get(family)
+    name of the model's own list of blocks: "blocks" (Anima, Krea 2), "layers" (Z-Image)."""
+    where = {"anima": "blocks", "zimage": "layers", "flux2klein": "single_blocks", "krea2": "blocks"}.get(family)
     if where is None:
-        raise RuntimeError("Skip-layer guidance works on Anima, Z-Image and FLUX.2 Klein only.")
+        raise RuntimeError("Skip-layer guidance works on Anima, Z-Image, FLUX.2 Klein and Krea 2 only.")
     total = len(getattr(diffusion, where, None) or [])
     first = settings["block"] if settings["block"] >= 0 else SLG_FIRST[family]
     numbers = list(range(first, first + settings["count"]))
@@ -764,7 +764,7 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
             continue
         if name == "slg":
             if not family or helpers is None or "patch_replace" not in helpers:
-                raise RuntimeError("Skip-layer guidance works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein) on ComfyUI only.")
+                raise RuntimeError("Skip-layer guidance works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein, Krea 2) on ComfyUI only.")
             model = slg_patch(model, options[name], family, helpers)
             continue
         if module is None:
