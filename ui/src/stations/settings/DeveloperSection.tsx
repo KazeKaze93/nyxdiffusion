@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Copy, FolderOpen, RotateCw } from 'lucide-react'
+import { Copy, FolderOpen, MessageSquareWarning, RotateCw } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -10,12 +10,13 @@ import { DEBUG_KEY } from '@/stations/letter/store'
 import { fail, useStore } from '@/store'
 import type { EngineAbout } from '@/types'
 
-import { desktopInvoke } from '@/lib/desktop'
+import { desktopInvoke, reportProblem } from '@/lib/desktop'
 import type { UpdateView } from './UpdatesSection'
 
 /** Diagnostics: what the program runs on, its logs, and a report to send. */
 export function DeveloperSection() {
   const invoke = desktopInvoke()
+  const report = reportProblem()
   const kits = useStore((state) => state.kits)
   const [pages, setPages] = useState(() => window.localStorage.getItem(DEBUG_KEY) === '1')
   const [version, setVersion] = useState('')
@@ -76,6 +77,7 @@ export function DeveloperSection() {
           ))}
         </dl>
         <div className="flex flex-wrap gap-2">
+          {report && <Button variant="outline" onClick={() => void report().catch(fail)}><MessageSquareWarning aria-hidden /> {t('Report a problem…')}</Button>}
           <Button variant="outline" onClick={() => void copy()}><Copy aria-hidden /> {t('Copy the report')}</Button>
           {invoke && (
             <Button variant="outline" onClick={() => void invoke('open_logs').catch((error) => useStore.setState({ notice: '', error: String(error) }))}><FolderOpen aria-hidden /> {t('Open the folder of the logs')}</Button>

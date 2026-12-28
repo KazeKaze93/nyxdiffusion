@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 use crate::civitai::{self, truthy, Done, Trouble};
 use crate::library::{self, Library};
 use crate::png_read::{latin1, pixels, texts_of};
-use crate::py;
+use crate::{proxy, py};
 
 pub const MCP: &str = "https://mcp.civitai.com/mcp";
 /// Where the MCP server is looked for instead (a stand-in's address in the tests).
@@ -242,7 +242,7 @@ impl Mcp {
         }
         let body = serde_json::to_vec(message).unwrap_or_default();
         let request = request.body(Full::new(Bytes::from(body))).map_err(reach)?;
-        let answer = tokio::time::timeout(TIMEOUT, civitai::client().request(request)).await.map_err(|_| reach("timed out"))?.map_err(reach)?;
+        let answer = tokio::time::timeout(TIMEOUT, civitai::client().request(request)).await.map_err(|_| reach("timed out"))?.map_err(|error| proxy::said(&error, "Civitai's MCP server").map_or_else(|| reach(error), Trouble::Away))?;
         let status = answer.status();
         if !status.is_success() {
             // A redirect too: the request is not posted on elsewhere.

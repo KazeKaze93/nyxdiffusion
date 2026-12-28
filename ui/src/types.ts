@@ -1694,6 +1694,17 @@ export interface SiteAccount {
   name: string
 }
 
+export type ProxyMode = 'system' | 'own' | 'off'
+
+/** The proxy chosen: whether a password is kept, never which; and what the system has. */
+export interface ProxyState {
+  mode: ProxyMode
+  address: string
+  name: string
+  password: boolean
+  system: { address: string; from: '' | 'windows' | 'environment'; script: boolean }
+}
+
 export interface CivitaiKey {
   set: boolean
   from: '' | 'file' | 'environment'

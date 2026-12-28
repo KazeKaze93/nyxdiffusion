@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 import { useSayPlace } from '@/lib/headerPlace'
 import { useStore } from '@/store'
 import type { SavedSetup, Setup } from '@/types'
+import { ConnectionSection } from './ConnectionSection'
 import { DeveloperSection } from './DeveloperSection'
 import { FontsSection } from './FontsSection'
 import { LookSection } from './LookSection'
@@ -651,6 +652,8 @@ export function SettingsView() {
               <TransferSection />
             ) : section === 'storage' ? (
               <StorageSection />
+            ) : section === 'connection' ? (
+              <ConnectionSection />
             ) : section === 'sounds' ? (
               <SoundsSection />
             ) : section === 'updates' ? (
