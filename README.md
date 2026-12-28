@@ -488,7 +488,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 
 - **Civitai**: words or a pasted link; base model, type, period, author, tag. Adult models and previews are hidden unless `Adult models` is on. A model's page has its versions, files, trigger words and examples; `Use these settings` fills the form.
 - **Hugging Face**: words or `owner/name`; a model's files are listed and each goes into the folder it belongs to, checked by its sha256.
-- **Downloads** go one at a time into your model folders. A file Civitai's scan did not pass is marked. A language model of no use here is said to be one.
+- **Downloads** go one at a time into your model folders. One that broke off goes on from where it stood when you ask for the file again, also after a restart, wherever the whole file can be checked at the end. A file Civitai's scan did not pass is marked. A language model of no use here is said to be one.
 - **Updates**: `Look for newer versions` sends the hashes of your files to Civitai, only when you press it.
 - **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment; one pasted on the page goes first. A key goes only to the site it was given for, over https; the engine and add-ons do not get it.
 - **Posting**: `Post a draft to Civitai…` in the tray's menu. Publishing stays on Civitai's site.
