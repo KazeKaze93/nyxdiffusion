@@ -101,7 +101,7 @@ MOST_APART = 2 ** 32 - 1  # the largest seed of those with an engine of their ow
 HEARING = "hearing"  # the name of the one that writes down what is said (speech_cpp.HEARING)
 
 MAX_COUNT = 64           # sounds of one sheet
-MAX_TEXT = 4000
+MAX_TEXT = 4000          # of a description and of the words of a song
 MAX_SPEECH = 10000       # characters said in one go: about ten minutes
 MAX_VOICE = 500
 WORDS_SECONDS = 30    # the longest sample whose words are of use: all of it is listened to (speech.SAMPLE_SECONDS)
@@ -316,4 +316,4 @@ def options(models, hearing=False):
                             "voices": list(parts.get("voices") or []), "lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT, "hearing": hearing,
-            "mostSpeech": MAX_SPEECH}
+            "mostSpeech": MAX_SPEECH, "mostText": MAX_TEXT}

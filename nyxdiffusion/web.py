@@ -3947,6 +3947,10 @@ class Works(object):
             wrong = self._words_of(request)
             if wrong:
                 return 400, {"error": wrong}
+        elif len(str(body.get("prompt"))) > audio.MAX_TEXT:
+            return 400, {"error": "The description is longer than %d characters: shorten it." % audio.MAX_TEXT}
+        elif audio.FAMILIES[models[name]]["lyrics"] and len(str(body.get("lyrics") or "")) > audio.MAX_TEXT:
+            return 400, {"error": "The words of the song are longer than %d characters: shorten them." % audio.MAX_TEXT}
         elif audio.unspoken(request):
             return 400, {"error": "This model understands English and Chinese only: describe the sound in one of them."}
         request["sheet"] = uuid.uuid4().hex

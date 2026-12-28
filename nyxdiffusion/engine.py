@@ -351,7 +351,7 @@ def main(argv=None):
             from comfy import model_management
 
             model_management.unload_all_models()
-            host.rest()
+            host.rest(wait=False)
         except Exception:
             pass
     sys.stdout.flush()
