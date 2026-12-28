@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -5830,16 +5830,11 @@ def lettering_routes(lettering, works):
         return next((one for one in found if os.path.isfile(one)), path)
 
     def export(body):
-        """The page written, and where the comic keeps the picture of each panel: {"kept": {panel: path}}."""
-        status, done = lettering.answer_page_export(body, pages_root)
-        if status == 200 and done.get("edit"):
-            with open(done["edit"], encoding="utf-8") as handle:
-                kept = json.load(handle)
-            panels = kept["page"]["panels"]
-            keep_more(done["edit"], kept, body["doc"].get("print"), lettering.get_session(str(body.get("session") or "")))
-            folder = os.path.dirname(done["edit"])
-            done["kept"] = dict((ident, os.path.normpath(os.path.join(folder, fill["source"]))) for ident, fill in panels.items())
-        return status, done
+        """The page written beside and put in its place whole (nyxdiffusion.comic_pages)."""
+        def finish(path, kept):
+            keep_more(path, kept, body["doc"].get("print"), lettering.get_session(str(body.get("session") or "")))
+
+        return comic_pages.export(lettering, body or {}, pages_root, finish)
 
     def thumb(parts):
         session = lettering.get_session(parts["id"])

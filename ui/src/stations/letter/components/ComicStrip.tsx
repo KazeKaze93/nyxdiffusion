@@ -8,7 +8,7 @@ import { useStore as useWorks } from '@/store'
 
 import { api, type SliceSettings } from '../api'
 import { PRINT_DPI } from '../pageLayout'
-import { comicPages, folderName, pageChanged, useStore } from '../store'
+import { comicNamed, comicPages, folderName, pageChanged, useStore } from '../store'
 import type { ComicPageEntry } from '../types'
 import { Button } from './controls'
 import { SlicesDialog } from './SlicesDialog'
@@ -138,7 +138,7 @@ function ComicName() {
             className={`flex items-center gap-1.5 p-1 ${names.length ? 'mt-1 border-t border-border pt-2' : ''}`}
             onSubmit={(event) => {
               event.preventDefault()
-              if (name.trim()) choose(folderName(name))
+              if (name.trim()) choose(comicNamed(comics ?? [], name))
             }}
           >
             <input
