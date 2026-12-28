@@ -277,3 +277,92 @@ test('[GEN-092] the pinned batch beside the others where there is room, over the
   await expect(edge).toBeHidden()
   await request.post('/nyxdiffusion/library/pin', { data: { sheet: '' } })
 })
+
+const list = (page: Page) => page.getByRole('navigation', { name: 'Style packs' })
+const prompt = (page: Page) => page.locator('#compose-prompt')
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const FOLD_LIST = 'Fold the list away'
+const FOLD_PROMPT = 'Fold the prompt and settings away'
+const SHOW_LIST = 'Show the list'
+const SHOW_PROMPT = 'Show the prompt and settings'
+
+test('[UI-110] the list and the prompt fold away each by itself, apart for styles and for results, and stay so after a restart', async ({ page }) => {
+  await open(page)
+  const middle = async () => (await page.locator('[data-middle]').boundingBox())!.width
+  const wide = await middle()
+  await button(page, FOLD_LIST).click()
+  await expect(list(page)).toBeHidden()
+  await expect(prompt(page)).toBeVisible()
+  expect(await middle()).toBeGreaterThan(wide + 100)
+  // The results have both, until they are folded there.
+  await results(page)
+  await expect(list(page)).toBeVisible()
+  await button(page, FOLD_PROMPT).click()
+  await expect(prompt(page)).toBeHidden()
+  await expect(list(page)).toBeVisible()
+  await page.reload()
+  await results(page)
+  await expect(prompt(page)).toBeHidden()
+  await expect(list(page)).toBeVisible()
+  await page.getByRole('radio', { name: /^Styles/ }).click()
+  await expect(prompt(page)).toBeVisible()
+  await expect(list(page)).toBeHidden()
+  await button(page, SHOW_LIST).click()
+  await expect(list(page)).toBeVisible()
+  expect(await middle()).toBe(wide)
+  // What is kept and cannot be read folds nothing.
+  for (const bad of ['{broken', '7', '{"styles":3,"results":{"left":"yes"}}']) {
+    await page.evaluate((value) => localStorage.setItem('nyxdiffusion.sidePanels', value), bad)
+    await page.reload()
+    await expect(list(page)).toBeVisible()
+    await expect(prompt(page)).toBeVisible()
+  }
+})
+
+test('[UI-111] what was typed and scrolled stays in a folded panel; the keyboard keeps its place, and Tab only moves on', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 520 })
+  await open(page)
+  await prompt(page).fill('a lighthouse')
+  await prompt(page).press('Tab')
+  await expect(prompt(page)).toBeVisible()
+  await expect(prompt(page)).not.toBeFocused()
+  const scrolled = () => list(page).evaluate((nav) => nav.scrollTop)
+  await list(page).evaluate((nav) => nav.scrollTo(0, 30))
+  await expect.poll(scrolled).toBe(30)
+  // The button is at hand however far the list is scrolled.
+  await expect(button(page, FOLD_LIST)).toBeInViewport({ ratio: 1 })
+  await button(page, FOLD_LIST).press('Enter')
+  await expect(button(page, SHOW_LIST)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(button(page, FOLD_LIST)).toBeFocused()
+  expect(await scrolled()).toBe(30)
+  await button(page, FOLD_PROMPT).press('Space')
+  await expect(button(page, SHOW_PROMPT)).toBeFocused()
+  await expect(prompt(page)).toBeHidden()
+  await button(page, SHOW_PROMPT).press('Space')
+  await expect(prompt(page)).toHaveValue('a lighthouse')
+  // Both away, the smallest window still holds everything without a scroll to the side.
+  await button(page, FOLD_LIST).click()
+  await button(page, FOLD_PROMPT).click()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('[UI-112] with the prompt folded away one still generates; without a prompt the button says why, and "Write a prompt" brings the field back', async ({ page, request }) => {
+  await open(page)
+  await results(page)
+  const clear = page.getByRole('button', { name: 'Clear results' })
+  if (await clear.count()) await clear.click()
+  await button(page, FOLD_PROMPT).click()
+  const strip = page.locator('[data-folded="right"]')
+  const make = strip.getByRole('button', { name: /^Generate/ })
+  await expect(make).toHaveAttribute('aria-disabled', 'true')
+  await expect(make).toHaveAttribute('title', /Write a prompt/)
+  await page.getByRole('button', { name: 'Write a prompt', exact: true }).click()
+  await expect(prompt(page)).toBeFocused()
+  await page.keyboard.type('a quiet harbour')
+  await button(page, FOLD_PROMPT).click()
+  const before = (await sheets(request))[0]?.id
+  await make.click()
+  await expect.poll(async () => (await sheets(request))[0]?.id, { timeout: 20_000 }).not.toBe(before)
+  await expect(page.locator('[data-sheet]').first()).toContainText('a quiet harbour')
+})

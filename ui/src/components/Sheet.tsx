@@ -31,7 +31,7 @@ import { keyOf } from '@/lib/keyOf'
 import { newestOf, savePictures } from '@/lib/saving'
 import { cn } from '@/lib/utils'
 import { TourHint, TourOffer } from '@/components/Tour'
-import { useTour } from '@/lib/tour'
+import { useTour, writePrompt } from '@/lib/tour'
 import { batchBlock, clearable, hiddenInUse, modelOf, requestBlock, resetHidden, sendable, useStore, type TileSize } from '@/store'
 import { shortName } from '@/lib/loras'
 import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, arranged, columnsOf, type RequestGroup } from '@/lib/layout'
@@ -1403,7 +1403,7 @@ function NothingYet() {
             </Button>
           ) : (
             // The prompt has one field, in the panel at the right: the way there.
-            <Button onClick={() => document.getElementById('compose-prompt')?.focus()}>{t('Write a prompt')}</Button>
+            <Button onClick={writePrompt}>{t('Write a prompt')}</Button>
           )}
           {toStyles}
         </div>

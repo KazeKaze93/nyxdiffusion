@@ -6572,6 +6572,11 @@
   "Width of the pinned batch": "Ширина закреплённого батча",
   "New batches will appear here, beside the pinned one.": "Новые батчи появятся здесь, рядом с закреплённым.",
   "Pinned batch": "Закреплённый батч",
-  "Say which batch to pin.": "Укажите, какой батч закрепить."
+  "Say which batch to pin.": "Укажите, какой батч закрепить.",
+  "Show the list": "Показать список",
+  "{0}. Styles and Results each remember this.": "{0}. Для стилей и для результатов запоминается отдельно.",
+  "Show the prompt and settings": "Показать промпт и настройки",
+  "Fold the prompt and settings away": "Свернуть промпт и настройки",
+  "Fold the list away": "Свернуть список"
  }
 }

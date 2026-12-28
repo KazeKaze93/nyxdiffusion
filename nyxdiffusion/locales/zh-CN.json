@@ -6572,6 +6572,11 @@
   "Width of the pinned batch": "固定批次的宽度",
   "New batches will appear here, beside the pinned one.": "新的批次会出现在这里，在固定的批次旁边。",
   "Pinned batch": "固定的批次",
-  "Say which batch to pin.": "请指明要固定的批次。"
+  "Say which batch to pin.": "请指明要固定的批次。",
+  "Show the list": "显示列表",
+  "{0}. Styles and Results each remember this.": "{0}。样式页和结果页会分别记住。",
+  "Show the prompt and settings": "显示提示词和设置",
+  "Fold the prompt and settings away": "收起提示词和设置",
+  "Fold the list away": "收起列表"
  }
 }

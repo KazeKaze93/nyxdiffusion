@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { api } from '@/api'
 import { LINES, madeFor } from '@/lib/loras'
 import { onSaved, SENT, type SavedFile } from '@/lib/saving'
+import { foldPanel } from '@/lib/sidePanels'
 import { useStore } from '@/store'
 import type { Job } from '@/types'
 
@@ -95,12 +96,23 @@ let before = new Set<string>()
 
 const focusSoon = (selector: string, tries = 20) => {
   const found = document.querySelector<HTMLElement>(selector)
-  if (found) found.focus()
+  // One in a panel that is only just unfolding is there and takes no focus yet.
+  if (found?.getClientRects().length) found.focus()
   else if (tries) window.setTimeout(() => focusSoon(selector, tries - 1), 50)
 }
 
 /** The prompt's field on Generate. */
 export const PROMPT = '#compose-prompt'
+
+/** The panel with the prompt, unfolded when it was folded away: a hint in it is to be seen. */
+const unfoldPrompt = () => foldPanel(useStore.getState().middle, 'right', false)
+
+/** To the prompt's field, from another place of Generate. */
+export function writePrompt() {
+  unfoldPrompt()
+  useStore.getState().setOpenPanel('form', false)
+  focusSoon(PROMPT)
+}
 
 export function beginTour(offered = false) {
   const state = useStore.getState()
@@ -111,6 +123,7 @@ export function beginTour(offered = false) {
   // Again and without a model: where the models to start with are.
   if (none && !offered) state.setMiddle('styles')
   state.setOpenPanel('form', false)
+  unfoldPrompt()
   if (!none) focusSoon(PROMPT)
 }
 
@@ -127,11 +140,11 @@ export function toPrompt() {
   put({ at: 'prompt' })
   const state = useStore.getState()
   if (state.station !== 'compose') state.goTo('compose')
-  state.setOpenPanel('form', false)
-  focusSoon(PROMPT)
+  writePrompt()
 }
 export function toGenerate() {
   put({ at: 'generate' })
+  unfoldPrompt()
   focusSoon('[data-tour="generate"]')
 }
 export const toSave = () => put({ at: 'save' })

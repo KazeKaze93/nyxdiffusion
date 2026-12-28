@@ -120,7 +120,7 @@ Point at a setting, and the foot of its panel explains it.
 
 ![Generate: the list of models and styles, the styles as tiles, the prompt and settings at the right](docs/images/compose.jpg)
 
-The middle shows the `Styles` to choose from or the `Results`; the prompt and settings stay at the right.
+The middle shows the `Styles` to choose from or the `Results`; the prompt and settings stay at the right. The list and the panel at the right each fold away by the button in their heading; `Styles` and `Results` remember this apart, and nothing typed is lost. With the panel folded, a small `Generate` stays at the edge.
 
 ### Styles
 
