@@ -26,9 +26,9 @@ AllowSkipFiles off
 !macroend
 
 ; By number: this file is read before the languages are loaded. English first, it is the default.
-LangString nyxStays 1033 "The program will be removed. What is yours stays in the folder below: Library (pictures, styles, keys of the sites), Engine, Logs and the settings. Models are not touched. The box removes only the data of the program's window."
-LangString nyxStays 1049 "Программа будет удалена. Всё ваше останется в папке ниже: Library (картинки, стили, ключи сайтов), Engine, Logs и настройки. Модели не затрагиваются. Галочка удаляет только данные окна программы."
-LangString nyxStays 2052 "程序将被删除。您的内容会保留在下面的文件夹中：Library（图片、样式、网站密钥）、Engine、Logs 和设置。模型不受影响。勾选框只删除程序窗口的数据。"
+LangString nyxStays 1033 "The program will be removed. What is yours stays in the folder below: Library (pictures, styles, keys of the sites), Engine, Logs and the settings. A library you moved to another folder stays there. Models are not touched. The box removes only the data of the program's window."
+LangString nyxStays 1049 "Программа будет удалена. Всё ваше останется в папке ниже: Library (картинки, стили, ключи сайтов), Engine, Logs и настройки. Библиотека, перенесённая в другую папку, останется там. Модели не затрагиваются. Галочка удаляет только данные окна программы."
+LangString nyxStays 2052 "程序将被删除。您的内容会保留在下面的文件夹中：Library（图片、样式、网站密钥）、Engine、Logs 和设置。已移动到其他文件夹的图库会留在原处。模型不受影响。勾选框只删除程序窗口的数据。"
 LangString nyxPython 1033 "Also remove NyxDiffusion's own Python, about 5 GB?$\n$\n$INSTDIR\Engine\python$\n$\nIt holds only downloaded packages; a new install downloads them again. Your Library stays either way."
 LangString nyxPython 1049 "Удалить и собственный Python NyxDiffusion, около 5 ГБ?$\n$\n$INSTDIR\Engine\python$\n$\nВ нём только скачанные пакеты; при новой установке они скачаются заново. Папка Library останется в любом случае."
 LangString nyxPython 2052 "是否同时删除 NyxDiffusion 自带的 Python（约 5 GB）？$\n$\n$INSTDIR\Engine\python$\n$\n其中只有下载的软件包，重新安装时会再次下载。无论如何 Library 都会保留。"

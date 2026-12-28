@@ -12,6 +12,7 @@ mod engine;
 mod gpu;
 mod history;
 mod job;
+mod library;
 mod places;
 mod python;
 mod report;
@@ -91,6 +92,7 @@ pub struct AppState {
     words: Words,
     downloads: Arc<nyxd_server::downloads::Downloads>,
     repair: Mutex<Repair>,
+    library: library::Library,
 }
 
 /// Whether the user has still to be asked about an install that did not get to its end.
@@ -171,6 +173,10 @@ fn show_window(app: &AppHandle) {
 fn quit(app: &AppHandle) {
     let state = app.state::<AppState>();
     let words = &state.words;
+    if state.library.at_work() {
+        let text = words.tr("The library is being moved. Quitting stops that: the library stays whole in its old folder, and the next start offers to go on.");
+        return ask(app, words.tr("Quit NyxDiffusion?"), text, words.tr("Quit"), exit);
+    }
     let lost: Vec<String> = state.at_work().losses().into_iter().map(|loss| match loss {
         Loss::Job => words.tr("A job is still running. Quitting stops it, and what it has not made yet is lost."),
         Loss::Work => words.tr("A tool has unsaved work. Quitting will lose it."),
@@ -221,6 +227,9 @@ fn exit(app: &AppHandle) {
 fn ask_to_restart(app: &AppHandle, step: &'static str) {
     show_window(app);
     let state = app.state::<AppState>();
+    if state.library.run != library::Run::Usual {
+        return; // the window says what it waits for
+    }
     let words = &state.words;
     let lost: Vec<String> = state.at_work().losses().into_iter().filter_map(|loss| match loss {
         Loss::Job => Some(words.tr("A job is still running. Stopping the engine stops it, and what it has not made yet is lost.")),
@@ -317,6 +326,9 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
         return Err(detect::NOT_A_SOURCE.into());
     }
     let state = app.state::<AppState>();
+    if state.library.run != library::Run::Usual {
+        return Err("The library is not in its place yet.".into());
+    }
     let (mut saved, _) = settings::load(&state.places.settings).unwrap_or_default().migrated();
     saved.models.layout = layout.into();
     saved.models.root = models_root;
@@ -350,6 +362,9 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
 
 #[tauri::command]
 fn start_engine(app: AppHandle, state: tauri::State<AppState>) {
+    if state.library.run != library::Run::Usual {
+        return;
+    }
     let repair = {
         let mut repair = state.repair.lock().unwrap();
         let was = *repair;
@@ -869,6 +884,9 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             "pictures" => {
                 let state = app.state::<AppState>();
                 let folder = state.places.pictures();
+                if state.places.gone {
+                    return show_window(app);
+                }
                 let _ = std::fs::create_dir_all(&folder);
                 let _ = app.opener().open_path(folder.to_string_lossy(), None::<&str>);
             }
@@ -911,6 +929,9 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let places = Places::find(app.path().resource_dir().ok());
+            // First: it ends a move that was switched already, and says where the library is then.
+            let library = library::Library::new(places.gone, nyxd_server::moving::wish(&places.root));
+            let usual = library.run == library::Run::Usual;
             places.make();
             let words = Words::new(
                 places.code.join("nyxdiffusion").join("locales"),
@@ -928,7 +949,7 @@ fn main() {
                 places.note(&format!("update: the install of {version} did not get to its end"));
             }
             app.manage(update::Updates::new(&app.package_info().version.to_string(), can, saved.updates.look, unfinished.is_some()));
-            if can && saved.updates.look {
+            if can && saved.updates.look && usual {
                 // A little after the start, so the engine and the page come first.
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
@@ -936,8 +957,10 @@ fn main() {
                     tauri::async_runtime::block_on(look_for_update(&handle));
                 });
             }
-            let listener = std::net::TcpListener::bind(("127.0.0.1", engine::free_port(wanted)))?;
-            let page_port = listener.local_addr()?.port();
+            // Nothing opens a library that is moved or gone: the page's address is not taken either,
+            // so that the start after this one has it.
+            let listener = usual.then(|| std::net::TcpListener::bind(("127.0.0.1", engine::free_port(wanted)))).transpose()?;
+            let page_port = listener.as_ref().map_or(Ok(wanted), |listener| listener.local_addr().map(|address| address.port()))?;
             let worker = nyxd_server::Worker::default();
             // A key for this run: the server sends it to the engine, which takes nothing without it.
             let worker_key = nyxd_server::new_key();
@@ -951,12 +974,14 @@ fn main() {
                 style_grid: Some(places.tool_folders().style_grid),
             };
             let served = worker.clone();
-            tauri::async_runtime::spawn(async move {
-                if let Err(error) = nyxd_server::serve_std(listener, config, served).await {
-                    eprintln!("the app's server stopped: {error}");
-                }
-            });
-            places.note(&format!("started; root {} code {}, the page on port {page_port}", places.root.display(), places.code.display()));
+            if let Some(listener) = listener {
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = nyxd_server::serve_std(listener, config, served).await {
+                        eprintln!("the app's server stopped: {error}");
+                    }
+                });
+            }
+            places.note(&format!("started; root {} code {} library {} ({:?}), the page on port {page_port}", places.root.display(), places.code.display(), places.library.display(), library.run));
             app.manage(AppState {
                 places,
                 engine: Engine::new(worker, page_port, worker_key),
@@ -964,6 +989,7 @@ fn main() {
                 splash: Mutex::new(None),
                 words,
                 downloads,
+                library,
                 repair: Mutex::new(if unfinished.is_some() { Repair::ToAsk } else { Repair::Settled }),
             });
             app.manage(downloads::Downloads::default());
@@ -978,6 +1004,7 @@ fn main() {
                 })
                 .build()?;
             build_tray(app)?;
+            library::begin(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 if let Err(error) = fit_window(&window) {
                     app.state::<AppState>().places.note(&format!("the window could not be fitted to the screen: {error}"));
@@ -1020,7 +1047,17 @@ fn main() {
             update_state,
             update_check,
             update_install,
-            update_auto
+            update_auto,
+            library::library_state,
+            library::library_go,
+            library::library_stay,
+            library::library_again,
+            library::library_choose,
+            library::library_anew,
+            library::library_place,
+            library::library_look,
+            library::library_move,
+            library::library_remove_old
         ])
         .run(tauri::generate_context!())
         .expect("NyxDiffusion could not start");

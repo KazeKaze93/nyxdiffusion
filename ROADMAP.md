@@ -33,6 +33,4 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - A sound file of your own for each event
 
 ## Storage
-- Move the library to another folder or disk
 - Keep series for a number of days or up to a size
-- Clear temporary files and previews that can be made again; pictures, models and recipes are never touched

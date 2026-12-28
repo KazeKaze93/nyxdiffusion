@@ -131,6 +131,36 @@
         </div>
       </section>
 
+      <!-- The library on its way to another folder, a move that was broken off, or the library gone
+           from where it was moved to (src/library.rs): nothing else runs then. -->
+      <section id="library" aria-live="polite" hidden>
+        <h2 id="library-title"></h2>
+        <p class="lead" id="library-lead"></p>
+        <p class="error" id="library-error" role="alert" hidden></p>
+        <dl class="facts" id="library-facts">
+          <div><dt data-t>Old folder</dt><dd id="library-from"></dd></div>
+          <div><dt data-t>New folder</dt><dd id="library-to"></dd></div>
+        </dl>
+        <div id="library-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-labelledby="library-title">
+          <span class="step-line" id="library-line"><i></i></span>
+          <p class="hint" id="library-count"></p>
+        </div>
+        <div class="actions" id="library-actions">
+          <button type="button" class="primary" id="library-go" data-t>Go on</button>
+          <button type="button" class="primary" id="library-again" data-t>Look again</button>
+          <button type="button" class="quiet" id="library-choose" data-t>Choose its folder…</button>
+          <button type="button" class="quiet" id="library-stay" data-t>Stay in the old folder</button>
+          <button type="button" class="quiet" id="library-anew" data-t>Begin an empty library…</button>
+        </div>
+        <div id="library-sure" role="alertdialog" aria-labelledby="library-sure-text" hidden>
+          <p class="lead" id="library-sure-text" data-t>An empty library begins in the folder of the program. Nothing is deleted from the one that is missing, but it will not be opened until you choose it again.</p>
+          <div class="actions">
+            <button type="button" class="quiet" id="library-sure-no" data-t>Cancel</button>
+            <button type="button" class="quiet" id="library-sure-yes" data-t>Begin an empty library</button>
+          </div>
+        </div>
+      </section>
+
       <section id="console-box" class="console-box" hidden>
         <div class="bar">
           <span class="label" data-t>The log</span>

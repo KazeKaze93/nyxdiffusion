@@ -22,7 +22,7 @@ use crate::lockfile::Held;
 use crate::words::{plain, Words};
 
 mod adding;
-pub use adding::{beside_ending, Beside, chunk_of, describe, read_parameters, read_parameters_with_other, token, unquoted, CardOf, Keep, Made, CHUNK, THUMB_SIDE};
+pub use adding::{can_remake, beside_ending, Beside, chunk_of, describe, read_parameters, read_parameters_with_other, token, unquoted, CardOf, Keep, Made, CHUNK, THUMB_SIDE};
 
 pub const KEEP_SHEETS: usize = 12;
 pub const STATIONS: [&str; 4] = ["pick", "fix", "letter", "done"];
@@ -754,12 +754,14 @@ impl Library {
         if size != "thumb" && size != "full" {
             return Ok(None);
         }
-        self.with(|state| {
+        let found = self.with(|state| {
             let Some(rec) = state.live(id) else { return Ok(None) };
             let path = picture_file(&self.folder, id, size == "thumb");
             let early = rec.body.as_ref().is_some_and(|body| truthy(body.get("early")));
-            Ok(path.is_file().then_some((path, !early)))
-        })
+            Ok(Some((path, !early)))
+        })?;
+        // A small copy that was cleared is made again, outside of the library's lock.
+        Ok(found.filter(|(path, _)| path.is_file() || (size == "thumb" && adding::remake_thumb(&self.folder, id))))
     }
 
     /// The film (video), sound (audio) or mesh of a record still there.

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-place"
+description = "Enables the library_place command without any pre-configured scope."
+commands.allow = ["library_place"]
+
+[[permission]]
+identifier = "deny-library-place"
+description = "Denies the library_place command without any pre-configured scope."
+commands.deny = ["library_place"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-stay"
+description = "Enables the library_stay command without any pre-configured scope."
+commands.allow = ["library_stay"]
+
+[[permission]]
+identifier = "deny-library-stay"
+description = "Denies the library_stay command without any pre-configured scope."
+commands.deny = ["library_stay"]

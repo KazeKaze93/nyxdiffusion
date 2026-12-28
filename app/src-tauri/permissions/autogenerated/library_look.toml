@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-library-look"
+description = "Enables the library_look command without any pre-configured scope."
+commands.allow = ["library_look"]
+
+[[permission]]
+identifier = "deny-library-look"
+description = "Denies the library_look command without any pre-configured scope."
+commands.deny = ["library_look"]
