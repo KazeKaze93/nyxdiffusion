@@ -7,6 +7,8 @@ import type { Theme } from '@/lib/theme'
 import type { Box, Outfit } from '@/types'
 import type {
   EngineAbout,
+  ModelFolders,
+  ModelFoldersLook,
   TransferLook,
   TransferPart,
   StoragePart,
@@ -777,6 +779,16 @@ export const api = {
   meshes: () => get<{ sheets: Sheet[]; keep: number }>('/meshes'),
   makeMesh: (body: MeshAsked) => post<{ job: Job; sheet: string }>('/mesh', body),
   /** The host's models of a kind, with what their files say and NyxDiffusion's own note. */
+  /** Changes whenever a file of any kind of model came, went or was written. */
+  modelsRev: () => get<{ rev: string }>('/models/rev'),
+  /** One or several models into the Recycle Bin. `ask`: what has to be known before; `sure` answers the first, `forever` the second. */
+  deleteModels: (kind: ModelKind, files: string[], sure: boolean, forever: boolean) =>
+    post<{ ask?: { loaded?: string[]; folders?: string[]; forever?: string[]; bytes?: number }; deleted?: string[]; left?: string[]; binned?: boolean; undo?: string }>('/models/delete', { kind, files, sure, forever }),
+  restoreModels: (undo: string) => post<Record<string, never>>('/models/restore', { undo }),
+  modelFolders: () => get<ModelFolders>('/models/folders'),
+  lookModelFolder: (folder: string) => post<ModelFoldersLook>('/models/folders/look', { folder }),
+  addModelFolder: (folder: string, kind: string) => post<{ folder: string; models: number }>('/models/folders/add', { folder, kind }),
+  revealModel: (kind: ModelKind, file: string) => post<Record<string, never>>('/models/reveal', { kind, file }),
   models: (kind: ModelKind, query: { q?: string; favourites?: boolean; sort?: string } = {}) => {
     const params = new URLSearchParams({ kind })
     if (query.q) params.set('q', query.q)

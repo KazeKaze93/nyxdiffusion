@@ -42,6 +42,8 @@ export interface CanvasView {
   /** Where the picture's top left corner lies on the canvas (on each half of it, with two). */
   x: number
   y: number
+  /** The size of the canvas. */
+  room: { width: number; height: number }
   /** The picture's size on the screen. */
   shown: { width: number; height: number }
   /** For a box in the middle of the canvas: its size, and how far it is moved from there. */
@@ -62,16 +64,19 @@ export interface CanvasView {
 
 export function useCanvasView(
   size: { width: number; height: number } | null | undefined,
-  { pad = 16, columns = 1, grab = false }: {
+  { pad = 16, columns = 1, grab = false, whose }: {
     /** The room left around a fitted picture. */
     pad?: number
     /** Two pictures side by side, each with half of the canvas. */
     columns?: 1 | 2
     /** The left button moves the picture: a tool that does nothing with a press on it. */
     grab?: boolean
+    /** What is on the canvas, where it is not the picture of Fix (a comic page): another one starts fitted. */
+    whose?: string
   } = {},
 ): CanvasView {
-  const of = useStore((state) => state.fixing) ?? ''
+  const fixing = useStore((state) => state.fixing) ?? ''
+  const of = whose ?? fixing
   const kept = useHeldView()
   const held = kept.of === of ? kept : { of, scale: null, cx: 0.5, cy: 0.5 }
   const [element, setElement] = useState<HTMLDivElement | null>(null)
@@ -207,6 +212,7 @@ export function useCanvasView(
     fitted,
     x,
     y,
+    room,
     shown,
     style: { ...shown, transform: fitted ? undefined : `translate(${(0.5 - cx) * shown.width}px, ${(0.5 - cy) * shown.height}px)` },
     zoomBy: (factor) => zoomTo(scale * factor),

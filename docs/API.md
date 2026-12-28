@@ -34,6 +34,13 @@ The routes keep the names of the code: a sheet is a batch, a card a style, a ref
 | `GET /models` *server* | `kind` (`checkpoints`, `loras`, `embeddings`), `q`, `favourites=1`, `sort` (`used`, `picked`, `last`, `recent`) | The model files with what the files beside them say (preview, description, trigger words, weight, base, sha256, Civitai ids), `mine` (NyxDiffusion's own note) and, for checkpoints and LoRAs, `use` {`used`, `picked`, `last`} over the pictures of the sheets |
 | `GET /models/{kind}/picture` *server* | `file` | A model's preview picture, only from inside the model folders |
 | `POST /models/note` *server* | `kind`, `file`, any of `favourite`, `weight`, `triggers`, `note`, `defaults` (a checkpoint's steps, cfg, sampler, scheduler, width, height, scale, denoise, upscaler and `line`: NoobAI, Illustrious, Pony or Animagine) | Change NyxDiffusion's own note on a model; `null` takes one away. The model files are only read |
+| `GET /models/rev` *server* | | A word that changes when a model file comes, goes or changes; the page asks it when one comes back to the window |
+| `POST /models/delete` *server* | `kind`, `files`, `sure`, `forever` | Model files with their sidecar and preview into the bin: `deleted`, `left` (held by another program), `binned`, `undo`. Without `sure` a loaded model or a folder other programs read is asked about first: `ask` with `loaded`, `folders`; where no bin takes them `ask` has `forever` and `bytes`, and only `forever` deletes them |
+| `POST /models/restore` *server* | `undo` | What that deletion took, brought back |
+| `POST /models/reveal` *server* | `kind`, `file` | The file shown in the system's file manager |
+| `GET /models/folders` *server* | | The main `folder` of models and those `added`: `folder`, `there`, `kinds` (each `kind`, `models`) |
+| `POST /models/folders/look` *server* | `folder`, `kind` | What a folder holds before it is added: `layout`, `kinds`, `models`; nothing is changed |
+| `POST /models/folders/add` *server* | `folder`, `kind` (where the layout is not known) | Its models are listed from then on where they are; `POST /transfer/disconnect` takes the folder off |
 
 ## Civitai
 
@@ -43,7 +50,7 @@ The routes keep the names of the code: a sheet is a batch, a card a style, a ref
 | `GET /civitai/enums` *server* | | Civitai's own lists of `types` and `bases` (base models), read from it and kept a few minutes |
 | `GET /civitai/model` *server* | `id` | A model's versions, files, trigger words and example pictures with their settings as a request takes them |
 | `POST /civitai/download` *server* | `version`, `file`, `folder`, `replace` (`kind` and `file` of a model here), `sha256` | Download into the folder of the models for that kind, with a preview and a sidecar `.json`; the sha256 checked, nothing overwritten. A VAE, a text encoder or another part goes to the folder of its own kind, and what nothing here uses (a config, training data) to the user's Downloads. A `file` the version has not is refused; 0 or none is the main one. Refused as well with less free room than it needs. With `replace` the old model goes to the bin once the new one is here and whole, and its note, favourite and weight pass to the new one; where no bin takes it, it stays, and the job says where (`stayed`). With `sha256` it is the version's file of that hash and no other |
-| `GET /civitai/downloads` *server* | | The download queue: `jobs`, and `wanted`, the ids of the sets asked for that have not all come (`/kits/install`), kept over a restart. A download that was stopped with what came of it kept has `kept` |
+| `GET /civitai/downloads` *server* | | The download queue: `jobs`, and `wanted`, the ids of the sets asked for that have not all come (`/kits/install`), kept over a restart. A download that was stopped with what came of it kept has `kept`. A file whose header shows another kind has `takenFor` and lies in the folder of its own; `unfit` names the family of one that does not run |
 | `POST /civitai/downloads/cancel` *server* | the download | |
 | `POST /civitai/installed` *server* | `kind` | The installed models of a kind that Civitai knows by their sha256, and which have a newer version; `baseModel` of the one here and, under `about`, the model's `versions` (each `id`, `name`, `baseModel`, `published`, `size`, `file`, `picture`, `level`, `early`); `bin`: whether an old file goes to a bin here. Sends those sha256 to Civitai, only when asked |
 | `POST /civitai/fill` *server* | `kind`, `files` (up to 20) | What Civitai knows of these models put beside them where it is missing: a preview, trigger words, the family. Nothing that is there is changed. `filled`, `unknown`, `failed` |
@@ -259,6 +266,8 @@ Comic pages of Letter (`/nyxdiffusion/letter/page/...`) are the tool's own route
 - `GET comic/export?project=&as=print` *server*: the comic as an RGB PDF for a printer, each page with its `BleedBox` and `TrimBox`, an sRGB profile and JPEG pictures of quality 95 with full colour. Every page needs the same print size, `page.print` of its edit file: `{"trim": [mm, mm], "bleed": mm, "dpi": n}`; otherwise 400 names the pages. The header `x-nyxd-small`, `1:187,4:210`, tells the pages whose smallest picture comes to fewer dots an inch, and how many. `page/export` keeps `page.print`, and `print_dpi` beside it.
 - `GET /letter/font?name=` *server* gives a font's file by the name Letter's list gives it (`fonts.rs` names fonts as FreeType does for Pillow).
 - `page/specs` and `page/import` name a path on the engine's machine and are answered only from that machine.
+- `GET /letter/kept?id=` and `POST /letter/kept` (`id`, `at`, `kept`) *server*: what is lettered on a picture of the library, in `<id>.letter.json` beside it. `kept: null` takes it away; the newer `at` (ms) stays. `damaged` in the answer: the file cannot be read; the next save puts it aside as `<id>.letter-damaged.json`.
+- `POST /letter/comic/rename` (`project`, `name`), `copy` (`project`), `bin` (`project`), `unbin` (`undo`) and `tidy` (`project`) *server* change a comic as a whole; the answer's `project` is its name now. `bin` moves it to the Recycle Bin and answers with `undo` for `unbin`; the last five can be brought back until the program ends. `tidy` takes away the comic called `comic` when nothing is on its pages. A name taken is 409.
 - `POST /letter/page/keep` (`session`, `name`) is NyxDiffusion's own: the page becomes a new picture of its own, a sheet of one, picked and done.
 
 ## Adjust
@@ -420,6 +429,7 @@ For the engine and the server alone: each takes only the run's worker key (`x-ny
 | `GET /worker/addons/failed` | engine | `failed`: why each add-on that is on could not be loaded, or why one was switched off by itself |
 | `POST /worker/addons/stopped` | *server*, asked by the engine | `id`: the last engine ended while loading this add-on's code; it is switched off, its trust kept. `GET /options` names it as `stoppedAddons` until the next start |
 | `POST /worker/addons/changed` | engine | An add-on was switched, added or removed: what the add-ons give is loaded again; `failed` |
+| `POST /worker/models/what` | engine | `path`, `kind`: what a model file that has come is by its header: `kind` (the folder it belongs in, "" when not certain), `runs`, `called` (a family that does not run) |
 | `POST /worker/adjust/addon` | engine | The steps of add-ons of an Adjust stack on the picture the server has drawn the rest of: `plane` (float32 RGB, little-endian, base64), `w`, `h`, `steps`, `seed`, `full`, `scale`; the `plane` back the same way, or `error` |
 | `POST /worker/colour` | engine | Fix's Colour (see Fix) |
 | `POST /worker/depth` | engine | `{id}`: the picture's depth by the host's first depth reader, near bright, a grey PNG in base64 of its size, and `by`; `map` null when there is no depth reader. 404 for a picture not in the library |

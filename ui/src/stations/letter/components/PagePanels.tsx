@@ -53,7 +53,10 @@ function PanelBox({ id, number, rect, fill, scale, picked }: { id: string; numbe
     const element = box.current
     if (!element || !fill) return
     const wheel = (event: WheelEvent) => {
+      // With Ctrl it is the page's own zoom, as everywhere beside a panel with an image.
+      if (event.ctrlKey || event.metaKey) return
       event.preventDefault()
+      event.stopPropagation()
       const now = latest.current ?? { cx: fill.cx, cy: fill.cy, zoom: fill.zoom }
       const crop = viewCrop([fill.width, fill.height], [panelW, panelH], now)
       const bounds = element.getBoundingClientRect()

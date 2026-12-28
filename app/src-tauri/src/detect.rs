@@ -45,15 +45,7 @@ pub fn source_kind(folder: &Path) -> Option<&'static str> {
 /// "stability-matrix" (StableDiffusion, Lora, ...) or "comfyui" (checkpoints, loras,
 /// diffusion_models, ...); None when it is none of them.
 pub fn model_layout(folder: &Path) -> Option<&'static str> {
-    if transfer::is_models(folder) && !folder.join("StableDiffusion").is_dir() {
-        Some("webui")
-    } else if ["StableDiffusion", "Lora", "DiffusionModels"].iter().any(|name| folder.join(name).is_dir()) {
-        Some("stability-matrix")
-    } else if ["checkpoints", "loras", "diffusion_models", "unet"].iter().any(|name| folder.join(name).is_dir()) {
-        Some("comfyui")
-    } else {
-        None
-    }
+    nyxd_server::model_folders::layout(folder)
 }
 
 /// What a system leaves in a folder nobody has put anything into.

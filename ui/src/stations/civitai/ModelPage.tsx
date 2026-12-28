@@ -3,13 +3,14 @@ import { ChevronRight, Download, ExternalLink } from 'lucide-react'
 
 import { api } from '@/api'
 import { Select } from '@/components/ui/controls'
-import { EXAMPLE_WIDTH, FOLDER_WORDS, settingsRows, sized, shortCount, shortSize, typeWord } from '@/lib/civitai'
+import { EXAMPLE_WIDTH, FOLDER_WORDS, RUNS, settingsRows, sized, shortCount, shortSize, typeWord } from '@/lib/civitai'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiFile, CivitaiModel, CivitaiVersion, FileKind, ModelEntry } from '@/types'
 
 import { BORDERED, QUIET_LINK } from './CivitaiStation'
 import { useHoverClip } from './HoverClip'
+import { familyOfBase, partWords, unfit, unfitWhy } from '@/lib/runs'
 import { t } from '@/lib/i18n'
 
 /* The right column of the Civitai station: a model's page, its
@@ -67,6 +68,9 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
   ].filter(Boolean)
   const files = [...(current?.files ?? [])].sort((a, b) => Number(b.primary) - Number(a.primary))
   const description = current?.description || model.description
+  const family = RUNS.includes(model.type) ? familyOfBase(current?.baseModel) : null
+  const how = unfit(family, current?.kind !== 'diffusion_models')
+  const parts = current?.kind === 'checkpoints' || current?.kind === 'diffusion_models' ? partWords(family) : ''
 
   return (
     <>
@@ -172,6 +176,8 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
         </div>
       )}
 
+      {family && how && <p role="note" className="text-xs leading-snug text-warning">{unfitWhy(family, how)}</p>}
+      {parts && <p className="text-xs leading-snug text-muted-foreground">{t('It is made of parts and needs these too, if you do not have them yet: {0}.', parts)}</p>}
       {current && <Files version={current} files={files} index={index} />}
 
       {description && (

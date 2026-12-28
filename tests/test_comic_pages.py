@@ -67,6 +67,20 @@ class ComicPagesTest(unittest.TestCase):
             self.assertEqual(json.load(handle)["page"]["number"], 2)
         self.assertTrue(os.path.isfile(saved["kept"]["1"]))
 
+    def test_a_page_keeps_the_look_it_was_made_with(self):
+        """[LETTER-037] The file of a page had no font, colour or mood: it opened in those of the day."""
+        page = self.page("red")
+        look = {"font": "A font that is gone", "sfx_color": "#ff0000", "spill": False, "sfx_size": 9.5, "odd": ["x"]}
+        page["lettering"] = {"pins": {}, "regions": [], "settings": look}
+        self.assertEqual(self.save(page, "Book", fresh=True)[0], 200)
+        load = self.routes[("POST", "/letter/page/load")]
+        kept = {"font": "A font that is gone", "sfx_color": "#ff0000", "spill": False, "sfx_size": 9.5}
+        self.assertEqual(load({"project": "Book", "number": 1})[1]["lettering"]["settings"], kept)
+        for given in (None, "red", {}):
+            page["lettering"]["settings"] = given
+            self.assertEqual(self.save(page, "Book")[0], 200)
+            self.assertNotIn("settings", load({"project": "Book", "number": 1})[1]["lettering"])
+
     def test_a_new_page_goes_after_the_last_and_a_known_one_is_replaced(self):
         for colour, number in (("red", 1), ("green", 2), ("blue", 3)):
             self.assertEqual(self.save(self.page(colour), "Book", fresh=True)[1]["number"], number)

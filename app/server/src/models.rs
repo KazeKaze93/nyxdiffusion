@@ -614,7 +614,7 @@ impl ModelIndex {
     }
 
     /// Where a model named by its file as list() gives it is; None for any other name.
-    fn model_path(&self, kind: &str, folders: &[String], file: &str) -> Option<PathBuf> {
+    pub fn model_path(&self, kind: &str, folders: &[String], file: &str) -> Option<PathBuf> {
         if !KINDS.contains(&kind) || file.is_empty() {
             return None;
         }

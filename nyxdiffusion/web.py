@@ -3700,6 +3700,13 @@ class Works(object):
         """For the app's server: the jobs this engine runs now, as they are, and the loaded checkpoint."""
         return 200, {"jobs": self.queue.live(), "model": self.host.model()}
 
+    def answer_worker_model(self, body):
+        """For the app's server: what a model file that has just come is, by its header."""
+        from . import what_model
+
+        body = body if isinstance(body, dict) else {}
+        return 200, what_model.what(str(body.get("path") or ""), str(body.get("kind") or ""))
+
     def answer_worker_addons_changed(self, _body=None):
         """For the app's server: an add-on was switched, added or removed: load again what the
         add-ons give (their sampling options and code, LUTs, fonts)."""
@@ -5790,6 +5797,7 @@ def routes(works, tools):
         ("POST", "/words/write-out", "json", works.answer_write_out),
         ("POST", "/fix/keep", "json", keep),
         ("GET", "/worker/addons/failed", "json", works.answer_worker_addons_failed),
+        ("POST", "/worker/models/what", "json", works.answer_worker_model),
         ("POST", "/worker/addons/changed", "json", works.answer_worker_addons_changed),
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
         ("POST", "/video", "json", works.answer_video),
@@ -5818,16 +5826,21 @@ def routes(works, tools):
     return found
 
 
-def keep_more(path, kept, size, session):
+def keep_more(path, kept, size, session, look=None):
     """What the tool does not know of a page, written into the file that opens it again: its print
     size, with the dots an inch its smallest picture comes to there (the tool knows pixels
-    alone), and the letters no font has, which its picture is without. A page with neither
-    keeps the file the tool wrote."""
+    alone), the letters no font has, which its picture is without, and the look it was made with
+    (`look`: fonts, colours, moods), so that it opens as it was made. A font is kept by its name
+    even when it is not here: it may come back. A page with none of these keeps the file the tool
+    wrote."""
     from .letter_fonts import left_out
 
     lost = left_out(kept.get("lettering") or {})
-    if not isinstance(size, dict) and not lost:
+    look = dict((key, value) for key, value in (look if isinstance(look, dict) else {}).items() if isinstance(value, (str, int, float, bool)))
+    if not isinstance(size, dict) and not lost and not look:
         return
+    if look:
+        kept.setdefault("lettering", {})["settings"] = look
     if lost:
         kept["left_out"] = lost
     if isinstance(size, dict):
@@ -5871,7 +5884,8 @@ def lettering_routes(lettering, works):
     def export(body):
         """The page written beside and put in its place whole (nyxdiffusion.comic_pages)."""
         def finish(path, kept):
-            keep_more(path, kept, body["doc"].get("print"), lettering.get_session(str(body.get("session") or "")))
+            lettered = body.get("lettering") if isinstance(body.get("lettering"), dict) else {}
+            keep_more(path, kept, body["doc"].get("print"), lettering.get_session(str(body.get("session") or "")), lettered.get("settings"))
 
         return comic_pages.export(lettering, body or {}, pages_root, finish)
 

@@ -350,15 +350,20 @@ impl Line {
 
     /// Whether a job that waits or runs was asked for with this picture, film, sound or model.
     pub fn uses(&self, id: &str) -> bool {
-        fn names(value: &Value, id: &str) -> bool {
+        self.asks(&|one| one == id)
+    }
+
+    /// Whether any text in what a job that waits or runs was asked for is one looked for.
+    pub fn asks(&self, wanted: &dyn Fn(&str) -> bool) -> bool {
+        fn any(value: &Value, wanted: &dyn Fn(&str) -> bool) -> bool {
             match value {
-                Value::String(one) => one == id,
-                Value::Array(all) => all.iter().any(|one| names(one, id)),
-                Value::Object(all) => all.values().any(|one| names(one, id)),
+                Value::String(one) => wanted(one),
+                Value::Array(all) => all.iter().any(|one| any(one, wanted)),
+                Value::Object(all) => all.values().any(|one| any(one, wanted)),
                 _ => false,
             }
         }
-        self.with(|jobs| jobs.iter().any(|job| !job.finished() && job.request.values().any(|value| names(value, id))))
+        self.with(|jobs| jobs.iter().any(|job| !job.finished() && job.request.values().any(|value| any(value, wanted))))
     }
 
     /// A remembered job by its id (`Queue.get`), as it is now.

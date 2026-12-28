@@ -177,6 +177,8 @@ The line above the button opens them: the prompt's side turns into a panel with 
 `Checkpoints`, `LoRAs` and `Embeddings` at the top of the list on `Generate` open the models of your folder as tiles.
 
 - Search over names, trigger words and tags; filter by type (pictures, video, sound, 3D) and family; sort by folder, date or use. A press on a folder's name folds it. A click opens a model's details: its preview, description, trigger words, your note and, for a LoRA, its weight.
+- `Delete` in a model's details, or the Delete key, puts the file with its preview and its settings file into the Recycle Bin; `Undo` brings them back. Several are ticked with Ctrl or Shift and a click. A question comes first when the model is loaded or lies in a folder other programs read too, and a separate one where no bin takes it. `Show in folder` opens the file's place.
+- A model copied into the folder while the program is open is listed when you come back to the window. No restart is needed.
 - A LoRA made for another base than the checkpoint goes under `For other bases (`…`)`. `Family`, on an SDXL checkpoint, says which LoRAs fit it: NoobAI and Illustrious count as one, and you can write a name of your own.
 - A checkpoint's card says its family, its size, whether it is loaded, and how many pictures it made. The sliders on it choose it with its recommended settings: its own if it has any, else those usual for its family; `Undo` puts the form back.
 - A checkpoint can keep settings of its own, used whenever it is chosen.
@@ -377,9 +379,10 @@ The editor of [sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-letter
 - Double-click a bubble and type in it. The tools stand at the left: `Bubble`, `Caption`, `Effect`, `Brush`, `Eraser`. What is picked has its own settings at the right, and `Objects` lists everything on the picture.
 - `All text` sets fonts, colours, mood and edges for the whole picture, with ready looks for each kind of text.
 - `Keep` puts the lettered picture into the tray. Lettering always starts from the newest version with no lettering, so keeping again replaces the letters.
-- What was placed is kept in the browser for the last 40 pictures.
+- What was placed, and the look it has, is kept with the picture in the library: deleted with it, and back with Undo.
+- The wheel zooms the picture or the page, the middle button or `Space` moves it, `Fit` shows all of it. Over a panel the wheel zooms its image; with `Ctrl` it zooms the page.
 
-**Comics.** `Comic page` lays pictures of the tray, the library or your disk out in panels: ready layouts or panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions and a `Voice box` for someone outside the panel. A strip at the bottom holds the pages of a comic: add, reorder, copy, open again. `Export` gives the page as a PNG, or the whole comic as a CBZ or a ZIP of PNGs. For paper choose a size under `For print` in `Page`: US comic, manga B5, A5, A4, a square or your own, at 300 dpi with bleed. The line of the cut and the line text stays inside of are seen while you work and are never saved, and a picture too small for 300 dpi is named with the dpi it comes to. `PDF for print` is then an RGB file (sRGB) with the cut and the bleed marked in it for the printer. A page can also be built from a text spec in a folder.
+**Comics.** `Comic page` lays pictures of the tray, the library or your disk out in panels: ready layouts or panels cut by hand, each picture moved and zoomed in its panel, then bubbles, captions and a `Voice box` for someone outside the panel. A strip at the bottom holds the pages of a comic: add, reorder, copy, open again; the menu at its name renames, copies or deletes a whole comic, with Undo. Each page keeps the fonts and colours it was made with, and a font that is gone is named. `Export` gives the page as a PNG, or the whole comic as a CBZ or a ZIP of PNGs. For paper choose a size under `For print` in `Page`: US comic, manga B5, A5, A4, a square or your own, at 300 dpi with bleed. The line of the cut and the line text stays inside of are seen while you work and are never saved, and a picture too small for 300 dpi is named with the dpi it comes to. `PDF for print` is then an RGB file (sRGB) with the cut and the bleed marked in it for the printer. A page can also be built from a text spec in a folder.
 
 Fonts come with the program (`fonts/bundled/`); put your own into `fonts/`, or install Google's in `Settings` › `Fonts`. Letters the chosen font lacks (Chinese, Japanese, Korean, signs) are drawn in a font of your system that has them; those no font has are left out and named.
 
@@ -472,7 +475,7 @@ Every picture has the same seed and settings and differs only by its place on on
 
 A recipe is a way of working kept as one file: the prompt, styles, model, LoRAs, settings, regions, ControlNet and references, Hires fix and, if you like, the plot's axes. You choose what it holds.
 
-- Save the current settings, or a picture's from the large view, its seed included. `Use` fills the form, `Use parts` only what you tick. Its row shows the author's example and the newest pictures made from it.
+- Save the current settings, or a picture's from the large view, its seed included. `Use` fills the form, `Use parts` only what you tick; Undo brings the whole form back. Its row shows the author's example and the newest pictures made from it.
 - `What it needs` says which models are missing and lets you choose others. A style someone does not have is written into the prompt; whatever was replaced is named.
 - `Hand over…` saves it as a `.nyxd.json` file: with an example picture (18+ can be marked, it then opens blurred), a note, the parts you tick and, if you want, the pictures the generation went by. Models go by name, size, hash and page, never as files; your folders and your name stay with you.
 - A `.nyxd.json` file dropped on the page is shown first: nothing is kept or changed until you press. Model files are told by their hash, so a renamed one is found and another file of the same name is not mistaken for it.
@@ -490,6 +493,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 
 - **Civitai**: words or a pasted link; base model, type, period, author, tag. Adult models and previews are hidden unless `Adult models` is on. A model's page has its versions, files, trigger words and examples; `Use these settings` fills the form.
 - **Hugging Face**: words or `owner/name`; a model's files are listed and each goes into the folder it belongs to, checked by its sha256.
+- A model of a family that is not put together here says `Does not run here` in the place of `Fits`; it can be downloaded all the same. For one loaded in parts the page names the text encoder and the VAE it needs. After a download the file's header is read: one of another kind goes to the folder of that kind, and one that will not run is named under `Downloads`.
 - **Downloads** go one at a time into your model folders. A file Civitai's scan did not pass is marked. A language model of no use here is said to be one.
 - **Updates**: `Look for newer versions` sends the hashes of your files to Civitai, only when you press it.
 - **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment; one pasted on the page goes first. A key goes only to the site it was given for, over https; the engine and add-ons do not get it.
@@ -512,6 +516,7 @@ Files go to a `NyxDiffusion` folder beside the models they were made from, with 
 - **Layouts**: `Standard`, `Minimal` and others made for drawing, comics, research or video; your own saved, handed on as a `.nyxd-setup.json` file. The logo opens the same list.
 - **Stations, `Fix tools`, `Generation settings`, `Generate panel`, `Anatomy panel`**: what is shown and in what order, with a preview beside it. The eye hides, a drag or the arrows move. A hidden field keeps its value, and the page says when one is in use.
 - **Optional models**: every set of files a tool needs, installed with one button.
+- **Model folders**: the main folder of models, and more beside it: a ComfyUI, an A1111, Forge or reForge, a folder on another disk. Their models are used where they are; adding a folder or taking it off moves and deletes nothing.
 - **Tag suggestions**: the tag lists, each switched on or off, one of them offered before the others if you like; add a tagcomplete `.csv` or fetch Danbooru's tags. Which goes first, tags, trigger words or styles, after how many letters they come, how many, and whether a tag is put in with spaces and a comma.
 - **Fonts**: Google's fonts shown in their own letters, with your own sample text and a filter for Cyrillic, and the weights and italics each family has. `Favourites` shows the ones you starred in one style, and only the ticked of them, to compare them; installed for Letter and Text.
 - **Sounds**: off at first; the volume, and each event by itself.
@@ -547,7 +552,7 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 | The logs of the window and the engine | `Logs` |
 | The app's settings: the folder of models, the port | `settings.toml` |
 | Your own fonts | `fonts/` |
-| What was written on Letter for each picture | The browser, for the last 40 pictures |
+| What was written on Letter for each picture | `<id>.letter.json` beside the picture in the library |
 | Comics | `letter/comic-pages/` of the data folder; the page being worked on is also kept in the browser |
 | LUTs taken in on Adjust | `luts/` of the data folder |
 | Your notes on models | `model-notes.json` of the data folder |
@@ -582,7 +587,7 @@ The library can be moved to another folder or disk in Settings, `Storage`, with 
 | The page looks old after an update | Hard-refresh the page (Ctrl+F5) |
 | `Fix` and `Letter` in the rail are grey | They work on a picked picture: pick one in the results first |
 | No `Details` in the settings of `Hires fix` | The `ultralytics` folders of the models have no file with `face`, `hand` or `ntd11` in its name |
-| The model list is empty | No checkpoint was found in the folder of models. Check the folder, or the links in it, in the settings from the tray icon, and restart the engine |
+| The model list is empty | No checkpoint was found in the folder of models. Check it in `Settings` › `Model folders`, or add the folder where yours are |
 | A LoRA is missing on the shelf | It is made for another base than the checkpoint: look under the models for other bases, or set the checkpoint's `Family` |
 | A reference kind is not offered | The model cannot follow it, or a file it needs is not on disk: see [docs/REFERENCES.md](docs/REFERENCES.md) |
 | A sampling option is not offered | The model or the request cannot take it: FreeU, SAG and PAG need a UNet model, SAG and PAG go without regions |
