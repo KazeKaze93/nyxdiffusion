@@ -77,7 +77,8 @@ impl Job {
     }
 
     /// What the list of the queue says of a job besides its description: the words it was asked
-    /// for with, as they were written, the size of its pictures, and whether it tries a merge.
+    /// for with, as they were written, the size of its pictures, and whether it is Merge's: a batch on a
+    /// merge not saved, or a comparison, which is made as a plot is.
     fn asked(&self) -> Map<String, Value> {
         let first = self.request.get("cells").and_then(|cells| cells.get(0)).and_then(Value::as_object).unwrap_or(&self.request);
         let own = first.get("own").and_then(Value::as_object);
@@ -85,7 +86,8 @@ impl Job {
         let words = written.filter_map(Value::as_str).map(str::trim).find(|words| !words.is_empty()).unwrap_or("");
         let mut said = Map::new();
         said.insert("words".into(), json!(words.chars().take(MOST_WORDS).collect::<String>()));
-        said.insert("tries".into(), json!(first.get("merge").is_some_and(|merge| crate::library::truthy(Some(merge)))));
+        let mark = if self.kind == "matrix" { "compare" } else { "merge" };
+        said.insert("tries".into(), json!(crate::library::truthy(first.get(mark))));
         for side in ["width", "height"] {
             if let Some(length) = first.get(side).filter(|length| length.is_number()) {
                 said.insert(side.into(), length.clone());
@@ -447,7 +449,7 @@ mod tests {
         of.as_object().cloned().unwrap_or_default()
     }
 
-    /// [GEN-099] Each job of the list has words of its own, as they were written.
+    /// [GEN-099] [PLOT-010] Each job of the list has words of its own, as they were written.
     #[test]
     fn a_job_is_told_with_its_own_words() {
         let line = Line::default();
@@ -462,6 +464,12 @@ mod tests {
         // A plot has them in its cells, a trial of a merge says what it is, a song may have only its words.
         let plot = words(asked(json!({"cells": [{"prompt": "x", "own": {"prompt": "a boat"}, "merge": {"a": "one"}}]})));
         assert_eq!((plot["words"].clone(), plot["tries"].clone()), (json!("a boat"), json!(true)));
+        // A comparison is made as a plot is and is Merge's, though its first picture is on no merge.
+        for (cell, of_merge) in [(json!({"prompt": "a boat", "compare": {"at": 0, "labels": ["A alone", "B alone"]}}), true), (json!({"prompt": "a boat", "matrix": {"x": 0}}), false)] {
+            let id = line.submit("matrix", asked(json!({"cells": [cell]})), 2)["id"].clone();
+            let told = line.state().into_iter().find(|one| one["id"] == id).expect("it is on the list");
+            assert_eq!(told["tries"], json!(of_merge));
+        }
         assert_eq!(words(asked(json!({"prompt": "", "lyrics": "la la"})))["words"], json!("la la"));
         assert_eq!(words(asked(json!({"ids": ["a"], "cells": []})))["words"], json!(""));
         // Long words are cut by characters, not in the middle of one.

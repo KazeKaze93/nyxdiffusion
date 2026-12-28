@@ -43,7 +43,7 @@ const TOOL_OF: Partial<Record<Job['kind'], ToolId>> = {
 
 /** Where a job was asked for, by the names of the rail and of the tools of Fix; '' when no one place asks for it. */
 export function placeOf(job: Job): string {
-  if (job.kind === 'sheet' && job.tries) return STATIONS.merge.label
+  if ((job.kind === 'sheet' || job.kind === 'matrix') && job.tries) return STATIONS.merge.label
   if (job.kind === 'addon_tool') return STATIONS.fix.label
   if (TOOL_OF[job.kind]) return STATIONS.fix.label
   const station = STATION_OF[job.kind]

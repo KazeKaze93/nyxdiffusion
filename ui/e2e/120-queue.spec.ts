@@ -88,6 +88,24 @@ test('[GEN-101] Cancel beside Generate is for what was asked for there: a film o
   await expect.poll(() => asked.at(-1)).toEqual({ job: 'one' })
 })
 
+test('[PLOT-010] a comparison of Merge is named so, and Cancel at X/Y/Z plot is never for it', async ({ page }) => {
+  const jobs = [job('row', 'matrix', 'running', { total: 5, words: 'a fox', tries: true })]
+  const asked = await queueOf(page, jobs)
+  await open(page)
+  await pill(page).click()
+  await expect(list(page).getByRole('listitem')).toContainText(/Compare.*Merge.*a fox/)
+  await page.keyboard.press('Escape')
+  await goTo(page, 'X/Y/Z plot')
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
+  await expect(page.getByRole('button', { name: /^Generate/ }).last()).toBeVisible()
+  await expect(cancel).toHaveCount(0)
+  jobs.push(job('plot', 'matrix', 'waiting', { total: 4, words: 'a boat' }))
+  await cancel.click()
+  await expect(cancel).toHaveCount(0)
+  expect(asked).toEqual([{ waiting: ['plot'] }])
+  await expect(pill(page)).toBeVisible()
+})
+
 test('[GEN-102] a batch that waits stands in Results with its own words and size, and is taken out there', async ({ page }) => {
   const asked = await queueOf(page, [FILM(), job('one', 'sheet', 'waiting', { words: 'a lighthouse', width: 512, height: 1024 })])
   await open(page)
