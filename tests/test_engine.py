@@ -151,10 +151,12 @@ class DirectRunTest(unittest.TestCase):
         memory = types.ModuleType("comfy.memory_management")
         memory.aimdo_enabled = False
         package = types.ModuleType("comfy")
-        package.model_management, package.memory_management = management, memory
-        self.saved = {name: sys.modules.get(name) for name in ("comfy", "comfy.model_management", "comfy.memory_management")}
+        system = types.ModuleType("comfy.system_memory")
+        management.free_pins, system.virtual_memory_available = lambda size: None, lambda: 0
+        package.model_management, package.memory_management, package.system_memory = management, memory, system
+        self.saved = {name: sys.modules.get(name) for name in ("comfy", "comfy.model_management", "comfy.memory_management", "comfy.system_memory")}
         sys.modules["comfy"], sys.modules["comfy.model_management"] = package, management
-        sys.modules["comfy.memory_management"] = memory
+        sys.modules["comfy.memory_management"], sys.modules["comfy.system_memory"] = memory, system
         self.host = comfy.ComfyHost()
 
     def tearDown(self):
