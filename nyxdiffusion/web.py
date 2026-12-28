@@ -5031,7 +5031,7 @@ class Works(object):
             # One pass a spot, each on what the one before drew, with a seed of its own.
             out, infotext = larger, ""
             for number, spot in enumerate(spots):
-                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), sheet, dict(how, seed=seeds.after(how["seed"], 1000 * number)))
+                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), sheet, dict(how, seed=seeds.after(how["seed"], 1000 * number), padding=canvas.sight(out.size, spot)))
                 out = canvas.blend_in(out, drawn, spot)
                 if job.stop:
                     return  # given up half-way: not kept
