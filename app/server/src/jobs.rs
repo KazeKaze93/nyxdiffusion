@@ -26,6 +26,8 @@ pub const KEEP: usize = 30;
 pub const YIELDING: [&str; 4] = ["card_pictures", "go_on", "prepare", "turbo"];
 /// How long the engine's question for the next job is held when there is none.
 pub const NEXT_WAIT: Duration = Duration::from_secs(25);
+/// The most characters of a job's own words told in the list of jobs, which is asked for all the time.
+const MOST_WORDS: usize = 300;
 /// Why a job failed that the engine held when it stopped.
 pub const STOPPED: &str = "The engine stopped while this was being made.";
 
@@ -70,6 +72,24 @@ impl Job {
                "sheet": text("sheet"), "label": text("label"), "current": text("current"),
                "currentCategory": text("current_category"), "each": self.request.get("each").cloned().unwrap_or(json!(0)),
                "notes": {}, "tiles": tiles, "cards": cards})
+    }
+
+    /// What the list of the queue says of a job besides its description: the words it was asked
+    /// for with, as they were written, the size of its pictures, and whether it tries a merge.
+    fn asked(&self) -> Map<String, Value> {
+        let first = self.request.get("cells").and_then(|cells| cells.get(0)).and_then(Value::as_object).unwrap_or(&self.request);
+        let own = first.get("own").and_then(Value::as_object);
+        let written = own.and_then(|own| own.get("prompt")).into_iter().chain(["prompt", "words", "lyrics"].iter().filter_map(|key| first.get(*key)));
+        let words = written.filter_map(Value::as_str).map(str::trim).find(|words| !words.is_empty()).unwrap_or("");
+        let mut said = Map::new();
+        said.insert("words".into(), json!(words.chars().take(MOST_WORDS).collect::<String>()));
+        said.insert("tries".into(), json!(first.get("merge").is_some_and(|merge| crate::library::truthy(Some(merge)))));
+        for side in ["width", "height"] {
+            if let Some(length) = first.get(side).filter(|length| length.is_number()) {
+                said.insert(side.into(), length.clone());
+            }
+        }
+        said
     }
 
     /// A file of the watched folder (watching.rs): it goes after everything the user asked for,
@@ -281,10 +301,34 @@ impl Line {
         })
     }
 
+    /// Those of the named jobs that still wait are dropped, and told. One that began meanwhile goes
+    /// on: taking out what waits never stops what is being made.
+    pub fn drop_waiting(&self, ids: &[String]) -> Vec<Value> {
+        self.with(|jobs| {
+            let waiting = jobs.iter_mut().filter(|job| job.state == "waiting" && ids.contains(&job.id));
+            waiting
+                .map(|job| {
+                    job.state = "cancelled".into();
+                    job.describe()
+                })
+                .collect()
+        })
+    }
+
     /// `Queue.state`: every remembered job, oldest first. Those of the watched folder are told by
     /// GET /watching.
     pub fn state(&self) -> Vec<Value> {
-        self.with(|jobs| jobs.iter().filter(|job| !job.watched()).map(|job| job.describe()).collect())
+        self.with(|jobs| {
+            let told = jobs.iter().filter(|job| !job.watched());
+            told.map(|job| {
+                let mut said = job.describe();
+                if let Some(said) = said.as_object_mut() {
+                    said.extend(job.asked());
+                }
+                said
+            })
+            .collect()
+        })
     }
 
     /// `Queue.busy`.
@@ -364,5 +408,44 @@ mod tests {
         let (other, _) = line.yield_to(&id).expect("the job is there");
         assert_eq!(other.expect("the sheet runs meanwhile")["request"]["prepared"]["mask"], json!("data:image/png;base64,AAAA"));
         assert!(line.state().len() == 2 && line.with(|jobs| jobs.iter().all(|job| !job.request.contains_key("prepared"))));
+    }
+
+    fn asked(of: Value) -> Map<String, Value> {
+        of.as_object().cloned().unwrap_or_default()
+    }
+
+    /// [GEN-099] Each job of the list has words of its own, as they were written.
+    #[test]
+    fn a_job_is_told_with_its_own_words() {
+        let line = Line::default();
+        let words = |job: Map<String, Value>| {
+            let id = line.submit("sheet", job, 1)["id"].clone();
+            line.state().into_iter().find(|one| one["id"] == id).expect("it is on the list")
+        };
+        let one = words(asked(json!({"prompt": "a coat, masterpiece", "own": {"prompt": " a coat "}, "width": 832, "height": 1216})));
+        assert_eq!((one["words"].clone(), one["width"].clone(), one["height"].clone(), one["tries"].clone()), (json!("a coat"), json!(832), json!(1216), json!(false)));
+        // Styles alone: nothing was written, the words put together say it.
+        assert_eq!(words(asked(json!({"prompt": "masterpiece", "own": {"prompt": ""}})))["words"], json!("masterpiece"));
+        // A plot has them in its cells, a trial of a merge says what it is, a song may have only its words.
+        let plot = words(asked(json!({"cells": [{"prompt": "x", "own": {"prompt": "a boat"}, "merge": {"a": "one"}}]})));
+        assert_eq!((plot["words"].clone(), plot["tries"].clone()), (json!("a boat"), json!(true)));
+        assert_eq!(words(asked(json!({"prompt": "", "lyrics": "la la"})))["words"], json!("la la"));
+        assert_eq!(words(asked(json!({"ids": ["a"], "cells": []})))["words"], json!(""));
+        // Long words are cut by characters, not in the middle of one.
+        assert_eq!(words(asked(json!({"prompt": "снег ".repeat(200)})))["words"].as_str().map(|words| words.chars().count()), Some(MOST_WORDS));
+    }
+
+    /// [GEN-100] What waits is taken out; what began meanwhile, and what was not named, stays.
+    #[test]
+    fn only_what_waits_is_dropped() {
+        let line = Line::default();
+        let ids: Vec<String> = (0..4).map(|_| line.submit("sheet", Map::new(), 1)["id"].as_str().unwrap_or_default().to_string()).collect();
+        assert_eq!(line.take_next().map(|job| job["id"].clone()), Some(json!(ids[0])));
+        let dropped = line.drop_waiting(&[ids[0].clone(), ids[1].clone(), ids[3].clone(), "gone".into()]);
+        assert_eq!(dropped.iter().map(|job| job["id"].clone()).collect::<Vec<_>>(), vec![json!(ids[1]), json!(ids[3])]);
+        let states: Vec<Value> = line.state().into_iter().map(|job| job["state"].clone()).collect();
+        assert_eq!(states, vec![json!("running"), json!("cancelled"), json!("waiting"), json!("cancelled")]);
+        assert!(line.drop_waiting(&[]).is_empty());
+        assert_eq!(line.take_next().map(|job| job["id"].clone()), Some(json!(ids[2])));
     }
 }

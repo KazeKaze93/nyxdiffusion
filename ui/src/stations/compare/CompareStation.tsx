@@ -4,6 +4,7 @@ import { ArrowDownUp, Grid3x3, PanelRight } from 'lucide-react'
 import { api } from '@/api'
 import { FOLD_WIDTH, useNarrow } from '@/components/FixPalette'
 import { HintScope, HintNote } from '@/components/Hint'
+import { ownJob } from '@/components/Queue'
 import { DISABLED, TRAY_EMPTY, TRAY_FULL, active, jobLine } from '@/components/Shell'
 import { TagDrop } from '@/components/TagDrop'
 import { Button } from '@/components/ui/button'
@@ -207,8 +208,9 @@ export function CompareStation() {
   const coming = active(jobs)
     .filter((job) => job.kind === 'matrix' && job.sheet && !known.has(job.sheet) && asked[job.sheet])
     .reverse()
-  const job = active(jobs)[0]
-  const waiting = active(jobs).length - 1
+  // This station's own: a film or a batch of another one is in the queue of the top bar.
+  const job = ownJob(jobs, (one) => one.kind === 'matrix')
+  const waiting = active(jobs).filter((one) => one.state === 'waiting' && one.id !== job?.id).length
   const form = JSON.stringify([axisX, axisY, axisZ, request.width, request.height])
   const preview = total > 0 && !wrong && form !== last
   // What the run takes, by the pictures made lately. Steps on an axis: the mean of them.
@@ -365,13 +367,10 @@ export function CompareStation() {
                 <span className="min-w-0 truncate">
                   {jobLine(job, jobs)}
                   {waiting > 0 && (
-                    <span className="text-muted-foreground">
-                      {' '}
-                      · {waiting} {t('waiting')}
-                    </span>
+                    <span className="text-muted-foreground"> · {t('{0} waiting', waiting)}</span>
                   )}
                 </span>
-                <button type="button" onClick={() => void cancel(job.id)} className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
+                <button type="button" onClick={() => void (job.state === 'waiting' ? useStore.getState().dropWaiting([job.id]) : cancel(job.id))} className="h-[26px] shrink-0 rounded-md bg-secondary px-2.5 text-xs outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                   {t('Cancel')}
                 </button>
               </div>

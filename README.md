@@ -112,6 +112,8 @@ On Linux the app builds as an AppImage and a .deb (`docs/DEVELOPMENT.md`). Both 
 
 `Ctrl+K` from any place opens quick find: a few letters of a station, a tool of `Fix`, an action or a setting, and Enter goes there.
 
+The queue stands in the top bar of every station while anything is made or waits: what it is, which station asked for it and its own prompt. The cross takes out one waiting job, `Take out all waiting` all of them, and `Stop` ends the one being made. `Cancel` beside `Generate` is only for what was asked for there: it does not touch a film or a job of `Fix`.
+
 The rail at the left holds the stations: `Generate` and `Fix`, then `X/Y/Z plot`, `Letter`, `Video`, `Audio` and `3D`; lower down `Library`, `Recipes`, `Statistics`, `Catalog`, `Merge` and `Add-ons`; `Settings` at the foot. In a low window the lower group folds under `More`. The logo at the top opens the list of layouts. The top bar says where you are and which checkpoint is loaded.
 
 Point at a setting, and the foot of its panel explains it.

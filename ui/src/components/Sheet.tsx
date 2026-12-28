@@ -7,6 +7,7 @@ import { BatchMenu } from '@/components/BatchMenu'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { menuOf } from '@/components/PictureMenu'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
+import { ofGenerate, nameOf, ownJob, waitingOf } from '@/components/Queue'
 import { active, DISABLED, jobLine } from '@/components/Shell'
 import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { NumberStepper, SeedField } from '@/components/ui/number'
@@ -825,13 +826,14 @@ function BatchHistory() {
   )
 }
 
-/** Cancel of the job at work, beside Generate: where it was asked for, whatever the middle shows. */
+/** Cancel beside Generate, of what was asked for there, whatever the middle shows: never what
+ * another station makes. That one is stopped in the list of the queue. */
 export function CancelJob() {
   const jobs = useStore((state) => state.jobs)
-  const job = active(jobs)[0]
+  const job = ownJob(jobs, ofGenerate)
   if (!job) return null
   return (
-    <Button variant="outline" className="h-9 shrink-0" title={t('Stops: {0}', jobLine(job, jobs))} onClick={() => void useStore.getState().cancel(job.id)}>
+    <Button variant="outline" className="h-9 shrink-0" title={job.state === 'waiting' ? t('Takes out of the queue: {0}', job.words || nameOf(job)) : t('Stops: {0}', jobLine(job, jobs))} onClick={() => void (job.state === 'waiting' ? useStore.getState().dropWaiting([job.id]) : useStore.getState().cancel(job.id))}>
       {t('Cancel')}</Button>
   )
 }
@@ -847,6 +849,7 @@ export function ResultsBar() {
   useClosing(keys, () => setKeys(false), keysInside)
   const running = active(jobs)
   const job = running[0]
+  const waiting = waitingOf(running).filter((one) => one !== job).length
   return (
     <>
       {job && (
@@ -854,7 +857,7 @@ export function ResultsBar() {
         <span className="min-w-8 flex-1 basis-0 truncate text-right text-xs tabular-nums text-foreground" title={jobLine(job, jobs)}>
             {/* A batch says how far it is on its own tile: here only its share, for when it is scrolled away. */}
             {onTiles(job) ? `${Math.round(job.progress * 100)}%` : jobLine(job, jobs)}
-            {running.length > 1 && <span className="text-muted-foreground"> · {running.length - 1} {t('waiting')}</span>}
+            {waiting > 0 && <span className="text-muted-foreground"> · {t('{0} waiting', waiting)}</span>}
         </span>
       )}
       {shown.length > 0 && (
@@ -1196,8 +1199,10 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
   const rejected = sheet.pictures.filter((picture) => picture.rejected).length
   const took = sheet.pictures.reduce((sum, picture) => sum + (picture.took ?? 0), 0)
   const coming = job ? Math.max(0, job.total - sheet.pictures.length) : 0
-  const shape = first ? `${first.width} / ${first.height}` : `${request?.width ?? 1} / ${request?.height ?? 1}`
-  const ratio = first ? first.width / first.height : (request?.width ?? 1) / (request?.height ?? 1)
+  // Not made yet: the size it was asked for in, whatever the form says since.
+  const [wide, high] = job?.width && job.height ? [job.width, job.height] : [request?.width ?? 1, request?.height ?? 1]
+  const shape = first ? `${first.width} / ${first.height}` : `${wide} / ${high}`
+  const ratio = first ? first.width / first.height : wide / high
   // A plot keeps its rows and columns: as many tiles across as its first axis has values.
   const plot = first?.params.matrix
   const across = plot && plot.xs.length > 1 && plot.ys.length > 1 ? plot.xs.length : 0
@@ -1244,6 +1249,17 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
         </span>
         {!job && first && <PinButton sheet={sheet.id} />}
         {!job && <BatchMenu sheet={sheet} name={what || more} />}
+        {job?.state === 'waiting' && (
+          <button
+            type="button"
+            aria-label={t('Take out of the queue: {0}', what || nameOf(job))}
+            title={t('Take out of the queue')}
+            onClick={() => void useStore.getState().dropWaiting([job.id])}
+            className={cn(ICON_GHOST, 'size-7 shrink-0')}
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        )}
       </header>
       <div
         className="grid"
@@ -1678,7 +1694,7 @@ function SheetList({ alone }: { alone: boolean }) {
           key={job.sheet}
           room={auto && lead === job.sheet ? room : undefined}
           sheet={{ id: job.sheet, created: 0, pictures: [] }}
-          waiting={{ what: job.kind === 'like' ? t('More like one of the pictures') : job.kind === 'matrix' ? t('X/Y/Z plot') : words }}
+          waiting={{ what: job.kind === 'like' ? t('More like one of the pictures') : job.kind === 'matrix' ? t('X/Y/Z plot') : (job.words ?? words) }}
         />
       ))}
       {gathered(sheets, (sheet) => !running.has(sheet.id) && sheet.id !== lead && sheet.id !== order[0]).map((group) =>

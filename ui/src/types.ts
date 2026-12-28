@@ -1369,6 +1369,13 @@ export interface Job {
   notes?: { plain?: number; gone?: string; lost?: boolean; why?: string[]; skipped?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
+  /** The words it was asked for with, as written; '' when it has none. */
+  words?: string
+  /** The size its pictures were asked for in. */
+  width?: number
+  height?: number
+  /** It tries a merge of the Merge station. */
+  tries?: boolean
 }
 
 /** The big view: the pictures it steps through, where it is, and the one held beside it. */

@@ -25,6 +25,7 @@ import { STATIONS } from '@/components/Rail'
 import { TourHint } from '@/components/Tour'
 import { WatchedSign } from '@/components/Watched'
 import { openWatching } from '@/lib/watching'
+import { QueuePill } from '@/components/Queue'
 import { DownloadsPill } from '@/stations/civitai/LeftParts'
 import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
@@ -90,6 +91,10 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   mesh: t('3D model'),
   addon_tool: t('Tool of an add-on'),
 }
+
+/** What a job is, in a few words. One that says in words of its own what it does is named by them. */
+export const jobName = (job: Job) =>
+  (['card_pictures', 'adjust', 'addon_tool', 'merge_save', 'lora_extract'].includes(job.kind) && job.label) || (JOB_WORDS[job.kind] ?? t('Picture'))
 
 /** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a
  * run of card pictures waits for it says so. */
@@ -195,10 +200,12 @@ export function TopBar() {
       {fromAddon ? (
         <>
           <AddonStationMenu />
+          <QueuePill />
           <WatchedSign />
         </>
       ) : options && (
         <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-3">
+          <QueuePill />
           <WatchedSign />
           <DownloadsPill />
           <QuickFindButton />
