@@ -231,6 +231,27 @@ class TransferTest(CivitaiRig):
 
 
 class ConnectTest(unittest.TestCase):
+    def test_a_set_goes_to_the_main_folder_where_only_another_program_has_that_kind(self):
+        """[KITS-018] The engine named the folder of the added ComfyUI alone, and sets were downloaded into it."""
+        paths = types.ModuleType("folder_paths")
+        paths.models_dir = "main"
+        listed = {"colorization": ["theirs"], "controlnet": ["mine", "theirs"]}
+        paths.get_folder_paths = lambda kind: listed[kind]
+        old = sys.modules.get("folder_paths")
+        sys.modules["folder_paths"] = paths
+        try:
+            host = ComfyHost.__new__(ComfyHost)
+            host._connected = {("colorization", "theirs"), ("controlnet", "theirs")}
+            found = host.kit_folders()
+            self.assertEqual((found["colorization"], found["controlnet"]), ([os.path.join("main", "colorization"), "theirs"], ["mine", "theirs"]))
+            self.assertEqual(found["ultralytics_bbox"], [os.path.join("main", "ultralytics", "bbox")])
+            self.assertEqual(listed["colorization"], ["theirs"], "the engine's own list stays as it is")
+        finally:
+            if old is None:
+                del sys.modules["folder_paths"]
+            else:
+                sys.modules["folder_paths"] = old
+
     def test_a_merge_is_never_saved_into_a_folder_of_another_program(self):
         """[MODEL-106] Made of a checkpoint of an added ComfyUI, it was written there."""
         root = tempfile.mkdtemp()

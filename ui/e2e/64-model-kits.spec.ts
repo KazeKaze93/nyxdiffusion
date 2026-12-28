@@ -364,11 +364,12 @@ test('[UI-009] the sets are cards in columns: none has the main button, and noth
 test('[KITS-001] a set that is here: checked, a broken file fetched anew, deleted without what is shared or your own', async ({ page }) => {
   const kits = new Kits()
   await kits.play(page)
-  kits.sets = [kitOf('face', 'LivePortrait', [file('one.safetensors', 60 * MB, 'D:\\models\\liveportrait'), file('face.pt', 40 * MB, 'D:\\models\\bbox'), file('own.pt', 10 * MB, 'D:\\models\\bbox')]), ...kits.sets.filter((kit) => kit.id !== 'face')]
-  const [one, shared, own] = kits.set('face').files
-  for (const each of [one, shared, own]) Object.assign(each, { here: true, path: `${each.folder}\\${each.name}` })
+  kits.sets = [kitOf('face', 'LivePortrait', [file('one.safetensors', 60 * MB, 'D:\\models\\liveportrait'), file('face.pt', 40 * MB, 'D:\\models\\bbox'), file('own.pt', 10 * MB, 'D:\\models\\bbox'), file('theirs.pt', 20 * MB, 'E:\\ComfyUI\\models\\bbox')]), ...kits.sets.filter((kit) => kit.id !== 'face')]
+  const [one, shared, own, theirs] = kits.set('face').files
+  for (const each of [one, shared, own, theirs]) Object.assign(each, { here: true, path: `${each.folder}\\${each.name}` })
   Object.assign(shared, { users: ['masks'] })
   Object.assign(own, { own: true })
+  Object.assign(theirs, { theirs: true, shared: true })
   let state = 'broken'
   await page.route('**/nyxdiffusion/kits/check', (route) => route.fulfill({ json: { files: [{ name: one.name, state }, { name: shared.name, state: 'whole' }] } }))
   await page.route('**/nyxdiffusion/kits/mend', (route) => {
@@ -380,8 +381,16 @@ test('[KITS-001] a set that is here: checked, a broken file fetched anew, delete
   await page.route('**/nyxdiffusion/kits/remove', (route) => {
     sent = route.request().postDataJSON()
     if (refuse) return route.fulfill({ status: 409, json: { error: 'A program may be using it.' } })
+    if (!room && !route.request().postDataJSON().forever) return route.fulfill({ json: { ask: { forever: [one.path], bytes: one.size } } })
     one.here = false
-    return route.fulfill({ json: { deleted: 1, bytes: one.size } })
+    return route.fulfill({ json: { deleted: 1, bytes: one.size, binned: room, left: [], undo: room ? 'token' : '' } })
+  })
+  let room = true
+  let undone: unknown = null
+  await page.route('**/nyxdiffusion/models/restore', (route) => {
+    undone = route.request().postDataJSON()
+    one.here = true
+    return route.fulfill({ json: {} })
   })
   await open(page)
   await goTo(page, 'Settings')
@@ -406,15 +415,35 @@ test('[KITS-001] a set that is here: checked, a broken file fetched anew, delete
   await expect(ask).toContainText(one.path)
   await expect(ask).toContainText('also used by: Masks by a click')
   await expect(ask).toContainText('a file of your own')
+  await expect(ask).toContainText('To the Recycle Bin, 60 MB:')
+  await expect(ask).toContainText('theirs.pt · in a folder of another program')
   expect(sent).toBeNull()
   await ask.getByRole('button', { name: 'Cancel' }).click()
   expect(sent).toBeNull()
   await row.getByRole('button', { name: 'Delete…' }).click()
-  await ask.getByRole('button', { name: 'Delete for good' }).click()
+  await ask.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(row.getByRole('alert')).toHaveText('A program may be using it.')
-  expect(sent).toEqual({ id: 'face', paths: [one.path] })
+  expect(sent).toEqual({ id: 'face', paths: [one.path], forever: false })
   refuse = false
   await row.getByRole('button', { name: 'Delete…' }).click()
+  await ask.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(row.getByRole('button', { name: /^Download/ })).toBeVisible()
+  await expect(page.getByText('Deleted: LivePortrait. It is in the Recycle Bin.').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Undo' }).first().click()
+  await expect(row.getByRole('button', { name: /^Download/ })).toHaveCount(0)
+  expect(undone).toEqual({ undo: 'token' })
+
+  // The bin does not take it: a question of its own, and Cancel keeps the file.
+  room = false
+  if (!(await row.getByRole('button', { name: 'Delete…' }).isVisible())) await row.getByRole('button', { name: 'Files and folder' }).click()
+  await row.getByRole('button', { name: 'Delete…' }).click()
+  await ask.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(ask).toContainText('Delete for good, 60 MB:')
+  await expect(ask).toContainText('The Recycle Bin does not take this file here.')
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  expect(one.here).toBe(true)
+  await row.getByRole('button', { name: 'Delete…' }).click()
+  await ask.getByRole('button', { name: 'Delete', exact: true }).click()
   await ask.getByRole('button', { name: 'Delete for good' }).click()
   await expect(row.getByRole('button', { name: /^Download/ })).toBeVisible()
 })

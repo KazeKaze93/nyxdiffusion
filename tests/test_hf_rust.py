@@ -143,6 +143,11 @@ class HubTest(CivitaiRig):
         self.assertEqual(job["folder"], os.path.join(main, "unet"))
         self.assertEqual(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "vae"}),
                          (400, {"error": "The engine has no folder for vae."}), "only another program has one")
+        # The added one made the main folder since: it is no other program's any more.
+        self.folders["checkpoints"] = [os.path.join(theirs, "checkpoints")]
+        self.port = self.serve({})
+        job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "text_encoders"}))
+        self.assertEqual(job["folder"], os.path.join(theirs, "text_encoders"))
 
     # ------------------------------------------------------------ the token
 

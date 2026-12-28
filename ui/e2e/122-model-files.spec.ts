@@ -23,6 +23,8 @@ const put = (path: string, tensors: string[]) => {
 }
 const LORA = ['lora_te2_text_model_encoder_layers_0_mlp_fc1.alpha']
 const lora = (name: string) => join(MODELS, 'loras', `${name}.safetensors`)
+/** As the system names it. */
+const whole = (name: string) => join(fs.realpathSync.native(join(MODELS, 'loras')), `${name}.safetensors`)
 const mine = ['gone_a', 'gone_b', 'gone_c', 'came_later']
 
 const tile = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -140,7 +142,8 @@ test('[MODEL-076] a model is deleted from its details, with what lies beside it,
   await expect(detail(page)).toHaveCount(0)
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(tile(page, 'gone_a')).toBeVisible()
-  expect(sent).toEqual([{ kind: 'loras', files: ['gone_a.safetensors'], sure: false, forever: false }, { undo: 'u1' }])
+  // The tile's own file is told whole: another of its name is never taken for it.
+  expect(sent).toEqual([{ kind: 'loras', files: ['gone_a.safetensors'], paths: { 'gone_a.safetensors': whole('gone_a') }, sure: false, forever: false }, { undo: 'u1' }])
 })
 
 test('[MODEL-077] where no bin takes it nothing is lost without a question of its own, and Cancel keeps it', async ({ page }) => {
@@ -221,7 +224,7 @@ test('[MODEL-080] Show in folder asks for the file of the chosen model', async (
   await shelf(page)
   await tile(page, 'gone_b').click()
   await detail(page).getByRole('button', { name: 'Show in folder' }).click()
-  await expect.poll(() => shown).toEqual({ kind: 'loras', file: 'gone_b.safetensors' })
+  await expect.poll(() => shown).toEqual({ kind: 'loras', file: 'gone_b.safetensors', path: whole('gone_b') })
 })
 
 test('[MODEL-081] a folder of models is found by the search of Settings, added and taken off; its files stay', async ({ page }) => {
@@ -248,7 +251,7 @@ test('[MODEL-081] a folder of models is found by the search of Settings, added a
 })
 
 test('[MODEL-082] the main folder is shown, and Change opens the settings of the start', async ({ page }) => {
-  await page.route('**/nyxdiffusion/models/folders', (route: Route) => route.fulfill({ json: { folder: 'D:\\Models', added: [{ folder: 'F:\\away', there: false, kinds: [] }] } }))
+  await page.route('**/nyxdiffusion/models/folders', (route: Route) => route.fulfill({ json: { folder: 'D:\\Models', added: [{ folder: 'F:\\away', there: false, kinds: [] }, { folder: 'E:\\ComfyUI', there: true, kinds: [{ kind: 'loras', models: 4 }], hidden: 2 }] } }))
   await open(page)
   await inApp(page)
   await goTo(page, 'Settings')
@@ -256,6 +259,7 @@ test('[MODEL-082] the main folder is shown, and Change opens the settings of the
   const main = page.getByRole('region', { name: 'Main folder of models' })
   await expect(main).toContainText('D:\\Models')
   await expect(page.getByRole('list', { name: 'Added folders' })).toContainText('Not there now. Its models come back when the disk is connected.')
+  await expect(page.getByRole('list', { name: 'Added folders' })).toContainText('2 models are left out: a folder read before has the same names.')
   await main.getByRole('button', { name: 'Change…' }).click()
   expect(await page.evaluate(() => (window as unknown as { nyxAsked: unknown[][] }).nyxAsked.map(([command]) => command))).toContain('open_setup')
 })

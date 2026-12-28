@@ -23,6 +23,7 @@ from test_library_rust import setUpModule  # noqa: E402,F401
 
 from nyxdiffusion import web  # noqa: E402
 from nyxdiffusion.host import KIT_KINDS, FakeHost  # noqa: E402
+from nyxdiffusion.library import Library  # noqa: E402
 from nyxdiffusion.tools.textfix import neural  # noqa: E402
 
 LARGE = bytes(range(256)) * 4000  # over the size that tells a file under another name
@@ -257,6 +258,15 @@ class KitsTest(CivitaiRig):
             self.assertEqual(self.ask("POST", "/kits/remove", {"id": "colour", "paths": paths, "forever": True})[0], 409)
         self.assertEqual(self.ask("POST", "/kits/remove", {"id": "colour", "paths": [small["path"]], "forever": True})[1]["deleted"], 1)
         self.assertTrue(os.path.isfile(theirs))
+        # Nor by the row of the sets in Storage, which does not count it either.
+        self.ask("POST", "/kits/install", {"id": "colour"})
+        self.ended()
+        Library(self.server_folder).close()
+        port = self.serve({})
+        tools = next(part for part in self.ask("GET", "/storage", port=port)[1]["parts"] if part["id"] == "tools")
+        self.assertEqual((tools["files"], tools["bytes"]), (1, len(SMALL)))
+        self.assertEqual(self.ask("POST", "/storage/delete", {"id": "tools", "files": tools["files"]}, port=port)[0], 200)
+        self.assertEqual((os.path.isfile(theirs), os.path.exists(small["path"])), (True, False))
 
     def test_kits_016_a_broken_file_of_another_program_stays_and_a_whole_one_comes_to_the_main_folder(self):
         """[KITS-016] `Download again` deleted it in the ComfyUI, which was left without it."""

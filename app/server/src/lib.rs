@@ -521,11 +521,11 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/kits/check"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_check)))
         .route(&format!("{PREFIX}/kits/remove"), axum::routing::post(|State(shared): State<Shared>, body| {
             let (config, shelf) = (shared.config.clone(), shared.shelf.clone());
-            kits_files(State(shared), body, move |facts, given| kits::answer_remove(facts, given, &kits::Places::new(&config.root, &config.data), &shelf))
+            kits_files(State(shared), body, move |facts, given| kits::answer_remove(facts, given, &kits::Places::new(&config.root, &config.data, facts), &shelf))
         }))
         .route(&format!("{PREFIX}/kits/mend"), axum::routing::post(|State(shared): State<Shared>, body| {
             let config = shared.config.clone();
-            kits_files(State(shared), body, move |facts, given| kits::answer_mend(facts, given, &kits::Places::new(&config.root, &config.data)))
+            kits_files(State(shared), body, move |facts, given| kits::answer_mend(facts, given, &kits::Places::new(&config.root, &config.data, facts)))
         }))
         .route(&format!("{PREFIX}/kits/plan"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_plan)))
         .route(&format!("{PREFIX}/kits/stop"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_stop)))
@@ -2397,7 +2397,7 @@ async fn kits_list(State(shared): State<Shared>) -> Response {
         Ok(facts) => facts,
         Err(response) => return response,
     };
-    answered(200, on_files(move || kits::answer_list(&facts, &kits::Places::new(&shared.config.root, &shared.config.data))).await)
+    answered(200, on_files(move || kits::answer_list(&facts, &kits::Places::new(&shared.config.root, &shared.config.data, &facts))).await)
 }
 
 async fn kits_install(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {

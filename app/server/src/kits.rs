@@ -180,7 +180,7 @@ impl KitFile {
     /// use such a file and never delete it.
     fn theirs(&self, path: &Path, facts: &Value, places: &Places) -> bool {
         let own = self.folders(facts).into_iter().next().into_iter().chain(models::main_folder(facts));
-        places.added.iter().any(|folder| path.starts_with(folder)) || (!own.into_iter().any(|folder| path.starts_with(folder)) && storage::outside(places.root, places.data, path))
+        places.others.iter().any(|folder| models::lies_in(path, folder)) || (!own.into_iter().any(|folder| models::lies_in(path, &folder)) && storage::outside(places.root, places.data, path))
     }
 
     /// Whether a file found for it bears its own name, as one fetched for the set does.
@@ -315,12 +315,12 @@ fn shown(kit: &Kit, all: &[Kit], facts: &Value, places: &Places) -> Value {
 pub struct Places<'a> {
     root: &'a Path,
     data: &'a Path,
-    added: Vec<PathBuf>,
+    others: Vec<PathBuf>,
 }
 
 impl<'a> Places<'a> {
-    pub fn new(root: &'a Path, data: &'a Path) -> Places<'a> {
-        Places { root, data, added: crate::transfer::added(data) }
+    pub fn new(root: &'a Path, data: &'a Path, facts: &Value) -> Places<'a> {
+        Places { root, data, others: models::others(facts, data) }
     }
 }
 
@@ -398,12 +398,14 @@ pub fn answer_list(facts: &Value, places: &Places) -> Value {
            "memory": facts.get("cardMemory").and_then(Value::as_u64).unwrap_or(0), "ram": facts.get("systemMemory").and_then(Value::as_u64).unwrap_or(0)})
 }
 
-/// The files of the kits that are here, and the folder the first of them goes to.
-pub fn installed(facts: &Value) -> (Vec<PathBuf>, String) {
+/// The files of the kits that are here, those of other programs left out, and the folder the first of
+/// them goes to.
+pub fn installed(facts: &Value, data: &Path) -> (Vec<PathBuf>, String) {
+    let others = models::others(facts, data);
     let all = kits();
     let files = || all.iter().flat_map(|kit| &kit.files);
     let folder = files().find_map(|file| file.folders(facts).into_iter().next()).map(|folder| folder.to_string_lossy().into_owned());
-    (files().filter_map(|file| file.found(facts)).collect(), folder.unwrap_or_default())
+    (files().filter_map(|file| file.found(facts)).filter(|path| !others.iter().any(|other| models::lies_in(path, other))).collect(), folder.unwrap_or_default())
 }
 
 fn kit_of(body: &Map<String, Value>) -> Result<Kit, (u16, Value)> {

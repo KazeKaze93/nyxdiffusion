@@ -292,12 +292,6 @@ pub fn connected(data: &Path) -> Map<String, Value> {
     py::read_kept(&data.join(FOLDERS)).and_then(|kept| kept.as_object().cloned()).unwrap_or_default()
 }
 
-/// Every folder of another program that is connected, as the engine names it.
-pub fn added(data: &Path) -> Vec<PathBuf> {
-    let kinds = connected(data).into_iter().flat_map(|(_, kinds)| kinds.as_object().cloned().unwrap_or_default());
-    kinds.flat_map(|(_, all)| all.as_array().cloned().unwrap_or_default()).filter_map(|one| one.as_str().map(PathBuf::from)).collect()
-}
-
 /// Folders of a program added to those connected of it already.
 pub fn connect(data: &Path, lock: &Mutex<()>, program: &str, folders: BTreeMap<String, Vec<String>>) -> Result<(), (u16, Value)> {
     let _inside = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

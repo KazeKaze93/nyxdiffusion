@@ -1644,7 +1644,8 @@ class ComfyHost(Host):
         return found
 
     def kit_folders(self):
-        """ComfyUI's own folders of each kind, or where it would look for one it does not list."""
+        """ComfyUI's own folders of each kind, or where it would look for one it does not list. The
+        folders of other programs come after: the first is the one that is downloaded into."""
         from .host import KIT_KINDS
         try:
             import folder_paths
@@ -1658,8 +1659,8 @@ class ComfyHost(Host):
             except Exception:
                 found[kind] = []
             base = getattr(folder_paths, "models_dir", "")
-            if not found[kind] and base:
-                found[kind] = [os.path.join(base, own.get(kind, kind))]
+            if base and all((kind, folder) in getattr(self, "_connected", set()) for folder in found[kind]):
+                found[kind].insert(0, os.path.join(base, own.get(kind, kind)))
         return found
 
     def samplers(self):

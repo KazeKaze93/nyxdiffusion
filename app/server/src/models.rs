@@ -987,13 +987,34 @@ pub fn download_folders_of(facts: &Value, kind: &str) -> Vec<String> {
     ["modelFolders", "partFolders", "kitFolders"].iter().map(|facts_key| said(facts, facts_key, kind)).find(|listed| !listed.is_empty()).unwrap_or_default()
 }
 
+/// The folders of other programs that were added in Settings: the programs themselves and each folder
+/// that is read there. One that has become the main folder since, or holds it, is not another's.
+pub fn others(facts: &Value, data: &Path) -> Vec<PathBuf> {
+    let main = main_folder(facts);
+    let mut found = Vec::new();
+    for (program, kinds) in crate::transfer::connected(data) {
+        found.push(PathBuf::from(program));
+        found.extend(kinds.as_object().into_iter().flat_map(|kinds| kinds.values()).filter_map(Value::as_array).flatten().filter_map(Value::as_str).map(PathBuf::from));
+    }
+    found.retain(|folder| main.as_ref().is_none_or(|main| !lies_in(main, folder) && !folder.parent().is_some_and(|parent| lies_in(parent, main) && lies_in(main, parent))));
+    found
+}
+
+/// Whether a path is this folder or lies in it, as they are written; on Windows whatever the case.
+pub fn lies_in(path: &Path, folder: &Path) -> bool {
+    if cfg!(windows) {
+        return PathBuf::from(path.to_string_lossy().to_lowercase()).starts_with(folder.to_string_lossy().to_lowercase());
+    }
+    path.starts_with(folder)
+}
+
 /// The folder a download of a kind goes to: the main folder's own for it, made when it is not there,
 /// else the first the engine names. Never one of another program's that was added in Settings.
 pub fn download_folder(facts: &Value, data: &Path, kind: &str) -> Option<PathBuf> {
-    let added = crate::transfer::added(data);
-    let own: Vec<PathBuf> = download_folders_of(facts, kind).iter().map(PathBuf::from).filter(|folder| !added.contains(folder)).collect();
+    let others = others(facts, data);
+    let own: Vec<PathBuf> = download_folders_of(facts, kind).iter().map(PathBuf::from).filter(|folder| !others.iter().any(|other| lies_in(folder, other))).collect();
     let main = main_folder(facts);
-    let within: Vec<&PathBuf> = own.iter().filter(|folder| main.as_ref().is_some_and(|main| folder.starts_with(main))).collect();
+    let within: Vec<&PathBuf> = own.iter().filter(|folder| main.as_ref().is_some_and(|main| lies_in(folder, main))).collect();
     let named = |folder: &&&PathBuf| folder.file_name().is_some_and(|name| name.eq_ignore_ascii_case(kind));
     let chosen = within.iter().find(|folder| folder.is_dir()).or_else(|| within.iter().find(named)).or_else(|| within.first()).copied();
     chosen.or_else(|| own.iter().find(|folder| folder.is_dir())).or_else(|| own.first()).cloned()
