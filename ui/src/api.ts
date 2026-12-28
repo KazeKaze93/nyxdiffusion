@@ -37,6 +37,8 @@ import type {
   CivitaiInstalled,
   CivitaiItem,
   CivitaiKey,
+  ProxyMode,
+  ProxyState,
   CivitaiModel,
   DraftPreview,
   Card,
@@ -845,6 +847,10 @@ export const api = {
   hfAccount: () => get<SiteAccount>('/hf/account'),
   hfKey: () => get<CivitaiKey>('/hf/key'),
   setHfKey: (key: string) => post<CivitaiKey>('/hf/key', { key }),
+  proxy: () => get<ProxyState>('/proxy'),
+  /** Without `password` the one kept stays, for the same proxy and name. */
+  setProxy: (body: { mode: ProxyMode; address?: string; name?: string; password?: string }) => post<ProxyState>('/proxy', body),
+  checkProxy: () => post<{ ok: boolean; error?: string }>('/proxy/check', {}),
   draftPreview: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean }) =>
     post<DraftPreview>('/civitai/post/preview', body),
   draftPost: (body: { ids: string[]; title: string; detail: string; tags: string[]; words: boolean; token: string }) =>

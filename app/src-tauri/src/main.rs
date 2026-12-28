@@ -834,7 +834,7 @@ fn ask_to_update(app: &AppHandle) {
     let words = &state.words;
     let mut text = vec![words.tr("NyxDiffusion {0} will download, install and restart.").replace("{0}", &found.version)];
     if found.packages {
-        text.push(words.tr("Its first start may also download new Python packages, up to 3–4 GB. If they do not arrive, NyxDiffusion goes on with the ones it has."));
+        text.push(words.tr("Its first start may also download new Python packages, about 3 GB. If they do not arrive, NyxDiffusion goes on with the ones it has."));
     }
     if updates.password {
         text.push(words.tr("Linux will ask for the administrator’s password."));
@@ -964,6 +964,8 @@ fn main() {
             // so that the start after this one has it.
             let listener = usual.then(|| std::net::TcpListener::bind(("127.0.0.1", engine::free_port(wanted)))).transpose()?;
             let page_port = listener.as_ref().map_or(Ok(wanted), |listener| listener.local_addr().map(|address| address.port()))?;
+            // Before the first download: the engine's packages, and the look for a new version.
+            nyxd_server::proxy::open(&places.library);
             let worker = nyxd_server::Worker::default();
             // A key for this run: the server sends it to the engine, which takes nothing without it.
             let worker_key = nyxd_server::new_key();

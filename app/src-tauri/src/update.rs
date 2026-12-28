@@ -21,6 +21,7 @@ use serde::Serialize;
 use tauri::utils::config::BundleType;
 use tauri::{AppHandle, Manager, Url};
 use semver::Version;
+use nyxd_server::proxy::{without_password, Way};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// Where a release says what it is: the newest release's `latest.json` on GitHub.
@@ -224,13 +225,19 @@ pub fn looked<T>(answer: Result<Option<T>, tauri_plugin_updater::Error>, status:
         (Err(E::ReleaseNotFound), Some(404)) if !known => Ok(None),
         (Err(E::ReleaseNotFound), Some(status)) => Err((Trouble::Refused, format!("latest.json: HTTP {status}"))),
         (Err(E::ReleaseNotFound), None) => Err((Trouble::Offline, "latest.json: no answer".into())),
-        (Err(error), _) => Err((trouble_of(&error), error.to_string())),
+        (Err(error), _) => Err((trouble_of(&error), without_password(&error.to_string()))),
     }
 }
 
 /// The status an address answers with; None when it does not.
 async fn status_of(address: Url) -> Option<u16> {
-    let client = reqwest::Client::builder().user_agent("NyxDiffusion").timeout(LOOK_LIMIT).build().ok()?;
+    let client = reqwest::Client::builder().user_agent("NyxDiffusion").timeout(LOOK_LIMIT);
+    let client = match nyxd_server::proxy::way() {
+        Way::AsItIs => client,
+        Way::Straight => client.no_proxy(),
+        Way::Through(proxy) => client.proxy(reqwest::Proxy::all(proxy).ok()?),
+    };
+    let client = client.build().ok()?;
     client.get(address).send().await.ok().map(|answer| answer.status().as_u16())
 }
 
@@ -317,6 +324,14 @@ pub async fn check(app: &AppHandle, lock: Option<&Path>) -> View {
     // Not in a build of the repository: its folder is no install.
     let folder = std::env::current_exe().ok().filter(|_| !cfg!(debug_assertions)).and_then(|program| into_folder(&program));
     let mut builder = app.updater_builder();
+    builder = match nyxd_server::proxy::way() {
+        Way::AsItIs => builder,
+        Way::Straight => builder.no_proxy(),
+        Way::Through(proxy) => match Url::parse(&proxy) {
+            Ok(proxy) => builder.proxy(proxy),
+            Err(_) => builder,
+        },
+    };
     if let Some(entry) = own_package(cfg!(target_os = "linux"), std::env::consts::ARCH, tauri::utils::platform::bundle_type()) {
         builder = builder.target(entry);
     }
@@ -335,9 +350,9 @@ pub async fn check(app: &AppHandle, lock: Option<&Path>) -> View {
                 };
                 looked(answer, status, start.found.is_some())
             }
-            Err(error) => Err((trouble_of(&error), error.to_string())),
+            Err(error) => Err((trouble_of(&error), without_password(&error.to_string()))),
         },
-        Err(error) => Err((trouble_of(&error), error.to_string())),
+        Err(error) => Err((trouble_of(&error), without_password(&error.to_string()))),
     };
     let seen = asked.map(|update| {
         let shown = update.as_ref().map(|update| found(&update.version, update.body.as_deref(), update.date.map(|day| day.to_string()), other_packages(&update.raw_json, lock)));
@@ -405,8 +420,8 @@ pub async fn install(app: &AppHandle, still: impl Future<Output = bool> + Send, 
     let result = match downloaded {
         Ok(bytes) if !is_own_kind(asks_password(), &bytes) => Err((Trouble::Package, "The file that came is not a .deb package.".into())),
         Ok(_) if !still.await => return updates.change(|view| view.installing = false),
-        Ok(bytes) => run_installer(before, || update.install(bytes), failed).map_err(|error| (trouble_of(&error), error.to_string())),
-        Err(error) => Err((trouble_of(&error), error.to_string())),
+        Ok(bytes) => run_installer(before, || update.install(bytes), failed).map_err(|error| (trouble_of(&error), without_password(&error.to_string()))),
+        Err(error) => Err((trouble_of(&error), without_password(&error.to_string()))),
     };
     match result {
         Ok(()) => {

@@ -152,7 +152,7 @@ pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[Str
         engine = if engine_lines.is_empty() { "(none)".to_string() } else { engine_lines.join("\n") },
         shell = tail(&places.logs.join("shell.log"), SHELL_LINES).join("\n"),
     );
-    hide_keys(&hide_user(&text))
+    hide_keys(&hide_user(&nyxd_server::proxy::without_password(&text)))
 }
 
 fn encode(text: &str) -> String {
