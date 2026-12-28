@@ -299,8 +299,8 @@ export function AudioStation() {
             <div className="flex flex-col gap-2 text-xs text-muted-foreground">
               <p>{t('There is no audio model here. Put one in the diffusion models or checkpoints folder, with its text encoder beside it.')}</p>
               <p>{t('Made here: Stable Audio Open for sounds and ambience, ACE-Step 1.5 for songs.')}</p>
-              <NoModel purpose="text-to-audio" folder="diffusion_models" className="py-1" />
               <KitInstall id="sound-effects" />
+              <NoModel second purpose="text-to-audio" folder="diffusion_models" className="py-1" />
             </div>
           )
         ) : (

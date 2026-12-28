@@ -239,7 +239,7 @@ export function MeshStation() {
             <p>{t('There is no model for 3D here. One is made of a checkpoint or of a diffusion model with its parts.')}</p>
             <p>{t('Made here: Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 and Pixal3D with colours too.')}</p>
             {MESH_KITS.map((id) => <KitInstall key={id} id={id} />)}
-            <NoModel purpose="image-to-3d" folder="checkpoints" className="py-1" />
+            <NoModel second purpose="image-to-3d" folder="checkpoints" className="py-1" />
           </div>
         )}
       </aside>

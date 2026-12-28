@@ -2395,6 +2395,7 @@
  {
   "id": "mesh-picture",
   "name": "Hunyuan 3D 2.1",
+  "memory": 10,
   "license": "Tencent Hunyuan 3D 2.1 Community License",
   "license_url": "https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1/blob/main/LICENSE",
   "mirror": true,

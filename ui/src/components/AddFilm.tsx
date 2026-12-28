@@ -37,7 +37,7 @@ export function FilmsComing() {
             <span className="min-w-0 truncate" title={one.name}>{one.name}</span>
             <span className="shrink-0 text-muted-foreground">{one.state === 'waiting' ? t('waiting') : copying ? t('copying, {0}%', share) : t('preparing, {0}%', share)}</span>
             {one.state === 'running' && (
-              <span className="h-1 min-w-0 max-w-60 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <span className="h-1 min-w-0 max-w-60 flex-1 overflow-hidden rounded-full bg-border" aria-hidden>
                 <span className="block h-full bg-progress" style={{ width: `${share}%` }} />
               </span>
             )}
