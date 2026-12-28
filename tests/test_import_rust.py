@@ -363,6 +363,14 @@ class ImportTest(Both):
                 "24": {"class_type": "BasicScheduler", "inputs": {"model": ["2", 0], "scheduler": "karras", "steps": 24, "denoise": 1}},
                 "25": {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["21", 0], "guider": ["22", 0], "sampler": ["23", 0], "sigmas": ["24", 0], "latent_image": ["6", 0]}}}
         parts = lambda **more: dict(flux, **{key[1:]: value for key, value in more.items()})  # noqa: E731
+        # The switches, boxes and joined texts of ComfyUI's own templates.
+        switched = lambda on: parts(  # noqa: E731
+            _41={"class_type": "PrimitiveBoolean", "inputs": {"value": on}}, _42={"class_type": "ComfySwitchNode", "inputs": {"switch": ["41", 0], "on_false": ["1", 0], "on_true": ["2", 0]}},
+            _43={"class_type": "PrimitiveInt", "inputs": {"value": 20}}, _44={"class_type": "PrimitiveInt", "inputs": {"value": 8}}, _46={"class_type": "ComfySwitchNode", "inputs": {"switch": ["41", 0], "on_false": ["43", 0], "on_true": ["44", 0]}},
+            _45={"class_type": "StringConcatenate", "inputs": {"string_a": ["47", 0], "string_b": "at dusk", "delimiter": ", "}}, _47={"class_type": "PreviewAny", "inputs": {"source": ["48", 0]}},
+            _48={"class_type": "PrimitiveStringMultiline", "inputs": {"value": "A quiet harbour."}}, _9={"class_type": "CLIPTextEncode", "inputs": {"text": ["45", 0]}},
+            _22={"class_type": "BasicGuider", "inputs": {"model": ["42", 0], "conditioning": ["4", 0]}}, _24={"class_type": "Flux2Scheduler", "inputs": {"steps": ["46", 0], "width": 832, "height": 1216}})
+        told = {"cfg": 1, "seed": 12345678901234567891, "sampler": "Euler", "width": 832, "height": 1216}
         second = with_(_9={"class_type": "LatentUpscaleBy", "inputs": {"samples": ["7", 0], "scale_by": 2}}, _10=sampler(seed=8, steps=9, cfg=2, latent_image=["9", 0]))
         return [
             ("plain", plain, words + ", " + tags, "blurry", settings, model, True),
@@ -375,6 +383,13 @@ class ImportTest(Both):
                                                           _32={"class_type": "PrimitiveInt", "inputs": {"value": 9007199254740993}},
                                                           _6={"class_type": "EmptySD3LatentImage", "inputs": {"width": ["33", 0], "height": 1216}}, _33={"class_type": "PrimitiveInt", "inputs": {"value": 832}}),
              "A quiet harbour., <lora:Glow:0.8>", "blurry", dict(settings, cfg=2.5, seed=9007199254740993, sampler="Euler"), "flux1-dev.safetensors", True),
+            ("Flux.2 as its template has it: a switch for the fast LoRA", switched(False), "A quiet harbour., at dusk", "", dict(told, steps=20), "flux1-dev.safetensors", True),
+            ("the switch the other way", switched(True), "A quiet harbour., at dusk, <lora:Glow:0.8>", "", dict(told, steps=8), "flux1-dev.safetensors", True),
+            ("a switch nobody can tell", dict(switched(True), **{"41": {"class_type": "OddTest", "inputs": {}}}), "A quiet harbour., at dusk", "", told, "", True),
+            ("switches in a circle", dict(switched(True), **{"42": {"class_type": "ComfySwitchNode", "inputs": {"switch": True, "on_true": ["42", 0]}}, "45": {"class_type": "StringConcatenate", "inputs": {"string_a": ["45", 0], "string_b": ["45", 0]}}}),
+             "", "", dict(told, steps=8), "", True),
+            ("an edit of Qwen, a picture beside the words", dict(switched(False), **{"4": {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["9", 0]}}, "9": {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {"prompt": ["45", 0], "image1": ["70", 0]}}}),
+             "A quiet harbour., at dusk", "", dict(told, steps=20), "flux1-dev.safetensors", True),
             ("parts nobody knows", parts(_21={"class_type": "DisableNoise", "inputs": {}}, _22={"class_type": "OddGuider", "inputs": {"model": ["2", 0], "cond": ["9", 0]}},
                                          _23={"class_type": "OddSampler", "inputs": {"sampler_name": "euler"}}, _24={"class_type": "ManualSigmas", "inputs": {"steps": 5}}),
              "<lora:Glow:0.8>", "", {"width": 832, "height": 1216, "seed": None}, "flux1-dev.safetensors", True),
