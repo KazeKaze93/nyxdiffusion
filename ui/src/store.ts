@@ -955,10 +955,16 @@ export const useStore = create<State>((write, get, store) => {
   // Whoever sets the request, its words and its chips are of one piece (lib/requestWords.ts).
   const words = keeper(() => get()?.request ?? null, (request) => write({ request }), { triggers: triggersByName, nameOf: (name) => loraNameOf(arriving ?? get().options)(name) })
   let arriving: Options | null | undefined
+  /** What became of a request once it was set: the LoRA tags of its words are chips then. */
+  const kept = new WeakMap<SheetRequest, SheetRequest>()
   const set: typeof write = (partial) => {
     const change = typeof partial === 'function' ? partial(get()) : partial
     arriving = change.options
-    write(change.request && change.request !== get().request ? { ...change, request: words.settled(change.request) } : change)
+    if (change.request && change.request !== get().request) {
+      const request = words.settled(change.request)
+      kept.set(change.request, request)
+      write({ ...change, request })
+    } else write(change)
     arriving = undefined
     if (change.models?.loras) words.again()
   }
@@ -1174,7 +1180,7 @@ export const useStore = create<State>((write, get, store) => {
   /** Undo of a change of the request, from `was` to what it is once the change is made. */
   const undoing = (was: SheetRequest, made: SheetRequest) => () => {
     const now = get().request
-    if (now) set({ request: takenBack(now, was, made), notice: '', noticeUndo: null })
+    if (now) set({ request: takenBack(now, was, kept.get(made) ?? made), notice: '', noticeUndo: null })
   }
 
   /** A job was asked for: show it at once and start watching. */
@@ -2008,7 +2014,7 @@ ${one.name}`, one])) } }))
         const run = () => {
           const { request: held } = get()
           const back = (Object.keys(beside) as (keyof typeof beside)[]).filter((key) => get()[key] === beside[key]).map((key) => [key, now[key]])
-          set({ ...Object.fromEntries(back), ...(held && now.request ? { request: takenBack(held, now.request, made) } : {}), notice: '', noticeUndo: null })
+          set({ ...Object.fromEntries(back), ...(held && now.request ? { request: takenBack(held, now.request, kept.get(made) ?? made) } : {}), notice: '', noticeUndo: null })
         }
         const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), ...notes].join(' ')
         set({ request: made, ...beside, station: 'compose', error: '', notice, noticeUndo: now.request ? { notice, run } : null })
