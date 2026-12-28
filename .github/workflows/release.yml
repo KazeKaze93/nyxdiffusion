@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
-      notes: ${{ steps.tag.outputs.notes }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,7 +52,6 @@ jobs:
           version=$(node app/scripts/versions.mjs ${TAG:+"$TAG"})
           echo "version=$version" | tee -a "$GITHUB_OUTPUT"
       - name: The tag is on main, says what is new, and nothing is published under it
-        id: tag
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -64,11 +63,14 @@ jobs:
           # The checkout leaves the commit in the tag's place: the tag itself is fetched.
           git fetch -q --force origin "refs/tags/$TAG:refs/tags/$TAG"
           [ "$(git cat-file -t "refs/tags/$TAG")" = tag ] || { echo "::error::$TAG has no message: the notes of the release are taken from it (git tag -a)"; exit 1; }
-          # The app shows the same file as what is new in it.
-          if [ -f app/release-notes.md ]; then
-            git for-each-ref --format='%(contents)' "refs/tags/$TAG" | diff -B app/release-notes.md - || { echo "::error::the message of $TAG is not app/release-notes.md"; exit 1; }
-          fi
-          { echo 'notes<<END_OF_THE_NOTES'; git for-each-ref --format='%(contents)' "refs/tags/$TAG"; echo END_OF_THE_NOTES; } >> "$GITHUB_OUTPUT"
+      - name: What is new, for the release, the packages and latest.json
+        id: notes
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -n "$TAG" ]; then notes=$(git for-each-ref --format='%(contents)' "refs/tags/$TAG"); else notes=$(printf '# What is new in %s\n\nA **rehearsal**.' "$VERSION"); fi
+          { echo 'notes<<END_OF_THE_NOTES'; printf '%s\n' "$notes"; echo END_OF_THE_NOTES; } >> "$GITHUB_OUTPUT"
 
   build:
     needs: check
@@ -120,6 +122,9 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then again node scripts/appimage-tools.mjs; fi
       - name: The packages, unsigned
         working-directory: app
+        env:
+          # What is new goes into the program itself, which shows it without a net.
+          NYXD_RELEASE_NOTES: ${{ needs.check.outputs.notes }}
         run: |
           npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --locked 2>&1 | tee build.log
           if grep -iE 'download.*(apprun|linuxdeploy)' build.log; then echo "::error::Tauri fetched an AppImage tool of its own: see app/appimage-tools.json"; exit 1; fi
@@ -127,7 +132,10 @@ jobs:
         working-directory: app
         env:
           KINDS: ${{ matrix.kinds }}
-        run: node scripts/packages.mjs $KINDS
+          NOTES: ${{ needs.check.outputs.notes }}
+        run: |
+          printf '%s\n' "$NOTES" > ../notes.md
+          node scripts/packages.mjs $KINDS --notes ../notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ runner.os }}
@@ -281,9 +289,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/test.key") TAURI_SIGNING_PRIVATE_KEY_PASSWORD='' bash scripts/sign.sh ../bundle "$VERSION"
       - name: latest.json and the sums
         working-directory: app
+        env:
+          NOTES: ${{ needs.check.outputs.notes }}
         run: |
           node scripts/verify.mjs ../bundle --pubkey "$RUNNER_TEMP/test.key.pub" --version "$VERSION"
-          printf '%s\n' 'A **rehearsal**.' > ../notes.md
+          printf '%s\n' "$NOTES" > ../notes.md
           bash scripts/gather.sh ../bundle ../release "$PLATFORMS" ../notes.md
           grep -F 'A **rehearsal**.' ../release/latest.json
           node scripts/verify.mjs ../release --latest ../release/latest.json --pubkey "$RUNNER_TEMP/test.key.pub" --version "$VERSION"

@@ -138,14 +138,6 @@ class ReleaseScriptsTest(unittest.TestCase):
                 self.stops(name + ", nyxd-server says 99.0.0", "versions")
                 self.change(name, crate + 'version = "99.0.0"', crate + line)
 
-    def test_the_notes_are_of_this_version(self):
-        self.write("app/release-notes.md", "# What is new in %s\n\n- A thing of 9.9.9\n" % self.version)
-        self.passes("versions")
-        self.write("app/release-notes.md", "# What is new in 99.0.0\n")
-        self.stops("app/release-notes.md says 99.0.0", "versions")
-        self.write("app/release-notes.md", "- A thing\n")
-        self.stops("app/release-notes.md says nothing", "versions")
-
     # latest.mjs
 
     def latest(self, *more):
@@ -269,6 +261,20 @@ class ReleaseScriptsTest(unittest.TestCase):
         for lost in ("core/nodes.py", "uv/uv", "assets/index.js", "python-cpu-linux.lock"):
             with self.subTest(lost):
                 self.stops(lost, *self.deb(without=lost))
+
+    def test_rel_004_a_package_carries_what_the_tag_says_is_new(self):
+        """[REL-004] The app shows what is new without a net: the program in each package holds the tag's text."""
+        text = "# What is new in %s\n\n- **Hires fix**, \u00d72" % self.version
+        more = ("--notes", self.at("notes.md"), "--carried", self.at("program"))
+        self.write("notes.md", text + "\n")
+        self.write("program", "\x7fELF\0" + text + "\0more")
+        self.passes(*self.deb(), *more)
+        for inside in ("\x7fELF\0more", text.replace("2", "3"), text[:-1]):
+            self.write("program", inside)
+            self.stops("does not hold the text of notes.md", *self.deb(), *more)
+        self.passes(*self.deb())  # a build from the repository has none
+        self.write("notes.md", "\n")
+        self.stops("does not hold the text of notes.md", *self.deb(), *more)
 
     def test_a_package_missing_doubled_or_of_another_version_or_size(self):
         self.stops("found nothing", "packages", "deb", "--bundle", self.bundle)

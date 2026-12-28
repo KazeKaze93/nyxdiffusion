@@ -78,7 +78,7 @@ Not covered there: the shell's window and tray, the work of the real models, and
 `.github/workflows/release.yml` makes one from a tag `v*` on `main`: it builds the packages (Windows Server 2025; Ubuntu 22.04, the oldest system the Linux ones are for), installs and starts each of them on machines without a graphics card, signs them and leaves a **draft** of a release. A person looks at the draft and publishes it. The same run on a branch `ci/**`, or started by hand, is a rehearsal: it signs with a key made for the run, checks that wrong signatures are refused, and makes no draft.
 
 1. Raise the version in every place `node app/scripts/versions.mjs` names, and merge.
-2. Set the tag `v<version>` on that commit with the notes as its message, `git tag -a v<version> --cleanup=whitespace -F <file>` (without `--cleanup` git drops the headings), and push it. The notes go into the release and into the app's `Updates`.
+2. Set the tag `v<version>` on that commit with the notes as its message, `git tag -a v<version> --cleanup=whitespace -F <file>` (without `--cleanup` git drops the headings), and push it. The message is the only place the notes are written: the release, `latest.json` and the program itself, which has them compiled in to show them without a net, take them from there.
 3. Let the job `sign` go on. The updater's key is a secret of the environment `release`, given to one step of that job, never to a build script.
 4. Try the files of the draft, then publish. `.github/workflows/released.yml` then takes the release by the address the app asks and checks it.
 
