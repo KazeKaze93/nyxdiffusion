@@ -110,6 +110,8 @@ export function LightStation() {
   const [shown, setShown] = useWork<string | null>('light.shown', fixing, null)
   // The version the model pass starts from: it becomes the picture's latest, and is not "another picture".
   const carried = useRef<string | null>(null)
+  // Undo of that version puts a copy of the one before on top: the variants stay beside it.
+  const undoing = useRef(false)
   const dial = useRef<HTMLDivElement>(null)
 
   const job = jobs.find((entry) => entry.id === jobId)
@@ -122,6 +124,10 @@ export function LightStation() {
   useEffect(() => {
     if (source === version) return
     setVersion(source)
+    if (undoing.current) {
+      undoing.current = false
+      carried.current = source
+    }
     if (source !== null && source === carried.current) return
     carried.current = null
     setShown(null)
@@ -273,6 +279,17 @@ export function LightStation() {
         byBackground && backdrop ? [backdrop] : undefined, undefined, undefined, 'light')
       setJobId(started)
       if (started === null) setAsked(0) // it could not be asked for: the page says why
+      const before = picture && (picture.final || picture.id)
+      if (started !== null && before && carried.current !== before) {
+        const notice = t('This lighting is kept as a new version: the model works from it.')
+        const run = () => {
+          undoing.current = true
+          void useStore.getState().makeCurrent(before, t('The version before it is the current one again. The one kept stays among the versions.')).then((done) => {
+            if (!done) undoing.current = false
+          })
+        }
+        useStore.setState({ notice, noticeUndo: { notice, run } })
+      }
     } catch (failed) {
       useStore.setState({ error: said(failed) })
     } finally {
