@@ -41,7 +41,8 @@ export function letGo(pictures: Set<string>): () => void {
 /** Tell the page that the tool on it holds work that was not kept, so that closing the program asks
  * first, also when another station is open by then.
  *
- * `signature` is '' while the tool holds nothing, and changes whenever its work does. The work
+ * `signature` is '' while the tool holds nothing, and changes whenever its work does. A job of the tool
+ * counts from its start: its variants come also when the tool was left meanwhile. The work
  * counts as kept from the moment something is kept from the tool until it changes again.
  * `title` is the title of the question asked on leaving. `named`: the signature names the work it is of
  * and no other has the same, so what was kept is known also after the tool was left and opened again. */

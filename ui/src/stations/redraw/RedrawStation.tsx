@@ -144,7 +144,7 @@ export function RedrawStation() {
   }
 
   // Variants made and none kept yet: leaving the page asks first.
-  useUnkept(t('img2img has unsaved variants'), variants.length ? `${jobId}:${shown ?? ''}` : '')
+  useUnkept(t('img2img has unsaved variants'), variants.length || running ? `${jobId}:${shown ?? ''}` : '')
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),
