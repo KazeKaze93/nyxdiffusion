@@ -61,8 +61,9 @@ for (const what of ['answer', 'request'] as const)
 
 test('[UI-115] of two batches pinned one after the other the second is the pinned one', async ({ page, request }) => {
   await request.post('/nyxdiffusion/library/pin', { data: { sheet: '' } })
-  await makeSheet(request, 'a first pier', 1)
-  await makeSheet(request, 'a second pier', 1)
+  // Two pictures each: batches of one picture are gathered, and have no pin of their own there.
+  await makeSheet(request, 'a first pier', 2)
+  await makeSheet(request, 'a second pier', 2)
   const [second, first] = await sheets(request)
   await open(page)
   await results(page)
