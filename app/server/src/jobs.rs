@@ -42,6 +42,8 @@ pub struct Job {
     pub stop: bool,
     /// Set by the server: the job failed here (its engine stopped), whatever the engine says.
     pub failed_here: Option<String>,
+    /// It failed, and something else was asked for since: the page need not tell of it any more.
+    pub passed: bool,
     /// The engine's own description, last said: for a job in its hands or ended by it.
     pub said: Option<Map<String, Value>>,
 }
@@ -156,12 +158,19 @@ impl Line {
             stop: false,
             said: None,
             failed_here: None,
+            passed: false,
         };
         let described = job.describe();
         self.with(|jobs| {
             if job.watched() {
                 // The ledger of the folder has read how the last one ended.
                 jobs.retain(|one| !(one.watched() && one.finished()));
+            }
+            // Made ready or built by itself, it is not something the user asked for since.
+            if !job.watched() && !matches!(job.kind.as_str(), "prepare" | "turbo") {
+                for failed in jobs.iter_mut().filter(|one| one.state == "failed") {
+                    failed.passed = true;
+                }
             }
             jobs.push(job);
             let finished: Vec<String> = jobs.iter().filter(|one| one.finished() && !one.watched()).map(|one| one.id.clone()).collect();
@@ -324,6 +333,9 @@ impl Line {
                 let mut said = job.describe();
                 if let Some(said) = said.as_object_mut() {
                     said.extend(job.asked());
+                    if job.passed {
+                        said.insert("passed".into(), json!(true));
+                    }
                 }
                 said
             })
@@ -447,5 +459,25 @@ mod tests {
         assert_eq!(states, vec![json!("running"), json!("cancelled"), json!("waiting"), json!("cancelled")]);
         assert!(line.drop_waiting(&[]).is_empty());
         assert_eq!(line.take_next().map(|job| job["id"].clone()), Some(json!(ids[2])));
+    }
+
+    /// [GEN-104] A job that failed among others is told of until something is asked for after it.
+    #[test]
+    fn a_failure_in_the_middle_of_the_queue_is_told_until_something_new_is_asked() {
+        let line = Line::default();
+        line.port_there(true);
+        let failed = line.submit("sheet", Map::new(), 1)["id"].clone();
+        line.submit("sheet", Map::new(), 1);
+        line.take_next();
+        line.port_there(false);
+        let told = || line.state().into_iter().find(|job| job["id"] == failed).expect("it is remembered");
+        assert_eq!((told()["state"].clone(), told()["error"].clone(), told().get("passed").cloned()), (json!("failed"), json!(STOPPED), None));
+        // What waited is made, and the model is made ready by itself: neither was asked for since.
+        let next = line.take_next().expect("the other one waits");
+        line.said(next["id"].as_str().unwrap_or_default(), &asked(json!({"state": "done"})));
+        line.submit("prepare", Map::new(), 1);
+        assert!(told().get("passed").is_none());
+        line.submit("sheet", Map::new(), 1);
+        assert_eq!(told()["passed"], json!(true));
     }
 }

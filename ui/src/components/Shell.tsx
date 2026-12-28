@@ -25,7 +25,7 @@ import { STATIONS } from '@/components/Rail'
 import { TourHint } from '@/components/Tour'
 import { WatchedSign } from '@/components/Watched'
 import { openWatching } from '@/lib/watching'
-import { QueuePill } from '@/components/Queue'
+import { nameOf, QueuePill } from '@/components/Queue'
 import { DownloadsPill } from '@/stations/civitai/LeftParts'
 import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
@@ -247,18 +247,23 @@ const NOTICE_MS = 5000
 
 const MESSAGE = 'pointer-events-auto flex max-w-full items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-sm leading-snug shadow-lg'
 
+/** What a job that failed was, by its own words when it has some, and why. */
+const failure = (job: Job) => {
+  const words = (job.words ?? '').replace(/\s+/g, ' ')
+  const what = words ? `${nameOf(job)} “${words.length > 60 ? `${words.slice(0, 60).trim()}…` : words}”` : nameOf(job)
+  return t('Not made: {0}. {1}', what, job.error)
+}
+
 /** The errors and the notices, floating over the bottom of the work area: they move nothing.
  * They lie over the large view too, so that a notice of something done there can be undone
  * there. The newest stands lowest; an error lies under them all. */
 export function Message() {
   const error = useStore((state) => state.error)
   const said = useMessages((state) => state.said)
-  const failed = useStore((state) => {
-    const last = state.jobs[state.jobs.length - 1]
-    return last?.state === 'failed' ? last : undefined
-  })
+  // One that failed among others is told too: those after it would hide it.
+  const failed = useStore((state) => state.jobs.findLast((job) => job.state === 'failed' && !job.passed))
   const [closed, setClosed] = useState('') // the failed job whose message was closed
-  const wrong = error || (failed && failed.id !== closed ? t('The last job failed. {0}', failed.error) : '')
+  const wrong = error || (failed && failed.id !== closed ? failure(failed) : '')
   // None leaves while one is pointed at or has the focus: they would move under the pointer.
   const [held, setHeld] = useState(false)
   // One that went from under the pointer or the focus holds the rest no longer.

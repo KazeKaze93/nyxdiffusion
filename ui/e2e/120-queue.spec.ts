@@ -115,3 +115,25 @@ test('[GEN-103] the server itself: the words as written, one waiting batch dropp
   expect(of(ids[1])).toMatchObject({ state: 'cancelled', words: 'the second' })
   expect(of(ids[2])).toMatchObject({ state: 'done', words: 'the third', width: settings.width })
 })
+
+test('[GEN-104] a job that failed among others is told by its own words, until something new is asked for or it is closed', async ({ page }) => {
+  const jobs = [
+    job('one', 'sheet', 'failed', { words: 'a glass teapot', error: 'The engine stopped while this was being made.' }),
+    job('two', 'sheet', 'done', { words: 'a paper crane' }),
+    job('ready', 'prepare', 'done'),
+  ]
+  await queueOf(page, jobs)
+  await open(page)
+  const said = page.getByRole('alert').filter({ hasText: 'Not made' })
+  await expect(said).toHaveText('Not made: Picture “a glass teapot”. The engine stopped while this was being made.')
+  await said.getByRole('button').click()
+  await expect(said).toHaveCount(0)
+  // Another failure is told again, with long words cut; asked for since, it is not.
+  jobs.push(job('three', 'video', 'failed', { words: 'x'.repeat(200), error: 'Out of memory.' }))
+  await page.reload()
+  await expect(said).toContainText(`Video “${'x'.repeat(60)}…”. Out of memory.`)
+  for (const one of jobs) Object.assign(one, { passed: true })
+  await page.reload()
+  await expect(page.getByRole('navigation', { name: 'Stations' })).toBeVisible()
+  await expect(said).toHaveCount(0)
+})

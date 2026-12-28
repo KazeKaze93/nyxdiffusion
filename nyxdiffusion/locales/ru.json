@@ -2380,7 +2380,7 @@
   "The jitter, tilt, spacing and roughness set by hand.": "Дрожание, наклон, интервал и шероховатость задаются вручную.",
   "The key is kept. Whether it works could not be asked now: {0}": "Ключ сохранён. Проверить его сейчас не удалось: {0}",
   "The larger text detector (PP-OCR server): slower, finds small and slanted lines too.": "Большой детектор текста (PP-OCR server): медленнее, находит и мелкие, и наклонные строки.",
-  "The last job failed. {0}": "Последняя задача не удалась. {0}",
+  "Not made: {0}. {1}": "Не получилось: {0}. {1}",
   "The last steps go on with {0}.": "Последние шаги продолжаются на {0}.",
   "The lettered image": "Картинка с надписями",
   "The letters are": "Буквы",
