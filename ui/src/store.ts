@@ -273,7 +273,7 @@ interface State {
   /** A tool of Fix of an add-on run on the picture in Fix: its job's id, or null (the page says why). */
   fixAddon: (tool: string, settings: Record<string, unknown>, words: string, strokes: Stroke[], count: number) => Promise<string | null>
   /** Edit the picture in Fix with words, by an edit model: the job's id, or null. */
-  instruct: (words: string, model: string, count: number, references?: string[], each?: string[], outfit?: Outfit) => Promise<string | null>
+  instruct: (words: string, model: string, count: number, references?: string[], each?: string[], outfit?: Outfit, tool?: 'colour' | 'light') => Promise<string | null>
   promote: (variant: string, made?: string) => Promise<boolean>
   error: string
   notice: string
@@ -930,6 +930,8 @@ export const useStore = create<State>((write, get, store) => {
   store.setState = set as typeof store.setState
   /** The asking again of a page opened before the engine was ready; 0 when there is none. */
   let starting = 0
+  /** A variant is being kept. */
+  let promoting = false
   const fail = (error: unknown) => set({ error: error instanceof Error ? error.message : String(error) })
   // The stations of the add-ons, read from the server's list (no engine needed): those of the
   // add-ons that are on, can be read and are trusted as they are now.
@@ -1426,12 +1428,12 @@ ${one.name}`, one])) } }))
       }
     },
 
-    instruct: async (words, model, count, references, each, outfit) => {
+    instruct: async (words, model, count, references, each, outfit, tool) => {
       const id = get().fixing
       if (!id) return null
       try {
         // A new seed each time, as Repaint has (-1).
-        const { job } = await api.instruct({ id, words, model, count, seed: -1, ...(references?.length ? { references } : {}), ...(each?.length ? { each } : {}), ...(outfit ? { outfit } : {}) })
+        const { job } = await api.instruct({ id, words, model, count, seed: -1, ...(references?.length ? { references } : {}), ...(each?.length ? { each } : {}), ...(outfit ? { outfit } : {}), ...(tool ? { tool } : {}) })
         started(job)
         return job.id
       } catch (error) {
@@ -1440,9 +1442,10 @@ ${one.name}`, one])) } }))
       }
     },
 
-    promote: async (variant, made = 'repainted') => {
+    promote: async (variant, made = t('repainted')) => {
       const id = get().fixing
-      if (!id) return false
+      if (!id || promoting) return false // one press at a time: the second would find it kept already
+      promoting = true
       try {
         const { tray } = await api.promote(id, variant)
         set({ tray, error: '', unkept: '', kept: get().kept + 1, notice: t('Kept: the {0} picture stands in the tray in place of the one it was made from.', made) })
@@ -1450,6 +1453,8 @@ ${one.name}`, one])) } }))
       } catch (error) {
         fail(error)
         return false
+      } finally {
+        promoting = false
       }
     },
     error: '',

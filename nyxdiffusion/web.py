@@ -188,6 +188,17 @@ def addon_fields(entry):
     return fields
 
 
+# The jobs whose pictures are variants of one picture, to be chosen from.
+VARIANT_TOOLS = ("repaint", "redraw", "instruct", "extend", "addon_tool")
+
+
+def tool_of(kind, request):
+    # type: (str, Dict[str, Any]) -> Tuple[str, str]
+    """The tool of Fix a job of variants is of: an edit model works for Change, Colorize and Relight,
+    each add-on's tool is one of its own."""
+    return kind, str(request.get("tool") or "")
+
+
 def carried(params):
     # type: (Dict[str, Any]) -> Dict[str, Any]
     """A version's params as a tool other than Adjust carries them into what it makes: without
@@ -445,6 +456,8 @@ class Works(object):
         self._left_out = ""
         adjust.use_luts(self.luts)
         self._copies = OrderedDict()  # type: OrderedDict
+        # The variants each tool of Fix made of a picture, since the start: {picture: {tool: [the ids of a job]}}.
+        self._variants = OrderedDict()  # type: OrderedDict
         self._copies_lock = threading.Lock()
         self._settings_file = os.path.join(self.folder, "settings.json")
         # The app's server writes the way of finishing into it too (settings.rs): both take
@@ -1450,6 +1463,8 @@ class Works(object):
         # type: (Job) -> None
         self.live.open(job.id, lambda: len(job.pictures), job.kind in ("sheet", "like", "matrix", "finish"))
         # A paused job lets another run inside it: its own time goes on where it stopped.
+        if job.kind in VARIANT_TOOLS:
+            self._note_variants(job)
         above, drew = getattr(self._making, "job", None), self.host.drawing
         began = time.time()
         self._making.job = {"since": began, "share": 0.0, "left": 0,
@@ -1465,6 +1480,25 @@ class Works(object):
             if above is not None:
                 above["since"] += time.time() - began
             self.live.close()
+
+    def _note_variants(self, job):
+        # type: (Job) -> None
+        """The list this job puts its variants in is remembered as its tool's (_make_way)."""
+        tools = self._variants.setdefault(job.request["picture"], {})
+        self._variants.move_to_end(job.request["picture"])
+        tools.setdefault(tool_of(job.kind, job.request), []).append(job.pictures)
+        while len(self._variants) > 200:
+            self._variants.popitem(last=False)
+
+    def _make_way(self, kind, request):
+        # type: (str, Dict[str, Any]) -> None
+        """The variants a tool made of the picture before and that were not chosen make way for its
+        new ones. Those of the other tools stay: they may still be chosen from there. What no tool
+        is known to have made (before a restart) goes too, unless a job is just making some."""
+        tools = dict(self._variants.get(request["picture"], {}))
+        mine = set(one for made in tools.pop(tool_of(kind, request), []) for one in made)
+        others = set(one for lists in tools.values() for made in lists for one in made)
+        self.library.drop_variants(request["picture"], others, mine if self.queue.busy() else None)
 
     @staticmethod
     def _at_once(job):
@@ -4457,8 +4491,7 @@ class Works(object):
             request["turbo"] = True
         if request["inpaint"] and self._fit_way(record)[0] not in ("control", "turns"):
             return 400, {"error": self._fit_way(record)[1]}
-        # The variants of an earlier try that were not chosen make way for the new ones.
-        self.library.drop_variants(picture_id)
+        self._make_way("repaint", request)
         count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
         if drawn is not None:
             request["mask"] = body["mask"]
@@ -4577,7 +4610,7 @@ class Works(object):
         why = lora_steps_problem({"prompt": request["prompt"], "negative": request["negative"], "steps": record["params"].get("steps")})
         if why:
             return 400, {"error": why}
-        self.library.drop_variants(picture_id)
+        self._make_way("redraw", request)
         count = number("count", REDRAW["count"], *REDRAW_LIMITS["count"], whole=True)
         return 200, {"job": self.queue.submit("redraw", request, count)}
 
@@ -4594,6 +4627,11 @@ class Works(object):
         # The picture's settings with the new words. Its regions are left out: their words are
         # of the old picture. What else it was made with (sampling options, a mix) goes on.
         given = dict((key, value) for key, value in carried(record["params"]).items() if key not in ("regions", "refs", "controls"))
+        if (request["prompt"], request["negative"]) != (str(given.get("prompt") or ""), str(given.get("negative") or "")):
+            # The words as they were written and the styles beside them are the old picture's: its file
+            # and the form would tell them in place of the new ones.
+            for key in ("own", "cards", "drawn"):
+                given.pop(key, None)
         how = {"scale": 1.0, "denoise": request["strength"], "upscaler": "Lanczos", "detail": False, "pose": False, "tiles": False}
         for index in range(job.total):
             if job.stop:
@@ -4687,7 +4725,9 @@ class Works(object):
             request["each"] = each
         if dressed:
             request["outfit"] = dressed
-        self.library.drop_variants(picture_id)
+        if body.get("tool") in ("colour", "light"):
+            request["tool"] = body["tool"]
+        self._make_way("instruct", request)
         count = len(each) if each else whole("count", INSTRUCT["count"], *INSTRUCT_LIMITS["count"])
         return 200, {"job": self.queue.submit("instruct", request, count)}
 
@@ -4868,7 +4908,7 @@ class Works(object):
             request["turbo"] = True
         if request["inpaint"] and self._fit_way(record)[0] not in ("control", "turns"):
             return 400, {"error": self._fit_way(record)[1]}
-        self.library.drop_variants(picture_id)
+        self._make_way("extend", request)
         count = number("count", EXTEND["count"], *EXTEND_LIMITS["count"], whole=True)
         return 200, {"job": self.queue.submit("extend", request, count)}
 
@@ -5280,8 +5320,7 @@ class Works(object):
                    "words": words[:MAX_TEXT], "strokes": strokes, "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
         if drawn is not None:
             request["mask"] = body["mask"]
-        # The variants of an earlier try that were not chosen make way for the new ones.
-        self.library.drop_variants(picture_id)
+        self._make_way("addon_tool", request)
         return 200, {"job": self.queue.submit("addon_tool", request, whole("count", 1, 1, ADDON_TOOL_MOST))}
 
     def _run_addon_tool(self, job):

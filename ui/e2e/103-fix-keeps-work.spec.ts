@@ -622,3 +622,82 @@ test('[FIX-033] Text: a step back from “Use as the image” brings back the li
   await expect(side(page).getByRole('textbox').first()).toHaveValue('WAS HERE')
   await expect(top(page, 'Undo')).toBeDisabled()
 })
+
+const shownVariants = (page: Page) => page.getByRole('group', { name: 'Variants made' })
+/** How many pictures of the variants' strip are really there. */
+const seen = (page: Page) => shownVariants(page).locator('img').evaluateAll((all) => all.filter((one) => (one as HTMLImageElement).complete && (one as HTMLImageElement).naturalWidth > 0).length)
+
+test('[FIX-035] variants of Inpaint are there to be kept after img2img made its own', async ({ page, request }) => {
+  await two(page, request, 1030301, 'Inpaint')
+  await page.getByRole('radio', { name: 'Brush', exact: true }).click()
+  await paint(page, [0.3, 0.4], [0.6, 0.4])
+  await side(page).getByLabel('What should be here').fill('a flower')
+  await side(page).getByRole('button', { name: /^Inpaint · \d+ variants?$/ }).click()
+  await expect(top(page, 'Keep')).toBeEnabled()
+  await settled(request)
+  await tool(page, 'img2img')
+  await side(page).getByRole('textbox').first().fill('a dog')
+  await side(page).getByRole('button', { name: /^img2img · \d+ variants?$/ }).click()
+  await expect(top(page, 'Keep')).toBeEnabled()
+  await settled(request)
+
+  await tool(page, 'Inpaint')
+  const ids = await shownVariants(page).locator('img').evaluateAll((all) => all.map((one) => (one as HTMLImageElement).src))
+  for (const address of ids) expect((await request.get(address)).status()).toBe(200)
+  await expect.poll(() => seen(page)).toBe(ids.length)
+  await top(page, 'Keep').click()
+  await expect(page.getByText('Kept: the repainted picture stands in the tray')).toBeVisible()
+  await expect(page.getByText('That variant is no longer there')).toHaveCount(0)
+})
+
+test('[FIX-034] after Keep img2img starts from the words the picture was drawn with; Keep pressed twice keeps once', async ({ page, request }) => {
+  await two(page, request, 1030311, 'img2img')
+  const field = side(page).getByRole('textbox').first()
+  await expect(field).toHaveValue('a stone bridge')
+  await field.fill('a lighthouse')
+  await side(page).getByRole('button', { name: /^img2img · \d+ variants?$/ }).click()
+  await expect(top(page, 'Keep')).toBeEnabled()
+  await settled(request)
+  let kept = 0
+  await page.route('**/nyxdiffusion/fix/promote', async (route) => {
+    kept += 1
+    await new Promise((done) => setTimeout(done, 400))
+    await route.continue()
+  })
+  await top(page, 'Keep').dblclick()
+  await expect(page.getByText('Kept: the redrawn picture stands in the tray')).toBeVisible()
+  await expect(field).toHaveValue('a lighthouse')
+  await page.waitForTimeout(500)
+  await expect(page.getByText('That variant is no longer there')).toHaveCount(0)
+  expect(kept).toBe(1)
+})
+
+test('[FIX-036] Outpaint: Ctrl+Enter while it draws asks for nothing more', async ({ page, request }) => {
+  await two(page, request, 1030321, 'Outpaint')
+  const left = side(page).getByRole('spinbutton').first()
+  await left.fill('128')
+  await left.press('Enter')
+  let asked = 0
+  await page.route(/\/nyxdiffusion\/jobs(\?|$)/, async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { jobs: { kind: string; state: string }[] }
+    for (const job of body.jobs) if (job.kind === 'extend' && asked) job.state = 'running'
+    await route.fulfill({ json: body })
+  })
+  await page.route('**/nyxdiffusion/fix/extend', async (route) => {
+    asked += 1
+    const answer = await route.fetch()
+    const body = (await answer.json()) as { job: { state: string } }
+    body.job.state = 'running'
+    await route.fulfill({ json: body })
+  })
+  await page.mouse.click(700, 5)
+  await page.keyboard.press('Control+Enter')
+  await expect.poll(() => asked).toBe(1)
+  await expect(side(page).getByRole('button', { name: 'Cancel', exact: true })).toBeVisible() // it draws
+  await page.waitForTimeout(400)
+  await page.keyboard.press('Control+Enter')
+  await page.waitForTimeout(400)
+  expect(asked).toBe(1)
+  await settled(request)
+})
