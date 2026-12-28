@@ -3248,8 +3248,12 @@ class ComfyHost(Host):
 
         def work():
             speaker = self._speaker_of(audio.HEARING)
-            speaker.ready(never)
-            return speaker.hear(path, never)
+            try:
+                speaker.ready(never)
+                return speaker.hear(path, never)
+            finally:
+                if self.drawing:  # between two passes of a job, which needs the card for the rest
+                    self.rest()
 
         return self._on_queue(work, never)
 
@@ -3275,10 +3279,13 @@ class ComfyHost(Host):
             self._speaker.family = family
         return self._speaker
 
-    def rest(self):
-        speaker, self._speaker = self._speaker, None
-        if speaker is not None:
-            speaker.close()
+    def rest(self, wait=True):
+        """The speech engine let go, with its memory. What it says or listens to is waited for: another
+        thread may be in the middle of it (words_in). Not as the engine ends (wait=False)."""
+        with self._turn if wait else contextlib.nullcontext():
+            speaker, self._speaker = self._speaker, None
+            if speaker is not None:
+                speaker.close()
 
     def _on_processor(self, request, _sample, stopped, said):
         """Speech without the graphics card: what is loaded there for pictures stays."""

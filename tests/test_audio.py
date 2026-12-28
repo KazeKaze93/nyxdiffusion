@@ -4,6 +4,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from nyxdiffusion import audio  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.jobs import Job  # noqa: E402
 from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 
@@ -351,6 +353,89 @@ class RoutesTest(unittest.TestCase):
             self.assertEqual(language_of(text, among), code, text)
         self.assertEqual(language_of("Добрый вечер", ["en", "de"]), "en")
         self.assertEqual((written("Привіт, як її справи?"), written("Hello"), written("The word Да, said twice")), ("uk", None, None))
+
+    def test_a_job_that_starts_waits_for_what_is_being_listened_to(self):
+        """[AUDIO-019] A picture asked for ended "Write down what is said" half-way, and the page blamed the memory."""
+        from nyxdiffusion import comfy
+
+        host = object.__new__(comfy.ComfyHost)
+        host._turn = threading.RLock()
+        listens, heard, done = threading.Event(), threading.Event(), []
+
+        class Speaker(object):
+            closed = False
+
+            def close(self):
+                done.append("closed after it was heard" if heard.is_set() else "killed")
+                self.closed = True
+        speaker = host._speaker = Speaker()
+
+        def listen():
+            with host._turn:  # as words_in holds it (_here)
+                listens.set()
+                time.sleep(0.3)
+                if not speaker.closed:
+                    heard.set()
+        thread = threading.Thread(target=listen)
+        thread.start()
+        listens.wait(5)
+        host.rest()
+        thread.join(5)
+        self.assertEqual(done, ["closed after it was heard"])
+        self.assertIsNone(host._speaker)
+        # The engine as it ends waits for nobody.
+        speaker = host._speaker = Speaker()
+        listens.clear(), heard.clear()
+        thread = threading.Thread(target=listen)
+        thread.start()
+        listens.wait(5)
+        host.rest(wait=False)
+        thread.join(5)
+        self.assertEqual(done[1:], ["killed"])
+
+    def test_what_listened_in_the_middle_of_a_job_leaves_the_card_to_it(self):
+        """[AUDIO-021] Asked between two pictures of a job, it stayed on the card beside the rest of them."""
+        from nyxdiffusion import comfy
+
+        closed = []
+
+        class Speaker(object):
+            def ready(self, stopped):
+                pass
+
+            def hear(self, path, stopped):
+                return {"text": "Hello."}
+
+            def close(self):
+                closed.append(True)
+        host = object.__new__(comfy.ComfyHost)
+        host._turn, host._speaker = threading.RLock(), Speaker()
+        host._speaker_of = lambda family: host._speaker
+        host._on_queue = lambda work, stopped: work()
+        self.assertEqual((host.words_in("a.wav"), closed), ({"text": "Hello."}, []))  # nothing is made: ready for the next one
+        works, seen = self.works(FakeHost()), []
+        works._run_kind = lambda job: seen.append(works.host.drawing)
+        for kind in ("sheet", "audio", "video"):
+            works._run(Job(kind, {}, 1))
+        self.assertEqual((seen, works.host.drawing), ([True, False, True], False))
+        host.drawing = True
+        self.assertEqual((host.words_in("a.wav"), closed), ({"text": "Hello."}, [True]))
+        self.assertIsNone(host._speaker)
+
+    def test_words_too_long_for_a_song_are_refused(self):
+        """[AUDIO-020] They were cut at 4000 characters in silence, in the middle of a word."""
+        works = self.works(FakeHost())
+        whole = "la " * 1333 + "l"
+        self.assertEqual(len(whole), audio.MAX_TEXT)
+        base = {"model": "fake-song.safetensors", "prompt": "a calm song", "lyrics": whole, "count": 1}
+        status, answer = works.answer_audio(dict(base, lyrics=whole + "a"))
+        self.assertEqual((status, answer), (400, {"error": "The words of the song are longer than 4000 characters: shorten them."}))
+        status, answer = works.answer_audio(dict(base, prompt=whole + "a"))
+        self.assertEqual((status, answer), (400, {"error": "The description is longer than 4000 characters: shorten it."}))
+        # What is made with them is what was asked for, to the last letter.
+        self.assertEqual(works.answer_audio(base)[0], 200)
+        self.assertEqual(audio.clean(base, "ace_step15")["lyrics"], whole)
+        self.assertEqual(audio.options({}, False)["mostText"], audio.MAX_TEXT)
 
     def test_what_is_said_is_written_down_as_subtitles(self):
         """[AUDIO-012] A line for a sentence, the times the sound's; refused where there is nothing to do it with, or nothing to hear."""

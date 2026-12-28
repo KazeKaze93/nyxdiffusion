@@ -111,6 +111,15 @@ function startForm(sound: AudioOptions): Form {
 /** The file types a sound is taken from: any sound, and films for their sound. */
 export const SOUND_FILES = 'audio/*,video/*,.flac,.ogg,.opus,.m4a,.wav,.mp3,.mkv,.webm'
 
+/** As the server counts them: an emoji is one. */
+const charactersOf = (text: string) => [...text].length
+
+/** Said under a field whose text is longer than the model is given: nothing of it is dropped in silence. */
+function TooLong({ text, most }: { text: string; most: number }) {
+  const long = charactersOf(text)
+  return long > most ? <p role="status" className="text-xs text-destructive">{t('{0} characters, {1} at most: shorten it.', long, most)}</p> : null
+}
+
 export function AudioStation() {
   const sound = useStore((state) => state.options?.audio)
   const jobs = useStore((state) => state.jobs)
@@ -169,6 +178,8 @@ export function AudioStation() {
   const voices = tongue ? family.voices.filter((one) => family.tongues[one] === tongue) : family?.voices ?? []
   const spoken = family?.named && family.speaks.includes(form.spoken) ? form.spoken : ''
   const seconds = Math.min(longest, Math.max(shortest, form.seconds))
+  const long = speaking ? charactersOf(form.text) > sound.mostSpeech
+    : charactersOf(form.prompt) > sound.mostText || (family?.lyrics === true && charactersOf(form.lyrics) > sound.mostText)
   const sheets = found ?? []
   const nameOf = (id: string) => { const one = heard.get(id); return one ? soundTitle(one) : '' }
   // Until the sounds are read the sample stands as it was kept; one that is gone is no sample.
@@ -255,8 +266,9 @@ export function AudioStation() {
         {speaking ? (
           <>
             <Field label={t('Text')} hint={KNOWS[model.family] ?? (family.speaks.length ? t('Speaks: {0}. A long text is said in pieces.', family.speaks.map(languageName).join(', ')) : undefined)}>
-              <Textarea aria-label={t('Text')} value={form.text} maxLength={sound.mostSpeech} rows={8} onChange={(event) => setForm({ text: event.target.value })}
+              <Textarea aria-label={t('Text')} value={form.text} rows={8} onChange={(event) => setForm({ text: event.target.value })}
                 placeholder={t('e.g. {0}', t('Good evening. Tonight we go up to the lighthouse.'))} />
+              <TooLong text={form.text} most={sound.mostSpeech} />
             </Field>
             {(tongue || family.named) && (
               <Field label={t('Language')}>
@@ -333,6 +345,7 @@ export function AudioStation() {
             rows={4}
             placeholder={family.lyrics ? t('e.g. {0}', t('Warm acoustic folk, fingerpicked guitar, soft vocals, hopeful.')) : t('e.g. {0}', t('Heavy rain on a tin roof, distant thunder.'))}
           />
+          <TooLong text={form.prompt} most={sound.mostText} />
         </Field>
         {family.lyrics && (
           <Field label={t('Words of the song')} hint={t('Parts in brackets: [verse], [chorus], [bridge]. Empty: an instrumental.')}>
@@ -343,6 +356,7 @@ export function AudioStation() {
               rows={7}
               placeholder={t('e.g. {0}', t('[verse]\nMorning light across the river\n\n[chorus]\nLet the day go easy now'))}
             />
+            <TooLong text={form.lyrics} most={sound.mostText} />
           </Field>
         )}
         <SliderField label={t('Duration')} value={seconds} min={shortest} max={longest} step={shortest >= 10 ? 5 : 1}
@@ -376,7 +390,7 @@ export function AudioStation() {
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <VariantsField value={count} onChange={setCount} most={sound.most} className="justify-between" />
-        <Button onClick={() => void make()} disabled={!(speaking ? form.text : form.prompt).trim()}>
+        <Button onClick={() => void make()} disabled={!(speaking ? form.text : form.prompt).trim() || long}>
           {t('Generate {0} {0|sound|sounds}', count)}
         </Button>
         </div>

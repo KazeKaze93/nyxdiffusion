@@ -50,6 +50,34 @@ test('a sheet of songs is made with their words and kept apart from pictures', a
   expect(pictures).not.toContain(sheets[0].pictures[0].id)
 })
 
+test('[AUDIO-020] a text too long is told before the start, whole and not cut', async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.audio.form'))
+  await open(page)
+  await goTo(page, 'Audio')
+  const form = page.getByRole('complementary', { name: 'The sound to make' })
+  await form.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name: 'fake-song.safetensors' }).click()
+  const [style, words, make] = [form.getByLabel('Style', { exact: true }), form.getByLabel('Words of the song'), form.getByRole('button', { name: /^Generate/ })]
+  await style.fill('a calm folk song')
+  await words.fill('a'.repeat(4000))
+  await expect(make).toBeEnabled()
+  await words.fill('a'.repeat(4001))
+  await expect(form.getByText('4001 characters, 4000 at most: shorten it.')).toBeVisible()
+  await expect(make).toBeDisabled()
+  await words.fill('la')
+  await expect(make).toBeEnabled()
+  await style.fill('a'.repeat(4010))
+  await expect(form.getByText('4010 characters, 4000 at most: shorten it.')).toBeVisible()
+  await expect(make).toBeDisabled()
+  // A text to say too: what is over its limit was dropped as it was pasted.
+  await form.getByRole('radio', { name: 'Speech' }).click()
+  const text = form.getByLabel('Text', { exact: true })
+  await text.fill('a'.repeat(10003))
+  await expect(text).toHaveValue('a'.repeat(10003))
+  await expect(form.getByText('10003 characters, 10000 at most: shorten it.')).toBeVisible()
+  await expect(make).toBeDisabled()
+})
+
 test('a Flash song plans its own tune: words and length are sent, no key, tempo, meter or language', async ({ page, request }) => {
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.audio.form'))
   await open(page)

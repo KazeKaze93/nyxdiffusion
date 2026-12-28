@@ -148,7 +148,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 
 ## Audio
 
-`options.audio` says what the Audio station has: `models` (`name`, `family`), `families` (each with `speech`, whether it says a text aloud, and then `hears`, whether in the voice of a sound, `told`, whether in a voice told in words, `voices`, its ready ones, `needs`, whether it says nothing without a sample, `speaks`, the languages it speaks by code where they are listed, `named`, whether the language can be named to it, `tongues`, the language of each ready voice that speaks only one; `lyrics`, whether it takes words of a song, `seconds`, the shortest and longest, and `defaults` {`steps`, `seconds`}), `keys`, `meters`, `languages`, `mostSpeech` (the most characters said in one go) and `most` (sounds of one sheet).
+`options.audio` says what the Audio station has: `models` (`name`, `family`), `families` (each with `speech`, whether it says a text aloud, and then `hears`, whether in the voice of a sound, `told`, whether in a voice told in words, `voices`, its ready ones, `needs`, whether it says nothing without a sample, `speaks`, the languages it speaks by code where they are listed, `named`, whether the language can be named to it, `tongues`, the language of each ready voice that speaks only one; `lyrics`, whether it takes words of a song, `seconds`, the shortest and longest, and `defaults` {`steps`, `seconds`}), `keys`, `meters`, `languages`, `mostSpeech` (the most characters said in one go), `mostText` (the most of a description and of the words of a song: a longer one is refused) and `most` (sounds of one sheet).
 
 | Route | Body | What it does |
 |---|---|---|

@@ -1171,6 +1171,8 @@ export interface AudioOptions {
   most: number
   /** The most characters said in one go. */
   mostSpeech: number
+  /** Characters of a description, and of the words of a song, at most. */
+  mostText: number
 }
 
 export interface MeshOptions {
