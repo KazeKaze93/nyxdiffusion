@@ -17,7 +17,7 @@ import { useUnkept } from '@/lib/unkept'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { useVariants, VariantsField } from '@/components/Variants'
-import { useStore } from '@/store'
+import { keptAs, useStore } from '@/store'
 import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
 import { usePictureSize } from '@/lib/pictureSize'
@@ -243,7 +243,7 @@ export function LightStation() {
     setBusy(t('Lighting the picture at its size…'))
     try {
       const tray = await keepLit()
-      if (tray) useStore.setState({ tray, error: '', unkept: '', kept: useStore.getState().kept + 1, notice: t('Kept.') })
+      if (tray) useStore.setState(keptAs(picture, tray))
     } catch (failed) {
       useStore.setState({ error: said(failed) })
     } finally {

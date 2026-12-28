@@ -414,6 +414,8 @@ name`. */
   putTags: (from: Blob | { id: string }, said?: string) => Promise<void>
   /** A version opened in another program; the page then asks every few seconds whether it came back. */
   editElsewhere: (id: string, editor: string) => Promise<void>
+  /** An older version of a picture on top again, as a new one; nothing is deleted. `notice` says it. */
+  makeCurrent: (id: string, notice: string) => Promise<boolean>
   /** A file edited elsewhere, dropped on the version `id`: its picture's newest version. */
   takeEdit: (id: string, file: Blob) => Promise<void>
   /** Compose's own words written out by TIPO, with Undo. */
@@ -973,7 +975,7 @@ export const useStore = create<State>((write, get, store) => {
   }
 
   /** The large view moved to a new version of the picture it shows (an edit that came back). */
-  const showNewest = async (newest: string) => {
+  const showNewest = async (newest: string, before: '' | null = null) => {
     if (!get().viewing) return
     const { versions } = await api.versions(newest)
     const viewing = get().viewing
@@ -982,7 +984,7 @@ export const useStore = create<State>((write, get, store) => {
     if (!versions.some((version) => version.id === viewing.ids[viewing.index])) return
     const ids = [...viewing.ids]
     ids[viewing.index] = newest
-    set({ viewing: { ...viewing, ids, before: null }, versions: {} })
+    set({ viewing: { ...viewing, ids, before }, versions: {} })
     void get().loadVersions(newest)
   }
 
@@ -1456,10 +1458,11 @@ ${one.name}`, one])) } }))
     promote: async (variant, made = t('repainted')) => {
       const id = get().fixing
       if (!id || promoting) return false // one press at a time: the second would find it kept already
+      const was = get().tray.find((entry) => entry.id === id)
       promoting = true
       try {
         const { tray } = await api.promote(id, variant)
-        set({ tray, error: '', unkept: '', kept: get().kept + 1, notice: t('Kept: the {0} picture stands in the tray in place of the one it was made from.', made) })
+        set(keptAs(was, tray, t('Kept: the {0} picture stands in the tray in place of the one it was made from.', made)))
         return true
       } catch (error) {
         fail(error)
@@ -2157,13 +2160,7 @@ ${one.name}`, one])) } }))
         const picture = get().tray.find((entry) => entry.id === id)
         const from = picture ? (lettered ? picture.clean || picture.id : picture.final || picture.id) : ''
         const { tray } = await api.keep(session, id, (lettered ? 'letter' : get().fixTool) as Parameters<typeof api.keep>[2], from)
-        set({
-          tray,
-          error: '',
-          unkept: '',
-          kept: get().kept + 1,
-          notice: lettered ? t('Kept: the lettered picture replaces its source picture in the tray.') : t('Kept: the fixed picture replaces its source picture in the tray.'),
-        })
+        set(keptAs(picture, tray, lettered ? t('Kept: the lettered picture replaces its source picture in the tray.') : t('Kept: the fixed picture replaces its source picture in the tray.')))
       } catch (error) {
         fail(error)
       }
@@ -2413,6 +2410,20 @@ ${one.name}`, one])) } }))
         watchEdits(made.draft)
       } catch (error) {
         fail(error)
+      }
+    },
+
+    makeCurrent: async (id, notice) => {
+      try {
+        const { picture, tray } = await api.makeCurrent(id)
+        set({ tray, versions: {}, error: '', notice, noticeUndo: null })
+        await loadLibrary()
+        // Two versions side by side stay so: the new one, and the one it was put over.
+        await showNewest(picture.id, get().viewing?.before ? '' : null)
+        return true
+      } catch (error) {
+        fail(error)
+        return false
       }
     },
 
@@ -2896,3 +2907,11 @@ useStore.subscribe((state) => {
 
 /** What went wrong, said in the page's line of messages. */
 export const fail = (error: unknown) => useStore.setState({ notice: '', error: error instanceof Error ? error.message : String(error) })
+
+/** What the page is told once an edit of `was` (its state before) is kept: the notice can put the version before back on top. */
+export function keptAs(was: Picture | undefined, tray: Picture[], notice: string = t('Kept.')) {
+  const before = was && (was.final || was.id)
+  const now = was && tray.find((entry) => entry.id === was.id)?.final
+  const run = () => void useStore.getState().makeCurrent(before!, t('The version before it is the current one again. The one kept stays among the versions.'))
+  return { tray, error: '', unkept: '', kept: useStore.getState().kept + 1, notice, noticeUndo: before && now && now !== before ? { notice, run } : null }
+}

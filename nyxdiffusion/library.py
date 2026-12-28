@@ -726,6 +726,7 @@ class Library(object):
         """(the draft, its versions in the order they were made) of a draft or of any of its
         versions: the draft first, then each live final; variants not chosen are left out. Each
         says what made it ("made", "tool", "look") and in "from" the version it was made from.
+        One put on top again ("again") says what it was made by then.
         A record that names none, or names one taken back since, gets the adjusted version's
         own source when that is there, else the newest version made before it. None for an
         id that is not in the library."""
@@ -752,6 +753,13 @@ class Library(object):
                     if not (named in place and place[named] < index):
                         named = records[index - 1]["id"]
                 source = named
+            was = restored(entry)
+            if was is not None:
+                # An older version put on top again: what it was made by then.
+                made = was.get("made") if was.get("made") in ("finished", "fixed", "adjusted", "lettered") else "draft"
+                tool, look = str(was.get("tool") or ""), str(was.get("look") or "")
+                finish = params.get("finish") if isinstance(params.get("finish"), dict) else {}
+            elif index:
                 fixed = params.get("fixed")
                 marks = [mark for mark in ("repaint", "redraw", "instruct", "extend", "addon_tool") if mark in params]
                 if marks:
@@ -776,6 +784,8 @@ class Library(object):
                 version["finish"] = dict(finish)
             if entry.get("took"):
                 version["took"] = entry["took"]
+            if was is not None:
+                version["again"] = True
             listed.append(version)
         return draft_id, listed
 
@@ -887,7 +897,7 @@ class Library(object):
             for record in records:
                 newest = finished.get(record["id"])
                 if medium == "picture":
-                    record["final"], record["last"] = (newest["id"], made_by(newest["params"])) if newest else ("", "")
+                    record["final"], record["last"] = (newest["id"], made_by(newest)) if newest else ("", "")
                 else:
                     record["finished"] = newest["id"] if newest else ""
         if limit is None:
@@ -950,19 +960,23 @@ class Library(object):
                     fixed = record["params"].get("fixed")
                     # A repainted, redrawn or extended picture carries the marks of the version it
                     # was made from, so its own mark is looked at first: all three are tools of Fix.
-                    lasts[record["parent"]] = made_by(record["params"])
+                    lasts[record["parent"]] = made_by(record)
                     words[record["parent"]] = str(record["params"].get("prompt") or "")
-                    if fixed != LETTERED:
-                        cleans[record["parent"]] = record["id"]
-                        reached[record["parent"]] = lasts[record["parent"]]
-                        made = record["params"].get("adjust")
-                        if fixed == ADJUSTED and isinstance(made, dict):
+                    # An older lettered version put on top again: what it was lettered from is what is lettered anew.
+                    under = self._live(str(record.get("from") or "")) if fixed == LETTERED and restored(record) else None
+                    if fixed == LETTERED:
+                        lettered.add(record["parent"])
+                    clean = under if fixed == LETTERED else record
+                    if clean is not None:
+                        itself = clean.get("kind", "draft") == "draft"
+                        cleans[record["parent"]] = clean["id"]
+                        reached[record["parent"]] = "draft" if itself else made_by(clean)
+                        made = None if itself else graded_of(clean)
+                        if made is not None:
                             source = str(made.get("from") or "")
                             graded[record["parent"]] = {"from": source if self._live(source) else "", "stack": made.get("stack")}
                         else:
                             graded.pop(record["parent"], None)
-                    else:
-                        lettered.add(record["parent"])
             return [dict(record, final=finals.get(record["id"], ""), last=lasts.get(record["id"], ""),
                          clean=cleans.get(record["id"], record["id"]), reached=reached.get(record["id"], "draft"),
                          relettering=record["id"] in lettered and lasts.get(record["id"]) != "lettered",
@@ -1073,9 +1087,28 @@ def own_prompt(record):
     return str(record["params"].get("prompt") or "")
 
 
-def made_by(params):
+def graded_of(record):
+    # type: (Dict[str, Any]) -> Optional[Dict[str, Any]]
+    """What Adjust made a version with, or None for one of anything else."""
+    made = record["params"].get("adjust")
+    return made if record["params"].get("fixed") == ADJUSTED and isinstance(made, dict) else None
+
+
+def restored(record):
+    # type: (Dict[str, Any]) -> Optional[Dict[str, Any]]
+    """What an older version was made by, when this record is that version put on top again (make_current of the
+    app's library.rs), else None."""
+    was = record.get("restored")
+    return was if isinstance(was, dict) else None
+
+
+def made_by(record):
     # type: (Dict[str, Any]) -> str
-    """What a version was made by last: "fixed", "lettered" or "finished" (Hires fix)."""
+    """What a version was made by last: "fixed", "lettered" or "finished" (Hires fix); "draft" for the picture
+    itself put on top again."""
+    if (restored(record) or {}).get("made") == "draft":
+        return "draft"
+    params = record["params"]
     fixed = params.get("fixed")
     return "fixed" if FIX_MARKS.intersection(params) else "lettered" if fixed == LETTERED else "fixed" if fixed else "finished"
 

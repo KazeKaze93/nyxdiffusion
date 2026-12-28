@@ -927,7 +927,7 @@ const CORNER =
   'flex size-[26px] items-center justify-center rounded-md bg-overlay/70 text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** What was done to a picture last, on its tile. */
-const MADE_WORDS = { finished: t('Hires fix'), fixed: t('Fixed'), lettered: t('Lettered') }
+const MADE_WORDS = { draft: t('Draft'), finished: t('Hires fix'), fixed: t('Fixed'), lettered: t('Lettered') }
 
 /** A quick action over a picture: glass, readable whatever the picture. */
 const GLASS =

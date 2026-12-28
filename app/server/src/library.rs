@@ -345,6 +345,16 @@ impl Rec {
         self.imported
     }
 
+    /// What an older version was made by, when this is that version put on top again.
+    fn restored(&self) -> Option<&Map<String, Value>> {
+        self.body.as_ref()?.get("restored")?.as_object()
+    }
+
+    /// The version it was made from, as its record names it.
+    fn from(&self) -> String {
+        self.body.as_ref().map_or_else(String::new, |body| text_or_empty(body.get("from")))
+    }
+
     fn params(&self) -> Option<&Map<String, Value>> {
         self.body.as_ref()?.get("params")?.as_object()
     }
@@ -846,7 +856,7 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
     let mut finished: HashMap<&str, (&str, &str)> = HashMap::new();
     for (id, rec) in state.in_order() {
         if rec.kind == "final" && rec.medium == medium && !rec.parent.is_empty() && !rec.gone {
-            finished.insert(rec.parent.as_str(), (id.as_str(), rec.params().map_or("finished", made_by)));
+            finished.insert(rec.parent.as_str(), (id.as_str(), made_by(rec)));
         }
     }
     let mut ranks = [0usize; 2];
@@ -886,8 +896,14 @@ fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value>
         .collect()
 }
 
-/// What a version was made by last: "fixed", "lettered" or "finished" (Hires fix).
-fn made_by(params: &Map<String, Value>) -> &'static str {
+/// What a version was made by last: "fixed", "lettered" or "finished" (Hires fix); "draft" for the
+/// picture itself put on top again (Library.make_current).
+fn made_by(rec: &Rec) -> &'static str {
+    let empty = Map::new();
+    let params = rec.params().unwrap_or(&empty);
+    if rec.restored().is_some_and(|was| was.get("made").and_then(Value::as_str) == Some("draft")) {
+        return "draft";
+    }
     let fixed = params.get("fixed");
     if FIX_MARKS.iter().any(|mark| params.contains_key(*mark)) {
         "fixed"
@@ -898,6 +914,18 @@ fn made_by(params: &Map<String, Value>) -> &'static str {
     } else {
         "finished"
     }
+}
+
+/// The grade of an adjusted version and the version it was graded from, "" when that is gone.
+fn graded_of(state: &State, rec: &Rec) -> Option<Value> {
+    let params = rec.params()?;
+    let made = params.get("adjust")?.as_object()?;
+    if params.get("fixed").and_then(Value::as_str) != Some(ADJUSTED) {
+        return None;
+    }
+    let source = text_or_empty(made.get("from"));
+    let from = if state.live(&source).is_some() { source } else { String::new() };
+    Some(json!({"from": from, "stack": made.get("stack").cloned().unwrap_or(Value::Null)}))
 }
 
 fn tray(state: &State) -> Vec<Value> {
@@ -918,23 +946,28 @@ fn tray(state: &State) -> Vec<Value> {
         finals.insert(parent.clone(), id.clone());
         let fixed = params.get("fixed");
         let is_lettered = fixed == Some(&Value::String(LETTERED.into()));
-        let last = made_by(params);
+        let last = made_by(rec);
         lasts.insert(parent.clone(), last);
         words.insert(parent.clone(), text_or_empty(params.get("prompt")));
         if !is_lettered {
             cleans.insert(parent.clone(), id.clone());
             reached.insert(parent.clone(), last);
-            match params.get("adjust") {
-                Some(Value::Object(made)) if fixed == Some(&Value::String(ADJUSTED.into())) => {
-                    let source = text_or_empty(made.get("from"));
-                    let from = if state.live(&source).is_some() { source } else { String::new() };
-                    graded.insert(parent, json!({"from": from, "stack": made.get("stack").cloned().unwrap_or(Value::Null)}));
-                }
-                _ => {
-                    graded.remove(&parent);
-                }
-            }
+            match graded_of(state, rec) {
+                Some(made) => graded.insert(parent, made),
+                None => graded.remove(&parent),
+            };
         } else {
+            // An older lettered version put on top again: what it was lettered from is what is lettered anew.
+            let under = rec.restored().map(|_| rec.from()).and_then(|from| state.live(&from).map(|below| (from, below)));
+            if let Some((from, below)) = under {
+                let itself = below.is_draft();
+                reached.insert(parent.clone(), if itself { "draft" } else { made_by(below) });
+                cleans.insert(parent.clone(), from);
+                match graded_of(state, below) {
+                    Some(made) if !itself => graded.insert(parent.clone(), made),
+                    _ => graded.remove(&parent),
+                };
+            }
             lettered.insert(parent);
         }
     }
@@ -991,6 +1024,17 @@ fn versions(state: &State, id: &str) -> Option<(String, Vec<Value>)> {
                 }
             }
             source = named;
+        }
+        let was = entry.get("restored").and_then(Value::as_object);
+        if let Some(was) = was {
+            // An older version put on top again: what it was made by then.
+            made = ["finished", "fixed", "adjusted", "lettered"].into_iter().find(|one| was.get("made").and_then(Value::as_str) == Some(*one)).unwrap_or("draft");
+            (tool, look) = (text_or_empty(was.get("tool")), text_or_empty(was.get("look")));
+            if made == "finished" {
+                finish = Some(params.get("finish").and_then(Value::as_object).cloned().unwrap_or_default());
+            }
+        } else if index > 0 {
+            let graded = params.get("adjust").and_then(Value::as_object).cloned().unwrap_or_default();
             let fixed = params.get("fixed");
             let marks: Vec<&str> = FIX_MARKS.iter().copied().filter(|mark| params.contains_key(*mark)).collect();
             if !marks.is_empty() {
@@ -1021,6 +1065,9 @@ fn versions(state: &State, id: &str) -> Option<(String, Vec<Value>)> {
         }
         if let Some(took) = entry.get("took") {
             version["took"] = took.clone();
+        }
+        if was.is_some() {
+            version["again"] = json!(true);
         }
         listed.push(version);
     }

@@ -445,6 +445,8 @@ export const api = {
     })
   },
   /** A variant chosen: it takes the place of the picked picture in the tray. */
+  /** An older version put on top as the newest one, as a copy; `made` is false when it is the newest already. */
+  makeCurrent: (id: string) => post<{ picture: Picture; made: boolean; tray: Picture[] }>('/picture/current', { id }),
   promote: (id: string, variant: string) => post<{ picture: Picture; tray: Picture[] }>('/fix/promote', { id, variant }),
   /** Adjust: the version `source` with the stack on it at `long` on its longer side, as a JPEG. */
   adjustPreview: async (source: string, stack: unknown, long: number, signal?: AbortSignal) => {

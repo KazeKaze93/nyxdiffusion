@@ -1090,7 +1090,7 @@ export interface Picture {
   /** In the tray: the picture finished from this one last, or ''. */
   final?: string
   /** On a sheet and in the tray: what was done to make that one, or '' for nothing yet. */
-  last?: '' | 'finished' | 'fixed' | 'lettered'
+  last?: '' | 'draft' | 'finished' | 'fixed' | 'lettered'
   /** In the tray: the newest version with no lettering on it, the picture itself when there is none. */
   clean?: string
   /** In the tray: what was done to make that version, 'draft' for the picture itself. */
@@ -1399,6 +1399,8 @@ export interface Version {
   finish?: Partial<FinishHow>
   /** The seconds it took to make, when it was kept. */
   took?: number
+  /** An older version put on top again. */
+  again?: boolean
 }
 
 /** One stroke of the brush over a picture, in its pixels. With `colour` (#rrggbb) it paints
