@@ -424,7 +424,7 @@ test('[RECIPE-026] Undo after Use of a recipe gives back the whole form: checkpo
   expect(mixed.whole).toMatchObject({ prompt: 'mine by now', width: 640, model: other, regions: { ratios: [1, 2] } })
 })
 
-test('[LIB-043] pictures made while the library is open come into it; further down the list stays as it is', async ({ page, request }) => {
+test('[LIB-044] pictures made while the library is open come into it; further down the list stays as it is', async ({ page, request }) => {
   for (let at = 0; at < 6; at++) await makeSheet(request, `before the kites ${at}`, 8)
   await open(page)
   await goTo(page, 'Library')
