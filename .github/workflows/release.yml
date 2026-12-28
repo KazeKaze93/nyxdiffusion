@@ -136,6 +136,10 @@ jobs:
         run: |
           printf '%s\n' "$NOTES" > ../notes.md
           node scripts/packages.mjs $KINDS --notes ../notes.md
+      - name: The server without the window, for launch.py and Stability Matrix
+        run: |
+          (cd app/server && cargo build --release --locked --bin nyxd-serve)
+          (cd app && node scripts/pack-server.mjs)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ runner.os }}
@@ -144,6 +148,8 @@ jobs:
             app/src-tauri/target/release/bundle/*/*-setup.exe
             app/src-tauri/target/release/bundle/*/*.AppImage
             app/src-tauri/target/release/bundle/*/*.deb
+            app/src-tauri/target/release/bundle/*/*.zip
+            app/src-tauri/target/release/bundle/*/*.tar.gz
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -255,6 +261,41 @@ jobs:
           path: windows.png
           retention-days: 14
 
+  smoke-server:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, lock: python-cpu.lock, python: Scripts/python.exe }
+          - { os: ubuntu-22.04, lock: python-cpu-linux.lock, python: bin/python }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-${{ runner.os }}
+          path: bundle
+      - name: A Python with the packages for the processor
+        env:
+          LOCK: ${{ matrix.lock }}
+          PYTHON: ${{ matrix.python }}
+        run: |
+          node app/scripts/uv.mjs
+          app/uv/uv venv venv --python 3.12.12 --python-preference only-managed --no-config
+          app/uv/uv pip sync "app/python/$LOCK" --python "venv/$PYTHON" --index-strategy unsafe-best-match --no-config
+      - name: Start
+        env:
+          PYTHON: ${{ matrix.python }}
+        run: node app/scripts/smoke-server.mjs bundle/server/* "venv/$PYTHON"
+
   # The rehearsal of `sign`, with a key of its own, which goes with the machine.
   sign-test:
     if: github.ref_type != 'tag'
@@ -317,7 +358,7 @@ jobs:
 
   sign:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [check, build, smoke-linux, smoke-windows]
+    needs: [check, build, smoke-linux, smoke-windows, smoke-server]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
