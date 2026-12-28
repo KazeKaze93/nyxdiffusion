@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { makeSheet, open, results, settled, sheets } from './helpers'
+import { goTo, makeSheet, open, results, settled, sheets, station } from './helpers'
 
 const list = (page: Page) => page.locator('main .scroll-thin').first()
 /** The newest sheet's heading is in the window of the list. */
@@ -72,4 +72,21 @@ test('More like this from far below goes to the new sheet at once', async ({ pag
   await expect(note).toBeVisible({ timeout: 30_000 })
   await note.click()
   await newestInView(page)
+})
+
+test('[GEN-105] the results stand where they were left when one comes back from another station', async ({ page, request }) => {
+  for (const words of ['a harbour', 'a mill', 'a bridge', 'a well']) await makeSheet(request, words, 4)
+  await open(page)
+  await results(page)
+  const place = () => list(page).evaluate((element) => element.scrollTop)
+  await expect(list(page).locator('[data-fit]').first()).toBeVisible()
+  await list(page).evaluate((element) => (element.scrollTop = 500))
+  await expect.poll(place).toBe(500)
+  for (const other of ['Library', 'Settings']) {
+    await goTo(page, other)
+    await station(page, 'Generate').click()
+    await expect(list(page).locator('[data-fit]').first()).toBeVisible()
+    await page.waitForTimeout(300) // the sizes of the tiles have settled
+    expect(await place(), other).toBe(500)
+  }
 })

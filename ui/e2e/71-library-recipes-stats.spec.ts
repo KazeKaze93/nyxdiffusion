@@ -423,3 +423,41 @@ test('[RECIPE-026] Undo after Use of a recipe gives back the whole form: checkpo
   const mixed = await form()
   expect(mixed.whole).toMatchObject({ prompt: 'mine by now', width: 640, model: other, regions: { ratios: [1, 2] } })
 })
+
+test('[LIB-043] pictures made while the library is open come into it; further down the list stays as it is', async ({ page, request }) => {
+  for (let at = 0; at < 6; at++) await makeSheet(request, `before the kites ${at}`, 8)
+  await open(page)
+  await goTo(page, 'Library')
+  const list = page.locator('[data-found]')
+  await expect(list.first()).toBeVisible()
+  const ends = async () => {
+    await settled(request)
+    return (await sheets(request))[0].pictures[0].id
+  }
+  // Asked for from this page, so that the page hears of its end, and the library opened before it.
+  const make = async (words: string) => {
+    await goTo(page, 'Generate')
+    await page.locator('aside').getByLabel('Prompt', { exact: true }).fill(words)
+    await page.locator('aside [aria-label="Batch count"]').fill('4')
+    await page.locator('aside').getByRole('button', { name: /^(Generate|Add) ?/ }).last().click()
+    await goTo(page, 'Library')
+    await expect(list.first()).toBeVisible()
+  }
+  await make('a kite at the top')
+  const first = await ends()
+  await expect(page.locator(`[data-found="${first}"]`)).toBeVisible()
+  expect(await list.evaluateAll((all) => new Set(all.map((one) => one.getAttribute('data-found'))).size === all.length)).toBe(true)
+
+  await make('a kite further down')
+  await list.first().evaluate((one) => {
+    let box = one.parentElement!
+    while (box.scrollHeight <= box.clientHeight + 10 || getComputedStyle(box).overflowY === 'visible') box = box.parentElement!
+    box.scrollTop = 400
+  })
+  const top = () => page.locator(`[data-found="${first}"]`).evaluate((one) => Math.round(one.getBoundingClientRect().top))
+  await page.waitForTimeout(200)
+  const was = await top()
+  await ends()
+  await page.waitForTimeout(1500) // nothing is to happen: time for it to happen wrongly
+  expect(await top()).toBe(was)
+})
