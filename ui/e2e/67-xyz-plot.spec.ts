@@ -295,11 +295,12 @@ test('[PLOT-006] New seed on a plot with a Seed axis draws new seeds for it', as
 test('[PLOT-007] block weights that cannot be read are red and say why, and nothing is made without them', async ({ page }) => {
   await page.route('**/nyxdiffusion/options', async (route) => {
     const answer = await (await route.fetch()).json()
-    return route.fulfill({ json: { ...answer, loraBlocks: { ...answer.loraBlocks, can: true } } })
+    // One LoRA's name begins the other's: what is typed after it stays in the field.
+    return route.fulfill({ json: { ...answer, loras: ['detail', 'detail_slider', ...answer.loras], loraBlocks: { ...answer.loraBlocks, can: true } } })
   })
   await plot(page, 'a windmill in the fog')
   await choose(page, axis(page, 'X'), 'LoRA blocks')
-  await page.getByLabel('Which LoRA').pressSequentially('detail_slider')
+  await page.getByLabel('Which LoRA').pressSequentially('detail_slider', { delay: 30 })
   await expect(page.getByLabel('Which LoRA')).toHaveValue('detail_slider')
   const type = async (text: string) => {
     await add(page, 'X').fill(text)

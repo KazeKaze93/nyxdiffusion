@@ -233,9 +233,16 @@ function WhichLora({ which }: { which: AxisKey }) {
   const words = useStore((state) => (state.request ? sendable(state, state.request).prompt : ''))
   const setAxis = useStore((state) => state.setAxis)
   const [typed, setTyped] = useState(form.lora ?? '')
-  useEffect(() => setTyped(form.lora ?? ''), [form.lora])
   const listId = useId()
   const name = form.lora ?? ''
+  // The field follows a name set from elsewhere (axes changed places), not the one typed in it:
+  // half a name finds no LoRA and would empty the field under the hand.
+  const own = useRef(name)
+  useEffect(() => {
+    if (own.current === name) return
+    own.current = name
+    setTyped(name)
+  }, [name])
   const inWords = !!name && words.toLowerCase().includes(`<lora:${name.toLowerCase()}:`)
   return (
     <div className="flex flex-col gap-1">
@@ -252,7 +259,8 @@ function WhichLora({ which }: { which: AxisKey }) {
         onChange={(event) => {
           setTyped(event.target.value)
           const found = loras.find((entry) => entry.toLowerCase() === event.target.value.trim().toLowerCase())
-          setAxis(which, { lora: found ?? '' })
+          own.current = found ?? ''
+          setAxis(which, { lora: own.current })
         }}
       />
       <datalist id={listId}>
