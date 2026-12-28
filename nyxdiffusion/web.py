@@ -40,6 +40,7 @@ from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, outfit, subtitles, video
 from .shared import Guard, read_kept, settled
 from .library import ADJUSTED, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, read_parameters
+from .library import describe as a1111_text
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "/nyxdiffusion"
@@ -3463,18 +3464,34 @@ class Works(object):
             image = Image.open(io.BytesIO(data))
             image.load()
             text = image.info.get("parameters") if isinstance(image.info, dict) else None
+            prompt = image.info.get("prompt") if isinstance(image.info, dict) else None
             image = ImageOps.exif_transpose(image)  # a photo of a phone held upright
         except Exception:
             return 400, {"error": "That file is not a picture."}
-        found = read_parameters(text) if isinstance(text, str) and text.strip() else {}
+        found, tags, graph = {}, [], False  # type: Dict[str, Any], List[str], bool
+        if isinstance(text, str) and text.strip():
+            found = read_parameters(text)
+        elif isinstance(prompt, str):  # ComfyUI's graph
+            found, tags = file_read.params_of_graph(prompt, self._here_name, MAX_TEXT)
+            graph = bool(found or tags)
         found.setdefault("width", image.width)
         found.setdefault("height", image.height)
         if words.strip() and not str(found.get("prompt") or "").strip():
             found["prompt"] = words[:MAX_TEXT]
+        if graph:
+            # Written into the kept picture as the A1111 family writes it: only what the graph says.
+            said = found.get("prompt") or ""
+            tags = [tag for tag in tags if tag.lower() not in said.lower()]
+            if tags:
+                found["prompt"] = ", ".join(([said] if said else []) + tags)
+            text = a1111_text(found, (image.width, image.height))
         request = self.clean(dict(found, count=self.settings()["count"]))
         if "seed" not in found:
             request["seed"] = -1
         params = dict((key, request[key]) for key in request if key != "count")
+        if graph and "seed" in found and request["seed"] != found["seed"]:
+            # Larger than a request takes: the record keeps the true one, the request none.
+            params["seed"], request["seed"] = found["seed"], -1
         params["model"] = str(found.get("model") or "")
         params["imported"] = str(name or "")[:200]
         record = self.library.add(image, params, sheet or uuid.uuid4().hex, text if isinstance(text, str) else "")

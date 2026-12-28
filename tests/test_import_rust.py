@@ -340,6 +340,87 @@ class ImportTest(Both):
         self.assertEqual(newest(server_records), newest(engine_records))
         self.assertEqual(self.leftovers(self.server_folder), [])
 
+    def comfy_cases(self):
+        """(label, graph, words said, negative, settings said, model, whether it is read)."""
+        lora = lambda name, weight, of: {"class_type": "LoraLoader", "inputs": {"lora_name": name, "strength_model": weight, "strength_clip": 1, "model": [of, 0], "clip": [of, 1]}}  # noqa: E731
+        text = lambda words: {"class_type": "CLIPTextEncode", "inputs": {"text": words, "clip": ["3", 1]}}  # noqa: E731
+        sampler = lambda **more: {"class_type": "KSampler", "inputs": dict({"seed": 7, "steps": 24, "cfg": 6.5, "sampler_name": "euler_ancestral", "scheduler": "karras",  # noqa: E731
+                                                                            "denoise": 1, "model": ["3", 0], "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0]}, **more)}
+        plain = {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "sub\\harbour_xl.safetensors"}}, "2": lora("looks/Glow.safetensors", 0.8, "1"),
+                 "3": lora("Ink.safetensors", 1, "2"), "4": text("a harbour at dawn, лодки"), "5": text("blurry"),
+                 "6": {"class_type": "EmptyLatentImage", "inputs": {"width": 832, "height": 1216, "batch_size": 1}}, "7": sampler(),
+                 "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["1", 2]}}}
+        words, tags = "a harbour at dawn, лодки", "<lora:Glow:0.8>, <lora:Ink:1>"
+        settings = {"steps": 24, "cfg": 6.5, "seed": 7, "width": 832, "height": 1216, "sampler": "Euler a", "scheduler": "Karras"}
+        model = "sub\\harbour_xl.safetensors"
+        with_ = lambda **more: dict(plain, **{key[1:]: value for key, value in more.items()})  # noqa: E731
+        again = {str(n): {"class_type": "ConditioningCombine", "inputs": {"a": [str(n + 1), 0], "b": [str(n + 1), 0]}} for n in range(100, 119)}
+        second = with_(_9={"class_type": "LatentUpscaleBy", "inputs": {"samples": ["7", 0], "scale_by": 2}}, _10=sampler(seed=8, steps=9, cfg=2, latent_image=["9", 0]))
+        return [
+            ("plain", plain, words + ", " + tags, "blurry", settings, model, True),
+            ("a seed as ComfyUI rolls it", with_(_7=sampler(seed=873214569871234)), words + ", " + tags, "blurry", dict(settings, seed=873214569871234), model, True),
+            ("a seed no page can count", with_(_7=sampler(seed=2 ** 64 - 1)), words + ", " + tags, "blurry", dict(settings, seed=None), model, True),
+            ("a second pass", second, words + ", " + tags, "blurry", settings, model, True),
+            ("the tag is in the words", with_(_4=text("ship <LORA:glow:0.8>")), "ship <LORA:glow:0.8>, <lora:Ink:1>", "blurry", settings, model, True),
+            ("words of another node", with_(_4=text(["11", 0]), _11={"class_type": "Wildcards", "inputs": {}}), tags, "blurry", settings, model, True),
+            ("Flux", {"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "flux1-dev.safetensors"}}, "2": {"class_type": "ModelSamplingFlux", "inputs": {"model": ["1", 0]}},
+                      "4": {"class_type": "FluxGuidance", "inputs": {"guidance": 3.5, "conditioning": ["9", 0]}}, "5": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["9", 0]}},
+                      "9": text(["11", 0]), "11": {"class_type": "PrimitiveStringMultiline", "inputs": {"value": "A quiet harbour."}},
+                      "6": {"class_type": "EmptySD3LatentImage", "inputs": {"width": 832, "height": 1216}}, "7": sampler(cfg=1, model=["2", 0])},
+             "A quiet harbour.", "", dict(settings, cfg=1), "flux1-dev.safetensors", True),
+            ("two pictures in one graph", with_(_10=sampler(seed=8)), "", "", {}, "", False),
+            ("no graph", [], "", "", {}, "", False),
+            ("odd values", with_(_7=sampler(seed="x", steps=True, cfg=None, sampler_name=["1", 0], scheduler=5), _6={"class_type": "EmptyLatentImage", "inputs": {"width": -5, "height": "a"}},
+                                 _2=lora("a:b>c.safetensors", 1, "1"), _3=lora("Ink.safetensors", "0.5", "2")),
+             words + ", <lora:Ink:1>", "blurry", {}, model, True),
+            ("a million ways to the words", with_(_4=again["100"], _119=text("sea"), **{"_" + key: value for key, value in again.items()}), tags, "blurry", settings, model, True),
+            ("a thousand samplers", with_(**{"_%d" % n: sampler() for n in range(200, 1200)}), "", "", {}, "", False),
+        ]
+
+    def test_pictures_of_comfyui(self):
+        """[GEN-085] The words, LoRAs, model and settings a ComfyUI graph says come in with its
+        picture, and only those are written into the kept file."""
+        self.build()
+        self.start()
+        started = time.time()
+        for number, (label, graph, words, negative, settings, model, read) in enumerate(self.comfy_cases()):
+            with self.subTest(label):
+                data = enc(Image.fromarray(self.noise(40, 24)), "PNG", pnginfo=text_info(prompt=json.dumps(graph), workflow="{}"))
+                engine, server, given = self.import_both(data, {"name": "ComfyUI_%05d_.png" % number})
+                self.same_json([server[0], self.plain(server[1], given)], [engine[0], self.plain(engine[1], given)], label)
+                self.assertEqual(server[0], 200)
+                params, request = server[1]["picture"]["params"], server[1]["request"]
+                self.assertEqual((params["prompt"], params["negative"], params["model"], server[1]["read"]), (words, negative, model, read))
+                usual = self.works.clean({"width": 24, "height": 40})
+                for key, value in settings.items():
+                    self.assertEqual(params[key], -1 if value is None else value, key)
+                if not settings:
+                    self.assertEqual({key: params[key] for key in ("steps", "cfg", "sampler", "seed")}, dict({key: usual[key] for key in ("steps", "cfg", "sampler")}, seed=-1))
+                self.assertEqual(request["seed"], params["seed"] if params["seed"] < 2 ** 32 else -1)
+                for folder, answer in ((self.engine_folder, engine[1]), (self.server_folder, server[1])):
+                    with Image.open(os.path.join(folder, "images", answer["picture"]["id"] + ".png")) as kept:
+                        said = kept.info.get("parameters", "")
+                    self.assertEqual("Steps:" in said, bool(settings), said)
+                    self.assertEqual("Seed:" in said, settings.get("seed") is not None, said)
+                    self.assertTrue(said.startswith(words), said)
+                    self.assertEqual("Model: " + model in said, bool(model), said)
+        self.assertLess(time.time() - started, 40, "a graph made to be slow holds nobody")
+
+    def test_a_comfyui_graph_beside_a1111_words(self):
+        """[GEN-085] The A1111 words win where a file has both; a graph too long is no graph."""
+        self.build()
+        self.start()
+        graph = json.dumps(self.comfy_cases()[0][1])
+        info = text_info(parameters=A1111, prompt=graph)
+        for label, info, model in (("both", info, None), ("9 MB", text_info(prompt=graph[:-1] + ", \"z\": \"" + "x" * (9 * 1024 * 1024) + "\"}"), ""),
+                                   ("deep", text_info(prompt="[" * 100000), "")):
+            with self.subTest(label):
+                engine, server, given = self.import_both(enc(Image.fromarray(self.noise(8, 8)), "PNG", pnginfo=info), {"name": "b.png"})
+                self.same_json([server[0], self.plain(server[1], given)], [engine[0], self.plain(engine[1], given)], label)
+                self.assertNotIn("harbour", server[1]["picture"]["params"]["prompt"])
+                if model is not None:
+                    self.assertEqual(server[1]["picture"]["params"]["model"], model)
+
     def test_params_in_the_engines_order(self):
         """The record's params keep the engine's key order: taking "count" out of the cleaned
         request must shift the keys after it (Map::shift_remove), not swap the last key into its
