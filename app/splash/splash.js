@@ -11,7 +11,7 @@
 
   // The texts in the page's language (app/src-tauri/src/words.rs): exact, or with values put in
   // where the English has {0}, {1}…
-  // A value may be a text of its own: T('about 3–4 GB'), T('about 500 MB'), T('up to 1 GB').
+  // A value may be a text of its own: T('about 3 GB'), T('about 500 MB'), T('up to 1 GB').
   var words = {}
   var patterns = []
   function T(text) {
@@ -276,7 +276,7 @@
     $('processor').checked = !!info.nvidia && saved.engine !== undefined && saved.engine.device === 'processor'
     function onWhat() {
       var processor = !info.nvidia || $('processor').checked
-      $('download-size').textContent = T('{0}, once').replace('{0}', processor ? T('about 500 MB') : T('about 3–4 GB'))
+      $('download-size').textContent = T('{0}, once').replace('{0}', processor ? T('about 500 MB') : T('about 3 GB'))
       var hint = ''
       if (!info.nvidia) {
         hint = info.cards
@@ -392,6 +392,8 @@
   var took = {}
   var downloading = 0
   var downloaded = 0
+  // The bytes that came and all that come (python.rs, Arriving); null until they are told.
+  var came = null
   function stagesFrom(lines) {
     now = -1
     installing = false
@@ -399,6 +401,7 @@
     took = {}
     downloading = 0
     downloaded = 0
+    came = null
     replaying = true
     lines.forEach(stage)
     replaying = false
@@ -450,9 +453,14 @@
       own.classList.remove('roam')
       own.firstElementChild.style.width = index < current ? '100%' : ''
     })
-    var count = current === 3 && downloading ? T('{0} of {1}').replace('{0}', downloaded).replace('{1}', downloading) : ''
+    var megabytes = function (bytes) {
+      return Math.round(bytes / 1048576).toLocaleString(document.documentElement.lang || 'en')
+    }
+    var count = ''
+    if (current === 3 && came) count = T('about {0} of {1} MB').replace('{0}', megabytes(came.came)).replace('{1}', megabytes(came.all))
+    else if (current === 3 && downloading) count = T('{0} of {1}').replace('{0}', downloaded).replace('{1}', downloading)
     $('download-count').textContent = count
-    var part = current === 3 && downloading ? downloaded / downloading : -1
+    var part = current !== 3 ? -1 : came ? came.came / came.all : downloading ? downloaded / downloading : -1
     var line = items[current].querySelector('.step-line')
     line.classList.toggle('roam', part < 0)
     line.firstElementChild.style.width = part < 0 ? '' : (part * 100).toFixed(1) + '%'
@@ -724,6 +732,12 @@
   tauri.event.listen('engine-line', function (event) {
     if (!$('start').hidden) $('last-line').textContent = event.payload.line
     addLine(event.payload.line)
+  })
+
+  tauri.event.listen('install-came', function (event) {
+    if (!(event.payload.all > 0)) return
+    came = event.payload
+    if (now === 3) drawStages()
   })
 
   $('save').addEventListener('click', save)

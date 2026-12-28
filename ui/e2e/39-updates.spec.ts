@@ -157,7 +157,7 @@ test('[SHELL-018] asked first: the Python packages of the new version, and a fil
   await openUpdates(page)
   const found = page.getByRole('region', { name: 'The new version' })
   await found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' }).click()
-  await expect(found.getByText('Its first start may also download new Python packages, up to 3–4 GB.', { exact: false })).toBeVisible()
+  await expect(found.getByText('Its first start may also download new Python packages, about 3 GB.', { exact: false })).toBeVisible()
   await expect(found.locator('.text-destructive')).toHaveText('A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.')
 })
 
