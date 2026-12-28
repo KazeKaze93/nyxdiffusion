@@ -115,6 +115,7 @@ test('Colour without its model: the picture stays, one button installs it, the t
   const kit = aside(page).locator('[data-kit="colour"]')
   await expect(kit).toContainText('Colour a black-and-white photo')
   await expect(kit).toContainText('DDColor · 1 file · 100 MB · licence Apache-2.0')
+  await expect(kit.getByRole('link', { name: /licence/ })).toHaveCount(0)
 
   await kit.getByRole('button', { name: 'Download and install · 100 MB' }).click()
   await expect(kit).toContainText('Waiting for other downloads')
@@ -136,8 +137,11 @@ test('Colour without its model: the picture stays, one button installs it, the t
 test('stopped, refused, failed and tried again', async ({ page }) => {
   const kits = new Kits()
   await kits.play(page)
+  Object.assign(kits.set('face'), { license: 'Community', licenseUrl: 'https://example.org/licence' })
   await fix(page, 'LivePortrait')
   const kit = aside(page).locator('[data-kit="face"]')
+  // A licence that is no common one leads to its text.
+  await expect(kit.getByRole('link', { name: 'licence Community' })).toHaveAttribute('href', 'https://example.org/licence')
   const install = kit.getByRole('button', { name: /^Download and install/ })
   await install.click()
   kits.job('one.safetensors', { state: 'running', done: 10 * MB })

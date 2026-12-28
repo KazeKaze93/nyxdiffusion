@@ -38,7 +38,7 @@ import os
 import random
 import re
 from fractions import Fraction
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from . import sampling
 
@@ -277,13 +277,28 @@ def half_family(name, header):
     return "wan22_t2v" if half_of(name) else ""
 
 
+def _not_wan_yet(shape):
+    # type: (Callable[[str], Any]) -> str
+    """not_yet() for the video models that are no Wan: LTX with sound, and HunyuanVideo, whose
+    patches have a time side where those of the picture model HunyuanImage have none."""
+    if shape("audio_patchify_proj.weight") is not None and shape("adaln_single.linear.weight") is not None:
+        return "LTX-2.5" if shape("keyframes_abs_pos_embedding") is not None else "LTX-2"
+    patches = shape("img_in.proj.weight")
+    if shape("txt_in.individual_token_refiner.blocks.0.norm1.weight") is not None and patches and len(patches) == 5:
+        if shape("vision_in.proj.0.weight") is None:
+            return "HunyuanVideo"
+        # 32 channels of the film to enlarge, twice, and a mask; 65 for the models that make one.
+        return "HunyuanVideo 1.5 super-resolution" if patches[1] == 98 else "HunyuanVideo 1.5"
+    return ""
+
+
 def not_yet(name, header):
     # type: (str, Any) -> str
-    """What a Wan model that is not made here yet is called, by its file's name and header; ""
-    for any other file."""
+    """What a video model that is not made with here yet is called, by its file's name and header;
+    "" for any other file."""
     shape, patches = _wan_shape(header)
     if not patches:
-        return ""
+        return _not_wan_yet(shape)
     for tensor, called in WAN_NOT_YET:
         if shape(tensor) is not None:
             return called

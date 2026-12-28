@@ -3663,7 +3663,7 @@ class Works(object):
             return 400, {"error": "The video to continue is no longer in the library."}
         if video.FAMILIES[request["family"]].get("picture_needed") and not (request["first"] or request["last"] or request["after"]):
             return 400, {"error": "This model makes a video from a picture: choose a first or a last frame."}
-        wrong = self._fit_motion(request) or self._fit_voice(request)
+        wrong = self._video_lacks(request) or self._fit_motion(request) or self._fit_voice(request)
         if wrong:
             return 400, {"error": wrong}
         if request["fast"] and not self.host.video_fast(request["family"]):
@@ -3674,6 +3674,12 @@ class Works(object):
         count = request.pop("count")
         # With keyframes, each film is made as one stretch from each picture to the next.
         return 200, {"job": self.queue.submit("video", request, count * (len(request["between"]) + 1)), "sheet": request["sheet"]}
+
+    def _video_lacks(self, request):
+        # type: (Dict[str, Any]) -> str
+        """The file the model of a request needs beside it and has not, said before the job waits
+        for its turn; "" when all are here."""
+        return self.host.video_missing(request["model"], bool(request["first"] or request["last"] or request["after"]))
 
     def _fit_motion(self, request):
         # type: (Dict[str, Any]) -> str
@@ -3870,7 +3876,7 @@ class Works(object):
                              else "The picture to end on is not in the library any more."}
         if request["after"] and self.library.video_path(request["after"]) is None:
             return 400, {"error": "The video to continue is no longer in the library."}
-        wrong = self._fit_motion(request) or self._fit_voice(request)
+        wrong = self._video_lacks(request) or self._fit_motion(request) or self._fit_voice(request)
         if wrong:
             return 400, {"error": wrong}
         request["parent"] = record["id"]

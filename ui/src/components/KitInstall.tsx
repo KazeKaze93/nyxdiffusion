@@ -269,8 +269,10 @@ export function KitInstall({ id, bare = false, starter = false, row = false, cla
   const memory = kitMemory(kit, card)
   const needs = memory.line && <p className={memory.short ? 'text-warning' : undefined}>{memory.line}</p>
   const licence =
-    kit.license === 'other' ? (
-      <a href={kit.files[0].page} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t('licence on its page')}</a>
+    kit.licenseUrl || kit.license === 'other' ? (
+      <a href={kit.licenseUrl || kit.files[0].page} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
+        {kit.license === 'other' ? t('licence on its page') : t('licence {0}', kit.license)}
+      </a>
     ) : t('licence {0}', kit.license)
   const openFolder = () => void api.openKitFolder(id).catch((error: Error) => setProblem(error.message))
   const bar = (

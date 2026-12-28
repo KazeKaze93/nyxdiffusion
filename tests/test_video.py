@@ -160,6 +160,30 @@ class FamiliesTest(unittest.TestCase):
                 ("high_noise.safetensors", {"blocks.0.weight": {"shape": [1]}}, "")):
             self.assertEqual(video.not_yet(name, header), called, name)
 
+    def test_ltx2_and_hunyuan_video_are_named(self):
+        """[VIDEO-044] Their files were in no list, and the page said nothing of them."""
+        def header(**shapes):
+            return dict(("model.diffusion_model." + name.replace("__", "."), {"shape": shape}) for name, shape in shapes.items())
+
+        ltx = dict(patchify_proj__weight=[4096, 128], audio_patchify_proj__weight=[2048, 128], adaln_single__linear__weight=[36864, 4096])
+        refiner = "txt_in__individual_token_refiner__blocks__0__norm1__weight"
+        for called, shapes in (
+                ("LTX-2", ltx),
+                ("LTX-2.5", dict(ltx, keyframes_abs_pos_embedding=[1, 4096])),
+                ("HunyuanVideo", {refiner: [3072], "img_in__proj__weight": [3072, 16, 1, 2, 2]}),
+                ("HunyuanVideo 1.5", {refiner: [2048], "img_in__proj__weight": [2048, 65, 1, 1, 1], "vision_in__proj__0__weight": [1152]}),
+                ("HunyuanVideo 1.5 super-resolution", {refiner: [2048], "img_in__proj__weight": [2048, 98, 1, 1, 1], "vision_in__proj__0__weight": [1152]}),
+                # A picture model of the same make, the LTX-Video made with here, a LoRA for LTX-2.
+                ("", {refiner: [3584], "img_in__proj__weight": [3584, 64, 1, 1]}),
+                ("", dict(patchify_proj__weight=[2048, 128], adaln_single__linear__weight=[12288, 2048])),
+                ("", dict(audio_patchify_proj__lora_A__weight=[32, 128], adaln_single__linear__lora_A__weight=[32, 4096]))):
+            self.assertEqual(video.not_yet("any.safetensors", header(**shapes)), called, shapes)
+            plain = dict((name.split("model.diffusion_model.")[1], one) for name, one in header(**shapes).items())
+            self.assertEqual(video.not_yet("any.safetensors", plain), called, shapes)
+            if called:
+                self.assertIsNone(video.family_of_names(header(**shapes)))
+                self.assertIsNone(video.family_of_names(header(**shapes), checkpoint=True))
+
     def test_a_model_not_made_with_yet_is_named_and_refused(self):
         """[VIDEO-034] The page is told what it is, and asking for it says why."""
         root = tempfile.mkdtemp()
@@ -597,6 +621,23 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("no video model", answer["error"])
         self.assertEqual(works.video_options()["models"], [])
+
+    def test_a_part_that_is_not_here_is_said_before_the_queue(self):
+        """[VIDEO-045] It was found only when the job's turn came."""
+        host = FilmHost(fast="turbo.safetensors")
+        works = self.works(host)
+        status, answer = works.answer_video({"prompt": "x", "model": "h3.safetensors", "fast": True})
+        film = self.wait(works, answer["job"]["id"]).pictures[0]
+        told = "The video model h3.safetensors needs a VAE named minimax_h3_video_vae, in the vae folder."
+        asked = []
+        host.video_missing = lambda name, picture=True: asked.append((name, picture)) or told
+        picture = works.library.add(Image.new("RGB", (16, 16)), {"prompt": "p"}, "pictures")["id"]
+        with mock.patch.object(works.queue, "submit") as submit:
+            self.assertEqual(works.answer_video({"prompt": "x", "model": "h3.safetensors"}), (400, {"error": told}))
+            self.assertEqual(works.answer_video({"prompt": "x", "model": "h3.safetensors", "last": picture}), (400, {"error": told}))
+            self.assertEqual(works.answer_video_finish({"id": film}), (400, {"error": told}))
+        submit.assert_not_called()
+        self.assertEqual(asked, [("h3.safetensors", False), ("h3.safetensors", True), ("h3.safetensors", False)])
 
     def test_a_sheet_of_films_is_made_and_served(self):
         host = FilmHost(fast="minimax_h3_fl2v_turbo.safetensors")
@@ -1655,6 +1696,36 @@ class ComfyPairTest(unittest.TestCase):
         self.put("diffusion_models", "wan2.1_t2v_14B.safetensors", wan(5120, 16))
         self.assertEqual(self.host.video_models(), {self.T2V: "wan22_t2v", "wan2.1_t2v_14B.safetensors": "wan_t2v"})
         self.assertEqual(self.host.video_later(), {"wan2.2_i2v_high_noise_14B.safetensors": "Wan 2.2 14B, high noise", "renamed.safetensors": "Wan 2.2 14B"})
+
+    def test_each_part_beside_a_model_is_missed_by_name(self):
+        """[VIDEO-045] The file and its folder, for one encoder, two, and what only some families need."""
+        self.assertEqual(self.host.video_missing(self.T2V), "")
+        self.assertEqual(self.host.video_missing("not here"), "")
+        said = "The video model %s needs %s named %s, in the %s folder."
+        more = dict(video.FAMILIES["wan22_t2v"], encoder2=("byt5",), audio_vae=("sound_vae",), latent_upscaler=("spatial",), clip_vision=("clip_vision_h",))
+        with mock.patch.dict(video.FAMILIES, wan22_t2v=more):
+            for kind, name, what, word in (("text_encoders", "byt5_small.safetensors", "a second text encoder", "byt5"),
+                                           ("vae", "sound_vae.safetensors", "a VAE for its sound", "sound_vae"),
+                                           ("latent_upscale_models", "x_spatial_x2.safetensors", "a latent upscaler", "spatial"),
+                                           ("clip_vision", "clip_vision_h.safetensors", "a CLIP vision model", "clip_vision_h")):
+                self.assertEqual(self.host.video_missing(self.T2V), said % (self.T2V, what, word, kind))
+                self.put(kind, name, {})
+            self.assertEqual(self.host.video_missing(self.T2V), "")
+            os.remove(os.path.join(self.root, "clip_vision", "clip_vision_h.safetensors"))
+            self.assertEqual(self.host.video_missing(self.T2V, picture=False), "")
+            sys.modules["nodes"].DualCLIPLoader = lambda: types.SimpleNamespace(load_clip=lambda one, two, kind, device: ((one, two, kind),))
+            self.assertEqual(self.host._video_models(self.T2V, "wan22_t2v")[1:], (("umt5_xxl.safetensors", "byt5_small.safetensors", "wan"), "wan_2.1_vae.safetensors", "sound_vae.safetensors"))
+        os.remove(os.path.join(self.root, "text_encoders", "umt5_xxl.safetensors"))
+        self.assertEqual(self.host.video_missing(self.T2V), said % (self.T2V, "a text encoder", "umt5_xxl or umt5", "text_encoders"))
+
+    def test_a_card_out_of_memory_is_said_in_words(self):
+        """[VIDEO-046] The page showed the error of torch. Any other error stays as it is."""
+        self.host._on_queue = lambda work, stopped: work()
+        for error, told in ((MemoryError("CUDA out of memory. Tried to allocate 2 GiB"), "^The graphics card ran out of memory. Try a smaller resolution or a shorter video.$"),
+                            (ValueError("another"), "^another$")):
+            self.host._made_video = mock.Mock(side_effect=error)
+            with self.assertRaisesRegex(Exception, told):
+                self.host.make_video({"family": "wan22_t2v"}, None, None, "x.mp4", lambda: False)
 
     def test_two_legs_share_the_steps_and_one_progress(self):
         done = self.made(self.T2V, steps=6)

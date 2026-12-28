@@ -20,7 +20,7 @@ from .live import Frame, Live
 PART_KINDS = ("diffusion_models", "text_encoders", "vae")
 # The host's kinds of folder the optional tools' models go to (kit_folders).
 KIT_KINDS = ("colorization", "liveportrait", "ultralytics_bbox", "background_removal", "controlnet", "layer_model", "voxcpm", "speech",
-             "upscale_models", "clip_vision")
+             "upscale_models", "clip_vision", "latent_upscale_models")
 
 
 def inpaint_controlnet(names):
@@ -769,6 +769,12 @@ class FakeHost(Host):
 
     def video_later(self):
         return dict(self.films_later)
+
+    # What a video model of the fake host lacks beside it, {name: sentence}; a test may put some here.
+    films_missing = {}  # type: Dict[str, str]
+
+    def video_missing(self, name, picture=True):
+        return self.films_missing.get(name, "")
 
     def video_fast(self, family):
         return "fake-video-turbo.safetensors" if self.films else ""

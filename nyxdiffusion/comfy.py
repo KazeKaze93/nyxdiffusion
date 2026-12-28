@@ -2178,6 +2178,38 @@ class ComfyHost(Host):
         weights = comfy.utils.load_torch_file(folder_paths.get_full_path(kind, name), safe_load=True)
         return comfy.sd.load_lora_for_models(model, None, weights, 1.0, 0)[0], name
 
+    # What a video model needs beside it: the word of its family (video.FAMILIES) that has the names
+    # it goes by, the folder it is in, and what it is called to a person.
+    VIDEO_PARTS = (("encoder", "text_encoders", "a text encoder"), ("encoder2", "text_encoders", "a second text encoder"),
+                   ("audio_vae", "vae", "a VAE for its sound"), ("vae", "vae", "a VAE"),
+                   ("latent_upscaler", "latent_upscale_models", "a latent upscaler"), ("clip_vision", "clip_vision", "a CLIP vision model"))
+
+    def _beside(self, name, family, word):
+        # type: (str, str, str) -> str
+        """The file of one of VIDEO_PARTS for a video model; an error that says what to put where
+        without it, "" for a family that needs none."""
+        words = video.FAMILIES[family].get(word)
+        if not words:
+            return ""
+        kind, what = next((kind, what) for one, kind, what in self.VIDEO_PARTS if one == word)
+        found = part_named(_files(kind), words)
+        if found is None:
+            raise RuntimeError("The video model %s needs %s named %s, in the %s folder." % (name, what, " or ".join(words), kind))
+        return found
+
+    def video_missing(self, name, picture=True):
+        # type: (str, bool) -> str
+        """What a video model lacks beside it, as a sentence; "" when all is here. `picture`: whether
+        the film starts or ends on one, which Wan 2.1 needs its CLIP vision model for."""
+        family = self.video_models().get(name)
+        try:
+            for word, _kind, _what in self.VIDEO_PARTS if family else ():
+                if word != "clip_vision" or picture:
+                    self._beside(name, family, word)
+        except RuntimeError as error:
+            return str(error)
+        return ""
+
     def _video_models(self, name, family):
         """(model, text encoder, vae, audio vae or None) of a video model, loaded as ComfyUI's own
         workflow loads it. The one used last stays loaded; a picture model is let go of first."""
@@ -2192,28 +2224,22 @@ class ComfyHost(Host):
             self._sound = None
             self._mesh = None
             parts = video.FAMILIES[family]
-
-            def beside(kind, words, what):
-                found = part_named(_files(kind), words)
-                if found is None:
-                    raise RuntimeError("The video model %s needs %s named %s, in the %s folder." % (name, what, " or ".join(words), kind))
-                return found
-
-            encoder = beside("text_encoders", parts["encoder"], "a text encoder")
-            audio = nodes.VAELoader().load_vae(beside("vae", parts["audio_vae"], "a VAE for its sound"))[0] if parts.get("audio_vae") else None
+            files = dict((word, self._beside(name, family, word)) for word, _kind, _what in self.VIDEO_PARTS if word != "clip_vision")
+            audio = nodes.VAELoader().load_vae(files["audio_vae"])[0] if files["audio_vae"] else None
             if parts.get("checkpoint"):
                 model, _clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
             else:
-                vae = nodes.VAELoader().load_vae(beside("vae", parts["vae"], "a VAE"))[0]
+                vae = nodes.VAELoader().load_vae(files["vae"])[0]
                 if parts.get("pair"):
                     _found, later, pairs = self._video_files()
-                    files = pairs.get(name)
-                    if files is None:
+                    pair = pairs.get(name)
+                    if pair is None:
                         raise RuntimeError(video.why_gone(name, later) or "The video model %s is not here any more." % name)
-                    model = _Halves(files)
+                    model = _Halves(pair)
                 else:
                     model = nodes.UNETLoader().load_unet(name, "default")[0]
-            clip = nodes.CLIPLoader().load_clip(encoder, parts["clip_type"], "default")[0]
+            clip = (nodes.DualCLIPLoader().load_clip(files["encoder"], files["encoder2"], parts["clip_type"], "default")[0] if files["encoder2"]
+                    else nodes.CLIPLoader().load_clip(files["encoder"], parts["clip_type"], "default")[0])
             loaded = (name, model, clip, vae, audio)
             with self._lock:
                 self._video = loaded
@@ -2274,7 +2300,16 @@ class ComfyHost(Host):
                 return self._talking_video(request, first, voice, path)
             return self._made_video(request, first, last, path)
 
-        return self._on_queue(work, stopped)
+        def said():
+            try:
+                return work()
+            except Exception as error:  # noqa: BLE001 - only running out of memory is taken
+                if not _out_of_memory(error):
+                    raise
+                # Never made smaller by itself: another film than asked would come of it.
+                raise RuntimeError("The graphics card ran out of memory. Try a smaller resolution or a shorter video.") from error
+
+        return self._on_queue(said, stopped)
 
     # Wan Animate makes its film in pieces of this many frames, each going on from the last frame
     # of the one before (ComfyUI's blueprint makes one piece of 81).

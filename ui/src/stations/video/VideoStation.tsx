@@ -359,7 +359,8 @@ function ChosenFilm({ film, asked, large, onLarge, onClose, onFinish, onFrame, o
         {about && <><dt>{t('Sound')}</dt><dd>{about.sound ? t('yes') : t('no')}</dd></>}
       </dl>
       {film.params.prompt && <p className="line-clamp-3 text-xs text-muted-foreground" title={film.params.prompt}>{film.params.prompt}</p>}
-      {!film.finished && !film.params.motion && !film.params.edit && !film.params.warp_loop && (
+      {/* A film made with all the steps already would only come out the same. */}
+      {!film.finished && (film.params.fast || film.params.sampling) && !film.params.motion && !film.params.edit && !film.params.warp_loop && (
         <Button size="sm" variant="outline" className="w-full" onClick={() => onFinish(film.id)}
           title={t('Made again with the same seed and the full steps of the model, without the fast LoRA or EasyCache')}>
           {t('Make in full')}
