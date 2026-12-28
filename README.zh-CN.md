@@ -75,7 +75,7 @@
 
 | | |
 |---|---|
-| 系统 | Windows 10 或 11，64 位。Linux 上可以构建应用，已在 WSL 2 的 Ubuntu 26.04 中试过；没有 macOS 应用 |
+| 系统 | Windows 10 或 11，64 位。Linux x64（glibc、WebKitGTK 4.1，Ubuntu 22.04 或更新）：安装包尚未在真实机器上测试，见[安装](#安装)。没有 macOS 应用 |
 | 显卡 | NVIDIA，GTX 16xx / RTX 20xx 或更新（CUDA 13 已不支持 GTX 10xx 及更早的显卡）。暂不支持 AMD 和 Intel 显卡。没有 NVIDIA 显卡时全部由处理器运行，速度较慢：在 12 核 Ryzen 9 9900X 上，一张 SD 1.5 图片（512 × 512，20 步）约 50 秒，一张 SDXL 图片（832 × 1216，25 步）约 6 分钟 |
 | 显存 | SD 1.5 约 4 GB，SDXL 约 8 GB；Anima、Z-Image、FLUX.2 klein 和 Qwen-Image 2.1 最好有 12 GB 或更多，Krea 2 需要 16 GB，用它们的 `.gguf` 文件可以更少 |
 | 驱动 | NVIDIA 580 分支或更新的驱动；仅用处理器时不需要 |
@@ -88,7 +88,7 @@
 
 ## 安装
 
-NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一份 ComfyUI 核心（0.50.0），在自己的进程中作为库运行：没有节点图，不加载节点包，同一种子得到与 ComfyUI 相同的像素。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。目前还没有发布安装程序：需要从本仓库构建（`docs/DEVELOPMENT.md`）。
+NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一份 ComfyUI 核心（0.50.0），在自己的进程中作为库运行：没有节点图，不加载节点包，同一种子得到与 ComfyUI 相同的像素。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。安装程序在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)。它没有 Windows 代码签名，第一次启动时 SmartScreen 可能会提示：点“更多信息”，再点“仍要运行”。
 
 第一次启动时它会显示一个界面：一幅图片旁边是一张简短的表单（深色外观下是夜景，浅色外观下是同一场景的清晨）。表单里会问几件事，并自动填入在这台电脑上找到的内容：
 
@@ -100,7 +100,7 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 
 它保存的一切都在程序旁边：`Library`、`Engine`、`Logs` 和 `settings.toml`（见 [文件存放位置](#文件存放位置)）；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、整理一份发到 GitHub 的问题报告（由你登录后自己发送）、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。
 
-在 Linux 上，应用可以构建为 AppImage 和 .deb（`docs/DEVELOPMENT.md`）。两者都已在 WSL 2 的 Ubuntu 26.04 中用 NVIDIA 显卡试过，尚未在独立的机器或其他发行版上试过；在那里它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`），因为安装文件夹不可写。没有 macOS 应用。
+Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)提供 AppImage 和 .deb，**尚未在真实机器上测试**：每次发布前都会在没有显卡的 Ubuntu 22.04、24.04 和 26.04 上启动一次，用 NVIDIA 显卡只在 WSL 2 的 Ubuntu 26.04 中试过。AppImage 使用桌面系统的图形库；系统中没有时请安装 `libegl1 libgles2 libgl1 libgbm1`。用 .deb 安装的应用通过包管理器更新，会询问密码。在那里它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`），因为安装文件夹不可写。没有 macOS 应用。
 
 **更新。** 应用在启动 20 秒后到项目的 GitHub releases 查找新版本（Settings › `Updates` 中的 `Look for a new version when the app starts`，默认开启），或在那里点 `Look now` 时查找。找到的版本会连同说明显示在那里，托盘菜单也会提供 `Install NyxDiffusion <version>…`。你同意之前不会安装任何东西：它会先询问，并在仍有任务运行或工具里有未保存的内容时说明。只安装由项目作者签名的版本；应用关闭，装好新版本后再次启动。`Library`、带 Python 的 `Engine`、`Logs` 和 `settings.toml` 会保留。当前版本的新功能也写在那里，无需联网；更新后会有一条通知指向它。没有签名密钥构建的版本不能自己更新：把新版本安装在旧版本之上即可，同样保留这些文件夹。
 
@@ -535,7 +535,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
 - 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.2 klein 4B 与 9B、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw 未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
-- Linux 桌面应用可以从本仓库构建（AppImage 和 .deb，见 `docs/DEVELOPMENT.md`），但只在 WSL 2 的 Ubuntu 26.04 中试过；没有发布的 AppImage 或 .deb。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
+- Linux 安装包尚未在真实机器上测试：用显卡只在 WSL 2 的 Ubuntu 26.04 中试过。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
 
 ## 常见问题
 

@@ -73,7 +73,7 @@ It is meant for any model family the engine can put together, not for one kind o
 
 | | |
 |---|---|
-| System | Windows 10 or 11, 64-bit. On Linux the app can be built: tried in Ubuntu 26.04 under WSL 2; there is no macOS app |
+| System | Windows 10 or 11, 64-bit. Linux x64 (glibc, WebKitGTK 4.1; Ubuntu 22.04 or newer): packages untested on a real machine, see [Install](#install). There is no macOS app |
 | Graphics card | NVIDIA, GTX 16xx / RTX 20xx or newer (CUDA 13 no longer runs on GTX 10xx and older). AMD and Intel cards are not supported yet. Without an NVIDIA card everything runs on the processor, slowly: on a 12-core Ryzen 9 9900X an SD 1.5 picture (512 × 512, 20 steps) takes about 50 seconds, an SDXL one (832 × 1216, 25 steps) about 6 minutes |
 | Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image, FLUX.2 klein and Qwen-Image 2.1, 16 GB for Krea 2, less with their `.gguf` files |
 | Driver | NVIDIA's 580 driver branch or newer; none for the processor |
@@ -86,7 +86,7 @@ It is meant for any model family the engine can put together, not for one kind o
 
 ## Install
 
-NyxDiffusion is a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.50.0) and runs it as a library in a process of its own: no node graph, no node packs, the same pixels as ComfyUI gives for the same seed. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. There is no published installer yet: it is built from this repository (`docs/DEVELOPMENT.md`).
+NyxDiffusion is a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.50.0) and runs it as a library in a process of its own: no node graph, no node packs, the same pixels as ComfyUI gives for the same seed. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. The installer is on the [releases page](https://github.com/KazeKaze93/nyxdiffusion/releases/latest). It is not signed for Windows, so SmartScreen may warn at the first start: `More info`, then `Run anyway`.
 
 On the first start it shows one screen, a picture beside a short form (the night picture with the dark look, the same scene in the morning with the light one), each choice filled in with what it finds on the machine:
 
@@ -98,7 +98,7 @@ Nothing in the folders it copies from is changed. Then it installs its own Pytho
 
 Everything it keeps is beside the program: `Library`, `Engine`, `Logs` and `settings.toml` (see [Where things are kept](#where-things-are-kept)); uninstalling leaves them. The tray icon shows the window, opens the pictures folder and the engine's log, puts together a report of a problem for GitHub (sent by you, signed in there), restarts the engine, and opens these settings again. Closing the window quits, and asks first while a job runs or a tool holds work that was not kept. When the engine stops on its own, the window says so with the last lines of its log.
 
-On Linux the app builds as an AppImage and a .deb (`docs/DEVELOPMENT.md`). Both were tried in Ubuntu 26.04 under WSL 2 with an NVIDIA card, not yet on a machine of its own or another distribution; there it keeps everything in `~/.local/share/NyxDiffusion` (`$XDG_DATA_HOME`), as the install folder cannot be written. There is no macOS app.
+For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/releases/latest) has an AppImage and a .deb, **untested on a real machine**: each is started on Ubuntu 22.04, 24.04 and 26.04 without a graphics card before a release, and was tried with an NVIDIA card only in Ubuntu 26.04 under WSL 2. The AppImage uses the graphics libraries of the desktop; on a system without them install `libegl1 libgles2 libgl1 libgbm1`. A .deb updates itself through the package manager and asks for your password. There it keeps everything in `~/.local/share/NyxDiffusion` (`$XDG_DATA_HOME`), as the install folder cannot be written. There is no macOS app.
 
 **Updates.** The app looks for a new version on the project's GitHub releases 20 seconds after it starts (`Look for a new version when the app starts` in Settings › `Updates`, on at first), or when `Look now` is pressed there. A version found is shown there with what is new in it, and the tray menu offers `Install NyxDiffusion <version>…`. Nothing is installed until you say so: it asks first, and says when a job is still running or a tool holds work that was not kept. Only a version signed by the project's author is installed; the app closes, the new version is installed and starts again. `Library`, `Engine` with its Python, `Logs` and `settings.toml` are kept. What is new in the version you have stands there too, without a net, and after an update a notice leads to it. A build made without the signing key cannot update itself: install the new version over the old one, which keeps the same folders.
 
@@ -561,7 +561,7 @@ Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view.
 - Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B, Qwen-Image 2.1 (int8: about 10 s a picture at 1024, an edit with a second picture about 12 s on 16 GB), Krea 2 Turbo (int8: about 7 s a picture at 1024 on 16 GB; a Q4_K_M GGUF draws too; Raw was not tried); for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
-- The desktop app for Linux is built from this repository and was tried only in Ubuntu 26.04 under WSL 2; there is no published AppImage or .deb. There is no macOS app.
+- The Linux packages are untested on a real machine: with a graphics card they were tried only in Ubuntu 26.04 under WSL 2. There is no macOS app.
 
 ## Troubleshooting
 
