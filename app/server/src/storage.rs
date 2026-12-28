@@ -164,7 +164,7 @@ fn things(at: usize, files: &[PathBuf]) -> usize {
 }
 
 /// The files of each kind of model, each file once, with the folders they are looked for in.
-fn model_files(facts: &Value) -> Vec<(String, Vec<PathBuf>, Vec<String>)> {
+fn model_files(facts: &Value, data: &Path) -> Vec<(String, Vec<PathBuf>, Vec<String>)> {
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut once = |paths: Vec<PathBuf>| -> Vec<PathBuf> {
         paths.into_iter().filter(|path| path.is_file() && seen.insert(models::realpath(path).unwrap_or(path.clone()))).collect()
@@ -174,7 +174,7 @@ fn model_files(facts: &Value) -> Vec<(String, Vec<PathBuf>, Vec<String>)> {
         let folders = models::folders_of(facts, kind);
         found.push((kind.to_string(), once(models::files_under(&folders)), folders));
     }
-    let (paths, folder) = kits::installed(facts);
+    let (paths, folder) = kits::installed(facts, data);
     found.push(("tools".to_string(), once(paths), vec![folder]));
     found
 }
@@ -207,7 +207,7 @@ fn parts(data: &Path, facts: Option<&Value>) -> Vec<Part> {
         part.files.retain(|path| path.extension().is_none_or(|ending| ending != "part"));
         part.count = part.files.len();
     }
-    for (id, files, folders) in facts.map(model_files).unwrap_or_default() {
+    for (id, files, folders) in facts.map(|facts| model_files(facts, data)).unwrap_or_default() {
         found.push(Part { id, count: files.len(), files, folders });
     }
     found
@@ -330,7 +330,7 @@ pub fn folder_of(data: &Path, facts: Option<&Value>, id: &str) -> Option<PathBuf
         "temporary" => Some(data.join("tmp")),
         "previews" => Some(data.join("card_pictures")),
         "references" | "fonts" | "backups" | "cache" => Some(data.join(id)),
-        "tools" => facts.map(|facts| PathBuf::from(kits::installed(facts).1)).filter(|folder| !folder.as_os_str().is_empty()),
+        "tools" => facts.map(|facts| PathBuf::from(kits::installed(facts, data).1)).filter(|folder| !folder.as_os_str().is_empty()),
         // Of the video and the sound models: no part of the list, only a place to put one.
         "diffusion_models" => facts.and_then(|facts| facts["kitFolders"][id][0].as_str()).filter(|folder| !folder.is_empty()).map(PathBuf::from),
         kind if models::KINDS.contains(&kind) => facts.and_then(|facts| models::folders_of(facts, kind).first().map(PathBuf::from)),

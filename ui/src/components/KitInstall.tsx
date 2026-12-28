@@ -10,7 +10,7 @@ import { t } from '@/lib/i18n'
 import { KIT_WORDS, STARTER_WORDS, kitMemory, kitMissing, kitRam, kitSizes, kitState } from '@/lib/kits'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { fail, useStore } from '@/store'
 import { KeyButton } from '@/stations/civitai/KeyButton'
 import type { Kit, KitId, Picture } from '@/types'
 
@@ -140,8 +140,8 @@ function KitCare({ kit }: { kit: Kit }) {
   const [busy, setBusy] = useState<'' | 'check' | 'mend' | 'remove'>('')
   const [said, setSaid] = useState<{ text: string; wrong?: boolean } | null>(null)
   const [broken, setBroken] = useState<string[]>([])
-  const [asking, setAsking] = useState(false)
-  const going = kit.files.filter((file) => file.here && !file.own && !file.users?.length)
+  const [asking, setAsking] = useState<'' | 'bin' | 'forever'>('')
+  const going = kit.files.filter((file) => file.here && !file.own && !file.theirs && !file.users?.length)
   const staying = kit.files.filter((file) => file.here && !going.includes(file))
   const run = async (what: 'check' | 'mend' | 'remove', work: () => Promise<void>) => {
     setBusy(what)
@@ -180,34 +180,53 @@ function KitCare({ kit }: { kit: Kit }) {
   const remove = () =>
     run('remove', async () => {
       try {
-        const { bytes } = await api.removeKit(kit.id, going.map((file) => file.path))
-        useStore.setState({ notice: t('{0} deleted, {1} freed.', kit.name, shortSize(bytes)) })
-      } finally {
-        setAsking(false)
+        const answer = await api.removeKit(kit.id, going.map((file) => file.path), asking === 'forever')
+        if (answer.ask) {
+          setAsking('forever')
+          return
+        }
+        const notice = [
+          answer.binned ? t('Deleted: {0}. It is in the Recycle Bin.', kit.name) : t('{0} deleted, {1} freed.', kit.name, shortSize(answer.bytes ?? 0)),
+          answer.left?.length ? t('Another program holds these, they stay: {0}.', answer.left.join(', ')) : '',
+        ].filter(Boolean).join(' ')
+        const back = () => void api.restoreModels(answer.undo!).then(async () => {
+          useStore.setState({ notice: '', noticeUndo: null })
+          await again()
+        }).catch(fail)
+        useStore.setState({ error: '', notice, noticeUndo: answer.undo ? { notice, run: back } : null })
+      } catch (error) {
+        setAsking('')
         await again()
+        throw error
       }
+      setAsking('')
+      await again()
     })
   return (
     <div className="flex flex-col gap-2 border-t pt-3 text-xs">
       {asking ? (
         <div role="group" aria-label={t('Delete the files of {0}?', kit.name)} className="flex flex-col gap-2">
-          <p className="font-medium">{t('Delete for good, {0}:', shortSize(going.reduce((sum, file) => sum + file.size, 0)))}</p>
+          <p className="font-medium">
+            {asking === 'forever' ? t('Delete for good, {0}:', shortSize(going.reduce((sum, file) => sum + file.size, 0))) : t('To the Recycle Bin, {0}:', shortSize(going.reduce((sum, file) => sum + file.size, 0)))}
+          </p>
           <ul className="flex flex-col gap-0.5">{going.map((file) => <li key={file.path} className="break-all">{file.path}</li>)}</ul>
+          {asking === 'forever' && <p>{t('The Recycle Bin does not take {0|this file|these files} here. What is deleted now cannot be brought back.', going.length)}</p>}
+          {going.some((file) => file.shared) && <p className="text-warning">{t('Some of it lies outside the folder of NyxDiffusion: other programs may be using the same files and will lose them too.')}</p>}
           {staying.length > 0 && (
             <>
               <p className="text-muted-foreground">{t('Stays:')}</p>
               <ul className="flex flex-col gap-0.5 text-muted-foreground">
                 {staying.map((file) => (
                   <li key={file.path} className="break-all">
-                    {file.path} · {file.users?.length ? t('also used by: {0}', file.users.map((id) => KIT_WORDS[id]?.title ?? id).join(', ')) : t('a file of your own')}
+                    {file.path} · {file.users?.length ? t('also used by: {0}', file.users.map((id) => KIT_WORDS[id]?.title ?? id).join(', ')) : file.theirs ? t('in a folder of another program') : t('a file of your own')}
                   </li>
                 ))}
               </ul>
             </>
           )}
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => setAsking(false)}>{t('Cancel')}</Button>
-            <Button variant="destructive" size="sm" busy={busy === 'remove'} onClick={() => void remove()}>{t('Delete for good')}</Button>
+            <Button variant="outline" size="sm" onClick={() => setAsking('')}>{t('Cancel')}</Button>
+            <Button variant="destructive" size="sm" busy={busy === 'remove'} onClick={() => void remove()}>{asking === 'forever' ? t('Delete for good') : t('Delete')}</Button>
           </div>
         </div>
       ) : (
@@ -220,8 +239,8 @@ function KitCare({ kit }: { kit: Kit }) {
             </Button>
           )}
           <Button variant="destructive" size="sm" className="ml-auto" disabled={!going.length || !!busy}
-            title={going.length ? undefined : t('Nothing to delete: these files are your own or serve other tools.')}
-            onClick={() => { setSaid(null); setAsking(true) }}>
+            title={going.length ? undefined : t('Nothing to delete: these files are your own, serve other tools or lie in a folder of another program.')}
+            onClick={() => { setSaid(null); setAsking('bin') }}>
             <Trash2 aria-hidden /> {t('Delete…')}
           </Button>
         </div>

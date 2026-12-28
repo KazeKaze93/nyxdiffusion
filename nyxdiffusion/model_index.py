@@ -352,8 +352,13 @@ class ModelIndex(object):
         with self._lock:
             cache = self._load()
             changed = False
-            made = []
+            made, names = [], set()
             for root, path in self.files(kind):
+                # Of one name in two folders the host loads the first: the other is not listed.
+                name = os.path.normcase(os.path.relpath(path, root))
+                if name in names:
+                    continue
+                names.add(name)
                 try:
                     stat = os.stat(path)
                 except OSError:

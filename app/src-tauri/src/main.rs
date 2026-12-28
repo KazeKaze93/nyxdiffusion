@@ -363,6 +363,24 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
     Ok(said)
 }
 
+/// The proxy as Settings › Connection shows it (nyxd_server::proxy), for the start page: the
+/// packages of the first install may need one before the page of the engine can be opened.
+#[tauri::command]
+fn proxy_state() -> serde_json::Value {
+    nyxd_server::proxy::shown()
+}
+
+#[tauri::command]
+fn proxy_set(state: tauri::State<AppState>, proxy: serde_json::Map<String, serde_json::Value>) -> Result<serde_json::Value, String> {
+    if state.library.run != library::Run::Usual {
+        return Err("The library is not in its place yet.".into());
+    }
+    match nyxd_server::proxy::answer_set(&state.places.library, &proxy) {
+        (200, kept) => Ok(kept),
+        (_, said) => Err(said["error"].as_str().unwrap_or_default().to_string()),
+    }
+}
+
 #[tauri::command]
 fn start_engine(app: AppHandle, state: tauri::State<AppState>) {
     if state.library.run != library::Run::Usual {
@@ -1086,6 +1104,8 @@ fn main() {
             library::library_again,
             library::library_choose,
             library::library_anew,
+            proxy_state,
+            proxy_set,
             library::library_place,
             library::library_look,
             library::library_move,

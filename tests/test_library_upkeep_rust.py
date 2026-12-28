@@ -422,6 +422,21 @@ class PicturesTest(Served):
                 self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]})[0], 200)
                 os.environ.pop(env)
 
+    def test_many_a_part_at_a_time_are_counted_together(self):
+        """[LIB-043] Each part fitted the bin alone, and the first were thrown out of it for good."""
+        ids = self.build()["plain"]
+        self.start()  # the pictures are taken over from the old folder
+        size = lambda id: sum(os.path.getsize(self.image(name)) for name in os.listdir(os.path.dirname(self.image("x"))) if name.startswith(id))
+        first, second = ids[:2]
+        os.environ["NYXD_BIN_ROOM"] = str(size(first) + size(second) // 2)
+        self.addCleanup(os.environ.pop, "NYXD_BIN_ROOM", None)
+        self.restart()
+        answer = self.ask("/library/delete", {"ids": [first], "sure": True})[1]
+        self.assertEqual((answer["deleted"], answer["binned"]), ([first], True))
+        status, asked = self.ask("/library/delete", {"ids": [second], "sure": True, "undo": answer["undo"]})
+        self.assertEqual((status, asked.get("ask", {}).get("forever")), (200, True), asked)
+        self.assertEqual(len(self.files(second)), 2)
+
 
 A1111 = "a stone bridge\nNegative prompt: blurry\nSteps: 28, Sampler: Euler a Karras, CFG scale: 6, Seed: 8234567890123456, Size: 512x640, Model: dream"
 KEYS = ("prompt", "negative", "steps", "cfg", "sampler", "scheduler", "seed", "model")
@@ -498,13 +513,17 @@ class RereadingTest(Served):
         ledger.close()
 
     def ended(self, *states):
-        for _ in range(1200):
+        # 1500 pictures take 20 s on a free computer: it is given up when it stands still, not when it is slow.
+        done, moved = None, time.monotonic()
+        while time.monotonic() - moved < 30:
             told = self.get("/library/reread")
             if told["state"] not in ("looking", "writing"):
                 self.assertIn(told["state"], states, told)
                 return told
+            if told["done"] != done:
+                done, moved = told["done"], time.monotonic()
             time.sleep(0.02)
-        self.fail("it did not end")
+        self.fail("it stands still: %s" % told)
 
     def records(self):
         return records_of(self.server_folder)

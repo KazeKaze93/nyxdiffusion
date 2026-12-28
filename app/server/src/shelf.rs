@@ -13,7 +13,7 @@ use std::time::SystemTime;
 use md5::{Digest, Md5};
 use serde_json::{json, Map, Value};
 
-use crate::downloads::own_beside;
+use crate::downloads::{own_beside, same_place};
 use crate::jobs::Line;
 use crate::models::{self, ModelIndex};
 use crate::{py, recycle, storage};
@@ -27,6 +27,8 @@ struct Gone {
     token: String,
     since: SystemTime,
     files: Vec<PathBuf>,
+    /// Those of them without which it is not whole: a preview that is lost is no loss of the model.
+    needed: Vec<PathBuf>,
 }
 
 /// The last deletions, the newest last.
@@ -86,14 +88,31 @@ fn text<'a>(body: &'a Map<String, Value>, key: &str) -> &'a str {
 
 const NONE: &str = "There is no such model here.";
 
-/// The file of a model for POST /models/reveal {"kind", "file"}: one of those listed, never a path given.
+/// The file of a model for POST /models/reveal {"kind", "file", "path"}: one of those listed, never a
+/// path given. `path`: where the page showed it; another file that has the name by now is not it.
 pub fn file_of(index: &ModelIndex, facts: &Value, body: &Map<String, Value>) -> Option<PathBuf> {
     let kind = text(body, "kind");
-    index.model_path(kind, &models::folders_of(facts, kind), text(body, "file"))
+    index.model_path(kind, &models::folders_of(facts, kind), text(body, "file")).filter(|path| as_shown(body.get("path"), path))
+}
+
+/// Whether a file is the one that was shown; without a word of it, it is.
+fn as_shown(shown: Option<&Value>, path: &Path) -> bool {
+    shown.and_then(Value::as_str).is_none_or(|shown| same_place(shown, &path.to_string_lossy()))
 }
 
 impl Shelf {
-    /// POST /models/delete {"kind", "files", "sure", "forever"}. What the user should know before is
+    /// Files that went into the bin, kept for POST /models/restore: what it is asked for with.
+    pub fn undo(&self, since: SystemTime, files: Vec<PathBuf>, needed: Vec<PathBuf>) -> String {
+        let token = crate::new_id();
+        let mut kept = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        kept.push(Gone { token: token.clone(), since, files, needed });
+        let over = kept.len().saturating_sub(KEPT);
+        kept.drain(..over);
+        token
+    }
+
+    /// POST /models/delete {"kind", "files", "paths", "sure", "forever"}. `paths`: where the page showed
+    /// each file; nothing goes where another file has the name by now. What the user should know before is
     /// asked back (`ask`): that a model is loaded, or lies where other programs read it too; and apart
     /// from that, that the bin does not take one and it would go for good.
     pub fn answer_delete(&self, index: &ModelIndex, facts: &Value, root: &Path, data: &Path, line: &Line, body: &Map<String, Value>) -> (u16, Value) {
@@ -105,11 +124,15 @@ impl Shelf {
         if asked.len() > MOST {
             return (400, json!({"error": format!("At most {MOST} models are deleted at once.")}));
         }
-        let found: Vec<(&str, PathBuf)> = asked.iter().filter_map(|file| {
-            let path = index.model_path(kind, &folders, file)?;
+        let shown = body.get("paths").and_then(Value::as_object);
+        let here: Vec<(&str, PathBuf)> = asked.iter().filter_map(|file| Some((*file, index.model_path(kind, &folders, file)?))).collect();
+        if here.iter().any(|(file, path)| !as_shown(shown.and_then(|shown| shown.get(*file)), path)) {
+            return (409, json!({"error": "The files have changed since they were shown. Look at the list again."}));
+        }
+        let found: Vec<(&str, PathBuf)> = here.into_iter().filter_map(|(file, path)| {
             // Where it really lies: the bin of that disk is the one it goes to, and it is noted there under that path.
             let real = models::realpath(path.parent()?)?.join(path.file_name()?);
-            Some((*file, real))
+            Some((file, real))
         }).collect();
         if found.is_empty() {
             return (404, json!({"error": NONE}));
@@ -127,13 +150,15 @@ impl Shelf {
             folders.dedup();
             return (200, json!({"ask": {"loaded": loaded, "folders": folders}}));
         }
-        let lost: Vec<&(&str, PathBuf)> = found.iter().filter(|(_, path)| !recycle::takes(std::slice::from_ref(path))).collect();
+        // All of them together: a bin that is full throws out for good what came first.
+        let fits = recycle::fits(&found.iter().map(|(_, path)| own_beside(path)).collect::<Vec<_>>());
+        let lost: Vec<&(&str, PathBuf)> = found.iter().zip(fits).filter(|(_, fits)| !fits).map(|(one, _)| one).collect();
         if !lost.is_empty() && !yes("forever") {
             let bytes: u64 = lost.iter().filter_map(|(_, path)| std::fs::metadata(path).ok()).map(|about| about.len()).sum();
             return (200, json!({"ask": {"forever": lost.iter().map(|(file, _)| file).collect::<Vec<_>>(), "bytes": bytes}}));
         }
         let forever: Vec<&str> = lost.iter().map(|(file, _)| *file).collect();
-        let (since, mut binned, mut deleted, mut left) = (SystemTime::now(), Vec::new(), Vec::new(), Vec::new());
+        let (since, mut binned, mut needed, mut deleted, mut left) = (SystemTime::now(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for (file, path) in &found {
             let bin = !forever.contains(file);
             let all = own_beside(path);
@@ -146,19 +171,14 @@ impl Shelf {
             deleted.push(*file);
             if bin {
                 binned.extend(all.into_iter().filter(|one| !one.exists()));
+                needed.push(path.clone());
             }
         }
         if deleted.is_empty() {
             return py::not_deleted();
         }
-        let undo = if binned.is_empty() { String::new() } else { crate::new_id() };
         let all_binned = deleted.iter().all(|file| !forever.contains(file));
-        if !undo.is_empty() {
-            let mut kept = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            kept.push(Gone { token: undo.clone(), since, files: binned });
-            let over = kept.len().saturating_sub(KEPT);
-            kept.drain(..over);
-        }
+        let undo = if binned.is_empty() { String::new() } else { self.undo(since, binned, needed) };
         (200, json!({"deleted": deleted, "left": left, "binned": all_binned, "undo": undo}))
     }
 
@@ -170,8 +190,7 @@ impl Shelf {
             return (404, json!({"error": "It can no longer be brought back here. Look in the Recycle Bin."}));
         };
         let left = recycle::bring_back(&gone.files, gone.since);
-        // A preview that is lost is no loss of the model.
-        if left.iter().any(|path| models::is_model(&path.to_string_lossy())) {
+        if left.iter().any(|path| gone.needed.contains(path)) {
             let whole = left.len() == gone.files.len();
             kept.push(Gone { files: left, ..gone }); // what holds it may let go of it
             let why = if whole { "It can no longer be brought back here. Look in the Recycle Bin." } else { "Not all of them could be brought back. Look in the Recycle Bin." };

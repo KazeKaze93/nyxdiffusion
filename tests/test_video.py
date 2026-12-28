@@ -1413,8 +1413,13 @@ class ComfyTalkTest(unittest.TestCase):
             "comfy_extras.nodes_video": module("comfy_extras.nodes_video", CreateVideo=ns(
                 execute=lambda frames, fps, audio=None: seen["made"].append((int(frames.shape[0]), fps, audio)) or ns(result=(ns(save_to=lambda path: None),)))),
             "comfy_extras.nodes_wan": module("comfy_extras.nodes_wan", WanInfiniteTalkToVideo=ns(execute=talk)),
-            "comfy_extras.nodes_audio": module("comfy_extras.nodes_audio", load=lambda path: (sounds[path]["waveform"][0], sounds[path]["sample_rate"])),
+            "comfy_extras.nodes_audio": module("comfy_extras.nodes_audio"),
         }
+        from nyxdiffusion import audio
+
+        real_sound = self.real_sound = audio.sound_in
+        audio.sound_in = lambda path, seconds: (sounds[path]["waveform"][0].numpy(), sounds[path]["sample_rate"])
+        self.addCleanup(setattr, audio, "sound_in", real_sound)
         for name in ("model_management", "samplers", "utils"):
             setattr(stubs["comfy"], name, stubs["comfy." + name])
         saved = dict((name, sys.modules.get(name)) for name in stubs)
@@ -1459,6 +1464,66 @@ class ComfyTalkTest(unittest.TestCase):
         self.assertEqual((done["frames"], done["sound"]), (73, True))
         # The sound cut to the film: 73 frames at 25 a second of the 16 kHz voice.
         self.assertEqual(self.seen["made"][0][2]["waveform"].shape, (1, 1, 46720))
+
+    def test_the_voice_of_a_film_is_its_sound_alone(self):
+        """[VIDEO-081] Every frame of a film chosen as the voice was read into memory: 22 GB for 30 s
+        of 1920 x 1080. And no more of a long one is heard than the longest film to be made."""
+        import av
+        import numpy as np
+
+        from nyxdiffusion import audio, video
+
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "talk.mp4")
+        with av.open(path, "w") as out:
+            pictures = out.add_stream("libx264", rate=5)
+            pictures.width, pictures.height, pictures.pix_fmt = 64, 64, "yuv420p"
+            heard = out.add_stream("aac", rate=48000)
+            heard.layout = "stereo"
+            for index in range(100):
+                frame = av.VideoFrame.from_ndarray(np.full((64, 64, 3), index, np.uint8), format="rgb24")
+                out.mux(pictures.encode(frame))
+            tone = (np.sin(np.arange(20 * 48000) * 440 * 2 * np.pi / 48000) * 0.25).astype(np.float32)
+            frame = av.AudioFrame.from_ndarray(np.stack([tone, tone * 0]), format="fltp", layout="stereo")
+            frame.sample_rate = 48000
+            out.mux(heard.encode(frame))
+            for stream in (pictures, heard):
+                out.mux(stream.encode())
+        audio.sound_in = self.real_sound
+        read = []
+
+        def whole(path):
+            read.append(path)
+            raise AssertionError("the whole film was read for its sound")
+        sys.modules["comfy_api.latest"].InputImpl.VideoFromFile = whole
+        sound = self.host._heard(path)
+        self.assertEqual(read, [])
+        self.assertEqual((sound["sample_rate"], tuple(sound["waveform"].shape)), (48000, (1, 2, int(video.SECONDS[1] + 1) * 48000)))
+        self.assertAlmostEqual(float(sound["waveform"][0, 0, 48000:96000].abs().max()), 0.25, delta=0.02)
+        self.assertLess(float(sound["waveform"][0, 1].abs().max()), 0.02)
+
+        # Its first sounds are where they were, and a short sound is heard whole.
+        short = os.path.join(folder, "short.flac")
+        audio.write_sound(tone[:24000], 48000, short)
+        wave, rate = audio.sound_in(short, 16)
+        self.assertEqual((rate, wave.shape), (48000, (1, 24000)))
+        self.assertLess(float(np.abs(wave[0] - tone[:24000]).max()), 1e-3)
+
+    def test_a_voice_without_sound_is_said(self):
+        """[VIDEO-082]"""
+        from PIL import Image
+
+        from nyxdiffusion import audio, video
+
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "mute.mp4")
+        video.write_film([Image.new("RGB", (64, 64))] * 5, 5, path)
+        audio.sound_in = self.real_sound
+        with self.assertRaises(RuntimeError) as raised:
+            self.host._heard(path)
+        self.assertIn("has no sound", str(raised.exception))
 
     def test_two_speakers_each_on_a_half(self):
         from PIL import Image

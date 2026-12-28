@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { outside } from '@/lib/civitai'
 import { useStore } from '@/store'
 import type { HdriItem } from '@/types'
 
@@ -24,7 +25,7 @@ const KINDS = [
   { value: 'skies', label: t('Skies') },
   { value: 'night', label: t('Night') },
 ]
-const thumb = (id: string) => `https://cdn.polyhaven.com/asset_img/thumbs/${encodeURIComponent(id)}.png?width=256&height=128`
+const thumb = (id: string) => outside(`https://cdn.polyhaven.com/asset_img/thumbs/${encodeURIComponent(id)}.png?width=256&height=128`)
 
 export function PoweredBy() {
   return (

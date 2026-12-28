@@ -232,7 +232,10 @@ class ModelFolders(unittest.TestCase):
         expected = self.works.answer_models(dict(query))
         status, _headers, body = self.get("/models?" + urllib.parse.urlencode(query))
         self.assertEqual(status, expected[0], query)
-        self.assertEqual(json.dumps(json.loads(body.decode("utf-8")), ensure_ascii=False),
+        told = json.loads(body.decode("utf-8"))
+        for entry in told.get("models", []):  # the server's own: where the file lies
+            self.assertTrue(entry.pop("path").replace("\\", "/").endswith("/" + entry["file"]), entry)
+        self.assertEqual(json.dumps(told, ensure_ascii=False),
                          json.dumps(expected[1], ensure_ascii=False), query)
         return expected[1]
 
@@ -406,6 +409,17 @@ class ModelsTest(ModelFolders):
         time.sleep(2.2)  # the facts the server keeps are fresh for 2 seconds
         found = self.same({"kind": "loras"})
         self.assertEqual([entry["file"] for entry in found["models"]], ["deep/linked lora.safetensors"])
+        # [MODEL-102] Of one name in two folders the host loads the first, and both lists have that one alone.
+        elsewhere = os.path.join(self.models, "elsewhere")
+        self.works.host.folders = dict(self.folders, loras=[elsewhere] + self.folders["loras"])
+        again = os.path.join(self.folders["loras"][0], "deep", "linked lora.safetensors")
+        os.makedirs(os.path.dirname(again), exist_ok=True)
+        with open(again, "wb") as handle:
+            handle.write(safetensors(tensors("a", "b", "c")))
+        time.sleep(2.2)
+        files = [(entry["file"], entry["size"]) for entry in self.same({"kind": "loras"})["models"] if entry["file"] == "deep/linked lora.safetensors"]
+        self.assertEqual(files, [("deep/linked lora.safetensors", found["models"][0]["size"])])
+        self.assertNotEqual(os.path.getsize(again), files[0][1])
         self.works.host.folders = {}
         time.sleep(2.2)
         self.assertEqual(self.same({"kind": "loras"})["models"], [])

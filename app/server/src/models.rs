@@ -18,7 +18,7 @@
 //! minute has gone by (a network drive may send no word), or always when the folders cannot be
 //! watched or one of them is not there.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -94,6 +94,20 @@ pub fn roots(folders: &[String]) -> Vec<PathBuf> {
         }
     }
     found
+}
+
+/// What a file is asked for by, from its folder: on Windows whatever the case of its letters.
+fn name_in(root: &Path, path: &Path) -> String {
+    let name = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+    if cfg!(windows) { name.to_lowercase() } else { name }
+}
+
+/// How many models of the last of these folders are not listed, as an earlier one has a file of the
+/// same name at the same place.
+pub fn hidden(folders: &[String]) -> usize {
+    let Some(last) = folders.last().and_then(|last| realpath(Path::new(last))) else { return 0 };
+    let mut names = HashSet::new();
+    walked_files(&roots(folders)).0.iter().filter(|(root, path)| !names.insert(name_in(root, path)) && *root == last).count()
 }
 
 /// (root, path) of every model file of the folders, following linked folders, each file once
@@ -552,7 +566,13 @@ impl ModelIndex {
             let mut changed = false;
             let (found, folders_walked) = walked_files(&roots(folders));
             walked = folders_walked;
+            let mut names = HashSet::new();
             for (root, path) in found {
+                // Two folders may have the same name at the same place: the engine loads the first,
+                // and the other would be shown, noted and deleted in its stead.
+                if !names.insert(name_in(&root, &path)) {
+                    continue;
+                }
                 let Ok(meta) = std::fs::metadata(&path) else { continue };
                 let stem = stem_of(&path);
                 let side = PathBuf::from(format!("{stem}.json"));
@@ -967,6 +987,44 @@ pub fn download_folders_of(facts: &Value, kind: &str) -> Vec<String> {
     ["modelFolders", "partFolders", "kitFolders"].iter().map(|facts_key| said(facts, facts_key, kind)).find(|listed| !listed.is_empty()).unwrap_or_default()
 }
 
+/// The folders of other programs that were added in Settings: the programs themselves and each folder
+/// that is read there. One that has become the main folder since, or holds it, is not another's.
+pub fn others(facts: &Value, data: &Path) -> Vec<PathBuf> {
+    let main = main_folder(facts);
+    let mut found = Vec::new();
+    for (program, kinds) in crate::transfer::connected(data) {
+        found.push(PathBuf::from(program));
+        found.extend(kinds.as_object().into_iter().flat_map(|kinds| kinds.values()).filter_map(Value::as_array).flatten().filter_map(Value::as_str).map(PathBuf::from));
+    }
+    found.retain(|folder| main.as_ref().is_none_or(|main| !lies_in(main, folder) && !folder.parent().is_some_and(|parent| lies_in(parent, main) && lies_in(main, parent))));
+    found
+}
+
+/// Whether a path is this folder or lies in it, as they are written; on Windows whatever the case.
+pub fn lies_in(path: &Path, folder: &Path) -> bool {
+    if cfg!(windows) {
+        return PathBuf::from(path.to_string_lossy().to_lowercase()).starts_with(folder.to_string_lossy().to_lowercase());
+    }
+    path.starts_with(folder)
+}
+
+/// The folder a download of a kind goes to: the main folder's own for it, made when it is not there,
+/// else the first the engine names. Never one of another program's that was added in Settings.
+pub fn download_folder(facts: &Value, data: &Path, kind: &str) -> Option<PathBuf> {
+    let others = others(facts, data);
+    let own: Vec<PathBuf> = download_folders_of(facts, kind).iter().map(PathBuf::from).filter(|folder| !others.iter().any(|other| lies_in(folder, other))).collect();
+    let main = main_folder(facts);
+    let within: Vec<&PathBuf> = own.iter().filter(|folder| main.as_ref().is_some_and(|main| lies_in(folder, main))).collect();
+    let named = |folder: &&&PathBuf| folder.file_name().is_some_and(|name| name.eq_ignore_ascii_case(kind));
+    let chosen = within.iter().find(|folder| folder.is_dir()).or_else(|| within.iter().find(named)).or_else(|| within.first()).copied();
+    chosen.or_else(|| own.iter().find(|folder| folder.is_dir())).or_else(|| own.first()).cloned()
+}
+
+/// The folder of models chosen at the set-up: the one its checkpoints' folder is in.
+pub fn main_folder(facts: &Value) -> Option<PathBuf> {
+    said(facts, "modelFolders", "checkpoints").first().and_then(|first| Path::new(first).parent()).map(Path::to_path_buf)
+}
+
 /// A model that takes the place of another keeps what the user noted of that one.
 pub fn move_note(index: &ModelIndex, data: &Path, kind: &str, from: &str, to: &str, sha256: &str) -> Result<(), String> {
     let mut note = note_of(&notes(data), kind, from, "").as_object().cloned().unwrap_or_default();
@@ -1002,8 +1060,9 @@ pub fn answer_models(index: &ModelIndex, data: &Path, facts: &Value, use_of: Opt
     let notes = notes(data);
     let text_of = |entry: &Value, key: &str| entry.get(key).map(py::py_str).unwrap_or_default();
     let mut found: Vec<Value> = Vec::new();
-    for mut entry in shown(index, facts, &kind, &given("q")) {
+    for (mut entry, path) in shown_at(index, facts, &kind, &given("q")) {
         let Some(map) = entry.as_object_mut() else { continue };
+        map.insert("path".into(), json!(path.to_string_lossy()));
         let sha = map.get("sha256").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
         let file = map.get("file").map(py::py_str).unwrap_or_default();
         map.insert("mine".into(), note_of(&notes, &kind, &file, &sha));

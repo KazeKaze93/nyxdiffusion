@@ -7,6 +7,7 @@ not take are asked of first, a waiting job keeps its model, and a folder is adde
 without a file of it touched.
 """
 import io
+import json
 import os
 import sys
 import tempfile
@@ -145,6 +146,71 @@ class DeleteTest(ShelfRig):
             self.assertEqual(os.path.basename(handle.read().strip()), "ink.safetensors" if os.name == "nt" else "loras")
 
 
+    def test_model_102_of_one_name_in_two_folders_the_one_in_use_is_shown_and_deleted(self):
+        """[MODEL-102] Two tiles had one name, and deleting that of the ComfyUI deleted the file of the main folder."""
+        there = tempfile.mkdtemp(prefix="nyxdiffusion-theirs-")
+        self.addCleanup(shutil.rmtree, there, True)
+        theirs = os.path.realpath(there)
+        self.lora("sub/ink")
+        other = put(os.path.join(theirs, "sub", "Ink.safetensors" if os.name == "nt" else "ink.safetensors"), b"another one of that name")
+        put(os.path.join(theirs, "own.safetensors"))
+        self.folders["loras"].append(theirs)
+        connected = {theirs: {"loras": [theirs]}}
+        put(os.path.join(self.server_folder, "model-folders.json"), json.dumps(connected).encode())
+        found = dict((one["file"], one) for one in self.ask("GET", "/models?kind=loras")[1]["models"])
+        ours = os.path.join(os.path.realpath(self.loras), "sub", "ink.safetensors")
+        self.assertEqual((sorted(found), found["sub/ink.safetensors"]["path"]), (["own.safetensors", "sub/ink.safetensors"], ours))
+        self.assertEqual(self.ask("GET", "/models/folders")[1]["added"], [{"folder": theirs, "there": True, "kinds": [{"kind": "loras", "models": 2}], "hidden": 1}])
+        # A page that showed the other one: nothing goes, not even what it was right about.
+        before = tree(self.loras), tree(theirs)
+        own = found["own.safetensors"]["path"]
+        for more in ({}, {"sure": True}, {"sure": True, "forever": True}):
+            status, answer = self.delete("own.safetensors", "sub/ink.safetensors", paths={"sub/ink.safetensors": other, "own.safetensors": own}, **more)
+            self.assertEqual((status, answer), (409, {"error": "The files have changed since they were shown. Look at the list again."}))
+        self.assertEqual(self.ask("POST", "/models/reveal", {"kind": "loras", "file": "sub/ink.safetensors", "path": other})[0], 404)
+        self.assertEqual(self.ask("POST", "/models/reveal", {"kind": "loras", "file": "sub/ink.safetensors", "path": ours})[0], 200)
+        self.assertEqual((tree(self.loras), tree(theirs)), before)
+        gone = self.delete("sub/ink.safetensors", paths={"sub/ink.safetensors": ours})[1]
+        self.assertEqual((gone["deleted"], os.path.exists(ours), os.path.exists(other)), (["sub/ink.safetensors"], False, True))
+        # Now the engine loads the other one: it is shown, and asked of as another program's.
+        left = [one["path"] for one in self.ask("GET", "/models?kind=loras")[1]["models"] if one["name"].lower() == "ink"]
+        self.assertEqual(left, [other])
+        name = os.path.relpath(other, theirs).replace("\\", "/")
+        self.assertEqual(self.delete(name, paths={name: other})[1]["ask"]["folders"], [os.path.dirname(other)])
+        self.assertEqual(self.ask("POST", "/models/restore", {"undo": gone["undo"]})[0], 200)
+        self.assertEqual((tree(self.loras), tree(theirs)), before)
+
+    def test_model_103_the_bin_has_room_for_all_of_them_or_it_is_asked(self):
+        """[MODEL-103] Each fitted alone, and the first were thrown out for good while the page said they were in the bin."""
+        port = self.serve({"NYXD_BIN_ROOM": "50"})
+        for name in ("a", "b", "c", "d"):
+            put(os.path.join(self.loras, name + ".safetensors"), b"x" * 20)
+        names = ["a.safetensors", "b.safetensors", "c.safetensors"]
+        self.assertEqual(self.delete(*names, port=port), (200, {"ask": {"forever": names[2:], "bytes": 20}}))
+        self.assertEqual(len(self.files()), 4)
+        # One after another too, while the first can still be undone.
+        first = self.delete(names[0], port=port)[1]
+        self.assertTrue(first["binned"])
+        self.assertTrue(self.delete(names[1], port=port)[1]["binned"])
+        self.assertEqual(self.delete(names[2], port=port)[1]["ask"]["forever"], [names[2]])
+        self.assertEqual(self.ask("POST", "/models/restore", {"undo": first["undo"]}, port=port)[0], 200)
+        self.assertTrue(self.delete(names[2], port=port)[1]["binned"], "there is room again")
+        # Emptied by the user, it takes them again.
+        for name in os.listdir(self.bin):
+            os.remove(os.path.join(self.bin, name))
+        self.assertTrue(self.delete(names[0], port=port)[1]["binned"])
+        # Said yes to: the one it has no room for goes for good, the other into the bin.
+        self.lora("small")
+        answer = self.delete("d.safetensors", "small.safetensors", port=port, forever=True)[1]
+        self.assertEqual((answer["deleted"], answer["binned"]), (["d.safetensors", "small.safetensors"], False))
+        self.assertEqual([os.path.exists(os.path.join(self.bin, name)) for name in ("d.safetensors", "small.safetensors")], [True, False])
+        self.assertEqual(self.ask("POST", "/models/restore", {"undo": answer["undo"]}, port=port)[0], 200)
+        self.assertIn("d.safetensors", self.files())
+        put(os.path.join(self.loras, "big.safetensors"), b"x" * 60)
+        answer = self.delete("big.safetensors", port=port, forever=True)[1]
+        self.assertEqual((answer["binned"], answer["undo"]), (False, ""))
+
+
 class RevisionTest(ShelfRig):
     def test_model_068_it_changes_with_the_files_alone(self):
         """[MODEL-068] A model copied in while the program is open was listed only after a restart of the page."""
@@ -187,7 +253,7 @@ class FoldersTest(ShelfRig):
         self.assertEqual(self.ask("POST", "/models/folders/add", {"folder": self.comfy}), (200, {"folder": self.models, "models": 3}))
         status, answer = self.ask("GET", "/models/folders")
         self.assertEqual(answer, {"folder": os.path.dirname(self.checkpoints), "added": [
-            {"folder": self.models, "there": True, "kinds": [{"kind": "checkpoints", "models": 1}, {"kind": "diffusion_models", "models": 1}, {"kind": "loras", "models": 1}]}]})
+            {"folder": self.models, "there": True, "kinds": [{"kind": "checkpoints", "models": 1}, {"kind": "diffusion_models", "models": 1}, {"kind": "loras", "models": 1}], "hidden": 0}]})
         self.assertEqual(self.connected[-1], {"checkpoints": [os.path.join(self.models, "checkpoints")], "diffusion_models": [os.path.join(self.models, "unet")],
                                               "loras": [os.path.join(self.models, "loras")]})
         self.assertEqual(self.ask("POST", "/transfer/disconnect", {"folder": self.models}), (200, {}))
