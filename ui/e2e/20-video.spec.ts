@@ -180,6 +180,27 @@ test('EasyCache is offered in full quality alone, asked for, kept and written on
   await settled(request)
 })
 
+test('[VIDEO-047] only a film made with fewer steps can be made in full', async ({ page }) => {
+  const made = async (params: object) => {
+    await page.route('**/nyxdiffusion/videos', async (route) => {
+      const answer = await (await route.fetch()).json()
+      const film = answer.sheets[0].pictures[0]
+      answer.sheets = [{ ...answer.sheets[0], pictures: [{ ...film, finished: '', params: { ...film.params, fast: false, sampling: undefined, motion: undefined, edit: undefined, warp_loop: undefined, ...params } }] }]
+      await route.fulfill({ json: answer })
+    })
+    await open(page)
+    await goTo(page, 'Video')
+    await films(page).first().click()
+    await expect(page.getByRole('complementary', { name: 'Chosen video' }).getByRole('button', { name: 'Send this frame to Fix' })).toBeVisible()
+    const count = await page.getByRole('button', { name: 'Make in full', exact: true }).count()
+    await page.unroute('**/nyxdiffusion/videos')
+    return count
+  }
+  expect(await made({})).toBe(0) // the same steps and seed again: the same film
+  expect(await made({ fast: true })).toBe(1)
+  expect(await made({ sampling: { easycache: { reuse_threshold: 0.1 } } })).toBe(1)
+})
+
 for (const others of [true, false]) {
   test(`[VIDEO-034] a video model not supported yet is named, ${others ? 'beside the ones there are' : 'and alone'}`, async ({ page }) => {
     await page.route('**/nyxdiffusion/options', async (route) => {

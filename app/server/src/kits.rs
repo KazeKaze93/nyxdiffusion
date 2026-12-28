@@ -7,7 +7,8 @@
 //!
 //! kits.json names every file: its repository on Hugging Face at a fixed revision, its folder (a
 //! kind of the host's facts, "kitFolders", and a folder of its own in it), its size and sha256.
-//! Only models whose licence lets anyone download them stand there. A file counts as here by its
+//! The licence of each is named, with a link to its text (`license_url`) where it is no common one;
+//! a file whose page asks for an account is fetched with the user's own token. A file counts as here by its
 //! name, or, a large one, by its size under another name; so does a file of a size in `also`,
 //! another precision or another published build of the same model. A speech engine with code of its
 //! own also has the Python packages it lacks here (nyxdiffusion/speech_apart.py): wheels of PyPI and
@@ -75,6 +76,9 @@ pub struct Kit {
     id: String,
     name: String,
     license: String,
+    /// Where its text is, for one that is not known by its name.
+    #[serde(default)]
+    license_url: String,
     /// The gigabytes of video memory it asks for, where that is known.
     #[serde(default)]
     memory: u64,
@@ -244,7 +248,7 @@ fn shown(kit: &Kit, all: &[Kit], facts: &Value) -> Value {
                "page": file.page()})
     }).collect();
     let size: u64 = kit.files.iter().map(|file| file.size).sum();
-    json!({"id": kit.id, "name": kit.name, "license": kit.license, "size": size, "missing": missing, "memory": kit.memory, "mirror": kit.mirror,
+    json!({"id": kit.id, "name": kit.name, "license": kit.license, "licenseUrl": kit.license_url, "size": size, "missing": missing, "memory": kit.memory, "mirror": kit.mirror,
            "ready": files.iter().all(|file| file["here"] == json!(true)), "files": files})
 }
 
@@ -405,6 +409,7 @@ mod tests {
         assert_eq!(ids.len(), all.len(), "an id stands for one kit");
         for kit in &all {
             assert!(!kit.name.is_empty() && !kit.license.is_empty() && !kit.files.is_empty(), "{}", kit.id);
+            assert!(kit.license_url.is_empty() || kit.license_url.starts_with("https://"), "{}", kit.id);
             for file in &kit.files {
                 if !file.url.is_empty() {
                     // A package from PyPI or the library of audio.cpp from its releases, and from nowhere else, by the

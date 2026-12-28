@@ -2769,6 +2769,7 @@
   "square": "квадрат",
   "The picture to start on is not in the library any more.": "Картинки, с которой начать, больше нет в библиотеке.",
   "The picture to end on is not in the library any more.": "Картинки, на которой закончить, больше нет в библиотеке.",
+  "The graphics card ran out of memory. Try a smaller resolution or a shorter video.": "Видеокарте не хватило памяти. Выберите меньшее разрешение или видео покороче.",
   "The video model {0} is not here any more.": "Видеомодели {0} здесь больше нет.",
   "The video model {0} needs {1} named {2}, in the {3} folder.": "Видеомодели {0} нужен {1} с именем {2} в папке {3}.",
   "There is no video model here: put one in the diffusion_models folder.": "Здесь нет видеомодели. Поместите её в папку diffusion_models.",

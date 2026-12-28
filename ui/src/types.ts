@@ -1446,6 +1446,8 @@ export interface Kit {
   id: KitId
   name: string
   license: string
+  /** The text of the licence, '' where its name says enough. */
+  licenseUrl?: string
   size: number
   missing: number
   ready: boolean

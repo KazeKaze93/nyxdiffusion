@@ -893,6 +893,7 @@
  "The GGUF loader was installed but does not load: see the engine's log for details.",
  "The GIF could not be made.",
  "The graphics card has not enough memory to follow the character reference at this size.",
+ "The graphics card ran out of memory. Try a smaller resolution or a shorter video.",
  "The hand as an OpenPose skeleton: the wrist and four joints on every finger, in coloured bones.",
  "The image is gone from memory. Load it again.",
  "The image is too large.",

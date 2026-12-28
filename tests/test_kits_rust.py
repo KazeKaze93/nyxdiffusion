@@ -40,7 +40,7 @@ def file_of(path, folder, content, **more):
 
 KITS = [{"id": "colour", "name": "Colours", "license": "MIT", "files": [
             file_of("in/big file.pth", "colorization", LARGE, name="colours.pth"), file_of("config.json", "sams/one", SMALL)]},
-        {"id": "face", "name": "Faces", "license": "Apache-2.0", "files": [file_of("config.json", "sams/one", SMALL), file_of("b.json", "sams", SMALL)]},
+        {"id": "face", "name": "Faces", "license": "Own", "license_url": "https://example.org/licence", "files": [file_of("config.json", "sams/one", SMALL), file_of("b.json", "sams", SMALL)]},
         {"id": "edit", "name": "Edit", "license": "MIT", "files": [file_of("config.json", "sams", SMALL, name="other.json"), file_of("x.json", "nowhere", SMALL)]}]
 BIG = "/maker/look/resolve/%s/in/big%%20file.pth" % REV
 CONFIG = "/maker/look/resolve/%s/config.json" % REV
@@ -96,6 +96,7 @@ class KitsTest(CivitaiRig):
         kit = self.kit("colour")
         self.assertEqual((kit["name"], kit["license"], kit["size"], kit["missing"], kit["ready"]),
                          ("Colours", "MIT", len(LARGE) + len(SMALL), len(LARGE) + len(SMALL), False))
+        self.assertEqual((kit["licenseUrl"], self.kit("face")["licenseUrl"]), ("", "https://example.org/licence"))
         self.assertEqual(kit["files"][0], {"name": "colours.pth", "size": len(LARGE), "here": False, "folder": self.colours, "own": False, "users": [], "path": "",
                                            "page": "https://huggingface.co/maker/look/blob/%s/in/big file.pth" % REV})
         self.assertEqual(kit["files"][1]["folder"], os.path.join(self.sams(), "one"))
