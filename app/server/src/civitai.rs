@@ -65,8 +65,14 @@ const KINDS: [(&str, &str); 13] = [
 ];
 /// The file formats Civitai filters by that say something to a user.
 const FORMATS: [&str; 5] = ["SafeTensor", "GGUF", "Diffusers", "PickleTensor", "ONNX"];
+/// The header of ours in which an answer has the sha256 its site named for the file.
+pub(crate) const NAMED: &str = "x-nyxd-named";
 /// The kind of a file nothing here reads.
 pub(crate) const OTHER: &str = "other";
+/// The types Civitai gives the files of a version and the folders for them. A "Model" and a "Pruned
+/// Model" are of the version's own kind, any other type (Config, Training Data…) is read by nothing here.
+const FILES: [(&str, &str); 5] = [("VAE", "vae"), ("Text Encoder", "text_encoders"), ("Diffusion Model", "diffusion_models"),
+                                  ("Enhancement LoRA", "loras"), ("CLIPVision", "clip_vision")];
 const SORTS: [&str; 10] = ["Hot", "Highest Rated", "Most Downloaded", "Most Liked", "Most Discussed", "Most Collected", "Most Images", "Newest",
                            "Oldest", "Recently Added"];
 const PERIODS: [&str; 5] = ["AllTime", "Year", "Month", "Week", "Day"];
@@ -507,12 +513,16 @@ pub(crate) async fn open_from(url: String, body: Option<Vec<u8>>, key: &str, hos
 }
 
 /// `open_from` for any site.
+///
+/// An address that leads to a store may name the sha256 of the file on the way (the Hub does): the
+/// answer has it as NAMED.
 pub(crate) async fn open_at(url: String, body: Option<Vec<u8>>, site: &Site, wait: Duration, from: u64) -> Done<hyper::Response<hyper::body::Incoming>> {
     let unreachable = |why: &dyn std::fmt::Display| unreachable_at(&site.name, why);
     // As urllib.request.Request takes an address: no spaces around it (the http crate drops a
     // fragment itself).
     let mut url = py::strip(&url).to_string();
     let mut body = body;
+    let mut named = None;
     for hop in 0..=MOST_REDIRECTS {
         let uri: Uri = url.parse().map_err(|error| unreachable(&error))?;
         let posting = body.is_some();
@@ -539,8 +549,14 @@ pub(crate) async fn open_at(url: String, body: Option<Vec<u8>>, site: &Site, wai
         let answer = tokio::time::timeout(wait, client().request(request)).await.map_err(|_| unreachable(&"timed out"))?.map_err(|error| unreachable(&error))?;
         let status = answer.status();
         if status.is_success() {
+            let mut answer = answer;
+            answer.headers_mut().remove(NAMED);
+            if let Some(named) = named.or_else(|| answer.headers().get("x-linked-etag").cloned()) {
+                answer.headers_mut().insert(NAMED, named);
+            }
             return Ok(answer);
         }
+        named = named.or_else(|| answer.headers().get("x-linked-etag").cloned());
         let code = status.as_u16();
         let location = answer.headers().get(header::LOCATION).and_then(|value| value.to_str().ok()).map(str::to_string);
         let followed = match (code, posting) {
@@ -1024,9 +1040,18 @@ pub fn summary(model: &Value) -> Done<Value> {
               "stats": if truthy(stats) { stats.cloned().unwrap_or(Value::Null) } else { json!({}) }, "latest": got(&first, "id")?}))
 }
 
+/// Where a file of a version goes (_file_kind); `own`: the version's kind.
+fn file_kind(given: &Value, own: &Value) -> Value {
+    match given.as_str() {
+        None | Some("" | "Model" | "Pruned Model") => own.clone(),
+        Some(name) => json!(FILES.iter().find(|(one, _)| *one == name).map_or(OTHER, |(_, kind)| kind)),
+    }
+}
+
 /// A version with its files and pictures (version_of).
 pub fn version_of(version: &Value, model: &Value) -> Done<Value> {
     let mut files = Vec::new();
+    let own = kind_of(get(model, "type")?)?;
     for file in items(get(version, "files")?)? {
         let size = get(&file, "sizeKB")?;
         let size = if truthy(size) { size.and_then(float_of) } else { Some(0.0) };
@@ -1039,6 +1064,7 @@ pub fn version_of(version: &Value, model: &Value) -> Done<Value> {
             })
         };
         files.push(json!({"id": got(&file, "id")?, "name": text_or(get(&file, "name")?), "size": size, "type": got(&file, "type")?,
+                          "kind": file_kind(&got(&file, "type")?, &own),
                           "format": got(&or_dict(get(&file, "metadata")?)?, "format")?,
                           "sha256": text_or(get(&or_dict(get(&file, "hashes")?)?, "SHA256")?).to_lowercase(),
                           "primary": truthy(get(&file, "primary")?), "url": got(&file, "downloadUrl")?,
@@ -1060,7 +1086,7 @@ pub fn version_of(version: &Value, model: &Value) -> Done<Value> {
     Ok(json!({"id": got(version, "id")?, "model": if truthy(model_id) { model_id.cloned().unwrap_or(Value::Null) } else { got(model, "id")? },
               "name": text_or(get(version, "name")?), "baseModel": got(version, "baseModel")?, "triggers": triggers,
               "description": text_of_html(get(version, "description")?), "files": files, "pictures": pictures,
-              "kind": kind_of(get(model, "type")?)?, "modelName": text_or(get(model, "name")?),
+              "kind": own, "modelName": text_or(get(model, "name")?),
               "modelDescription": text_of_html(get(model, "description")?)}))
 }
 

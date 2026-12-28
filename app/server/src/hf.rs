@@ -15,7 +15,7 @@
 //! - The Hub's address can be changed for tests (NYXD_HF).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use regex::Regex;
@@ -499,12 +499,7 @@ pub async fn answer_download(downloads: &Arc<Downloads>, data: &Path, facts: &Va
     let listed = models::download_folders_of(facts, &kind);
     let made = ["controlnet", "upscale_models"].contains(&kind.as_str());
     let Some(root) = listed.iter().find(|folder| Path::new(folder).is_dir()).or(listed.first().filter(|_| made)) else { return (400, json!({"error": format!("The engine has no folder for {kind}.")})) };
-    let mut folder = PathBuf::from(root);
-    for part in text_or(body.get("folder")).replace('\\', "/").split('/') {
-        if !part.trim_matches(|c| c == ' ' || c == '.').is_empty() {
-            folder.push(safe_name(part));
-        }
-    }
+    let folder = crate::downloads::subfolder(Path::new(root), &text_or(body.get("folder")));
     let name = file_name(&id, &path);
     let target = folder.join(&name).to_string_lossy().into_owned();
     let address: Vec<String> = path.split('/').map(quote).collect();
@@ -514,7 +509,7 @@ pub async fn answer_download(downloads: &Arc<Downloads>, data: &Path, facts: &Va
                        "kind": kind, "folder": folder.to_string_lossy(), "size": size, "done": 0, "path": "", "source": "huggingface", "remote": path});
     let Value::Object(shown) = shown else { unreachable!("a JSON object") };
     let wanted = Wanted { shown, target, url, sha: text_or(file.get("sha256")), size, source: Source::Hub, replaces: None };
-    match downloads.enqueue(wanted) {
+    match downloads.ask_for(wanted) {
         Ok(job) => (200, job),
         Err(trouble) => trouble.answer(),
     }

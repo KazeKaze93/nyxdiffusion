@@ -783,7 +783,7 @@ export const api = {
     ),
   civitaiModel: (id: number, signal?: AbortSignal) =>
     fetch(`${BASE}/civitai/model?id=${id}`, { signal }).then((response) => unwrap<CivitaiModel>(response)),
-  /** `replace`: the model here whose place it takes; that one goes to the bin once the new one is whole. */
+  /** `replace`: the model here whose place it takes; that one goes to the bin once the new one is whole, or stays where no bin takes it. */
   /** With `sha256` it is the version's file of that hash and no other. */
   civitaiDownload: (version: number, file: number, folder: string, replace?: { kind: ModelKind; file: string }, sha256?: string) =>
     post<CivitaiDownload>('/civitai/download', { version, file, folder, ...(replace && { replace }), ...(sha256 && { sha256 }) }),
@@ -797,7 +797,7 @@ export const api = {
   civitaiKey: () => get<CivitaiKey>('/civitai/key'),
   setCivitaiKey: (key: string) => post<CivitaiKey>('/civitai/key', { key }),
   /** Sends the sha256 of the installed models of a kind to Civitai: only on the user's press. */
-  civitaiInstalled: (kind: ModelKind) => post<{ kind: ModelKind; models: CivitaiInstalled[]; reading?: number }>('/civitai/installed', { kind }),
+  civitaiInstalled: (kind: ModelKind) => post<{ kind: ModelKind; models: CivitaiInstalled[]; reading?: number; bin?: boolean }>('/civitai/installed', { kind }),
   /** Hugging Face's repositories by words, a filter and an order; `next` asks for the next page. */
   hfSearch: (query: Record<string, string>, signal?: AbortSignal) =>
     fetch(`${BASE}/hf/search?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ models: HubItem[]; next: string | null }>(response)),

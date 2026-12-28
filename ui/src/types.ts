@@ -1414,6 +1414,8 @@ export interface CivitaiFile {
   name: string
   size: number
   type: string
+  /** Where it goes: a VAE beside a checkpoint is a VAE. */
+  kind?: FileKind | null
   format: string | null
   sha256: string
   primary: boolean
@@ -1469,6 +1471,8 @@ export interface CivitaiDownload {
   sha256?: string
   /** What was asked for of a Civitai version: its file and the folder inside that of the kind. */
   again?: { file: number; folder: string }
+  /** The old version it took the place of, which no bin takes: it is still here. */
+  stayed?: string
   /** The set of models this file is fetched for (kind 'kit'). */
   kit?: KitId
   folder: string

@@ -210,6 +210,8 @@ class CivitaiRig(unittest.TestCase):
             status, answer = self.ask("POST", path, query_or_body, port=port)
         server_asked = self.requests()
         label = "%s %s %r" % (method, path, query_or_body)
+        if path == "/civitai/installed" and status == 200:
+            self.assertIs(answer.pop("bin"), False)  # the server's own: whether an old file can be had back
         answer = plain(answer)
         said = [sorted((one for one in asked if counted(one)), key=repr) for asked in (server_asked, engine_asked)]
         if expected[0] == 502:
@@ -591,7 +593,7 @@ class CivitaiReadTest(CivitaiRig):
         self.assertNotIn(sha, sent[-1])
         # Another kind with nothing to read says nothing of reading; an error neither.
         status, made = self.ask("POST", "/civitai/installed", {"kind": "embeddings"}, port=port)
-        self.assertEqual((status, made), (200, {"kind": "embeddings", "models": []}))
+        self.assertEqual((status, made), (200, {"kind": "embeddings", "models": [], "bin": False}))
         Stand.script[("POST", "/api/v1/model-versions/by-hash")] = (429, {}, b"")
         os.remove(os.path.join(self.server_folder, "model-hashes.json"))
         port = self.serve({})

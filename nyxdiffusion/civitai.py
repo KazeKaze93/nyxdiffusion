@@ -42,6 +42,9 @@ UNWRITTEN = "The file could not be written: %s."
 KINDS = {"Checkpoint": "checkpoints", "LORA": "loras", "LoCon": "loras", "DoRA": "loras", "TextualInversion": "embeddings",
          "Controlnet": "controlnet", "Upscaler": "upscale_models", "Detection": "ultralytics_bbox", "VAE": "vae",
          "TextEncoder": "text_encoders", "CLIP": "text_encoders", "UNet": "diffusion_models", "CLIPVision": "clip_vision"}
+# The types of a version's files and the folders for them (_file_kind).
+FILES = {"VAE": "vae", "Text Encoder": "text_encoders", "Diffusion Model": "diffusion_models", "Enhancement LoRA": "loras",
+         "CLIPVision": "clip_vision"}
 SORTS = ("Hot", "Highest Rated", "Most Downloaded", "Most Liked", "Most Discussed", "Most Collected", "Most Images", "Newest", "Oldest",
          "Recently Added")
 FORMATS = ("SafeTensor", "GGUF", "Diffusers", "PickleTensor", "ONNX")
@@ -53,6 +56,14 @@ def _kind(named):
     """The host's folder for one of Civitai's types; "other" for one nothing here reads."""
     found = KINDS.get(named or "")
     return "other" if found is None and named and isinstance(named, str) else found
+
+
+def _file_kind(given, own):
+    # type: (Any, Optional[str]) -> Optional[str]
+    """Where a file of a version goes; `own`: the version's kind. What is no model goes to the user's Downloads."""
+    if not isinstance(given, str) or given in ("", "Model", "Pruned Model"):
+        return own
+    return FILES.get(given, "other")
 
 
 # ------------------------------------------------------------ the key
@@ -357,9 +368,10 @@ def summary(model):
 def version_of(version, model):
     # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
     files = []
+    own = _kind(model.get("type"))
     for file in version.get("files") or []:
         files.append({"id": file.get("id"), "name": str(file.get("name") or ""), "size": _size(file.get("sizeKB")),
-                      "type": file.get("type"), "format": (file.get("metadata") or {}).get("format"),
+                      "type": file.get("type"), "kind": _file_kind(file.get("type"), own), "format": (file.get("metadata") or {}).get("format"),
                       "sha256": str((file.get("hashes") or {}).get("SHA256") or "").lower(), "primary": bool(file.get("primary")),
                       "url": file.get("downloadUrl"),
                       "safe": file.get("pickleScanResult") in (None, "Success") and file.get("virusScanResult") in (None, "Success")})
@@ -372,7 +384,7 @@ def version_of(version, model):
     return {"id": version.get("id"), "model": version.get("modelId") or model.get("id"), "name": str(version.get("name") or ""),
             "baseModel": version.get("baseModel"), "triggers": [str(word) for word in version.get("trainedWords") or []],
             "description": _text(version.get("description")), "files": files, "pictures": pictures,
-            "kind": _kind(model.get("type")), "modelName": str(model.get("name") or ""),
+            "kind": own, "modelName": str(model.get("name") or ""),
             "modelDescription": _text(model.get("description"))}
 
 
@@ -403,12 +415,30 @@ def settings_of(meta):
 def safe_name(name):
     # type: (str) -> str
     """A file name with nothing that could leave its folder or trouble Windows."""
-    name = ntpath.basename(str(name or ""))
-    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
-    stem, ending = os.path.splitext(name)
+    stem, ending = os.path.splitext(_harmless(name))
+    return _bounded(stem) + ending[:12]
+
+
+def folder_name(name):
+    # type: (str) -> str
+    """A folder's name the same way: what stands after a dot in it is no ending."""
+    return _bounded(_harmless(name))
+
+
+def _harmless(name):
+    # type: (str) -> str
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", ntpath.basename(str(name or ""))).strip(" .")
+
+
+def _bounded(stem):
+    # type: (str) -> str
     if stem.upper() in ("CON", "PRN", "AUX", "NUL") or re.match(r"^(COM|LPT)\d$", stem.upper()):
         stem = "_" + stem
-    return (stem[:150] or "model") + ending[:12]
+    stem = stem[:150]
+    # Names are counted in bytes elsewhere: 255 of them, with what is put after the stem.
+    while os.name != "nt" and len(stem.encode("utf-8", "replace")) > 200:
+        stem = stem[:-1]
+    return stem or "model"
 
 
 def sidecar(version):
@@ -441,11 +471,17 @@ class Downloads(object):
         kind = version.get("kind")
         if kind is None:
             raise ValueError("Civitai does not say what kind of model this is, so where it goes is not known.")
-        files = [one for one in version["files"] if one.get("type") == "Model"] or version["files"]
-        file = next((one for one in files if file_id is not None and one["id"] == int(file_id)), None) or \
-            next((one for one in files if one["primary"]), None) or (files[0] if files else None)
-        if file is None:
-            raise ValueError("This version has no file to download.")
+        if file_id:
+            # The one that was asked for, whatever it is, and never another in its place.
+            file = next((one for one in version["files"] if one["id"] == int(file_id)), None)
+            if file is None:
+                raise ValueError("Civitai no longer has this file under that version.")
+        else:
+            files = [one for one in version["files"] if one.get("type") == "Model"] or version["files"]
+            file = next((one for one in files if one["primary"]), None) or (files[0] if files else None)
+            if file is None:
+                raise ValueError("This version has no file to download.")
+        kind = file["kind"] or kind
         if not file["safe"]:
             raise ValueError("Civitai's scan of this file did not pass: it is not downloaded.")
         try:
@@ -458,7 +494,7 @@ class Downloads(object):
         if not roots:
             raise ValueError("The engine has no folder for %s." % kind)
         folder = roots[0]
-        parts = [safe_name(part) for part in str(subfolder or "").replace("\\", "/").split("/") if part.strip(" .")]
+        parts = [folder_name(part) for part in str(subfolder or "").replace("\\", "/").split("/") if part.strip(" .")]
         if parts:
             folder = os.path.join(folder, *parts)
         job = {"id": uuid.uuid4().hex, "state": "waiting", "error": "", "version": version["id"], "model": version["model"],

@@ -30,6 +30,7 @@ SETS = [{"id": "photo", "name": "Photo", "license": "MIT", "memory": 12, "facts"
          "files": [base.file_of("enc.pth", "colorization", LARGE), base.file_of("edit.pth", "colorization", OTHER)]},
         {"id": "light", "name": "Light", "license": "MIT", "files": [base.file_of("light.json", "sams", SMALL)]},
         {"id": "lost", "name": "Lost", "license": "MIT", "files": [base.file_of("x.json", "nowhere", SMALL)]},
+        {"id": "bare", "name": "Bare", "license": "MIT", "files": [base.file_of("bare.pth", "colorization", LARGE, sha256="")]},
         {"id": "huge", "name": "Huge", "license": "MIT", "files": [dict(base.file_of("huge.pth", "colorization", LARGE), size=10 ** 16)]}]
 
 
@@ -161,6 +162,7 @@ class TogetherTest(CivitaiRig):
         self.slow("enc.pth", LARGE)
         self.ask_for("photo")
         self.half_came("enc.pth")
+        self.until(lambda: self.job("photo.json")["state"] == "done", "the small one")
         began = time.time()
         self.assertEqual(self.ask("POST", "/kits/stop", {"ids": ["photo"]})[0], 200)
         self.until(lambda: self.job("enc.pth")["state"] == "cancelled", "it did not stop")
@@ -174,6 +176,95 @@ class TogetherTest(CivitaiRig):
         self.assertEqual(self.ranges, [None, "bytes=%d-" % HALF])
         with open(os.path.join(self.colours, "enc.pth"), "rb") as handle:
             self.assertEqual(hashlib.sha256(handle.read()).digest(), hashlib.sha256(LARGE).digest())
+
+    def part(self):
+        path = os.path.join(self.colours, "bare.pth.part")
+        if not os.path.exists(path):
+            return None
+        with open(path, "rb") as handle:
+            return handle.read()
+
+    def stop_bare_in_the_middle(self):
+        self.slow("bare.pth", LARGE)
+        self.ask_for("bare")
+        self.half_came("bare.pth")
+        self.assertEqual(self.ask("POST", "/kits/stop", {"ids": ["bare"]}), (200, {"stopped": 1}))
+        self.until(lambda: self.job("bare.pth")["state"] == "cancelled", "the stop")
+
+    def test_kits_012_a_file_with_no_sha256_is_gone_on_with_too(self):
+        """[KITS-012] LTX-2.5 (21.5 GB) has none in the list, for its page hides them: a stop said
+        that what came is kept, and deleted it. Its address names one revision, so the rest is of the same file."""
+        self.stop_bare_in_the_middle()
+        self.assertEqual((self.job("bare.pth").get("kept"), self.part()), (True, LARGE[:HALF]))
+        self.assertEqual(self.plan("bare")["missing"], len(LARGE) - HALF)
+        self.go.set()
+        self.ask_for("bare")
+        self.ended()
+        self.assertEqual((self.job("bare.pth")["state"], self.ranges), ("done", [None, "bytes=%d-" % HALF]))
+        with open(os.path.join(self.colours, "bare.pth"), "rb") as handle:
+            self.assertEqual(handle.read(), LARGE)
+        self.assertIsNone(self.part())
+
+    def test_kits_012_after_the_program_was_closed(self):
+        """[KITS-012] The part lay there and was cut to nothing at the next start."""
+        self.slow("bare.pth", LARGE)
+        self.ask_for("bare")
+        self.half_came("bare.pth")
+        for process in self.processes:
+            process.kill()
+            process.wait()
+        self.go.set()
+        self.port = self.serve({})
+        self.ask_for("bare")
+        self.ended()
+        self.assertEqual((self.job("bare.pth")["state"], self.ranges), ("done", [None, "bytes=%d-" % HALF]))
+
+    def test_kits_012_what_is_not_known_to_be_of_the_same_file_starts_over(self):
+        """[KITS-012] A part that nothing says the origin of, one of another revision, and one longer than the file."""
+        os.makedirs(self.colours, exist_ok=True)
+        for before in (b"?" * HALF, LARGE + b"more"):
+            with open(os.path.join(self.colours, "bare.pth.part"), "wb") as handle:
+                handle.write(before)
+            self.ranges[:] = []
+            self.go.set()
+            self.slow("bare.pth", LARGE)
+            self.assertEqual(self.plan("bare")["missing"], len(LARGE))
+            self.ask_for("bare")
+            self.ended()
+            self.assertEqual((self.job("bare.pth")["state"], self.ranges), ("done", [None]))
+            os.remove(os.path.join(self.colours, "bare.pth"))
+        self.go.clear()
+        self.stop_bare_in_the_middle()
+        newer = "f" * 40
+        changed = json.loads(json.dumps(SETS).replace(REV, newer))
+        with open(os.environ["NYXD_KITS"], "w", encoding="utf-8") as handle:
+            json.dump(changed, handle)
+        self.port = self.serve({})
+        self.go.set()
+        asked = []
+
+        def whole(handler):
+            asked.append(handler.headers.get("Range"))
+            return 200, {}, LARGE
+        Stand.script[("GET", at("bare.pth").replace(REV, newer))] = whole
+        self.ask_for("bare")
+        self.ended()
+        self.assertEqual((self.job("bare.pth")["state"], asked), ("done", [None]))
+
+    def test_kits_013_the_sha256_the_site_itself_names_is_held_to(self):
+        """[KITS-013] The Hub names the sha256 of a file it hides in its listing when it hands the file out,
+        on the answer that leads to the store."""
+        for named, state in ((hashlib.sha256(LARGE).hexdigest(), "done"), (hashlib.sha256(OTHER).hexdigest(), "failed")):
+            Stand.script[("GET", at("bare.pth"))] = (302, {"Location": "/cdn/bare", "X-Linked-ETag": '"%s"' % named}, b"")
+            Stand.script[("GET", "/cdn/bare")] = (200, {}, LARGE)
+            self.ask_for("bare")
+            self.ended()
+            job = self.job("bare.pth")
+            self.assertEqual(job["state"], state, job)
+            self.assertIsNone(self.part())
+            if state == "done":
+                os.remove(os.path.join(self.colours, "bare.pth"))
+        self.assertIn("its sha256 differs", job["error"])
 
     def test_gone_on_with_in_the_moment_of_the_stop(self):
         self.slow("enc.pth", LARGE)

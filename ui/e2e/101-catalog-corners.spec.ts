@@ -21,11 +21,11 @@ async function catalog(page: Page) {
   await page.route('**/nyxdiffusion/hf/filters', (route: Route) => route.fulfill({ json: { purposes: [], libraries: [], licenses: [] } }))
   await page.route('**/nyxdiffusion/hf/key', (route: Route) => route.fulfill({ json: { set: false, from: '', end: '' } }))
 }
-async function updates(page: Page, models: object[], jobs: object[] = []) {
+async function updates(page: Page, models: object[], jobs: object[] = [], bin?: boolean) {
   await catalog(page)
   await page.route('**/nyxdiffusion/civitai/installed', (route: Route) => {
     const kind = (route.request().postDataJSON() as { kind: string }).kind
-    return route.fulfill({ json: { kind, models: kind === 'loras' ? models : [] } })
+    return route.fulfill({ json: { kind, models: kind === 'loras' ? models : [], bin } })
   })
   await page.route('**/nyxdiffusion/civitai/downloads', (route: Route) => route.fulfill({ json: { jobs } }))
   await open(page)
@@ -94,6 +94,54 @@ test('[MODEL-025] a download that failed is asked for again as it was: its file,
   await page.getByRole('tab', { name: /^Downloads/ }).click()
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect.poll(() => sent).toEqual([{ version: 12, file: 5, folder: 'style/new' }])
+})
+
+test('[MODEL-052] a file of a recipe that failed is asked for again by its sha256, not as the main file', async ({ page }) => {
+  const sent: Record<string, unknown>[] = []
+  await page.route('**/nyxdiffusion/civitai/download', (route: Route) => {
+    sent.push(route.request().postDataJSON() as Record<string, unknown>)
+    return route.fulfill({ json: JOB })
+  })
+  await updates(page, [], [{ ...JOB, state: 'failed', error: 'x', kind: 'vae', sha256: 'ab'.repeat(32), again: { file: 3, folder: '' } }])
+  await page.getByRole('tab', { name: /^Downloads/ }).click()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => sent).toEqual([{ version: 12, file: 3, folder: '', sha256: 'ab'.repeat(32) }])
+})
+
+test('[MODEL-055] a VAE and an upscaler that came are in the lists at once, with the values of a new checkpoint', async ({ page }) => {
+  await catalog(page)
+  let state = 'running'
+  await page.route('**/nyxdiffusion/civitai/downloads', (route: Route) => route.fulfill({ json: { jobs: [{ ...JOB, kind: 'vae', state }] } }))
+  await page.route('**/nyxdiffusion/options', async (route: Route) => {
+    const answer = await route.fetch()
+    const options = await answer.json()
+    return route.fulfill({ response: answer, json: state === 'done' ? { ...options, vaes: [...options.vaes, 'just-came.safetensors'], upscalers: [...options.upscalers, 'JustCame_x4'] } : options })
+  })
+  await open(page)
+  await expect(page.getByRole('button', { name: /^Downloads: / })).toBeVisible()
+  state = 'done'
+  await expect(page.getByRole('button', { name: 'Downloads', exact: true })).toBeVisible()
+  await goTo(page, 'Generate')
+  await page.getByRole('button', { name: /^Generation settings: / }).first().click()
+  const form = page.getByRole('region', { name: 'Generation settings' })
+  // The first VAE here: the field itself was not shown before it.
+  await form.getByLabel('VAE', { exact: true }).click()
+  await expect(page.getByRole('option', { name: /just-came/ })).toBeVisible()
+})
+
+test('[MODEL-053] where there is no bin the old file is not promised to it, and one that stayed is named', async ({ page }) => {
+  await page.route('**/nyxdiffusion/civitai/download', (route: Route) => route.fulfill({ json: JOB }))
+  const rows = await updates(page, [model('one.safetensors', 1), model('two.safetensors', 2)], [{ ...JOB, version: 999, state: 'done', path: 'D:/m/v2.safetensors', stayed: 'D:/m/one (old).safetensors' }], false)
+  await expect(rows.first().getByRole('button', { name: 'Replace' })).toHaveAttribute('title', 'The old file stays: there is no bin here')
+  await rows.first().getByRole('button', { name: 'Choose' }).click()
+  await expect(page.getByRole('dialog')).toContainText('There is no bin here, so the old file stays too.')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Update 2…' }).click()
+  await expect(page.getByRole('dialog')).toContainText('There is no bin here, so the old files stay too.')
+  await expect(page.getByRole('dialog')).not.toContainText('goes to the bin')
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: /^Downloads/ }).click()
+  await expect(page.getByRole('list', { name: 'Downloads' })).toContainText('The old version stays, no bin takes it here: D:/m/one (old).safetensors')
 })
 
 test('[MODEL-025] Hugging Face: what a model lacks comes by itself when the model is here; a file on its way is not asked for twice', async ({ page }) => {
