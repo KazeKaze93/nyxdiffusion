@@ -413,7 +413,7 @@ class Works(object):
         self.templates = mockups.Templates(self.addons.mockup_folders)
         # The packs of NyxDiffusion's own folder come before the host's, the add-ons' after.
         self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()) + self.addons.card_files())
-        self.library = Library(self.folder)
+        self.library = Library(self.folder, prune=jobs_module.SERVER is None)
         self.library.card_of = self.cards.get
         # A picture per card for Compose's tiles: chosen, made for it, or Style Grid's (card_pictures.py).
         self.card_pictures = CardPictures(os.path.join(self.folder, "card_pictures"), StyleGrid(host.stylegrid))
@@ -446,6 +446,8 @@ class Works(object):
         # engine on its own keeps them itself.
         if isinstance(self.queue, ServerQueue):
             self.library.keeper = self.queue.hand
+        else:
+            self.library.needed = self.queue.in_use
         # Adjust: looks of their own, and the smaller copies a preview is worked out on.
         self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"), self._addon_looks)
         # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
@@ -2045,8 +2047,7 @@ class Works(object):
                 if record is not None and source != picture_id:
                     record = self._as_source(record, job)
                 if record is None or image is None:
-                    job.done += 1  # deleted since it was asked for: nothing to finish
-                    continue
+                    raise RuntimeError("The picture is gone from the library.")
                 self.live.begin(1, source=picture_id, interrupt=self.host.interrupt)
                 try:
                     self._finish_one(job, picture_id, record, image, asked, finished, source)

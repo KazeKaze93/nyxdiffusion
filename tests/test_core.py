@@ -677,6 +677,27 @@ class SecondStepTest(Temp):
             self.assertFalse(seen[-1].get("regions"))
             self.assertFalse(seen[-1].get("refs"))
 
+    def test_hires_fix_waits_with_its_picture_and_says_when_one_is_gone(self):
+        """[PLOT-011] [GEN-105] The clearing took a picture that waited for Hires fix, and the job ended as done
+        with nothing made. It is left; one gone all the same is said, and the others are made."""
+        host = FakeHost()
+        works = Works(host, self.folder)
+        first, second = self.sheet(works)
+        real, held = host.finish, threading.Event()
+        host.finish = lambda image, given, how: (held.wait(20), real(image, given, how))[1]
+        how = {"scale": 1.5, "denoise": 0.4, "upscaler": "Nearest"}
+        works.answer_finish({"ids": [first["id"]], "how": how})
+        works.answer_finish({"ids": [second["id"], first["id"]], "how": how})
+        for number in range(library_module.KEEP_SHEETS + 1):
+            works.library.add(Image.new("RGB", (8, 8)), {"prompt": "x"}, "later %d" % number)
+        self.assertTrue(works.library.path(second["id"]))
+        os.remove(works.library.path(second["id"]))
+        held.set()
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        jobs = works.answer_jobs()[1]["jobs"][-2:]
+        self.assertEqual([(job["state"], job["error"], len(job["pictures"])) for job in jobs],
+                         [("done", "", 1), ("failed", "The picture is gone from the library.", 1)])
+
     def test_a_picture_whose_finish_failed_or_was_given_up_stays_in_the_tray(self):
         """[GEN-015] Only what was finished leaves the tray, picture by picture."""
         host = FakeHost()

@@ -135,9 +135,13 @@ def pinned_sheet(folder):
 
 
 class Library(object):
-    def __init__(self, folder):
-        # type: (str) -> None
+    def __init__(self, folder, prune=True):
+        # type: (str, bool) -> None
+        """prune: throw the old drafts away now. Not under the app's server: it does so itself, and jobs of
+        its line may wait with one of them."""
         self.folder = folder
+        # needed(): the ids of the pictures and sheets the jobs that wait or run were asked for with.
+        self.needed = lambda: set()  # type: Callable[[], Any]
         # card_of(source, name): a card of the packs or None, for NyxDiffusion's own text in a
         # picture (set by the works; without it the cards are written by name alone).
         self.card_of = None  # type: Any
@@ -164,7 +168,7 @@ class Library(object):
         self._lock = _Guard(self.index_file, self._load, lambda: self._db.execute("PRAGMA data_version").fetchone()[0])
         with self._lock:
             self._move_old_index()
-            if self._prune():
+            if prune and self._prune():
                 self._save()
         self._back_up()
 
@@ -441,19 +445,26 @@ class Library(object):
         return record if record is not None and not record.get("gone") else None
 
     def _parents(self):
-        """The pictures something was finished, fixed or offered from, and the sounds a text was said in
-        the voice of; the caller holds the lock."""
+        """What something was made from: a version, a film, a 3D model, a sound said in its voice; the
+        caller holds the lock."""
         made = set(record.get("parent") for record in self._records.values()
                    if record.get("kind") in ("final", "variant") and record.get("parent"))
+        for record in self._records.values():
+            made.update(taken_by(record))
         # Of a sound thrown away too: its voice is still chosen on the page.
         made.update(record["params"]["sample"] for record in self._records.values()
                     if medium_of(record) == "sound" and (record.get("params") or {}).get("sample"))
         return made
 
+    def _survives(self, record, parents):
+        """survives_pruning(), or a person lettered it in Letter."""
+        return survives_pruning(record, parents) or any(
+            os.path.isfile(os.path.join(self.images, record["id"] + end)) for end in (".letter.json", ".letter-damaged.json"))
+
     def _prune(self):
         # type: () -> int
         """Throw away the drafts of the sheets outside the kept ones (kept_sheets()): their files go,
-        their records stay marked "gone". What survives_pruning() keeps stays whole. Says how many
+        their records stay marked "gone". What _survives() keeps stays whole. Says how many
         were thrown away; the caller holds the lock and saves the index. A picture brought in from
         outside counts for no sheet and is never among them (taken()), nor is a film, a sound or a 3D
         model: their stations have nothing to mark one as kept with."""
@@ -469,12 +480,12 @@ class Library(object):
                  if not pinned or sheet != pinned]
         if not older:
             return 0
-        parents = self._parents()
+        parents, needed = self._parents(), self.needed()
         count = 0
         for pictures in older:
             for record in pictures:
-                if survives_pruning(record, parents):
-                    continue
+                if self._survives(record, parents) or record["id"] in needed or record["sheet"] in needed:
+                    continue  # what a job waits with is left for a later time
                 for path in self._files_of(record["id"]):
                     try:
                         os.remove(path)
@@ -881,7 +892,7 @@ class Library(object):
         KEEP_SHEETS, as the Library finds the older ones; of the others, which have no other list, all), each with
         its pictures in the order they were made, in "deletes" which and in "deletable" how many of them the pruning
         would throw away once the sheet is no longer among the newest KEEP_SHEETS
-        (survives_pruning(), as the pruning itself). Plots and comparisons ("trial") are ranked apart, as
+        (_survives(), as the pruning itself). Plots and comparisons ("trial") are ranked apart, as
         the pruning does; "gone" has the places of theirs that were deleted. A film or a sound has "finished": the id of
         its newest finished version ("" for none); a picture has it in "final", and in "last"
         what made it, as in tray(). Sheets of pictures brought in from outside ("taken") are counted
@@ -918,7 +929,7 @@ class Library(object):
         held = lambda sheet: bool(pinned) and sheet == pinned  # nothing of it is thrown away
         found = []
         for sheet, pictures, of in latest:
-            deletes = [picture["id"] for picture in pictures if not (medium != "picture" or held(sheet) or taken(picture) or survives_pruning(picture, parents))]
+            deletes = [picture["id"] for picture in pictures if not (medium != "picture" or held(sheet) or taken(picture) or self._survives(picture, parents))]
             found.append({"id": sheet, "created": pictures[0]["created"], "pictures": pictures, "deletable": len(deletes), "deletes": deletes})
             if of:
                 found[-1][of] = True
@@ -1132,9 +1143,18 @@ def made_by(record, before=None):
 def survives_pruning(record, parents):
     # type: (Dict[str, Any], Any) -> bool
     """Whether a draft stays whole when its sheet is pruned: it is picked, or something was
-    finished, fixed or offered from it (its id is among `parents`, Library._parents()). The one
-    rule the pruning keeps by, and the one the page's count of what would go is made by."""
+    finished, fixed, offered or a film or a 3D model made from it (its id is among `parents`,
+    Library._parents()). What is lettered on it is Library._survives()'s to look for."""
     return bool(record.get("picked")) or record["id"] in parents
+
+
+def taken_by(record):
+    # type: (Dict[str, Any]) -> List[str]
+    """The pictures, films and sounds a film or a 3D model still there was made with."""
+    if record.get("gone") or medium_of(record) not in ("film", "mesh") or record.get("kind", "draft") != "draft":
+        return []
+    params = record.get("params") or {}
+    return [params[key] for key in ("after", "voice", "voice2", "motion_from", "first", "last", "image") if isinstance(params.get(key), str)]
 
 
 def taken(record):
