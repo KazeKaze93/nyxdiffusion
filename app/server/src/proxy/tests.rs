@@ -175,11 +175,11 @@ fn net_003_the_password_is_kept_and_never_shown() {
     let (status, said) = set(&data, json!({"mode": "own", "address": "http://me:top%40secret@proxy.example:8080/"}));
     assert_eq!((status, &said["address"], &said["name"], &said["password"]), (200, &json!("http://proxy.example:8080"), &json!("me"), &json!(true)));
     assert!(!said.to_string().contains("secret"));
-    assert_eq!(way(), Way::Through("http://me:top%40secret@proxy.example:8080".into()));
+    assert_eq!(way(), Way::Through("http://me:top%40secret@proxy.example:8080".into(), "".into()));
     // Read again at the next start.
     *kept().write().unwrap() = Kept::default();
     open(&data);
-    assert_eq!(way(), Way::Through("http://me:top%40secret@proxy.example:8080".into()));
+    assert_eq!(way(), Way::Through("http://me:top%40secret@proxy.example:8080".into(), "".into()));
     // Saved again without it, it stays; for another proxy or another name it does not.
     set(&data, json!({"mode": "own", "address": "proxy.example:8080", "name": "me"}));
     assert_eq!(shown()["password"], json!(true));
@@ -244,7 +244,76 @@ fn net_006_no_password_in_what_another_program_says() {
     ] {
         assert_eq!(without_password(text), wanted);
     }
-    let through = variables(&Way::Through("http://p:1".into()));
-    assert!(through.contains(&("HTTPS_PROXY", Some("http://p:1".into()))) && through.iter().any(|(name, value)| *name == "NO_PROXY" && value.as_deref().is_some_and(|list| list.contains("127.0.0.1"))));
+    let through = variables(&Way::Through("http://p:1".into(), "corp.example".into()));
+    assert!(through.contains(&("HTTPS_PROXY", Some("http://p:1".into()))) && through.iter().any(|(name, value)| *name == "NO_PROXY" && value.as_deref() == Some("localhost,127.0.0.1,::1,corp.example")));
     assert!(variables(&Way::Straight).contains(&("HTTPS_PROXY", None)) && variables(&Way::AsItIs).is_empty());
+}
+
+/// Behind SOCKS the updater and uv looked the names up on this computer, and the check in Settings
+/// (the server's own connections) passed all the same.
+#[test]
+fn net_008_the_updater_and_uv_leave_the_names_to_a_socks_proxy_as_the_server_does() {
+    let _turn = alone();
+    let data = folder("names");
+    for (typed, told) in [
+        ("socks5://127.0.0.1:1080", "socks5h://127.0.0.1:1080"),
+        ("SOCKS5://me:a%40b@proxy.example:1080", "socks5h://me:a%40b@proxy.example:1080"),
+        ("socks5h://proxy.example:1080", "socks5h://proxy.example:1080"),
+        ("socks4://proxy.example:1080", "socks4a://proxy.example:1080"),
+        ("socks4a://proxy.example:1080", "socks4a://proxy.example:1080"),
+        ("https://proxy.example:443", "https://proxy.example:443"),
+    ] {
+        assert_eq!(set(&data, json!({"mode": "own", "address": typed})).0, 200, "{typed}");
+        assert_eq!(way(), Way::Through(told.into(), "".into()));
+    }
+    set(&data, json!({"mode": "own", "address": "socks5://127.0.0.1:1080"}));
+    assert_eq!(shown()["address"], "socks5://127.0.0.1:1080", "the page shows what was typed");
+    set(&data, json!({"mode": "system", "address": ""}));
+    let _ = std::fs::remove_dir_all(&data);
+
+    let windows = |server: &str| {
+        let (http, https) = of_windows(server);
+        way_of(System { http, https, no: "corp.example".into(), from: "windows", script: false })
+    };
+    let through = |address: &str| Way::Through(address.into(), "corp.example".into());
+    assert_eq!(windows("socks=127.0.0.1:1080"), through("socks5h://127.0.0.1:1080"));
+    assert_eq!(windows("127.0.0.1:7890"), through("http://127.0.0.1:7890"));
+    // One for http addresses alone is not asked for https ones, here as in the server.
+    assert_eq!(windows("http=a:1"), Way::Straight);
+    let said = |https: &str| way_of(System { https: https.into(), no: "corp.example".into(), from: "environment", ..Default::default() });
+    assert_eq!(said("socks5://p:1"), through("socks5h://p:1"));
+    assert_eq!((said("http://p:1"), said("p:1"), said("socks5h://p:1"), said("")), (Way::AsItIs, Way::AsItIs, Way::AsItIs, Way::AsItIs));
+}
+
+/// The window asked the sites for the Catalog's pictures by itself, past the proxy set by hand.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::await_holding_lock)]
+async fn net_011_the_pictures_of_the_catalog_go_the_way_that_was_set() {
+    use crate::catalog_pictures::{answer, Picture};
+    let _turn = alone();
+    let data = folder("pictures");
+    let url = "https://image.civitai.com/a/b/width=320/1.jpeg";
+    let (place, asked) = small_proxy("me:right").await;
+    set(&data, json!({"mode": "own", "address": place, "name": "me", "password": "right"}));
+    // It gets as far as the site's TLS, which the small proxy does not speak.
+    assert!(answer(url).await.is_err());
+    assert_eq!(asked.lock().unwrap().as_slice(), ["CONNECT image.civitai.com:443 HTTP/1.1"]);
+    set(&data, json!({"mode": "own", "address": place, "name": "me", "password": "wrong"}));
+    let (_, said) = answer(url).await.err().unwrap();
+    assert!(said["error"].as_str().unwrap().starts_with(&format!("The proxy {place} did not take")), "{said}");
+    // Another site's picture is not asked for in the window's place, nor one of the local network.
+    let before = asked.lock().unwrap().len();
+    for other in ["https://evil.example/x.png", "https://192.168.0.1/x.png", "http://image.civitai.com/x.png", "nonsense", ""] {
+        assert_eq!(answer(other).await.err().map(|(status, _)| status), Some(400), "{other}");
+    }
+    assert_eq!(asked.lock().unwrap().len(), before);
+    // The window's own way is the same: it goes there itself.
+    set(&data, json!({"mode": "system", "address": ""}));
+    if System::now().from != "environment" {
+        assert!(matches!(answer(url).await, Ok(Picture::There(there)) if there == url));
+    }
+    set(&data, json!({"mode": "off"}));
+    assert!(!window_goes_the_same_way());
+    set(&data, json!({"mode": "system", "address": ""}));
+    let _ = std::fs::remove_dir_all(&data);
 }

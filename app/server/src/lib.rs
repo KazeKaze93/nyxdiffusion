@@ -32,6 +32,7 @@ pub mod film;
 pub mod film_import;
 pub mod frame;
 pub mod openverse;
+mod catalog_pictures;
 pub mod polyhaven;
 pub mod hf;
 pub mod kits;
@@ -484,6 +485,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/fonts/catalog"), get(fonts_catalog))
         .route(&format!("{PREFIX}/fonts/download"), axum::routing::post(fonts_download))
         .route(&format!("{PREFIX}/hdri/catalog"), get(hdri_catalog))
+        .route(&format!("{PREFIX}/outside"), get(outside_picture))
         .route(&format!("{PREFIX}/openverse/search"), get(openverse_search))
         .route(&format!("{PREFIX}/openverse/thumb"), get(openverse_thumb))
         .route(&format!("{PREFIX}/openverse/take"), axum::routing::post(openverse_take))
@@ -2210,6 +2212,17 @@ async fn fonts_catalog(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
 async fn fonts_download(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let (status, answer) = fontsource::answer_download(&shared.downloads, &shared.config.data, &object_of(&body)).await;
     answered(status, answer)
+}
+
+/// A picture of the Catalog's sites, the way the program goes to the web (catalog_pictures.rs).
+async fn outside_picture(Query(pairs): Query<Vec<(String, String)>>) -> Response {
+    use catalog_pictures::Picture;
+    match catalog_pictures::answer(card_answers::query_of(pairs).get("url").map_or("", String::as_str)).await {
+        // Asked again each time: another proxy may be chosen meanwhile.
+        Ok(Picture::There(url)) => (StatusCode::FOUND, [(header::LOCATION, url), (header::CACHE_CONTROL, "no-store".into())]).into_response(),
+        Ok(Picture::Here(bytes, kind)) => ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "private, max-age=86400"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response(),
+        Err((status, answer)) => answered(status, answer),
+    }
 }
 
 /// Openly licensed pictures found on Openverse, one kept as a reference card (openverse.rs).

@@ -338,6 +338,10 @@ export function sized(url: string, width: number): string {
   return `${found[1]}${isVideo(url) ? 'anim=false,transcode=true,' : ''}width=${width}/${found[2]}`
 }
 
+/** The address a picture of the Catalog's sites is loaded from: by way of the app's server, so that
+ * the proxy set in Settings holds for it too (app/server/src/catalog_pictures.rs). */
+export const outside = (url: string) => (/^https:\/\//i.test(url) ? `/nyxdiffusion/outside?url=${encodeURIComponent(url)}` : url)
+
 /** A small playing copy of a Civitai video, for its preview under the mouse; null for a picture. */
 export function clip(url: string, width: number): string | null {
   const found = /^(https:\/\/image\.civitai\.com\/[^/]+\/[^/]+\/)(?:[^/]*=[^/]*\/)?([^/?#]+)$/.exec(url)

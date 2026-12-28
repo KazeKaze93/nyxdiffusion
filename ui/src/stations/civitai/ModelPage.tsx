@@ -3,7 +3,7 @@ import { ChevronRight, Download, ExternalLink } from 'lucide-react'
 
 import { api } from '@/api'
 import { Select } from '@/components/ui/controls'
-import { EXAMPLE_WIDTH, FOLDER_WORDS, RUNS, settingsRows, sized, shortCount, shortSize, typeWord } from '@/lib/civitai'
+import { EXAMPLE_WIDTH, FOLDER_WORDS, RUNS, outside, settingsRows, sized, shortCount, shortSize, typeWord } from '@/lib/civitai'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiFile, CivitaiModel, CivitaiVersion, FileKind, ModelEntry } from '@/types'
@@ -360,7 +360,7 @@ function Example({ url, at, chosen, onChoose }: { url: string; at: number; chose
       {...motion.handlers}
       className="relative h-[164px] w-32 shrink-0 overflow-hidden rounded-md bg-secondary outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
     >
-      <img src={sized(url, EXAMPLE_WIDTH)} alt="" width={128} height={164} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+      <img src={outside(sized(url, EXAMPLE_WIDTH))} alt="" width={128} height={164} loading="lazy" decoding="async" className="h-full w-full object-cover" />
       {motion.video}
       {chosen && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-md ring-2 ring-inset ring-foreground" />}
     </button>

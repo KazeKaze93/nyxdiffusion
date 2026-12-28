@@ -232,13 +232,20 @@ pub fn looked<T>(answer: Result<Option<T>, tauri_plugin_updater::Error>, status:
 /// The status an address answers with; None when it does not.
 async fn status_of(address: Url) -> Option<u16> {
     let client = reqwest::Client::builder().user_agent("NyxDiffusion").timeout(LOOK_LIMIT);
-    let client = match nyxd_server::proxy::way() {
+    let client = on_its_way(client, nyxd_server::proxy::way()).build().ok()?;
+    client.get(address).send().await.ok().map(|answer| answer.status().as_u16())
+}
+
+/// The way to the web of the whole program, for a client of the updater's.
+fn on_its_way(client: reqwest::ClientBuilder, way: Way) -> reqwest::ClientBuilder {
+    match way {
         Way::AsItIs => client,
         Way::Straight => client.no_proxy(),
-        Way::Through(proxy) => client.proxy(reqwest::Proxy::all(proxy).ok()?),
-    };
-    let client = client.build().ok()?;
-    client.get(address).send().await.ok().map(|answer| answer.status().as_u16())
+        Way::Through(proxy, no) => match reqwest::Proxy::all(proxy) {
+            Ok(proxy) => client.proxy(proxy.no_proxy(reqwest::NoProxy::from_string(&no))),
+            Err(_) => client,
+        },
+    }
 }
 
 /// What the installer is told besides the plugin's own arguments: the folder the app runs from.
@@ -324,21 +331,14 @@ pub async fn check(app: &AppHandle, lock: Option<&Path>) -> View {
     // Not in a build of the repository: its folder is no install.
     let folder = std::env::current_exe().ok().filter(|_| !cfg!(debug_assertions)).and_then(|program| into_folder(&program));
     let mut builder = app.updater_builder();
-    builder = match nyxd_server::proxy::way() {
-        Way::AsItIs => builder,
-        Way::Straight => builder.no_proxy(),
-        Way::Through(proxy) => match Url::parse(&proxy) {
-            Ok(proxy) => builder.proxy(proxy),
-            Err(_) => builder,
-        },
-    };
+    let way = nyxd_server::proxy::way();
     if let Some(entry) = own_package(cfg!(target_os = "linux"), std::env::consts::ARCH, tauri::utils::platform::bundle_type()) {
         builder = builder.target(entry);
     }
     let builder = builder
         .timeout(LOOK_LIMIT)
         .version_comparator(move |current, release| is_offered(&current, &release.version, start.unfinished))
-        .configure_client(|client| client.connect_timeout(LOOK_LIMIT).read_timeout(SILENCE))
+        .configure_client(move |client| on_its_way(client.connect_timeout(LOOK_LIMIT).read_timeout(SILENCE), way.clone()))
         .installer_args(folder);
     let asked = match builder.endpoints(vec![address.clone()]) {
         Ok(builder) => match builder.build() {
@@ -464,6 +464,44 @@ mod tests {
         assert_eq!(run_installer(|| say("stop"), || Err("no room"), || say("start")), Err("no room"));
         assert!(run_installer(|| say("stop"), || Ok::<(), ()>(()), || say("start")).is_ok());
         assert_eq!(*said.borrow(), ["stop", "start", "stop"]);
+    }
+
+    /// The updater asked this computer for the address of the site, which only the proxy may know.
+    #[test]
+    fn net_010_behind_socks_the_proxy_is_told_the_name_of_the_site() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let place = listener.local_addr().unwrap();
+        let serving = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut greeting = [0u8; 2];
+            stream.read_exact(&mut greeting).unwrap();
+            stream.read_exact(&mut vec![0u8; greeting[1] as usize]).unwrap();
+            stream.write_all(&[5, 0]).unwrap();
+            let mut asked = [0u8; 5];
+            stream.read_exact(&mut asked).unwrap();
+            assert_eq!(asked[3], 3, "a name, not an address looked up here");
+            let mut host = vec![0u8; asked[4] as usize + 2];
+            stream.read_exact(&mut host).unwrap();
+            stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+            let mut head = Vec::new();
+            let mut one = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && stream.read(&mut one).unwrap() == 1 {
+                head.push(one[0]);
+            }
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            String::from_utf8_lossy(&host[..host.len() - 2]).into_owned()
+        });
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let data = std::env::temp_dir().join(format!("nyxd-updater-proxy-{}", std::process::id()));
+        let set = |body: serde_json::Value| nyxd_server::proxy::answer_set(&data, body.as_object().unwrap()).0;
+        assert_eq!(set(serde_json::json!({"mode": "own", "address": format!("socks5://{place}")})), 200);
+        let client = on_its_way(reqwest::Client::builder().timeout(Duration::from_secs(20)), nyxd_server::proxy::way()).build().unwrap();
+        let answer = tauri::async_runtime::block_on(async move { client.get("http://site.invalid/latest.json").send().await });
+        set(serde_json::json!({"mode": "system", "address": ""}));
+        let _ = std::fs::remove_dir_all(&data);
+        assert_eq!(answer.map(|answer| answer.status().as_u16()).map_err(|error| format!("{error:?}")), Ok(200));
+        assert_eq!(serving.join().unwrap(), "site.invalid");
     }
 
     #[test]
