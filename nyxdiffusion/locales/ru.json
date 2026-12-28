@@ -5836,7 +5836,7 @@
   "Needs about {0} GB of video memory, this card has {1}: it may be slow or fail.": "Нужно около {0} ГБ видеопамяти, у этой видеокарты {1}: может работать медленно или не запуститься.",
   "Needs about {0} GB of video memory.": "Нужно около {0} ГБ видеопамяти.",
   "Video with sound": "Видео со звуком",
-  "LTX-2.5: 5-second videos with sound and speech, from words or from a picture.": "LTX-2.5: видео на 5 секунд со звуком и речью, из слов или из картинки.",
+  "LTX-2.5: videos of up to 15 seconds with sound and speech, from words or from a picture.": "LTX-2.5: видео до 15 секунд со звуком и речью, по словам или по картинке.",
   "Needs about {0} GB of RAM, this computer has {1}: it may be very slow or fail.": "Нужно около {0} ГБ оперативной памяти, у этого компьютера {1}: может работать очень медленно или не запуститься.",
   "Needs about {0} GB of RAM.": "Нужно около {0} ГБ оперативной памяти.",
   "Its author gives the files to those who accepted the licence on the model’s page. Accept it there, then set your Hugging Face token here.": "Автор отдаёт файлы тем, кто принял лицензию на странице модели. Примите её там, затем задайте здесь свой токен Hugging Face.",

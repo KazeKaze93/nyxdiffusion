@@ -42,7 +42,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'sound-effects': { title: t('Sounds by words'), about: t('Audio › Sounds and music: rain, steps, a door, up to 30 seconds. Told in English or Chinese.') },
   'video-words': { title: t('Video from words'), about: t('Wan 2.2 14B: 5-second videos without sound, with fast LoRAs for drafts.') },
   'video-picture': { title: t('Video from a picture'), about: t('Wan 2.2 14B: starts on your picture, ends on it, or goes from one to another. With fast LoRAs for drafts.') },
-  'video-ltx': { title: t('Video with sound'), about: t('LTX-2.5: 5-second videos with sound and speech, from words or from a picture.') },
+  'video-ltx': { title: t('Video with sound'), about: t('LTX-2.5: videos of up to 15 seconds with sound and speech, from words or from a picture.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
   photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
   krea: { title: t('Large, for detail and style'), about: t('Pictures from a detailed description, photographed or drawn, with readable lettering in them.') },

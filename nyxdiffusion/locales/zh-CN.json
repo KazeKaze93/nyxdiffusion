@@ -5836,7 +5836,7 @@
   "Needs about {0} GB of video memory, this card has {1}: it may be slow or fail.": "约需 {0} GB 显存，本机显卡为 {1} GB：可能很慢或无法运行。",
   "Needs about {0} GB of video memory.": "约需 {0} GB 显存。",
   "Video with sound": "带声音的视频",
-  "LTX-2.5: 5-second videos with sound and speech, from words or from a picture.": "LTX-2.5：5 秒带声音和语音的视频，由文字或图片生成。",
+  "LTX-2.5: videos of up to 15 seconds with sound and speech, from words or from a picture.": "LTX-2.5：最长 15 秒、带声音和台词的视频，由文字或图片生成。",
   "Needs about {0} GB of RAM, this computer has {1}: it may be very slow or fail.": "约需 {0} GB 内存，本机为 {1} GB：可能非常慢或无法运行。",
   "Needs about {0} GB of RAM.": "约需 {0} GB 内存。",
   "Its author gives the files to those who accepted the licence on the model’s page. Accept it there, then set your Hugging Face token here.": "作者只向在模型页面接受许可协议的人提供文件。请先在该页面接受，再在这里设置 Hugging Face 令牌。",
