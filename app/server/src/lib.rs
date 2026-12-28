@@ -37,6 +37,7 @@ pub mod kits;
 pub mod edits;
 pub mod fonts;
 pub mod posts;
+pub mod proxy;
 pub mod host;
 pub mod request;
 pub mod retouch;
@@ -482,6 +483,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/civitai/downloads"), get(civitai_downloads))
         .route(&format!("{PREFIX}/civitai/downloads/cancel"), axum::routing::post(civitai_cancel))
         .route(&format!("{PREFIX}/hf/key"), get(hf_key).post(hf_key_set))
+        .route(&format!("{PREFIX}/proxy"), get(proxy_shown).post(proxy_set))
+        .route(&format!("{PREFIX}/proxy/check"), axum::routing::post(proxy_check))
         .route(&format!("{PREFIX}/hf/search"), get(hf_search))
         .route(&format!("{PREFIX}/hf/model"), get(hf_model))
         .route(&format!("{PREFIX}/hf/download"), axum::routing::post(hf_download))
@@ -602,6 +605,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
 
 /// Serve on a listener until the process ends.
 pub async fn serve(listener: tokio::net::TcpListener, config: Config, worker: Worker) -> std::io::Result<()> {
+    proxy::open(&config.data);
     axum::serve(listener, router(config, worker)).await
 }
 
@@ -2049,6 +2053,25 @@ async fn hf_key_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     }
     let (status, answer) = on_files(move || hf::answer_key_set(&shared.config.data, &given)).await;
     answered(status, answer)
+}
+
+/// The proxy the sites are asked through (proxy.rs).
+async fn proxy_shown() -> Response {
+    answered(200, on_files(proxy::shown).await)
+}
+
+async fn proxy_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let (status, answer) = on_files(move || proxy::answer_set(&shared.config.data, &given)).await;
+    answered(status, answer)
+}
+
+/// Whether a site answers the way it is asked now: Hugging Face, with no token.
+async fn proxy_check() -> Response {
+    answered(200, match hf::reachable().await {
+        Ok(()) => json!({"ok": true}),
+        Err(why) => json!({"ok": false, "error": why.said()}),
+    })
 }
 
 /// The refresh of Danbooru's tags into the data folder's tags (danbooru.rs). Needs no engine.

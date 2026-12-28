@@ -329,6 +329,8 @@ Asked only when the page asks; each needs no engine but `POST /hf/download` and 
 | Route | Body or query | What it does |
 |---|---|---|
 | `GET /hf/key`, `POST /hf/key` *server* | `key` (empty: taken away) | Whether a Hugging Face token is set (`set`, `from` `environment` or `file`, `end`: its last four characters), and setting it; 400 for one that does not start with `hf_` or that the Hub refuses. It goes only to the Hub's own host |
+| `GET /proxy`, `POST /proxy` *server* | `mode` (`system`, `own`, `off`), `address` (`http://`, `https://`, `socks4://`, `socks5://`, with a port), `name`, `password` (left out: the one kept stays, for the same address and name) | The proxy the sites are asked through: what is chosen, `password` only as whether there is one, and under `system` what the system has: `address`, `from` (`windows`, `environment`, `""`), `script` (Windows is told by a setup script, which is not read). 400 for what is no address |
+| `POST /proxy/check` *server* | | Whether Hugging Face answers that way: `ok`, else `error` |
 | `GET /hf/account` *server* | | Whose the token is: `known`, `name` |
 | `GET /hf/filters` *server* | | The Hub's own `purposes`, `libraries` and `licenses`, each `id` and `label` |
 | `GET /hf/search` *server* | `q`, `purpose`, `type`, `format`, `tags` (by commas), `all` (also what does not run here), `sort` (`downloads`, `likes`, `trendingScore`, `lastModified`), `cursor` | Models on the Hugging Face Hub: `models` (each `id`, `downloads`, `likes`, `pipeline`, `tags`, `gated`, `updated`, `baseModel`, `picture`, `adult`) and `next`, the next page's cursor |

@@ -4,7 +4,7 @@ import { t } from '@/lib/i18n'
 import type { Setup } from '@/types'
 import { names } from './names'
 
-export type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'models' | 'transfer' | 'storage' | 'updates' | 'developer'
+export type Section = 'look' | 'stations' | 'fixTools' | 'request' | 'compose' | 'fixPanel' | 'setups' | 'tags' | 'fonts' | 'sounds' | 'models' | 'transfer' | 'storage' | 'connection' | 'updates' | 'developer'
 
 /** A setting to be found: its section, its name, its line, and where it stands in the section ('' : its top). */
 export type SettingRow = [Section, string, string, string]
@@ -31,6 +31,7 @@ export const sectionGroups = (): [string, [Section, string][]][] => [
     ['tags', t('Tag suggestions')],
     ['fonts', t('Fonts')],
     ['storage', t('Storage')],
+    ['connection', t('Connection')],
     ['developer', t('Diagnostics')],
   ]],
 ]
@@ -53,6 +54,7 @@ export function settingRows(setup: Setup | null | undefined): SettingRow[] {
     ['look', t('First picture, step by step'), t('Go through it again'), '[data-setting="tour"]'],
     ['sounds', t('Volume'), '', ''],
     ...(desktopInvoke() ? [['updates', t('What is new'), '', '[data-setting="news"]'] as SettingRow] : []),
+    ['connection', t('Proxy'), `${t('Address')}, ${t('Password')}`, '[data-setting="proxy"]'],
     ['fonts', t('Google Fonts'), '', ''],
     ['tags', t('Danbooru’s tags'), '', ''],
     ['tags', t('Order of the suggestions'), `${t('Tags')}, ${t('Trigger words of LoRAs')}, ${t('Styles')}`, '[data-setting="tag-order"]'],

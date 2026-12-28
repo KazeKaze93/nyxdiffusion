@@ -80,6 +80,11 @@ pub fn token_of(data: &Path) -> String {
     civitai::kept_key(environment(), &data.join(KEY_FILE))
 }
 
+/// Whether the Hub answers at all, asked as anybody.
+pub(crate) async fn reachable() -> Done<()> {
+    civitai::open_at(format!("{}/api/models?limit=1", base()), None, &Site::web(NAME), std::time::Duration::from_secs(20), 0).await.map(|_| ())
+}
+
 /// GET /hf/key.
 pub fn shown(data: &Path) -> Value {
     civitai::shown_key(environment(), &data.join(KEY_FILE))

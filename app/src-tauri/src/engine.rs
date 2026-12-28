@@ -375,7 +375,10 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
             engine.set(run, Phase::Starting, &doing);
             places.note("python: installing the own Python");
             let say = |line: String| record(&engine.lines, &log, &app, line);
-            let made = own_python.make(&uv, &lock, job.as_ref(), &say);
+            let came = |came: u64, all: u64| {
+                let _ = app.emit("install-came", serde_json::json!({"came": came, "all": all}));
+            };
+            let made = own_python.make(&uv, &lock, job.as_ref(), &say, &came);
             if !engine.is_current(run) {
                 return None;
             }
