@@ -20,13 +20,7 @@ const { version } = JSON.parse(fs.readFileSync(path.join(app, 'src-tauri', 'taur
 
 const MB = 1024 * 1024
 const [SMALLEST, LARGEST] = [60 * MB, 300 * MB]
-// The page's own script as well: its name goes by what is in it, so an old page would show.
-const page = fs.readFileSync(path.join(app, '..', 'ui', 'dist', 'index.html'), 'utf8').match(/assets\/index-[\w-]+\.js/)?.[0]
-if (!page) {
-  console.error('ui/dist has no page: npm run build in ui')
-  process.exit(1)
-}
-const always = ['nyxdiffusion/engine.py', 'ui/dist/index.html', `ui/dist/${page}`, 'core/nodes.py', 'LICENSE', 'SOURCES.md']
+const always = ['nyxdiffusion/engine.py', 'ui/dist/index.html', 'ui/dist/assets/index.js', 'ui/dist/assets/index.css', 'core/nodes.py', 'LICENSE', 'SOURCES.md']
 const linux = [...always, 'uv/uv', 'ffmpeg/bin/ffmpeg', 'python-linux.lock', 'python-cpu-linux.lock'].map((one) => `/code/${one}`)
 const run = (program, words, cwd) => (listing ? fs.readFileSync(listing, 'utf8') : execFileSync(program, words, { cwd, encoding: 'utf8', maxBuffer: 256 * MB, stdio: ['ignore', 'pipe', 'inherit'] }))
 

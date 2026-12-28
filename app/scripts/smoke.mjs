@@ -71,7 +71,7 @@ async function wrong() {
   console.log(`smoke: engine ready after ${said()}`)
   const [, port, page] = ready
   const html = await fetch(page).then((answer) => (answer.ok ? answer.text() : ''))
-  const script = html.match(/assets\/index-[\w-]+\.js/)?.[0]
+  const script = html.match(/src="([^"]*assets\/index\.js[^"]*)"/)?.[1]
   if (!script || !(await fetch(new URL(script, page))).ok) return `no page at ${page}`
   const answer = await fetch(new URL('/nyxdiffusion/options', page))
   if (!answer.ok || typeof (await answer.json()) !== 'object') return `/nyxdiffusion/options answered ${answer.status}`

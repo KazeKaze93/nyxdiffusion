@@ -49,7 +49,6 @@ class ReleaseScriptsTest(unittest.TestCase):
             os.makedirs(os.path.dirname(self.at(name)), exist_ok=True)
             shutil.copy(os.path.join(ROOT, name), self.at(name))
         shutil.copytree(os.path.join(ROOT, "app", "scripts"), self.at("app/scripts"))
-        self.write("ui/dist/index.html", '<script src="/assets/index-Ab_1-x.js"></script>')
         with open(self.at("app/src-tauri/tauri.conf.json"), encoding="utf-8") as handle:
             self.version = json.load(handle)["version"]
         self.bundle = self.at("bundle")
@@ -251,7 +250,7 @@ class ReleaseScriptsTest(unittest.TestCase):
         with open(name, "wb") as handle:
             handle.truncate(megabytes * 1024 * 1024)
         inside = ["usr/bin/nyxdiffusion"] + ["usr/lib/NyxDiffusion/code/" + one for one in (
-            "nyxdiffusion/engine.py", "ui/dist/index.html", "ui/dist/assets/index-Ab_1-x.js", "core/nodes.py", "LICENSE", "SOURCES.md", "uv/uv", "ffmpeg/bin/ffmpeg", "python-linux.lock", "python-cpu-linux.lock")]
+            "nyxdiffusion/engine.py", "ui/dist/index.html", "ui/dist/assets/index.js", "ui/dist/assets/index.css", "core/nodes.py", "LICENSE", "SOURCES.md", "uv/uv", "ffmpeg/bin/ffmpeg", "python-linux.lock", "python-cpu-linux.lock")]
         self.write("listing.txt", "".join("-rw-r--r-- 0/0 12 2026-12-28 01:00 ./%s\n" % one for one in inside if not without or not one.endswith(without)))
         return ("packages", "deb", "--bundle", self.bundle, "--listing", self.at("listing.txt"))
 
@@ -259,7 +258,7 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.assertIn("whole", self.passes(*self.deb()))
 
     def test_a_package_that_lacks_something_is_refused(self):
-        for lost in ("core/nodes.py", "uv/uv", "assets/index-Ab_1-x.js", "python-cpu-linux.lock"):
+        for lost in ("core/nodes.py", "uv/uv", "assets/index.js", "python-cpu-linux.lock"):
             with self.subTest(lost):
                 self.stops(lost, *self.deb(without=lost))
 
@@ -310,8 +309,8 @@ class ReleaseScriptsTest(unittest.TestCase):
             def serve(script=True):
                 class Page(http.server.BaseHTTPRequestHandler):
                     def do_GET(self):
-                        body = b'<script src="/assets/index-a.js">' if self.path == "/" else b"{}"
-                        self.send_response(200 if script or self.path != "/assets/index-a.js" else 404)
+                        body = b'<script src="/nyxdiffusion/static/assets/index.js?v=1">' if self.path == "/" else b"{}"
+                        self.send_response(200 if script or "index.js" not in self.path else 404)
                         self.end_headers()
                         self.wfile.write(body)
                     def log_message(self, *_): pass

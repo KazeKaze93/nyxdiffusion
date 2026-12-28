@@ -1091,8 +1091,10 @@ mod tests {
         crate::film::find(&repo()).expect("app/ffmpeg is missing: run `node app/scripts/ffmpeg.mjs` first")
     }
 
+    /// In a folder of each test's own (a test runs in a thread of its name): one that ends clears its own.
     fn scratch(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("nyxd-cutting-{}", std::process::id()));
+        let test = std::thread::current().name().unwrap_or("main").replace("::", "-");
+        let folder = std::env::temp_dir().join(format!("nyxd-cutting-{}-{test}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder.join(name)
     }

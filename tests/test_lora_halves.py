@@ -126,6 +126,8 @@ class OnTheModelTest(unittest.TestCase):
             import sys
             sys.argv = [sys.argv[0], "--cpu"]
             sys.path[:0] = [%r, %r]
+            import comfy.options
+            comfy.options.enable_args_parsing()  # or --cpu is not read
             import torch
             import comfy.lora, comfy.model_patcher
             from nyxdiffusion import lora_halves
@@ -169,6 +171,8 @@ HOST_SCRIPT = """
 import os, sys, tempfile, types
 sys.argv = [sys.argv[0], "--cpu"]
 sys.path[:0] = [%r, %r]
+import comfy.options
+comfy.options.enable_args_parsing()  # or --cpu is not read
 import torch
 from safetensors.torch import save_file
 import comfy.model_patcher
