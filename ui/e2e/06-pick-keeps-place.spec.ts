@@ -91,7 +91,7 @@ test('[GEN-105] the results stand where they were left when one comes back from 
   }
 })
 
-test('[GEN-107] beside a pinned batch too the results stand where they were left', async ({ page, request }) => {
+test('[GEN-108] beside a pinned batch too the results stand where they were left', async ({ page, request }) => {
   for (const [words, count] of [['a barn', 6], ['a gate', 4], ['a lane', 6], ['a pond', 4], ['a roof', 2]] as const) await makeSheet(request, words, count)
   const all = await sheets(request)
   expect((await request.post('/nyxdiffusion/library/pin', { data: { sheet: all[2].id } })).ok()).toBe(true)
