@@ -1644,7 +1644,8 @@ class ComfyHost(Host):
         return found
 
     def kit_folders(self):
-        """ComfyUI's own folders of each kind, or where it would look for one it does not list."""
+        """ComfyUI's own folders of each kind, or where it would look for one it does not list. The
+        folders of other programs come after: the first is the one that is downloaded into."""
         from .host import KIT_KINDS
         try:
             import folder_paths
@@ -1658,8 +1659,8 @@ class ComfyHost(Host):
             except Exception:
                 found[kind] = []
             base = getattr(folder_paths, "models_dir", "")
-            if not found[kind] and base:
-                found[kind] = [os.path.join(base, own.get(kind, kind))]
+            if base and all((kind, folder) in getattr(self, "_connected", set()) for folder in found[kind]):
+                found[kind].insert(0, os.path.join(base, own.get(kind, kind)))
         return found
 
     def samplers(self):
@@ -3735,15 +3736,18 @@ class ComfyHost(Host):
         """Where a saved merge ("checkpoints") or a LoRA taken out ("loras") of that name goes:
         that folder (NyxDiffusion) of the checkpoints folder `near` is in, or the LoRA folder beside
         it (Stability Matrix's StableDiffusion and Lora, ComfyUI's checkpoints and loras); else
-        the first folder of that kind outside the engine's own."""
+        the first folder of that kind outside the engine's own. Never into a folder of another
+        program that was added (connect_folders): those are only read."""
         import folder_paths
 
         def inside(path, folder):
             return os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(os.path.abspath(folder)) + os.sep)
 
-        folders = [folder for folder in folder_paths.get_folder_paths(kind) if os.path.isdir(folder)]
+        added = set(folder for _, folder in getattr(self, "_connected", set()))
+        folders = [folder for folder in folder_paths.get_folder_paths(kind) if os.path.isdir(folder) and folder not in added]
         source = folder_paths.get_full_path("checkpoints", near) if near else None
         home = next((folder for folder in folder_paths.get_folder_paths("checkpoints") if source and inside(source, folder)), None)
+        home = None if home in added else home
         chosen = None
         if home and kind == "checkpoints":
             chosen = home

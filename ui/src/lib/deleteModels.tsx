@@ -68,7 +68,7 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
     setBusy(true)
     if (!sure) fromTile.current = !!document.activeElement?.closest('[data-model-file]')
     try {
-      const answer = await api.deleteModels(kind, entries.map((entry) => entry.file), sure, forever)
+      const answer = await api.deleteModels(kind, entries, sure, forever)
       if (answer.ask) {
         const { loaded = [], folders = [], forever: lost = [], bytes = 0 } = answer.ask
         setAsked({ entries, sure, loaded, folders, forever: lost, bytes })
