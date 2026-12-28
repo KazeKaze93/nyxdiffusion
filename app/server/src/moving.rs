@@ -475,6 +475,25 @@ pub const STOPPED: &str = "The move was stopped.";
 const ALREADY: &str = "The library is being moved already.";
 const CHANGED: &str = "The library changed while it was copied: another program uses it. Close that program and try again.";
 
+/// One move at a time, of all the programs with this root. Let go in so many words: on Linux a process
+/// started meanwhile (`df`, by any thread) has the open file too until it is under way, and closing
+/// ours alone would leave the lock with it.
+struct Alone(std::fs::File);
+
+impl Alone {
+    fn with(root: &Path) -> Result<Alone, String> {
+        let lock = std::fs::File::create(root.join(LOCK)).map_err(|error| format!("The folder of the program could not be written to: {error}"))?;
+        lock.try_lock().map_err(|_| ALREADY)?;
+        Ok(Alone(lock))
+    }
+}
+
+impl Drop for Alone {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// Asked before each write, with the step and the file: tests break the move off there.
 type Before<'a> = &'a (dyn Fn(&str, &Path) -> std::io::Result<()> + Sync);
 
@@ -484,10 +503,7 @@ pub fn run(root: &Path, going: &Going) -> Result<PathBuf, String> {
 }
 
 fn run_with(root: &Path, going: &Going, before: Before) -> Result<PathBuf, String> {
-    let lock = std::fs::File::create(root.join(LOCK)).map_err(|error| format!("The folder of the program could not be written to: {error}"))?;
-    if lock.try_lock().is_err() {
-        return Err(ALREADY.into());
-    }
+    let _alone = Alone::with(root)?;
     going.stop.store(false, Ordering::Relaxed);
     let Some(mut wish) = wish(root) else { return Err("There is nothing to move.".into()) };
     let own = |error: std::io::Error| format!("The folder of the program could not be written to: {error}");
@@ -711,10 +727,7 @@ fn copy_one(wish: &Wish, file: &Entry, going: &Going, before: Before) -> Result<
 /// the library has under the same names go, from a folder with the mark of this very move. When the
 /// library cannot be read, all of the copy stays.
 pub fn stay(root: &Path) -> Result<(), String> {
-    let lock = std::fs::File::create(root.join(LOCK)).map_err(|error| format!("The folder of the program could not be written to: {error}"))?;
-    if lock.try_lock().is_err() {
-        return Err(ALREADY.into());
-    }
+    let _alone = Alone::with(root)?;
     let Some(wish) = wish(root) else { return Ok(()) };
     let own = |error: std::io::Error| format!("The folder of the program could not be written to: {error}");
     if is_copy_of(&wish.to, &wish.id) && !within(&wish.to, &wish.from) && !within(&wish.from, &wish.to) {
