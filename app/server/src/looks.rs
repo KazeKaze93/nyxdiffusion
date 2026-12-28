@@ -57,6 +57,9 @@ pub(crate) fn clean(given: &Value) -> Result<Look, Refused> {
 
 /// The looks a file of an add-on's looks/ holds, as given: {"looks": [...]} or one look.
 pub(crate) fn looks_in(path: &std::path::Path) -> Vec<Value> {
+    if std::fs::metadata(path).map_or(0, |meta| meta.len()) > crate::addon_store::MAX_JSON {
+        return Vec::new();
+    }
     let Ok(raw) = std::fs::read(path) else { return Vec::new() };
     let Ok(text) = String::from_utf8(raw) else { return Vec::new() };
     let Ok(given) = serde_json::from_str::<Value>(text.strip_prefix('\u{feff}').unwrap_or(&text)) else { return Vec::new() };

@@ -135,6 +135,6 @@ test('the folder of the stations of add-ons: listed, pinned, fitted, found, orde
   await page.keyboard.press('Escape')
   await results(page)
   await expect(folder(page)).toHaveCount(0)
-  const { setup } = await (await request.get('/nyxdiffusion/setup')).json()
-  expect(setup?.addonPins ?? []).toEqual([])
+  // The rail follows a press at once, the server a moment later.
+  await expect.poll(async () => (await (await request.get('/nyxdiffusion/setup')).json()).setup?.addonPins ?? []).toEqual([])
 })

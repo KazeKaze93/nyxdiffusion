@@ -560,6 +560,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         )
         .route(&format!("{PREFIX}/worker/pictures/keep"), axum::routing::post(worker_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_HANDED)))
         .route(&format!("{PREFIX}/worker/pictures/carried"), axum::routing::post(worker_carried).layer(axum::extract::DefaultBodyLimit::max(MAX_HANDED)))
+        .route(&format!("{PREFIX}/worker/addons/stopped"), axum::routing::post(worker_addon_stopped))
         .route(&format!("{PREFIX}/worker/adjust/grade"), axum::routing::post(worker_adjust_grade).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/addons"), get(addons_list))
         .route(&format!("{PREFIX}/addons/{{id}}/cover"), get(addon_cover))
@@ -605,7 +606,8 @@ fn error(status: StatusCode, message: &str) -> Response {
 
 async fn page(State(shared): State<Shared>) -> Response {
     match page::html(&shared.config.code, &format!("{PREFIX}/static")) {
-        Some(html) => ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], html).into_response(),
+        // A frame of the page is a station of an add-on: it cannot go to another site.
+        Some(html) => ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store"), (header::CONTENT_SECURITY_POLICY, "frame-src 'self'")], html).into_response(),
         None => (StatusCode::INTERNAL_SERVER_ERROR, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], page::MISSING).into_response(),
     }
 }
@@ -2769,6 +2771,18 @@ async fn addons_changed(shared: &Shared) {
     let store = shared.addons.clone();
     adjust::set_added(on_files(move || store.adjust_steps()).await);
     let _ = ask_engine(shared, axum::http::Method::POST, "/worker/addons/changed", Some(json!({})), std::time::Duration::from_secs(60)).await;
+}
+
+/// POST /worker/addons/stopped {id}: the last engine ended while it was loading the code of this
+/// add-on. It is switched off; the engine that says so has left it out already.
+async fn worker_addon_stopped(State(shared): State<Shared>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+    if !from_the_engine(&shared, &headers) {
+        return not_the_engine();
+    }
+    let id = py::id_text(object_of(&body).get("id"));
+    let store = shared.addons.clone();
+    adjust::set_added(on_files(move || { store.put_off(&id); store.adjust_steps() }).await);
+    answered(200, json!({}))
 }
 
 async fn addons_listed(shared: &Shared) -> Value {

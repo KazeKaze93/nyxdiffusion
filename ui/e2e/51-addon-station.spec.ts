@@ -141,6 +141,17 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   await page.getByRole('button', { name: 'Load the page again' }).click()
   await expect(out).toContainText('noted true', { timeout: 20_000 })
 
+  // [ADDON-008] It cannot leave for the internet with what it was given: not by itself, not by a link.
+  const away: string[] = []
+  await page.route('https://outside.example/**', (route) => {
+    away.push(route.request().url())
+    return route.fulfill({ contentType: 'text/html', body: '<pre id="out">outside</pre>' })
+  })
+  await page.frames().find((one) => one.url().includes('/station/board/'))!.evaluate(`window.setTimeout(() => { window.location.href = 'https://outside.example/?picked=1' }, 0)`)
+  await page.waitForTimeout(1500)
+  expect(away).toEqual([])
+  await page.unroute('https://outside.example/**')
+
   // A station that listed nothing is refused what it asks.
   await rail(page).getByRole('button', { name: 'Add-on stations' }).click()
   await page.getByRole('dialog', { name: 'Add-on stations' }).getByRole('button', { name: 'Open Quiet' }).click()
@@ -186,4 +197,15 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   const { setup } = await (await request.get('/nyxdiffusion/setup')).json()
   expect(setup.addonPins).toEqual([{ addon: 'board-kit', name: 'board', label: 'Board', from: 'Board kit' }])
   expect((await request.post('/nyxdiffusion/setup', { data: { setup: { ...setup, addonPins: [] } } })).ok()).toBe(true)
+})
+
+test('[ADDON-012] an add-on left out of the start is named, and why it is off is said in its row', async ({ page }) => {
+  const why = 'The engine stopped, or was closed, while the code of this add-on was being loaded, so it was switched off. Switch it on to try again, or look for a newer version.'
+  await page.route('**/nyxdiffusion/options', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), stoppedAddons: ['Calm things'] } }))
+  await page.route('**/nyxdiffusion/addons', (route) =>
+    route.fulfill({ json: { addons: [{ id: 'calm', name: 'Calm things', version: '1.0', author: '', description: '', on: false, trusted: true, code: true, failed: why, problem: '', url: '', license: '', cover: false, contents: { sampling: 1 }, stations: [] }] } }))
+  await open(page)
+  await expect(notice(page)).toContainText('The add-on “Calm things” kept the program from starting and was switched off.')
+  await goTo(page, 'Add-ons')
+  await expect(page.getByText(why)).toBeVisible()
 })

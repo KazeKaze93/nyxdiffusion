@@ -608,7 +608,7 @@ export const api = {
   handoutExample: (file: Blob) => fetch(`${BASE}/recipes/example`, { method: 'POST', body: file }).then((response) => unwrap<{ token: string; width: number; height: number; size: number }>(response)),
   handoutUrl: (token: string) => `${BASE}/recipes/handout/${token}`,
   /** A recipe of how a picture was made. */
-  recipeFrom: (id: string) => inTurn('recipes', () => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id })),
+  recipeFrom: (id: string, note?: string) => inTurn('recipes', () => post<{ recipe: Recipe; recipes: Recipe[] }>('/recipes/from', { id, note })),
   /** A recipe made ready for this host; `notes` say what of it this host does not have. */
   useRecipe: (id: string, parts?: RecipePart[]) =>
     post<{ recipe: Recipe; request: SheetRequest; finish: FinishHow | null; axes: Recipe['axes'] | null; notes: string[] }>('/recipes/use', { id, parts }),

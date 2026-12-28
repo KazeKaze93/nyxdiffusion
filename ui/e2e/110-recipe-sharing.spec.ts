@@ -242,6 +242,72 @@ test('[RECIPE-019] a recipe is handed over with an example, a note and the parts
   expect((await kept(request)).filter((one) => one.example)).toHaveLength(2)
 })
 
+test('[RECIPE-022] a recipe goes without the hashes that were not read', async ({ page, request }) => {
+  await request.post('/nyxdiffusion/recipes/import', { data: recipeFile({}).buffer, headers: { 'content-type': 'application/json' } })
+  const asked: { save?: boolean; stop?: boolean }[] = []
+  // A checkpoint that is read for ever: the file is made only by those who go without its hash.
+  await page.route('**/nyxdiffusion/recipes/handout', async (route) => {
+    const body = route.request().postDataJSON() as { save?: boolean; stop?: boolean }
+    asked.push(body)
+    const file = { kind: 'checkpoint', name: 'riverXL', size: 6_900_000_000, page: null, state: 'reading', done: 1, total: 100 }
+    return route.fulfill({ json: { name: 'evening.nyxd.json', size: 900, tooLarge: false, files: [file], inputs: [], reading: true, example: null, ...(body.save && body.stop && { token: 'abc' }) } })
+  })
+  await page.route('**/nyxdiffusion/recipes/handout/abc', (route) => route.fulfill({ body: '{}', headers: { 'content-disposition': 'attachment; filename="evening.nyxd.json"' } }))
+  await open(page)
+  await goTo(page, 'Recipes')
+  await page.getByRole('button', { name: 'More for this recipe' }).click()
+  await page.getByRole('menuitem', { name: 'Hand over…' }).click()
+  const window = page.getByRole('dialog', { name: 'Hand over the recipe' })
+  await expect(window).toContainText('hash: 1%')
+  await window.getByRole('button', { name: 'Go without the hashes' }).click()
+  await expect(window).toContainText('no hash')
+  await expect(window).not.toContainText('hash: 1%')
+  // Nothing is asked again and again for what is not read.
+  await page.waitForTimeout(700)
+  const before = asked.length
+  await page.waitForTimeout(1200)
+  expect(asked.length).toBe(before)
+  const downloading = page.waitForEvent('download')
+  await window.getByRole('button', { name: 'Save the file' }).click()
+  expect((await downloading).suggestedFilename()).toBe('evening.nyxd.json')
+})
+
+test('[RECIPE-023] a file compared after Civitai was asked is not said to be missing there: it can be asked about too', async ({ page }) => {
+  let compared = false
+  await page.route('**/nyxdiffusion/recipes/files', async (route) => {
+    const base = { size: 220_000_000, page: null, byName: false, unread: 0, state: 'missing' }
+    return route.fulfill({
+      json: {
+        files: [
+          { ...base, kind: 'checkpoint', name: 'riverXL', sha256: SHA, ...(!compared && { state: 'reading', done: 50, total: 200, at: 1, of: 1 }) },
+          { ...base, kind: 'lora', name: 'dusk_light', sha256: OTHER },
+        ],
+      },
+    })
+  })
+  const sent: string[][] = []
+  await page.route('**/nyxdiffusion/recipes/find', async (route) => {
+    const { hashes } = route.request().postDataJSON() as { hashes: string[] }
+    sent.push(hashes)
+    const one = (name: string) => ({ model: 7, version: 9, name, file: 11, size: 220_000_000, safe: true })
+    return route.fulfill({ json: { found: Object.fromEntries(hashes.map((hash) => [hash, one(hash === SHA ? 'River' : 'Dusk light')])) } })
+  })
+  await open(page)
+  await goTo(page, 'Recipes')
+  await pick(page, recipeFile({}))
+  const window = opened(page)
+  await window.getByRole('button', { name: 'Find 1 file on Civitai' }).click()
+  await expect(row(window, 'dusk_light').getByRole('link', { name: 'Dusk light' })).toBeVisible()
+  compared = true
+  await expect(row(window, 'riverXL')).toHaveAttribute('data-file', 'missing')
+  await expect(row(window, 'riverXL')).not.toContainText('not on Civitai')
+  await window.getByRole('button', { name: 'Find 1 file on Civitai' }).click()
+  await expect(row(window, 'riverXL').getByRole('link', { name: 'River' })).toBeVisible()
+  await expect(row(window, 'dusk_light').getByRole('link', { name: 'Dusk light' })).toBeVisible()
+  await expect(window.getByRole('button', { name: /on Civitai$/ })).toHaveCount(0)
+  expect(sent).toEqual([[OTHER], [SHA]])
+})
+
 for (const theme of ['dark', 'light'] as const)
   test(`[RECIPE-020] both windows fit the smallest window, ${theme}`, async ({ page, request }) => {
     await page.addInitScript((theme) => localStorage.setItem('nyxdiffusion.theme', theme), theme)

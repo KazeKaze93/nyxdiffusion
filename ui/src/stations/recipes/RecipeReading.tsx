@@ -22,7 +22,7 @@ const percent = (done?: number, total?: number | null) => (total ? Math.min(100,
 function FileRow({ file, found, asked, job, change, onChange, onRead, onStop, onDownload }: {
   file: RecipeFile
   found?: RecipeFound
-  /** Civitai was asked, and answered. */
+  /** Civitai was asked about this one, and answered. */
   asked: boolean
   job?: CivitaiDownload
   change?: RecipeChange
@@ -143,7 +143,8 @@ function Reading({ file }: { file: File }) {
   const [read, setRead] = useState<RecipeRead | null>(null)
   const [error, setError] = useState('')
   const [files, setFiles] = useState<RecipeFile[] | null>(null)
-  const [found, setFound] = useState<Record<string, RecipeFound> | null>(null)
+  const [found, setFound] = useState<Record<string, RecipeFound>>({})
+  const [asked, setAsked] = useState<string[]>([]) // the hashes Civitai was asked about, and answered
   const [finding, setFinding] = useState(false)
   const [away, setAway] = useState('')
   const [changes, setChanges] = useState<Record<string, RecipeChange>>({})
@@ -201,19 +202,22 @@ function Reading({ file }: { file: File }) {
   const gone = needed.filter((one) => !isHere(one) && !changes[keyOf(one)])
   const compared = gone.filter((one) => one.state !== 'reading')
   const jobOf = (one: RecipeFile) => (one.sha256 ? [...downloads].reverse().find((job) => job.sha256 === one.sha256) : undefined)
-  const askable = compared.filter((one) => one.sha256 && !found)
+  const askable = compared.filter((one) => one.sha256 && !asked.includes(one.sha256))
   const find = async () => {
     setFinding(true)
     setAway('')
     try {
-      setFound((await api.findRecipeFiles(askable.map((one) => one.sha256))).found)
+      const hashes = askable.map((one) => one.sha256)
+      const answer = (await api.findRecipeFiles(hashes)).found
+      setFound((had) => ({ ...had, ...answer }))
+      setAsked((had) => [...had, ...hashes])
     } catch (error) {
       setAway((error as Error).message)
     }
     setFinding(false)
   }
   const download = async (one: RecipeFile) => {
-    const which = found?.[one.sha256]
+    const which = found[one.sha256]
     if (!which?.file) return
     try {
       await api.civitaiDownload(which.version, which.file, '', undefined, one.sha256)
@@ -337,8 +341,8 @@ function Reading({ file }: { file: File }) {
                     <FileRow
                       key={keyOf(one)}
                       file={one}
-                      found={found?.[one.sha256]}
-                      asked={!!found}
+                      found={found[one.sha256]}
+                      asked={asked.includes(one.sha256)}
                       job={jobOf(one)}
                       change={changes[keyOf(one)]}
                       onChange={(change) => setChanges(({ [keyOf(one)]: _was, ...rest }) => (change ? { ...rest, [keyOf(one)]: change } : rest))}

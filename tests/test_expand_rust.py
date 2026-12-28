@@ -138,19 +138,10 @@ def engine_drawn(works, request, seed, index):
     return made
 
 
-def place_of(cell, number):
-    """A cell's number on its plot: by its place there, else as they stand in the job."""
-    matrix = cell.get("matrix")
-    if not matrix:
-        return number
-    across, down = len(matrix["xs"]) or 1, len(matrix["ys"]) or 1
-    return matrix["x"] + across * (matrix["y"] + down * matrix.get("z", 0))
-
-
 def engine_job(works, kind, request, total):
     """What the engine made of a job's request, as the server is to hand it over now."""
     if kind == "matrix":
-        return dict(request, cells=[engine_drawn(works, cell, int(cell["seed"]), place_of(cell, number)) for number, cell in enumerate(request["cells"])])
+        return dict(request, cells=[engine_drawn(works, cell, int(cell["seed"]), 0) for cell in request["cells"]])  # one draw for the whole plot
     if kind in ("sheet", "like") and has_tokens(request):
         seed = int(request["seed"])
         return dict(request, cells=[engine_drawn(works, dict(request, seed=seeds.after(seed, index)), seed, index) for index in range(total)])
@@ -299,20 +290,30 @@ class SheetTest(Both):
 
 
 class MatrixTest(Both):
-    def test_each_cell_draws_with_its_own_seed_and_number(self):
+    def test_each_cell_draws_with_its_own_seed(self):
         cells = []
         for number, (prompt, negative) in enumerate(WORDS):
             cells.append(sheet(prompt, negative, SEEDS[number % len(SEEDS)], axes={"x": number}))
         made = self.same("matrix", {"sheet": "m" * 32, "cells": cells}, len(cells), "matrix")
         self.assertEqual([("drawn" in cell) for cell in made["cells"]], [has_tokens(cell) for cell in cells])
 
-    def test_a_cell_made_alone_draws_what_it_would_have_in_the_whole_plot(self):
+    def test_the_cells_of_a_plot_differ_by_their_axes_alone(self):
+        """[PLOT-004] A random style, a variant or a list was drawn anew for every cell of a plot, so its columns differed by the draw as well."""
         cells = [sheet("{sg:hair}, 1girl", "", 11, matrix={"x": x, "y": y, "z": z, "xs": ["1", "2", "3"], "ys": ["a", "b"], "zs": ["i", "ii"]})
                  for z in range(2) for y in range(2) for x in range(3)]
         whole = self.same("matrix", {"sheet": "m" * 32, "cells": cells}, len(cells), "matrix")["cells"]
         some = self.same("matrix", {"sheet": "m" * 32, "cells": [cells[4], cells[11]]}, 2, "matrix")["cells"]
         self.assertEqual([cell["prompt"] for cell in some], [whole[4]["prompt"], whole[11]["prompt"]])
-        self.assertGreater(len(set(cell["prompt"] for cell in whole)), 1)
+        self.assertEqual(len(set(cell["prompt"] for cell in whole)), 1)
+        words, against = "{sg:hair}, {day|night|dawn} __pets__", "{fog|rain}"
+        plot = lambda values: self.same("matrix", {"sheet": "m" * 32, "cells": [  # noqa: E731
+            sheet(prompt, against, seed, matrix={"x": x, "y": 0, "xs": ["v"] * len(values), "ys": []}) for x, (prompt, seed) in enumerate(values)]}, len(values), "matrix")["cells"]
+        # The first picture of a plain batch of that seed has the same words.
+        plain = self.same("sheet", sheet(words, against, 11), 1, "sheet")["cells"][0]
+        self.assertEqual(set((cell["prompt"], cell["negative"]) for cell in plot([(words, 11)] * 8)), {(plain["prompt"], plain["negative"])})
+        # A Seed axis draws anew for each seed; an axis of words adds its own to the same draw.
+        self.assertGreater(len(set(cell["prompt"] for cell in plot([(words, seed) for seed in range(12)]))), 3)
+        self.assertEqual([cell["prompt"] for cell in plot([(words, 11), (words + ", harbour", 11)])], [plain["prompt"], plain["prompt"] + ", harbour"])
 
     def test_a_matrix_of_odd_cells(self):
         made = self.handed("matrix", {"sheet": "m" * 32, "cells": ["not a cell", {"prompt": "{sg:hair}"}, None]}, 3)

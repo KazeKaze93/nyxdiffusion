@@ -504,7 +504,7 @@ class Downloads(object):
             target = os.path.join(folder, job["file"])
             if os.path.exists(target) or any(one["state"] in ("waiting", "running") and os.path.join(one["folder"], one["file"]) == target
                                               for one in self.jobs):
-                raise FileExistsError("%s is there already; NyxDiffusion does not write over a file." % job["file"])
+                raise FileExistsError("The folder has %s already; NyxDiffusion does not write over a file." % job["file"])
             self.jobs.append(job)
             if self._thread is None or not self._thread.is_alive():
                 self._thread = threading.Thread(target=self._work, name="nyxdiffusion-civitai", daemon=True)

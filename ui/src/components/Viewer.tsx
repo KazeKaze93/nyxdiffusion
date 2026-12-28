@@ -28,6 +28,7 @@ import { chooseCardPicture } from '@/stations/compose/CardPictures'
 import type { CardRef, Picture, Regions, Sheet, Version } from '@/types'
 import { fromServer, t } from '@/lib/i18n'
 import { ControlsMade } from '@/components/ControlMark'
+import { mergeWords } from '@/lib/merge'
 import { predictionWords } from '@/lib/sampling'
 
 interface Lens {
@@ -421,6 +422,7 @@ function Made({ picture, sheet, finished, shown }: { picture: Picture | undefine
           </>,
         )}
       {settings && block(t('Settings'), <p className="tabular-nums">{settings}</p>)}
+      {params.merge && block(t('Made on a merge that was not saved'), <p className="break-words tabular-nums">{mergeWords(params.merge)}</p>)}
       <ControlsMade picture={picture} id={shown} />
       {how &&
         block(
@@ -978,7 +980,7 @@ export function Viewer() {
                     title={t('Save as recipe')}
                     onClick={() => {
                       setMenu(false)
-                      void recipeFrom(current.id)
+                      void recipeFrom(current.id, draft?.params.merge)
                     }}
                   >
                     {t('Save as a recipe')}</button>

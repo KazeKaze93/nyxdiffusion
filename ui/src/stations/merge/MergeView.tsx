@@ -12,6 +12,7 @@ import { shortSize } from '@/lib/civitai'
 import { holding } from '@/lib/found'
 import { t } from '@/lib/i18n'
 import { entryOfCheckpoint, shortName } from '@/lib/loras'
+import { predictionWords } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { MergeAbout, MergeRecipe } from '@/types'
@@ -265,6 +266,14 @@ const useKind = () => {
 }
 const mixed = (kinds: string[]) => t('These checkpoints are of different kinds ({0}): their weights do not fit each other.', kinds.join(', '))
 
+/** What is said of eps and v-prediction checkpoints put into one: '' where all are of one kind, or it cannot be read. */
+function predictions(about: MergeAbout | null, models: string[]): string {
+  const known = models.filter((model) => typeof about?.files[model]?.v === 'boolean')
+  const v = known.find((model) => about!.files[model].v)
+  const eps = known.find((model) => !about!.files[model].v)
+  return v && eps ? t('{0} is a v-prediction checkpoint and {1} is not marked as one: their merge usually gives washed-out or broken pictures. Compare before you save.', shortName(v), shortName(eps)) : ''
+}
+
 /** The two models and the share between them. */
 function MixModels({ choices }: { choices: string[] }) {
   const { recipe, change } = useMerge()
@@ -471,11 +480,12 @@ function SaveModel({ baking }: { baking: boolean }) {
   const { recipe: kept, off, name, folder, precision, change, set } = useMerge()
   const busy = useStore((state) => state.jobs.some((job) => job.kind === 'merge_save' && (job.state === 'waiting' || job.state === 'running')))
   const kindOf = useKind()
+  const prediction = useStore((state) => state.request?.prediction)
   const recipe = asked(kept, off, baking)
   const difference = recipe.method === 'difference'
   const ready = !!recipe.a && (baking ? recipe.loras.length > 0 : !!recipe.b && (!difference || !!recipe.c))
   const share = shareOf(recipe.ratio)
-  const suggested = !recipe.a ? '' : baking ? `${shortName(recipe.a)}-baked` : [recipe.a, recipe.b].filter(Boolean).map(shortName).join('-') + (recipe.b && !Object.keys(recipe.blocks).length ? `-${share}` : '')
+  const suggested = !recipe.a ? '' : baking ? `${shortName(recipe.a).slice(0, 70).trim()}-baked` : [recipe.a, recipe.b].filter(Boolean).map((one) => shortName(one).slice(0, 36).trim()).join('-') + (recipe.b && !Object.keys(recipe.blocks).length ? `-${share}` : '')
   const about = useAbout([recipe.a, recipe.b, recipe.c], 'checkpoints', name.trim() || suggested, folder)
   const kinds = [...new Set([recipe.a, recipe.b, difference ? recipe.c : ''].map(kindOf).filter(Boolean))]
   const file = about?.files[recipe.a]
@@ -486,6 +496,8 @@ function SaveModel({ baking }: { baking: boolean }) {
     !!about?.taken && t('A file with this name is there already: give another name.'),
     !!size && about?.free != null && about.free < size && t('Not enough room on the disk for this file.'),
   ].filter((one): one is string => !!one)
+  // Said, and not in the way: a mix of the two can be wanted.
+  const cautions = [predictions(about, [recipe.a, recipe.b, difference ? recipe.c : '']), ready && prediction ? t('The prediction type set in Generate ({0}) is used in the trials only: the file keeps the one of the first checkpoint.', predictionWords(prediction)) : ''].filter(Boolean)
   const save = async () => {
     try {
       const answer = await api.mergeSave(recipe, name.trim() || suggested, folder, chosen)
@@ -506,7 +518,7 @@ function SaveModel({ baking }: { baking: boolean }) {
       <Row label={t('Precision')}>
         <Select label={t('Precision')} small value={chosen} onValueChange={(next) => set({ precision: next })} items={PRECISIONS} />
       </Row>
-      <Room size={size} free={about?.free ?? null} warnings={warnings} />
+      <Room size={size} free={about?.free ?? null} warnings={[...warnings, ...cautions]} />
       <Button className="mt-1 h-10" busy={busy} disabled={!ready || busy || warnings.length > 0} title={ready ? undefined : baking ? t('Choose a checkpoint and a LoRA first') : t('Choose the models first')} onClick={() => void save()}>
         {busy ? t('Saving…') : t('Save the checkpoint')}
       </Button>
@@ -566,7 +578,7 @@ function SaveLora() {
   const [low, high] = options?.merge?.ranks ?? [4, 256]
   const chosenRank = rank || options?.merge?.rank || 32
   const ranks = [4, 8, 16, 32, 64, 128, 256].filter((value) => value >= low && value <= high)
-  const fallback = tuned ? `${shortName(tuned)}-extracted` : ''
+  const fallback = tuned ? `${shortName(tuned).slice(0, 70).trim()}-extracted` : ''
   const about = useAbout([tuned, base], 'loras', loraName.trim() || fallback, loraFolder)
   const size = about?.files[tuned]?.loraSizes[String(chosenRank)] ?? 0
   const kinds = [...new Set([tuned, base].map(kindOf).filter(Boolean))]

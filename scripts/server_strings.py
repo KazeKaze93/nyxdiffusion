@@ -30,6 +30,7 @@ FORMAT = re.compile(r"\{[a-z_0-9]*(?:![rs])?(?::[^{}]*)?\}")
 DATA = {
     "Made with NyxDiffusion.",
     "Negative prompt:",
+    "LoRAs baked in:",
     "The person is the one in the reference image.",
     "The person is the one in the reference images.",
     "Mask erosion (-) / dilation (+)",

@@ -33,6 +33,7 @@ code is loaded only once the user has trusted it, and the trust is kept as a has
 files: code changed in any way (an update, an edit by hand) is not loaded until it is trusted
 again.
 """
+import contextlib
 import hashlib
 import io
 import json
@@ -88,6 +89,10 @@ COVERS = ("cover.png", "cover.jpg", "cover.jpeg", "cover.webp")
 MAX_BYTES = 2 * 1024 ** 3
 MAX_FILES = 5000
 MAX_MANIFEST = 64 * 1024
+MAX_JSON = 1024 * 1024  # a description of sampling/, adjust/, fix/ or stations/, a file of looks/
+# The add-on whose code is being loaded, and those switched off for ending the engine there.
+LOADING = "addons-loading.json"
+STOPPED = "The engine stopped, or was closed, while the code of this add-on was being loaded, so it was switched off. Switch it on to try again, or look for a newer version."
 FIELD = 200
 INCOMING = ".incoming"
 STATE = "addons.json"
@@ -202,10 +207,26 @@ def files_of(folder):
     return found
 
 
+def described(path, where):
+    # type: (str, str) -> Any
+    """A description of an add-on, read as JSON. `where`: its place in the add-on. Raises Refused."""
+    try:
+        if os.path.getsize(path) > MAX_JSON:
+            raise Refused("The file %s is too large: at most 1 MB." % where)
+        with io.open(path, encoding="utf-8-sig") as handle:
+            return json.load(handle)
+    except Refused:
+        raise
+    except (IOError, OSError, ValueError):
+        raise Refused("%s is not JSON that can be read." % where)
+
+
 def looks_in(path):
     # type: (str) -> List[Any]
     """The looks a file of looks/ holds, as given (Looks cleans them)."""
     try:
+        if os.path.getsize(path) > MAX_JSON:
+            return []
         with io.open(path, encoding="utf-8-sig") as handle:
             given = json.load(handle)
     except (IOError, OSError, ValueError):
@@ -238,11 +259,7 @@ def read_option(path, folder):
     "node" or "code" (the .py's path), "models", "place", "settings": {key: (default, lowest,
     highest)}, "labels"}. Raises Refused."""
     where = "sampling/" + os.path.basename(path)
-    try:
-        with io.open(path, encoding="utf-8-sig") as handle:
-            given = json.load(handle)
-    except (IOError, OSError, ValueError):
-        raise Refused("%s is not JSON that can be read." % where)
+    given = described(path, where)
     if not isinstance(given, dict):
         raise Refused("%s is not a JSON object." % where)
     name = given.get("name")
@@ -354,11 +371,7 @@ def read_station(path, folder):
     folder to open, "index.html" when not given. Returns {"name", "label", "description",
     "icon", "page", "asks"}. Raises Refused."""
     where = "stations/" + os.path.basename(path)
-    try:
-        with io.open(path, encoding="utf-8-sig") as handle:
-            given = json.load(handle)
-    except (IOError, OSError, ValueError):
-        raise Refused("%s is not JSON that can be read." % where)
+    given = described(path, where)
     if not isinstance(given, dict):
         raise Refused("%s is not a JSON object." % where)
     name = given.get("name")
@@ -385,11 +398,7 @@ def read_station(path, folder):
 def _read_code_entry(path, folder, kind):
     # type: (str, str, str) -> Dict[str, Any]
     where = kind + "/" + os.path.basename(path)
-    try:
-        with io.open(path, encoding="utf-8-sig") as handle:
-            given = json.load(handle)
-    except (IOError, OSError, ValueError):
-        raise Refused("%s is not JSON that can be read." % where)
+    given = described(path, where)
     if not isinstance(given, dict):
         raise Refused("%s is not a JSON object." % where)
     name = given.get("name")
@@ -547,6 +556,8 @@ def check(folder):
     looks = 0
     keeper = adjust.Looks(os.devnull)
     for path in found["looks"]:
+        if os.path.getsize(path) > MAX_JSON:
+            raise Refused("The file %s is too large: at most 1 MB." % ("looks/" + os.path.basename(path)))
         given = looks_in(path)
         if not given:
             raise Refused("looks/%s holds no looks." % os.path.basename(path))
@@ -714,6 +725,67 @@ class Addons(object):
             settled(handle)
         os.replace(temp, self._state_path)
 
+    # ------------------------------------------------------------ an add-on that ends the engine
+
+    def _loading_state(self):
+        # type: () -> Dict[str, Any]
+        given = read_kept(os.path.join(os.path.dirname(self.folder), LOADING))
+        given = given if isinstance(given, dict) else {}
+        stopped = given.get("stopped") if isinstance(given.get("stopped"), list) else []
+        return {"loading": given["loading"] if isinstance(given.get("loading"), str) else "",
+                "stopped": [item for item in stopped if isinstance(item, str)]}
+
+    def _keep_loading_state(self, state):
+        # type: (Dict[str, Any]) -> None
+        path = os.path.join(os.path.dirname(self.folder), LOADING)
+        try:
+            if not state["loading"] and not state["stopped"]:
+                if os.path.exists(path):
+                    os.remove(path)
+                return
+            with io.open(path + ".tmp", "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(state))
+            os.replace(path + ".tmp", path)
+        except OSError:
+            pass  # a full disk: the add-on is loaded without the mark
+
+    @contextlib.contextmanager
+    def loading(self, addon_id):
+        """Around the loading of an add-on's code: a mark on the disk that stays when the code
+        crashes or hangs the engine, for the next start. sys.exit() in it is a failure as any other."""
+        state = self._loading_state()
+        self._keep_loading_state(dict(state, loading=addon_id))
+        try:
+            yield
+        except SystemExit:
+            raise Refused("it asked the engine to end (sys.exit).")
+        finally:
+            self._keep_loading_state(dict(state, loading=""))
+
+    def after_broken_start(self):
+        # type: () -> str
+        """The add-on whose code was being loaded when the last engine ended, "" for none: kept
+        as stopped. The caller switches it off."""
+        state = self._loading_state()
+        addon_id = state["loading"]
+        if not addon_id:
+            return ""
+        known = ID.match(addon_id) is not None and addon_id in self.on()
+        self._keep_loading_state({"loading": "", "stopped": [item for item in state["stopped"] if item != addon_id] + ([addon_id] if known else [])})
+        return addon_id if known else ""
+
+    def stopped(self):
+        # type: () -> List[str]
+        """The add-ons switched off for that and not switched on since."""
+        state = self._loading_state()
+        if state["stopped"]:
+            on, here = set(self.on()), set(self._folders())
+            left = [item for item in state["stopped"] if item in here and item not in on]
+            if left != state["stopped"]:
+                self._keep_loading_state(dict(state, stopped=left))
+            return left
+        return []
+
     def _tell(self):
         for function in self.changed:
             function()
@@ -859,7 +931,7 @@ class Addons(object):
             cover = next((name for name in COVERS if os.path.isfile(os.path.join(folder, name))), "")
             code = bool(seen[1].get("code"))
             listing.append(dict(seen[1], on=addon_id in on, cover=bool(cover), code=code,
-                                trusted=code and self.trusted(addon_id), failed=self.failed.get(addon_id, "") if addon_id in on else ""))
+                                trusted=code and self.trusted(addon_id), failed=self.failed.get(addon_id, "")))
         return listing
 
     @staticmethod
@@ -881,6 +953,14 @@ class Addons(object):
             return None
         folder = os.path.join(self.folder, addon_id)
         return next((os.path.join(folder, name) for name in COVERS if os.path.isfile(os.path.join(folder, name))), None)
+
+    def put_off(self, addon_id):
+        # type: (str) -> None
+        """Off without being read, its trust kept."""
+        with self._lock:
+            state = self._state()
+            state["on"] = [other for other in state["on"] if other != addon_id]
+            self._save(state)
 
     def switch(self, addon_id, on, trust=False):
         # type: (str, bool, bool) -> None

@@ -495,7 +495,8 @@ impl Downloads {
     }
 
     /// A download asked for: the version's file, refused at once where it cannot be (add).
-    /// With `sha256` it is the version's file of that hash and no other.
+    /// With `sha256` (a recipe's file) it is the version's file of that hash and no other, and it is
+    /// put beside another file of its name under a free one: a recipe finds it by the hash.
     pub async fn add(self: &Arc<Self>, facts: &Value, version_id: &str, file_id: Option<&str>, asked: &str, replaces: Option<Replaces>, sha256: Option<&str>) -> Done<Value> {
         let refuse = |why: String| Err(Trouble::Bad(why));
         let civitai = Civitai::new(&self.data);
@@ -555,7 +556,10 @@ impl Downloads {
         if replaces.as_ref().is_some_and(|old| old.said["kind"] != json!(kind)) {
             return refuse("This is another kind of model: it cannot take the place of the one that is here.".into());
         }
-        let name = safe_name(file["name"].as_str().unwrap_or(""));
+        let mut name = safe_name(file["name"].as_str().unwrap_or(""));
+        if sha256.is_some() && replaces.is_none() {
+            name = self.free_name(&folder, &name, sha256);
+        }
         let target = folder.join(&name).to_string_lossy().into_owned();
         let sha = text_or(file.get("sha256"));
         let shown = json!({"id": crate::new_id(), "state": "waiting", "error": "", "version": version["id"], "model": version["model"],
@@ -573,6 +577,23 @@ impl Downloads {
         self.ask_for(Wanted { shown, target, url, sha, size: None, source: Source::Civitai(version), replaces })
     }
 
+    /// `name`, or `name_2` and so on, that no file of the folder has and no job brings; the one
+    /// that a job for the very same file brings, so that it is not fetched twice.
+    fn free_name(&self, folder: &Path, name: &str, sha256: Option<&str>) -> String {
+        let (stem, ending) = name.rsplit_once('.').map_or((name, String::new()), |(stem, ending)| (stem, format!(".{ending}")));
+        let names = std::iter::once(name.to_string()).chain((2..1000).map(|number| format!("{stem}_{number}{ending}")));
+        let state = self.state();
+        for one in names {
+            let path = folder.join(&one);
+            match state.jobs.iter().find(|job| job.live() && same_place(&job.target, &path.to_string_lossy())) {
+                Some(job) if sha256.is_some_and(|sha| job.sha == sha) => return one,
+                None if !path.exists() => return one,
+                _ => {}
+            }
+        }
+        name.to_string()
+    }
+
     /// Whether a job for this file waits or runs.
     pub fn fetching(&self, target: &str) -> bool {
         self.state().jobs.iter().any(|one| same_place(&one.target, target) && (one.shown["state"] == json!("waiting") || one.shown["state"] == json!("running")))
@@ -588,7 +609,7 @@ impl Downloads {
         let own = wanted.replaces.as_ref().is_some_and(|old| same_place(&old.path.to_string_lossy(), &wanted.target));
         if (Path::new(&wanted.target).exists() && !own) || busy {
             let name = wanted.shown.get("file").and_then(Value::as_str).unwrap_or("The file");
-            return Err(Trouble::Bad(format!("{name} is there already; NyxDiffusion does not write over a file.")));
+            return Err(Trouble::Bad(format!("The folder has {name} already; NyxDiffusion does not write over a file.")));
         }
         Ok(())
     }

@@ -5,7 +5,7 @@ import { SMALL_OUTLINE } from '@/components/ui/button'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { Select, ToggleGroup } from '@/components/ui/controls'
 import { WordsField } from '@/components/WordsField'
-import { LORA_WEIGHTS, UNCHANGED, numberProblem, valuesOfAxis } from '@/lib/axes'
+import { LORA_WEIGHTS, UNCHANGED, blocksProblem, numberProblem, valuesOfAxis } from '@/lib/axes'
 import { t } from '@/lib/i18n'
 import { axisChoice, listedOptions, numberSettings, samplingAxisProblem } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
@@ -233,9 +233,16 @@ function WhichLora({ which }: { which: AxisKey }) {
   const words = useStore((state) => (state.request ? sendable(state, state.request).prompt : ''))
   const setAxis = useStore((state) => state.setAxis)
   const [typed, setTyped] = useState(form.lora ?? '')
-  useEffect(() => setTyped(form.lora ?? ''), [form.lora])
   const listId = useId()
   const name = form.lora ?? ''
+  // The field follows a name set from elsewhere (axes changed places), not the one typed in it:
+  // half a name finds no LoRA and would empty the field under the hand.
+  const own = useRef(name)
+  useEffect(() => {
+    if (own.current === name) return
+    own.current = name
+    setTyped(name)
+  }, [name])
   const inWords = !!name && words.toLowerCase().includes(`<lora:${name.toLowerCase()}:`)
   return (
     <div className="flex flex-col gap-1">
@@ -252,7 +259,8 @@ function WhichLora({ which }: { which: AxisKey }) {
         onChange={(event) => {
           setTyped(event.target.value)
           const found = loras.find((entry) => entry.toLowerCase() === event.target.value.trim().toLowerCase())
-          setAxis(which, { lora: found ?? '' })
+          own.current = found ?? ''
+          setAxis(which, { lora: own.current })
         }}
       />
       <datalist id={listId}>
@@ -298,7 +306,7 @@ function AxisValues({ which, label, cardTitles, allTitles }: { which: AxisKey; l
     return (
       <>
         <WhichLora which={which} />
-        <ValueChips label={label} values={values} onChange={put} known={options?.loraBlocks?.presets ?? NO_PRESETS} placeholder="1,0,0,0,0.5…" />
+        <ValueChips label={label} values={values} onChange={put} known={options?.loraBlocks?.presets ?? NO_PRESETS} problemOf={(value) => blocksProblem(value, (options?.loraBlocks?.presets ?? NO_PRESETS).map((preset) => preset.value))} placeholder="1,0,0,0,0.5…" />
       </>
     )
   const limits = form.kind === 'lora' ? LORA_WEIGHTS : (options?.limits[form.kind] as [number, number] | undefined)

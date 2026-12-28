@@ -82,7 +82,7 @@ export const cardsOf = (kept: Record<string, unknown>): CardRef[] => {
 }
 
 /** The fields that are simply absent while they are off. */
-const EXTRAS = ['regions', 'loras', 'sampling', 'shift', 'prediction', 'switch', 'mix', 'transparent', 'seamless'] as const
+const EXTRAS = ['regions', 'loras', 'sampling', 'shift', 'prediction', 'switch', 'mix', 'transparent', 'seamless', 'merge'] as const
 
 /** A form without them. A start takes its settings from the last batch, and what a person has
  * since taken off must not come back with those. */

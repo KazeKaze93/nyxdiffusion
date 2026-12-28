@@ -351,7 +351,7 @@ export interface RefPick {
  * each block of the UNet in place of r where given; the text encoder's share; LoRAs baked in. */
 /** What the engine says of checkpoints before a merge (web.py answer_merge_about). */
 export interface MergeAbout {
-  files: Record<string, { size: number; precision: string; loraSizes: Record<string, number> }>
+  files: Record<string, { size: number; precision: string; v?: boolean | null; loraSizes: Record<string, number> }>
   folder: string
   /** The folders of the models folder it can go to, '' the folder itself. */
   folders?: string[]
@@ -763,6 +763,8 @@ export interface Options {
   adjustAddons?: AdjustAddonStep[]
   /** The tools of Fix the add-ons that are on bring (add-ons, stage 4). */
   fixAddons?: FixAddonTool[]
+  /** The add-ons this start left out and switched off: the last one ended while loading them. */
+  stoppedAddons?: string[]
   /** The wildcard lists for __name__ in the words: their number of entries by name, and the
    * folder the user's own .txt lists go in. */
   wildcards?: { folder: string; lists: Record<string, number> }
@@ -1787,7 +1789,7 @@ export interface Addon {
   code: boolean
   /** Its code, as it is now, was trusted. */
   trusted: boolean
-  /** Why what it brings could not be loaded although it is on; empty when all is loaded. */
+  /** Why what it brings could not be loaded although it is on, or why it was switched off by itself; empty for neither. */
   failed: string
   /** Why it cannot be switched on; empty when it can. */
   problem: string

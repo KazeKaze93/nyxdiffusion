@@ -415,7 +415,7 @@ class HubTest(CivitaiRig):
         with open(os.path.join(self.loras, "look.safetensors"), "wb") as handle:
             handle.write(b"mine")
         self.assertEqual(self.ask("POST", "/hf/download", body),
-                         (400, {"error": "look.safetensors is there already; NyxDiffusion does not write over a file."}))
+                         (400, {"error": "The folder has look.safetensors already; NyxDiffusion does not write over a file."}))
         with open(os.path.join(self.loras, "look.safetensors"), "rb") as handle:
             self.assertEqual(handle.read(), b"mine")
         self.assertFalse(any("/resolve/" in path for _method, path, _auth in self.asked()))
