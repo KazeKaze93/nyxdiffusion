@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, makeSheet, open, results, settled } from './helpers'
+import { goTo, makeSheet, open, results, settled, sheets } from './helpers'
 
 // The queue in the top bar: what is made, what waits, whose it is, and taking it out.
 
@@ -137,3 +137,38 @@ test('[GEN-104] a job that failed among others is told by its own words, until s
   await expect(page.getByRole('navigation', { name: 'Stations' })).toBeVisible()
   await expect(said).toHaveCount(0)
 })
+
+for (const [code, rail, names] of [
+  ['en', 'Stations', ['Generate', 'Fix', 'X/Y/Z plot', 'Letter', 'Video', 'Audio', '3D']],
+  ['ru', 'Разделы', ['Генерация', 'Правка', 'X/Y/Z plot', 'Надписи', 'Видео', 'Аудио', '3D']],
+  ['zh-CN', '功能区', ['生成', '修复', 'X/Y/Z plot', '文字', '视频', '音频', '3D']],
+] as const)
+  test(`[UI-116] the message of a failed job leaves the main button of every station free in the smallest window, ${code}`, async ({ page, request }) => {
+    await makeSheet(request, 'a picture to work on', 1)
+    await request.post('/nyxdiffusion/mark', { data: { id: (await sheets(request))[0].pictures[0].id, picked: true } })
+    await page.addInitScript((code) => localStorage.setItem('nyxdiffusion.language', code), code)
+    await page.setViewportSize({ width: 960, height: 520 })
+    await queueOf(page, [job('one', 'sheet', 'failed', { words: 'a glass teapot on a wooden table by the window, steam, morning light', error: 'The engine ran out of memory. Make fewer pictures at once, or a smaller size, or close the other programs that use the graphics card.' })])
+    await page.goto('/nyxdiffusion/ui')
+    const said = page.getByRole('alert').filter({ hasText: 'The engine ran out of memory.' })
+    let seen = 0
+    for (const name of names) {
+      await page.getByRole('navigation', { name: rail }).getByRole('button', { name, exact: true }).first().click()
+      await expect(said).toBeVisible()
+      const free = () =>
+        page.evaluate(() => {
+          const mains = [...document.querySelectorAll<HTMLElement>('button[data-slot=button].bg-primary')].filter((one) => one.getBoundingClientRect().width > 0)
+          const under = mains.filter((one) => {
+            const box = one.getBoundingClientRect()
+            return [0.02, 0.5, 0.98].some((share) => document.elementFromPoint(box.left + box.width * share, box.top + box.height / 2)?.closest('[role=alert]'))
+          })
+          return { mains: mains.length, under: under.map((one) => one.innerText) }
+        })
+      await expect.poll(async () => (await free()).under, { message: name }).toEqual([])
+      seen += (await free()).mains
+      const box = (await said.boundingBox())!
+      expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= 960 && box.y + box.height <= 520, name).toBe(true)
+      if (process.env.NYXD_SHOTS) await page.screenshot({ path: `${process.env.NYXD_SHOTS}/${code}-${names.indexOf(name as never)}.png` })
+    }
+    expect(seen).toBeGreaterThan(4)
+  })

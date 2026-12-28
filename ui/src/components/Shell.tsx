@@ -14,6 +14,7 @@ import { Select, Switch } from '@/components/ui/controls'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useClosing } from '@/lib/closing'
 import { useHeaderPlace } from '@/lib/headerPlace'
+import { useMessagePlace } from '@/lib/messagePlace'
 import { canUndo, leave, undo, useMessages, type Said } from '@/lib/messages'
 import { arrive } from '@/lib/motion'
 import { detailerName, detailsOn, finishingSentence, plainWay } from '@/lib/loras'
@@ -275,6 +276,8 @@ export function Message() {
     if (count < counted.current) setHeld(false)
     counted.current = count
   }, [count])
+  const place = useRef<HTMLDivElement>(null)
+  useMessagePlace(place, held, count)
   if (!count) return null
   const close = () => {
     if (failed) setClosed(failed.id)
@@ -285,6 +288,7 @@ export function Message() {
   const first = cut < 0 ? wrong : wrong.slice(0, cut + 1)
   return (
     <div
+      ref={place}
       onPointerOver={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
