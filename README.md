@@ -8,7 +8,7 @@ Generate cheap drafts, pick the best, and spend the expensive passes only on tho
 
 It is a desktop app for Windows with an engine of its own: a pinned copy of ComfyUI's core run as a library, with no node graph and no node packs.
 
-It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image, FLUX.2 klein, Qwen-Image 2.1 and Ming-Image today.
+It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image, FLUX.2 klein, Qwen-Image 2.1, Krea 2 and Ming-Image today.
 
 ![The way of work in three steps: a batch of drafts with some picked, a picked one after Hires fix, then lettered](docs/images/hero.jpg)
 
@@ -75,11 +75,11 @@ It is meant for any model family the engine can put together, not for one kind o
 |---|---|
 | System | Windows 10 or 11, 64-bit. On Linux the app can be built: tried in Ubuntu 26.04 under WSL 2; there is no macOS app |
 | Graphics card | NVIDIA, GTX 16xx / RTX 20xx or newer (CUDA 13 no longer runs on GTX 10xx and older). AMD and Intel cards are not supported yet. Without an NVIDIA card everything runs on the processor, slowly: on a 12-core Ryzen 9 9900X an SD 1.5 picture (512 × 512, 20 steps) takes about 50 seconds, an SDXL one (832 × 1216, 25 steps) about 6 minutes |
-| Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image, FLUX.2 klein and Qwen-Image 2.1, less with their `.gguf` files |
+| Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image, FLUX.2 klein and Qwen-Image 2.1, 16 GB for Krea 2, less with their `.gguf` files |
 | Driver | NVIDIA's 580 driver branch or newer; none for the processor |
 | Memory | 16 GB; 32 GB is better for the larger models. On the processor SDXL took up to 34 GB and SD 1.5 up to 10 GB: with less memory than that, use SD 1.5 |
 | Disk | About 5 GB beside the program: the program about 150 MB, its own Python about 4.5 GB. Models are read where they are and not copied |
-| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image, FLUX.2 klein 4B and 9B, Qwen-Image 2.1 and Ming-Image, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
+| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image, FLUX.2 klein 4B and 9B, Qwen-Image 2.1, Krea 2 and Ming-Image, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
 | Python | Not needed beforehand. The app installs its own Python 3.12, with every package at a tested version, on the first start |
 | Node.js | Not needed. The page is shipped built |
 | Optional | Detector models (YOLO) in the `ultralytics` folders of the models, for the detailers of Hires fix. The text tool's detector models, without which it finds text by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |
@@ -188,6 +188,7 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
   | Z-Image | `qwen_3_4b...` | `ae` | 25 steps, CFG 4, `res_multistep`, `simple`; a file with `turbo` in its name: 8 steps, CFG 1 |
   | FLUX.2 klein 4B and 9B | `qwen_3_4b...` for 4B, `qwen_3_8b...` for 9B (told by the header) | `flux2-vae...` | 4 steps, CFG 1, `euler`; a file with `base` in its name: 20 steps, CFG 5 |
   | Qwen-Image 2.1 | `qwen3vl_8b...` | `qwen_image_2.1_vae...` | 25 steps, CFG 1, `euler`, `simple`; a file with `turbo` in its name: 8 steps |
+  | Krea 2 (Turbo, Raw) | `qwen3vl_4b...` | `qwen_image_vae...` | 8 steps, CFG 1, `euler`, `simple`; a file with `raw` in its name: 52 steps, CFG 4.5 |
   | Ming-Image (Design) | `ling_mini...` | `ming_image_vae...` | 12 steps, CFG 1, `euler`, `simple`; its flow shifted by the picture's size, as its template |
 
   All of them at 1024 by 1024. FLUX.2 has a schedule of its own, set by the size of the picture, so the form's schedule is not used with it.
@@ -230,6 +231,7 @@ What a model can follow, and with what:
 | SD and SDXL | DWPose with an `openpose` ControlNet | The model's own attention, needs no model | Not offered | Not offered |
 | Anima | The outlines of the reference, with Anima's control patch | Anima's IP-Adapter with SigLIP2 | Not offered | Not offered |
 | FLUX.2 Klein and Qwen-Image 2.1 | Not offered | The model reads the picture itself | The model reads the face itself | Not offered |
+| Krea 2 | DWPose with the LoRA `krea2_turbo_openpose_controlnet` | The LoRA `krea2_identity_edit_v2_r64` | The same LoRA, given the face | Not offered |
 | Z-Image | Not offered | Not offered | Not offered | Not offered |
 
 With several faces in a reference, the page shows them and you choose one. Where none is found, it says so and offers the whole picture.
@@ -333,7 +335,7 @@ A tool whose model is missing offers to install it: the size, the licence, the f
 - Describe the spot, not the picture: `red balloon`. `Click a thing` selects an object with Segment Anything (a SAM or SAM 2 folder in `sams`), `Auto-find` selects faces, hands or bodies. `Colour` lays paint down first: a red stroke with `a bush of red roses` turns into roses at a high strength.
 - `Remove it` takes a thing away: the spot is filled from around it (with LaMa when `big-lama.pt` is in an `inpaint` folder) and smoothed by the model.
 - `Another face` (SD 1.5 and SDXL) puts the face of a reference image into the painted spot.
-- `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima and FLUX.2 Klein by extra steps, in two to three times the time. It is shown only where it works. `Feather` softens the edge.
+- `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima, FLUX.2 Klein and Krea 2 by extra steps, in two to three times the time. It is shown only where it works. `Feather` softens the edge.
 
 **Also in the large view:** `Save without background` (a BiRefNet file in `background_removal`), and `Put on a mock-up…`: a poster, a frame, a phone, a book, a mug.
 
@@ -553,12 +555,12 @@ Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the
 ## Limits
 
 - Style packs are not edited here.
-- Reference pictures: no style; the face alone only with FLUX.2 Klein and Qwen-Image 2.1; nothing with Z-Image; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
+- Reference pictures: no style; the face alone only with FLUX.2 Klein, Qwen-Image 2.1 and Krea 2; nothing with Z-Image; with Krea 2 a pose goes without regions and without other references; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
 - Not put together: FLUX.2 dev, FLUX.1 (Kontext only, for editing), Lumina Image 2.0, Qwen Image (Qwen-Image 2.1, and Qwen-Image-Edit for editing). They are not listed.
 - Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V), Wan 2.2 14B, 5B and S2V, Wan Animate 2 and LTX-Video 0.9.x only; not LTX-2, HunyuanVideo, Wan VACE, Wan Fun or AnimateDiff. SeedVR2 is the only video upscaler.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view.
-- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B, Qwen-Image 2.1 (int8: about 10 s a picture at 1024, an edit with a second picture about 12 s on 16 GB); for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
+- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.2 klein 4B and 9B, Qwen-Image 2.1 (int8: about 10 s a picture at 1024, an edit with a second picture about 12 s on 16 GB), Krea 2 Turbo (int8: about 7 s a picture at 1024 on 16 GB; a Q4_K_M GGUF draws too; Raw was not tried); for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
 - The desktop app for Linux is built from this repository and was tried only in Ubuntu 26.04 under WSL 2; there is no published AppImage or .deb. There is no macOS app.
 
 ## Troubleshooting

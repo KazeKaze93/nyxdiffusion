@@ -8,6 +8,7 @@ import { Select, SliderField, Switch, ToggleGroup } from '@/components/ui/contro
 import { NumberStepper } from '@/components/ui/number'
 import { cn } from '@/lib/utils'
 import { useDroppedPictures, usePastedPictures, usePictureIntake } from '@/components/PicturePicker'
+import { familyName } from '@/lib/regions'
 import { GOING_ON, baseOfState, familyOf, useStore } from '@/store'
 import type { Guide, GuideMode, Options } from '@/types'
 import { KINDS, goesWith, kindName, modelOfKind } from '@/lib/controls'
@@ -69,9 +70,6 @@ export function guideOfPose(guide: Guide, as: 'pose' | 'depth', controls: NonNul
   return controls.types[as] ? { ...(guide.type === as ? guide : guideOfKind(guide, as, controls, base)), preprocessor: NONE } : guide
 }
 
-/** The names of the model families that take no guides, as the page says them. */
-const FAMILY_NAMES: Record<string, string> = { anima: t('Anima'), zimage: 'Z-Image', flux2klein: t('FLUX.2 Klein') }
-
 /** The guide's line in the request panel: weight, steps, who leads (when there is a choice), masked. */
 function lineOf(guide: Guide, modes: number, steps: number) {
   return [
@@ -105,11 +103,11 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: 
         count={`${guides.length}/${most}`}
         action={t('Add a ControlNet')}
         // One word in the row; the sentence only while a ControlNet chosen before is left out.
-        note={offered ? undefined : family ? t('not with {0}', FAMILY_NAMES[family] ?? family) : t('no models for it')}
+        note={offered ? undefined : family ? t('not with {0}', familyName(family)) : t('no models for it')}
         why={
           !offered
             ? family
-              ? `${FAMILY_NAMES[family] ?? family} ${t('models take no ControlNet')}.`
+              ? `${familyName(family)} ${t('models take no ControlNet')}.`
               : t('No ControlNet model is installed. Settings, Optional models has them.')
             : goingOn
               ? GOING_ON
@@ -122,7 +120,7 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: 
       {guides.length > 0 && offered && goingOn && <p className="text-xs leading-snug text-muted-foreground">{GOING_ON}</p>}
       {guides.length > 0 && family && (
         <p className="text-xs leading-snug text-muted-foreground">
-          {FAMILY_NAMES[family] ?? family} {' '}{t('models take no ControlNet')}{t(': the next generation goes without these.')}
+          {familyName(family)} {' '}{t('models take no ControlNet')}{t(': the next generation goes without these.')}
         </p>
       )}
       {guides.map((guide, index) => {

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 
 import animePicture from '@/assets/starters/anime.webp'
 import editPicture from '@/assets/starters/edit.webp'
+import kreaPicture from '@/assets/starters/krea.webp'
 import lightPicture from '@/assets/starters/light.webp'
 import photoPicture from '@/assets/starters/photo.webp'
 import { TourHint, TourOffer } from '@/components/Tour'
@@ -13,7 +14,7 @@ import { useStore } from '@/store'
 import { QUIET_LINK } from '@/stations/civitai/CivitaiStation'
 
 /** Each picture was made by the model it stands for. */
-const PICTURES: Record<StarterId, string> = { anime: animePicture, photo: photoPicture, edit: editPicture, light: lightPicture }
+const PICTURES: Record<StarterId, string> = { anime: animePicture, photo: photoPicture, krea: kreaPicture, edit: editPicture, light: lightPicture }
 
 const baseName = (path: string) => path.split(/[\\/]/).at(-1) ?? path
 
@@ -38,11 +39,11 @@ export function useStarting(): boolean {
   return models.every((name) => parts.includes(baseName(name)))
 }
 
-/** The models to start with, each with a picture made by it and its installer. `tall`: all four in
+/** The models to start with, each with a picture made by it and its installer. `tall`: all of them in
  * a row where the window has the width, their pictures as high as it allows. */
 export function StarterCards({ tall }: { tall?: boolean }) {
   return (
-    <div data-tour="models" className={tall ? 'grid grid-cols-2 gap-4 xl:grid-cols-4' : 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]'}>
+    <div data-tour="models" className={tall ? 'grid grid-cols-2 gap-4 xl:grid-cols-5' : 'grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]'}>
       {STARTERS.map((id) => (
         <article key={id} data-starter={id} className="flex flex-col overflow-hidden rounded-lg border bg-card">
           <img src={PICTURES[id]} alt="" className={cn('aspect-[2/1] w-full object-cover object-[50%_20%]', tall && 'xl:aspect-[9/10] xl:max-h-[46vh] xl:object-center')} />

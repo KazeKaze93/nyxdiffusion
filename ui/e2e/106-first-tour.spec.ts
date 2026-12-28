@@ -195,9 +195,9 @@ test('no model: a quiet button under the way to one, then the model, then the pr
   await hint(page).getByRole('button', { name: 'Back' }).click()
   await quiet.click()
   await main.click()
-  // In the catalog the line goes round all four, and no name or size is put forward.
-  const four = page.locator('[data-toured]')
-  await expect(four.locator('[data-starter]')).toHaveCount(4)
+  // In the catalog the line goes round all five, and no name or size is put forward.
+  const five = page.locator('[data-toured]')
+  await expect(five.locator('[data-starter]')).toHaveCount(5)
   await expect(hint(page, 'model')).not.toContainText(/DreamShaper|GB/)
   await clear(page)
   // The window may close while it comes: the way goes on at the next start.
