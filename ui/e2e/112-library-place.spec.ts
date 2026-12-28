@@ -14,7 +14,7 @@ const NOW = 'D:\\Nyx\\Library'
 const LOOK = { to: 'E:\\Мои картинки\\NyxDiffusion Library', files: 10_000, bytes: 3 * 1024 ** 3, free: 50 * 1024 ** 3 }
 const OLD = { folder: NOW, files: 10_000, bytes: 3 * 1024 ** 3 }
 const place = (more = {}) => ({ folder: NOW, old: null, fresh: false, ...more })
-const row = (page: Page, which: 'now' | 'old') => page.locator(`[data-library="${which}"]`)
+const row = (page: Page, which: 'now' | 'old' | 'earlier' | 'unfinished') => page.locator(`[data-library="${which}"]`)
 const asked = (page: Page, command: string) =>
   page.evaluate((command) => (window as unknown as { nyxAsked: [string, unknown][] }).nyxAsked.filter(([name]) => name === command).map(([, args]) => args), command)
 /** A command of the window that refuses with a sentence. */
@@ -110,6 +110,52 @@ test('[STORAGE-037] the old copy goes only by its own yes, and what stayed of it
   await asks.getByRole('button', { name: 'Remove the old copy', exact: true }).click()
   await expect(notice(page)).toContainText('The old copy was removed, 3.0 GB. 2 files changed since the move and stayed.')
   expect(await asked(page, 'library_remove_old')).toEqual([{ files: 10_000 }])
+})
+
+test('[STORAGE-040] the library used before this one is offered, and any other can be used', async ({ page }) => {
+  await open(page)
+  const BEFORE = 'F:\\Мои картинки\\NyxDiffusion Library'
+  await inApp(page, 'G:\\Backup', { library_place: place({ earlier: BEFORE }), library_open: BEFORE })
+  await settings(page)
+  await expect(row(page, 'earlier')).toContainText(BEFORE)
+  await row(page, 'earlier').getByRole('button', { name: 'Use this library…' }).click()
+  const asks = page.getByRole('alertdialog')
+  for (const words of [NOW, BEFORE, 'you can go back to it here', 'Save it in its comic first']) await expect(asks).toContainText(words)
+  await expect(asks.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(asks).toHaveCount(0)
+  expect(await asked(page, 'library_open')).toEqual([{ folder: BEFORE, sure: false }])
+  await page.getByRole('button', { name: 'Use another library…' }).click()
+  await asks.getByRole('button', { name: 'Use it and restart' }).click()
+  await expect(asks).toHaveCount(0)
+  expect((await asked(page, 'library_open')).slice(1)).toEqual([{ folder: 'G:\\Backup', sure: false }, { folder: BEFORE, sure: true }])
+  await refuses(page, 'library_open', 'There is no library of NyxDiffusion in this folder.')
+  await page.getByRole('button', { name: 'Use another library…' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'There is no library of NyxDiffusion' })).toBeVisible()
+  await expect(asks).toHaveCount(0)
+})
+
+test('[STORAGE-039] what a broken move left is named with its folder', async ({ page }) => {
+  await open(page)
+  await inApp(page, null, { library_place: place({ unfinished: LOOK.to }) })
+  await settings(page)
+  await expect(row(page, 'unfinished')).toContainText(LOOK.to)
+  await expect(page.getByText('left by a move that was broken off')).toBeVisible()
+  await row(page, 'unfinished').getByRole('button', { name: 'Open the folder of the unfinished copy' }).click()
+  await expect.poll(async () => (await asked(page, 'open_folder')).length).toBe(1)
+  await expect(row(page, 'earlier')).toHaveCount(0)
+})
+
+test('[STORAGE-042] a synced folder is warned of before the move, and not refused', async ({ page }) => {
+  await open(page)
+  await inApp(page, 'C:\\Users\\a\\OneDrive', { library_place: place(), library_look: { ...LOOK, synced: 'OneDrive' }, library_move: null })
+  await settings(page)
+  await row(page, 'now').getByRole('button', { name: 'Move to another folder…' }).click()
+  const asks = page.getByRole('alertdialog')
+  await expect(asks).toContainText('This folder is synced by OneDrive.')
+  await asks.getByRole('button', { name: 'Move and restart' }).click()
+  await expect(asks).toHaveCount(0)
+  expect(await asked(page, 'library_move')).toHaveLength(1)
 })
 
 test('[STORAGE-037] the first page after a move says where the library is and opens Storage', async ({ page }) => {

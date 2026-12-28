@@ -160,12 +160,11 @@ class LibraryTest(unittest.TestCase):
         for number in range(KEEP_SHEETS):
             time.sleep(0.002)
             self.library.add_sound(self.sound(), Image.new("RGB", (8, 8)), {"prompt": "z"}, "sounds-%d" % number, {"seconds": 1})
-        # A picked sound survives as a picked picture does; one not picked goes with its sheet.
-        self.assertEqual(self.library.sound_path(first["id"]), path)
+        # [LIB-015] A sound can not be marked as kept on its station, so none is deleted by itself.
         self.library.mark(first["id"], {"picked": False})
         self.library.add_sound(self.sound(), Image.new("RGB", (8, 8)), {"prompt": "z"}, "one-more", {"seconds": 1})
-        self.assertIsNone(self.library.sound_path(first["id"]))
-        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.library.sound_path(first["id"]), path)
+        self.assertEqual({sheet["deletable"] for sheet in self.library.sheets(medium="sound")}, {0})
 
 
 class SubtitlesTest(unittest.TestCase):
@@ -327,7 +326,8 @@ class RoutesTest(unittest.TestCase):
         self.assertNotIn("speaker", self.said(works, model="PocketTTS", speaker="paul", sample=first["id"])["params"])
 
     def test_a_voice_in_use_is_not_thrown_away_with_the_old_drafts(self):
-        """[AUDIO-017] Twelve sheets later the sample was gone and the next text was refused."""
+        """[AUDIO-017] Twelve sheets later the sample was gone and the next text was refused; [LIB-015] now no
+        sound goes by itself."""
         from nyxdiffusion.library import KEEP_SHEETS
 
         works = self.works(FakeHost())
@@ -335,7 +335,7 @@ class RoutesTest(unittest.TestCase):
         for _ in range(KEEP_SHEETS + 1):
             self.said(works, sample=first["id"])
         self.assertIsNotNone(works.library.sound_path(first["id"]))
-        self.assertIsNone(works.library.sound_path(other["id"]))
+        self.assertIsNotNone(works.library.sound_path(other["id"]))
         self.assertNotIn(first["id"], [one for sheet in works.answer_sounds()[1]["sheets"] for one in sheet["deletes"]])
 
     def test_a_language_is_guessed_by_the_text(self):

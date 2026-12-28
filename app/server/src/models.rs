@@ -68,7 +68,7 @@ pub fn realpath(path: &Path) -> Option<PathBuf> {
     })
 }
 
-fn is_model(name: &str) -> bool {
+pub(crate) fn is_model(name: &str) -> bool {
     let lower = name.to_lowercase();
     EXTENSIONS.iter().any(|ending| lower.ends_with(ending))
 }

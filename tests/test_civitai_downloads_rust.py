@@ -51,6 +51,11 @@ class DownloadsTest(CivitaiRig):
         CivitaiRig.setUp(self)
         self.place = "http://127.0.0.1:%d" % self.stand.server_address[1]
 
+    def serve(self, more_env):
+        # A folder in the bin's place, so that what is taken away is seen there.
+        self.bin = os.path.join(self.root, "bin")
+        return CivitaiRig.serve(self, dict({} if "NYXD_NO_BIN" in more_env else {"NYXD_BIN": self.bin}, **more_env))
+
     # ------------------------------------------------------------ the stand-in
 
     def version(self, number=12, **more):
@@ -186,6 +191,7 @@ class DownloadsTest(CivitaiRig):
         self.script(12)
         _answers, jobs = self.server_round([{"version": 12, "folder": "elsewhere", "replace": note}])
         self.assertEqual((jobs[0]["state"], jobs[0]["error"]), ("done", ""))
+        self.assertEqual(sorted(os.listdir(self.bin)), ["Look v11.json", "Look v11.preview.png", "Look v11.safetensors"])
         self.assertEqual(sorted(os.listdir(os.path.dirname(old))), ["Watercolor Look v12.json", "Watercolor Look v12.preview.png", "Watercolor Look v12.safetensors"])
         found = self.ask("GET", "/models?kind=loras")[1]["models"]
         self.assertEqual([(one["file"], one["mine"]) for one in found],
@@ -345,10 +351,10 @@ class DownloadsTest(CivitaiRig):
         files = [dict(base, id=1, type="Config", primary=True, name="config.yaml"), dict(base, id=2, primary=False, name="small.safetensors"),
                  dict(base, id=3, primary=True, name="main.safetensors"), dict(base, id=4, primary=False, name="other.safetensors")]
         self.script(12, files=files)
-        for file_id in (None, "4", 4, "\u0662", "1", "99", "x", 4.0, True):
+        for file_id in (None, "4", 4, "\u0662", 0, "0", "99", "x", 4.0, True):
             body = {"version": 12} if file_id is None else {"version": 12, "file": file_id}
             self.both([body])
-        self.script(12, files=[dict(base, id=1, type="Config", name="only.yaml", primary=False), dict(base, id=2, type="Archive", name="b.zip", primary=False)])
+        self.script(12, files=[dict(base, id=1, type="Pruned Model", name="only.pt", primary=False), dict(base, id=2, type="Archive", name="b.zip", primary=False)])
         self.both([{"version": 12}])
 
     def test_the_size_without_a_length(self):
@@ -740,6 +746,160 @@ class DownloadsTest(CivitaiRig):
         self.assertEqual(self.ask("GET", "/civitai/downloads")[1]["jobs"][len(jobs)]["state"], "cancelled")
         self.assertEqual(len(asked), 2, "no try after the cancel")
         self.assertEqual(self.files(), {})
+
+    @unittest.skipUnless(os.name == "nt", "a lock holds up no writing elsewhere")
+    def test_model_050_what_came_stays_when_the_rest_cannot_be_written(self):
+        """[MODEL-050] A full disk threw away all that had come. A part of the file held by another program
+        fails the writing as a full disk does."""
+        import msvcrt
+        import threading
+        go, asked = threading.Event(), []
+        self.addCleanup(go.set)
+
+        def halves(handler):
+            asked.append(handler.headers.get("Range"))
+            handler.send_response(200)
+            handler.send_header("Content-Length", str(len(CONTENT)))
+            handler.end_headers()
+            try:
+                handler.wfile.write(CONTENT[:7000])
+                handler.wfile.flush()
+                go.wait(20)
+                handler.wfile.write(CONTENT[7000:])
+            except OSError:
+                pass
+            return "written"
+        self.script(12, file_answer=halves)
+        self.assertEqual(self.ask("POST", "/civitai/download", {"version": 12})[0], 200)
+        job = lambda: self.ask("GET", "/civitai/downloads")[1]["jobs"][-1]  # noqa: E731
+        end = time.time() + 15
+        while job()["done"] < 7000:
+            self.assertLess(time.time(), end)
+            time.sleep(0.02)
+        with open(os.path.join(self.root, self.PART), "r+b") as handle:
+            handle.seek(7000)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, len(CONTENT))
+            go.set()
+            while job()["state"] == "running":
+                self.assertLess(time.time(), end)
+                time.sleep(0.02)
+            handle.seek(7000)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, len(CONTENT))
+        self.assertEqual(job()["state"], "failed")
+        self.assertRegex(job()["error"], r"^The file could not be written: .+ What came is kept: asking for it again goes on from there\.$")
+        self.assertEqual(self.files(), {self.PART: CONTENT[:7000]})
+        # One that cannot be read for a moment is not lost either.
+        with open(os.path.join(self.root, self.PART), "r+b") as handle:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 100)
+            jobs, _files = self.server_round([{"version": 12}])[1], None
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 100)
+        self.assertEqual(jobs[0]["state"], "failed")
+        self.assertIn("What came is kept", jobs[0]["error"])
+        asked[:] = []
+        self.script(12, file_answer=self.store(asked))
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], asked, files[self.MODEL]), ("done", ["bytes=7000-"], CONTENT))
+
+    def test_model_051_no_room_is_said_before_the_first_byte(self):
+        """[MODEL-051] A checkpoint larger than the free room was fetched until the disk was full."""
+        self.script(12, files=[dict(self.version(12)["files"][0], sizeKB=10 ** 16 / 1024.0)])
+        Stand.seen[:] = []
+        status, answer = self.ask("POST", "/civitai/download", {"version": 12})
+        self.assertEqual(status, 400, answer)
+        self.assertRegex(answer["error"], r"^Not enough room on the disk of .+: 9313225\.8 GB needed, [0-9.]+ GB free\.$")
+        self.assertFalse([one for one in Stand.seen if "/files/" in one[1] or "/download/" in one[1]])
+
+    def test_model_056_a_part_of_another_version_of_the_same_name(self):
+        """[MODEL-056] The rest of the new version was put after the old one's part: all of it was fetched,
+        differed and was deleted."""
+        other = CONTENT[::-1]
+        asked = []
+        one = dict(self.version(12)["files"][0], name="look.safetensors")
+        self.script(12, file_answer=self.store(asked, cuts=[5000] * 9, ranges=False), files=[one])
+        self.assertEqual(self.alone([{"version": 12}])[0][0]["state"], "failed")
+        asked[:] = []
+        self.script(13, file_answer=self.store(asked, whole=other), files=[dict(one, id=130, downloadUrl=self.place + "/api/download/models/13",
+                                                                               hashes={"SHA256": __import__("hashlib").sha256(other).hexdigest()})])
+        jobs, files = self.alone([{"version": 13}])
+        self.assertEqual((jobs[0]["state"], jobs[0]["error"], asked), ("done", "", [None]))
+        self.assertEqual(files["models/loras/look.safetensors"], other)
+
+    # ------------------------------------------------------------ which file, and where it goes
+
+    def of_a_checkpoint(self):
+        """A checkpoint's version with what Civitai gives beside it, by its own names (a real answer of 2026-12-28)."""
+        base = self.version(12)["files"][0]
+        types = [("Model", "main.safetensors"), ("Pruned Model", "pruned.safetensors"), ("VAE", "its.vae.safetensors"), ("Text Encoder", "enc.safetensors"),
+                 ("Diffusion Model", "unet.safetensors"), ("Enhancement LoRA", "fix.safetensors"), ("Config", "main.yaml"), ("Training Data", "set.zip"), ("Workflow", "flow.json")]
+        files = [dict(base, id=n, type=kind, name=name, primary=n == 1) for n, (kind, name) in enumerate(types, 1)]
+        self.script(12, files=files, model={"type": "Checkpoint", "name": "n"})
+        return files
+
+    def test_model_052_the_file_that_was_asked_for_comes_and_no_other(self):
+        """[MODEL-052] A VAE, a pruned model or a config was answered with the main file, gigabytes of it."""
+        self.of_a_checkpoint()
+        place = lambda name: os.path.join(self.root, "models", name)  # noqa: E731
+        for name in ("checkpoints", "vae", "text_encoders", "diffusion_models"):
+            os.makedirs(place(name))
+        self.folders["checkpoints"].append(place("checkpoints"))
+        self.works.host.part_folders = lambda: {name: [place(name)] for name in ("vae", "text_encoders", "diffusion_models")}
+        saved = os.path.join(self.root, "Saved")
+        port = self.serve({"NYXD_DOWNLOADS": saved})
+        want = {1: "checkpoints", 2: "checkpoints", 3: "vae", 4: "text_encoders", 5: "diffusion_models", 6: "loras", 7: "other", 8: "other", 9: "other"}
+        names = {1: "main.safetensors", 2: "pruned.safetensors", 3: "its.vae.safetensors", 4: "enc.safetensors", 5: "unet.safetensors", 6: "fix.safetensors", 7: "main.yaml", 8: "set.zip", 9: "flow.json"}
+        for number, kind in want.items():
+            _answers, jobs = self.server_round([{"version": 12, "file": number}], port=port)
+            self.assertEqual((jobs[0]["state"], jobs[0]["error"], jobs[0]["file"], jobs[0]["kind"]), ("done", "", names[number], kind))
+            self.assertTrue(os.path.isfile(os.path.join(saved if kind == "other" else place(kind), names[number])), names[number])
+        # One that is not there is said so; with no file named (Updates send 0) it is the main one.
+        status, answer = self.ask("POST", "/civitai/download", {"version": 12, "file": 99}, port=port)
+        self.assertEqual((status, answer), (400, {"error": "Civitai no longer has this file under that version."}))
+        for body in ({"version": 12}, {"version": 12, "file": 0}):
+            self.assertEqual(self.ask("POST", "/civitai/download", body, port=port), (400, {"error": "main.safetensors is there already; NyxDiffusion does not write over a file."}))
+
+    def test_model_054_a_folder_with_a_dot_keeps_its_name(self):
+        """[MODEL-054] What stood after the last dot was cut to 12 signs, and a second folder made."""
+        os.makedirs(os.path.join(self.loras, "Illustrious v0.1 characters"))
+        self.script(12)
+        jobs, files = self.alone([{"version": 12, "folder": "Illustrious v0.1 characters"}])
+        self.assertEqual(jobs[0]["state"], "done")
+        self.assertIn("models/loras/Illustrious v0.1 characters/Watercolor Look v12.safetensors", files)
+        self.assertEqual(os.listdir(self.loras), ["Illustrious v0.1 characters"])
+
+    # ------------------------------------------------------------ the old one, and the bin
+
+    def test_model_053_the_old_one_is_not_deleted_where_there_is_no_bin(self):
+        """[MODEL-053] On Linux the old model was deleted for good, promised to the bin. It stays, and that is said."""
+        port = self.serve({"NYXD_NO_BIN": "1"})
+        self.named("Newer.safetensors")
+        job = self.replaced(self.here("Look.safetensors"), port=port)
+        self.assertEqual((job["state"], job["error"]), ("done", ""))
+        self.assertEqual(job.get("stayed"), os.path.join(self.loras, "Look.safetensors"))
+        self.assertEqual((self.side("Look"), self.side("Newer")), (("old", b"old picture"), ("look style, soft", PNG)))
+        # Of the same name: it steps aside, with its words and picture.
+        self.clear({})
+        old = self.here("Look.safetensors")
+        self.named("Look.safetensors")
+        job = self.replaced(old, port=port)
+        self.assertEqual((job["state"], job["error"], job.get("stayed")), ("done", "", os.path.join(self.loras, "Look (old).safetensors")))
+        self.assertEqual((self.side("Look (old)"), self.side("Look")), (("old", b"old picture"), ("look style, soft", PNG)))
+        with open(os.path.join(self.loras, "Look (old).safetensors"), "rb") as handle:
+            self.assertEqual(handle.read(), b"old")
+        # And a second one beside that.
+        self.named("Look.safetensors", 13)
+        self.assertEqual(self.replaced(old, 13, port=port)["stayed"], os.path.join(self.loras, "Look (old 2).safetensors"))
+        Stand.script[("POST", "/api/v1/model-versions/by-hash")] = ok([])
+        self.assertEqual([self.ask("POST", "/civitai/installed", {"kind": "embeddings"}, port=one)[1]["bin"] for one in (port, self.port)], [False, True])
+
+    def test_model_053_the_words_of_another_model_of_that_name_stay(self):
+        """[MODEL-053] `Look.ckpt` beside `Look.safetensors` has the same sidecar and preview: they went with the first."""
+        old = self.here("Look.safetensors")
+        with open(os.path.join(self.loras, "Look.ckpt"), "wb") as handle:
+            handle.write(b"another")
+        self.named("Newer.safetensors")
+        self.assertEqual(self.replaced(old)["state"], "done")
+        self.assertEqual(sorted(os.listdir(self.loras)), ["Look.ckpt", "Look.json", "Look.preview.png", "Newer.json", "Newer.preview.png", "Newer.safetensors"])
 
     def test_a_folder_that_cannot_be_written(self):
         self.script(12)

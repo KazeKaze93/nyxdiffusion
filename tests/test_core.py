@@ -1288,6 +1288,14 @@ class FixTest(Temp):
         self.assertEqual((code, list(saved["kept"])), (200, ["1"]))
         self.assertEqual(by_path[("POST", "/letter/page/open")]({"path": saved["kept"]["1"]})[0], 200)
         self.assertEqual(by_path[("POST", "/letter/page/open")]({"path": saved["path"]})[0], 404)
+        # [STORAGE-043] A page left open while the library was moved names its pictures by the old folder.
+        for path in (works.library.path(first["id"]), saved["kept"]["1"]):
+            for before in ("E:\\Old place\\Library\\", "/home/me/Library/"):
+                said = before + os.path.relpath(path, self.folder).replace(os.sep, "\\" if "\\" in before else "/")
+                code, again = by_path[("POST", "/letter/page/open")]({"path": said})
+                self.assertEqual((code, again.get("path")), (200, os.path.normpath(path)), said)
+        for path in ("E:\\Old\\images\\nothing.png", "E:\\Old\\images\\..\\..\\x.png", "/a/comic-pages/../../../x.png", "", None):
+            self.assertEqual(by_path[("POST", "/letter/page/open")]({"path": path})[0], 404, path)
         # A page without a print size is kept as the tool writes it; one with it says it, and the
         # dots an inch its smallest picture comes to: as many as it has across its panel.
         with open(saved["edit"], encoding="utf-8") as handle:

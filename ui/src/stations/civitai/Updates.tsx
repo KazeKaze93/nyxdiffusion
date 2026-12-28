@@ -34,6 +34,8 @@ interface UpdatesState {
   problem: string
   /** Model files with no hash yet, still being read by the app: found by a later check. */
   reading: number
+  /** Whether an old file goes to a bin here; without one it stays. */
+  bin: boolean
   ask: () => Promise<void>
 }
 
@@ -43,19 +45,22 @@ export const useUpdates = create<UpdatesState>((set, get) => ({
   asking: '',
   problem: '',
   reading: 0,
+  bin: true,
   ask: async () => {
     if (get().asking) return
     set({ asking: FOLDER_WORDS.checkpoints, problem: '' })
     const rows: CivitaiInstalled[] = []
     let reading = 0
+    let bin = true
     try {
       for (const kind of ALL_KINDS) {
         set({ asking: FOLDER_WORDS[kind] })
         const answer = await api.civitaiInstalled(kind)
         rows.push(...answer.models.map((one) => ({ ...one, kind })))
         reading += answer.reading ?? 0
+        bin = answer.bin ?? true
       }
-      set({ rows, reading, at: Date.now() })
+      set({ rows, reading, bin, at: Date.now() })
     } catch (error) {
       set({ problem: (error as Error).message })
     } finally {
@@ -104,7 +109,7 @@ async function take(row: CivitaiInstalled, version: CivitaiRelease, way: Way, in
 }
 
 export function UpdatesView({ index, open }: { index: ModelEntry[]; open: (id: number, version: number | null) => void }) {
-  const { rows, at, asking, problem: unasked, reading, ask } = useUpdates()
+  const { rows, at, asking, problem: unasked, reading, bin, ask } = useUpdates()
   const downloads = useStore((state) => state.downloads)
   const [show, setShow] = useState<'all' | 'same' | 'other'>('all')
   const [find, setFind] = useState('')
@@ -201,7 +206,7 @@ export function UpdatesView({ index, open }: { index: ModelEntry[]; open: (id: n
                         <Button
                           variant="outline"
                           size="sm"
-                          title={row.same ? t('The old file goes to the bin once the new one is here and whole') : t('Goes beside the version that is here, which stays')}
+                          title={row.same ? (bin ? t('The old file goes to the bin once the new one is here and whole') : t('The old file stays: there is no bin here')) : t('Goes beside the version that is here, which stays')}
                           onClick={() => void start([{ row, version: row.to, way: row.same ? 'replace' : 'beside' }])}
                         >
                           {row.same ? t('Replace') : t('Put beside')}
@@ -258,6 +263,7 @@ const OVER = 'fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.7)]'
 
 /** Which version of a model to take, and whether in the place of the old one. */
 function Versions({ row, onClose, onOpen, onTake }: { row: Row; onClose: () => void; onOpen: (version: number) => void; onTake: (version: CivitaiRelease, way: Way) => void }) {
+  const bin = useUpdates((state) => state.bin)
   const versions = row.about?.versions ?? []
   const newer = newerThan(row)
   const [id, setId] = useState(row.to.id)
@@ -310,7 +316,7 @@ function Versions({ row, onClose, onOpen, onTake }: { row: Row; onClose: () => v
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            {way === 'replace' ? t('The old file goes to the bin once the new one is here and whole. Your note, favourite and weight stay.') : t('Both versions will be here, each a model of its own.')}
+            {way === 'replace' ? (bin ? t('The old file goes to the bin once the new one is here and whole. Your note, favourite and weight stay.') : t('There is no bin here, so the old file stays too. Your note, favourite and weight pass to the new one.')) : t('Both versions will be here, each a model of its own.')}
             {way === 'replace' && row.kind !== 'checkpoints' && renamed && ` ${t('Its name changes: in old prompts and presets, write the new one.')}`}
           </p>
           <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => (onClose(), onOpen(id))}>{t('Its page and pictures')}</button>
@@ -323,6 +329,7 @@ function Versions({ row, onClose, onOpen, onTake }: { row: Row; onClose: () => v
 /** The question before several models are replaced at once. */
 function Several({ rows, onClose, onGo }: { rows: Row[]; onClose: () => void; onGo: () => void }) {
   const cancel = useRef<HTMLButtonElement>(null)
+  const bin = useUpdates((state) => state.bin)
   const size = rows.reduce((sum, row) => sum + (row.to.size ?? 0), 0)
   return (
     <Dialog.Root open onOpenChange={(next) => !next && onClose()}>
@@ -347,7 +354,9 @@ function Several({ rows, onClose, onGo }: { rows: Row[]; onClose: () => void; on
             ))}
           </ul>
           <p className="text-xs text-muted-foreground">
-            {t('{0} to download. Each old file goes to the bin once its new one is here and whole. Your notes, favourites and weights stay. Models whose newer version is for another family are not touched.', shortSize(size))}
+            {bin
+              ? t('{0} to download. Each old file goes to the bin once its new one is here and whole. Your notes, favourites and weights stay. Models whose newer version is for another family are not touched.', shortSize(size))
+              : t('{0} to download. There is no bin here, so the old files stay too. Your notes, favourites and weights pass to the new ones. Models whose newer version is for another family are not touched.', shortSize(size))}
           </p>
           <div className="flex justify-end gap-2">
             <Button ref={cancel} variant="ghost" onClick={onClose}>{t('Cancel')}</Button>

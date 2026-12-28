@@ -570,7 +570,8 @@ class LibraryTest(unittest.TestCase):
             self.library._save()
         self.assertFalse(os.path.exists(path))
 
-    def test_an_old_sheet_of_films_is_thrown_away_with_its_films(self):
+    def test_an_old_sheet_of_films_stays(self):
+        """[LIB-015] A film can not be marked as kept on its station, so none is deleted by itself."""
         first = self.library.add_video(self.film(), Image.new("RGB", (8, 8)), {"prompt": "x"}, "old", {"frames": 5, "fps": 24})
         path = self.library.video_path(first["id"])
         # Sheets of pictures do not push films off: each keeps its own newest sheets.
@@ -581,8 +582,8 @@ class LibraryTest(unittest.TestCase):
         for number in range(12):
             time.sleep(0.002)
             self.library.add_video(self.film(), Image.new("RGB", (8, 8)), {"prompt": "z"}, "films-%d" % number, {"frames": 5, "fps": 24})
-        self.assertIsNone(self.library.video_path(first["id"]))
-        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.library.video_path(first["id"]), path)
+        self.assertTrue(os.path.exists(path))
         self.assertEqual(len(self.library.sheets()), 12)
 
 
