@@ -11,6 +11,7 @@ import type {
   StorageState,
   Kit,
   KitId,
+  KitPlan,
   LoopSettings,
   FilmEdit,
   CatalogFont,
@@ -786,7 +787,7 @@ export const api = {
   /** Put what Civitai knows beside up to 20 models, only where it is missing. */
   civitaiFill: (kind: ModelKind, files: string[]) =>
     post<{ filled: string[]; failed: { file: string; error: string }[]; unknown: number; reading?: number }>('/civitai/fill', { kind, files }),
-  civitaiDownloads: () => get<{ jobs: CivitaiDownload[] }>('/civitai/downloads'),
+  civitaiDownloads: () => get<{ jobs: CivitaiDownload[]; wanted?: KitId[] }>('/civitai/downloads'),
   civitaiCancel: (id: string) => post<{ cancelled: boolean }>('/civitai/downloads/cancel', { id }),
   civitaiKey: () => get<CivitaiKey>('/civitai/key'),
   setCivitaiKey: (key: string) => post<CivitaiKey>('/civitai/key', { key }),
@@ -811,6 +812,11 @@ export const api = {
   transferDisconnect: (folder: string) => post<Record<string, never>>('/transfer/disconnect', { folder }),
   kits: () => get<{ kits: Kit[]; free: number | null; memory?: number }>('/kits'),
   installKit: (id: KitId, from?: 'modelscope') => post<{ jobs: CivitaiDownload[] }>('/kits/install', { id, from }),
+  /** Several sets together: counted, fetched, stopped with what came kept, given up. */
+  planKits: (ids: KitId[]) => post<KitPlan>('/kits/plan', { ids }),
+  installKits: (ids: KitId[]) => post<{ jobs: CivitaiDownload[]; refused: { id: KitId; error: string }[] }>('/kits/install', { ids }),
+  stopKits: (ids: KitId[]) => post<{ stopped: number }>('/kits/stop', { ids }),
+  forgetKits: (ids: KitId[]) => post<{ stopped: number }>('/kits/forget', { ids }),
   checkKit: (id: KitId) => post<{ files: { name: string; state: 'whole' | 'broken' | 'own' }[] }>('/kits/check', { id }),
   mendKit: (id: KitId) => post<{ deleted: number; bytes: number }>('/kits/mend', { id }),
   removeKit: (id: KitId, paths: string[]) => post<{ deleted: number; bytes: number }>('/kits/remove', { id, paths }),

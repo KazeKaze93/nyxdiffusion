@@ -28,10 +28,6 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - The next version of ComfyUI's core, with SDForcer for TRELLIS.2, several matching pictures at once in Qwen-Image 2.1, and RAVU upscaling
 - More places to find a model file you do not have: CivArchive, Arc en Ciel, OpenModelDB
 
-## Models
-- Pick several models and install them together, with the whole download counted first
-- More said about a model before it is installed: example pictures, the video memory it needs, its working size, how to write a prompt for it
-
 ## Interface
 - Pin a series, so that it stays large and in sight while new ones come
 - Fold the left and right panels away

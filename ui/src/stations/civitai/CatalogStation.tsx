@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { KitsTogether } from '@/components/KitsTogether'
 import { TourHint } from '@/components/Tour'
+import { STARTERS } from '@/lib/kits'
 import { StarterCards } from '@/stations/compose/Starters'
 import { useStore } from '@/store'
 
@@ -113,6 +115,7 @@ export function CatalogStation() {
           <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
             <p className="text-sm text-muted-foreground">{t('Models to make pictures with, one for each kind of work. Each is ready to use once downloaded: its settings are filled in by themselves.')}</p>
             <TourHint steps={['model']} inline />
+            <KitsTogether ids={STARTERS} />
             <StarterCards tall />
           </div>
         </section>

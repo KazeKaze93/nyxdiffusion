@@ -837,7 +837,7 @@ class DownloadsTest(CivitaiRig):
         Stand.seen[:] = []
         self.assertIn(self.ask("POST", "/civitai/download", {"version": 12}, port=port)[0], (502, 503))
         self.assertEqual(self.requests(), [])
-        self.assertEqual(self.ask("GET", "/civitai/downloads", port=port), (200, {"jobs": []}))
+        self.assertEqual(self.ask("GET", "/civitai/downloads", port=port), (200, {"jobs": [], "wanted": []}))
 
 
 if __name__ == "__main__":

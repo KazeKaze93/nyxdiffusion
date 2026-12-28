@@ -600,6 +600,7 @@
  "Normalized attention guidance: the negative prompt works inside the attention, also at CFG 1.",
  "Not a point.",
  "Not a variant.",
+ "Not enough room on the disk of {0}: {1} GB needed, {2} GB free.",
  "Not enough video memory for this speech engine.",
  "Not on a merge that is not saved yet.",
  "Not when continuing with a second checkpoint.",

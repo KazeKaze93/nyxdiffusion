@@ -119,6 +119,8 @@ test('[UI-007] a press in the list at the left leaves the editor that lies over 
 })
 
 test('[UI-005] a reference image is added from the pictures of the program, and is not put into the request by itself', async ({ page, request }) => {
+  // One nobody has chosen: a picture that is a reference already makes no second card.
+  await makeSheet(request, 'a reference of its own', 1)
   await open(page)
   await goTo(page, 'Generate')
   await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^Reference images/ }).click()
@@ -127,7 +129,7 @@ test('[UI-005] a reference image is added from the pictures of the program, and 
   const dialog = page.getByRole('dialog', { name: 'Add a reference image' })
   await expect(dialog.getByRole('radio', { name: 'Reference images' })).toHaveCount(0)
   await dialog.getByRole('radio', { name: 'Library', exact: true }).click()
-  await tiles(page).last().click()
+  await tiles(page).first().click()
   await expect(dialog).toHaveCount(0)
   await expect.poll(() => cards(request)).toBe(before + 1)
   await expect(panel(page).getByText('Reference images')).toHaveCount(0)

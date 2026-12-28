@@ -55,6 +55,12 @@ class Kits {
       Object.assign(this.jobs.find((one) => one.id === id)!, { state: 'cancelled' })
       return json(route, { jobs: this.jobs })
     })
+    await page.route('**/nyxdiffusion/kits/forget', (route) => {
+      const { ids } = route.request().postDataJSON() as { ids: string[] }
+      this.asked.push(`forget ${ids.join()}`)
+      for (const job of this.jobs) if (ids.includes(String(job.kit)) && ['waiting', 'running'].includes(String(job.state))) job.state = 'cancelled'
+      return json(route, { stopped: 1 })
+    })
     await page.route('**/nyxdiffusion/kits/folder', (route) => {
       this.asked.push(`folder ${(route.request().postDataJSON() as { id: string }).id}`)
       return json(route, {})
@@ -149,7 +155,7 @@ test('stopped, refused, failed and tried again', async ({ page }) => {
   // Cancel stops every file of the set.
   await kit.getByRole('button', { name: 'Cancel' }).click()
   await expect(install).toBeVisible()
-  expect(kits.asked).toEqual(['install face', 'cancel face-0', 'cancel face-1'])
+  expect(kits.asked).toEqual(['install face', 'forget face'])
   await expect(kit.getByRole('alert')).toHaveCount(0)
 
   kits.refusal = 'D:\\models\\bbox\\face.pt is there, but it is another file or not whole: move it away first.'

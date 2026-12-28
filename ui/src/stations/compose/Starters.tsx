@@ -7,6 +7,7 @@ import lightPicture from '@/assets/starters/light.webp'
 import photoPicture from '@/assets/starters/photo.webp'
 import { TourHint, TourOffer } from '@/components/Tour'
 import { KitInstall } from '@/components/KitInstall'
+import { KitsTogether } from '@/components/KitsTogether'
 import { t } from '@/lib/i18n'
 import { STARTERS, type StarterId } from '@/lib/kits'
 import { cn } from '@/lib/utils'
@@ -67,6 +68,7 @@ export function Starters() {
           <TourOffer quiet className="-ml-3 self-start" />
         </div>
         <TourHint steps={['model']} inline />
+        <KitsTogether ids={STARTERS} />
         <StarterCards />
         <div className="flex flex-col gap-1 text-sm text-muted-foreground">
           <p>
