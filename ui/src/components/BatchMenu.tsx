@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Copy, EyeOff, Images, MoreHorizontal, RefreshCw, SlidersHorizontal } from 'lucide-react'
+import { Check, Copy, EyeOff, Images, MoreHorizontal, Pin, PinOff, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 
 import { api } from '@/api'
@@ -16,7 +16,8 @@ const ROW =
 export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
   const plot = !!sheet.pictures[0]?.params.matrix
   const asked = useStore((state) => !!state.matrixAsked[sheet.id]?.sent)
-  const { batchFromPicked, hideSheet, mark, repeatMatrix, repeatSheet, takeSheet } = useStore.getState()
+  const pinned = useStore((state) => state.pinned === sheet.id)
+  const { batchFromPicked, hideSheet, mark, pinSheet, repeatMatrix, repeatSheet, takeSheet } = useStore.getState()
   const cards = useStore((state) => state.refCards)
   const model = String(sheet.pictures[0]?.params.model ?? '')
   const anima = useStore((state) => state.options?.modelDefaults?.[model]?.family === 'anima')
@@ -83,6 +84,10 @@ export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
             {t('Copy all metadata')}
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="mx-1 my-1 h-px bg-border" />
+          <DropdownMenu.Item className={ROW} onSelect={() => void pinSheet(pinned ? '' : sheet.id)}>
+            {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+            {pinned ? t('Unpin') : t('Pin beside the new ones')}
+          </DropdownMenu.Item>
           <DropdownMenu.Item className={ROW} onSelect={() => hideSheet(sheet.id)}>
             <EyeOff aria-hidden />
             {t('Take off this screen')}

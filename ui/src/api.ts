@@ -200,7 +200,9 @@ const postKept = <T,>(path: string, body: unknown) => post<T>(path, body, { keep
 
 export const api = {
   options: () => get<Options>('/options'),
-  library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number }>('/library'),
+  library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number; pinned?: string }>('/library'),
+  /** The batch that stays in sight in Results, and is never thrown away by the limit; '' for none. */
+  pinSheet: (sheet: string) => post<{ pinned: string; sheets: Sheet[] }>('/library/pin', { sheet }),
   watching: () => get<WatchTold>('/watching'),
   /** How many pictures are in a folder; refused when it may not be watched. */
   watchLook: (folder: string) => post<{ pictures: number }>('/watching/look', { folder }),

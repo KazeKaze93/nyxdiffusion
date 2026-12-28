@@ -88,6 +88,10 @@ interface State {
   sheets: Sheet[]
   /** How many sheets the library keeps; the drafts of older ones are deleted (library.KEEP_SHEETS). */
   keep: number
+  /** The batch pinned beside the others in Results, '' for none. The server keeps it: it is shown and its
+   * drafts stay however old it is. */
+  pinned: string
+  pinSheet: (id: string) => Promise<void>
   tray: Picture[]
   jobs: Job[]
   viewing: Viewing | null
@@ -930,10 +934,21 @@ export const useStore = create<State>((write, get, store) => {
   }
 
   const readLibrary = async () => {
-    const { sheets, tray, keep } = await api.library()
-    return keep ? { sheets, tray, keep } : { sheets, tray }
+    const { sheets, tray, keep, pinned = '' } = await api.library()
+    return keep ? { sheets, tray, keep, pinned } : { sheets, tray, pinned }
   }
   const loadLibrary = async () => set(await readLibrary())
+  /** Pin a batch, or none; false when it could not be. */
+  const pinTo = async (id: string) => {
+    try {
+      const { pinned, sheets } = await api.pinSheet(id)
+      set({ pinned, sheets })
+      return true
+    } catch (error) {
+      fail(error)
+      return false
+    }
+  }
 
   /** The large view moved to a new version of the picture it shows (an edit that came back). */
   const showNewest = async (newest: string) => {
@@ -1170,6 +1185,7 @@ export const useStore = create<State>((write, get, store) => {
       set({ early })
     },
     sheets: [],
+    pinned: '',
     keep: 0, // the server's number arrives with the library before the page is shown
     tray: [],
     jobs: [],
@@ -1512,11 +1528,26 @@ ${one.name}`, one])) } }))
       if (open) set({ openPanel: panel })
       else if (get().openPanel === panel) set({ openPanel: '' })
     },
+    pinSheet: async (id) => {
+      const before = get().pinned
+      if (id === before || !(await pinTo(id))) return
+      // One taken off that only its pin held in Results leaves them, and its drafts are no longer safe: said, with a way back.
+      if (!before || get().sheets.some((sheet) => sheet.id === before)) return
+      const notice = get().keep
+        ? t('The batch is unpinned and leaves Results, it is in Library. Its unpicked drafts can be deleted at the next generation.')
+        : t('The batch is unpinned and leaves Results, it is in Library.')
+      const run = () => {
+        set({ notice: '', noticeUndo: null })
+        void pinTo(before)
+      }
+      set({ error: '', notice, noticeUndo: { notice, run } })
+    },
     clearedSheets: storedCleared(),
     clearResults: () => {
-      const { sheets, jobs, clearedSheets: before } = get()
+      const { sheets, jobs, clearedSheets: before, pinned } = get()
       const making = new Set(jobs.filter((job) => job.state === 'waiting' || job.state === 'running').map((job) => job.sheet))
-      const gone = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id))
+      // The pinned batch stays: it is there to be seen until it is unpinned.
+      const gone = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id) && id !== pinned)
       // Those of batches deleted since are let go.
       keepCleared(gone)
       const notice = t('Results cleared. The files are kept, and picked pictures stay in the tray.')
@@ -1539,7 +1570,8 @@ ${one.name}`, one])) } }))
       set({ error: '', notice, noticeUndo: { notice, run } })
     },
     hideSheet: (id) => {
-      const before = get().clearedSheets
+      const { clearedSheets: before, pinned } = get()
+      if (pinned === id) void pinTo('')
       const gone = [...before.filter((one) => one !== id), id]
       keepCleared(gone)
       const notice = t('The batch is off this screen. Its files are kept.')
@@ -1547,6 +1579,7 @@ ${one.name}`, one])) } }))
         const now = get().clearedSheets.filter((one) => one !== id)
         keepCleared(now)
         set({ clearedSheets: now, notice: '', noticeUndo: null })
+        if (pinned === id) void pinTo(id)
       }
       set({ clearedSheets: gone, error: '', notice, noticeUndo: { notice, run } })
     },
@@ -2124,14 +2157,15 @@ ${one.name}`, one])) } }))
       try {
         const options = await api.options()
         // The library is read before the page is shown, so that it opens on its station at once.
-        const { sheets, tray, keep } = await api.library()
+        const { sheets, tray, keep, pinned = '' } = await api.library()
         if (keep) set({ keep })
+        set({ pinned })
         const { jobs } = await api.jobs()
         // Without the last session the results begin empty too, as after `Clear results`; a batch still being made stays.
         const making = new Set(jobs.filter((job) => job.state === 'waiting' || job.state === 'running').map((job) => job.sheet))
         const empty = firstOfWindow() && !storedRestore()
         if (empty) {
-          const clearedSheets = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id))
+          const clearedSheets = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id) && id !== pinned)
           keepCleared(clearedSheets)
           set({ clearedSheets })
         }

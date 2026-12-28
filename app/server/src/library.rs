@@ -513,7 +513,8 @@ impl Library {
     /// The sheets of a medium, newest first: Library.sheets. Of pictures the newest, as the Library
     /// finds the older ones; films, sounds and 3D models have no other list, so all that are kept.
     pub fn sheets(&self, medium: &str) -> Result<Vec<Value>, Trouble> {
-        self.with(|state| Ok(sheets(state, if medium == "picture" { KEEP_SHEETS } else { usize::MAX }, medium)))
+        let pinned = crate::storage::pinned(&self.folder);
+        self.with(|state| Ok(sheets(state, if medium == "picture" { KEEP_SHEETS } else { usize::MAX }, medium, &pinned)))
     }
 
     pub fn tray(&self) -> Result<Vec<Value>, Trouble> {
@@ -652,7 +653,30 @@ impl Library {
         if !self.looked.swap(true, std::sync::atomic::Ordering::Relaxed) {
             self.come_back()?;
         }
-        self.with(|state| Ok(json!({"sheets": sheets(state, KEEP_SHEETS, "picture"), "tray": tray(state), "keep": crate::storage::kept_number(&self.folder)})))
+        let pinned = crate::storage::pinned(&self.folder);
+        self.with(|state| {
+            let sheets = sheets(state, KEEP_SHEETS, "picture", &pinned);
+            // One deleted since is pinned no more, as far as the page goes; brought back, it is again.
+            let there = sheets.iter().any(|sheet| sheet["id"].as_str() == Some(&pinned));
+            Ok(json!({"sheets": sheets, "tray": tray(state), "keep": crate::storage::kept_number(&self.folder), "pinned": if there { pinned.as_str() } else { "" }}))
+        })
+    }
+
+    /// POST /library/pin {"sheet"}: the batch that stays in sight in Results and is never thrown
+    /// away by the limit of kept ones; "" takes the pin off.
+    pub fn answer_pin(&self, body: &Map<String, Value>) -> Result<(u16, Value), Trouble> {
+        let Some(sheet) = body.get("sheet").and_then(Value::as_str) else {
+            return Ok((400, json!({"error": "Say which batch to pin."})));
+        };
+        // Under the lock of the library: the pruning reads the pin under it too.
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        if !sheet.is_empty() && !self.with(|state| Ok(state.in_order().any(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == "picture" && rec.sheet.as_str() == Some(sheet))))? {
+            return Ok((404, json!({"error": "That batch is no longer here."})));
+        }
+        if crate::storage::pin(&self.folder, sheet).is_err() {
+            return Ok(crate::py::not_saved());
+        }
+        self.with(|state| Ok((200, json!({"pinned": sheet, "sheets": sheets(state, KEEP_SHEETS, "picture", sheet)}))))
     }
 
     /// GET /picture/versions: (status, answer).
@@ -669,10 +693,11 @@ impl Library {
     pub fn answer_mark(&self, body: &Map<String, Value>) -> Result<(u16, Value), Trouble> {
         let id = text_or_empty(body.get("id"));
         let _held = Held::take(self.folder.join("library.db.lock"));
+        let pinned = crate::storage::pinned(&self.folder);
         self.with(|state| {
             let Some(rec) = state.live(&id) else {
                 if state.get(&id).is_some_and(|rec| rec.gone) {
-                    return Ok((200, json!({"cleared": true, "sheets": sheets(state, KEEP_SHEETS, "picture"), "tray": tray(state)})));
+                    return Ok((200, json!({"cleared": true, "sheets": sheets(state, KEEP_SHEETS, "picture", &pinned), "tray": tray(state)})));
                 }
                 return Ok((404, json!({"error": "That picture is not in the library."})));
             };
@@ -719,7 +744,7 @@ impl Library {
                 state.rev = rev;
             }
             state.put(id.clone(), Rec::of(seq, record.clone()));
-            Ok((200, json!({"picture": record, "sheets": sheets(state, KEEP_SHEETS, "picture"), "tray": tray(state)})))
+            Ok((200, json!({"picture": record, "sheets": sheets(state, KEEP_SHEETS, "picture", &pinned), "tray": tray(state)})))
         })
     }
 
@@ -800,7 +825,8 @@ fn newest_first<'a>(drafts: Vec<(&'a String, &'a Rec)>) -> Vec<(Value, Vec<(&'a 
     ranked.into_iter().map(|(_, entry)| entry).collect()
 }
 
-fn sheets(state: &State, limit: usize, medium: &str) -> Vec<Value> {
+/// The newest `limit` sheets; the pinned one after them where it is older.
+fn sheets(state: &State, limit: usize, medium: &str, pinned: &str) -> Vec<Value> {
     let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
     let parents = state.parents();
     let mut finished: HashMap<&str, (&str, &str)> = HashMap::new();
@@ -811,9 +837,11 @@ fn sheets(state: &State, limit: usize, medium: &str) -> Vec<Value> {
     }
     newest_first(drafts)
         .into_iter()
-        .take(limit.max(1))
-        .map(|(sheet, pictures)| {
-            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(rec.picked || parents.contains(*id))).map(|(id, _)| *id).collect();
+        .enumerate()
+        .map(|(at, (sheet, pictures))| (at, !pinned.is_empty() && sheet.as_str() == Some(pinned), sheet, pictures))
+        .filter(|(at, held, _, _)| *at < limit.max(1) || *held)
+        .map(|(_, held, sheet, pictures)| {
+            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || rec.picked || parents.contains(*id))).map(|(id, _)| *id).collect();
             let created = pictures[0].1.body.as_ref().and_then(|body| body.get("created")).cloned().unwrap_or(Value::Null);
             let listed: Vec<Value> = pictures
                 .iter()

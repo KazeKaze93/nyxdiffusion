@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { styleTags } from '../src/lib/styleTags'
-import { goTo, notice, open } from './helpers'
+import { goTo, makeSheet, notice, open, results, sheets } from './helpers'
 
 // The working place of Generate: what a large tile of a style says, the card of a checkpoint.
 
@@ -169,4 +169,111 @@ test('[MODEL-042] dozens of checkpoints stay compact', async ({ page }) => {
   await shelf(page)
   await expect(card(page, 'copy_59')).toBeAttached()
   expect((await card(page, 'copy_3').boundingBox())!.height).toBeLessThan(84)
+})
+
+const pinned = (page: Page) => page.getByRole('region', { name: 'Pinned batch' })
+const PIN = 'Pin beside the new ones'
+
+test('[GEN-090] a pinned batch stays in sight and whole while new ones come, over a restart and past the limit; unpinned, it goes as any other', async ({ page, request }) => {
+  test.setTimeout(170_000)
+  await request.post('/nyxdiffusion/library/pin', { data: { sheet: '' } })
+  await makeSheet(request, 'the first weight', 2)
+  await open(page)
+  await results(page)
+  const first = (await sheets(request))[0]
+  const block = page.locator(`[data-sheet="${first.id}"]`)
+  await block.getByRole('button', { name: PIN }).click()
+  await expect(pinned(page).locator(`[data-sheet="${first.id}"]`)).toBeVisible()
+  // One place on the page, not two.
+  await expect(block).toHaveCount(1)
+  // Cleared results leave it.
+  await makeSheet(request, 'the second weight', 1)
+  await page.reload()
+  await results(page)
+  await expect(page.locator('[data-sheet]')).not.toHaveCount(1)
+  await page.getByRole('button', { name: 'Clear results' }).click()
+  await expect(block).toBeVisible()
+  await expect(page.locator('[data-sheet]')).toHaveCount(1)
+  // Thirteen more batches: twelve are kept, and the pinned one beside them with all its drafts.
+  for (let n = 0; n < 13; n++) await makeSheet(request, `weight ${n}`, 1)
+  await page.reload()
+  await results(page)
+  await expect(pinned(page).locator('[data-tile]')).toHaveCount(2)
+  const all = await sheets(request)
+  expect(all).toHaveLength(13)
+  expect(all.at(-1)).toMatchObject({ id: first.id, deletable: 0 })
+  for (const picture of first.pictures) expect((await request.get(`/nyxdiffusion/image/${picture.id}/full`)).status()).toBe(200)
+  await expect(page.getByRole('button', { name: /^Batch history · 12\/12/ })).toBeVisible()
+  // It is in sight, whichever way the list is scrolled.
+  await page.locator('[data-sheet]').last().scrollIntoViewIfNeeded()
+  await expect(pinned(page).locator('[data-tile]').first()).toBeInViewport()
+  // Picking in it works as anywhere.
+  await pinned(page).locator('[data-tile]').first().click()
+  await expect(pinned(page).locator('[data-tile]').first()).toHaveAttribute('aria-pressed', 'true')
+  await pinned(page).locator('[data-tile]').first().click()
+  // Unpinned: it leaves Results, that is said, and Undo pins it again.
+  await pinned(page).getByRole('button', { name: 'Unpin' }).click()
+  await expect(pinned(page)).toHaveCount(0)
+  await expect(notice(page)).toContainText('leaves Results')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(pinned(page)).toBeVisible()
+  await pinned(page).getByRole('button', { name: 'Unpin' }).click()
+  await expect(pinned(page)).toHaveCount(0)
+  await makeSheet(request, 'one more', 1)
+  expect((await request.get(`/nyxdiffusion/image/${first.pictures[0].id}/full`)).status()).toBe(404)
+})
+
+test('[GEN-091] another batch pinned takes the place of the first; one taken off the screen is unpinned, and Undo brings both back', async ({ page, request }) => {
+  await makeSheet(request, 'batch one', 1)
+  await makeSheet(request, 'batch two', 1)
+  const [two, one] = await sheets(request)
+  expect((await request.post('/nyxdiffusion/library/pin', { data: { sheet: one.id } })).status()).toBe(200)
+  expect((await request.post('/nyxdiffusion/library/pin', { data: { sheet: 'no-such' } })).status()).toBe(404)
+  expect((await request.post('/nyxdiffusion/library/pin', { data: {} })).status()).toBe(400)
+  await open(page)
+  await results(page)
+  await expect(pinned(page).locator(`[data-sheet="${one.id}"]`)).toBeVisible()
+  // From the keyboard, on the line of the other one.
+  await page.locator(`[data-sheet="${two.id}"]`).getByRole('button', { name: PIN }).press('Enter')
+  await expect(pinned(page).locator(`[data-sheet="${two.id}"]`)).toBeVisible()
+  await expect(page.locator(`[data-sheet="${one.id}"]`)).toHaveCount(1)
+  await expect(pinned(page)).toHaveCount(1)
+  await pinned(page).getByRole('button', { name: /^Batch: / }).click()
+  await page.getByRole('menuitem', { name: 'Take off this screen' }).click()
+  await expect(page.locator(`[data-sheet="${two.id}"]`)).toHaveCount(0)
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(pinned(page).locator(`[data-sheet="${two.id}"]`)).toBeVisible()
+  // The number of kept batches changed in Settings leaves the pin.
+  await request.post('/nyxdiffusion/storage/keep', { data: { batches: 50 } })
+  await request.post('/nyxdiffusion/storage/keep', { data: { batches: 12 } })
+  expect((await (await request.get('/nyxdiffusion/library')).json()).pinned).toBe(two.id)
+  await request.post('/nyxdiffusion/library/pin', { data: { sheet: '' } })
+})
+
+test('[GEN-092] the pinned batch beside the others where there is room, over them in the smallest window; its edge is pulled and kept', async ({ page, request }) => {
+  await makeSheet(request, 'wide or narrow', 1)
+  await makeSheet(request, 'the newest', 1)
+  const [newest, one] = await sheets(request)
+  await request.post('/nyxdiffusion/library/pin', { data: { sheet: one.id } })
+  await open(page)
+  await results(page)
+  const list = page.locator(`[data-sheet="${newest.id}"]`)
+  const beside = async () => {
+    const [a, b] = [(await pinned(page).boundingBox())!, (await list.boundingBox())!]
+    return b.x >= a.x + a.width - 1 ? 'beside' : b.y >= a.y + a.height - 1 ? 'over' : 'overlap'
+  }
+  await expect(list).toBeVisible()
+  expect(await beside()).toBe('beside')
+  const edge = page.getByRole('separator', { name: 'Width of the pinned batch' })
+  const wide = (await pinned(page).boundingBox())!.width
+  await edge.press('ArrowRight')
+  await expect.poll(async () => (await pinned(page).boundingBox())!.width).toBe(wide + 16)
+  await page.reload()
+  await results(page)
+  await expect.poll(async () => (await pinned(page).boundingBox())!.width).toBe(wide + 16)
+  await page.setViewportSize({ width: 960, height: 520 })
+  await expect.poll(beside).toBe('over')
+  await expect(list).toBeInViewport()
+  await expect(edge).toBeHidden()
+  await request.post('/nyxdiffusion/library/pin', { data: { sheet: '' } })
 })

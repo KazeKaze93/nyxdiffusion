@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Download, Check, ChevronDown, CopyPlus, Eraser, History, Images, Loader2, Maximize2, SlidersHorizontal, TriangleAlert, Undo2, Wand2, X } from 'lucide-react'
+import { Download, Check, ChevronDown, CopyPlus, Eraser, History, Images, Loader2, Maximize2, Pin, PinOff, SlidersHorizontal, TriangleAlert, Undo2, Wand2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import { LiveFinish, LiveTile } from '@/components/LiveTile'
 import { BatchMenu } from '@/components/BatchMenu'
+import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { menuOf } from '@/components/PictureMenu'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { active, DISABLED, jobLine } from '@/components/Shell'
@@ -712,10 +713,11 @@ const SHOWN_BATCHES = 12
 /** How many batches there are of those kept, and at the limit what the next one deletes; a press explains. */
 function BatchHistory() {
   const keep = useStore((state) => state.keep)
-  const count = useStore((state) => state.sheets.length)
+  // One older than they are is there by its pin alone: it takes no place of theirs.
+  const count = useStore((state) => Math.min(state.sheets.length, SHOWN_BATCHES))
   const cleared = useStore((state) => state.sheets.filter((sheet) => state.clearedSheets.includes(sheet.id)).length)
-  const going = useStore((state) => (state.keep > 0 && state.sheets.length >= state.keep ? (state.sheets[state.sheets.length - 1].deletable ?? 0) : 0))
-  const oldest = useStore((state) => state.sheets[state.sheets.length - 1])
+  const going = useStore((state) => (state.keep > 0 && state.sheets.length >= state.keep ? (state.sheets[state.keep - 1].deletable ?? 0) : 0))
+  const oldest = useStore((state) => state.sheets[(state.keep > 0 && state.sheets.length >= state.keep ? state.keep : state.sheets.length) - 1])
   const [open, setOpen] = useState(false)
   const inside = useRef<HTMLDivElement>(null)
   useClosing(open, () => setOpen(false), inside)
@@ -1235,6 +1237,7 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
           {cursor && t('cursor on seed {0} · ', cursor)}
           {counts}
         </span>
+        {!job && first && <PinButton sheet={sheet.id} />}
         {!job && <BatchMenu sheet={sheet} name={what || more} />}
       </header>
       <div
@@ -1265,6 +1268,24 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
         })}
       </div>
     </section>
+  )
+}
+
+/** The pin of a batch, on its line. */
+function PinButton({ sheet }: { sheet: string }) {
+  const pinned = useStore((state) => state.pinned === sheet)
+  const label = pinned ? t('Unpin') : t('Pin beside the new ones')
+  return (
+    <button
+      type="button"
+      aria-pressed={pinned}
+      aria-label={label}
+      title={pinned ? label : t('Pin: the batch stays in sight, large, while new ones are made, and its drafts are not deleted')}
+      onClick={() => void useStore.getState().pinSheet(pinned ? '' : sheet)}
+      className={cn(ICON_GHOST, '-mr-2 size-7 shrink-0', pinned && 'text-chosen-text')}
+    >
+      {pinned ? <PinOff className="size-4" aria-hidden /> : <Pin className="size-4" aria-hidden />}
+    </button>
   )
 }
 
@@ -1405,25 +1426,79 @@ function NothingYet() {
   )
 }
 
-/** The batches on the results: all but those taken off by hand. */
+/** The batches on the results: all but those taken off by hand, and the pinned one, which has a place of its own. */
 export function useShownSheets() {
   const sheets = useStore((state) => state.sheets)
   const cleared = useStore((state) => state.clearedSheets)
-  return useMemo(() => (cleared.length ? sheets.filter((sheet) => !cleared.includes(sheet.id)) : sheets), [sheets, cleared])
+  const pinned = useStore((state) => state.pinned)
+  return useMemo(() => (cleared.length || pinned ? sheets.filter((sheet) => !cleared.includes(sheet.id) && sheet.id !== pinned) : sheets), [sheets, cleared, pinned])
 }
 
 /** Where the list of results was left, and its newest sheet then. */
 const leftAt = { newest: '', top: 0 }
 
+/** The room of a list, its padding left out, measured anew as it changes. */
+function useRoom(list: React.RefObject<HTMLDivElement | null>, there: boolean) {
+  const [room, setRoom] = useState<Room>()
+  useLayoutEffect(() => {
+    const box = list.current
+    if (!box) return
+    const measure = () => {
+      const style = getComputedStyle(box)
+      const width = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      setRoom((was) => (was && was.width === width && was.height === box.clientHeight ? was : { width, height: box.clientHeight }))
+    }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(box)
+    return () => watch.disconnect()
+  }, [list, there])
+  return room
+}
+
+const PINNED = keptWidth('nyxdiffusion.pinnedWidth', { least: 240, usual: 420, most: 1400 })
+
+/** The pinned batch, as large as its place takes it: beside the others, or over them where the
+ * middle is narrow (index.css, nx-pinned). */
+function Pinned({ sheet }: { sheet: SheetData }) {
+  const list = useRef<HTMLDivElement>(null)
+  const room = useRoom(list, true)
+  const width = PINNED.useWidth((state) => state.width)
+  return (
+    <section aria-label={t('Pinned batch')} className="nx-pinned relative flex shrink-0 border-border bg-card" style={{ '--nx-pinned': `${width}px` } as React.CSSProperties}>
+      <div ref={list} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 pb-4 pt-2">
+        <SheetBlock sheet={sheet} room={room} />
+      </div>
+      <div className="nx-pinned-edge">
+        <PullEdge side="right" label={t('Width of the pinned batch')} width={width} kept={PINNED} />
+      </div>
+    </section>
+  )
+}
+
 export function Sheets() {
+  const pinned = useStore((state) => (state.pinned ? state.sheets.find((sheet) => sheet.id === state.pinned) : undefined))
+  return (
+    <div className="nx-pins flex min-h-0 flex-1">
+      <div className="nx-pins-row flex min-h-0 min-w-0 flex-1">
+        {pinned && <Pinned key={pinned.id} sheet={pinned} />}
+        <SheetList alone={!pinned} />
+      </div>
+    </div>
+  )
+}
+
+/** `alone`: no batch is pinned beside it. */
+function SheetList({ alone }: { alone: boolean }) {
   const sheets = useShownSheets()
-  const keep = useStore((state) => state.keep)
   const jobs = useStore((state) => state.jobs)
   const words = useStore((state) => state.request?.prompt ?? '')
+  // What the next batch deletes: the last of the kept, counted with those off the screen.
+  const oldest = useStore((state) => (state.keep > 0 && state.sheets.length >= state.keep ? state.sheets[state.keep - 1].id : ''))
   const known = new Set(sheets.map((sheet) => sheet.id))
   // Asked for and not begun: no picture of it is in the library yet.
   const asked = active(jobs)
-    .filter((job) => job.sheet && !known.has(job.sheet) && job.kind !== 'finish' && job.kind !== 'repaint' && job.kind !== 'extend' && job.kind !== 'redraw' && job.kind !== 'instruct' && job.kind !== 'adjust' && job.kind !== 'addon_tool')
+    .filter((job) => job.sheet && !known.has(job.sheet) && job.sheet !== useStore.getState().pinned && job.kind !== 'finish' && job.kind !== 'repaint' && job.kind !== 'extend' && job.kind !== 'redraw' && job.kind !== 'instruct' && job.kind !== 'adjust' && job.kind !== 'addon_tool')
     .reverse()
 
   // A sheet put above the ones on show ("More like this", a sheet asked for from elsewhere)
@@ -1452,21 +1527,7 @@ export function Sheets() {
   const auto = useStore((state) => state.tileSize === 'Auto')
   const [chosen, setLead] = useState(order[0] ?? '')
   const lead = order.includes(chosen) ? chosen : (order[0] ?? '')
-  const [room, setRoom] = useState<Room>()
-  const shown = order.length > 0
-  useLayoutEffect(() => {
-    const box = list.current
-    if (!box) return
-    const measure = () => {
-      const style = getComputedStyle(box)
-      const width = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-      setRoom((was) => (was && was.width === width && was.height === box.clientHeight ? was : { width, height: box.clientHeight }))
-    }
-    measure()
-    const watch = new ResizeObserver(measure)
-    watch.observe(box)
-    return () => watch.disconnect()
-  }, [shown])
+  const room = useRoom(list, order.length > 0)
 
   // A sheet asked for on this page is what the person waits for: the list goes to it at once, even
   // from far below, and stays on it while its tiles grow and its pictures come, until it is
@@ -1577,10 +1638,10 @@ export function Sheets() {
   }
 
   if (!sheets.length && !asked.length) {
-    return <NothingYet />
+    return alone ? <NothingYet /> : <p className="min-w-0 flex-1 p-8 text-center text-sm text-muted-foreground">{t('New batches will appear here, beside the pinned one.')}</p>
   }
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <TourHint steps={['making', 'save', 'end']} />
       {above.length > 0 && (
         <button
@@ -1618,7 +1679,7 @@ export function Sheets() {
         group.length > 1 ? (
           <Singles key={`singles-${group[group.length - 1].id}`} sheets={group} />
         ) : (
-          <SheetBlock key={group[0].id} sheet={group[0]} room={auto && lead === group[0].id ? room : undefined} oldest={keep > 0 && sheets.length >= keep && group[0] === sheets[sheets.length - 1]} />
+          <SheetBlock key={group[0].id} sheet={group[0]} room={auto && lead === group[0].id ? room : undefined} oldest={group[0].id === oldest} />
         ),
       )}
       <div ref={spacer} aria-hidden className="-mt-4 shrink-0" style={{ height: extra.current }} />

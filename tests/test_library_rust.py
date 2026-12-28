@@ -393,6 +393,29 @@ class SameAnswersTest(Both):
         self.same(self.stats(), "GET", "/stats")
         self.same(works.answer_library_search({"mark": "rejected"}), "POST", "/library/search", {"mark": "rejected"})
 
+    def test_a_pinned_sheet_on_both(self):
+        library = Library(self.engine_folder)
+        for number in range(KEEP_SHEETS + 1):
+            for _turn in range(2):
+                library.add(picture(), {"prompt": "sheet %d" % number}, "s%d" % number)
+            if number == 0:
+                self.pin(self.engine_folder, "s0")
+        library.close()
+        self.start()
+        answer = self.works.answer_library()[1]
+        self.assertEqual((answer["pinned"], answer["sheets"][-1]["id"], len(answer["sheets"])), ("s0", "s0", KEEP_SHEETS + 1))
+        self.same((200, answer), "GET", "/library")
+        # Whatever stands in the file, both say the same.
+        for odd in ("nope", None, 5, ["s2"], "s3"):
+            for folder in (self.engine_folder, self.server_folder):
+                self.pin(folder, odd)
+            self.same((200, self.works.answer_library()[1]), "GET", "/library")
+
+    @staticmethod
+    def pin(folder, sheet):
+        with io.open(os.path.join(folder, "storage.json"), "w", encoding="utf-8") as handle:
+            json.dump({"batches": KEEP_SHEETS, "pinned": sheet}, handle)
+
     def test_an_empty_library(self):
         Library(self.engine_folder).close()
         self.start()

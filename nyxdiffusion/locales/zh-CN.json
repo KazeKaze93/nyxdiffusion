@@ -6562,6 +6562,16 @@
   "loaded": "已加载",
   "Use it with these settings": "使用它及这些设置",
   "Recommended settings": "推荐设置",
-  "Kept by you for this checkpoint": "由你为此大模型保存"
+  "Kept by you for this checkpoint": "由你为此大模型保存",
+  "Pin: the batch stays in sight, large, while new ones are made, and its drafts are not deleted": "固定：生成新批次时，这一批保持放大显示，其草稿不会被删除",
+  "The batch is unpinned and leaves Results, it is in Library. Its unpicked drafts can be deleted at the next generation.": "该批次已取消固定并离开结果页，可在图库中找到。下次生成时，其中未挑中的草稿可能会被删除。",
+  "The batch is unpinned and leaves Results, it is in Library.": "该批次已取消固定并离开结果页，可在图库中找到。",
+  "Pin beside the new ones": "固定在新批次旁边",
+  "Unpin": "取消固定",
+  "That batch is no longer here.": "这个批次已不在这里。",
+  "Width of the pinned batch": "固定批次的宽度",
+  "New batches will appear here, beside the pinned one.": "新的批次会出现在这里，在固定的批次旁边。",
+  "Pinned batch": "固定的批次",
+  "Say which batch to pin.": "请指明要固定的批次。"
  }
 }

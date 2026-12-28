@@ -39,7 +39,7 @@ from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
 from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, outfit, subtitles, video
 from .shared import Guard, read_kept, settled
-from .library import ADJUSTED, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, read_parameters
+from .library import ADJUSTED, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, pinned_sheet, read_parameters
 from .library import describe as a1111_text
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -4267,7 +4267,9 @@ class Works(object):
         return 200, {"job": job}
 
     def answer_library(self, _body=None):
-        return 200, {"sheets": self.library.sheets(), "tray": self.library.tray(), "keep": kept_sheets(self.folder) or 0}
+        sheets, pinned = self.library.sheets(), pinned_sheet(self.folder)
+        return 200, {"sheets": sheets, "tray": self.library.tray(), "keep": kept_sheets(self.folder) or 0,
+                     "pinned": pinned if any(sheet["id"] == pinned for sheet in sheets) else ""}
 
     def answer_mark(self, body):
         """Pick or reject a picture. The answer brings the sheets again: picking changes how many

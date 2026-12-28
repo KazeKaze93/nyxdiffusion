@@ -29,7 +29,6 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - More places to find a model file you do not have: CivArchive, Arc en Ciel, OpenModelDB
 
 ## Interface
-- Pin a series, so that it stays large and in sight while new ones come
 - Fold the left and right panels away
 - A choice of size for LoRA cards
 - A small true picture of the panel while its layout is being changed

@@ -152,6 +152,32 @@ class LibraryTest(Temp):
         self.assertTrue(gone[0]["gone"])
         self.assertIsNone(again.get(dropped["id"]))
 
+    def test_the_pinned_sheet_stays_whole_and_shown_however_old_it_is(self):
+        library = Library(self.folder)
+        pinned = self.small(library, "s0")
+        self.small(library, "s1")
+        with open(os.path.join(self.folder, "storage.json"), "w", encoding="utf-8") as file:
+            json.dump({"batches": library_module.KEEP_SHEETS, "pinned": "s0"}, file)
+        for number in range(2, library_module.KEEP_SHEETS + 3):
+            self.small(library, "s%d" % number)
+        self.assertIsNotNone(library.get(pinned["id"]))
+        sheets = library.sheets()
+        # The newest ones as ever, and the pinned one after them; nothing of it is to be deleted.
+        self.assertEqual(len(sheets), library_module.KEEP_SHEETS + 1)
+        self.assertEqual((sheets[-1]["id"], sheets[-1]["deletable"], sheets[-1]["deletes"]), ("s0", 0, []))
+        self.assertNotIn("s1", [sheet["id"] for sheet in sheets])
+        self.assertEqual(sheets[-2]["deletable"], 1)
+        # Unpinned, it goes as any other of its age.
+        with open(os.path.join(self.folder, "storage.json"), "w", encoding="utf-8") as file:
+            json.dump({"batches": library_module.KEEP_SHEETS}, file)
+        again = Library(self.folder)
+        self.assertIsNone(again.get(pinned["id"]))
+        # A pin that is no name of a sheet holds nothing and breaks nothing.
+        for odd in (None, 5, ["s2"], "nope"):
+            with open(os.path.join(self.folder, "storage.json"), "w", encoding="utf-8") as file:
+                json.dump({"batches": library_module.KEEP_SHEETS, "pinned": odd}, file)
+            self.assertEqual(len(Library(self.folder).sheets()), library_module.KEEP_SHEETS)
+
     def test_the_newest_sheets_are_never_thrown_away(self):
         library = Library(self.folder)
         made = [self.small(library, "s%d" % number) for number in range(library_module.KEEP_SHEETS)]
