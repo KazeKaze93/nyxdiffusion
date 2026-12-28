@@ -1,5 +1,6 @@
 import { translateAnswer } from '@/lib/i18n'
 import { inTurn } from '@/lib/inTurn'
+import { keptPost } from '@/lib/keptSoon'
 import { Refused } from '@/lib/refused'
 import type { FontMatch, Look, Model, Models, Options, Recipe, SessionInfo, Settings, Shape } from './types'
 
@@ -19,11 +20,12 @@ async function unwrap<T>(response: Response): Promise<T> {
   return body as T
 }
 
-function post<T>(path: string, body: unknown): Promise<T> {
+function post<T>(path: string, body: unknown, more: RequestInit = {}): Promise<T> {
   return fetch(BASE + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    ...more,
   }).then((response) => unwrap<T>(response))
 }
 
@@ -110,7 +112,7 @@ export const api = {
       | { action: 'start'; input: string; lines: string; blend: boolean; look: Look; model: Model },
   ) => post<BatchState>('/batch', body),
 
-  saveSettings: (settings: Settings) => inTurn('text', () => post<{ settings: Settings }>('/settings', settings)),
+  saveSettings: (settings: Settings) => inTurn('text', () => post<{ settings: Settings }>('/settings', settings, keptPost(JSON.stringify(settings)))),
 
   imageUrl: (session: string, which: 'image' | 'result' | `variant-${number}`, version: number) =>
     `${BASE}/image/${session}/${which}?v=${version}`,
