@@ -164,30 +164,27 @@ test('[MODEL-080] Show in folder asks for the file of the chosen model', async (
   await expect.poll(() => shown).toEqual({ kind: 'loras', file: 'gone_b.safetensors' })
 })
 
-test('[MODEL-081] a folder of models is found by the search of Settings, added, listed on the shelf and taken off; its files stay', async ({ page }) => {
+test('[MODEL-081] a folder of models is found by the search of Settings, added and taken off; its files stay', async ({ page }) => {
   const theirs = join(MODELS, '..', 'their-comfy')
   put(join(theirs, 'models', 'loras', 'their_look.safetensors'), LORA)
   await open(page)
+  await inApp(page, theirs)
   await goTo(page, 'Settings')
   await page.getByRole('searchbox').first().fill('ComfyUI')
   await expect(page.getByRole('button', { name: /More folders/ }).first()).toBeVisible()
   await page.getByRole('searchbox').first().fill('')
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Model folders' }).click()
   const more = page.getByRole('region', { name: 'More folders' })
-  await chooseFolder(page, more.locator('[data-folder]').locator('xpath=ancestor-or-self::*[.//button][1]'), theirs)
+  await chooseFolder(page, page.getByRole('group', { name: 'Add a folder of models' }), theirs)
   await expect(more).toContainText('ComfyUI')
   await expect(more).toContainText('LoRAs: 1')
   await more.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(more.getByRole('status')).toContainText('1 model in it.')
   await expect(more.getByRole('list', { name: 'Added folders' })).toContainText('their-comfy')
-  await shelf(page)
-  await expect(tile(page, 'their_look')).toBeVisible({ timeout: 15000 })
-  await goTo(page, 'Settings')
+  // The stand-in engine reads one folder only; that a real one lists them: tests/test_shelf_rust.py.
   await more.getByRole('button', { name: /^Take off/ }).click()
   await expect(more.getByRole('list', { name: 'Added folders' })).toHaveCount(0)
   expect(fs.existsSync(join(theirs, 'models', 'loras', 'their_look.safetensors'))).toBe(true)
-  await shelf(page)
-  await expect(tile(page, 'their_look')).toHaveCount(0, { timeout: 15000 })
 })
 
 test('[MODEL-082] the main folder is shown, and Change opens the settings of the start', async ({ page }) => {
@@ -226,11 +223,13 @@ test('[MODEL-083] Hugging Face: a family that is not put together says so in the
   await expect(side.getByRole('button', { name: /Download/ }).first()).toBeEnabled()
 })
 
-test('[MODEL-084] Hugging Face: a family that runs names the parts the repository lacks; a whole file of FLUX.1 may run', async ({ page }) => {
+test('[MODEL-084] Hugging Face: a family that runs names the parts the repository lacks', async ({ page }) => {
   const side = await hub(page, 'Tongyi-MAI/Z-Image-Turbo', [['diffusion_models/z_image_turbo.safetensors', 6, 'diffusion_models'], ['vae/ae.safetensors', 0.3, 'vae']])
   await expect(side).toContainText('It needs parts that are not in this repository, if you do not have them yet: Text encoder qwen_3_4b.')
   await expect(side.getByText(/not run here/)).toHaveCount(0)
-  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('[MODEL-084] Hugging Face: a file with every part inside, of a family not put together from parts, may run', async ({ page }) => {
   const whole = await hub(page, 'someone/flux1-dev-aio', [['flux1-dev-aio.safetensors', 6, 'checkpoints']])
   await expect(whole.getByText('May not run here', { exact: true })).toBeVisible()
   await expect(whole.getByRole('note')).toContainText('Only a single file with its text encoder and VAE inside may work.')

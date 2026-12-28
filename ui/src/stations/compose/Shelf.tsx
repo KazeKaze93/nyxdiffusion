@@ -1023,7 +1023,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
           )}
         </div>
         {ticked.length > 0 && (
-          <div role="group" aria-label={t('Selected models')} className="absolute bottom-4 left-1/2 z-10 flex max-w-[calc(100%-32px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-panel border bg-popover px-3 py-2 shadow-elevation-3">
+          <div role="group" aria-label={t('Selected models')} className="absolute inset-x-4 bottom-4 z-10 mx-auto flex w-fit flex-wrap items-center gap-2 rounded-panel border bg-popover px-3 py-2 shadow-elevation-3">
             <span className="text-sm tabular-nums">{t('{0} {0|model|models}', ticked.length)} · {megabytes(ticked.reduce((sum, entry) => sum + entry.size, 0))}</span>
             <Button size="sm" variant="ghost" onClick={() => setMarked([])}>{t('Clear the selection')}</Button>
             <Button size="sm" variant="destructive" busy={deleting.busy} onClick={() => deleting.remove(ticked)}>

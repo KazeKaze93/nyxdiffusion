@@ -52,6 +52,8 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
   const [busy, setBusy] = useState(false)
   const working = useRef(false)
   const focus = useRef('')
+  /** It was begun from a tile: a question in between has the keys by the time it is answered. */
+  const fromTile = useRef(false)
   useEffect(() => {
     if (!focus.current) return
     const next = document.querySelector<HTMLElement>(`[data-model-file="${CSS.escape(focus.current)}"]`)
@@ -64,7 +66,7 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
     if (working.current || !entries.length) return
     working.current = true
     setBusy(true)
-    const byKey = !!document.activeElement?.closest('[data-model-file]')
+    if (!sure) fromTile.current = !!document.activeElement?.closest('[data-model-file]')
     try {
       const answer = await api.deleteModels(kind, entries.map((entry) => entry.file), sure, forever)
       if (answer.ask) {
@@ -74,7 +76,7 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
       }
       setAsked(null)
       const deleted = answer.deleted ?? []
-      if (byKey) {
+      if (fromTile.current) {
         const at = list.findIndex((entry) => entry.file === entries[0].file)
         const stays = (entry: ModelEntry) => !deleted.includes(entry.file)
         focus.current = (list.slice(at + 1).find(stays) ?? list.slice(0, Math.max(0, at)).reverse().find(stays))?.file ?? ''
