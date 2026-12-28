@@ -48,8 +48,9 @@ export interface SliceSettings {
 export const api = {
   /** What is lettered on a picture of the library, kept beside it. After the saves that are on their way. */
   kept: (id: string) => inTurn(`letter:${id}`, () => fetch(`${BASE}/kept?id=${encodeURIComponent(id)}`).then((response) => unwrap<{ kept: Kept | null; damaged: boolean }>(response))),
-  /** Keep it, null for nothing. What the server has and is newer stays. */
-  keep: (id: string, at: number, kept: Kept | null) => inTurn(`letter:${id}`, () => post<Record<string, never>>('/kept', { id, at, kept })),
+  /** Keep it, null for nothing. What the server has and is newer stays. `mine`: the copies this window
+   * read or sent (`at` of each); another one there is another window's, and the answer is 409. */
+  keep: (id: string, at: number, kept: Kept | null, mine?: number[]) => inTurn(`letter:${id}`, () => post<Record<string, never>>('/kept', { id, at, kept, mine })),
 
   options: () => fetch(`${BASE}/options`).then((response) => unwrap<Options>(response)),
 
@@ -99,13 +100,15 @@ export const api = {
   thumbUrl: (image: PageImage) => `${BASE}/thumb/${image.session}`,
 
   /** Write the page into the host's outputs: comic-pages/<project>/page_NN.png. */
-  /** `fresh`: a page not in the comic yet. It never takes the place of another: the answer says its comic and number. */
-  exportPage: (session: string, project: string, number: number, fresh: boolean, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts; settings: Settings }) =>
-    post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string; kept?: Record<string, string>; project: string; number: number }>('/page/export', {
+  /** `fresh`: a page not in the comic yet. It never takes the place of another: the answer says its comic and number.
+   * `over`: the copy it was opened from. With another one there the page is a new one too, and `stayed` is true. */
+  exportPage: (session: string, project: string, number: number, fresh: boolean, over: string | undefined, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts; settings: Settings }) =>
+    post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string; kept?: Record<string, string>; project: string; number: number; stamp?: string; stayed?: boolean }>('/page/export', {
       session,
       project,
       number,
       fresh,
+      over,
       debug,
       doc: doc && { ...doc, tray: undefined },
       lettering,
