@@ -6392,7 +6392,8 @@
   "Hugging Face has no such thing.": "Hugging Face 上没有这个内容。",
   "Hugging Face is limiting requests. Try again in a minute.": "Hugging Face 要求暂时减少请求：请一分钟后再试。",
   "Posting to Civitai works only with Civitai's own address.": "只有使用 Civitai 自己的地址才能发布到 Civitai。",
-  "Terms of ModelScope": "ModelScope 条款",
+  "Terms of ModelScope (in Chinese)": "ModelScope 用户协议",
+  "Privacy policy (in Chinese)": "ModelScope 隐私政策",
   "The key was not checked: it goes only to Civitai, and another address is set.": "密钥未经检查：它只发送给 Civitai，而当前设置的是其他地址。",
   "The token was not checked: it goes only to Hugging Face, and another address is set.": "令牌未经检查：它只发送给 Hugging Face，而当前设置的是其他地址。",
   "This model needs your token, and the token goes only to Hugging Face. It cannot be fetched from another address.": "此模型需要您的令牌，而令牌只发送给 Hugging Face。无法从其他地址下载。",
@@ -6405,7 +6406,7 @@
   "Download from ModelScope": "从 ModelScope 下载",
   "There is no such source of models.": "没有这样的模型来源。",
   "These models are not on ModelScope.": "ModelScope 上没有这些模型。",
-  "The same files are on ModelScope, a site of Alibaba in China. It will see your internet address and which files you take. Each file is checked against the published checksum; your tokens are not sent.": "ModelScope（阿里巴巴在中国的网站）上有相同的文件。它会看到您的 IP 地址以及您下载了哪些文件。每个文件都会与公布的校验和核对；您的令牌不会发送过去。",
+  "The same files are on ModelScope, a site of Alibaba in China. It will see your internet address, the name of this program, which files you take and when. Using the site counts as accepting its terms; they say that it is meant for mainland China, and that anywhere else it is at your own risk. Each file is checked against the published checksum; your tokens are not sent.": "ModelScope（阿里巴巴在中国的网站）上有相同的文件。该网站会看到您的 IP 地址、本程序的名称，以及您下载了哪些文件和下载时间。使用该网站即视为接受其条款；条款写明网站面向中国内地用户，在其他地区使用需自行承担风险。每个文件都会与公布的校验和核对；您的令牌不会发送过去。",
   "Effect follows": "跟随",
   "Effect strength": "强度",
   "Effect to the music": "随音乐的效果",
@@ -6427,6 +6428,7 @@
   "The effect's strength is 0 to 100%.": "效果强度为 0 到 100%。",
   "Letters no font has are left out on pages: {0}": "以下页面中省略了所有字体都没有的字符：{0}",
   "No font on this computer has letters for {0}: they are left out of the picture.": "本机的任何字体都没有字符 {0}：图片中已省略它们。",
-  "The font \"{0}\" has no letters for {1}: they are drawn in \"{2}\".": "字体“{0}”没有字符 {1}：已改用“{2}”绘制。"
+  "The font \"{0}\" has no letters for {1}: they are drawn in \"{2}\".": "字体“{0}”没有字符 {1}：已改用“{2}”绘制。",
+  "Stops this picture half-way. It will wait again, and the folder is paused.": "中途停止这张图片。它会重新排队，文件夹随之暂停。"
  }
 }

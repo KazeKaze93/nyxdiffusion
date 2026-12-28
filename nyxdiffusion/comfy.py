@@ -4063,14 +4063,14 @@ class ComfyHost(Host):
         from . import lora_steps
 
         # A LoRA over the steps is on the text encoder at its highest weight, as for the base.
-        _, clip = self._with_loras(model, clip, split_loras(lora_steps.flat(str(request.get("prompt") or ""), int(request.get("steps") or 25)))[1],
+        steps = int(request.get("steps") or 25)
+        _, clip = self._with_loras(model, clip, split_loras(lora_steps.flat(str(request.get("prompt") or ""), steps))[1],
                                    lora_blocks.of_prompt(str(request.get("prompt") or "")))
         from . import prompt_syntax
 
         def conditioning(text):
-            # A region takes one text: editing over the steps is read at its last step.
             text = split_loras(text)[0]
-            return prompt_syntax.encode(clip, text, 1) if text.strip() else None
+            return prompt_syntax.encode(clip, text, steps) if text.strip() else None
 
         from . import masked_lora
 
@@ -4087,7 +4087,7 @@ class ComfyHost(Host):
                     made = conditioning(text)
             else:
                 made = conditioning(text)
-            return made[0][0] if made is not None else None
+            return made
 
         patched = model.clone()
         loras = self._region_loras(patched, clip, given) if wanted else None
@@ -4095,12 +4095,31 @@ class ComfyHost(Host):
         if any(one is None for one in positive_regions):
             raise RuntimeError("A region has no prompt.")
         negative_regions = [encoded(text) for text in given["negatives"]]
+        # Words that change over the steps, the regions' own among them: a set of the regions'
+        # words for each stretch of the steps.
+        words = {}
+
+        def over_steps(kind, base, others):
+            if not any(prompt_syntax.has_steps(one) for one in others):
+                words[kind] = [one[0][0] if one else None for one in others]
+                return base
+            made = []
+            for tensor, extra, mine in prompt_syntax.crossed(base, others):
+                number = kind if kind not in words else len(words) + 2
+                words[number] = [one[0] if one else None for one in mine]
+                made.append([tensor, dict(extra, **{regions.SET_KEY: number})])
+            return made
+
+        positive = over_steps(0, positive, positive_regions)
+        negative = over_steps(1, negative, negative_regions)
         until = None
         if given["bound"] > 0 and given["until"] < 1.0:
             until = float(patched.get_model_object("model_sampling").percent_to_sigma(given["until"]))
         masks = regions.masks(given, max(1, width // 8), max(1, height // 8))
-        made = regions.Regions(masks, positive_regions, negative_regions, strength=given["strength"], bound=given["bound"], bound_until=until)
+        made = regions.Regions(masks, words.pop(0), words.pop(1), strength=given["strength"], bound=given["bound"], bound_until=until, more=words)
         made.apply(patched, patched.model.diffusion_model)
+        if words:
+            regions.follow_sets(patched, made)
         if loras:
             inside = masked_lora.MaskedLoras(masks, loras[0], regions=made)
             patched.set_model_unet_function_wrapper(inside.wrapper(patched.model, patched.model_options.get("model_function_wrapper")))
@@ -4154,20 +4173,22 @@ class ComfyHost(Host):
     def _joint_regional(family, model, positive, negative, given, width, height, conditioning):
         """Regions on a diffusion transformer: the base's and the regions' words joined into one
         conditioning, in that order, and regions.JointRegions on a clone of the model, told who
-        each text token belongs to and where each picture token is."""
+        each text token belongs to and where each picture token is. Words that change over the
+        steps, the regions' own among them, make one such conditioning for each stretch of them."""
         import math
 
         import torch
 
-        from . import regions
+        from . import prompt_syntax, regions
 
         diffusion = model.model.diffusion_model
+        adapted = {}  # Anima's words through its adapter, once for each text
 
-        def parts(made):
+        def parts(tensor, extra):
             """The text tensor of a conditioning and the rest of it; tokens the encoder masked
             out are left out, and Anima's words go through its own adapter here, one part at a
             time, so that each part is as long as its words."""
-            tensor, extra = made[0][0], dict(made[0][1])
+            whole, extra = tensor, dict(extra)
             mask = extra.pop("attention_mask", None)
             if mask is not None:
                 keep = mask.reshape(-1).bool().to(tensor.device)
@@ -4176,24 +4197,25 @@ class ComfyHost(Host):
             if family == "anima" and extra.get("t5xxl_ids") is not None:
                 ids = extra.pop("t5xxl_ids")
                 weights = extra.pop("t5xxl_weights", None)
+                if id(whole) in adapted:
+                    return adapted[id(whole)], extra
                 device = next(diffusion.llm_adapter.parameters()).device
                 dtype = next(diffusion.llm_adapter.parameters()).dtype
                 with torch.no_grad():
                     out = diffusion.preprocess_text_embeds(
                         tensor.to(device=device, dtype=dtype), ids.unsqueeze(0).to(device),
                         t5xxl_weights=None if weights is None else weights.unsqueeze(0).unsqueeze(-1).to(device=device, dtype=dtype))
-                tensor = out[:, :ids.shape[-1]].cpu()
+                tensor = adapted[id(whole)] = out[:, :ids.shape[-1]].cpu()
             return tensor, extra
 
-        def joined(base, texts):
-            first, extra = parts(base)
+        def joined(tensor, extra, others):
+            first, extra = parts(tensor, extra)
             pieces, lengths = [first], [first.shape[1]]
-            for text in texts:
-                made = conditioning(text) if str(text).strip() else None
+            for made in others:
                 if made is None:
                     lengths.append(0)
                     continue
-                tensor, _ = parts(made)
+                tensor, _ = parts(*made)
                 pieces.append(tensor.to(first.dtype))
                 lengths.append(tensor.shape[1])
             whole = torch.cat(pieces, 1)
@@ -4206,12 +4228,26 @@ class ComfyHost(Host):
             elif family == "anima":
                 back = max(0, 512 - whole.shape[1])           # as Anima's adapter pads, done here
                 whole = torch.nn.functional.pad(whole, (0, 0, 0, back))
-            return [[whole, extra]], regions.text_owners(lengths, front, 0 if family == "anima" else back) + ([regions.BASE] * back if family == "anima" else [])
+            return whole, extra, regions.text_owners(lengths, front, 0 if family == "anima" else back) + ([regions.BASE] * back if family == "anima" else [])
 
         if any(not str(text).strip() for text in given["prompts"]):
             raise RuntimeError("A region has no prompt.")
-        positive, owners_positive = joined(positive, given["prompts"])
-        negative, owners_negative = joined(negative, given["negatives"])
+        owners = {}
+
+        def over_steps(kind, base, texts):
+            made = []
+            others = [conditioning(text) if str(text).strip() else None for text in texts]
+            for entry in prompt_syntax.crossed(base, others):
+                whole, extra, mine = joined(*entry)
+                # Texts of one length share a set: what is seen goes by the places alone.
+                number = kind if owners.setdefault(kind, mine) == mine else \
+                    next((one for one, found in owners.items() if one > 1 and found == mine), max(1, *owners) + 1)
+                owners[number] = mine
+                made.append([whole, extra if number == kind else dict(extra, **{regions.SET_KEY: number})])
+            return made
+
+        positive = over_steps(0, positive, given["prompts"])
+        negative = over_steps(1, negative, given["negatives"])
         # The picture is cut into tokens of 16 × 16 pixels in all three; Z-Image pads their count.
         rows, columns = int(math.ceil(height / 16.0)), int(math.ceil(width / 16.0))
         tokens = rows * columns
@@ -4223,9 +4259,11 @@ class ComfyHost(Host):
         # where FLUX.2 and Z-Image take it well. It is not used with Anima, as `bound` is not.
         strength = 0.0 if family == "anima" else given["strength"]
         made = regions.JointRegions(regions.masks(given, columns, rows),
-                                    {0: owners_positive, 1: owners_negative}, picture_tokens=tokens, strength=strength)
+                                    owners, picture_tokens=tokens, strength=strength)
         patched = model.clone()
         made.apply(patched)
+        if len(owners) > 2:
+            regions.follow_sets(patched, made)
         return patched, positive, negative
 
     def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None,

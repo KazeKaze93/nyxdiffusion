@@ -280,7 +280,8 @@ class MaskedLoras(object):
         def wrapped(apply_model, args):
             x = args["input"]
             options = (args.get("c") or {}).get("transformer_options") or {}
-            kinds = regions_core.kinds_of(dict(options, cond_or_uncond=args.get("cond_or_uncond") or options.get("cond_or_uncond")))
+            kinds = regions_core.kinds_of(dict(options, cond_or_uncond=args.get("cond_or_uncond") or options.get("cond_or_uncond")),
+                                          getattr(self.regions, "sets", None))
             handles = self.register(root, x.shape, kinds)
             self.calls["model"] += 1
             try:

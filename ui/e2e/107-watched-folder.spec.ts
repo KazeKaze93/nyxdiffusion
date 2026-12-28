@@ -185,7 +185,7 @@ test('a folder of the program and one that is not there are refused in words', a
 // How each state looks, the answers of the server being given here.
 const TOLD = {
   state: 'on', why: '', folder: 'D:\\Pictures\\Incoming from the camera and the phone\\2026', kind: 'finish', look: '', how: { scale: 1.5, denoise: 0.35, upscaler: '', detail: false, steps: {} }, model: 'one.safetensors',
-  waiting: 18, done: 42, failed: 0, left: [], leftAll: 0, now: { name: 'portrait_024.png', progress: 0.46 }, held: false, engine: true,
+  waiting: 18, done: 42, failed: 0, left: [], leftAll: 0, now: { name: 'portrait_024.png', job: 'w-1', progress: 0.46 }, held: false, engine: true,
 }
 const FAILED = [
   { name: 'portrait_027.png', why: 'The engine ran out of memory on the graphics card.', failed: true },
@@ -312,3 +312,27 @@ if (process.env.SHOTS)
           await page.waitForTimeout(700)
           await page.screenshot({ path: `${process.env.SHOTS}/${theme}-${language}-${name}.png`, clip: { x: 760, y: 0, width: 840, height: 600 } })
         })
+
+test('[UI-098] the picture being made can be stopped, and closing the program asks about it', async ({ page }) => {
+  await page.addInitScript(() => {
+    const told: unknown[] = []
+    Object.assign(globalThis, { __told: told, __TAURI__: { core: { invoke: async (command: string, args: unknown) => void (command === 'page_state' && told.push(args)) } } })
+  })
+  const last = () => page.evaluate(() => (globalThis as unknown as { __told: { unkept: boolean; jobs: string[] }[] }).__told.at(-1))
+  const watch = { state: 'on', why: '', folder, kind: 'finish', how: null, waiting: 1, done: 0, failed: 0, left: [], leftAll: 0, noted: [], notedAll: 0, now: { name: 'one.png', job: 'w-1', progress: 0.4 } as { name: string; job: string; progress: number } | null, held: false, engine: true }
+  await page.route('**/nyxdiffusion/watching', (route) => route.fulfill({ json: watch }))
+  const stopped: string[] = []
+  await page.route('**/nyxdiffusion/jobs/cancel', (route) => {
+    stopped.push(route.request().postDataJSON().job)
+    Object.assign(watch, { state: 'paused', why: 'cancelled', now: null })
+    return route.fulfill({ json: { job: { id: 'w-1', kind: 'finish', state: 'cancelled' } } })
+  })
+  await open(page)
+  await expect(sign(page)).toHaveAttribute('data-watched', 'on')
+  await expect.poll(last).toEqual({ unkept: false, jobs: ['watched'] })
+  await opener(page).click()
+  await block(page).getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(block(page)).toContainText('The picture was stopped half-way. It is waiting again.')
+  expect(stopped).toEqual(['w-1'])
+  await expect.poll(last).toEqual({ unkept: false, jobs: [] })
+})

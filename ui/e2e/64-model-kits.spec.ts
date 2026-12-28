@@ -418,7 +418,7 @@ test('[KITS-003] ModelScope is offered once Hugging Face did not answer, and amo
   await expect(second).toHaveCount(0)
   // By hand: there for whoever knows, with whose site it is; nothing has failed yet.
   await kit.getByRole('button', { name: 'Install by hand' }).click()
-  await expect(kit).toContainText('a site of Alibaba in China. It will see your internet address and which files you take.')
+  await expect(kit).toContainText('a site of Alibaba in China. It will see your internet address')
   await expect(kit).not.toContainText('did not answer')
   await expect(kit).not.toContainText('PyPI')
   await expect(second).toHaveCount(1)
@@ -454,6 +454,23 @@ test('[KITS-003] ModelScope is offered once Hugging Face did not answer, and amo
   await expect(row.getByText('ModelScope', { exact: true })).toBeVisible()
   await row.getByRole('button', { name: 'Try again' }).click()
   await expect.poll(() => kits.asked).toEqual(['install face', 'install face', 'install face from modelscope', 'install face from modelscope'])
+})
+
+test('[KITS-004] what ModelScope sees and that its terms are accepted is said before the press, with links to pages that hold them', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 520 })
+  const kits = new Kits()
+  kits.set('face').mirror = true
+  await kits.play(page)
+  await fix(page, 'LivePortrait')
+  const kit = aside(page).locator('[data-kit="face"]')
+  await kit.getByRole('button', { name: 'Install by hand' }).click()
+  await expect(kit).toContainText('the name of this program, which files you take and when')
+  await expect(kit).toContainText('Using the site counts as accepting its terms')
+  await expect(kit).toContainText('meant for mainland China')
+  // The English address, `Terms-and-Condition`, opens a page with a heading and no terms.
+  await expect(kit.getByRole('link', { name: 'Terms of ModelScope' })).toHaveAttribute('href', `https://modelscope.cn/protocol/${encodeURIComponent('用户协议')}`)
+  await expect(kit.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', `https://modelscope.cn/protocol/${encodeURIComponent('隐私政策')}`)
+  expect(kits.asked).toEqual([])
 })
 
 test('[KITS-003] a set that is not on ModelScope never offers it; packages from elsewhere are said', async ({ page }) => {

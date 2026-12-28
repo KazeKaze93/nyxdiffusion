@@ -66,3 +66,42 @@ test('[VIDEO-035] the two files of Wan 2.2 14B are one model, which starts or en
   const { params } = after.find((one: { id: string }) => one.id === sheet).pictures[0]
   expect([params.model, params.last, params.steps, params.files.length]).toEqual([name, id, 4, 2])
 })
+
+test('[VIDEO-048] the buttons of a square frame leave its label readable', async ({ page, request }) => {
+  await makeSheet(request, 'two squares side by side', 2)
+  const ids = (await sheets(request))[0].pictures.map((picture) => picture.id)
+  for (const id of ids) expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  // The form as it was left: two frames, a square film.
+  await page.setViewportSize({ width: 1000, height: 700 })
+  await open(page)
+  await goTo(page, 'Video')
+  const form = page.getByRole('complementary', { name: 'Video to make' })
+  await form.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name: 'fake-wan-flf2v.safetensors', exact: true }).click()
+  await form.getByRole('combobox', { name: 'Resolution' }).click()
+  await page.getByRole('option', { name: /square/ }).first().click()
+  await putFrame(page, 'First frame', ids[0])
+  await putFrame(page, 'Last frame', ids[1])
+  // With a film made the frames are small.
+  await form.getByLabel('Prompt', { exact: true }).fill('one square follows the other')
+  await form.getByRole('button', { name: 'Generate 1 video' }).click()
+  await expect(page.getByText('No videos yet')).toHaveCount(0)
+  await settled(request)
+  const slots = page.locator('[data-frame-slot]')
+  await expect(slots).toHaveCount(2)
+  // The words of the page as they are in Russian, the longest of the three languages.
+  for (const words of [['Last frame', 'Change'], ['Последний кадр', 'Изменить'], ['Ключевой кадр 12', 'Изменить']]) {
+    for (const at of [0, 1]) {
+      const shown = await slots.nth(at).evaluate((slot, [name, change]) => {
+        const label = [...slot.querySelectorAll('span')].find((one) => one.textContent)!
+        const buttons = [...slot.querySelectorAll('button')]
+        label.textContent = name
+        buttons[0].textContent = change
+        const box = (one: Element) => one.getBoundingClientRect()
+        const [frame, own] = [box(slot), box(label)]
+        return buttons.map(box).map((one) => ({ apart: one.left >= own.right || one.top >= own.bottom, inside: one.right <= frame.right && one.left >= frame.left }))
+      }, words)
+      expect(shown, `${words[0]}, frame ${at + 1}`).toEqual([{ apart: true, inside: true }, { apart: true, inside: true }])
+    }
+  }
+})

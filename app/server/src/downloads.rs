@@ -752,7 +752,33 @@ pub(crate) fn downloads_folder() -> Option<PathBuf> {
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    {
+        let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|given| given.is_absolute()).unwrap_or_else(|| home.join(".config"));
+        let dirs = std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
+        if let Some(moved) = named_downloads(&dirs, &home).filter(|moved| moved.is_dir()) {
+            return Some(moved);
+        }
+    }
     Some(home.join("Downloads"))
+}
+
+/// The Downloads a Linux desktop names in `user-dirs.dirs`: translated (`~/Загрузки`) or moved.
+/// The home folder itself stands there for "none".
+#[cfg(any(test, target_os = "linux"))]
+fn named_downloads(dirs: &str, home: &Path) -> Option<PathBuf> {
+    let said = dirs.lines().rev().find_map(|line| line.trim().strip_prefix("XDG_DOWNLOAD_DIR=")?.trim().strip_prefix('"')?.strip_suffix('"'))?;
+    let mut plain = String::new();
+    let mut signs = said.chars();
+    while let Some(sign) = signs.next() {
+        plain.extend(if sign == '\\' { signs.next() } else { Some(sign) });
+    }
+    let whole = match plain.strip_prefix("$HOME") {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => home.join(rest.trim_matches('/')),
+        _ if plain.starts_with('/') => PathBuf::from(plain),
+        _ => return None,
+    };
+    (whole != home && whole != home.join("")).then_some(whole)
 }
 
 /// What a version says put beside a model that is here, only where it is missing: whether
@@ -839,6 +865,21 @@ async fn preview(version: &Value, stem: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [SHELL-022] A translated or moved Downloads of a Linux desktop.
+    #[test]
+    fn the_downloads_a_linux_desktop_names() {
+        let home = Path::new("/home/a");
+        let of = |line: &str| named_downloads(&format!("# made by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Desk\"\n{line}\n"), home);
+        assert_eq!(of("XDG_DOWNLOAD_DIR=\"$HOME/\u{417}\u{430}\u{433}\u{440}\u{443}\u{437}\u{43a}\u{438}\""), Some(home.join("\u{417}\u{430}\u{433}\u{440}\u{443}\u{437}\u{43a}\u{438}")));
+        assert_eq!(of("  XDG_DOWNLOAD_DIR=\"/data/my \\\"new\\\" files\""), Some(PathBuf::from("/data/my \"new\" files")));
+        // The last one counts, as in a shell.
+        assert_eq!(of("XDG_DOWNLOAD_DIR=\"/one\"\nXDG_DOWNLOAD_DIR=\"/two\""), Some(PathBuf::from("/two")));
+        for none in ["", "#XDG_DOWNLOAD_DIR=\"/one\"", "XDG_DOWNLOAD_DIR=\"$HOME/\"", "XDG_DOWNLOAD_DIR=\"$HOME\"", "XDG_DOWNLOAD_DIR=\"$HOMEless\"",
+                     "XDG_DOWNLOAD_DIR=\"files\"", "XDG_DOWNLOAD_DIR=/bare", "XDG_DOWNLOAD_DIR=\""] {
+            assert_eq!(of(none), None, "{none:?}");
+        }
+    }
 
     #[test]
     fn where_the_rest_of_a_file_begins() {

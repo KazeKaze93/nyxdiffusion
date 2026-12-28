@@ -70,9 +70,10 @@ function FromModelScope({ kit, failed = false, busy, onPress, className }: { kit
       <Button variant="outline" size="sm" disabled={busy} onClick={onPress}><Download aria-hidden /> {t('Download from ModelScope')}</Button>
       <p>
         {failed && <>{t('Hugging Face did not answer.')} </>}
-        {t('The same files are on ModelScope, a site of Alibaba in China. It will see your internet address and which files you take. Each file is checked against the published checksum; your tokens are not sent.')}
+        {t('The same files are on ModelScope, a site of Alibaba in China. It will see your internet address, the name of this program, which files you take and when. Using the site counts as accepting its terms; they say that it is meant for mainland China, and that anywhere else it is at your own risk. Each file is checked against the published checksum; your tokens are not sent.')}
         {packages && <> {t('Its Python packages still come from PyPI and GitHub.')}</>}{' '}
-        <a href="https://modelscope.cn/protocol/Terms-and-Condition" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t('Terms of ModelScope')}</a>
+        <a href="https://modelscope.cn/protocol/%E7%94%A8%E6%88%B7%E5%8D%8F%E8%AE%AE" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t('Terms of ModelScope (in Chinese)')}</a>{' · '}
+        <a href="https://modelscope.cn/protocol/%E9%9A%90%E7%A7%81%E6%94%BF%E7%AD%96" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t('Privacy policy (in Chinese)')}</a>
       </p>
     </div>
   )

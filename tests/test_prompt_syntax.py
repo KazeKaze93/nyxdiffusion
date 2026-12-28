@@ -115,6 +115,31 @@ class StepsTest(unittest.TestCase):
         self.assertEqual(made["positive"][1]["timestep_start"], 2.5)
         self.assertEqual(made["negative"], [{"cross_attn": "n"}])
 
+    def test_a_share_of_its_own_beside_the_steps_holds_too(self):
+        """[GEN-083] A reference read from a share on, with words that change over the steps: the
+        core takes the share in place of the steps, and both texts led at once."""
+        def cond(steps, *share):
+            return {ps.STEPS_KEY: steps, "start_percent": share[0], "end_percent": share[1]}
+
+        class Guider(object):
+            model_options = {"transformer_options": {}}
+            conds = {"positive": [cond((0.0, 0.5), 0.0, 0.25), cond((0.5, 1.0), 0.0, 0.25), cond((0.0, 0.5), 0.25, 1.0), cond((0.5, 1.0), 0.25, 1.0)]}
+
+            class model_patcher(object):
+                @staticmethod
+                def get_model_object(name):
+                    return type("S", (), {"percent_to_sigma": staticmethod(lambda share: 4.0 * (1.0 - share))})
+
+        class Executor(object):
+            class_obj = Guider()
+
+            def __call__(self, *args, **kwargs):
+                return self.class_obj.conds
+
+        made = ps.place_steps(Executor(), None, None, None, [4.0, 3.0, 2.0, 1.0, 0.0])["positive"]
+        self.assertFalse(any("start_percent" in one or "end_percent" in one for one in made))
+        self.assertEqual([(one.get("timestep_start"), one.get("timestep_end")) for one in made], [(None, 3.0), (3.0, 2.5), (2.5, None)])
+
 
 class NegPipTest(unittest.TestCase):
     def test_targets_are_sd_webui_negpips(self):

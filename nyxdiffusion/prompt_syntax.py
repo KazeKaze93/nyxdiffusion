@@ -689,6 +689,31 @@ def encode(clip, text, steps, cutoff=None):
     return made
 
 
+def crossed(base, others):
+    # type: (Any, Sequence[Any]) -> List[Tuple[Any, Dict[str, Any], List[Any]]]
+    """The words of a base and of what goes with it (the regions), each a conditioning with
+    texts over the steps of its own, cut into stretches where none of them changes: [(tensor,
+    extra, [the entry of each other, None for one without words])], extra marked with the
+    stretch."""
+    def span(extra):
+        return extra.get(STEPS_KEY, (0.0, 1.0))
+
+    made = []
+    for tensor, extra in base:
+        start, stop = span(extra)
+        cuts = {start, stop}
+        for one in others:
+            cuts.update(cut for entry in one or [] for cut in span(entry[1]) if start < cut < stop)
+        cuts = sorted(cuts)
+        for since, until in zip(cuts, cuts[1:]):
+            mine = dict(extra)
+            if (since, until) != (0.0, 1.0):
+                mine[STEPS_KEY] = (since, until)
+            made.append((tensor, mine, [next(entry for entry in one if span(entry[1])[0] <= since < span(entry[1])[1]) if one else None
+                                        for one in others]))
+    return made
+
+
 def has_steps(conditioning):
     # type: (Any) -> bool
     return any(STEPS_KEY in one[1] for one in (conditioning or []))
@@ -920,10 +945,24 @@ def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs)
             if found is None:
                 continue
             cond = dict(cond)
-            if found[0] is not None:
-                cond["timestep_start"] = found[0]
-            if found[1] is not None:
-                cond["timestep_end"] = found[1]
+            since, until = found
+            if "start_percent" in cond or "end_percent" in cond:
+                # A share of its own beside its steps (a reference read from a share on): both
+                # hold. The core would take that share in place of the steps.
+                sampling = guider.model_patcher.get_model_object("model_sampling")
+                first, end = cond.pop("start_percent", 0.0), cond.pop("end_percent", 1.0)
+                if first > 0.0:
+                    first = float(sampling.percent_to_sigma(first))
+                    since = first if since is None else min(since, first)
+                if 0.0 < end < 1.0:
+                    end = float(sampling.percent_to_sigma(end))
+                    until = end if until is None else max(until, end)
+                if since is not None and until is not None and since <= until:
+                    continue
+            if since is not None:
+                cond["timestep_start"] = since
+            if until is not None:
+                cond["timestep_end"] = until
             kept.append(cond)
         guider.conds[kind] = kept
     return executor(noise, latent_image, sampler, sigmas, *args, **kwargs)

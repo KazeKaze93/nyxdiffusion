@@ -6392,7 +6392,8 @@
   "Hugging Face has no such thing.": "На Hugging Face такого нет.",
   "Hugging Face is limiting requests. Try again in a minute.": "Hugging Face временно ограничивает число запросов. Повторите через минуту.",
   "Posting to Civitai works only with Civitai's own address.": "Публикация на Civitai работает только с собственным адресом Civitai.",
-  "Terms of ModelScope": "Условия ModelScope",
+  "Terms of ModelScope (in Chinese)": "Условия ModelScope (на китайском)",
+  "Privacy policy (in Chinese)": "Политика конфиденциальности (на китайском)",
   "The key was not checked: it goes only to Civitai, and another address is set.": "Ключ не проверен: он отправляется только на Civitai, а сейчас задан другой адрес.",
   "The token was not checked: it goes only to Hugging Face, and another address is set.": "Токен не проверен: он отправляется только на Hugging Face, а сейчас задан другой адрес.",
   "This model needs your token, and the token goes only to Hugging Face. It cannot be fetched from another address.": "Этой модели нужен ваш токен, а токен отправляется только на Hugging Face. С другого адреса её не скачать.",
@@ -6405,7 +6406,7 @@
   "Download from ModelScope": "Скачать с ModelScope",
   "There is no such source of models.": "Такого источника моделей нет.",
   "These models are not on ModelScope.": "Этих моделей нет на ModelScope.",
-  "The same files are on ModelScope, a site of Alibaba in China. It will see your internet address and which files you take. Each file is checked against the published checksum; your tokens are not sent.": "Те же файлы есть на ModelScope, китайском сайте компании Alibaba. Он увидит ваш IP-адрес и какие файлы вы скачиваете. Каждый файл сверяется с опубликованной контрольной суммой; ваши токены туда не отправляются.",
+  "The same files are on ModelScope, a site of Alibaba in China. It will see your internet address, the name of this program, which files you take and when. Using the site counts as accepting its terms; they say that it is meant for mainland China, and that anywhere else it is at your own risk. Each file is checked against the published checksum; your tokens are not sent.": "Те же файлы есть на ModelScope, китайском сайте компании Alibaba. Он увидит ваш IP-адрес, название этой программы, какие файлы вы скачиваете и когда. Пользоваться сайтом значит принять его условия; в них сказано, что он предназначен для материкового Китая, а в других странах им пользуются на свой риск. Каждый файл сверяется с опубликованной контрольной суммой; ваши токены туда не отправляются.",
   "Effect follows": "Следует за",
   "Effect strength": "Сила",
   "Effect to the music": "Эффект под музыку",
@@ -6427,6 +6428,7 @@
   "The effect's strength is 0 to 100%.": "Сила эффекта: от 0 до 100%.",
   "Letters no font has are left out on pages: {0}": "Знаки, которых нет ни в одном шрифте, пропущены на страницах: {0}",
   "No font on this computer has letters for {0}: they are left out of the picture.": "Знаков {0} нет ни в одном шрифте этого компьютера: на картинке они пропущены.",
-  "The font \"{0}\" has no letters for {1}: they are drawn in \"{2}\".": "В шрифте «{0}» нет знаков {1}: они нарисованы шрифтом «{2}»."
+  "The font \"{0}\" has no letters for {1}: they are drawn in \"{2}\".": "В шрифте «{0}» нет знаков {1}: они нарисованы шрифтом «{2}».",
+  "Stops this picture half-way. It will wait again, and the folder is paused.": "Прерывает эту картинку на середине. Она снова встанет в очередь, а папка — на паузу."
  }
 }
