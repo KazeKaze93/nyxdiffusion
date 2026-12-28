@@ -957,6 +957,8 @@ test('[LETTER-040] a whole comic is copied and deleted, and Undo brings it back 
 })
 
 test('[LETTER-041] the first comic with nothing on its page does not stay in the list', async ({ page }) => {
+  // One of that name with pages, left by another file, is not the first comic.
+  await page.request.post('/nyxdiffusion/letter/comic/bin', { data: { project: 'comic' } })
   await comic(page, 'comic')
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
   await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')

@@ -38,7 +38,12 @@ pub fn delete(paths: &[PathBuf], bin: bool) -> Vec<PathBuf> {
     if let Some(folder) = stand_in().filter(|_| bin) {
         let _ = std::fs::create_dir_all(&folder);
         for path in paths {
-            let _ = std::fs::rename(path, folder.join(path.file_name().unwrap_or_default()));
+            let place = folder.join(path.file_name().unwrap_or_default());
+            if place.is_dir() {
+                // An older folder of that name (a comic) makes room: the bin takes both.
+                let _ = std::fs::rename(&place, folder.join(crate::new_id()));
+            }
+            let _ = std::fs::rename(path, place);
         }
     } else if bin {
         #[cfg(windows)]

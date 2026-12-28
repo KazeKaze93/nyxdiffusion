@@ -184,7 +184,7 @@ test('[LIB-035] the menu of a picture deletes in Results and in the library; tha
   await open(page)
   await results(page)
   const menu = page.locator('[data-picture-menu]')
-  await page.getByRole('contentinfo').or(page.locator('footer')).locator('button[aria-haspopup="dialog"]').first().click({ button: 'right' })
+  await page.locator('footer button').filter({ has: page.locator(`img[src*="${one}/"]`) }).first().click({ button: 'right' })
   await expect(menu.getByRole('menuitem', { name: 'Remove from tray' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Delete' })).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -298,7 +298,9 @@ test('[LIB-037] what the bin does not take is asked about apart, of a picture an
 })
 
 test('[LIB-038] work on it that was not kept is named first, and one deleted leaves Fix', async ({ page, request }) => {
-  const [one] = await pictures(request, 1, 'work')
+  const [other, one] = await pictures(request, 2, 'work')
+  // With another one on the tray, which Fix goes on to.
+  await mark(request, other, { picked: true })
   await mark(request, one, { picked: true })
   await toLibrary(page)
   await tile(page, one).hover()
@@ -330,6 +332,7 @@ test('[LIB-038] work on it that was not kept is named first, and one deleted lea
   await undo(page).click()
   await expect.poll(async () => (await found(request)).pictures.some((each: { id: string }) => each.id === one)).toBe(true)
   await mark(request, one, { picked: false })
+  await mark(request, other, { picked: false })
 })
 
 test('[LIB-039] a picture of an old batch opens with all a new one has, by the buttons and by the keys', async ({ page, request }) => {

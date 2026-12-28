@@ -128,10 +128,12 @@ function ended(answers: Deleted[], { ids, then }: Pick<Asked, 'ids' | 'then'>, w
   then?.(gone)
   void shownAnew().then(() => {
     // Fix and Letter on a picture that is gone: the next of the tray, or the results.
-    const { station, fixing, tray, goTo, closeFix } = useStore.getState()
+    const { station, fixing, tray, goTo, closeFix, viewing, error, notice, noticeUndo } = useStore.getState()
     if ((station !== 'fix' && station !== 'letter') || !fixing || !set.has(fixing)) return
     if (tray.length) goTo(station)
     else closeFix()
+    // Going on takes away neither what was said, with its Undo, nor the large view over it.
+    useStore.setState({ viewing, error, notice, noticeUndo })
   })
 }
 
