@@ -77,11 +77,15 @@ export function soundParameters(sound: Picture) {
   ])].join('\n')
 }
 
+/** The answer of the library for a picture, video or sound. Never the browser's own copy: the address
+ * of a small picture is kept for good, and one deleted since would be answered as if it were here. */
+export const askLibrary = (id: string) => fetch(api.imageUrl(id, 'thumb'), { cache: 'no-store' })
+
 /** Which of the pictures, videos and sounds named by id are gone from the library. One that cannot
  * be asked for now counts as here. */
 export async function goneOf(ids: (string | undefined)[]): Promise<Set<string>> {
   const asked = [...new Set(ids.filter((id): id is string => !!id))]
-  const there = await Promise.all(asked.map((id) => fetch(api.imageUrl(id, 'thumb')).then((answer) => answer.status !== 404, () => true)))
+  const there = await Promise.all(asked.map((id) => askLibrary(id).then((answer) => answer.status !== 404, () => true)))
   return new Set(asked.filter((_, index) => !there[index]))
 }
 
