@@ -874,7 +874,7 @@ mod tests {
         assert_eq!(wrap("x", 1, 100), "x");
     }
 
-    /// [VIDEO-060] Chinese, Japanese and Korean titles went past both sides of the picture.
+    /// [VIDEO-066] Chinese, Japanese and Korean titles went past both sides of the picture.
     #[test]
     fn titles_in_signs_as_wide_as_high_fit_the_picture() {
         // 0.9 x 400 / 20 = 18 signs a line, text without spaces broken where the line ends.
