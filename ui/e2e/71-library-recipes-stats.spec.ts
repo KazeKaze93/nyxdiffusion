@@ -289,6 +289,7 @@ test('an imported recipe says what is here and what is missing; a checkpoint is 
     buffer: Buffer.from(JSON.stringify({ kind: 'nyxdiffusion-recipe', name, request: { prompt: 'a park <lora:not_here_at_all:0.8>', model, steps: 20, cards: [] } })),
   })
   await page.locator('aside input[type="file"]').setInputFiles(file('From a friend', 'folder/unknownXL.safetensors'))
+  await page.getByRole('dialog', { name: 'Recipe from a file' }).getByRole('button', { name: 'Save to recipes' }).click()
   const needs = card(page, 'From a friend').getByRole('region', { name: 'What it needs' })
   await expect(needs).toContainText('2 of 2 files are missing here')
   await expect(needs.locator('[data-need="missing"]')).toHaveCount(2)

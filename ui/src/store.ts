@@ -213,7 +213,13 @@ interface State {
   useRecipe: (id: string, parts?: RecipePart[]) => Promise<void>
   renameRecipe: (id: string, name: string, note: string) => Promise<void>
   deleteRecipe: (id: string) => Promise<void>
-  importRecipe: (file: File) => Promise<void>
+  /** The recipe file whose window is open; `at` tells one opening from the next. */
+  openedRecipe: { file: File; at: number } | null
+  openRecipe: (file: File) => void
+  /** The recipe kept from a file last: it is unfolded, with all of its files named. */
+  arrivedRecipe: string
+  /** Keeps an opened recipe with what was chosen in place of its missing files, and uses it, all of it or `parts`. */
+  takeRecipe: (file: File, changes: { kind: string; name: string; to?: string }[], use: boolean, parts?: RecipePart[]) => Promise<boolean>
   /** The axes of the next sheet of the Compare station. */
   axisX: AxisForm
   axisY: AxisForm
@@ -1846,9 +1852,7 @@ ${one.name}`, one])) } }))
 
     copyRecipe: async (recipe) => {
       try {
-        const whole = await (await fetch(api.recipeFileUrl(recipe.id))).json()
-        const file = new File([JSON.stringify({ ...whole, name: t('{0} (copy)', recipe.name).slice(0, 80) })], 'recipe.json', { type: 'application/json' })
-        const { recipes } = await api.importRecipe(file)
+        const { recipes } = await api.copyRecipe(recipe.id, t('{0} (copy)', recipe.name).slice(0, 80))
         set({ recipes, error: '', notice: '' })
       } catch (error) {
         fail(error)
@@ -1874,8 +1878,8 @@ ${one.name}`, one])) } }))
 
     useRecipe: async (id, parts) => {
       try {
-        const { recipe, request, finish, axes, notes } = await api.useRecipe(id)
-        // A recipe holds no reference images, and an old one may miss a list the page counts on.
+        const { recipe, request, finish, axes, notes } = await api.useRecipe(id, parts)
+        // An old one may miss a list the page counts on.
         const whole = await withChips({ ...request, negative: request.negative ?? '', cards: request.cards ?? [], refs: request.refs ?? [], controls: request.controls ?? [] })
         const now = get()
         const held = recipe.parts ?? RECIPE_PARTS
@@ -1917,12 +1921,25 @@ ${one.name}`, one])) } }))
       }
     },
 
-    importRecipe: async (file) => {
+    openedRecipe: null,
+    arrivedRecipe: '',
+    openRecipe: (file) => set({ openedRecipe: { file, at: Date.now() }, error: '', notice: '' }),
+    takeRecipe: async (file, changes, use, parts) => {
       try {
         const { recipe, recipes } = await api.importRecipe(file)
-        set({ recipes, station: 'recipes', error: '', notice: t('Imported the recipe “{0}”.', recipe.name) })
+        set({ recipes, arrivedRecipe: recipe.id })
+        for (const { name, to } of changes.filter((one) => one.to)) set({ recipes: (await api.recipeModel(recipe.id, name, to!)).recipes })
+        const accept = changes.filter((one) => !one.to).map(({ kind, name }) => ({ kind, name }))
+        if (accept.length) set({ recipes: (await api.recipeModel(recipe.id, '', '', accept)).recipes })
+        if (!use) set({ station: 'recipes', error: '', notice: t('Imported the recipe “{0}”.', recipe.name) })
+        else {
+          set({ error: '' })
+          await get().useRecipe(recipe.id, parts)
+        }
+        return !get().error
       } catch (error) {
         fail(error)
+        return false
       }
     },
 

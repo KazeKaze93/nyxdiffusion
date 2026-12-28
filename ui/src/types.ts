@@ -836,6 +836,75 @@ export interface Recipe {
   axes?: { x?: AxisForm; y?: AxisForm; z?: AxisForm }
   /** What it holds; absent: everything (recipes made before there was a choice). */
   parts?: RecipePart[]
+  /** The author's example, beside the recipe (`/recipes/{id}/example`). */
+  example?: { width: number; height: number; adult?: boolean }
+  /** The sha256 of the file it was taken in from. */
+  from_file?: string
+  /** The files it works with and which of them are here; absent while the engine is away. */
+  needs?: RecipeFile[]
+}
+
+/** A model file of a recipe, and where it stands on this computer. */
+export interface RecipeFile {
+  kind: 'checkpoint' | 'lora' | 'vae' | 'controlnet' | 'upscaler'
+  name: string
+  size: number | null
+  sha256: string
+  page: { site: 'civitai'; model: number; version: number } | { site: 'huggingface'; repo: string; file: string } | null
+  /** `unread`: files of its size were not compared; `other`: another file has its name. */
+  state: 'here' | 'unread' | 'other' | 'missing' | 'reading'
+  /** With `unread`: one has its name too, and it is used. */
+  local?: boolean
+  /** The file here, where its name is another. */
+  as?: string
+  byName: boolean
+  /** How many files that may be it were not compared. */
+  unread: number
+  done?: number
+  total?: number
+  at?: number
+  of?: number
+}
+
+/** What is taken in place of a file that is missing: another checkpoint, or (without `to`) the
+ * one of the same name that is here. */
+export interface RecipeChange {
+  to?: string
+}
+
+/** A recipe file as it was read; nothing of it is kept. */
+export interface RecipeRead {
+  recipe: Recipe
+  /** What of a file of a newer version is not understood; null for one that is known whole. */
+  newer: string[] | null
+  broken: boolean
+  lost: number
+  example: { width: number; height: number; size: number; adult?: boolean; picture: string } | null
+  inputs: { for: string; at: number; picture: string }[]
+}
+
+/** The very file on Civitai, by its sha256. */
+export interface RecipeFound {
+  model: number
+  version: number
+  name: string
+  file: number | null
+  size: number | null
+  safe: boolean
+}
+
+export type HandoutExample = { own?: true; picture?: string; token?: string }
+
+/** What a recipe's file would hold now. */
+export interface Handout {
+  name: string
+  size: number
+  tooLarge: boolean
+  reading: boolean
+  files: (Pick<RecipeFile, 'kind' | 'name' | 'page' | 'done' | 'total'> & { size?: number; sha256?: string; state: 'ready' | 'reading' | 'unknown' })[]
+  inputs: { for: string; at: number; what: string; size: number; picture: string; chosen: boolean }[]
+  example: { width: number; height: number; size: number } | null
+  token?: string
 }
 export type RecipePart = 'prompt' | 'styles' | 'model' | 'settings' | 'seed' | 'finish' | 'axes'
 
@@ -1385,6 +1454,8 @@ export interface CivitaiDownload {
   kind: FileKind | 'fonts' | 'hdris' | 'kit'
   /** The model here it takes the place of. */
   replaces?: { kind: ModelKind; file: string }
+  /** The sha256 it was asked for by (a file of a recipe). */
+  sha256?: string
   /** What was asked for of a Civitai version: its file and the folder inside that of the kind. */
   again?: { file: number; folder: string }
   /** The set of models this file is fetched for (kind 'kit'). */

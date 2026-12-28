@@ -22,11 +22,19 @@ from . import detail
 from .cards import named as cards_named
 from .shared import settled
 
-VERSION = 1
+# Version 2 may hold an example picture, the model files it was made with (their sha256) and the
+# pictures it was made from: the app's server reads those (recipes.rs), here they are only kept.
+VERSION = 2
 MARK = "nyxdiffusion-recipe"
 # Recipes saved before the rename (NyxxWorks) carry this mark: still taken in.
 OLD_MARK = "nyxxworks-recipe"
-MAX_FILE = 512 * 1024
+MAX_FILE = 4 * 1024 * 1024
+MAX_FILES, MAX_INPUTS = 64, 8
+FILE_KINDS = ("checkpoint", "lora", "vae", "controlnet", "upscaler")
+INPUTS = ("controls", "masks", "refs")
+REPO = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,95}/[A-Za-z0-9_-][A-Za-z0-9._-]{0,95}\Z")
+REPO_FILE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9 ._-]*(/[A-Za-z0-9_-][A-Za-z0-9 ._-]*)*\Z")
+SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
 MAX_NAME, MAX_NOTE, MAX_TEXT, MAX_FIELD = 80, 600, 20000, 200
 MAX_CARDS = 200
 NUMBERS = ("width", "height", "steps", "cfg", "seed", "count", "shift")
@@ -55,6 +63,68 @@ def _text(value, limit):
 
 def _number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value else None
+
+
+def _whole(value, most):
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= most else None
+
+
+def bare(name):
+    # type: (str) -> str
+    """A file's name without the folders before it, of this system or another; "" for none."""
+    name = re.split(r"[/\\]", name)[-1]
+    if re.match(r"[A-Za-z]:", name):
+        name = name[2:]
+    return "" if name in (".", "..") else name
+
+
+def _page(given):
+    """The page a file is on, by numbers and names alone: an address is never taken from a recipe."""
+    if not isinstance(given, dict):
+        return None
+    if given.get("site") == "civitai":
+        model, version = _whole(given.get("model"), 1 << 53), _whole(given.get("version"), 1 << 53)
+        return {"site": "civitai", "model": model, "version": version} if model and version else None
+    if given.get("site") == "huggingface":
+        repo, name = given.get("repo"), given.get("file")
+        if isinstance(repo, str) and REPO.match(repo) and isinstance(name, str) and len(name) <= 300 and REPO_FILE.match(name):
+            return {"site": "huggingface", "repo": repo, "file": name}
+    return None
+
+
+def _files(given):
+    """The model files a recipe was made with: their kind, bare name, size, sha256 and page."""
+    files = []
+    for file in given if isinstance(given, list) else []:
+        if not isinstance(file, dict) or not isinstance(file.get("kind"), str) or file["kind"] not in FILE_KINDS:
+            continue
+        name = "".join(c for c in bare(file["name"] if isinstance(file.get("name"), str) else "") if c >= " ")[:MAX_FIELD]
+        if not name:
+            continue
+        one = {"kind": file["kind"], "name": name}
+        if _whole(file.get("size"), 1 << 53) is not None:
+            one["size"] = file["size"]
+        sha = file["sha256"] if isinstance(file.get("sha256"), str) else ""
+        if len(sha) == 64 and SHA256.match(sha.lower()):
+            one["sha256"] = sha.lower()
+        page = _page(file.get("page"))
+        if page:
+            one["page"] = page
+        files.append(one)
+        if len(files) >= MAX_FILES:
+            break
+    return files
+
+
+def _extra(key, value):
+    """Whether an extra is of the kind the request has: a list of units, or a table."""
+    if not value:
+        return False
+    if key in ("controls", "refs"):
+        return isinstance(value, list) and all(isinstance(one, dict) for one in value)
+    if not isinstance(value, dict):
+        return False
+    return key not in ("mix", "switch") or (isinstance(value.get("model"), str) and len(value["model"]) <= MAX_FIELD)
 
 
 def clean(given):
@@ -97,7 +167,7 @@ def clean(given):
     kept["cards"] = cards
     for key in EXTRAS:
         value = request.get(key)
-        if isinstance(value, (dict, list)) and value and len(json.dumps(value)) <= (MAX_REGIONS if key == "regions" else MAX_EXTRA):
+        if _extra(key, value) and len(json.dumps(value)) <= (MAX_REGIONS if key == "regions" else MAX_EXTRA):
             kept[key] = value
     recipe["request"] = kept
     look = given.get("look")
@@ -138,6 +208,23 @@ def clean(given):
                         forms[key][more] = form[more][:MAX_FIELD]
         if forms:
             recipe["axes"] = forms
+    if isinstance(given.get("app"), str):
+        recipe["app"] = given["app"][:40]
+    files = _files(given.get("files"))
+    if files:
+        recipe["files"] = files
+    # Of the pictures only what they are: the pictures themselves lie beside the recipe.
+    example = given.get("example")
+    if isinstance(example, dict) and _whole(example.get("width"), 4096) and _whole(example.get("height"), 4096):
+        recipe["example"] = {"width": example["width"], "height": example["height"]}
+        if example.get("adult") is True:
+            recipe["example"]["adult"] = True
+    inputs = [{"for": one["for"], "at": one["at"]} for one in (given["inputs"] if isinstance(given.get("inputs"), list) else [])
+              if isinstance(one, dict) and isinstance(one.get("for"), str) and one["for"] in INPUTS and _whole(one.get("at"), 63) is not None][:MAX_INPUTS]
+    if inputs:
+        recipe["inputs"] = inputs
+    if isinstance(given.get("from_file"), str) and SHA256.match(given["from_file"]):
+        recipe["from_file"] = given["from_file"]  # the sha256 of the file it was taken in from
     return recipe
 
 

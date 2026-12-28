@@ -29,6 +29,7 @@ import { AddonsView } from './stations/addons/AddonsView'
 import { AddonStationView } from './stations/addonstation/AddonStationView'
 import { MergeView } from './stations/merge/MergeView'
 import { SettingsView } from './stations/settings/SettingsView'
+import { RecipeReading } from './stations/recipes/RecipeReading'
 import { RecipesView } from './stations/recipes/RecipesView'
 import { StatsView } from './stations/recipes/StatsView'
 import { LibraryView } from './stations/recipes/LibraryView'
@@ -123,9 +124,8 @@ export default function App() {
       event.preventDefault()
       setOver(false)
       const dropped = Array.from(event.dataTransfer?.files ?? [])
-      // A recipe file is taken in as a recipe, a setup of the page as a setup; pictures are read
-      // first, for what they say of how they were made, and nothing is taken until a choice is
-      // made there.
+      // A setup of the page is taken in. A recipe file and pictures are read first, for what they
+      // hold, and nothing is taken until a choice is made there.
       const recipe = dropped.find((entry) => entry.name.toLowerCase().endsWith('.json'))
       const pictures = dropped.filter((entry) => entry.type.startsWith('image/'))
       if (recipe)
@@ -133,7 +133,7 @@ export default function App() {
           .text()
           .then((text) => (JSON.parse(text.replace(/^\uFEFF/, '')) as { kind?: unknown }).kind === 'nyxdiffusion-setup')
           .catch(() => false)
-          .then((setup) => (setup ? useStore.getState().importSetup(recipe) : useStore.getState().importRecipe(recipe)))
+          .then((setup) => (setup ? useStore.getState().importSetup(recipe) : useStore.getState().openRecipe(recipe)))
       if (pictures.length) void useStore.getState().readFiles(pictures)
     }
     window.addEventListener('dragover', onOver)
@@ -208,6 +208,7 @@ export default function App() {
       <Tips />
       {ready && <DraftPost />}
       {ready && <FileReading />}
+      {ready && <RecipeReading />}
       {ready && <ComicPage />}
       {ready && <Collage />}
     </div>

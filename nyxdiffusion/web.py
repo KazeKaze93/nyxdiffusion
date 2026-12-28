@@ -2865,7 +2865,8 @@ class Works(object):
             given = json.loads(data.decode("utf-8-sig"))
         except (ValueError, UnicodeDecodeError):
             return 400, {"error": "That file is not a recipe."}
-        saved = self.recipes.save(given) if isinstance(given, dict) else None
+        # Its pictures are read by the app's server alone (shared_pictures.rs).
+        saved = self.recipes.save(dict(given, from_file=hashlib.sha256(data).hexdigest())) if isinstance(given, dict) else None
         if saved is None:
             return 400, {"error": "That file is not a recipe."}
         return 200, {"recipe": saved, "recipes": self.recipes.list()}
