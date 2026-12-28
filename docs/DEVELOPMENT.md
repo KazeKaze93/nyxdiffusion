@@ -33,6 +33,10 @@ NyxDiffusion's own Python is made by `app/src-tauri/src/python.rs` in `Engine/py
 
 The root is the folder of the program, or `NYXDIFFUSION_ROOT` when set; in a debug build the repository. Under it: `settings.toml`, `Library` (the data folder, with `styles` and `style_grid`; elsewhere when `library-place.json` says so, see `app/server/src/moving.rs`), `Engine` (the Python, the core's paths file, its output, input, temp and user folders under `comfy`, `preprocessors`, `textfix`, `gguf`, `turbo`, and `extra_model_paths.yaml`, a ComfyUI's own copied once on the first start, whose folders of models the engine reads too) and `Logs` (`shell.log`, `engine.log`, and `engine.1.log` to `engine.4.log`, the four runs before). To try the app without touching your own library, set `NYXDIFFUSION_ROOT` to an empty folder. To watch the window's page, set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` and open `http://127.0.0.1:9333`.
 
+## Without the window
+
+`python launch.py` in the root starts the server and the engine without the desktop window and prints the page's address (`http://127.0.0.1:8290/`) when both answer; Stability Matrix's package starts it so. The Python that runs it needs the packages of `app/python/python.lock`. The Rust server and the built page are not in the repository: the script fetches them from the release of its version, `NyxDiffusion_<version>_server_windows-x64.zip` or `..._linux-x64.tar.gz`, checks the file against `SHA256SUMS` and unpacks it into `Engine/server`. `node scripts/pack-server.mjs` in `app` makes that archive, from the same list of files as the installer and `nyxd-serve`; what has to be built before it stands at its top, and `python launch.py --from FILE` takes one that is on the disk. There is no updater in it: another version is another checkout.
+
 ## The page without the app
 
 ```
