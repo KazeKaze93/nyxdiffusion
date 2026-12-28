@@ -146,6 +146,57 @@ class FetchTest(LaunchCase):
         self.fetch()
         self.assertEqual(self.servers(), [self.number])
 
+    def files(self, folder):
+        found = {}
+        for where, _, names in os.walk(folder):
+            for name in names:
+                with open(os.path.join(where, name), "rb") as handle:
+                    found[os.path.relpath(os.path.join(where, name), folder)] = handle.read()
+        return found
+
+    def test_the_copy_that_runs_stays_whole(self):
+        """[LAUNCH-002] --from with the version that runs deleted its files up to the program that
+        is held, and the page and the engine were gone from under it."""
+        folder = self.fetch(self.path)
+        program = launch.server_in(folder)
+        windows = os.name == "nt"
+        shutil.copyfile(os.path.join(os.environ["SystemRoot"], "System32", "cmd.exe") if windows else "/bin/sh", program)
+        os.chmod(program, 0o755)
+        before = self.files(folder)
+        # Its input stays open, so it waits.
+        running = subprocess.Popen([program, "/c", "pause"] if windows else [program, "-c", "read x"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        try:
+            with self.assertRaises(launch.Trouble) as told:
+                self.fetch(self.path)
+            self.assertIn("is NyxDiffusion running from it?", str(told.exception))
+            self.assertIsNone(running.poll())
+            self.assertEqual(self.files(folder), before)
+            self.assertEqual(os.listdir(os.path.dirname(folder)), [self.number], "nothing is left beside it")
+        finally:
+            running.kill()
+            running.communicate()
+        self.assertEqual(self.fetch(self.path), folder)
+        self.assertNotEqual(self.files(folder), before, "stopped, it is replaced")
+        self.assertEqual(os.listdir(os.path.dirname(folder)), [self.number])
+
+    def test_the_old_copy_comes_back_when_the_new_one_cannot_take_its_place(self):
+        """[LAUNCH-002] Also when the start stopped between the two."""
+        folder = self.fetch(self.path)
+        before, rename = self.files(folder), os.rename
+
+        def refuses(one, other):
+            if one.endswith(".new"):
+                raise PermissionError("held")
+            rename(one, other)
+
+        with mock.patch.object(launch.os, "rename", refuses), self.assertRaises(launch.Trouble):
+            self.fetch(self.path)
+        self.assertEqual(self.files(folder), before)
+        os.rename(folder, folder + ".old")
+        os.remove(self.path)
+        self.assertEqual(self.fetch(), folder, "nothing is asked of the net")
+        self.assertEqual(self.files(folder), before)
+
     def test_a_server_unpacked_halfway_is_fetched_anew(self):
         self.write("Engine/server/%s/nyxdiffusion/engine.py" % self.number, "half")
         self.write("Engine/server/%s.new/rest" % self.number, "half")
