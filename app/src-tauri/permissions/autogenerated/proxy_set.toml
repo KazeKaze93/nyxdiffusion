@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-proxy-set"
+description = "Enables the proxy_set command without any pre-configured scope."
+commands.allow = ["proxy_set"]
+
+[[permission]]
+identifier = "deny-proxy-set"
+description = "Denies the proxy_set command without any pre-configured scope."
+commands.deny = ["proxy_set"]

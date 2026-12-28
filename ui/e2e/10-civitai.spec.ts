@@ -115,8 +115,10 @@ test('criterion 1: Civitai in the top bar; LoRAs on; the filters go to the searc
   await expect(side.getByRole('button', { name: 'Download' })).toBeVisible()
 })
 
-test('tiles and examples load a small copy from Civitai, a video a still frame, never the original', async ({ page }) => {
+test('[NET-011] tiles and examples load a small copy from Civitai, a video a still frame, never the original', async ({ page }) => {
   const base = 'https://image.civitai.com/key/0a1b'
+  // By way of the app's server, which knows the proxy that was set.
+  const by = (url: string) => `/nyxdiffusion/outside?url=${encodeURIComponent(url)}`
   const asked: URLSearchParams[] = []
   await civitai(page, asked)
   await page.route('**/nyxdiffusion/civitai/search?*', (route: Route) =>
@@ -129,8 +131,8 @@ test('tiles and examples load a small copy from Civitai, a video a still frame, 
   const loaded: string[] = []
   // One white pixel for every picture asked of Civitai; nothing leaves the machine.
   const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64')
-  await page.route('https://image.civitai.com/**', (route: Route) => {
-    const url = route.request().url()
+  await page.route('**/nyxdiffusion/outside?*', (route: Route) => {
+    const url = new URL(route.request().url()).searchParams.get('url')!
     loaded.push(url)
     // A playing copy: the tile's keeps loading (it stays), the example's fails.
     if (url.includes('transcode=true,width=320')) return new Promise<void>(() => undefined)
@@ -139,12 +141,12 @@ test('tiles and examples load a small copy from Civitai, a video a still frame, 
   })
   await open(page)
   await goTo(page, 'Catalog')
-  await expect(page.getByRole('option', { name: 'Watercolor Look' }).locator('img')).toHaveAttribute('src', `${base}/width=320/1.jpeg`)
-  await expect(page.getByRole('option', { name: 'Moving Look' }).locator('img')).toHaveAttribute('src', `${base}/anim=false,transcode=true,width=320/2.mp4`)
+  await expect(page.getByRole('option', { name: 'Watercolor Look' }).locator('img')).toHaveAttribute('src', by(`${base}/width=320/1.jpeg`))
+  await expect(page.getByRole('option', { name: 'Moving Look' }).locator('img')).toHaveAttribute('src', by(`${base}/anim=false,transcode=true,width=320/2.mp4`))
   await page.getByRole('option', { name: 'Watercolor Look' }).click()
   const side = page.getByRole('complementary', { name: 'The model on Civitai' })
-  await expect(side.getByRole('button', { name: 'Example 1' }).locator('img')).toHaveAttribute('src', `${base}/width=256/3.png`)
-  await expect(side.getByRole('button', { name: 'Example 2' }).locator('img')).toHaveAttribute('src', `${base}/anim=false,transcode=true,width=256/4.webm`)
+  await expect(side.getByRole('button', { name: 'Example 1' }).locator('img')).toHaveAttribute('src', by(`${base}/width=256/3.png`))
+  await expect(side.getByRole('button', { name: 'Example 2' }).locator('img')).toHaveAttribute('src', by(`${base}/anim=false,transcode=true,width=256/4.webm`))
   await expect.poll(() => loaded.length).toBeGreaterThanOrEqual(4)
   expect(loaded.filter((url) => url.includes('original=true'))).toEqual([])
 
@@ -152,7 +154,7 @@ test('tiles and examples load a small copy from Civitai, a video a still frame, 
   const moving = page.getByRole('option', { name: 'Moving Look' })
   await expect(moving.locator('video')).toHaveCount(0)
   await moving.locator('img').hover()
-  await expect(moving.locator('video')).toHaveAttribute('src', `${base}/transcode=true,width=320/2.mp4`)
+  await expect(moving.locator('video')).toHaveAttribute('src', by(`${base}/transcode=true,width=320/2.mp4`))
   await page.getByRole('searchbox', { name: 'Search Civitai' }).hover()
   await expect(moving.locator('video')).toHaveCount(0)
   await page.getByRole('option', { name: 'Watercolor Look' }).locator('img').hover()
@@ -412,7 +414,7 @@ test('catalog: what a tile knows, the filters, a preview that fails, the page sh
   await page.route('**/nyxdiffusion/civitai/downloads', (route: Route) => route.fulfill({ json: { jobs: [{ ...JOB, model: 9 }] } }))
   let broken = true
   const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64')
-  await page.route('https://image.civitai.com/**', (route: Route) => (broken ? route.abort() : route.fulfill({ contentType: 'image/png', body: pixel })))
+  await page.route('**/nyxdiffusion/outside?*', (route: Route) => (broken ? route.abort() : route.fulfill({ contentType: 'image/png', body: pixel })))
   await open(page)
   await goTo(page, 'Catalog')
   const tile = (name: RegExp) => page.getByRole('option', { name })

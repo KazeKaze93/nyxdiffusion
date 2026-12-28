@@ -28,6 +28,10 @@ semver = "1"
 reqwest = { version = "0.13", default-features = false, features = ["socks"] }
 sha2 = "0.10"
 
+# For the tests alone: the updater's TLS, which it takes up itself in the program.
+[dev-dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",

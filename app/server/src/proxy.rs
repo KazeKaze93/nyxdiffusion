@@ -360,23 +360,46 @@ pub enum Way {
     AsItIs,
     /// Straight, whatever the system says.
     Straight,
-    /// Through this one, the name and the password in it: never to be said or written down.
-    Through(String),
+    /// Through this one, the name and the password in it: never to be said or written down. And
+    /// what is asked straight all the same, in the way of NO_PROXY.
+    Through(String, String),
 }
 
 pub fn way() -> Way {
     let kept = now();
     match kept.mode {
         Mode::Off => Way::Straight,
-        Mode::Own => Way::Through(kept.whole()),
-        Mode::System => {
-            let system = System::now();
-            let place = if system.https.is_empty() { system.http } else { system.https };
-            match system.from {
-                "windows" => Way::Through(if place.contains("://") { place } else { format!("http://{place}") }),
-                _ => Way::AsItIs,
-            }
-        }
+        Mode::Own => Way::Through(told_names(&kept.whole()), String::new()),
+        Mode::System => way_of(System::now()),
+    }
+}
+
+/// Whether the window's own requests go the way of the program's: it knows of the system's proxy,
+/// and nothing of the variables or of what is set here.
+pub fn window_goes_the_same_way() -> bool {
+    now().mode == Mode::System && System::now().from != "environment"
+}
+
+/// The system's, for a program that asks https addresses alone, as `Connector` goes to them.
+fn way_of(system: System) -> Way {
+    let place = system.https;
+    match system.from {
+        "windows" if place.is_empty() => Way::Straight,
+        "windows" => Way::Through(told_names(&if place.contains("://") { place } else { format!("http://{place}") }), system.no),
+        // Read there as it is here, but for the names behind SOCKS.
+        _ if told_names(&place) != place => Way::Through(told_names(&place), system.no),
+        _ => Way::AsItIs,
+    }
+}
+
+/// A SOCKS address in the way other programs take it for "tell the proxy the name of the site",
+/// which `Connector` always does: under "socks5" they look the name up on this computer, where
+/// the answer may be a false one or none.
+fn told_names(address: &str) -> String {
+    match address.split_once("://") {
+        Some((scheme, place)) if scheme.eq_ignore_ascii_case("socks5") => format!("socks5h://{place}"),
+        Some((scheme, place)) if scheme.eq_ignore_ascii_case("socks4") => format!("socks4a://{place}"),
+        _ => address.to_string(),
     }
 }
 
@@ -386,10 +409,10 @@ pub fn variables(way: &Way) -> Vec<(&'static str, Option<String>)> {
     const NOT: [&str; 2] = ["NO_PROXY", "no_proxy"];
     let (through, not) = match way {
         Way::AsItIs => return Vec::new(),
-        Way::Straight => (None, "*"),
-        Way::Through(address) => (Some(address.clone()), "localhost,127.0.0.1,::1"),
+        Way::Straight => (None, "*".to_string()),
+        Way::Through(address, no) => (Some(address.clone()), ["localhost,127.0.0.1,::1", no].into_iter().filter(|one| !one.is_empty()).collect::<Vec<_>>().join(",")),
     };
-    ALL.into_iter().map(|name| (name, through.clone())).chain(NOT.into_iter().map(|name| (name, Some(not.to_string())))).collect()
+    ALL.into_iter().map(|name| (name, through.clone())).chain(NOT.into_iter().map(|name| (name, Some(not.clone())))).collect()
 }
 
 /// A text of another program with the name and the password taken out of each address in it.

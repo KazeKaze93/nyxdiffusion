@@ -2931,6 +2931,7 @@ dependencies = [
  "libc",
  "nyxd-server",
  "reqwest",
+ "rustls",
  "semver",
  "serde",
  "serde_json",
