@@ -1,0 +1,3 @@
+# The sha256 of these lists goes into latest.json, and the app compares them whole with the one its
+# Python was made from: the same bytes on every system.
+app/python/*.lock text eol=lf
