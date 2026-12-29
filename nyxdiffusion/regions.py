@@ -538,11 +538,12 @@ class JointRegions(object):
     tokens; the model may pad more after them). owners: for kind 0 (conditional), 1
     (unconditional) and any further set of words (sets), who each text token belongs to as the model sees the text, its padding
     included: BASE, a region's number, or PAD. text_first: the joint sequence is text then
-    picture (FLUX.2, Z-Image); a model with a cross-attention of its own (Anima) has no joint
-    sequence. picture_tokens: how many picture tokens the model has, its padding included."""
+    picture (FLUX.2, Z-Image), or picture then text (picture_first: MOSS-Image); a model with
+    a cross-attention of its own (Anima) has no joint sequence. picture_tokens: how many
+    picture tokens the model has, its padding included."""
 
-    def __init__(self, masks, owners, picture_tokens=None, strength=0.0):
-        # type: (Any, Dict[int, List[int]], Optional[int], float) -> None
+    def __init__(self, masks, owners, picture_tokens=None, strength=0.0, picture_first=False):
+        # type: (Any, Dict[int, List[int]], Optional[int], float, bool) -> None
         import torch
 
         self.masks = masks.float().clamp(0.0, 1.0).reshape(masks.shape[0], -1)   # (R, n)
@@ -551,6 +552,7 @@ class JointRegions(object):
         self.owners = dict((int(kind), list(found)) for kind, found in owners.items())
         self.sets = {}  # type: Dict[Any, int]
         self.strength = float(strength)
+        self.picture_first = bool(picture_first)
         self._cache = {}  # type: Dict[Any, Any]
         self.calls = {"joint": 0, "text": 0, "cross": 0, "plain": 0}
         self._torch = torch
@@ -587,7 +589,7 @@ class JointRegions(object):
         return bias
 
     def bias(self, kind, form, device, dtype):
-        """The bias of one kind of call: "joint" (text then picture), "text" or "cross"."""
+        """The bias of one kind of call: "joint" (text then picture, or the other way round), "text" or "cross"."""
         key = (kind, form, str(device), str(dtype))
         if key in self._cache:
             return self._cache[key]
@@ -601,6 +603,8 @@ class JointRegions(object):
             made = torch.zeros((text + self.picture, text + self.picture), device=device)
             made[:text, :text] = self._text_to_text(kind, device)
             made[text:, :text] = self._picture_to_text(kind, device)
+            if self.picture_first:
+                made = made.roll((-text, -text), (0, 1))
         made = made.to(dtype)[None, None]
         self._cache[key] = made
         return made
@@ -628,10 +632,12 @@ class JointRegions(object):
         torch = self._torch
         options = kwargs.get("transformer_options") or {}
         kinds = kinds_of(options, self.sets)
-        if not kwargs.get("skip_reshape"):
+        # MOSS-Image gives its tokens with the heads still together: (batch, tokens, all of them).
+        flat = not kwargs.get("skip_reshape")
+        if flat and not self.picture_first:
             self.calls["plain"] += 1
             return func(q, k, v, heads, mask=mask, **kwargs)
-        batch, queries, keys = q.shape[0], q.shape[2], k.shape[2]
+        batch, queries, keys = q.shape[0], q.shape[1 if flat else 2], k.shape[1 if flat else 2]
         forms = [self.form_of(kind, queries, keys) for kind in kinds]
         if any(form is None for form in forms) or batch % len(kinds):
             self.calls["plain"] += 1
@@ -650,6 +656,8 @@ class JointRegions(object):
             from comfy.ldm.modules.attention import attention_pytorch
         except ImportError:  # outside ComfyUI (the tests): the same with torch alone
             import torch.nn.functional as F
+            if flat:
+                q, k, v = (one.reshape(batch, one.shape[1], heads, -1).transpose(1, 2) for one in (q, k, v))
             out = F.scaled_dot_product_attention(q, k, v, attn_mask=bias)
             return out if kwargs.get("skip_output_reshape") else out.transpose(1, 2).reshape(batch, queries, -1)
         return attention_pytorch(q, k, v, heads, mask=bias, **kwargs)
