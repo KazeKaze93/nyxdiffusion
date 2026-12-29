@@ -82,6 +82,9 @@ def setUpModule():
             os.makedirs(os.path.join(models, kind))
         safetensors(os.path.join(models, "loras", "inkline.safetensors"), {"ss_output_name": "InkStyleV2"})
         safetensors(os.path.join(models, "loras", "Glow.safetensors"), {})
+        for folder in ("a", "b"):
+            os.makedirs(os.path.join(models, "loras", folder))
+            safetensors(os.path.join(models, "loras", folder, "twin.safetensors"), {})
         os.makedirs(styles)
         os.makedirs(engine_folder)
         with io.open(os.path.join(styles, "pack.csv"), "w", encoding="utf-8", newline="") as out:
@@ -491,6 +494,18 @@ class PictureRead(unittest.TestCase):
         self.assertEqual(found["comfy"]["read_from"], "7 · KSampler")
         self.assertEqual(self.same("past 1 MiB", png_with(before=ztxt(b"parameters", b"a" * (MIB + 1)))), (400, {"error": "That file is not a picture."}))
         self.assertEqual(self.same("huge prompt", png(parameters="w" * 50000))[1]["take"]["prompt"], "w" * 20000)
+
+    def test_two_loras_of_one_file_name(self):
+        """[MODEL-107] A graph names the file with its folder: the second one was read as the first."""
+        for said, name, here in (("a\\twin.safetensors", "twin", True), ("b\\twin.safetensors", "b/twin", True), ("c/twin.safetensors", "c/twin", False),
+                                 ("old/Glow.safetensors", "Glow", True)):
+            lora = {"class_type": "LoraLoader", "inputs": {"lora_name": said, "strength_model": 0.8, "model": ["1", 0]}}
+            graph = dict(GRAPHS["one"], **{"2": lora})
+            found = self.same(said, png(prompt=json.dumps(graph)))[1]
+            self.assertIn((name, here), [(one["name"], one["here"]) for one in found["loras"]], said)
+            self.assertFalse(any("file" in one for one in found["loras"]))
+        found = self.same("tag", png(parameters="a fox <lora:b/twin:0.7> <lora:c/twin:0.7>\nSteps: 4"))[1]
+        self.assertEqual([(one["name"], one["here"]) for one in found["loras"]], [("b/twin", True), ("c/twin", False)])
 
     def test_names(self):
         """The name from the query: none, empty, Unicode, cut at 200 characters, odd characters."""

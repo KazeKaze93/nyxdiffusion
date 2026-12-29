@@ -12,6 +12,7 @@ import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { SliderField, Switch, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -116,7 +117,6 @@ export function RepaintStation() {
   const fixing = useStore((state) => state.fixing)
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
   const limits = useStore((state) => state.options?.repaint)
-  const jobs = useStore((state) => state.jobs)
   // The newest version of the picture: what was finished or fixed last, or the draft.
   const source = picture ? picture.final || picture.id : null
 
@@ -142,10 +142,7 @@ export function RepaintStation() {
   const [takeStrength, setTakeStrength] = useWork('repaint.take', '', takeLimits?.strength ?? 0.3)
   const lama = takeLimits?.lama ?? ''
   const [count, setCount] = useVariants('repaint')
-  const [jobId, setJobId] = useWork<string | null>('repaint.job', source, null)
-  // How many variants were asked for with the last press of Repaint; 0 before the first one.
-  // The strip of variants stands from that press on, so the picture is fitted anew only once.
-  const [asked, setAsked] = useWork('repaint.asked', source, 0)
+  const { job, running, variants, asked, press, begun } = useToolJob('repaint', source)
   const [shown, setShown] = useWork<string | null>('repaint.shown', source, null) // a variant on show, or null for the picture
   // The brush in hand: the spot brush of before, or the one that paints a colour (a hint).
   const [hand, setHand] = useState<'spot' | 'erase' | 'colour' | 'click'>('spot')
@@ -193,9 +190,6 @@ export function RepaintStation() {
       return next
     })
 
-  const job = jobs.find((entry) => entry.id === jobId)
-  const running = job?.state === 'waiting' || job?.state === 'running'
-  const variants = job?.pictures ?? []
 
   // Another picture sent here: its own size, and its own strokes and variants. What was kept
   // from this one changes the source too, and the next spot is painted on that.
@@ -314,7 +308,7 @@ export function RepaintStation() {
       if (!whole && !sent.length) return useStore.setState({ error: t('The mask is empty: all of it was erased.') })
     }
     setShown(null)
-    setAsked(runs)
+    press(runs)
     const started = await useStore.getState().repaint(sent, prompt, take ? takeStrength : faceMode ? faceStrength : strength, runs, {
       ...(switches.feather ? { soft: true, blur: switches.feather } : {}),
       inpaint: switches.inpaint && canFit,
@@ -323,8 +317,7 @@ export function RepaintStation() {
       ...(faceMode && donor ? { face: donor, faceBox } : {}),
       ...(whole ? { mask: whole } : {}),
     })
-    setJobId(started)
-    if (started === null) setAsked(0) // it could not be asked for: the page says why
+    begun(started)
   }
 
   const keep = async () => {

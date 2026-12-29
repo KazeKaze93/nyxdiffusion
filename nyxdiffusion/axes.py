@@ -8,7 +8,7 @@ import random
 import re
 from typing import Any, Callable, Dict, List, Optional
 
-from . import lora_blocks, sampling
+from . import file_read, lora_blocks, sampling
 from .cards import named
 from .words import join as join_words
 
@@ -180,17 +180,44 @@ def same(axis, other):
     return axis["kind"] not in TWICE
 
 
-def gone(given, picks, card_of, loras=(), samplers=(), schedulers=(), models=()):
-    # type: (Any, Any, Callable[[Dict[str, str]], Optional[Dict[str, str]]], Any, Any, Any, Any) -> str
+def setting(kind, raw, samplers, schedulers, here=None):
+    # type: (str, Any, Any, Any, Optional[Callable[[str, str], Optional[str]]]) -> Optional[Dict[str, str]]
+    """What a value of a sampler or a schedule axis sets, None for a name this host does not have.
+    here(key, name) is this host's name for one the A1111 family uses (Works._here_name). A sampler
+    may name its schedule too ("DPM++ 2M Karras"); a schedule axis takes schedules alone."""
+    have = {"sampler": samplers, "scheduler": schedulers}
+    named = here or (lambda key, name: name if name in have[key] else None)
+    name = raw.strip() if isinstance(raw, str) else ""
+    if not name:
+        return None
+    if kind == "scheduler":
+        only = named(kind, name)
+        return {kind: only} if only else None
+    sampler, schedule = file_read.names_here(named, name, None)
+    if not sampler:
+        return None
+    return {"sampler": sampler, "scheduler": schedule} if schedule else {"sampler": sampler}
+
+
+def schedule_twice(used):
+    # type: (List[Dict[str, Any]]) -> str
+    """The value of a sampler axis that sets the schedule another axis changes; "" for none."""
+    if not any(axis["kind"] == "scheduler" for axis in used):
+        return ""
+    return next((value["label"] for axis in used if axis["kind"] == "sampler" for value in axis["values"] if "scheduler" in value), "")
+
+
+def gone(given, picks, card_of, loras=(), samplers=(), schedulers=(), models=(), here=None):
+    # type: (Any, Any, Callable[[Dict[str, str]], Optional[Dict[str, str]]], Any, Any, Any, Any, Any) -> str
     """What an axis as the page gave it names and this host no longer has: a checkpoint, a
     sampler, a schedule, a sampling option, a LoRA, a card of `picks` the axis goes over; "" for
     nothing. Left out in silence, the others would move up into its place on the plot."""
     if not isinstance(given, dict):
         return ""
     kind = given.get("kind")
-    have = {"model": models, "sampler": samplers, "scheduler": schedulers}.get(kind) if isinstance(kind, str) else None
-    if have is not None:
-        return next((raw.strip() for raw in _values(given.get("values")) if isinstance(raw, str) and raw.strip() and raw.strip() not in have), "")
+    if kind in ("model", "sampler", "scheduler"):
+        return next((raw.strip() for raw in _values(given.get("values")) if isinstance(raw, str) and raw.strip()
+                     and (raw.strip() not in models if kind == "model" else setting(kind, raw, samplers, schedulers, here) is None)), "")
     if kind in ("lora", "lora_blocks"):
         name = given.get("lora")
         return name if isinstance(name, str) and name and name not in loras else ""
@@ -213,8 +240,8 @@ def card_gone(pick, card_of):
             and card_of(pick) is None)
 
 
-def clean_axis(given, request, card_of, limits, samplers, loras=(), schedulers=(), models=()):
-    # type: (Any, Dict[str, Any], Callable[[Dict[str, str]], Optional[Dict[str, str]]], Dict[str, Any], List[str], Any, Any, Any) -> Optional[Dict[str, Any]]
+def clean_axis(given, request, card_of, limits, samplers, loras=(), schedulers=(), models=(), here=None):
+    # type: (Any, Dict[str, Any], Callable[[Dict[str, str]], Optional[Dict[str, str]]], Dict[str, Any], List[str], Any, Any, Any, Any) -> Optional[Dict[str, Any]]
     """An axis as the page gave it, usable: {"kind", "name", "values": [{"label", ...}]}, or
     None when it has no value to speak of.
 
@@ -307,10 +334,14 @@ def clean_axis(given, request, card_of, limits, samplers, loras=(), schedulers=(
                 if piece:
                     sought = values[0]["replace"][0] if values else piece
                     add(piece, {"label": piece, "replace": [sought, piece]})
-            elif kind in ("sampler", "scheduler", "model"):
-                have = {"sampler": samplers, "scheduler": schedulers, "model": models}[kind]
-                if isinstance(raw, str) and raw.strip() in have:
+            elif kind == "model":
+                if isinstance(raw, str) and raw.strip() in models:
                     add(raw.strip(), {"label": raw.strip(), kind: raw.strip()})
+            elif kind in ("sampler", "scheduler"):
+                sets = setting(kind, raw, samplers, schedulers, here)
+                if sets:
+                    said = " ".join(sets[key] for key in ("sampler", "scheduler") if key in sets)
+                    add(said, dict({"label": said}, **sets))
             elif kind == "seed":
                 number = _seed(raw)
                 if number is not None:

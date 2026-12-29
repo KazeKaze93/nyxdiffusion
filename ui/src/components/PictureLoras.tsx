@@ -1,6 +1,6 @@
 import { Switch } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
-import { firstWeight, chipOfTag, loraNameOf, shortName, weightText } from '@/lib/loras'
+import { firstWeight, chipOfTag, loraNameOf, weightText } from '@/lib/loras'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
@@ -8,14 +8,14 @@ const TAG = /<lora:([^:>]+)(?::([^>]*))?>/gi
 
 /** The LoRAs a picture was made with, each once: its chip, and whether its file is here still. */
 function lorasOf(picture: Picture, options: ReturnType<typeof useStore.getState>['options']) {
-  const here = new Set((options?.loras ?? []).map((name) => shortName(name).toLowerCase()))
+  const here = new Set((options?.loras ?? []).map((name) => name.toLowerCase()))
   const known = loraNameOf(options)
   const seen = new Set<string>()
   return [...String(picture.words ?? picture.params.prompt ?? '').matchAll(TAG)].flatMap(([, name, rest]) => {
     const key = name.trim().toLowerCase()
     if (!key || seen.has(key)) return []
     seen.add(key)
-    return [{ chip: chipOfTag(name.trim(), rest), gone: !here.has(shortName(known(name.trim())).toLowerCase()) }]
+    return [{ chip: chipOfTag(name.trim(), rest), gone: !here.has(known(name.trim()).toLowerCase()) }]
   })
 }
 

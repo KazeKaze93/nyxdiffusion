@@ -56,6 +56,13 @@ impl HostFacts {
         *self.kept.lock().await = None;
     }
 
+    /// Ask the engine at the next get, however young the facts are; they stay for when it does not answer.
+    pub async fn outdated(&self) {
+        if let Some(kept) = self.kept.lock().await.as_mut() {
+            kept.at = Instant::now().checked_sub(self.fresh).unwrap_or(kept.at);
+        }
+    }
+
     /// The host's facts: those kept while fresh, else the engine's. Facts kept from before are
     /// given when the engine does not answer now; with none kept, why there are none.
     pub async fn get(&self, client: &Client<HttpConnector, axum::body::Body>, port: Option<u16>, key: &str) -> Result<Value, NoFacts> {

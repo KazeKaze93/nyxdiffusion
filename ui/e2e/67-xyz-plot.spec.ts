@@ -496,3 +496,36 @@ test('[PLOT-008] a plot is pinned, its pictures kept and it is taken off the scr
   const { sheets: kept } = await (await request.get('/nyxdiffusion/library')).json()
   expect(kept.find((one: { id: string }) => one.id === id).trial).toBe(true)
 })
+
+test('[PLOT-014] a list of samplers and schedules as another program names them is taken', async ({ page, request }) => {
+  await plot(page, 'a ferry at dawn')
+  const paste = (letter: 'X' | 'Y', text: string) =>
+    add(page, letter).evaluate((field, text) => {
+      const data = new DataTransfer()
+      data.setData('text', text)
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    }, text)
+  await choose(page, axis(page, 'X'), 'Sampler')
+  await paste('X', 'euler_ancestral, EULER, Euler a karras, Euler b')
+  await expect(values(page, 'X')).toHaveText(['Euler a', 'Euler', 'Euler a Karras', 'Euler b'])
+  // A name nobody knows stays, red, and nothing is made with it.
+  await expect(aside(page).getByText('“Euler b” is not here.')).toBeVisible()
+  await expect(run(page)).toBeDisabled()
+  await page.getByRole('button', { name: 'Remove Euler b' }).click()
+  await expect(run(page)).toBeEnabled()
+
+  // A schedule axis takes schedules alone, and cannot stand beside a sampler that names one.
+  await choose(page, axis(page, 'Y'), 'Schedule type')
+  await paste('Y', 'karras, Euler Karras')
+  await expect(values(page, 'Y')).toHaveText(['Karras', 'Euler Karras'])
+  await expect(values(page, 'Y').nth(1)).toHaveAttribute('title', '“Euler Karras” names a sampler: this axis takes schedule types alone.')
+  await page.getByRole('button', { name: 'Remove Euler Karras' }).click()
+  await expect(aside(page).getByText('“Euler a Karras” sets the schedule type too, and another axis changes it.').first()).toBeVisible()
+  await expect(run(page)).toBeDisabled()
+  await choose(page, axis(page, 'Y'), 'Nothing')
+  await make(page, request)
+  const params = (await newest(request)).pictures.map((picture) => picture.params as unknown as { sampler: string; scheduler: string })
+  expect(params.map((one) => one.sampler)).toEqual(['Euler a', 'Euler', 'Euler a'])
+  expect(params[2].scheduler).toBe('Karras')
+  expect(params[0].scheduler).not.toBe('Karras')
+})

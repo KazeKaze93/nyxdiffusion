@@ -242,6 +242,31 @@ test('[RECIPE-019] a recipe is handed over with an example, a note and the parts
   expect((await kept(request)).filter((one) => one.example)).toHaveLength(2)
 })
 
+test('[RECIPE-029] the window says which random styles do not go with the file, before it is saved', async ({ page, request }) => {
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  const save = (name: string, prompt: string, negative = '') =>
+    request.post('/nyxdiffusion/recipes/save', { data: { name, note: '', request: { ...settings, prompt, negative, seed: 41, cards: [], refs: [] }, finish: null, axes: null } })
+  await save('Drawn', 'a mill, {sg:light}, {sgd:place:-Cave}', '{sg:light}')
+  await open(page)
+  await goTo(page, 'Recipes')
+  await page.getByRole('button', { name: 'More for this recipe' }).click()
+  await page.getByRole('menuitem', { name: 'Hand over…' }).click()
+  const window = page.getByRole('dialog', { name: 'Hand over the recipe' })
+  await expect(window.locator('[data-random]')).toHaveText('Random styles do not go along: light, place. Where no pack has these categories, nothing is drawn from them.')
+  await expect(window.getByRole('button', { name: 'Save the file' })).toBeEnabled()
+  // Without the prompt nothing is drawn.
+  await window.getByRole('checkbox', { name: 'Prompt, negative and LoRAs' }).uncheck()
+  await expect(window.locator('[data-random]')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await clear(request)
+  await save('Plain', 'a mill {by day|at night}')
+  await page.reload()
+  await page.getByRole('button', { name: 'More for this recipe' }).click()
+  await page.getByRole('menuitem', { name: 'Hand over…' }).click()
+  await expect(window.getByRole('button', { name: 'Save the file' })).toBeEnabled()
+  await expect(window.locator('[data-random]')).toHaveCount(0)
+})
+
 test('[RECIPE-022] a recipe goes without the hashes that were not read', async ({ page, request }) => {
   await request.post('/nyxdiffusion/recipes/import', { data: recipeFile({}).buffer, headers: { 'content-type': 'application/json' } })
   const asked: { save?: boolean; stop?: boolean }[] = []

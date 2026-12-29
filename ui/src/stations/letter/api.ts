@@ -120,9 +120,10 @@ export const api = {
   /** Change the pages of a comic: what moved, old numbers to new, and the number of the page that came. */
   changeComic: (what: 'arrange' | 'duplicate' | 'delete' | 'restore', body: { project: string; order?: number[]; number?: number }) =>
     post<{ number: number | null; moved: [number, number][] }>(`/comic/${what}`, body),
-  /** Change a comic as a whole; `project` in the answer is what it is called now. */
-  wholeComic: (what: 'rename' | 'copy' | 'bin' | 'unbin' | 'tidy', body: { project?: string; name?: string; undo?: string }) =>
-    post<{ project: string; undo?: string; binned?: boolean; gone?: boolean }>(`/comic/${what}`, body),
+  /** Change a comic as a whole; `project` in the answer is what it is called now. `ask`: the Recycle Bin does
+   * not take it, nothing was deleted yet; `forever` answers it. */
+  wholeComic: (what: 'rename' | 'copy' | 'bin' | 'unbin' | 'tidy', body: { project?: string; name?: string; undo?: string; forever?: boolean }) =>
+    post<{ ask?: { forever: true }; project: string; undo?: string; binned?: boolean; gone?: boolean }>(`/comic/${what}`, body),
   /** The whole comic as one file, and the pages without letters that no font has. */
   exportComic: async (project: string, as: 'pdf' | 'cbz' | 'zip') => {
     const response = await fetch(`${BASE}/comic/export?project=${encodeURIComponent(project)}&as=${as}`)

@@ -1366,13 +1366,108 @@ class FixTest(Temp):
         again = run(works.answer_redraw, prompt="a bird")
         self.assertEqual((there(inpaint + extend + again), there(redraw)), ([True] * 6, [False, False]))
         # While something else is being made only the tool's own go.
+        unknown = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "x"}, "s1", parent=first, kind="variant")["id"]
         works.queue.busy = lambda: True
-        works._make_way("extend", {"picture": first})
+        self.assertEqual(sorted(works._former("extend", first)), sorted(extend))
         del works.queue.busy
-        self.assertEqual((there(inpaint + again), there(extend)), ([True] * 4, [False, False]))
+        self.assertEqual(sorted(works._former("extend", first)), sorted(extend + [unknown]))
         # One of them kept: the rest go, whoever made them.
         self.assertEqual(works.answer_promote({"id": first, "variant": inpaint[1]})[0], 200)
         self.assertEqual(there(inpaint + again), [False, True, False, False])
+
+    def test_the_variants_of_before_stay_until_a_new_one_is_made(self):
+        """[FIX-058] They were deleted at the press: a job that failed, or was taken out of the queue, left
+        neither the old ones nor new ones."""
+        from nyxdiffusion.web import VARIANT_TOOLS
+
+        held, wait = threading.Event(), threading.Event()
+        state = {"fail": False, "hold": False}
+
+        class Host(FakeHost):
+            def _step(self):
+                if state["hold"]:
+                    held.set()
+                    wait.wait(20)
+                if state["fail"]:
+                    raise RuntimeError("no memory")
+
+            def repaint(self, *given):
+                self._step()
+                return FakeHost.repaint(self, *given)
+
+            def finish(self, *given):
+                self._step()
+                return FakeHost.finish(self, *given)
+
+            def edit(self, *given):
+                self._step()
+                return FakeHost.edit(self, *given)
+
+        works = Works(Host(), self.folder)
+        first = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat", "seed": 5, "steps": 4}, "s1")["id"]
+        works.answer_mark({"id": first, "picked": True})
+        works._fix_addons = {"a:one": {"label": "One", "settings": {}, "labels": {}, "words": False, "mask": False, "model": False,
+                                       "run": lambda plane, spot, settings, ctx: works.host._step() or plane}}
+        spot = [{"points": [[10, 10], [40, 40]], "width": 20}]
+        ways = {"repaint": (works.answer_repaint, {"strokes": spot, "prompt": "a hat"}), "redraw": (works.answer_redraw, {"prompt": "a dog"}),
+                "instruct": (works.answer_instruct, {"words": "make it night"}), "extend": (works.answer_extend, {"sides": {"left": 64}}),
+                "addon_tool": (works.answer_fix_addon, {"tool": "a:one"})}
+        self.assertEqual(set(ways), set(VARIANT_TOOLS))
+        there = lambda ids: [works.library.get(one) is not None for one in ids]
+
+        def press(kind):
+            ask, body = ways[kind]
+            status, answer = ask(dict({"id": first, "count": 2}, **body))
+            self.assertEqual(status, 200, answer)
+            return answer["job"]["id"]
+
+        def ended(job):
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            return works.queue.get(job)
+
+        for kind in VARIANT_TOOLS:
+            with self.subTest(kind):
+                old = list(ended(press(kind)).pictures)
+                self.assertEqual(there(old), [True, True])
+                state["fail"] = True
+                self.assertEqual((ended(press(kind)).state, there(old)), ("failed", [True, True]))
+                state["fail"] = False
+                # One waits behind another tool's work and is taken out; then one is stopped before its first.
+                state["hold"] = True
+                other = press("redraw" if kind != "redraw" else "extend")
+                self.assertTrue(held.wait(20))
+                works.queue.cancel(press(kind))
+                self.assertEqual(there(old), [True, True])
+                works.queue.cancel(other)
+                wait.set()
+                ended(other)
+                held.clear(), wait.clear()
+                stopped = press(kind)
+                self.assertTrue(held.wait(20))
+                works.queue.cancel(stopped)
+                state["hold"] = False
+                wait.set()
+                self.assertEqual((ended(stopped).pictures, there(old)), ([], [True, True]))
+                held.clear(), wait.clear()
+                # What is made at last takes their place.
+                new = ended(press(kind)).pictures
+                self.assertEqual((there(new), there(old)), ([True, True], [False, False]))
+
+    def test_a_job_waiting_behind_another_leaves_what_that_one_made(self):
+        """[FIX-058] The second of two presses does not take away what the first made and nobody has seen."""
+        works = Works(FakeHost(), self.folder)
+        first = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat", "seed": 5, "steps": 4}, "s1")["id"]
+        works.answer_mark({"id": first, "picked": True})
+        gate = threading.Event()
+        run = works._run
+        works.queue._run = lambda job: (gate.wait(20), run(job))
+        old = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "x"}, "s1", parent=first, kind="variant")["id"]
+        jobs = [works.answer_redraw({"id": first, "count": 1, "prompt": words})[1]["job"]["id"] for words in ("a dog", "a bird")]
+        self.assertIsNotNone(works.library.get(old))
+        gate.set()
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertIsNone(works.library.get(old))
+        self.assertEqual([works.library.get(works.queue.get(job).pictures[0]) is not None for job in jobs], [True, True])
 
     def test_one_model_behind_three_tools_makes_variants_of_each(self):
         """[FIX-035] Change, Colorize and Relight ask the same edit model."""
@@ -2109,6 +2204,37 @@ class AxesTest(Temp):
         pictures = works.answer_library()[1]["sheets"][0]["pictures"]
         self.assertEqual([p["params"]["sampler"] for p in pictures], ["Euler", "Euler a"])
         self.assertEqual(pictures[0]["params"]["matrix"]["ys"], [])
+
+    def test_an_axis_takes_the_names_of_a1111(self):
+        """[PLOT-014] The host's own names were the only ones taken: a list pasted from A1111 was refused whole."""
+        class Comfy(FakeHost):
+            def samplers(self):
+                return ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde"]
+
+            def schedulers(self):
+                return ["normal", "karras", "sgm_uniform"]
+
+        works = Works(Comfy(), self.folder, self.packs())
+        ask = lambda **body: works.answer_matrix(dict({"request": {"prompt": "a cat", "sampler": "euler", "scheduler": "normal"}}, **body))  # noqa: E731
+        made = lambda: [(p["params"]["sampler"], p["params"]["scheduler"]) for p in works.answer_library()[1]["sheets"][0]["pictures"]]  # noqa: E731
+        for axis, sets in (
+                ({"kind": "sampler", "values": "Euler a\neuler A\nDPM++ 2M\ndpm++ 2m karras\nDPM++ 2M SDE SGM Uniform\neuler"},
+                 [("euler_ancestral", "normal"), ("dpmpp_2m", "normal"), ("dpmpp_2m", "karras"), ("dpmpp_2m_sde", "sgm_uniform"), ("euler", "normal")]),
+                ({"kind": "scheduler", "values": "Karras\nSGM Uniform\nSGMUniform"}, [("euler", "karras"), ("euler", "sgm_uniform")])):
+            status, answer = ask(x=axis)
+            self.assertEqual(status, 200, answer)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            self.assertEqual(made(), sets)
+        # A name nobody knows is said as it was written, half a name too.
+        for kind, name in (("sampler", "Euler b"), ("sampler", "DPM++ 2M Karas"), ("sampler", "Karras"), ("scheduler", "DPM++ 2M Karras"), ("scheduler", "Euler a")):
+            status, answer = ask(x={"kind": kind, "values": "euler\n%s" % name if kind == "sampler" else name})
+            self.assertEqual(status, 400)
+            self.assertIn("“%s”" % name, answer["error"])
+        # Two axes that both change the schedule: refused, not one of them passed over.
+        status, answer = ask(x={"kind": "sampler", "values": "euler\nDPM++ 2M Karras"}, y={"kind": "scheduler", "values": "normal"})
+        self.assertEqual((status, "names a schedule type too" in answer["error"]), (400, True))
+        self.assertEqual(ask(x={"kind": "sampler", "values": "euler\nDPM++ 2M"}, y={"kind": "scheduler", "values": "Normal"})[0], 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
 
 
 class RecipesTest(Temp):

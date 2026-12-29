@@ -443,7 +443,7 @@ class ChangesTest(Base):
         draft = one.add(picture(), {"prompt": "base"}, "s1")["id"]
         variant = one.add(picture(), {"prompt": "variant only"}, "s1", parent=draft, kind="variant")["id"]
         self.assertEqual(self.words("variant only"), [variant])
-        one.drop_variants(draft)
+        one.drop_variants(draft, one.variants_of(draft))
         self.assertEqual(self.words("variant only"), [])
 
     def test_a_mark_changes_no_words(self):
@@ -462,7 +462,7 @@ class ChangesTest(Base):
         one.mark(made[3], {"picked": True})
         self.assertTrue(two.get(made[3])["picked"])
         self.assertEqual(read, [made[3]])
-        one.drop_variants("nothing")  # writes nothing
+        one.drop_variants("nothing", ["nothing"])  # writes nothing
         two.records()
         self.assertEqual(read, [made[3]])
 

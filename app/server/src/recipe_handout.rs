@@ -14,7 +14,7 @@ use crate::hashes::Hashes;
 use crate::library::lora_key;
 use crate::models::ModelIndex;
 use crate::pictures::{self, Pixels};
-use crate::recipe_files::{each_name, needs, with_loras, Locals, State};
+use crate::recipe_files::{each_name, each_text, key_in, needs, with_loras, Locals, State};
 use crate::recipes::{self, bare, Recipes, MAX_INPUTS, PARTS};
 use crate::shared_pictures::{self, Example};
 use crate::{py, references};
@@ -147,7 +147,7 @@ impl Handouts {
         let says = |key: &str| body.get(key) == Some(&json!(true));
         let (request, controls) = (kept.get("request").cloned().unwrap_or_default(), "controls");
         let list = |what: &str| request.get(what).and_then(Value::as_array).cloned().unwrap_or_default();
-        let mut out = outgoing(&kept, body.get("parts"), body.get("note"));
+        let mut out = outgoing(&kept, body.get("parts"), body.get("note"), with.facts);
         let mut locals = Locals::new(with.facts, with.index);
         let read = files_of(&mut out, &mut locals, body.get("pages"), with);
         if says("stop") {
@@ -194,9 +194,10 @@ impl Handouts {
             out.insert("example".into(), entry);
         }
         let name = file_name(&kept);
+        let random = random_of(&out);
         let bytes = py::dumps(&Value::Object(out)).into_bytes();
         let too_large = bytes.len() as u64 > recipes::MAX_FILE;
-        let mut answer = json!({"name": name, "size": bytes.len(), "tooLarge": too_large, "files": read.rows, "inputs": offered,
+        let mut answer = json!({"name": name, "size": bytes.len(), "tooLarge": too_large, "files": read.rows, "inputs": offered, "random": random,
                                 "reading": !read.waiting.is_empty(), "example": example.map(|made| json!({"width": made.width, "height": made.height, "size": made.bytes.len()}))});
         if says("save") && (read.waiting.is_empty() || says("stop")) {
             if too_large {
@@ -224,7 +225,7 @@ impl Handouts {
     /// the sha256 of the files that are known already.
     pub fn plain(&self, id: &str, with: &With) -> Option<(String, Vec<u8>)> {
         let kept = with.recipes.get(id)?;
-        let mut out = outgoing(&kept, None, None);
+        let mut out = outgoing(&kept, None, None, with.facts);
         files_of(&mut out, &mut Locals::new(with.facts, with.index), None, with);
         if let Some(bytes) = kept.get("example").and_then(|_| with.recipes.example(id)) {
             let mut entry = kept["example"].clone();
@@ -241,10 +242,35 @@ struct Read {
     waiting: Vec<PathBuf>,
 }
 
+/// The categories of styles the words draw from at random, each once, as they are written
+/// ("hair", "hair@my_pack"): their styles are in the packs of this computer and do not go along.
+fn random_of(out: &Map<String, Value>) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut look = |text: &str| {
+        for category in crate::wildcards::categories(text) {
+            if !found.contains(&category) {
+                found.push(category);
+            }
+        }
+    };
+    if let Some(Value::Object(request)) = out.get("request") {
+        each_text(&mut request.clone(), &mut |text| {
+            look(text);
+            text.to_string()
+        });
+    }
+    for (_, form) in out.get("axes").and_then(Value::as_object).into_iter().flatten() {
+        look(form.get("values").and_then(Value::as_str).unwrap_or(""));
+    }
+    found
+}
+
 /// The files a recipe that goes out works with, put into it, its names made theirs.
 fn files_of(out: &mut Map<String, Value>, locals: &mut Locals, pages: Option<&Value>, with: &With) -> Read {
     let (mut rows, mut waiting, mut files, mut names) = (Vec::new(), Vec::new(), Vec::new(), HashMap::new());
-    for need in needs(out, with.facts) {
+    let wanted = needs(out, with.facts);
+    let mut called: Vec<String> = wanted.iter().filter(|need| need.kind == "lora" && !need.name.contains('/')).map(|need| lora_key(&need.name)).collect();
+    for need in wanted {
         let judged = locals.judge(&need, with.hashes);
         let local = judged.local.filter(|_| judged.state == State::Here);
         let path = local.as_ref().and_then(|local| local.path.clone());
@@ -253,8 +279,22 @@ fn files_of(out: &mut Map<String, Value>, locals: &mut Locals, pages: Option<&Va
             // Its own name where it is told by that alone (a LoRA by its alias, a file in a folder);
             // one known by its hash keeps the name the recipe has.
             if need.sha256.is_empty() && local.path.is_some() {
-                file["name"] = json!(bare(&local.file));
-                names.insert((need.kind, plain(need.kind, &need.name)), if need.kind == "lora" { stem(bare(&local.file)) } else { bare(&local.file).to_string() });
+                let file_name = bare(&local.file);
+                let mut goes = if need.kind == "lora" { stem(file_name) } else { file_name.to_string() };
+                if need.kind == "lora" && need.name.contains('/') {
+                    // Another of the recipe has this name already: no folder goes out, so a number tells them apart.
+                    let (own, ending) = (goes.clone(), file_name[goes.len()..].to_string());
+                    let mut number = 2;
+                    while called.contains(&goes.to_lowercase()) {
+                        goes = format!("{own} {number}");
+                        number += 1;
+                    }
+                    called.push(goes.to_lowercase());
+                    file["name"] = json!(format!("{goes}{ending}"));
+                } else {
+                    file["name"] = json!(file_name);
+                }
+                names.insert((need.kind, key_in(with.facts, need.kind, &need.name)), goes);
             }
         }
         if let Some(size) = need.size.or(local.as_ref().and_then(|local| local.size)) {
@@ -287,7 +327,14 @@ fn files_of(out: &mut Map<String, Value>, locals: &mut Locals, pages: Option<&Va
         rows.push(row);
         files.push(file);
     }
-    each_name(out, &mut |kind, name| names.get(&(kind, plain(kind, name))).cloned());
+    // A LoRA in no need (one a plot alone tries) goes without its folder too.
+    let mut goes = |kind: &'static str, name: &str| names.get(&(kind, key_in(with.facts, kind, name))).cloned().or_else(|| (kind == "lora").then(|| bare(name).to_string()));
+    each_name(out, &mut goes);
+    for form in out.get_mut("axes").and_then(Value::as_object_mut).into_iter().flat_map(|axes| axes.iter_mut().map(|(_, form)| form)) {
+        if let Some(Value::String(values)) = form.get_mut("values") {
+            *values = with_loras(values, &mut |name| goes("lora", name.trim()));
+        }
+    }
     if !files.is_empty() {
         out.insert("files".into(), Value::Array(files));
         // Cleaned as a file that comes in is: a page is numbers or a repository's name.
@@ -299,10 +346,6 @@ fn files_of(out: &mut Map<String, Value>, locals: &mut Locals, pages: Option<&Va
         }
     }
     Read { rows, waiting }
-}
-
-fn plain(kind: &str, name: &str) -> String {
-    if kind == "lora" { lora_key(name) } else { crate::library::model_file(name).to_lowercase() }
 }
 
 fn stem(name: &str) -> String {
@@ -352,7 +395,7 @@ fn cards_out(cards: &Value) -> Value {
 }
 
 /// A kept recipe as it goes out, without its files and pictures.
-fn outgoing(kept: &Map<String, Value>, parts: Option<&Value>, note: Option<&Value>) -> Map<String, Value> {
+fn outgoing(kept: &Map<String, Value>, parts: Option<&Value>, note: Option<&Value>, facts: &Value) -> Map<String, Value> {
     let whole = Value::Object(kept.clone());
     let mut given = of_fields(&whole, &WHOLE);
     given["note"] = note.filter(|note| note.is_string()).or(kept.get("note")).cloned().unwrap_or_default();
@@ -400,10 +443,12 @@ fn outgoing(kept: &Map<String, Value>, parts: Option<&Value>, note: Option<&Valu
         }
     }
     out.insert("app".into(), json!(env!("CARGO_PKG_VERSION")));
-    each_name(&mut out, &mut |_, name| Some(bare(name).to_string()));
+    // One of several LoRAs of a file name keeps the folder until its file is found (files_of).
+    let shown = |kind: &str, name: &str| crate::lora_names::find(facts, name).filter(|here| kind == "lora" && here.contains('/')).unwrap_or_else(|| bare(name).to_string());
+    each_name(&mut out, &mut |kind, name| Some(shown(kind, name)));
     for form in out.get_mut("axes").and_then(Value::as_object_mut).into_iter().flat_map(|axes| axes.iter_mut().map(|(_, form)| form)) {
         if let Some(Value::String(values)) = form.get_mut("values") {
-            *values = with_loras(values, &mut |name| Some(bare(name.trim()).to_string()));
+            *values = with_loras(values, &mut |name| Some(shown("lora", name.trim())));
         }
     }
     out

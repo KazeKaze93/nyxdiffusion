@@ -12,6 +12,9 @@ const empty = (page: Page) => page.getByRole('group', { name: /^Panel \d+ is emp
 const thumbs = (page: Page) => page.locator('footer').getByRole('button', { name: /^Seed \d+/ })
 const layout = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Layouts' }).getByRole('radio', { name, exact: true })
 
+// An answer held back may still be on its way when a test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 /** Letter on a comic page of its own, in a comic of this name with nothing in it yet. */
 async function comic(page: Page, name: string, pictures = 3) {
   await makeSheet(page.request, `for ${name}`, pictures)
@@ -956,6 +959,32 @@ test('[LETTER-040] a whole comic is copied and deleted, and Undo brings it back 
   expect(await pictured(page, 'Chapter')).toBe(404)
 })
 
+test('[LETTER-057] a comic the Recycle Bin does not take is asked about, and says no word of the bin', async ({ page }) => {
+  await twoPages(page, 'Heavy')
+  // The room of the bin is a matter of the server (test_letter_rust.py).
+  await page.route('**/nyxdiffusion/letter/comic/bin', async (route) => {
+    if (route.request().postDataJSON().forever !== true) return route.fulfill({ json: { ask: { forever: true } } })
+    const answer = await route.fetch()
+    return route.fulfill({ json: { ...(await answer.json()), binned: false } })
+  })
+  const asks = page.getByRole('alertdialog', { name: 'Delete “Heavy” for good?' })
+  await whole(page, 'Heavy', 'Delete')
+  await expect(asks).toContainText('The Recycle Bin does not take it')
+  await expect(asks.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(asks).toHaveCount(0)
+  expect(await saved(page, 'Heavy')).toEqual([1, 2])
+  await expect(page.getByText(/^Deleted: Heavy/)).toHaveCount(0)
+  await expect(tiles(page)).toHaveCount(2)
+  await whole(page, 'Heavy', 'Delete')
+  await asks.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(page.getByText('Deleted: Heavy.', { exact: true })).toBeVisible()
+  await expect(asks).toHaveCount(0)
+  expect(await saved(page, 'Heavy')).toEqual([])
+  await page.getByRole('status').or(page.getByRole('region')).getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await expect.poll(() => saved(page, 'Heavy')).toEqual([1, 2])
+})
+
 test('[LETTER-041] the first comic with nothing on its page does not stay in the list', async ({ page }) => {
   // One of that name with pages, left by another file, is not the first comic.
   await page.request.post('/nyxdiffusion/letter/comic/bin', { data: { project: 'comic' } })
@@ -1172,6 +1201,31 @@ test('[LETTER-050] the picture is shown again while a page is being opened: what
   await expect(page.getByRole('textbox', { name: 'Caption', exact: true })).toHaveValue('Of the picture')
   // The page that was open has none of the picture's words.
   expect((await opened(page, 'Late page', 1)).lettering.texts?.caption ?? '').toBe('')
+})
+
+test('[LETTER-058] the picture is shown again while a page waits for the one before it to be drawn: the picture stays shown, and what is written goes on it', async ({ page }) => {
+  await twoPages(page, 'Slow page')
+  await late(page, '**/letter/page/compose')
+  const drawn = page.waitForRequest('**/letter/page/compose')
+  await tile(page, 2).click()
+  await drawn
+  await tile(page, 1).click()
+  let come = () => {}
+  const written = new Promise<void>((done) => (come = done))
+  await page.route('**/letter/page/load', async (route) => {
+    await written
+    await route.continue()
+  })
+  const asked = page.waitForRequest('**/letter/page/load') // page 1 is asked for when page 2 is drawn
+  await page.getByRole('button', { name: 'Picture', exact: true }).click()
+  await asked
+  await caption(page, 'Of the picture')
+  come()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('button', { name: 'Picture', exact: true }).click()
+  await page.getByRole('tab', { name: 'All texts at once' }).click()
+  await expect(page.getByRole('textbox', { name: 'Caption', exact: true })).toHaveValue('Of the picture')
+  for (const number of [1, 2]) expect((await opened(page, 'Slow page', number)).lettering.texts?.caption ?? '').toBe('')
 })
 
 test('[LETTER-051] pages moved in another window: a save writes over none of them, the page becomes a new one', async ({ page }) => {

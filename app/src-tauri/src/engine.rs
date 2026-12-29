@@ -4,8 +4,9 @@
 //! (nyxd-server), which passes on to the engine what it does not answer itself.
 //! The shell waits for the page to answer, then shows it. When the engine stops on its own after
 //! it was ready, it is started again, up to three times with a pause that grows (`again`); a run
-//! of ten minutes counts the tries anew. Only then, or when it stops while starting (a broken
-//! setup is not mended by trying again), the shell says so and keeps the log's last lines.
+//! of ten minutes counts the tries anew. An add-on that ends the engine while its code is loaded
+//! is left out by the next start, so that one is made too. Else, when it stops while starting (a
+//! broken setup is not mended by trying again), the shell says so and keeps the log's last lines.
 //! Each start writes engine.log; the logs of the four runs before are kept (`turn_logs`).
 
 use std::collections::VecDeque;
@@ -308,6 +309,18 @@ fn fail(app: &AppHandle, run: u64, message: &str) -> Option<u64> {
     None
 }
 
+/// The add-on whose code was being loaded when the engine ended, by its name, "" for none
+/// (nyxdiffusion/addons.py, `loading`). The next start leaves it out and switches it off.
+fn ended_by(library: &Path) -> String {
+    let read = |path: &Path| std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let Some(id) = read(&library.join("addons-loading.json")).and_then(|kept| kept["loading"].as_str().map(str::to_string)) else { return String::new() };
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+        return String::new();
+    }
+    let name = read(&library.join("addons").join(&id).join("nyxdiffusion-addon.json")).and_then(|about| about["name"].as_str().map(|name| name.trim().to_string()));
+    name.filter(|name| !name.is_empty()).unwrap_or(id)
+}
+
 /// One run of the engine, to its end. The number of the next run when it is started again.
 fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
     let state = app.state::<crate::AppState>();
@@ -505,6 +518,18 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
         }
         match child.try_wait() {
             Ok(Some(status)) => {
+                let addon = ended_by(&places.library);
+                let tries = engine.inner.lock().unwrap().tries;
+                if let (false, Some((tries, pause))) = (addon.is_empty(), again(tries, Duration::ZERO)) {
+                    let how = format!("The engine stopped while the add-on {addon} was loading ({status}).");
+                    places.note(&format!("{how} Started again without it in {} s, try {tries}.", pause.as_secs()));
+                    record(&engine.lines, &log, &app, format!("{how} Started again without it in {} s.", pause.as_secs()));
+                    if let Some(job) = &job {
+                        job.kill();
+                    }
+                    let message = format!("The add-on {addon} stopped the engine. Starting again without it.");
+                    return start_again(&app, run, tries, pause, message);
+                }
                 return fail(&app, run, &match &kept_back {
                     // Why is in the lines, with uv's own words before it.
                     Some(_) => "The engine does not start on the old Python packages, and the new ones could not be installed: the lines above say why.".into(),
@@ -570,6 +595,13 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
     engine.worker.clear();
     places.note(&format!("{how} Started again in {} s, try {tries}.", pause.as_secs()));
     record(&engine.lines, &log, &app, format!("{how} Started again in {} s.", pause.as_secs()));
+    start_again(&app, run, tries, pause, format!("The engine stopped. Starting it again in {} s, try {tries} of {}.", pause.as_secs(), PAUSES.len()))
+}
+
+/// The start page with `message` for the pause, then the number of the next run; None when it was
+/// stopped or started by hand meanwhile.
+fn start_again(app: &AppHandle, run: u64, tries: u32, pause: Duration, message: String) -> Option<u64> {
+    let engine = &app.state::<crate::AppState>().engine;
     {
         let mut inner = engine.inner.lock().unwrap();
         if inner.run != run {
@@ -577,11 +609,11 @@ fn run_engine(app: AppHandle, run: u64) -> Option<u64> {
         }
         inner.tries = tries;
         inner.phase = Phase::Starting;
-        inner.message = format!("The engine stopped. Starting it again in {} s, try {tries} of {}.", pause.as_secs(), PAUSES.len());
+        inner.message = message;
         inner.url.clear();
         inner.job = None;
     }
-    crate::show_splash(&app, "start");
+    crate::show_splash(app, "start");
     let until = Instant::now() + pause;
     while Instant::now() < until {
         if !engine.is_current(run) {
@@ -625,6 +657,27 @@ mod tests {
         assert_eq!(again(2, RAN_LONG + Duration::from_secs(1)), Some((1, Duration::from_secs(2))));
         assert_eq!(again(3, RAN_LONG - Duration::from_millis(1)), None);
         assert_eq!(again(1, RAN_LONG - Duration::from_millis(1)), Some((2, Duration::from_secs(8))));
+    }
+
+    #[test]
+    fn shell_033_the_addon_that_ended_the_start_is_named() {
+        let folder = std::env::temp_dir().join(format!("nyxd-ended-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let addon = folder.join("addons").join("kill-kit");
+        std::fs::create_dir_all(&addon).unwrap();
+        let mark = |text: &str| std::fs::write(folder.join("addons-loading.json"), text).unwrap();
+        assert_eq!(ended_by(&folder), ""); // no mark: a broken setup, not started again
+        mark(r#"{"loading": "", "stopped": ["kill-kit"]}"#);
+        assert_eq!(ended_by(&folder), "");
+        mark(r#"{"loading": "kill-kit", "stopped": []}"#);
+        assert_eq!(ended_by(&folder), "kill-kit"); // its description cannot be read
+        std::fs::write(addon.join("nyxdiffusion-addon.json"), r#"{"name": " Kill kit "}"#).unwrap();
+        assert_eq!(ended_by(&folder), "Kill kit");
+        for broken in ["", "[]", r#"{"loading": 3}"#, r#"{"loading": "../../x"}"#] {
+            mark(broken);
+            assert_eq!(ended_by(&folder), "", "{broken}");
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     fn logs_of(folder: &Path) -> Vec<(String, String)> {

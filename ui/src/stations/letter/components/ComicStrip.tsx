@@ -3,7 +3,9 @@ import { Popover } from 'radix-ui'
 import { ArrowLeft, ArrowRight, ChevronDown, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 
 import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
+import { NO_BIN } from '@/lib/deleteMade'
 import { t } from '@/lib/i18n'
+import { Ask } from '@/stations/settings/Ask'
 import { useStore as useWorks } from '@/store'
 
 import { api, type SliceSettings } from '../api'
@@ -279,8 +281,9 @@ export function ComicStrip() {
   const savedAs = useStore((state) => state.savedAs)
   const changed = useStore(pageChanged)
   const deletedFrom = useStore((state) => state.deletedFrom)
+  const askedForever = useStore((state) => state.askedForever)
   const built = useStore((state) => state.slots.page !== null)
-  const { loadComics, newPage, savePage, restorePage, movePage } = useStore.getState()
+  const { loadComics, newPage, savePage, restorePage, movePage, deleteComic } = useStore.getState()
   const ordering = useOrdering({
     axis: 'x',
     onMove: (from, to) => {
@@ -308,6 +311,12 @@ export function ComicStrip() {
   const saved = savedAs !== null && pages.some((entry) => entry.number === savedAs.number)
   return (
     <section aria-label={t('Pages of the comic')} className="flex shrink-0 items-center gap-3 border-t border-cl-border bg-cl-surface px-3 py-2">
+      {askedForever && (
+        <Ask title={t('Delete “{0}” for good?', askedForever)} yes={t('Delete for good')} destructive busy={false}
+          onClose={() => useStore.setState({ askedForever: null })} onYes={() => void deleteComic(askedForever, true)}>
+          <p>{NO_BIN()}</p>
+        </Ask>
+      )}
       <div className="flex w-36 shrink-0 flex-col gap-1">
         <ComicName />
         <span className="flex h-6 items-center text-2xs text-cl-muted">

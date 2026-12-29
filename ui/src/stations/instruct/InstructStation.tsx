@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Field, SwitchField, TEXTAREA, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -61,7 +62,6 @@ export function InstructStation() {
   const fixing = useStore((state) => state.fixing)
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
   const limits = useStore((state) => state.options?.instruct)
-  const jobs = useStore((state) => state.jobs)
   const tray = useStore((state) => state.tray)
   const source = picture ? picture.final || picture.id : null
   const models = limits?.models ?? []
@@ -82,8 +82,7 @@ export function InstructStation() {
   const [words, setWords] = useWork('instruct.words', '', '')
   const [model, setModel] = useState('')
   const [count, setCount] = useVariants('instruct')
-  const [jobId, setJobId] = useWork<string | null>('instruct.job', source, null)
-  const [asked, setAsked] = useWork('instruct.asked', source, 0)
+  const { job, running, variants, asked, press, begun, jobId, former } = useToolJob('instruct', source)
   const [shown, setShown] = useWork<string | null>('instruct.shown', source, null)
   // Other pictures of the tray read beside the picture: picture 2 and 3 of the words.
   const [others, setOthers] = useWork<string[]>('instruct.others', fixing, [])
@@ -93,7 +92,7 @@ export function InstructStation() {
   // A character sheet: one variant for each view (the words the app's server gives), then the
   // views laid side by side as a picture of its own.
   const [views, setViews] = useState<{ key: string; label: string; words: string }[]>([])
-  const [sheetJob, setSheetJob] = useWork<string | null>('instruct.sheet', source, null)
+  const [sheetJobs, setSheetJobs] = useWork<string[]>('instruct.sheet', source, [])
   const [laying, setLaying] = useState(false)
   // The views left out of it, and whether the character's colours are laid under them.
   const [left, setLeft] = useState<string[]>([])
@@ -120,9 +119,6 @@ export function InstructStation() {
     api.characterViews().then((answer) => setViews(answer.views)).catch(() => setViews([]))
   }, [])
 
-  const job = jobs.find((entry) => entry.id === jobId)
-  const running = job?.state === 'waiting' || job?.state === 'running'
-  const variants = job?.pictures ?? []
   const chosen = models.includes(model) ? model : (models[0] ?? '')
 
   // The first variant made is put on show.
@@ -133,16 +129,15 @@ export function InstructStation() {
 
   const dressing = mode === 'outfit'
   const ready = !!source && (dressing ? dressable : words.trim().length > 0) && !!chosen && !running
-  const sheetDone = !!sheetJob && sheetJob === jobId && job?.state === 'done' && variants.length >= 2
+  const sheetDone = !!jobId && sheetJobs.includes(jobId) && job?.state === 'done' && variants.length >= 2
 
   const makeSheet = async () => {
     if (!source || !chosen || running || wanted.length < 2) return
     setShown(null)
-    setAsked(wanted.length)
+    press(wanted.length)
     const started = await useStore.getState().instruct(wanted[0].words, chosen, wanted.length, [], wanted.map((one) => one.words))
-    setJobId(started)
-    setSheetJob(started)
-    if (started === null) setAsked(0)
+    begun(started)
+    if (started) setSheetJobs((was) => [...was, started])
   }
 
   const laySheet = async () => {
@@ -151,7 +146,7 @@ export function InstructStation() {
       const made = await api.characterSheet(variants, palette)
       const colours = made.picture.params.palette
       useStore.setState({ tray: made.tray, notice: `${t('The character sheet is a picture of its own, in the tray.')}${colours?.length ? ` ${t('Its colours: {0}', colours.join(', '))}` : ''}` })
-      setSheetJob(null)
+      setSheetJobs([])
     } catch (error) {
       useStore.setState({ error: error instanceof Error ? error.message : String(error) })
     } finally {
@@ -167,22 +162,20 @@ export function InstructStation() {
     await (sheet ? makeSheet() : ask()).finally(() => (asking.current = false))
   }
   const ask = async () => {
-    // The server throws away the variants not kept: the strip starts again.
+    // The variants not kept give way to the first new one: the strip starts again.
     setShown(null)
-    setAsked(count)
+    press(count)
     const started = dressing
       ? await useStore.getState().instruct(more.trim(), chosen, count, undefined, undefined, outfit)
       : await useStore.getState().instruct(words.trim(), chosen, count, chosenOthers)
-    setJobId(started)
-    setSheetJob(null)
-    if (started === null) setAsked(0) // it could not be asked for: the page says why
+    begun(started)
   }
 
   const keep = async () => {
     if (shown) await useStore.getState().promote(shown, t('changed'))
   }
 
-  useUnkept(t('Change has unsaved variants'), variants.length || running ? `${jobId}:${shown ?? ''}` : '', { job: variants.length ? null : jobId })
+  useUnkept(t('Change has unsaved variants'), variants.length || running ? `${jobId}:${shown ?? ''}` : '', { job: variants.length || former ? null : jobId })
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

@@ -49,6 +49,7 @@ pub mod lettered;
 pub mod library;
 pub mod lineart;
 pub mod lockfile;
+pub mod lora_names;
 pub mod making;
 pub mod model_folders;
 pub mod models;
@@ -1390,7 +1391,8 @@ async fn comic_exported(shared: &Shared, mut asked: std::collections::HashMap<St
 
 /// A change of a whole comic, None when `what` is one of its pages: rename {name}, copy, bin,
 /// unbin {undo}, tidy (the first comic, gone when nothing was put into it). Answers the comic's
-/// name from now on; bin what brings it back and whether the Recycle Bin has it.
+/// name from now on; bin what brings it back and whether the Recycle Bin has it. What the bin does
+/// not take is asked about (`ask`), and goes for good only with "forever".
 fn whole_comic(library: &library::Library, root: &std::path::Path, what: &str, project: &str, given: &serde_json::Map<String, Value>) -> Result<Option<(u16, Value)>, library::Trouble> {
     let comic = comics::Comic::new(root, project);
     let refused = |(status, why): comics::Refused| Ok(Some((status, json!({"error": why}))));
@@ -1411,9 +1413,16 @@ fn whole_comic(library: &library::Library, root: &std::path::Path, what: &str, p
             Err(why) => refused(why),
         },
         "bin" => {
+            let binned = match comic.fits_bin() {
+                Ok(binned) => binned,
+                Err(why) => return refused(why),
+            };
+            if !binned && given.get("forever") != Some(&json!(true)) {
+                return Ok(Some((200, json!({"ask": {"forever": true}}))));
+            }
             let pictures = library.of_comic(project)?;
-            match comic.bin(&pictures) {
-                Ok((undo, binned)) => {
+            match comic.bin(&pictures, binned) {
+                Ok(undo) => {
                     library.link_pages(project, &pictures.into_iter().map(|(id, _)| (id, None)).collect::<Vec<_>>())?;
                     Ok(Some((200, json!({"project": project, "undo": undo, "binned": binned}))))
                 }
@@ -1429,7 +1438,7 @@ fn whole_comic(library: &library::Library, root: &std::path::Path, what: &str, p
         },
         "tidy" => {
             let blank = comic.blank() && library.of_comic(project)?.is_empty();
-            Ok(Some((200, json!({"gone": blank && comic.bin(&[]).is_ok()}))))
+            Ok(Some((200, json!({"gone": blank && comic.fits_bin().is_ok_and(|binned| comic.bin(&[], binned).is_ok())}))))
         }
         _ => Ok(None),
     }
@@ -1567,7 +1576,7 @@ struct WatchWorld {
 
 impl watching::World for WatchWorld {
     fn free_to_work(&self) -> bool {
-        self.facts.is_some() && self.shared.worker.port().is_some() && !self.shared.line.busy()
+        self.facts.is_some() && self.shared.worker.port().is_some() && !self.shared.line.asked_for()
     }
 
     fn models(&self) -> Vec<String> {
@@ -1896,11 +1905,21 @@ async fn models_list(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
         Err(response) => return response,
     };
     let query = card_answers::query_of(pairs);
-    let (status, answer) = on_files(move || {
-        let use_of = shared.library.model_use().ok();
-        models::answer_models(&shared.model_index, &shared.config.data, &facts, use_of.as_ref(), &query)
-    })
-    .await;
+    let read = |facts: Value| {
+        let (shared, query) = (shared.clone(), query.clone());
+        on_files(move || {
+            let use_of = shared.library.model_use().ok();
+            models::answer_models(&shared.model_index, &shared.config.data, &facts, use_of.as_ref(), &query)
+        })
+    };
+    let (mut status, mut answer) = read(facts).await;
+    if lora_names::twice(&answer) {
+        // A LoRA of a name that is here already, copied in just now: the facts are older than its file.
+        shared.host.outdated().await;
+        if let Ok(facts) = facts_of(&shared).await {
+            (status, answer) = read(facts).await;
+        }
+    }
     answered(status, answer)
 }
 

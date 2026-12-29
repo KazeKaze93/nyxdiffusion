@@ -101,7 +101,7 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(found["negative"], "lowres")
         self.assertEqual(found["settings"], {"steps": 20, "cfg": 4.5, "sampler": "euler_ancestral", "scheduler": "karras", "seed": 99,
                                              "width": 832, "height": 1216, "model": "sdxl/fake-b.safetensors"})
-        self.assertEqual(found["loras"], [{"name": "example_style", "weight": 0.7}, {"name": "gone_lora", "weight": 1.0}])
+        self.assertEqual(found["loras"], [{"name": "example_style", "weight": 0.7, "file": "styles/example_style.safetensors"}, {"name": "gone_lora", "weight": 1.0}])
 
     def test_4_base_upscale_and_face_passes_read_from_the_first(self):
         graph = simple_graph()

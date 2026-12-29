@@ -1049,14 +1049,18 @@ class Library(object):
             self._save()
             return True
 
-    def drop_variants(self, parent, spared=(), only=None):
-        # type: (str, Iterable[str], Optional[Iterable[str]]) -> int
-        """Throw away the variants of a picture that were not chosen, but the `spared` ones; of
-        these alone with `only`. Says how many."""
+    def variants_of(self, parent):
+        # type: (str) -> List[str]
+        """The ids of a picture's variants that were not chosen."""
         with self._lock:
-            ids = [record["id"] for record in self._records.values()
-                   if record.get("kind") == "variant" and record.get("parent") == parent
-                   and record["id"] not in spared and (only is None or record["id"] in only)]
+            return [record["id"] for record in self._records.values() if record.get("kind") == "variant" and record.get("parent") == parent]
+
+    def drop_variants(self, parent, ids):
+        # type: (str, Iterable[str]) -> int
+        """Throw away these variants of a picture; one chosen meanwhile, or gone, is passed over. Says
+        how many."""
+        with self._lock:
+            ids = [one for one in ids if (self._records.get(one) or {}).get("kind") == "variant" and self._records[one].get("parent") == parent]
             self._drop(ids)
             if ids:
                 self._save()

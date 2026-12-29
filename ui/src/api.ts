@@ -210,6 +210,8 @@ export interface ToDelete {
   pictures: number
   versions: number
   used: number
+  /** How many other sounds are said in the voice of it. */
+  voiced: number
   picked: number
   busy: number
   forever: boolean

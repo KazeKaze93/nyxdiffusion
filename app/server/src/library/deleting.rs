@@ -138,12 +138,17 @@ fn used_by(state: &State, ids: &HashSet<&String>) -> usize {
     state.in_order().filter(|(id, rec)| !ids.contains(id) && rec.takes().any(|one| ids.contains(one))).count()
 }
 
+/// How many sounds are said in the voice of one of these: no more can be said in it afterwards.
+fn voiced_by(state: &State, ids: &HashSet<&String>) -> usize {
+    state.in_order().filter(|(id, rec)| !rec.gone && !ids.contains(id) && ids.contains(&rec.voice)).count()
+}
+
 impl Library {
     /// POST /library/delete {"id" or "ids", "alone", "look", "sure", "forever", "undo"}: films, sounds, 3D
     /// models or pictures, each with the versions made of it; "alone": only the version asked for.
     ///
     /// What the user should know before is asked back once (`ask`; always with "look"), and done with "sure": how many
-    /// `pictures`, their `versions`, the films and 3D models that `use` them, how many are `picked`, how
+    /// `pictures`, their `versions`, the films and 3D models that `use` them, the sounds `voiced` by them, how many are `picked`, how
     /// many are `busy` (`in_use`: what the jobs that wait or run take) and stay; `forever`: the bin does
     /// not take them, and they go for good only with "forever". The page sends many a part at a time,
     /// with the "undo" of the first, so that all come back together. Those that could not be deleted are
@@ -156,7 +161,7 @@ impl Library {
             None => one.map(str::to_string).into_iter().collect(),
         };
         let alone = said("alone");
-        let (all, used) = self.with(|state| {
+        let (all, used, voiced) = self.with(|state| {
             let mut all = wholes(state, &asked, alone, in_use);
             for whole in &mut all {
                 if alone {
@@ -164,8 +169,9 @@ impl Library {
                 }
                 whole.busy |= whole.ids.iter().any(|id| in_use.contains(id));
             }
-            let used = used_by(state, &all.iter().filter(|whole| !whole.busy).flat_map(|whole| &whole.ids).collect());
-            Ok((all, used))
+            let going = all.iter().filter(|whole| !whole.busy).flat_map(|whole| &whole.ids).collect();
+            let (used, voiced) = (used_by(state, &going), voiced_by(state, &going));
+            Ok((all, used, voiced))
         })?;
         // Of several, one gone meanwhile is no failure of the others.
         let single = asked.len() < 2;
@@ -182,10 +188,10 @@ impl Library {
         let versions: usize = if alone { 0 } else { going.iter().map(|whole| whole.versions).sum() };
         let picked = going.iter().filter(|whole| whole.picked).count();
         let several = going.len() + busy.len() > 1;
-        let tell = said("look") || versions > 0 || used > 0 || going.len() >= MANY || (several && (picked > 0 || !busy.is_empty()));
+        let tell = said("look") || versions > 0 || used > 0 || voiced > 0 || going.len() >= MANY || (several && (picked > 0 || !busy.is_empty()));
         if !going.is_empty() && ((tell && !said("sure")) || (!binned && !said("forever"))) {
             let version = going[0].version.as_ref().filter(|_| !several && !alone);
-            return Ok((200, json!({"ask": {"pictures": going.len(), "versions": versions, "used": used, "picked": picked, "busy": busy.len(), "forever": !binned, "version": version, "name": going[0].name, "seed": going[0].seed}})));
+            return Ok((200, json!({"ask": {"pictures": going.len(), "versions": versions, "used": used, "voiced": voiced, "picked": picked, "busy": busy.len(), "forever": !binned, "version": version, "name": going[0].name, "seed": going[0].seed}})));
         }
 
         // The first part of many begins what Undo brings back; the next ones add to it.

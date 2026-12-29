@@ -62,7 +62,7 @@ class Served(Both):
         self.fail("nyxd-serve did not start again")
 
 
-ASK = {"pictures": 1, "versions": 0, "used": 0, "picked": 0, "busy": 0, "forever": False, "version": None}
+ASK = {"pictures": 1, "versions": 0, "used": 0, "voiced": 0, "picked": 0, "busy": 0, "forever": False, "version": None}
 
 
 class DeletingTest(Served):
@@ -103,7 +103,7 @@ class DeletingTest(Served):
         whole and in its place."""
         ids = self.build()
         self.start()
-        for name, path, ending in (("sound", "/sounds", ".flac"), ("mesh", "/meshes", ".glb"), ("lone", "/videos", ".mp4")):
+        for name, path, ending in (("said", "/sounds", ".flac"), ("mesh", "/meshes", ".glb"), ("lone", "/videos", ".mp4")):
             with self.subTest(name):
                 before, id = self.shown(path), ids[name]
                 record = self.records()[id]
@@ -126,6 +126,21 @@ class DeletingTest(Served):
     def records(self):
         return records_of(self.server_folder)
 
+    def test_the_voice_of_other_sounds_is_said_first(self):
+        """[LIB-046] A sound others are said in the voice of went without the question; one of them that is
+        deleted itself, or goes along with it, is nobody's loss."""
+        ids = self.build()
+        self.start()
+        self.assertEqual(self.ask("/library/delete", {"id": ids["sound"]}), (200, {"ask": dict(ASK, voiced=1)}))
+        self.assertTrue(os.path.exists(self.image(ids["sound"] + ".flac")))
+        answer = self.ask("/library/delete", {"id": ids["sound"], "sure": True})[1]
+        self.assertEqual((answer["deleted"], answer["binned"]), ([ids["sound"]], True))
+        self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]})[0], 200)
+        both = self.ask("/library/delete", {"ids": [ids["sound"], ids["said"]], "look": True})[1]["ask"]
+        self.assertEqual((both["pictures"], both["voiced"]), (2, 0))
+        self.assertEqual(self.ask("/library/delete", {"id": ids["said"]})[1]["deleted"], [ids["said"]])
+        self.assertEqual(self.ask("/library/delete", {"id": ids["sound"]})[1]["deleted"], [ids["sound"]])
+
     def test_what_hangs_on_it_is_said_first(self):
         """[LIB-017] A film with a full version, one that is carried on, and a sound a film speaks with:
         said before, nothing touched until the user is sure; the others stay whole."""
@@ -145,8 +160,8 @@ class DeletingTest(Served):
         self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]})[0], 200)
         films = {picture["id"]: picture for sheet in self.get("/videos")["sheets"] for picture in sheet["pictures"]}
         self.assertEqual(films[ids["film"]]["finished"], ids["full"])
-        # A text said in the voice of a sound does not need that sound any more: nothing to ask.
-        self.assertIn("deleted", self.ask("/library/delete", {"id": ids["sound"]})[1])
+        # A text said in the voice of a sound stays when that goes.
+        self.assertIn("deleted", self.ask("/library/delete", {"id": ids["sound"], "sure": True})[1])
         self.assertTrue(os.path.exists(self.image(ids["said"] + ".flac")))
 
     def test_what_is_not_deleted(self):

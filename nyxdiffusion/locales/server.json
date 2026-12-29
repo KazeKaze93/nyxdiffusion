@@ -1159,6 +1159,7 @@
  "The same request on several seeds.",
  "The same solver with fresh noise mixed in: two model calls per step, more texture, less repeatable.",
  "The sampler set in the engine's own Custom Sampler settings.",
+ "The sampler “{0}” names a schedule type too, and another axis changes it. Take one of them out.",
  "The sampler's own choice.",
  "The sampling option {0} from the add-on “{1}” returned no model.",
  "The sampling option {0} requires an inactive add-on.",

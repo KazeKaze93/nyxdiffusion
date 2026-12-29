@@ -284,3 +284,26 @@ test('[VIDEO-037] a film being made says how far it is', async ({ page }) => {
     await page.screenshot({ path: `${process.env.NYXD_SHOT}/bar-${w}.png` })
   }
 })
+
+test('[VIDEO-085] the length named is the one the model makes: MiniMax H3 takes set numbers of frames', async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await route.fetch()
+    const options = await answer.json()
+    options.video.models = [{ name: 'minimax-fake.safetensors', family: 'minimax_h3' }]
+    options.video.families.minimax_h3 = { ...Object.values(options.video.families as Record<string, object>)[0], fps: 24, grid: [17, 5], voiceNeeded: false, pictureNeeded: false }
+    await route.fulfill({ response: answer, json: options })
+  })
+  await open(page)
+  await goTo(page, 'Video')
+  const form = page.getByRole('complementary', { name: 'Video to make' })
+  const slider = form.getByRole('slider', { name: 'Duration' })
+  // 24 frames asked for are 39 made; 120 are 124.
+  for (const [seconds, made] of [['1', '1.6 s'], ['5', '5.2 s']]) {
+    await slider.focus()
+    await page.keyboard.press('Home')
+    while ((await slider.getAttribute('aria-valuenow')) !== seconds) await page.keyboard.press('ArrowRight')
+    await expect(form).toContainText(made)
+    await expect(page.getByText(new RegExp(`· ${made.replace('.', '\\.')} · 24 FPS`))).toBeVisible()
+  }
+})
