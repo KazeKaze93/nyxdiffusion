@@ -12,6 +12,8 @@ It is meant for any model family the engine can put together, not for one kind o
 
 ![The way of work in three steps: a batch of drafts with some picked, a picked one after Hires fix, then lettered](docs/images/hero.jpg)
 
+**[Watch it at work, 43 seconds on YouTube](https://youtu.be/SPy4vr-IcD0)**: 36 drafts, three picked for Hires fix, one finished with inpaint, with the real times on screen.
+
 > **Status: in development.** Every station works in the app and is described below as it is today. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits). What is planned next is in the [roadmap](ROADMAP.md).
 
 ## Contents
