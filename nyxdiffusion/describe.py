@@ -176,6 +176,7 @@ AXES = {
                  "Each recognised emotion adds the tags needed to draw it. Other lines are used as written."),
     "seed": ("The same request on several seeds.", "Whether a difference on the other axis holds or was chance."),
     "cfg": ("How closely to follow the prompt, side by side.", ""),
+    "guidance": ("Distilled CFG side by side, for FLUX.1 dev and Krea dev; CFG does little there.", ""),
     "steps": ("Where more steps stop helping.", ""),
     "sampler": ("Samplers side by side on the same seed.", ""),
     "scheduler": ("Schedule types side by side on the same seed.", ""),

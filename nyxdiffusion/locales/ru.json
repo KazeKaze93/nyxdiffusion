@@ -7008,7 +7008,6 @@
   "At CFG 1 the negative prompt does nothing.": "При CFG 1 негативный промпт не действует.",
   "Describe the picture in plain English, in detail. Lettering goes in quotation marks. A negative prompt does nothing; Distilled CFG says how closely it follows the words.": "Опишите картинку простыми словами по-английски, подробно. Надписи берутся в кавычки. Негативный промпт не действует; насколько точно модель следует словам, задаёт Distilled CFG.",
   "Describe the picture in plain English, in detail. Lettering goes in quotation marks. A negative prompt does nothing.": "Опишите картинку простыми словами по-английски, подробно. Надписи берутся в кавычки. Негативный промпт не действует.",
-  "Distilled CFG (empty: the model’s)": "Distilled CFG (пусто: как у модели)",
   "FLUX.1 dev and Krea dev": "FLUX.1 dev и Krea dev",
   "FLUX.1 dev: pictures from words": "FLUX.1 dev: картинки по словам",
   "FLUX.1 schnell: pictures in 4 steps": "FLUX.1 schnell: картинки за 4 шага",
@@ -7020,6 +7019,7 @@
   "The fast FLUX.1 with a free licence: a picture in a few seconds.": "Быстрая FLUX.1 со свободной лицензией: картинка за несколько секунд.",
   "The LoRA {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Remove it from the prompt.": "LoRA {0} — это {1}: ей нужна вторая картинка, которую NyxDiffusion пока не умеет ей передать. Уберите её из промпта.",
   "The model {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Choose FLUX.1 dev, schnell or Krea dev.": "Модель {0} — это {1}: ей нужна вторая картинка, которую NyxDiffusion пока не умеет ей передать. Выберите FLUX.1 dev, schnell или Krea dev.",
-  "The model {0} is stored as NF4 (bitsandbytes), which NyxDiffusion cannot read. Take the fp8 or the GGUF file of the same model.": "Модель {0} сохранена в NF4 (bitsandbytes), такие файлы NyxDiffusion не читает. Возьмите ту же модель в fp8 или GGUF."
+  "The model {0} is stored as NF4 (bitsandbytes), which NyxDiffusion cannot read. Take the fp8 or the GGUF file of the same model.": "Модель {0} сохранена в NF4 (bitsandbytes), такие файлы NyxDiffusion не читает. Возьмите ту же модель в fp8 или GGUF.",
+  "Distilled CFG side by side, for FLUX.1 dev and Krea dev; CFG does little there.": "Distilled CFG рядом для сравнения: для FLUX.1 dev и Krea dev, где CFG почти ничего не меняет."
  }
 }

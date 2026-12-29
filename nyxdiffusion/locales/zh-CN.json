@@ -7008,7 +7008,6 @@
   "At CFG 1 the negative prompt does nothing.": "CFG 为 1 时，负面提示词不起作用。",
   "Describe the picture in plain English, in detail. Lettering goes in quotation marks. A negative prompt does nothing; Distilled CFG says how closely it follows the words.": "用简单的英文详细描述画面。要写出的文字放在引号里。负面提示词不起作用；Distilled CFG 决定模型多贴近提示词。",
   "Describe the picture in plain English, in detail. Lettering goes in quotation marks. A negative prompt does nothing.": "用简单的英文详细描述画面。要写出的文字放在引号里。负面提示词不起作用。",
-  "Distilled CFG (empty: the model’s)": "Distilled CFG（留空：用模型自己的）",
   "FLUX.1 dev and Krea dev": "FLUX.1 dev 和 Krea dev",
   "FLUX.1 dev: pictures from words": "FLUX.1 dev：文字生成图片",
   "FLUX.1 schnell: pictures in 4 steps": "FLUX.1 schnell：4 步出图",
@@ -7020,6 +7019,7 @@
   "The fast FLUX.1 with a free licence: a picture in a few seconds.": "许可自由的快速版 FLUX.1：几秒一张图。",
   "The LoRA {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Remove it from the prompt.": "LoRA {0} 是 {1}：它需要第二张图片，NyxDiffusion 目前还不能提供。请把它从提示词中去掉。",
   "The model {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Choose FLUX.1 dev, schnell or Krea dev.": "模型 {0} 是 {1}：它需要第二张图片，NyxDiffusion 目前还不能提供。请选择 FLUX.1 dev、schnell 或 Krea dev。",
-  "The model {0} is stored as NF4 (bitsandbytes), which NyxDiffusion cannot read. Take the fp8 or the GGUF file of the same model.": "模型 {0} 以 NF4（bitsandbytes）保存，NyxDiffusion 读不了。请改用同一模型的 fp8 或 GGUF 文件。"
+  "The model {0} is stored as NF4 (bitsandbytes), which NyxDiffusion cannot read. Take the fp8 or the GGUF file of the same model.": "模型 {0} 以 NF4（bitsandbytes）保存，NyxDiffusion 读不了。请改用同一模型的 fp8 或 GGUF 文件。",
+  "Distilled CFG side by side, for FLUX.1 dev and Krea dev; CFG does little there.": "并排比较 Distilled CFG：用于 FLUX.1 dev 和 Krea dev，它们的 CFG 几乎不起作用。"
  }
 }

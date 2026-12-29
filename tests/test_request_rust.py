@@ -552,6 +552,7 @@ class Maker(object):
             given["seamless"] = self.pick([True, False, 1, "true", None, "across", "Across", "both"])
         if self.chance(0.3):
             given["shift"] = self.pick([3, 3.5, 0, -1, 0.001, 25, 20, True, "3", None, 1e308, 6.25])
+            given["guidance"] = self.pick([3, 3.5, 0, -1, 0.001, 35, 30, True, "3", None, 1e308, 6.25])
         if self.chance(0.3):
             given["prediction"] = self.pick(["eps", "v", "vz", "V", "v_prediction", "", None, 1])
         if self.chance(0.3):
@@ -742,7 +743,7 @@ class ConstantsTest(unittest.TestCase):
             "MAX_TEXT": web.MAX_TEXT, "MIX_LIMITS": list(web.MIX_LIMITS), "SWITCH_LIMITS": list(web.SWITCH_LIMITS),
             "LIMITS": dict((key, list(limits)) for key, limits in web.LIMITS.items()), "DEFAULTS": web.DEFAULTS,
             "FINISH": web.FINISH, "FINISH_LIMITS": dict((key, list(limits)) for key, limits in web.FINISH_LIMITS.items()),
-            "FINISH_OWN": list(web.FINISH_OWN), "SHIFT_LIMITS": list(web.SHIFT_LIMITS), "PREDICTIONS": list(web.PREDICTIONS),
+            "FINISH_OWN": list(web.FINISH_OWN), "SHIFT_LIMITS": list(web.SHIFT_LIMITS), "GUIDANCE_LIMITS": list(web.GUIDANCE_LIMITS), "PREDICTIONS": list(web.PREDICTIONS),
             "MAX_CARDS": cards.MAX_CARDS, "MAX_REFS": references.MAX_IN_REQUEST, "REF_WEIGHT": list(references.WEIGHT),
             "CONTROL_TYPES": list(controls.TYPES), "MAX_CONTROLS": controls.MAX_IN_REQUEST,
             "CONTROL_LIMITS": dict((key, list(limits)) for key, limits in controls.LIMITS.items()), "CONTROL_DEFAULTS": controls.DEFAULTS,

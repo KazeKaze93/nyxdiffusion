@@ -352,6 +352,7 @@
  "Detail Daemon: the model is told the picture is a little less noisy than it is, in the middle steps, so it adds fine detail; a negative amount takes detail away.",
  "Detail when time does not matter.",
  "Detailed work; Karras or Exponential, 25 to 40 steps.",
+ "Distilled CFG side by side, for FLUX.1 dev and Krea dev; CFG does little there.",
  "Dither and large must be on or off.",
  "Download the export or save it to a folder.",
  "Draw a longer gradient.",

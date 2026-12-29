@@ -351,6 +351,22 @@ def _words(graph, node_id, left, depth=0):
     return None, kind
 
 
+def _guidance(graph, node_id):
+    # type: (Dict[str, Any], Optional[str]) -> Any
+    """The guidance of FLUX.1 the words go to a sampler with: the last FluxGuidance or CLIPTextEncodeFlux
+    before it, through the nodes that pass one conditioning on."""
+    for _ in range(20):
+        node = graph.get(node_id) if node_id is not None else None
+        if not isinstance(node, dict):
+            break
+        inputs = node.get("inputs") or {}
+        if str(node.get("class_type") or "") in ("FluxGuidance", "CLIPTextEncodeFlux"):
+            value = _said(graph, inputs.get("guidance"))
+            return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+        node_id = _link(_said(graph, inputs.get("conditioning")))
+    return None
+
+
 def _model(graph, node_id):
     # type: (Dict[str, Any], Optional[str]) -> Tuple[Optional[str], List[Dict[str, Any]]]
     """The checkpoint a sampler's model comes from, through LoRA loaders, and those LoRAs in
@@ -420,6 +436,9 @@ def read_graph(graph):
     model, loras = _model(graph, _link(inputs.get("model")))
     if model:
         settings["model"] = model
+    guidance = _guidance(graph, _link(inputs.get("positive")))
+    if guidance is not None:
+        settings["guidance"] = guidance
     found["settings"] = settings
     found["loras"] = loras
     whys = []
@@ -467,7 +486,7 @@ def params_of_graph(text, named, longest):
             found[key] = value
         elif key in ("steps", "width", "height") and whole and value > 0:
             found[key] = value
-        elif key == "cfg" and isinstance(value, (int, float)) and 0 < value < float("inf"):
+        elif key in ("cfg", "guidance") and isinstance(value, (int, float)) and 0 < value < float("inf"):
             found[key] = value
     length = 0
     for lora in read["loras"]:

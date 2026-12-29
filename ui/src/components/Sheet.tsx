@@ -416,7 +416,7 @@ function GuidanceField() {
   const entry = useField('guidance')
   const { guidance: own } = useSampledAs()
   if (own === undefined) return null
-  const label = t('Distilled CFG (empty: the model’s)')
+  const label = 'Distilled CFG'
   return (
     <Labeled label={label} describe={{ name: 'Distilled CFG', value: String(value ?? own), entry }}>
       {(id) => (

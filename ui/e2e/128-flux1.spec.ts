@@ -13,7 +13,7 @@ const GB = 1024 ** 3
 const panel = (page: Page) => page.locator('aside:not([aria-label="The chosen model"])').first()
 const form = (page: Page) => page.getByRole('region', { name: 'Generation settings' })
 const settingsButton = (page: Page) => panel(page).getByRole('button', { name: /^Generation settings: / })
-const distilled = (page: Page) => form(page).getByRole('spinbutton', { name: 'Distilled CFG (empty: the model’s)' })
+const distilled = (page: Page) => form(page).getByRole('spinbutton', { name: 'Distilled CFG' })
 const model = (page: Page) => form(page).getByRole('combobox', { name: 'Model', exact: true })
 
 async function play(page: Page) {
