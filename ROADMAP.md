@@ -11,7 +11,7 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - Run a workflow again in your own ComfyUI with a new seed or prompt
 
 ## Models
-- Pictures, in this order: MOSS-Image, FLUX.1 (dev, schnell, Krea), Qwen-Image, FLUX.3 klein, Chroma, MiniMax H3 Image (*trial first*)
+- Pictures, in this order: MOSS-Image, FLUX.1 (dev, schnell, Krea), MiniMax H3 Image (*trial first*), Qwen-Image, FLUX.3 klein, Chroma
 - Then Ideogram 4, ERNIE-Image and FLUX.2 dev
 - Video: LTX-2.3 and SCAIL-2, besides those under "Video and sound"
 - Sound: Stable Audio 3, MiniMax Music 3, YuE2
