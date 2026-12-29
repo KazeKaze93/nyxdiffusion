@@ -42,6 +42,7 @@ _FORMATS = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: 
 # What the pack at COMMIT does not know by itself, as it names one: the architecture a file gives, and
 # the tensors that tell it in a file that gives none (those of stable-diffusion.cpp).
 TAUGHT = {"moss_image": ("shared_block_modulation.weight", "layers.0.proj.ffn_up_gate.weight")}
+KINDS = ("diffusion_models", "unet", "checkpoints")  # the folders .gguf models are looked for in
 MOST_VALUES = 64 * 1024 * 1024  # a header that says more than this is not read
 
 
@@ -115,14 +116,14 @@ def header(path):
 
 def files():
     # type: () -> List[str]
-    """The .gguf files of ComfyUI's diffusion model folders (its "unet" folders too), named the
-    way ComfyUI names the files it lists."""
+    """The .gguf files of ComfyUI's diffusion model folders (its "unet" folders too) and of its
+    checkpoint folders, where Forge keeps them, named the way ComfyUI names the files it lists."""
     try:
         import folder_paths
     except ImportError:
         return []
     found = set()
-    for kind in ("diffusion_models", "unet"):
+    for kind in KINDS:
         try:
             folders = folder_paths.get_folder_paths(kind)
         except Exception:
@@ -141,7 +142,7 @@ def path_of(name):
         import folder_paths
     except ImportError:
         return None
-    for kind in ("diffusion_models", "unet"):
+    for kind in KINDS:
         try:
             found = folder_paths.get_full_path(kind, name)
         except Exception:
@@ -149,6 +150,19 @@ def path_of(name):
         if found:
             return found
     return None
+
+
+class _Told(object):
+    """folder_paths as it is, but for the place of one file."""
+
+    def __init__(self, folders, name, path):
+        self._folders, self._name, self._path = folders, name, path
+
+    def __getattr__(self, name):
+        return getattr(self._folders, name)
+
+    def get_full_path(self, kind, name):
+        return self._path if name == self._name else self._folders.get_full_path(kind, name)
 
 
 class Gguf(object):
@@ -221,7 +235,18 @@ class Gguf(object):
         loader = self.loader()
         if loader is None:
             raise RuntimeError("The model %s is a GGUF one: it needs the GGUF loader, installed from the form." % name)
-        return loader().load_unet(name)[0]
+        path = path_of(name)
+        module = sys.modules.get(getattr(loader, "__module__", ""))
+        folders = getattr(module, "folder_paths", None)
+        if folders is None or path is None or folders.get_full_path("unet", name):
+            return loader().load_unet(name)[0]
+        # In a checkpoint folder: the pack asks for a file of the "unet" folders alone, so it is told this one.
+        with self._lock:
+            module.folder_paths = _Told(folders, name, path)
+            try:
+                return loader().load_unet(name)[0]
+            finally:
+                module.folder_paths = folders
 
     def install(self, say, stopped):
         # type: (Callable[[str], None], Callable[[], bool]) -> None

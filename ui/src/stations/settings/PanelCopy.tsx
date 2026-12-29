@@ -26,7 +26,7 @@ type Kind = 'area' | 'number' | 'list' | 'model' | 'choices' | 'slider' | 'switc
 const DRAWN: Record<string, [Kind, number]> = {
   words: ['area', 160], negative: ['area', 100], cards: ['chips', 62], references: ['pictures', 122], guides: ['fold', 28], regions: ['fold', 28], prompt: ['opens', 26],
   model: ['model', 150], vae: ['list', 54], width: ['number', 54], height: ['number', 54], count: ['number', 54], batch: ['number', 54], transparent: ['switch', 48], seamless: ['choices', 54],
-  steps: ['number', 54], cfg: ['number', 54], sampler: ['list', 54], scheduler: ['list', 54], seed: ['number', 54], shift: ['number', 54], prediction: ['list', 54],
+  steps: ['number', 54], cfg: ['number', 54], guidance: ['number', 54], sampler: ['list', 54], scheduler: ['list', 54], seed: ['number', 54], shift: ['number', 54], prediction: ['list', 54],
   clipSkip: ['number', 54], likeness: ['slider', 40], sampling: ['bar', 32], early: ['switch', 48], turbo: ['switch', 48],
   tool: ['tool', 202], guide: ['section', 41], draft: ['section', 41], strength: ['section', 41], run: ['section', 41],
 }

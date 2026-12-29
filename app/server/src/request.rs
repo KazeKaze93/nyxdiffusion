@@ -26,8 +26,9 @@ const LIMITS: [(&str, f64, f64); 8] = [
     ("clipSkip", 0.0, 12.0),
     ("batch", 1.0, 8.0),
 ];
-/// web.SHIFT_LIMITS and web.PREDICTIONS: how the model is sampled, set beside the CFG.
+/// web.SHIFT_LIMITS, web.GUIDANCE_LIMITS and web.PREDICTIONS: how the model is sampled, set beside the CFG.
 const SHIFT_LIMITS: (f64, f64) = (0.01, 20.0);
+const GUIDANCE_LIMITS: (f64, f64) = (0.1, 30.0);
 const PREDICTIONS: [&str; 3] = ["eps", "v", "vz"];
 const FINISH_LIMITS: [(&str, f64, f64); 2] = [("scale", 1.0, 4.0), ("denoise", 0.05, 1.0)];
 const FINISH_OWN: [&str; 3] = ["upscaler", "scale", "denoise"];
@@ -66,7 +67,8 @@ pub fn constants() -> Value {
         "MAX_TEXT": MAX_TEXT, "MIX_LIMITS": [MIX_LIMITS.0, MIX_LIMITS.1], "SWITCH_LIMITS": [SWITCH_LIMITS.0, SWITCH_LIMITS.1],
         "LIMITS": limits, "DEFAULTS": defaults(),
         "FINISH": finish_defaults(), "FINISH_LIMITS": FINISH_LIMITS.iter().map(|(key, low, high)| (key.to_string(), json!([low, high]))).collect::<Map<_, _>>(),
-        "FINISH_OWN": FINISH_OWN, "SHIFT_LIMITS": [SHIFT_LIMITS.0, SHIFT_LIMITS.1], "PREDICTIONS": PREDICTIONS,
+        "FINISH_OWN": FINISH_OWN, "SHIFT_LIMITS": [SHIFT_LIMITS.0, SHIFT_LIMITS.1],
+        "GUIDANCE_LIMITS": [GUIDANCE_LIMITS.0, GUIDANCE_LIMITS.1], "PREDICTIONS": PREDICTIONS,
         "MAX_CARDS": MAX_CARDS, "MAX_REFS": MAX_REFS, "REF_WEIGHT": [REF_WEIGHT.0, REF_WEIGHT.1],
         "CONTROL_TYPES": CONTROL_TYPES, "MAX_CONTROLS": MAX_CONTROLS, "CONTROL_LIMITS": control_limits(), "CONTROL_DEFAULTS": control_defaults(),
         "MOST_REGIONS": MOST_REGIONS, "MAX_WORDS": MAX_WORDS, "MOST_REGION_CARDS": MOST_REGION_CARDS, "LAYOUTS": LAYOUTS,
@@ -307,6 +309,11 @@ pub fn clean(given: &Value, facts: &Value, has_card: &dyn Fn(&str, &str) -> bool
     if let Some(shift) = given.get("shift").filter(|value| value.is_number()).and_then(|value| value.as_f64()) {
         if shift > 0.0 {
             request.insert("shift".into(), float(clamp(shift, SHIFT_LIMITS.0, SHIFT_LIMITS.1)));
+        }
+    }
+    if let Some(guidance) = given.get("guidance").filter(|value| value.is_number()).and_then(|value| value.as_f64()) {
+        if guidance > 0.0 {
+            request.insert("guidance".into(), float(clamp(guidance, GUIDANCE_LIMITS.0, GUIDANCE_LIMITS.1)));
         }
     }
     if let Some(Value::String(prediction)) = given.get("prediction") {

@@ -2411,6 +2411,59 @@
   ]
  },
  {
+  "id": "flux1",
+  "name": "FLUX.1 dev",
+  "license": "FLUX.1 dev Non-Commercial License",
+  "license_url": "https://huggingface.co/black-forest-labs/FLUX.1-dev/blob/main/LICENSE.md",
+  "memory": 12,
+  "facts": {
+   "architecture": "FLUX.1, DiT, 12B",
+   "sizes": [
+    "1024 × 1024",
+    "896 × 1152",
+    "1216 × 832"
+   ],
+   "loras": "FLUX.1",
+   "card": "https://huggingface.co/black-forest-labs/FLUX.1-dev"
+  },
+  "files": [
+   {
+    "repo": "Comfy-Org/flux1-dev",
+    "rev": "10cf201a3d49f7ff4de84d6a97d6a32cdfa8cb86",
+    "path": "flux1-dev-fp8.safetensors",
+    "folder": "checkpoints",
+    "size": 17246524772,
+    "sha256": "8e91b68084b53a7fc44ed2a3756d821e355ac1a7b6fe29be760c1db532f3d88a"
+   }
+  ]
+ },
+ {
+  "id": "flux1-schnell",
+  "name": "FLUX.1 schnell",
+  "license": "Apache-2.0",
+  "memory": 12,
+  "facts": {
+   "architecture": "FLUX.1, DiT, 12B",
+   "sizes": [
+    "1024 × 1024",
+    "896 × 1152",
+    "1216 × 832"
+   ],
+   "loras": "FLUX.1",
+   "card": "https://huggingface.co/black-forest-labs/FLUX.1-schnell"
+  },
+  "files": [
+   {
+    "repo": "Comfy-Org/flux1-schnell",
+    "rev": "d31e04067066d92c55ece2b01748dcc337725d7a",
+    "path": "flux1-schnell-fp8.safetensors",
+    "folder": "checkpoints",
+    "size": 17236328572,
+    "sha256": "ead426278b49030e9da5df862994f25ce94ab2ee4df38b556ddddb3db093bf72"
+   }
+  ]
+ },
+ {
   "id": "krea-look",
   "name": "Krea 2 Identity Edit V2",
   "license": "Krea 2 Identity Edit V2 License (non-commercial)",

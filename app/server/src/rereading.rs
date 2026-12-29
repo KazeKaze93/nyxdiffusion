@@ -102,7 +102,7 @@ fn patch_of(said: &Said, params: &Map<String, Value>) -> Patch {
 /// Whether the size in the words is only that of the picture itself: the library writes it so for a
 /// ComfyUI graph (library::describe), whose own size, before any enlarging, the record has already.
 fn size_of_the_file(text: &str, size: (u32, u32)) -> bool {
-    const OURS: [&str; 9] = ["Steps", "Sampler", "Schedule type", "CFG scale", "Seed", "Size", "Model", "Clip skip", "VAE"];
+    const OURS: [&str; 10] = ["Steps", "Sampler", "Schedule type", "CFG scale", "Distilled CFG Scale", "Seed", "Size", "Model", "Clip skip", "VAE"];
     let last = py::strip(text).lines().last().unwrap_or("");
     let parts: Vec<(&str, &str)> = last.split(", ").filter_map(|part| part.split_once(": ")).collect();
     // A1111 and Forge always add a hash or a version to these.

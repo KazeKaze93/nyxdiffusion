@@ -76,7 +76,7 @@ pub fn read_parameters_with_other(text: &str) -> (Map<String, Value>, Vec<Value>
         for captures in param().captures_iter(last) {
             let name = &captures[1];
             let value = unquoted(&captures[2]);
-            const READ: [&str; 8] = ["Steps", "Sampler", "Schedule type", "CFG scale", "Seed", "Model", "Clip skip", "VAE"];
+            const READ: [&str; 9] = ["Steps", "Sampler", "Schedule type", "CFG scale", "Distilled CFG Scale", "Seed", "Model", "Clip skip", "VAE"];
             if (name != "Size" || !size.is_match(&value)) && !READ.contains(&name) {
                 if !py::strip(name).is_empty() {
                     other.push(json!({"key": py::strip(name), "value": value}));
@@ -96,6 +96,7 @@ pub fn read_parameters_with_other(text: &str) -> (Map<String, Value>, Vec<Value>
                 "Seed" => py::seed(&value).map(|n| ("seed", n)),
                 "Clip skip" => py::int(&value).map(|n| ("clipSkip", json!(n))),
                 "CFG scale" => py::float(py::strip(&value)).and_then(serde_json::Number::from_f64).map(|n| ("cfg", Value::Number(n))),
+                "Distilled CFG Scale" => py::float(py::strip(&value)).and_then(serde_json::Number::from_f64).map(|n| ("guidance", Value::Number(n))),
                 "Sampler" => Some(("sampler", json!(value))),
                 "Schedule type" => Some(("scheduler", json!(value))),
                 "Model" => Some(("model", json!(value))),
@@ -130,6 +131,8 @@ pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
         ("Sampler", get("sampler")),
         ("Schedule type", get("scheduler")),
         ("CFG scale", get("cfg")),
+        // Forge's name for the guidance of FLUX.1.
+        ("Distilled CFG Scale", or_none("guidance")),
         ("Seed", get("seed")),
         ("Size", json!(format!("{}x{}", size.0, size.1))),
         ("Model", get("model")),
@@ -836,11 +839,17 @@ mod tests {
         assert_eq!(found["width"], 512);
         assert_eq!(found["model"], "m, 1");
         assert_eq!(read_parameters("just words")["prompt"], "just words");
+        // [GEN-125] A picture of FLUX.1 by Forge: its guidance beside CFG.
+        let forge = read_parameters("a cat\nSteps: 20, Sampler: Euler, CFG scale: 1, Distilled CFG Scale: 2.5, Seed: 7, Size: 896x1152");
+        assert_eq!((&forge["cfg"], &forge["guidance"]), (&json!(1.0), &json!(2.5)));
+        assert!(!found.contains_key("guidance"));
     }
 
     #[test]
     fn a_description_leaves_out_what_is_not_there() {
         let params = json!({"prompt": "p", "steps": 20, "cfg": 5.0, "seed": 1, "sampler": "", "clipSkip": 0});
         assert_eq!(describe(params.as_object().unwrap(), (8, 9)), "p\nSteps: 20, CFG scale: 5.0, Seed: 1, Size: 8x9");
+        let params = json!({"prompt": "p", "steps": 20, "cfg": 1.0, "guidance": 3.5, "seed": 1});
+        assert_eq!(describe(params.as_object().unwrap(), (8, 9)), "p\nSteps: 20, CFG scale: 1.0, Distilled CFG Scale: 3.5, Seed: 1, Size: 8x9");
     }
 }

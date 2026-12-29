@@ -3,6 +3,8 @@ const KNOWN: [RegExp, (found: RegExpMatchArray) => string][] = [
   [/flux[-_. ]?2.*klein(?:[-_ ]?base)?[-_ ]?(\d+)b/i, (found) => `FLUX.2 Klein ${found[1]}B`],
   [/flux[-_. ]?2.*klein/i, () => 'FLUX.2 Klein'],
   [/flux.*kontext/i, () => 'FLUX.1 Kontext'],
+  // Only the models as they were published: what others made of them goes by its own name.
+  [/^flux[-_. ]?1?[-_. ](?:(krea)[-_. ]?(?:dev)?|(dev|schnell))(?=$|[-_. ](?:fp8|fp16|bf16|q\d|f16))/i, (found) => `FLUX.1 ${found[1] ? 'Krea dev' : found[2].toLowerCase()}`],
   [/qwen.*image.*edit[-_ ]?(\d{4})?/i, (found) => `Qwen-Image-Edit${found[1] ? ` ${found[1]}` : ''}`],
   [/krea[-_ ]?2.*raw/i, () => 'Krea 2 Raw'],
   [/krea[-_ ]?2.*turbo/i, () => 'Krea 2 Turbo'],

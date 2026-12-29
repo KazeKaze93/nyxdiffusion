@@ -17,6 +17,7 @@ tests run against a stand-in server.
 import hashlib
 import http.client
 import json
+import math
 import ntpath
 import os
 import re
@@ -401,6 +402,13 @@ def settings_of(meta):
         value = meta.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             made[name] = value
+    # Forge's word for the guidance of FLUX.1; the site keeps what it does not know as text.
+    try:
+        said = float(meta["Distilled CFG Scale"])
+        if math.isfinite(said):
+            made["guidance"] = said
+    except (KeyError, TypeError, ValueError):
+        pass
     for key, name in (("sampler", "sampler"), ("Schedule type", "scheduler")):
         if isinstance(meta.get(key), str):
             made[name] = meta[key]

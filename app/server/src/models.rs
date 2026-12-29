@@ -42,7 +42,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 6.0;
+const CACHE_VERSION: f64 = 7.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -255,8 +255,13 @@ fn base_by_tensors(names: &[String]) -> &'static str {
             (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
             // MOSS-Image, a whole model or a LoRA: its q, k, v and o stand under "proj".
             (r"shared_block_modulation|(^|[._])layers[._]\d+[._]proj[._](ffn_up_gate|ffn_down|qkv|q|k|v|o)[._]", "MOSS-Image"),
-            (r"double_stream_modulation_img", "FLUX.2"),
-            (r"(^|\.)double_blocks\.\d+\..*single_blocks|^single_blocks\.", "FLUX.1"),
+            // HunyuanVideo's LoRAs: FLUX.1's blocks, one more of each, their layers called otherwise.
+            (r"(^|[._])double_blocks[._]19[._]|(^|[._])single_transformer_blocks[._]3[89][._]attn[._]to_[qkv][._]|(^|[._])(double|single)_blocks[._]\d+[._](((img|txt)_mod|modulation)[._]linear|(img|txt)_mlp[._]fc[12])[._]", "Video"),
+            // FLUX.2 and FLUX.1, a whole model or a LoRA (kohya, diffusers, ai-toolkit, XLabs). FLUX.1 has a modulation in
+            // each block and 19 double blocks, FLUX.2 has 8 at most; where the names say neither, flux_line tells.
+            (r"double_stream_modulation_img|(^|[._])single_transformer_blocks[._]\d+[._]attn[._]to_qkv_mlp_proj[._]|(^|[._])transformer_blocks[._]\d+[._]ff(_context)?[._]linear_(in|out)[._]", "FLUX.2"),
+            (r"distilled_guidance_layer", "Chroma"),
+            (r"(^|[._])(double|single)_blocks[._]\d+[._](((img|txt)_mod|modulation)[._]lin[._]|processor[._](qkv|proj)_lora)|(^|[._])double_blocks[._](8|9|1[0-8])[._](img|txt)_(attn|mlp)[._]|(^|[._])single_transformer_blocks[._]\d+[._](attn[._]to_[qkv]|proj_mlp|proj_out|norm[._]linear)[._]", "FLUX.1"),
             (r"cap_embedder|context_refiner", "Z-Image"),
             (r"llm_adapter|^net\.blocks\.|lora_unet_blocks_\d+_cross_attn", "Anima"),
             (r"^conditioner\.embedders\.1\.|^lora_te2_", "SDXL"),
@@ -265,6 +270,29 @@ fn base_by_tensors(names: &[String]) -> &'static str {
         ],
     );
     table.iter().find(|(pattern, _)| names.iter().any(|name| pattern.is_match(name))).map_or("", |(_, name)| name)
+}
+
+/// "FLUX.1" or "FLUX.2" for a LoRA whose names fit both, by how long the side of a layer is that FLUX.1
+/// has; "" where it has none of those layers (flux_line).
+fn flux_line(tensors: &Map<String, Value>) -> &'static str {
+    static TABLE: OnceLock<Vec<(Regex, usize, u64)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        [
+            (r"(^|[._])single_blocks[._]\d+[._]linear1[._]lora(_up|\.up|_B)(\.default)?\.weight$", 0, 21504),
+            (r"(^|[._])single_blocks[._]\d+[._]linear2[._]lora(_down|\.down|_A)(\.default)?\.weight$", 1, 15360),
+            (r"(^|[._])double_blocks[._]\d+[._](img|txt)_mlp[._]0[._]lora(_up|\.up|_B)(\.default)?\.weight$", 0, 12288),
+        ]
+        .map(|(pattern, side, length)| (Regex::new(pattern).unwrap(), side, length))
+        .into()
+    });
+    for (name, about) in tensors {
+        for (test, side, length) in table {
+            if let (true, Some([first, second])) = (test.is_match(name), about["shape"].as_array().map(Vec::as_slice)) {
+                return if [first, second][*side].as_u64() == Some(*length) { "FLUX.1" } else { "FLUX.2" };
+            }
+        }
+    }
+    ""
 }
 
 /// The video models a LoRA is made for, by a layer's name and how wide it is: the lines by width,
@@ -313,6 +341,7 @@ fn base_of(meta: &Map<String, Value>) -> &'static str {
             (VIDEO, "Video"),
             (r"krea.?2", "Krea 2"),
             (r"moss.?image", "MOSS-Image"),
+            (r"chroma", "Chroma"),
             (r"flux.?2", "FLUX.2"),
             (r"flux", "FLUX.1"),
             (r"z.?image", "Z-Image"),
@@ -444,7 +473,10 @@ fn describe(kind: &str, root: &Path, path: &Path) -> Value {
         other => is_digits(&if truthy(Some(other)) { py::py_str(other) } else { String::new() }),
     };
     let base = match base_of(&meta) {
-        "" => base_by_tensors(&tensors.keys().cloned().collect::<Vec<_>>()),
+        "" => match base_by_tensors(&tensors.keys().cloned().collect::<Vec<_>>()) {
+            "" => flux_line(&tensors),
+            found => found,
+        },
         found => found,
     };
     let civitai_base = side.get("baseModel").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
@@ -741,11 +773,11 @@ fn cut(text: &str, most: usize) -> String {
 fn clean_defaults(given: Option<&Value>) -> Map<String, Value> {
     let mut made = Map::new();
     let Some(Value::Object(given)) = given else { return made };
-    for (key, low, high) in [("steps", 1.0, 150.0), ("cfg", 1.0, 30.0), ("width", 256.0, 2048.0), ("height", 256.0, 2048.0), ("scale", 1.0, 4.0), ("denoise", 0.05, 1.0)] {
+    for (key, low, high) in [("steps", 1.0, 150.0), ("cfg", 1.0, 30.0), ("guidance", 0.1, 30.0), ("width", 256.0, 2048.0), ("height", 256.0, 2048.0), ("scale", 1.0, 4.0), ("denoise", 0.05, 1.0)] {
         let Some(value) = usable(given.get(key)) else { continue };
         let value: f64 = f64::max(low, f64::min(high, value));
         let kept = match key {
-            "cfg" | "scale" | "denoise" => json!(py::round_to(value, 2)),
+            "cfg" | "guidance" | "scale" | "denoise" => json!(py::round_to(value, 2)),
             "width" | "height" => json!(i64::max(low as i64, py::round_whole(value / 8.0) * 8)),
             _ => json!(py::round_whole(value)),
         };
@@ -1179,6 +1211,29 @@ mod tests {
         for anima in ["lora_unet_blocks_0_cross_attn_q_proj.lora_down.weight", "net.blocks.0.cross_attn.k_proj.weight"] {
             assert_eq!(base(&[anima]), "Anima", "{anima}");
         }
+        // [MODEL-141] The LoRAs of FLUX.1 and FLUX.2 as each trainer names them; what fits both is left to the sides.
+        for (name, wanted) in [
+            ("lora_unet_double_blocks_12_img_attn_qkv.lora_down.weight", "FLUX.1"),
+            ("lora_unet_single_blocks_37_modulation_lin.lora_up.weight", "FLUX.1"),
+            ("transformer.single_transformer_blocks.3.proj_mlp.lora_B.weight", "FLUX.1"),
+            ("diffusion_model.double_blocks.18.txt_mlp.0.lora_A.weight", "FLUX.1"),
+            ("double_blocks.0.processor.qkv_lora1.down.weight", "FLUX.1"),
+            ("transformer.single_transformer_blocks.3.attn.to_qkv_mlp_proj.lora_A.weight", "FLUX.2"),
+            ("transformer.transformer_blocks.0.ff.linear_in.lora_A.weight", "FLUX.2"),
+            ("distilled_guidance_layer.layers.0.in_layer.weight", "Chroma"),
+            ("diffusion_model.double_blocks.3.img_mod.linear.lora_A.weight", "Video"),
+            ("lora_unet_double_blocks_2_img_attn_qkv.lora_down.weight", ""),
+        ] {
+            assert_eq!(base(&[name]), wanted, "{name}");
+        }
+        // [MODEL-142]
+        let line = |name: &str, shape: Value| super::flux_line(json!({name: {"shape": shape}}).as_object().unwrap());
+        assert_eq!(line("lora_unet_single_blocks_7_linear1.lora_up.weight", json!([21504, 16])), "FLUX.1");
+        assert_eq!(line("lora_unet_single_blocks_7_linear1.lora_up.weight", json!([27648, 16])), "FLUX.2");
+        assert_eq!(line("diffusion_model.single_blocks.7.linear2.lora_A.weight", json!([16, 15360])), "FLUX.1");
+        assert_eq!(line("diffusion_model.double_blocks.2.img_mlp.0.lora_B.weight", json!([18432, 4])), "FLUX.2");
+        assert_eq!(line("lora_unet_double_blocks_2_img_attn_qkv.lora_up.weight", json!([9216, 16])), "");
+        assert_eq!(line("lora_unet_single_blocks_7_linear1.lora_up.weight", json!([21504])), "");
         let said = |key: &str, value: &str| super::base_of(json!({key: value}).as_object().unwrap());
         for video in ["wan2.1", "Wan_2_2_i2v", "hunyuan-video", "ltxv", "musubi/wan21"] {
             assert_eq!(said("modelspec.architecture", video), "Video", "{video}");

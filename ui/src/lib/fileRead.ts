@@ -5,7 +5,7 @@ import type { FileRead, Options, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
 
 /** The lines of a reading, in the order the window shows them. */
-export type ReadKey = 'words' | 'negative' | 'cards' | 'size' | 'steps' | 'sampler' | 'cfg' | 'clipSkip' | 'vae' | 'seed' | 'model' | 'loras'
+export type ReadKey = 'words' | 'negative' | 'cards' | 'size' | 'steps' | 'sampler' | 'cfg' | 'guidance' | 'clipSkip' | 'vae' | 'seed' | 'model' | 'loras'
 
 export interface ReadLine {
   key: ReadKey
@@ -64,6 +64,7 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
     line('sampler', t('Sampler'), t('sampler'), value, [request.sampler, request.scheduler].filter(Boolean).join(' · '), change, Object.keys(change).length > 0)
   }
   if (s.cfg != null) line('cfg', 'CFG', 'CFG', String(s.cfg), String(request.cfg), { cfg: take.cfg }, take.cfg !== undefined && take.cfg !== request.cfg)
+  if (s.guidance) line('guidance', 'Distilled CFG', 'Distilled CFG', String(s.guidance), request.guidance ? String(request.guidance) : t('the model’s'), { guidance: take.guidance }, take.guidance !== undefined && take.guidance !== request.guidance)
   if (s.clipSkip != null) {
     const now = request.clipSkip ?? 0
     line('clipSkip', t('Clip skip'), t('clip skip'), String(s.clipSkip), now ? String(now) : t('the model’s'), { clipSkip: take.clipSkip }, take.clipSkip !== undefined && take.clipSkip !== now)

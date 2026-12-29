@@ -156,7 +156,7 @@ const lineGroup = (line: string) => (line === 'NoobAI' ? t('Illustrious') : line
 export const sameLine = (a: string, b: string) => lineGroup(a) === lineGroup(b)
 
 /** The kind of model a family of ComfyUI's own is, as the index names bases. */
-const FAMILY_BASES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2', qwenimage21: 'Qwen-Image 2.1', krea2: 'Krea 2', mossimage: 'MOSS-Image' }
+const FAMILY_BASES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2', qwenimage21: 'Qwen-Image 2.1', krea2: 'Krea 2', mossimage: 'MOSS-Image', flux1: 'FLUX.1', flux1schnell: 'FLUX.1' }
 
 /** What the model of the next sheet is made for: its base (SDXL, Anima...) and its line. */
 export function madeFor(options: Options | null, model: string, checkpoints: ModelEntry[]): { base: string; line: string } {
@@ -314,6 +314,7 @@ export function ownSettingsLine(own: CheckpointDefaults, options: Options): { li
   if (own.width !== undefined && own.height !== undefined) parts.push(`${own.width} × ${own.height}`)
   if (own.steps !== undefined) parts.push(t('{0} {0|step|steps}', own.steps))
   if (own.cfg !== undefined) parts.push(`CFG ${own.cfg}`)
+  if (own.guidance !== undefined) parts.push(`Distilled CFG ${own.guidance}`)
   if (own.sampler) {
     if (options.samplers.includes(own.sampler)) parts.push(own.sampler)
     else missing.push(t('Sampler “{0}” is missing. The form uses its current sampler.', own.sampler))
@@ -337,6 +338,7 @@ export function ownFormValues(own: CheckpointDefaults, options: Options): Partia
   const made: Partial<SheetRequest> = {}
   if (own.steps !== undefined) made.steps = own.steps
   if (own.cfg !== undefined) made.cfg = own.cfg
+  if (own.guidance !== undefined) made.guidance = own.guidance
   if (own.sampler && options.samplers.includes(own.sampler)) made.sampler = own.sampler
   if (own.scheduler && options.schedulers.includes(own.scheduler)) made.scheduler = own.scheduler
   if (own.width !== undefined) made.width = own.width
@@ -365,6 +367,7 @@ export function changesLine(before: SheetRequest, after: SheetRequest): string {
   const parts: string[] = []
   if (before.steps !== after.steps) parts.push(t('{0} {0|step|steps}', after.steps))
   if (before.cfg !== after.cfg) parts.push(`CFG ${after.cfg}`)
+  if (before.guidance !== after.guidance && after.guidance) parts.push(`Distilled CFG ${after.guidance}`)
   if (before.sampler !== after.sampler) parts.push(after.sampler)
   if (before.scheduler !== after.scheduler) parts.push(after.scheduler)
   if (before.width !== after.width || before.height !== after.height) parts.push(`${after.width} × ${after.height}`)
@@ -378,6 +381,7 @@ export function settingsSentence(request: SheetRequest, loaded: string, regionCo
     `${request.width} × ${request.height}`,
     t('{0} {0|step|steps}', request.steps),
     `CFG ${request.cfg}`,
+    request.guidance ? `Distilled CFG ${request.guidance}` : '',
     request.shift ? t('shift {0}', request.shift) : '',
     request.prediction ? predictionWords(request.prediction) : '',
     request.sampler,

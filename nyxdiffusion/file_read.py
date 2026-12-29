@@ -507,7 +507,7 @@ def read(data):
         found.update(format="a1111", words=params.get("prompt") or "", negative=params.get("negative") or "",
                      other=other, raw=text, loras=loras_in(params.get("prompt") or ""))
         found["settings"] = dict((key, params[key]) for key in
-                                 ("width", "height", "steps", "sampler", "scheduler", "cfg", "seed", "model", "clipSkip", "vae")
+                                 ("width", "height", "steps", "sampler", "scheduler", "cfg", "guidance", "seed", "model", "clipSkip", "vae")
                                  if key in params)
     elif isinstance(info.get("prompt"), str):
         graph = _graph_of(info["prompt"])

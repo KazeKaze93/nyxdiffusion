@@ -1242,7 +1242,7 @@ def stroke_mask(size, strokes):
 
 PARAM = re.compile(r'\s*([\w][\w \-/]*):\s*("(?:\\.|[^\\"])*"|[^,]*)(?:,|$)')
 READ = {"Steps": ("steps", int), "Sampler": ("sampler", str), "Schedule type": ("scheduler", str),
-        "CFG scale": ("cfg", float), "Seed": ("seed", int), "Model": ("model", str), "Clip skip": ("clipSkip", int),
+        "CFG scale": ("cfg", float), "Distilled CFG Scale": ("guidance", float), "Seed": ("seed", int), "Model": ("model", str), "Clip skip": ("clipSkip", int),
         "VAE": ("vae", str)}
 
 
@@ -1299,7 +1299,7 @@ def read_parameters(text, other=None):
 def describe(params, size):
     """The generation parameters as the A1111 family writes them into a PNG."""
     parts = [("Steps", params.get("steps")), ("Sampler", params.get("sampler")), ("Schedule type", params.get("scheduler")),
-             ("CFG scale", params.get("cfg")), ("Seed", params.get("seed")), ("Size", "%dx%d" % tuple(size)),
+             ("CFG scale", params.get("cfg")), ("Distilled CFG Scale", params.get("guidance") or None), ("Seed", params.get("seed")), ("Size", "%dx%d" % tuple(size)),
              ("Model", params.get("model")),
              # Made on a merge that was not saved: the model is its first checkpoint alone.
              ("Merge", json.dumps(merging.short(params["merge"]), ensure_ascii=False) if params.get("merge") else None),

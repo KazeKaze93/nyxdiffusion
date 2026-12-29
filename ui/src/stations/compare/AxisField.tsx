@@ -333,9 +333,9 @@ function AxisValues({ which, label, cardTitles, allTitles }: { which: AxisKey; l
         label={label}
         values={values}
         onChange={put}
-        numbers={{ step: { steps: 5, seed: 1, cfg: 1 }[form.kind] ?? 0.2, limits, whole }}
+        numbers={{ step: { steps: 5, seed: 1, cfg: 1, guidance: 0.5 }[form.kind] ?? 0.2, limits, whole }}
         problemOf={(value) => numberProblem(value, limits)}
-        placeholder={{ steps: '15, 25, 40', cfg: '3, 5, 7', seed: t('-1: a random one') }[form.kind] ?? '0, 0.4, 0.8'}
+        placeholder={{ steps: '15, 25, 40', cfg: '3, 5, 7', guidance: '2.5, 3.5, 5', seed: t('-1: a random one') }[form.kind] ?? '0, 0.4, 0.8'}
       />
     </>
   )
@@ -365,6 +365,7 @@ export function AxisField({
   const category = form.kind.startsWith('cards:') ? form.kind.slice('cards:'.length) : null
   const chosen = form.kind === 'sampling' && form.which !== 'several' ? axisChoice(listed, form.option, form.setting).option : undefined
   const blocks = useStore((state) => !!state.options?.loraBlocks?.can)
+  const guided = useStore((state) => !!state.options?.sampledAs?.guided?.length)
   return (
     <Labeled
       label={label}
@@ -380,7 +381,7 @@ export function AxisField({
             id={id}
             value={form.kind}
             onValueChange={(value) => setAxis(which, { kind: value, values: '' })}
-            items={kindItems({ optional: !!optional, categories, styles: allTitles.length, blocks, sampling: listed.length > 0 })}
+            items={kindItems({ optional: !!optional, categories, styles: allTitles.length, blocks, sampling: listed.length > 0, guided })}
           />
           <AxisValues which={which} label={label} cardTitles={cardTitles} allTitles={allTitles} />
         </div>

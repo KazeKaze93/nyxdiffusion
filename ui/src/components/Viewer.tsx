@@ -403,6 +403,7 @@ function Made({ picture, sheet, finished, shown }: { picture: Picture | undefine
     params.width && params.height ? `${params.width} × ${params.height}` : `${picture.width} × ${picture.height}`,
     params.steps ? t('{0} {0|step|steps}', params.steps) : '',
     params.cfg !== undefined ? `CFG ${params.cfg}` : '',
+    params.guidance ? `Distilled CFG ${params.guidance}` : '',
     params.clipSkip ? t('clip skip {0}', params.clipSkip) : '',
     params.shift ? t('shift {0}', params.shift) : '',
     params.prediction ? predictionWords(params.prediction) : '',

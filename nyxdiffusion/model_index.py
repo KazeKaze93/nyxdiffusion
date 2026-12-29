@@ -28,7 +28,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 6   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line
+CACHE_VERSION = 7   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told
 
 
 def read_safetensors_shapes(path):
@@ -108,8 +108,13 @@ BY_TENSORS = [
     (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
     # MOSS-Image, a whole model or a LoRA: its q, k, v and o stand under "proj".
     (r"shared_block_modulation|(^|[._])layers[._]\d+[._]proj[._](ffn_up_gate|ffn_down|qkv|q|k|v|o)[._]", "MOSS-Image"),
-    (r"double_stream_modulation_img", "FLUX.2"),
-    (r"(^|\.)double_blocks\.\d+\..*single_blocks|^single_blocks\.", "FLUX.1"),
+    # HunyuanVideo's LoRAs: FLUX.1's blocks, one more of each, their layers called otherwise.
+    (r"(^|[._])double_blocks[._]19[._]|(^|[._])single_transformer_blocks[._]3[89][._]attn[._]to_[qkv][._]|(^|[._])(double|single)_blocks[._]\d+[._](((img|txt)_mod|modulation)[._]linear|(img|txt)_mlp[._]fc[12])[._]", "Video"),
+    # FLUX.2 and FLUX.1, a whole model or a LoRA (kohya, diffusers, ai-toolkit, XLabs). FLUX.1 has a modulation in
+    # each block and 19 double blocks, FLUX.2 has 8 at most; where the names say neither, flux_line tells.
+    (r"double_stream_modulation_img|(^|[._])single_transformer_blocks[._]\d+[._]attn[._]to_qkv_mlp_proj[._]|(^|[._])transformer_blocks[._]\d+[._]ff(_context)?[._]linear_(in|out)[._]", "FLUX.2"),
+    (r"distilled_guidance_layer", "Chroma"),
+    (r"(^|[._])(double|single)_blocks[._]\d+[._](((img|txt)_mod|modulation)[._]lin[._]|processor[._](qkv|proj)_lora)|(^|[._])double_blocks[._](8|9|1[0-8])[._](img|txt)_(attn|mlp)[._]|(^|[._])single_transformer_blocks[._]\d+[._](attn[._]to_[qkv]|proj_mlp|proj_out|norm[._]linear)[._]", "FLUX.1"),
     (r"cap_embedder|context_refiner", "Z-Image"),
     (r"llm_adapter|^net\.blocks\.|lora_unet_blocks_\d+_cross_attn", "Anima"),
     (r"^conditioner\.embedders\.1\.|^lora_te2_", "SDXL"),
@@ -137,6 +142,25 @@ VIDEO_LINES = [
 ]
 # The side of a LoRA that takes what goes into the layer, or the layer's own weight: its second side is the width.
 TAKES_IN = re.compile(r"(lora_A(\.default)?|lora_down|lora\.down|(self|cross)_attn\.[qkv]|to_[qkv])\.weight$|\.diff$")
+
+
+# A LoRA of FLUX.1 or FLUX.2 on a few blocks only: how long the side of a layer is that FLUX.1 has, by the
+# layer and the half of the LoRA; another length is FLUX.2's.
+FLUX_SIDES = [
+    (re.compile(r"(^|[._])single_blocks[._]\d+[._]linear1[._]lora(_up|\.up|_B)(\.default)?\.weight$"), 0, 21504),
+    (re.compile(r"(^|[._])single_blocks[._]\d+[._]linear2[._]lora(_down|\.down|_A)(\.default)?\.weight$"), 1, 15360),
+    (re.compile(r"(^|[._])double_blocks[._]\d+[._](img|txt)_mlp[._]0[._]lora(_up|\.up|_B)(\.default)?\.weight$"), 0, 12288),
+]
+
+
+def flux_line(shapes):
+    # type: (Mapping[str, Any]) -> str
+    """"FLUX.1" or "FLUX.2" for a LoRA whose names fit both, by {tensor name: shape}; "" where it has none of those layers."""
+    for name, shape in shapes.items():
+        for test, side, length in FLUX_SIDES:
+            if test.search(name) and len(shape) == 2:
+                return "FLUX.1" if int(shape[side]) == length else "FLUX.2"
+    return ""
 
 
 def video_line(shapes):
@@ -178,6 +202,7 @@ BASES = [
     (VIDEO, "Video"),
     (r"krea.?2", "Krea 2"),
     (r"moss.?image", "MOSS-Image"),
+    (r"chroma", "Chroma"),
     (r"flux.?2", "FLUX.2"),
     (r"flux", "FLUX.1"),
     (r"z.?image", "Z-Image"),
@@ -281,7 +306,7 @@ def describe_file(kind, root, path):
     side = _sidecar(stem)
     meta, shapes = read_safetensors_shapes(path)
     film = video_line(shapes) if kind == "loras" else ""
-    base = base_of(meta) or base_by_tensors(list(shapes)) or ("Video" if film or re.search(VIDEO, str(side.get("baseModel") or "").lower()) else "")
+    base = base_of(meta) or base_by_tensors(list(shapes)) or flux_line(shapes) or ("Video" if film or re.search(VIDEO, str(side.get("baseModel") or "").lower()) else "")
     stat = os.stat(path)
     version = side.get("modelVersionId")
     weight = _number(side.get("preferred weight"))

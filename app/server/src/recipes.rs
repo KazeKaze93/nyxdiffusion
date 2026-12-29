@@ -30,7 +30,7 @@ const MAX_NOTE: usize = 600;
 const MAX_TEXT: usize = 20000;
 const MAX_FIELD: usize = 200;
 const MAX_CARDS: usize = 200;
-const NUMBERS: [&str; 7] = ["width", "height", "steps", "cfg", "seed", "count", "shift"];
+const NUMBERS: [&str; 8] = ["width", "height", "steps", "cfg", "seed", "count", "shift", "guidance"];
 /// How pictures are made besides, kept only when it is set: a recipe without them is made the plain way.
 const SET: [&str; 4] = ["clipSkip", "vae", "transparent", "seamless"];
 const NAMES: [&str; 4] = ["sampler", "scheduler", "model", "prediction"];
@@ -54,7 +54,7 @@ type Recipe = Map<String, Value>;
 pub const PARTS: [(&str, &[&str]); 7] = [
     ("prompt", &["prompt", "negative", "regions"]),
     ("styles", &["cards"]),
-    ("model", &["model", "prediction", "shift", "mix", "switch", "clipSkip", "vae"]),
+    ("model", &["model", "prediction", "shift", "guidance", "mix", "switch", "clipSkip", "vae"]),
     ("settings", &["width", "height", "steps", "cfg", "count", "sampler", "scheduler", "sampling", "controls", "refs", "transparent", "seamless"]),
     ("seed", &["seed"]),
     ("finish", &[]),

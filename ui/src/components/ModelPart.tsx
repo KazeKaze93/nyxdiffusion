@@ -58,6 +58,7 @@ function boxesOf(request: SheetRequest, finish: { scale: number; denoise: number
   const boxes: Box[] = [
     { key: 'steps', label: t('Steps {0}', request.steps), problem: within(request.steps, 1, 150) ? '' : t('Steps go from 1 to 150.'), values: { steps: request.steps } },
     { key: 'cfg', label: `CFG ${request.cfg}`, problem: within(request.cfg, 1, 30) ? '' : t('CFG goes from 1 to 30.'), values: { cfg: request.cfg } },
+    ...(request.guidance ? [{ key: 'guidance', label: `Distilled CFG ${request.guidance}`, problem: '', values: { guidance: request.guidance } }] : []),
     { key: 'sampler', label: t('Sampler {0}', request.sampler), problem: '', values: { sampler: request.sampler } },
     { key: 'scheduler', label: t('Schedule type {0}', request.scheduler), problem: '', values: { scheduler: request.scheduler } },
     {
@@ -298,8 +299,6 @@ export function ModelPart() {
   if (!options || !options.models.length) return null
   const own = options.checkpointDefaults?.[model]
   const said = own ? ownSettingsLine(own, options) : null
-  // A diffusion transformer of ComfyUI's own is not a checkpoint with a note.
-  const checkpoint = !options.modelDefaults?.[model]?.family
   return (
     <div className="flex flex-col gap-1">
       <ModelSelect />
@@ -309,7 +308,7 @@ export function ModelPart() {
           {line}
         </p>
       ))}
-      {checkpoint && model && <KeepOwn model={model} own={own} />}
+      {model && <KeepOwn model={model} own={own} />}
       <SecondModel />
     </div>
   )

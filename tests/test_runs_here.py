@@ -62,6 +62,8 @@ class RunsHere(unittest.TestCase):
         for name, wanted in [
             ("black-forest-labs/FLUX.2-dev", "FLUX.2 dev"), ("black-forest-labs/FLUX.2-klein-9B", "FLUX.2 klein 9B"), ("flux2_klein_4b_fp8", "FLUX.2 klein"),
             ("black-forest-labs/FLUX.1-dev", "FLUX.1"), ("black-forest-labs/FLUX.1-Kontext-dev", "FLUX.1 Kontext"), ("flux1-krea-dev", "FLUX.1"),
+            ("black-forest-labs/FLUX.1-schnell", "FLUX.1 schnell"), ("flux1-dev-bnb-nf4-v2", "FLUX.1 NF4"), ("flux1-schnell-bnb-nf4", "FLUX.1 NF4"),
+            ("black-forest-labs/FLUX.1-Fill-dev", "FLUX.1 Fill, Canny, Depth and Redux"), ("black-forest-labs/FLUX.1-Redux-dev", "FLUX.1 Fill, Canny, Depth and Redux"),
             ("Qwen/Qwen-Image", "Qwen-Image"), ("Qwen/Qwen-Image-Edit-2511", "Qwen-Image-Edit"), ("qwen_image_2.1_turbo", "Qwen-Image 2.1"),
             ("Tongyi-MAI/Z-Image-Turbo", "Z-Image"), ("Comfy-Org/z_image_turbo", "Z-Image"), ("circlestone-labs/Anima", "Anima"), ("krea/Krea-2-Raw", "Krea 2"),
             ("OpenMOSS-Team/MOSS-Image-SFT", "MOSS-Image"), ("moss_image_turbo_8step", "MOSS-Image"), ("OpenMOSS-Team/MOSS-TTS", ""),
@@ -82,14 +84,15 @@ class RunsHere(unittest.TestCase):
     def test_a_file_is_told_by_its_header(self):
         """[MODEL-073] The folder a file belongs in and whether it runs; what says nothing certain is left alone."""
         whole = ["conditioner.embedders.0.x.weight", "first_stage_model.decoder.conv_in.weight"]
-        flux = ["double_blocks.0.img_attn.qkv.weight", "single_blocks.0.modulation.lin.weight"]
+        flux = {"double_blocks.0.img_attn.qkv.weight": [1], "single_blocks.0.modulation.lin.weight": [1], "img_in.weight": [3072, 64], "txt_in.weight": [3072, 4096]}
+        inside = dict(("model.diffusion_model." + one, shape) for one, shape in flux.items())
         for tensors, kind, wanted in [
             (["llm_adapter.blocks.0.cross_attn.q_proj.weight"], "checkpoints", ("diffusion_models", True, "")),
             (["shared_block_modulation.weight", "layers.0.proj.ffn_up_gate.weight"], "checkpoints", ("diffusion_models", True, "")),
-            (flux, "checkpoints", ("diffusion_models", False, "FLUX.1")),
-            (["model.diffusion_model." + one for one in flux], "checkpoints", ("diffusion_models", False, "FLUX.1")),
-            (["model.diffusion_model." + one for one in flux] + whole, "checkpoints", ("checkpoints", None, "")),
-            (flux + ["distilled_guidance_layer.norms.0.weight"], "diffusion_models", ("diffusion_models", False, "Chroma")),
+            (flux, "checkpoints", ("diffusion_models", True, "")),
+            (inside, "checkpoints", ("diffusion_models", True, "")),
+            (dict(inside, **dict((one, [1]) for one in whole)), "diffusion_models", ("checkpoints", True, "")),
+            (dict(flux, **{"distilled_guidance_layer.norms.0.scale": [1]}), "diffusion_models", ("diffusion_models", False, "Chroma")),
             ({"double_stream_modulation_img.lin.weight": [1, 1], "txt_in.weight": [6144, 15360]}, "diffusion_models", ("diffusion_models", False, "FLUX.2 dev")),
             ({"double_stream_modulation_img.lin.weight": [1, 1], "txt_in.weight": [3072, 7680]}, "checkpoints", ("diffusion_models", True, "")),
             (["model.diffusion_model.input_blocks.0.0.weight"] + whole, "diffusion_models", ("checkpoints", True, "")),

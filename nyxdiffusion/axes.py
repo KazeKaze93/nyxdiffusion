@@ -16,8 +16,8 @@ MAX_VALUES = 100   # on one axis
 MAX_CELLS = 1000   # pictures of one sheet
 MAX_FRAGMENT = 600
 NOTHING = "-"     # a text value that adds nothing: the picture to compare the others with
-KINDS = ("text", "replace", "cards", "without", "emotions", "seed", "cfg", "steps", "sampler", "scheduler", "model", "lora", "lora_blocks", "sampling")
-NAMES = {"text": "Text", "replace": "Prompt S/R", "emotions": "Emotion", "seed": "Seed", "cfg": "CFG", "steps": "Steps", "sampler": "Sampler",
+KINDS = ("text", "replace", "cards", "without", "emotions", "seed", "cfg", "guidance", "steps", "sampler", "scheduler", "model", "lora", "lora_blocks", "sampling")
+NAMES = {"text": "Text", "replace": "Prompt S/R", "emotions": "Emotion", "seed": "Seed", "cfg": "CFG", "guidance": "Distilled CFG", "steps": "Steps", "sampler": "Sampler",
          "scheduler": "Schedule type", "model": "Checkpoint"}
 # Two axes may both be of these: each has its own words to add or to change.
 TWICE = ("text", "replace")
@@ -253,7 +253,7 @@ def clean_axis(given, request, card_of, limits, samplers, loras=(), schedulers=(
     "without": the request whole, then each of its cards left out in turn (as many as fit).
     "emotions": given["values"] name emotions (EMOTIONS, else words as written), each put into
     the words with what draws it. "seed" (below 0: a random one),
-    "cfg", "steps", "sampler", "scheduler", "model": given["values"] are the settings to try. "lora": given["lora"] names
+    "cfg", "guidance", "steps", "sampler", "scheduler", "model": given["values"] are the settings to try. "lora": given["lora"] names
     one of the host's `loras`, and given["values"] are its weights to try. "lora_blocks": the
     same LoRA on some blocks only, given["values"] the presets or lists of weights to try
     (nyxdiffusion.lora_blocks; "ALL" all of it). "sampling": with
@@ -399,7 +399,7 @@ def cells(request, x, y, card_of, compose, z=None):
                 for value in here:
                     if value.get("text"):
                         text = join_words([text, value["text"]])
-                    for key in ("seed", "cfg", "steps", "sampler", "scheduler", "model"):
+                    for key in ("seed", "cfg", "guidance", "steps", "sampler", "scheduler", "model"):
                         if key in value:
                             cell[key] = value[key]
                 # A value that turns an option off wins over one of the other axis that sets it: an

@@ -71,8 +71,10 @@ LIMITS = {
 }
 # How the model is sampled, set beside the CFG (absent: as the model file has it): "shift" for
 # the flow models that take one (comfy.SHIFTS), "prediction" for an SD 1.x or SDXL checkpoint
-# whose file does not say it is v-pred (eps, v, or v with zero terminal SNR).
+# whose file does not say it is v-pred (eps, v, or v with zero terminal SNR), "guidance" for the
+# models with a guidance of their own (comfy.GUIDED: FLUX.1 dev).
 SHIFT_LIMITS = (0.01, 20.0)
+GUIDANCE_LIMITS = (0.1, 30.0)
 PREDICTIONS = ("eps", "v", "vz")
 # Finishing a picked picture: enlarge it, then go over it with the model.
 # "detail": after that, go over the faces, the hands and the like (detail.py), where the host has detectors.
@@ -515,6 +517,9 @@ class Works(object):
         shift = given.get("shift")
         if isinstance(shift, (int, float)) and not isinstance(shift, bool) and shift == shift and shift > 0:
             request["shift"] = float(max(SHIFT_LIMITS[0], min(SHIFT_LIMITS[1], shift)))
+        guidance = given.get("guidance")
+        if isinstance(guidance, (int, float)) and not isinstance(guidance, bool) and guidance == guidance and guidance > 0:
+            request["guidance"] = float(max(GUIDANCE_LIMITS[0], min(GUIDANCE_LIMITS[1], guidance)))
         if given.get("prediction") in PREDICTIONS:
             request["prediction"] = given["prediction"]
         # The recipe the form was set from: its pictures are shown on the recipe's card.
@@ -2331,7 +2336,7 @@ class Works(object):
                      "modelDefaults": host.model_defaults(),
                      # The size for the checkpoints made for smaller pictures than SDXL's.
                      "usualSizes": self.usual_sizes(),
-                     # The shift of the flow families that take one, and whether a checkpoint's prediction can be set.
+                     # The shift of the flow families that take one, the families with a guidance of their own, and whether a checkpoint's prediction can be set.
                      "sampledAs": host.sample_settings(),
                      # The sampling options, their settings and limits (sampling_table).
                      "sampling": sampling_table(),
@@ -2363,7 +2368,7 @@ class Works(object):
                                                       [os.path.basename(step["model"]) for step in plan]),
                      "defaults": self.clean({}), "settings": self.settings(), "finish": self.finish_settings(),
                      "finishBase": self.clean_finish({}),
-                     "limits": dict((key, list(value)) for key, value in LIMITS.items()),
+                     "limits": dict((key, list(value)) for key, value in dict(LIMITS, guidance=GUIDANCE_LIMITS).items()),
                      "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT},
                      "detail": [{"name": step["name"], "model": os.path.basename(step["model"]), "confidence": step["confidence"],
                                  "strength": step["strength"], "most": step["top"] or detail.MAX_PLACES, "limits": dict((key, list(value)) for key, value in detail.STEP_LIMITS.items())}
@@ -2505,7 +2510,7 @@ class Works(object):
         if why:
             return 400, {"error": why}
         request = self.clean(body.get("request"))
-        limits, samplers = LIMITS, self.host.samplers()
+        limits, samplers = dict(LIMITS, guidance=GUIDANCE_LIMITS), self.host.samplers()
 
         def card_of(pick):
             return self.cards.get(pick["source"], pick["name"])
@@ -3847,7 +3852,7 @@ class Works(object):
                 take["prompt"] = found["words"][:MAX_TEXT]
             if found["negative"] is not None:
                 take["negative"] = found["negative"][:MAX_TEXT]
-        for key in ("width", "height", "steps", "cfg", "seed", "clipSkip"):
+        for key in ("width", "height", "steps", "cfg", "guidance", "seed", "clipSkip"):
             if isinstance(settings.get(key), (int, float)) and not isinstance(settings.get(key), bool):
                 take[key] = settings[key]
         if sampler is not None:

@@ -23,7 +23,7 @@ interface Asked {
 }
 
 /** What another model in the form changes, to be put back by Undo. */
-const TAKEN = ['model', 'steps', 'cfg', 'sampler', 'scheduler', 'width', 'height', 'switch', 'mix', 'sampling', 'shift', 'prediction'] as const
+const TAKEN = ['model', 'steps', 'cfg', 'sampler', 'scheduler', 'width', 'height', 'switch', 'mix', 'sampling', 'shift', 'guidance', 'prediction'] as const
 
 /** The form does not go on naming a checkpoint that is gone: the first of the rest is chosen. Tells
  * its name, and gives what puts the former one back. */
