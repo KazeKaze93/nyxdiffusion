@@ -29,6 +29,7 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 ## Video and sound
 - Wan VACE 2.1: a control film and reference pictures, then repainting a part of a film
 - HunyuanVideo 1.5
+- RelayVSR for enlarging a film, beside SeedVR2
 - More ways to enlarge a film: ObsSplat, TaoMate-RefVSR (*trial first*)
 - Generated speech checked by listening to it again, with the missing words marked (*trial first*)
 
