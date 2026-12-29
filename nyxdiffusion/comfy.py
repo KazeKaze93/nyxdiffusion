@@ -115,6 +115,16 @@ FAMILIES = {
               "encoder": ("qwen3vl_4b",), "clip_type": "krea2", "vae": ("qwen_image_vae",),
               "defaults": {"steps": 8, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
               "named": [(word, {"steps": 52, "cfg": 4.5}) for word in ("_raw", "-raw", "2raw")] + [("turbo", {"steps": 8, "cfg": 1.0})]},
+    # MOSS-Image, base and SFT: one row of 42 blocks under one modulation, read by the whole Qwen3.5 9B,
+    # FLUX.2's VAE. As its template, the same for both; the authors' own is 50 steps, CFG 3, Euler.
+    # The template also leaves a block out of the negative's pass (sampling.SKIPPED_NEGATIVE).
+    # Turbo and "4step" files are merges with a distilling LoRA, run as the cards of those say.
+    "mossimage": {"tell": [("shared_block_modulation.weight", None), ("layers.0.proj.ffn_up_gate.weight", None)],
+                  "encoder": ("qwen3.5_9b", "qwen35_9b", "qwen_3.5_9b"), "clip_type": "moss_image", "vae": ("flux2-vae", "flux2_vae"),
+                  "defaults": {"steps": 25, "cfg": 2.5, "sampler": "er_sde", "scheduler": "simple", "width": 1024, "height": 1024},
+                  "named": [(word, {"steps": 8, "cfg": 1.0, "sampler": "euler"}) for word in ("turbo", "8step", "8-step", "8_step")]
+                  + [(word, {"steps": 4, "cfg": 1.0, "sampler": "euler"}) for word in ("4step", "4-step", "4_step")]
+                  + [(word, {"steps": 25, "cfg": 2.5, "sampler": "er_sde"}) for word in ("non-turbo", "non_turbo", "nonturbo", "non turbo")]},
 }  # type: Dict[str, Dict[str, Any]]
 # What follows a pose with an Anima model: a control patch (LLLite) that takes any guide.
 ANIMA_CONTROL = ("lllite", "any")
@@ -364,13 +374,15 @@ def lora_name(file_name):
 
 
 # The families whose joint attention parts of the frame are put on (_joint_regional).
-REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2")
+REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2", "mossimage")
 # The families of models that change a picture as words say, the picture read as their reference
 # (ComfyUI's ReferenceLatent): FLUX.2 Klein; Qwen-Image 2.1, whose text encoder sees them too.
 EDIT_FAMILIES = ("flux2klein", "qwenimage21")
 # The families that read a reference picture beside the words, not by an adapter in the model's
 # attention: those, and Krea 2, which was not taught to and does it by a LoRA (KREA_LOOK).
 READING_FAMILIES = EDIT_FAMILIES + ("krea2",)
+# The families whose latent has cells of 16 pixels, not 8.
+WIDE_CELLS = READING_FAMILIES + ("mossimage",)
 # The kinds of a reference that follow someone: all of the picture, or the face cut out of it.
 LOOKS = ("character", "face")
 # What Krea 2 follows a reference picture by: a LoRA each, told by the start of its name (the newest
@@ -385,7 +397,7 @@ KREA_SEEN = {"look": 768, "pose": 384}
 LOOK_WORDS = {1: "The person is the one in the reference image.", 2: "The person is the one in the reference images."}
 # The flow families a request's "shift" goes to, with the shift ComfyUI gives them (its
 # supported_models' sampling_settings). FLUX.2 has a schedule of its own by size instead.
-SHIFTS = {"anima": 3.0, "zimage": 3.0, "krea2": 3.16}  # Krea 2: e to the 1.15 of its flow
+SHIFTS = {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0}  # Krea 2: e to the 1.15 of its flow
 # A request's "prediction", for an SD 1.x or SDXL checkpoint: ModelSamplingDiscrete's sampling
 # and zero terminal SNR.
 PREDICTIONS = {"eps": ("eps", False), "v": ("v_prediction", False), "vz": ("v_prediction", True)}
@@ -566,7 +578,7 @@ def krea_beside(given):
 def size_step(family):
     # type: (Optional[str]) -> int
     """The pixels of one cell of a family's latent: a side between two would be cut."""
-    return 16 if family in READING_FAMILIES else 8
+    return 16 if family in WIDE_CELLS else 8
 
 
 # Schedules ComfyUI has as nodes that give the sigmas, not as names KSampler takes:
@@ -4300,6 +4312,8 @@ class ComfyHost(Host):
             prompt = "%s %s" % (prompt.rstrip(), LOOK_WORDS[min(2, len(looks))])
         model, clip, vae = self._models(checkpoint)
         model = sampled_as(model, self.family(checkpoint), self._shift, self._prediction)
+        if family in sampling.SKIPPED_NEGATIVE:
+            model = sampling.skipped_negative_patch(model, *sampling.SKIPPED_NEGATIVE[family], helpers=self._sampling_helpers())
         model = self._mixed(model, mix)
         bare = clip
         model, (positive, negative_c) = self._worded(model, clip, prompt, negative, steps)
@@ -4380,7 +4394,7 @@ class ComfyHost(Host):
 
         name = self._checkpoint_for(request.get("model"))
         if self.family(name) and self.family(name) not in REGION_FAMILIES:
-            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.2 Klein and Krea 2 for now, not on %s." % name)
+            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.2 Klein, Krea 2 and MOSS-Image for now, not on %s." % name)
         _, clip, _ = self._models(name)
         from . import lora_steps
 
@@ -4579,7 +4593,7 @@ class ComfyHost(Host):
         # where FLUX.2 and Z-Image take it well. It is not used with Anima, as `bound` is not.
         strength = 0.0 if family == "anima" else given["strength"]
         made = regions.JointRegions(regions.masks(given, columns, rows),
-                                    owners, picture_tokens=tokens, strength=strength)
+                                    owners, picture_tokens=tokens, strength=strength, picture_first=family == "mossimage")
         patched = model.clone()
         made.apply(patched)
         if len(owners) > 2:
@@ -5226,7 +5240,7 @@ class ComfyHost(Host):
                 raise RuntimeError("%s works on FLUX.2 Klein here; %s is not one: turn it off." % (sampling._label(option), name))
         dit = sampling.dit_only(request["sampling"])
         if dit and self.family(name) not in sampling.SLG_FIRST:
-            raise RuntimeError("%s works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein); %s is not one: turn it off."
+            raise RuntimeError("%s works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein, Krea 2, MOSS-Image); %s is not one: turn it off."
                                % (sampling._label(dit[0]), name))
 
     def _empty(self, request_model):

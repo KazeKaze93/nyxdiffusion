@@ -64,6 +64,7 @@ class RunsHere(unittest.TestCase):
             ("black-forest-labs/FLUX.1-dev", "FLUX.1"), ("black-forest-labs/FLUX.1-Kontext-dev", "FLUX.1 Kontext"), ("flux1-krea-dev", "FLUX.1"),
             ("Qwen/Qwen-Image", "Qwen-Image"), ("Qwen/Qwen-Image-Edit-2511", "Qwen-Image-Edit"), ("qwen_image_2.1_turbo", "Qwen-Image 2.1"),
             ("Tongyi-MAI/Z-Image-Turbo", "Z-Image"), ("Comfy-Org/z_image_turbo", "Z-Image"), ("circlestone-labs/Anima", "Anima"), ("krea/Krea-2-Raw", "Krea 2"),
+            ("OpenMOSS-Team/MOSS-Image-SFT", "MOSS-Image"), ("moss_image_turbo_8step", "MOSS-Image"), ("OpenMOSS-Team/MOSS-TTS", ""),
             ("cagliostrolab/animagine-xl-4.0", ""), ("stabilityai/stable-diffusion-xl-base-1.0", ""), ("someone/my-lora", ""), ("Tencent/hunyuan3d-2.1", "Hunyuan 3D 2.1"),
             ("tencent/Hunyuan3D-2", "Hunyuan 3D 2"), ("tencent/HunyuanVideo-1.5", "HunyuanVideo"), ("Lightricks/LTX-2", "LTX-2"), ("Lightricks/LTX-Video", "LTX-Video"),
             ("Lightricks/LTX-2.5", "LTX-2.5"), ("Lightricks/LTX-2.3", "LTX-2"), ("Wan-AI/Wan2.2-T2V-A14B", "Wan 2.2 T2V"), ("Wan-AI/Wan2.2-TI2V-5B", "Wan 2.2 5B"),
@@ -84,6 +85,7 @@ class RunsHere(unittest.TestCase):
         flux = ["double_blocks.0.img_attn.qkv.weight", "single_blocks.0.modulation.lin.weight"]
         for tensors, kind, wanted in [
             (["llm_adapter.blocks.0.cross_attn.q_proj.weight"], "checkpoints", ("diffusion_models", True, "")),
+            (["shared_block_modulation.weight", "layers.0.proj.ffn_up_gate.weight"], "checkpoints", ("diffusion_models", True, "")),
             (flux, "checkpoints", ("diffusion_models", False, "FLUX.1")),
             (["model.diffusion_model." + one for one in flux], "checkpoints", ("diffusion_models", False, "FLUX.1")),
             (["model.diffusion_model." + one for one in flux] + whole, "checkpoints", ("checkpoints", None, "")),

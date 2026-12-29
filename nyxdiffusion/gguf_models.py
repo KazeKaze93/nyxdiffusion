@@ -39,6 +39,9 @@ MODULE = "nyxdiffusion_gguf"  # the name the engine's own copy of the node pack 
 ORIGINAL_SHAPE = "comfy.gguf.orig_shape."  # what ComfyUI-GGUF writes for a tensor it reshaped
 # The sizes of GGUF's value types, by their number (gguf's GGUFValueType); 8 is a string, 9 an array.
 _FORMATS = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
+# What the pack at COMMIT does not know by itself, as it names one: the architecture a file gives, and
+# the tensors that tell it in a file that gives none (those of stable-diffusion.cpp).
+TAUGHT = {"moss_image": ("shared_block_modulation.weight", "layers.0.proj.ffn_up_gate.weight")}
 MOST_VALUES = 64 * 1024 * 1024  # a header that says more than this is not read
 
 
@@ -199,6 +202,7 @@ class Gguf(object):
             sys.modules[MODULE] = module
             try:
                 spec.loader.exec_module(module)
+                _teach(module)
             except Exception:
                 sys.modules.pop(MODULE, None)
                 raise
@@ -288,6 +292,17 @@ class Gguf(object):
                     shutil.copyfileobj(source, copy)
         if not os.path.isfile(os.path.join(target, "__init__.py")):
             raise RuntimeError("The ComfyUI-GGUF download has no __init__.py.")
+
+
+def _teach(pack):
+    # type: (Any) -> None
+    """The architectures of TAUGHT told to the imported pack, in memory: its files stay as they came."""
+    known = sys.modules[pack.__name__ + ".loader"].IMG_ARCH_LIST
+    convert = importlib.import_module(pack.__name__ + ".tools.convert")
+    for arch, tensors in TAUGHT.items():
+        if arch not in known:
+            known.add(arch)
+            convert.arch_list.append(type("Taught", (convert.ModelTemplate,), {"arch": arch, "keys_detect": [tensors]}))
 
 
 def _stop_when(process, stopped):
