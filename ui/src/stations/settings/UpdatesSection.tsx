@@ -6,38 +6,11 @@ import { Mark } from '@/components/Mark'
 import { ReleaseNotes } from '@/components/ReleaseNotes'
 import { desktopInvoke } from '@/lib/desktop'
 import { t } from '@/lib/i18n'
+import { askUpdate, closingSaid, isHere, readUpdate, useUpdate, type UpdateView } from '@/lib/update'
 import { useStore } from '@/store'
 
 /* The app updating itself (app/src-tauri/src/update.rs): only in the desktop app's window, whose
  * shell looks for a signed new version on GitHub and installs it when asked. */
-
-export type UpdateView = {
-  current: string
-  /** What is new in it, in English; empty in a build made without it. */
-  notes?: string
-  can: boolean
-  auto: boolean
-  checking: boolean
-  checked: boolean
-  /** When a check last succeeded, in milliseconds; absent until one has since the app started. */
-  checkedAt?: number | null
-  /** `packages`: whether it may bring other Python packages, downloaded at its first start. */
-  found: { version: string; notes: string; date: string; packages?: boolean } | null
-  error: string
-  /** What kind of failure `error` is: offline, refused, unreadable, package, denied, signature, other; empty when none. */
-  trouble: string
-  /** Whether the install failed, not a look for a new version: then trying again installs. */
-  installFailed?: boolean
-  /** Whether the last install did not get to its end: the same version is then offered again. */
-  unfinished?: boolean
-  /** Whether installing asks for the administrator's password (a .deb). */
-  password?: boolean
-  installing: boolean
-  /** Whether a file is being downloaded, which an install stops. */
-  downloading?: boolean
-  done: number
-  total: number | null
-}
 
 const PROJECT = 'https://github.com/KazeKaze93/nyxdiffusion'
 
@@ -85,41 +58,17 @@ function Trouble({ view, again }: { view: UpdateView; again: () => void }) {
 
 export function UpdatesSection() {
   const invoke = desktopInvoke()
-  const [view, setView] = useState<UpdateView | null>(null)
+  // Asked for from anywhere, also the tray: the same as the top bar shows (lib/update.ts).
+  const { view, going, problem } = useUpdate()
   const [asking, setAsking] = useState(false)
-  const [problem, setProblem] = useState('')
-  // A look or an install asked for here: the shell answers it only at its end.
-  const [going, setGoing] = useState(false)
   // Work not kept in a tool cannot reach here: leaving the tool asks first. A running job can.
   const busy = useStore((state) => state.jobs.some((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused'))
-
-  const call = (command: string, args?: Record<string, unknown>) => {
-    if (!invoke) return Promise.resolve()
-    setProblem('')
-    return invoke(command, args)
-      .then((answer) => setView(answer as UpdateView))
-      .catch((error) => setProblem(String(error)))
-  }
-
-  const start = (command: 'update_check' | 'update_install') => {
-    setGoing(true)
-    void call(command).finally(() => setGoing(false))
-  }
-
   useEffect(() => {
-    void call('update_state')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useUpdate.setState({ open: true })
+    void readUpdate()
+    return () => useUpdate.setState({ open: false })
   }, [])
-
-  // While it looks or downloads, its state twice a second.
   const moving = !!view && (going || view.checking || view.installing)
-  useEffect(() => {
-    if (!moving || !invoke) return
-    const look = () => void invoke('update_state').then((answer) => setView(answer as UpdateView)).catch(() => undefined)
-    look()
-    const timer = window.setInterval(look, 500)
-    return () => window.clearInterval(timer)
-  }, [moving, invoke])
 
   if (!invoke) {
     return (
@@ -149,13 +98,15 @@ export function UpdatesSection() {
           <>
             <p className="text-xs text-muted-foreground">
               {t('Your models, pictures and settings stay as they are. Only versions signed by the author of NyxDiffusion are installed.')}</p>
-            <SwitchField label={t('Look for a new version when the app starts')} checked={view.auto} onChange={(on) => void call('update_auto', { on })} />
+            <SwitchField label={t('Look for a new version when the app starts')} checked={view.auto} onChange={(on) => void askUpdate('update_auto', { on })} />
             <div className="flex items-center gap-3">
-              <Button variant="outline" className="h-8 w-fit" disabled={moving} onClick={() => start('update_check')}>
+              <Button variant="outline" className="h-8 w-fit" disabled={moving} onClick={() => void askUpdate('update_check')}>
                 {t('Look now')}</Button>
               <span role="status" className="text-xs text-muted-foreground">
                 {view.checking
                   ? t('Looking…')
+                  : isHere(view)
+                    ? closingSaid(view)
                   : view.installing
                     ? t('Downloading: {0}', downloaded(view.done, view.total))
                     : view.found
@@ -167,7 +118,7 @@ export function UpdatesSection() {
             </div>
             {view.unfinished && <p className="text-xs text-destructive">{t('The last installation stopped halfway, so files of two versions are mixed. Install again: your pictures, settings and models are not affected.')}</p>}
             {!!view.checkedAt && <p className="text-2xs text-muted-foreground">{t('Last checked: {0}', new Date(view.checkedAt).toLocaleString())}</p>}
-            {view.error && !moving && <Trouble view={view} again={() => start(view.installFailed ? 'update_install' : 'update_check')} />}
+            {view.error && !moving && <Trouble view={view} again={() => void askUpdate(view.installFailed ? 'update_install' : 'update_check')} />}
             {problem && <p className="text-xs text-destructive">{problem}</p>}
           </>
         )}
@@ -185,14 +136,14 @@ export function UpdatesSection() {
               {view.downloading && <p className="text-xs text-destructive">{t('A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.')}</p>}
               {busy && <p className="text-xs text-destructive">{t('A job is still running. Installing stops it, and what it has not made yet is lost.')}</p>}
               <div className="flex gap-2">
-                <Button className="h-8 w-fit" onClick={() => { setAsking(false); start('update_install') }}>
+                <Button className="h-8 w-fit" onClick={() => { setAsking(false); void askUpdate('update_install') }}>
                   {t('Install and restart')}</Button>
                 <Button variant="outline" className="h-8 w-fit" onClick={() => setAsking(false)}>
                   {t('Later')}</Button>
               </div>
             </div>
           ) : (
-            <Button className="h-8 w-fit" disabled={moving} onClick={() => void call('update_state').then(() => setAsking(true))}>
+            <Button className="h-8 w-fit" disabled={moving} onClick={() => void readUpdate().then(() => setAsking(true))}>
               {t('Install NyxDiffusion {0}…', view.found.version)}</Button>
           )}
           {view.found.notes && <ReleaseNotes notes={view.found.notes} />}

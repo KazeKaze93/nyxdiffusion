@@ -11,7 +11,7 @@ import { fail, useStore } from '@/store'
 import type { EngineAbout } from '@/types'
 
 import { desktopInvoke, reportProblem } from '@/lib/desktop'
-import type { UpdateView } from './UpdatesSection'
+import type { UpdateView } from '@/lib/update'
 
 /** Diagnostics: what the program runs on, its logs, and a report to send. */
 export function DeveloperSection() {

@@ -55,6 +55,7 @@ import { choosePictures, windowOpen } from './lib/openPictures'
 import { sayLibraryMoved } from './lib/libraryPlace'
 import { followSaves } from './lib/saving'
 import { sayWhatIsNew } from './lib/releaseNotes'
+import { followUpdate } from './lib/update'
 import { followTour } from './lib/tour'
 import { ExportHost } from './components/ExportDialog'
 import { useStore } from './store'
@@ -90,11 +91,12 @@ export default function App() {
     followSounds()
     readWatching()
     sayLibraryMoved()
-    const [saves, tour, news] = [followSaves(), followTour(), sayWhatIsNew()]
+    const [saves, tour, news, update] = [followSaves(), followTour(), sayWhatIsNew(), followUpdate()]
     return () => {
       saves()
       tour()
       news()
+      update()
     }
   }, [])
   useEffect(() => keepOwnMenus('__TAURI__' in window), [])

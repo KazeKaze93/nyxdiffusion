@@ -207,6 +207,7 @@ export function TopBar() {
           <AddonStationMenu />
           <QueuePill />
           <WatchedSign />
+          <DownloadsPill />
         </>
       ) : options && (
         <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-3">
