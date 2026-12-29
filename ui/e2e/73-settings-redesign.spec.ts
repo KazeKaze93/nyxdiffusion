@@ -18,6 +18,8 @@ const section = async (page: Page, name: string) => {
   await nav(page).getByRole('button', { name, exact: true }).click()
 }
 
+// Before each too: the last press of a test may be written after the reset at its end.
+test.beforeEach(({ request }) => request.post('/nyxdiffusion/setup', { data: { setup: null } }))
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await page.request.post('/nyxdiffusion/setup', { data: { setup: null } })
