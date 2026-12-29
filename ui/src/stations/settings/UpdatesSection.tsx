@@ -88,6 +88,8 @@ export function UpdatesSection() {
   const [view, setView] = useState<UpdateView | null>(null)
   const [asking, setAsking] = useState(false)
   const [problem, setProblem] = useState('')
+  // A look or an install asked for here: the shell answers it only at its end.
+  const [going, setGoing] = useState(false)
   // Work not kept in a tool cannot reach here: leaving the tool asks first. A running job can.
   const busy = useStore((state) => state.jobs.some((job) => job.state === 'waiting' || job.state === 'running' || job.state === 'paused'))
 
@@ -99,16 +101,23 @@ export function UpdatesSection() {
       .catch((error) => setProblem(String(error)))
   }
 
+  const start = (command: 'update_check' | 'update_install') => {
+    setGoing(true)
+    void call(command).finally(() => setGoing(false))
+  }
+
   useEffect(() => {
     void call('update_state')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // While it looks or downloads, its state twice a second.
-  const moving = !!view && (view.checking || view.installing)
+  const moving = !!view && (going || view.checking || view.installing)
   useEffect(() => {
     if (!moving || !invoke) return
-    const timer = window.setInterval(() => void invoke('update_state').then((answer) => setView(answer as UpdateView)).catch(() => undefined), 500)
+    const look = () => void invoke('update_state').then((answer) => setView(answer as UpdateView)).catch(() => undefined)
+    look()
+    const timer = window.setInterval(look, 500)
     return () => window.clearInterval(timer)
   }, [moving, invoke])
 
@@ -142,7 +151,7 @@ export function UpdatesSection() {
               {t('Your models, pictures and settings stay as they are. Only versions signed by the author of NyxDiffusion are installed.')}</p>
             <SwitchField label={t('Look for a new version when the app starts')} checked={view.auto} onChange={(on) => void call('update_auto', { on })} />
             <div className="flex items-center gap-3">
-              <Button variant="outline" className="h-8 w-fit" disabled={view.checking || view.installing} onClick={() => void call('update_check')}>
+              <Button variant="outline" className="h-8 w-fit" disabled={moving} onClick={() => start('update_check')}>
                 {t('Look now')}</Button>
               <span role="status" className="text-xs text-muted-foreground">
                 {view.checking
@@ -158,7 +167,7 @@ export function UpdatesSection() {
             </div>
             {view.unfinished && <p className="text-xs text-destructive">{t('The last installation stopped halfway, so files of two versions are mixed. Install again: your pictures, settings and models are not affected.')}</p>}
             {!!view.checkedAt && <p className="text-2xs text-muted-foreground">{t('Last checked: {0}', new Date(view.checkedAt).toLocaleString())}</p>}
-            {view.error && !view.checking && !view.installing && <Trouble view={view} again={() => void call(view.installFailed ? 'update_install' : 'update_check')} />}
+            {view.error && !moving && <Trouble view={view} again={() => start(view.installFailed ? 'update_install' : 'update_check')} />}
             {problem && <p className="text-xs text-destructive">{problem}</p>}
           </>
         )}
@@ -176,14 +185,14 @@ export function UpdatesSection() {
               {view.downloading && <p className="text-xs text-destructive">{t('A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.')}</p>}
               {busy && <p className="text-xs text-destructive">{t('A job is still running. Installing stops it, and what it has not made yet is lost.')}</p>}
               <div className="flex gap-2">
-                <Button className="h-8 w-fit" onClick={() => { setAsking(false); void call('update_install') }}>
+                <Button className="h-8 w-fit" onClick={() => { setAsking(false); start('update_install') }}>
                   {t('Install and restart')}</Button>
                 <Button variant="outline" className="h-8 w-fit" onClick={() => setAsking(false)}>
                   {t('Later')}</Button>
               </div>
             </div>
           ) : (
-            <Button className="h-8 w-fit" disabled={view.installing || view.checking} onClick={() => void call('update_state').then(() => setAsking(true))}>
+            <Button className="h-8 w-fit" disabled={moving} onClick={() => void call('update_state').then(() => setAsking(true))}>
               {t('Install NyxDiffusion {0}…', view.found.version)}</Button>
           )}
           {view.found.notes && <ReleaseNotes notes={view.found.notes} />}

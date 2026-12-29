@@ -2444,6 +2444,7 @@
   "The key is kept. Whether it works could not be asked now: {0}": "密钥已保存，但暂时无法验证：{0}",
   "The larger text detector (PP-OCR server): slower, finds small and slanted lines too.": "较大的文字检测器（PP-OCR server）：较慢，也能找到小的和倾斜的文字行。",
   "Not made: {0}. {1}": "未完成：{0}。{1}",
+  "Not made: {0} and {1} more. {2}": "未完成：{0}，另有 {1} 项。{2}",
   "The last steps go on with {0}.": "最后几步改用 {0} 继续。",
   "The lettered image": "加好文字的图像",
   "The letters are": "文字为",

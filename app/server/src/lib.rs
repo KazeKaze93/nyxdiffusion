@@ -1567,7 +1567,7 @@ struct WatchWorld {
 
 impl watching::World for WatchWorld {
     fn free_to_work(&self) -> bool {
-        self.facts.is_some() && self.shared.worker.port().is_some() && !self.shared.line.busy()
+        self.facts.is_some() && self.shared.worker.port().is_some() && !self.shared.line.asked_for()
     }
 
     fn models(&self) -> Vec<String> {

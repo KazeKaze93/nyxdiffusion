@@ -9,7 +9,7 @@ import { notice, open, ownSettings } from './helpers'
 // commands it was given.
 test.describe.configure({ mode: 'serial' })
 
-type Fake = { current?: string; notes?: string; can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; password?: boolean; checkFinds?: boolean; error?: string; trouble?: string }
+type Fake = { current?: string; notes?: string; can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; password?: boolean; checkFinds?: boolean; slow?: boolean; error?: string; trouble?: string }
 
 async function withShell(page: Page, fake: Fake) {
   await ownSettings(page)
@@ -26,7 +26,10 @@ async function withShell(page: Page, fake: Fake) {
           calls.push([command, args])
           if (command === 'update_state') return { ...view }
           if (command === 'update_auto') { view.auto = !!args.on; return { ...view } }
+          // As the shell: a look and an install are answered at their end, their state meanwhile.
+          const ended = () => new Promise<void>((resolve) => ((globalThis as unknown as Record<string, unknown>).__end = resolve))
           if (command === 'update_check') {
+            if (fake.slow) { view.checking = true; await ended(); view.checking = false }
             view.checked = true
             if (fake.error) { view.error = fake.error; view.trouble = fake.trouble ?? 'other' }
             else if (fake.checkFinds) view.found = { version: '0.2.0', notes: 'Faster sheets.', date: '2026-12-20' }
@@ -35,6 +38,11 @@ async function withShell(page: Page, fake: Fake) {
           if (command === 'update_install') {
             if (fake.error) { view.error = fake.error; view.trouble = fake.trouble ?? 'other'; view.installFailed = true; return { ...view } }
             view.installing = true; view.done = 5 * 1048576; view.total = 20 * 1048576
+            if (fake.slow) {
+              ;(globalThis as unknown as Record<string, unknown>).__came = (mb: number) => { view.done = mb * 1048576 }
+              await ended()
+              view.installing = false; view.installFailed = true; view.error = 'the connection was closed'; view.trouble = 'offline'
+            }
             return { ...view }
           }
           return undefined
@@ -97,6 +105,33 @@ test('a version found: its notes, asked first, Later changes nothing, then insta
   await expect(page.getByRole('button', { name: 'Look now' })).toBeDisabled()
   await expect(found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' })).toBeDisabled()
   expect((await calls(page)).filter(([name]) => name === 'update_install')).toHaveLength(1)
+})
+
+test('[SHELL-034] the look and the download are seen while they go, though the shell answers at their end', async ({ page }) => {
+  await withShell(page, { checkFinds: true, slow: true })
+  await openUpdates(page)
+  const status = page.getByRole('status')
+  const end = () => page.evaluate(() => (globalThis as unknown as { __end: () => void }).__end())
+  await page.getByRole('button', { name: 'Look now' }).click()
+  await expect(status).toHaveText('Looking…')
+  await expect(page.getByRole('button', { name: 'Look now' })).toBeDisabled()
+  await end()
+  await expect(status).toHaveText('NyxDiffusion 0.2.0 is available.')
+  const found = page.getByRole('region', { name: 'The new version' })
+  const install = found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' })
+  await install.click()
+  await found.getByRole('button', { name: 'Install and restart' }).click()
+  await expect(status).toHaveText('Downloading: 5.0 of 20.0 MB')
+  await expect(install).toBeDisabled()
+  await page.evaluate(() => (globalThis as unknown as { __came: (mb: number) => void }).__came(12.5))
+  await expect(status).toHaveText('Downloading: 12.5 of 20.0 MB')
+  // Another part of Settings and back: it is there still.
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Fonts' }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Updates' }).click()
+  await expect(status).toHaveText('Downloading: 12.5 of 20.0 MB')
+  await end()
+  await expect(page.getByRole('alert').locator('p')).toHaveText('Could not reach GitHub. Check the connection and try again.')
+  await expect(install).toBeEnabled()
 })
 
 test('a version found at the start shows without a look; a release with no notes or date', async ({ page }) => {

@@ -252,25 +252,31 @@ const NOTICE_MS = 5000
 
 const MESSAGE = 'pointer-events-auto flex max-w-full items-start gap-3 rounded-md border bg-card py-2 pl-3 pr-2 text-sm leading-snug shadow-lg'
 
-/** What a job that failed was, by its own words when it has some, and why. */
-const failure = (job: Job) => {
+/** What a job that failed was, by its own words when it has some, and why; `more`: how many others failed for the same reason. */
+const failure = (job: Job, more: number) => {
   const words = (job.words ?? '').replace(/\s+/g, ' ')
   const what = words ? `${nameOf(job)} “${words.length > 60 ? `${words.slice(0, 60).trim()}…` : words}”` : nameOf(job)
-  return t('Not made: {0}. {1}', what, job.error)
+  return more ? t('Not made: {0} and {1} more. {2}', what, more, job.error) : t('Not made: {0}. {1}', what, job.error)
 }
 
 /** The errors and the notices, floating over the bottom of the work area: they move nothing.
  * They lie over the large view too, so that a notice of something done there can be undone
  * there. The newest stands lowest; an error lies under them all. The bar of a selection stays free
- * under them: an error stays until it is closed. */
+ * under them: an error stays until it is closed. Jobs that failed are told after it, one reason at
+ * a time, the newest first: what covers one is not the end of it. */
 export function Message() {
   const error = useStore((state) => state.error)
   const said = useMessages((state) => state.said)
   // One that failed among others is told too: those after it would hide it.
-  const failed = useStore((state) => state.jobs.findLast((job) => job.state === 'failed' && !job.passed))
+  const jobs = useStore((state) => state.jobs)
   const report = reportProblem()
-  const [closed, setClosed] = useState('') // the failed job whose message was closed
-  const wrong = error || (failed && failed.id !== closed ? failure(failed) : '')
+  const [closed, setClosed] = useState<string[]>([]) // the failed jobs whose message was closed
+  const failed = jobs.filter((job) => job.state === 'failed' && !job.passed && !closed.includes(job.id))
+  const newest = failed.at(-1)
+  // What was read once the message is closed. A station may say a job's error as its own.
+  const reason = error || newest?.error
+  const read = failed.filter((job) => job.error === reason)
+  const wrong = error || (newest ? failure(newest, read.length - 1) : '')
   // None leaves while one is pointed at or has the focus: they would move under the pointer.
   const [held, setHeld] = useState(false)
   // One that went from under the pointer or the focus holds the rest no longer.
@@ -284,7 +290,7 @@ export function Message() {
   useMessagePlace(place, held, count)
   if (!count) return null
   const close = () => {
-    if (failed) setClosed(failed.id)
+    setClosed([...closed, ...read.map((job) => job.id)])
     useStore.setState({ error: '' })
   }
   // The first sentence of an error says what went wrong; the rest explains.
