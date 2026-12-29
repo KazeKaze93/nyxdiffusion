@@ -1,0 +1,25 @@
+name: An idea
+description: Something the program should do, or do better
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        What is planned is in the [roadmap](https://github.com/KazeKaze93/nyxdiffusion/blob/main/ROADMAP.md). To talk an idea over first, use [Ideas](https://github.com/KazeKaze93/nyxdiffusion/discussions/categories/ideas).
+  - type: textarea
+    id: work
+    attributes:
+      label: What do you want to make?
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it now, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should the program do?
+      description: Links to tools that do it well are welcome.
