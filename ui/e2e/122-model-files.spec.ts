@@ -300,17 +300,15 @@ test('[MODEL-084] Hugging Face: a file with every part inside, of a family not p
   await expect(whole.getByRole('note')).toContainText('Only a single file with its text encoder and VAE inside may work.')
 })
 
-test('[MODEL-146] Hugging Face: FLUX.1 dev runs, whole too; its Fill, Redux and NF4 files are named as what does not', async ({ page }) => {
-  for (const [name, kind, why] of [['flux1-dev-fp8', 'checkpoints', ''], ['flux1-fill-dev', 'diffusion_models', 'FLUX.1 Fill, Canny, Depth and Redux'], ['flux1-dev-bnb-nf4-v2', 'checkpoints', 'FLUX.1 NF4']]) {
+for (const [name, kind, why] of [['flux1-dev-fp8', 'checkpoints', ''], ['flux1-fill-dev', 'diffusion_models', 'FLUX.1 Fill, Canny, Depth and Redux'], ['flux1-dev-bnb-nf4-v2', 'checkpoints', 'FLUX.1 NF4']])
+  test(`[MODEL-147] Hugging Face: ${name} ${why ? 'is named as what does not run' : 'runs, with its parts inside too'}`, async ({ page }) => {
     const side = await hub(page, `someone/${name}`, [[`${name}.safetensors`, 6, kind]])
     if (why) await expect(side.getByRole('note')).toContainText(`NyxDiffusion does not run ${why} models yet.`)
     else {
       await expect(side.getByRole('button', { name: /Download/ }).first()).toBeEnabled()
       await expect(side.getByText(/not run here/)).toHaveCount(0)
     }
-    await page.unrouteAll({ behavior: 'ignoreErrors' })
-  }
-})
+  })
 
 test('[MODEL-085] Civitai: the tile and the page of a family that does not run say so; a known one names its parts', async ({ page }) => {
   const item = (id: number, name: string, baseModel: string) => ({ id, name, type: 'Checkpoint', kind: 'diffusion_models', nsfw: false, creator: 'maker', tags: [], baseModel, picture: '', stats: { downloadCount: 1, thumbsUpCount: 1 }, latest: id * 10 })
