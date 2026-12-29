@@ -1111,6 +1111,8 @@ export interface Picture {
 
 export interface VideoFamily {
   fps: number
+  /** [step, plus]: a film of it has step * k + plus frames (video.py, frames_for). */
+  grid?: [number, number]
   sound: boolean
   firstFrame: boolean
   lastFrame: boolean

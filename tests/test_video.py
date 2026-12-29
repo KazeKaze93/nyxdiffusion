@@ -493,6 +493,8 @@ class RequestTest(unittest.TestCase):
         self.assertEqual([one["name"] for one in made["models"]], ["A.safetensors", "b.safetensors"])
         self.assertEqual(made["families"]["minimax_h3"]["fast"], "turbo.safetensors")
         self.assertTrue(made["families"]["minimax_h3"]["sound"])
+        # The page counts the length that will be made with it, as frames_for does.
+        self.assertEqual(made["families"]["minimax_h3"]["grid"], [17, 5])
         self.assertTrue(all(size["width"] % 32 == 0 and size["height"] % 32 == 0 for size in made["sizes"]))
         self.assertEqual(video.options({}, {})["models"], [])
         self.assertEqual(video.options({}, {})["upscalers"], [])

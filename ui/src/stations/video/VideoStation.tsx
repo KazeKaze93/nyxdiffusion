@@ -28,7 +28,7 @@ import { FilmEditor } from './FilmEditor'
 import { FrameSlot, MIDDLE, Stage, type Crop } from './Stage'
 import { SOUND_FILES } from '../audio/AudioStation'
 import { soundTitle } from '../audio/SoundTable'
-import type { FilmEdit, LaterModel, LoopSettings, Picture, Sheet, VideoOptions } from '@/types'
+import type { FilmEdit, LaterModel, LoopSettings, Picture, Sheet, VideoFamily, VideoOptions } from '@/types'
 
 const FORM_KEY = 'nyxdiffusion.video.form'
 
@@ -590,6 +590,14 @@ function LaterModels({ later }: { later?: LaterModel[] }) {
   )
 }
 
+/** The length a film of so many seconds really has: the model takes set numbers of frames (video.py, frames_for). */
+function madeSeconds(family: VideoFamily, seconds: number) {
+  const [step, plus] = family.grid ?? [1, 0]
+  let frames = Math.max(2, Math.round(seconds * family.fps))
+  while (frames % step !== plus % step) frames++
+  return frames / family.fps
+}
+
 export function VideoStation() {
   const video = useStore((state) => state.options?.video)
   const first = useStore((state) => state.videoFirst)
@@ -961,7 +969,7 @@ export function VideoStation() {
       shape={shape}
       mode={mode}
       words={!family.firstFrame}
-      line={[`${size.width} × ${size.height}`, talking ? t('as long as the voice') : t('{0} s', (form.seconds * (between.length + 1)).toFixed(1)), t('{0} FPS', talking ? family.talkFps ?? family.fps : family.fps), family.sound && (form.sound ? t('with sound') : t('no sound'))].filter(Boolean).join(' · ')}
+      line={[`${size.width} × ${size.height}`, talking ? t('as long as the voice') : t('{0} s', (madeSeconds(family, form.seconds) * (between.length + 1)).toFixed(1)), t('{0} FPS', talking ? family.talkFps ?? family.fps : family.fps), family.sound && (form.sound ? t('with sound') : t('no sound'))].filter(Boolean).join(' · ')}
       slots={[
         carried ? (
           <div key="first" role="group" aria-label={t('Continues a video')} className="relative min-w-[96px] flex-1 overflow-hidden rounded-lg border bg-card"
@@ -1055,7 +1063,7 @@ export function VideoStation() {
         </Field>
         {!talking && (
           <SliderField label={between.length ? t('Duration of each stretch') : t('Duration')} value={form.seconds} min={video.seconds[0]} max={video.seconds[1]} step={0.5}
-            format={(value) => t('{0} s', value.toFixed(1))} onChange={(seconds) => setForm({ seconds })} />
+            format={(value) => t('{0} s', madeSeconds(family, value).toFixed(1))} onChange={(seconds) => setForm({ seconds })} />
         )}
         <Field label={t('Seed')} hint={t('Empty: a new one each time. Each video of a batch takes the next one.')}>
           <SeedField value={form.seed} last={lastSeedOf(sheets)} onChange={(seed) => setForm({ seed })} />

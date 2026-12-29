@@ -303,3 +303,23 @@ test('Relight: an error of the server is shown, and Start again', async ({ page 
   await expect(side.getByRole('button', { name: 'Warm' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId('light-shown')).toHaveAttribute('src', /\/image\//)
 })
+
+test('[FIX-053] Apply light says that the lighting became a version, and Undo puts the picture back beside the variants', async ({ page, request }) => {
+  const id = await picked(page, 'a lamp by the window')
+  const side = panel(page)
+  await side.getByRole('button', { name: 'Cool' }).click()
+  await side.getByRole('button', { name: /^Apply light/ }).click()
+  await expect(page.getByText('This lighting is kept as a new version: the model works from it.')).toBeVisible()
+  await settled(request)
+  const variants = page.getByRole('button', { name: /^Variant \d$/ })
+  await expect(variants.first()).toBeVisible()
+  const count = await variants.count()
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  const versions = async () => (await (await request.get(`/nyxdiffusion/picture/versions?id=${id}`)).json()).versions as { id: string; tool: string; restored?: unknown }[]
+  // The lighting stays among the versions, with a copy of the picture before it on top.
+  await expect.poll(async () => (await versions()).length).toBe(3)
+  await expect(variants).toHaveCount(count)
+  // A variant can be kept still.
+  await page.locator('header').getByRole('button', { name: 'Keep', exact: true }).click()
+  await expect.poll(async () => (await versions()).at(-1)!.tool).toBe('instruct')
+})

@@ -3,13 +3,17 @@ saves files into, the usual one, Downloads, included. How a watch goes is held i
 import json
 import os
 import shutil
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from test_library_rust import Both, setUpModule  # noqa: E402,F401
+from test_library_rust import BINARY, PACK, REPO, Both, free_port, picture, setUpModule  # noqa: E402,F401
 
 SAID = "NyxDiffusion saves files into this folder"
 
@@ -48,6 +52,73 @@ class FoldersTest(Both):
         self.assertEqual(self.look(self.downloads), (200, ""))
         shutil.rmtree(mine)
         self.assertEqual(self.look(mine), (400, "There is no such folder."))
+
+
+# The engine with a fake host that gets the Hires fix of each draft ready, a second and a half a draft.
+READY = """
+import sys, time
+from nyxdiffusion import __main__, host
+host.FakeHost.preparing = True
+host.FakeHost.prepare_finish = lambda self, image, params, how: time.sleep(1.5)
+__main__.main()
+"""
+
+
+class AheadTest(unittest.TestCase):
+    """The server and an engine that runs jobs, as in the program."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="nyxd-ahead-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        data, styles, self.folder = (os.path.join(self.root, name) for name in ("data", "styles", "in"))
+        for folder in (data, styles, self.folder):
+            os.makedirs(folder)
+        with open(os.path.join(styles, "pack.csv"), "w", encoding="utf-8", newline="") as handle:
+            handle.write(PACK)
+        self.port, engine = free_port(), free_port()
+        env = dict(os.environ, NYXD_WORKER_KEY="the-key", NYXD_SERVER="http://127.0.0.1:%d" % self.port, PYTHONPATH=REPO)
+        for command in ([sys.executable, "-B", "-c", READY, str(engine), data, styles],
+                        [BINARY, "--port", str(self.port), "--worker", str(engine), "--data", data, "--code", REPO, "--styles", styles]):
+            process = subprocess.Popen(command, cwd=REPO, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.addCleanup(process.wait)
+            self.addCleanup(process.kill)
+
+    def ask(self, path, body=None):
+        request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), headers={"Content-Type": "application/json"},
+                                         data=None if body is None else json.dumps(body).encode("utf-8"))
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30) as answer:
+            return json.loads(answer.read().decode("utf-8"))
+
+    def until(self, test, what, seconds=30.0):
+        end = time.time() + seconds
+        while time.time() < end:
+            try:
+                found = test()
+            except OSError:
+                found = None
+            if found:
+                return found
+            time.sleep(0.1)
+        self.fail("waited in vain: " + what)
+
+    def ready(self):
+        return next((job for job in self.ask("/jobs")["jobs"] if job["kind"] == "prepare"), None)
+
+    def test_a_new_picture_does_not_wait_for_the_drafts_made_ready(self):
+        """[GEN-115] The drafts of a batch are enlarged ahead for Hires fix: nobody asked for that, so a
+        picture that comes into the watched folder goes between two of them."""
+        settings = self.until(lambda: self.ask("/options"), "the engine")["settings"]
+        self.ask("/watching/begin", {"folder": self.folder, "how": {}, "prompt": ""})
+        self.ask("/sheet", {"request": dict(settings, prompt="a pier", count=8, width=64, height=64, cards=[], refs=[], controls=[], regions=None)})
+        self.until(lambda: (self.ready() or {}).get("state") == "running", "the drafts made ready")
+        picture().save(os.path.join(self.folder, "new.png"))
+        self.until(lambda: self.ask("/watching")["done"] == 1, "the picture of the folder")
+        job = self.ready()
+        self.assertIn(job["state"], ("running", "paused"))
+        self.assertLess(job["done"], job["total"])
+        # It goes on afterwards, to its end.
+        self.until(lambda: self.ready()["state"] == "done", "the rest of the drafts")
+        self.assertEqual(self.ready()["done"], 8)
 
 
 if __name__ == "__main__":

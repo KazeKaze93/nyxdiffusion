@@ -156,6 +156,34 @@ test('[GEN-104] a job that failed among others is told by its own words, until s
   await expect(said).toHaveCount(0)
 })
 
+test('[GEN-117] a failed job is told after the error that covers it, and each reason of several failed jobs in its turn', async ({ page }) => {
+  const LOST = 'The engine stopped while this was being made.'
+  const jobs = [
+    job('one', 'sheet', 'failed', { words: 'a glass teapot', error: LOST }),
+    job('two', 'sheet', 'failed', { words: 'a paper crane', error: 'Out of memory.' }),
+    job('three', 'video', 'failed', { words: 'a harbour', error: LOST }),
+    job('four', 'sheet', 'running', { words: 'a fox' }),
+  ]
+  await queueOf(page, jobs)
+  await page.route('**/nyxdiffusion/sheet', (route) => route.fulfill({ status: 400, json: { error: 'The disk is full.' } }))
+  await open(page)
+  await goTo(page, 'Generate')
+  await page.getByLabel('Prompt', { exact: true }).fill('a lighthouse')
+  await page.getByRole('button', { name: /^Add \d+ to the queue/ }).last().click()
+  const said = page.getByRole('alert')
+  const close = () => said.getByRole('button', { name: 'Close the message' }).click()
+  await expect(said).toContainText('The disk is full.')
+  await close()
+  await expect(said).toContainText(`Not made: Video “a harbour” and 1 more. ${LOST}`)
+  await close()
+  await expect(said).toContainText('Not made: Picture “a paper crane”. Out of memory.')
+  await close()
+  await expect(said).toHaveCount(0)
+  // The same reason once more is a new failure.
+  Object.assign(jobs[3], { state: 'failed', error: LOST })
+  await expect(said).toContainText(`Not made: Picture “a fox”. ${LOST}`)
+})
+
 for (const [code, rail, names] of [
   ['en', 'Stations', ['Generate', 'Fix', 'X/Y/Z plot', 'Letter', 'Video', 'Audio', '3D']],
   ['ru', 'Разделы', ['Генерация', 'Правка', 'X/Y/Z plot', 'Надписи', 'Видео', 'Аудио', '3D']],

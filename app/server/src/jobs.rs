@@ -26,6 +26,8 @@ pub const KEEP: usize = 30;
 pub const YIELDING: [&str; 4] = ["card_pictures", "go_on", "prepare", "turbo"];
 /// How long the engine's question for the next job is held when there is none.
 pub const NEXT_WAIT: Duration = Duration::from_secs(25);
+/// What the engine makes ready for later of its own accord: nobody waits for it.
+const AHEAD: [&str; 2] = ["prepare", "turbo"];
 /// The most characters of a job's own words told in the list of jobs, which is asked for all the time.
 const MOST_WORDS: usize = 300;
 /// Why a job failed that the engine held when it stopped.
@@ -102,6 +104,11 @@ impl Job {
         crate::library::truthy(self.request.get(crate::library::WATCHED))
     }
 
+    /// Nobody asked for it: what the user asked for and the watched folder's files go before it.
+    fn ahead(&self) -> bool {
+        AHEAD.contains(&self.kind.as_str())
+    }
+
     fn finished(&self) -> bool {
         matches!(self.state.as_str(), "done" | "failed" | "cancelled")
     }
@@ -168,8 +175,9 @@ impl Line {
                 // The ledger of the folder has read how the last one ended.
                 jobs.retain(|one| !(one.watched() && one.finished()));
             }
-            // Made ready or built by itself, it is not something the user asked for since.
-            if !job.watched() && !matches!(job.kind.as_str(), "prepare" | "turbo") {
+            // What the engine asks for by itself, half-way pictures carried on too, is not
+            // something the user asked for since.
+            if !job.watched() && !job.ahead() && job.kind != "go_on" {
                 for failed in jobs.iter_mut().filter(|one| one.state == "failed") {
                     failed.passed = true;
                 }
@@ -209,12 +217,13 @@ impl Line {
         }
     }
 
-    /// The oldest waiting job, marked running, one of the watched folder only when there is no
-    /// other; None when there is none.
+    /// The oldest waiting job, marked running: first what the user asked for, then a file of the
+    /// watched folder, then what is made ready for later; None when there is none.
     fn take_next(&self) -> Option<Value> {
         self.with(|jobs| {
-            let waits = |watched: bool| jobs.iter().position(|one| one.state == "waiting" && one.watched() == watched);
-            let at = waits(false).or_else(|| waits(true))?;
+            let turn = |job: &Job| (job.watched(), job.ahead());
+            let waits = |wanted: (bool, bool)| jobs.iter().position(|one| one.state == "waiting" && turn(one) == wanted);
+            let at = waits((false, false)).or_else(|| waits((true, false))).or_else(|| waits((false, true)))?;
             let job = &mut jobs[at];
             job.state = "running".into();
             let handed = job.handed();
@@ -239,12 +248,15 @@ impl Line {
     }
 
     /// `Queue.let_others_go`, one step: the job asked meanwhile that runs now while this one is
-    /// paused, or None (this one runs again). With it, whether this one was told to stop.
+    /// paused, or None (this one runs again). With it, whether this one was told to stop. What is
+    /// made ready for later lets a file of the watched folder go first too.
     pub fn yield_to(&self, id: &str) -> Option<(Option<Value>, bool)> {
         self.with(|jobs| {
             let at = jobs.iter().position(|one| one.id == id)?;
             let stop = jobs[at].stop;
-            let other = if stop { None } else { jobs.iter().position(|one| one.state == "waiting" && !one.watched() && !YIELDING.contains(&one.kind.as_str())) };
+            let ahead = jobs[at].ahead();
+            let waits = |watched: bool| jobs.iter().position(|one| one.state == "waiting" && one.watched() == watched && !YIELDING.contains(&one.kind.as_str()));
+            let other = if stop { None } else { waits(false).or_else(|| waits(true).filter(|_| ahead)) };
             match other {
                 None => {
                     if jobs[at].state == "paused" {
@@ -348,6 +360,11 @@ impl Line {
     /// `Queue.busy`.
     pub fn busy(&self) -> bool {
         self.with(|jobs| jobs.iter().any(|job| matches!(job.state.as_str(), "waiting" | "running" | "paused")))
+    }
+
+    /// Whether anything waits or runs but what the engine makes ready for later.
+    pub fn asked_for(&self) -> bool {
+        self.with(|jobs| jobs.iter().any(|job| !job.finished() && !job.ahead()))
     }
 
     /// Whether a job that waits or runs was asked for with this picture, film, sound or model.
@@ -490,6 +507,38 @@ mod tests {
         assert_eq!(line.take_next().map(|job| job["id"].clone()), Some(json!(ids[2])));
     }
 
+    /// [GEN-115] What the engine makes ready for later holds up nobody: a file of the watched folder
+    /// goes before it and between two of its steps, what the user asked for before both.
+    #[test]
+    fn a_file_of_the_watched_folder_goes_before_what_is_made_ready_for_later() {
+        let mut watched = Map::new();
+        watched.insert("watched".into(), json!(true));
+        let id = |job: &Value| job["id"].as_str().unwrap_or_default().to_string();
+        for kind in AHEAD {
+            let line = Line::default();
+            let ready = id(&line.submit(kind, Map::new(), 8));
+            assert!(line.busy() && !line.asked_for(), "{kind}");
+            let first = id(&line.submit("finish", watched.clone(), 1));
+            assert!(line.asked_for());
+            assert_eq!(line.take_next().map(|job| id(&job)), Some(first.clone()), "{kind}");
+            line.said(&first, &asked(json!({"state": "done"})));
+            assert_eq!(line.take_next().map(|job| id(&job)), Some(ready.clone()));
+            let file = id(&line.submit("finish", watched.clone(), 1));
+            let sheet = id(&line.submit("sheet", Map::new(), 1));
+            let next = || line.yield_to(&ready).and_then(|(job, _)| job).map(|job| id(&job));
+            assert_eq!((next(), next(), next()), (Some(sheet), Some(file), None), "{kind}");
+            assert_eq!(line.get(&ready).map(|job| job.state), Some("running".into()));
+            // Stopped, it lets nothing go first.
+            line.submit("finish", watched.clone(), 1);
+            line.cancel(&ready);
+            assert_eq!(next(), None);
+        }
+        // Half-way pictures are the user's own: the folder waits for them.
+        let line = Line::default();
+        line.submit("go_on", Map::new(), 1);
+        assert!(line.asked_for());
+    }
+
     /// [GEN-104] A job that failed among others is told of until something is asked for after it.
     #[test]
     fn a_failure_in_the_middle_of_the_queue_is_told_until_something_new_is_asked() {
@@ -505,6 +554,9 @@ mod tests {
         let next = line.take_next().expect("the other one waits");
         line.said(next["id"].as_str().unwrap_or_default(), &asked(json!({"state": "done"})));
         line.submit("prepare", Map::new(), 1);
+        assert!(told().get("passed").is_none());
+        // [GEN-116] Nor are the half-way pictures the engine carries on by itself.
+        line.submit("go_on", Map::new(), 1);
         assert!(told().get("passed").is_none());
         line.submit("sheet", Map::new(), 1);
         assert_eq!(told()["passed"], json!(true));
