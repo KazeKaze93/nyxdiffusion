@@ -23,6 +23,7 @@ pub mod own_styles;
 pub mod civitai;
 pub mod comics;
 pub mod downloads;
+pub mod checkpoint_names;
 pub mod hashes;
 pub mod danbooru;
 pub mod fontjoin;
@@ -1015,11 +1016,13 @@ async fn recipes_from(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     };
     let recipes = shared.recipes.clone();
     let settings = shared.settings.clone();
+    let (index, hashes) = (shared.model_index.clone(), shared.hashes.clone());
     let answer = ask_library(&shared, move |library, packs| {
         let here = making::Here { facts: &facts, cards: &library.cards, places: &packs };
         // The form's count: that of the last sheet, as the form starts with it.
         let count = request::clean_here(&Value::Object(settings.saved()), &facts, &library.cards, &packs)["count"].clone();
-        making::answer_from(&recipes, library, &given, &here, count)
+        let sha_of = recipe_files::checkpoint_shas(&facts, &index, &hashes);
+        making::answer_from(&recipes, library, &given, &here, count, &sha_of)
     })
     .await;
     match answer {
@@ -3607,7 +3610,8 @@ async fn picture_read(State(shared): State<Shared>, Query(pairs): Query<Vec<(Str
     let (status, answer) = on_files(move || {
         let packs = shared.packs();
         let here = making::Here { facts: &facts, cards: &shared.library.cards, places: &packs };
-        picture_read::answer_read(&body, &name, &here, &shared.config.data)
+        let sha_of = recipe_files::checkpoint_shas(&facts, &shared.model_index, &shared.hashes);
+        picture_read::answer_read(&body, &name, &here, &shared.config.data, &sha_of)
     })
     .await;
     answered(status, answer)

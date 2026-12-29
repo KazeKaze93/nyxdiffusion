@@ -446,6 +446,12 @@ class JobsTest(unittest.TestCase):
         self.assertEqual((seen[0]["tiles"], seen[0]["current"], seen[0]["currentCategory"], seen[0]["each"]), (True, "finish step 1", "Looks", 1.5))
         self.assertEqual([(one["tiles"], one["cards"], one["progress"]) for one in seen[4]], [(False, [], 0.0), (False, [], 0.0)])
 
+    def test_a_picture_that_failed_is_behind_the_job(self):
+        """[PLOT-016] The share of a plot did not move past a cell that failed."""
+        job = jobs.Job("sheet", {}, 4)
+        job.state, job.done, job.notes = "running", 1, {"failed": 1}
+        self.assertEqual(job.describe(0.5)["progress"], 0.625)
+
     def test_many_jobs_asked_at_once(self):
         def scenario(side):
             given = []

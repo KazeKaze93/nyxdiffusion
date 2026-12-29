@@ -93,6 +93,11 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(tipo.carried_on("A cat sits. it purrs. the sun sets.", "A cat sits."), "It purrs. The sun sets.")
 
 
+    def test_a_backslash_of_a_tag_stays(self):
+        """[GEN-120] The backslash of a tag was taken for an escape and dropped."""
+        self.assertEqual([tipo.spoken(tag) for tag in ("\\m/", "smile_(a)", "smile \\(a\\)", "\\\\m/")], ["\\\\m/", "smile \\(a\\)", "smile \\(a\\)", "\\\\m/"])
+        self.assertEqual(tipo.new_tags("\\m/, 1girl", ["\\\\m/"]), ["1girl"])
+
     def test_gen_062_what_the_model_is_shown_of_weights_edits_and_wildcards(self):
         # [GEN-062] What is pushed away, taken in turns or drawn by lot is not what it reads.
         for words, tags in (

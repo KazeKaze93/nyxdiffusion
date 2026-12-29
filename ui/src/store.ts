@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import { api } from './api'
 import {
   changesLine,
+  checkpointSaid,
   chipsBlock,
   entryOfCheckpoint,
   loraKey,
@@ -1071,10 +1072,14 @@ export const useStore = create<State>((write, get, store) => {
    * again each time a picture is finished, and once more when the last job ends. */
   let unanswered = 0
   let owed = false // the library was not read when a job made something: read with the next answer
+  let asking = false // one question at a time: an older answer that came late would put the jobs back to what they were
+  let again = false // a job was asked for while a question was on its way
   const watch = () => {
-    if (timer !== null) return
+    if (asking) again = true
+    if (timer !== null || asking) return
     const tick = async () => {
       timer = null
+      asking = true
       try {
         const before = get().jobs
         const { jobs, model } = await api.jobs()
@@ -1095,10 +1100,10 @@ export const useStore = create<State>((write, get, store) => {
             unread = error
             owed = true
           }
-          // A job asked for meanwhile is on the page already and not in this answer.
-          const known = new Set([...before, ...jobs].map((job) => job.id))
-          jobs.push(...get().jobs.filter((job) => !known.has(job.id)))
         }
+        // A job asked for meanwhile is on the page already and not in this answer.
+        const known = new Set([...before, ...jobs].map((job) => job.id))
+        jobs.push(...get().jobs.filter((job) => !known.has(job.id)))
         if (library) keepInHand(library)
         const viewed = library && newerViewed(get().viewing, get().sheets, library.sheets)
         set({ jobs, ...stamp, ...library, ...(viewed ? { viewing: viewed, versions: {} } : {}), ...(options && typeof model === 'string' && model !== options.model ? { options: { ...(get().options ?? options), model } } : {}) })
@@ -1108,6 +1113,7 @@ export const useStore = create<State>((write, get, store) => {
           const was = before.find((entry) => entry.id === job.id)
           const otherwise = [
             job.notes?.gone && (job.kind === 'finish' ? t('The checkpoint {0} is not here: Hires fix used the one that is loaded.', job.notes.gone) : t('The checkpoint {0} is not here: the one that is loaded was used.', job.notes.gone)),
+            checkpointSaid(job.notes),
             job.notes?.moved && t('It was cropped or outpainted since it was generated: Hires fix left out its regions and its pose.'),
             job.notes?.loras_gone?.length && t('{0|LoRA|LoRAs} not here any more: {1}. It was drawn without {0|it|them}.', job.notes.loras_gone.length, job.notes.loras_gone.join(', ')),
             job.notes?.lost && t('A reference picture was deleted before this was made: it was made without it.'),
@@ -1163,6 +1169,10 @@ export const useStore = create<State>((write, get, store) => {
         if (!unanswered) fail(error)
         unanswered += 1
         if ((owed || busy(get().jobs)) && timer === null) timer = window.setTimeout(() => void tick(), Math.min(10, unanswered) * POLL_MS)
+      } finally {
+        asking = false
+        if (again && timer === null) timer = window.setTimeout(() => void tick(), POLL_MS)
+        again = false
       }
     }
     timer = window.setTimeout(() => void tick(), POLL_MS)

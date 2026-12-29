@@ -14,7 +14,7 @@ import { useHistory } from '@/lib/history'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
-import { useToolJob } from '@/lib/toolJob'
+import { placeIn, useFirstShown, useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -82,7 +82,7 @@ export function AddonToolStation() {
   const [strokes, setStrokes] = useWork<Stroke[]>(`${fixTool}.strokes`, source, [])
   const [brush, setBrush] = useState(40)
   const [count, setCount] = useVariants(fixTool)
-  const { job, running, variants, asked, press, begun, jobId, former } = useToolJob(fixTool, source)
+  const { job, running, variants, asked, press, begun, jobId, former, pressed } = useToolJob(fixTool, source)
   const [shown, setShown] = useWork<string | null>(`${fixTool}.shown`, source, null)
   const svg = useRef<SVGSVGElement | null>(null)
   const drawing = useRef(false)
@@ -99,10 +99,7 @@ export function AddonToolStation() {
       image.onload = null
     }
   }, [source])
-  useEffect(() => {
-    if (variants.length && shown === null) setShown(variants[0])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variants.length])
+  useFirstShown(fixTool, source, pressed, variants, shown, setShown)
 
   const needsSpot = !!tool?.mask && strokes.length === 0
   const ready = !!tool && !!size && !needsSpot && !running
@@ -265,7 +262,7 @@ export function AddonToolStation() {
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
-              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
+              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', placeIn(job), job.total)}</span>
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}

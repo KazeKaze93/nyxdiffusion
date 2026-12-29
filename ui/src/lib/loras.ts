@@ -276,6 +276,15 @@ export function plainWay(params: { regions?: { prompts?: string[] } | null; samp
   return ''
 }
 
+/** What a job says of a checkpoint that was not certain: several files here have its name, or the one here is another. */
+export const checkpointSaid = (notes?: { alike?: [string, string]; other?: [string, string] } | null) =>
+  [
+    notes?.alike && t('Several checkpoints here are called {0}: {1} was used.', notes.alike[0], notes.alike[1]),
+    notes?.other && t('The checkpoint {0} here is another file than the one the picture was made with.', notes.other[1]),
+  ]
+    .filter(Boolean)
+    .join(' ')
+
 /** The server's sentence of why a picture went the plain way, in the same few words. */
 export function plainWhy(sentence: string): string {
   if (/LoRA in a region/i.test(sentence)) return t('a LoRA in a region')

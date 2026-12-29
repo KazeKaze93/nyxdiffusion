@@ -80,9 +80,9 @@ def prepared(image, size):
 def spoken(name):
     # type: (str) -> str
     """A tag as words go: underscores as spaces, but a kaomoji kept; brackets escaped, as the
-    A1111 family's prompts read them as weights."""
+    A1111 family's prompts read them as weights, and a backslash, which would escape what follows it."""
     text = name if name in KAOMOJI else name.replace("_", " ")
-    return text.replace("(", "\\(").replace(")", "\\)")
+    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
 def chosen(scores, names, general=GENERAL, character=CHARACTER):

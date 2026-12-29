@@ -84,6 +84,8 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
   if (unread && !lines.some((line) => line.value !== null)) return <p className="text-sm leading-snug">{unread}</p>
 
   const notes = (line: ReadLine) => {
+    if (line.key === 'model' && read.host.model.alike) return warn(t('{0} files here have this name: {1} is taken', read.host.model.alike, read.take.model ?? ''))
+    if (line.key === 'model' && read.host.model.other) return warn(t('the file of this name here is another one'))
     if (line.key === 'model') return read.host.model.here ? ok(t('here, found by its file')) : warn(t('not here: the one that is loaded stays'))
     if (line.key === 'sampler') {
       const s = read.settings

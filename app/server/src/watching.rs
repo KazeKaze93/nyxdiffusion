@@ -261,7 +261,7 @@ fn core_of(data: &[u8]) -> String {
 /// not here, the plain way instead of tiles. "" when all went as asked.
 fn otherwise(notes: &Value) -> String {
     let mut said = Map::new();
-    for key in ["gone", "why", "said"] {
+    for key in ["gone", "alike", "other", "why", "said"] {
         if let Some(note) = notes.get(key).filter(|note| crate::library::truthy(Some(note))) {
             said.insert(key.into(), note.clone());
         }

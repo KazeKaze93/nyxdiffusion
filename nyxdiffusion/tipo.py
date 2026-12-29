@@ -97,17 +97,23 @@ def find(folders):
     return sorted(found, key=lambda folder: (size(folder), os.path.basename(folder).lower()))
 
 
+def _plain(tag):
+    # type: (str) -> str
+    """A tag without the escapes of its brackets and backslashes: a backslash of its own stays."""
+    return re.sub(r"\\([\\()])", r"\1", str(tag))
+
+
 def key_of(tag):
     # type: (str) -> str
     """A tag as compared: no case, underscores as spaces, escapes left out."""
-    return " ".join(str(tag).replace("\\", "").replace("_", " ").split()).lower()
+    return " ".join(_plain(tag).replace("_", " ").split()).lower()
 
 
 def spoken(tag):
     # type: (str) -> str
-    """A tag as the words say it: underscores as spaces (a kaomoji's kept), brackets escaped."""
+    """A tag as the words say it: underscores as spaces (a kaomoji's kept), brackets and backslashes escaped."""
     text = tag if re.match(r"^\W*_\W*$", tag) else tag.replace("_", " ")
-    return text.replace("\\", "").replace("(", "\\(").replace(")", "\\)").strip()
+    return re.sub(r"[\\()]", r"\\\g<0>", _plain(text)).strip()
 
 
 _BRACKETS = re.compile(r"\(([^()\[\]]*)\)|\[([^()\[\]]*)\]")

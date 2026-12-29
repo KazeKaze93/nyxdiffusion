@@ -5,6 +5,7 @@
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
+use crate::checkpoint_names;
 use crate::library::{self, CardOf, Keep, Library, Made, Trouble};
 use crate::picture_read;
 use crate::pictures;
@@ -121,7 +122,14 @@ pub fn said(text: String, prompt: Option<&str>, (width, height): (u32, u32), cle
     let mut text = text;
     let (mut tags, mut graph) = (Vec::new(), false);
     let mut found = match (&text, prompt) {
-        (text, _) if !py::strip(text).is_empty() => library::read_parameters(text),
+        (text, _) if !py::strip(text).is_empty() => {
+            let (mut read, other) = library::read_parameters_with_other(text);
+            let code = checkpoint_names::hash_in(&other);
+            if library::truthy(read.get("model")) && !code.is_empty() {
+                read.insert(checkpoint_names::HASH.into(), json!(code));
+            }
+            read
+        }
         (_, Some(prompt)) => {
             let (read, loras) = picture_read::params_of_graph(prompt, named);
             graph = !read.is_empty() || !loras.is_empty();
@@ -178,6 +186,9 @@ pub fn said(text: String, prompt: Option<&str>, (width, height): (u32, u32), cle
     }
     let model = text_or_empty(found.get("model"));
     params.insert("model".into(), json!(if model.is_empty() { from.model.to_string() } else { model }));
+    if let Some(code) = found.get(checkpoint_names::HASH) {
+        params.insert(checkpoint_names::HASH.into(), code.clone());
+    }
     let read = library::truthy(found.get("prompt")) || found.contains_key("steps");
     Said { keys: found.keys().cloned().collect(), params, request, text, unknown, read }
 }

@@ -13,7 +13,7 @@ import { cardTitle, tokensOf } from '@/lib/tokens'
 import { categoryName } from '@/lib/category'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
-import { useToolJob } from '@/lib/toolJob'
+import { placeIn, useFirstShown, useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -93,7 +93,7 @@ export function RedrawStation() {
   const [chosen, setChosen] = useWork<'' | 'model' | 'full'>('redraw.size', source, '')
   const worked = times <= LARGER ? 'full' : chosen || (times > MUCH_LARGER ? 'model' : 'full')
   const small = size && `${near8(size.width / Math.sqrt(times))} × ${near8(size.height / Math.sqrt(times))}`
-  const { job, running, variants, asked, press, begun, jobId, former } = useToolJob('redraw', source)
+  const { job, running, variants, asked, press, begun, jobId, former, pressed } = useToolJob('redraw', source)
   const [shown, setShown] = useWork<string | null>('redraw.shown', source, null) // a variant on show, or null for the picture
 
 
@@ -109,11 +109,7 @@ export function RedrawStation() {
     }
   }, [source])
 
-  // The first variant made is put on show.
-  useEffect(() => {
-    if (variants.length && shown === null) setShown(variants[0])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variants.length])
+  useFirstShown('redraw', source, pressed, variants, shown, setShown)
 
   // /fix/redraw does not draw cards: a token typed into the field would reach the model as written.
   const token = tokensOf(prompt)[0]?.text ?? ''
@@ -236,7 +232,7 @@ export function RedrawStation() {
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
-              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
+              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', placeIn(job), job.total)}</span>
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}

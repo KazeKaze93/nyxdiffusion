@@ -69,7 +69,9 @@ class Job(object):
 
     def describe(self, part=0.0, steps=(0, 0)):
         # type: (float, Tuple[int, int]) -> Dict[str, Any]
-        progress = 1.0 if self.state == "done" else (self.done + max(0.0, min(1.0, part))) / max(1, self.total)
+        # Those that failed are behind it too; one left out is taken off the total.
+        behind = self.done + int(self.notes.get("failed", 0))
+        progress = 1.0 if self.state == "done" else (behind + max(0.0, min(1.0, part))) / max(1, self.total)
         # The step the picture being made is on, only while the host counts them.
         counted = {"step": int(steps[0]), "steps": int(steps[1])} if steps[1] else {}
         return {"id": self.id, "kind": self.kind, "state": self.state, "total": self.total, "done": self.done,

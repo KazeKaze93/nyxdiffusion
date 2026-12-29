@@ -36,6 +36,7 @@ import { useStore as useLetter } from '@/stations/letter/store'
 import type { DetailStep, Job, Picture } from '@/types'
 import { menuOf } from '@/components/PictureMenu'
 import { t } from '@/lib/i18n'
+import { placeIn } from '@/lib/toolJob'
 
 /** The height of the tray with something in work, and with nothing. What is sized by the room
  * on the page (the whole sheet of Compare) counts with the full one, whatever the tray is at
@@ -112,14 +113,14 @@ export function jobLine(job: Job, jobs?: Job[]) {
     if (job.current) {
       const card = [job.currentCategory && cardCategoryWord(job.currentCategory), job.current].filter(Boolean).join(' · ')
       const left = job.done >= 3 && job.each ? t(' · about {0} left', roughly(job.each * (job.total - job.done))) : ''
-      return t('{0}: {1} of {2} · {3}{4}', job.label || t('Style previews'), Math.min(job.done + 1, job.total), job.total, card, left)
+      return t('{0}: {1} of {2} · {3}{4}', job.label || t('Style previews'), placeIn(job), job.total, card, left)
     }
   }
   if (job.kind === 'go_on' && job.state === 'paused') return t('Half-way pictures: paused at {0} of {1} · go on after the rest', job.done, job.total)
   const waits = jobs?.some((entry) => entry.kind === 'card_pictures' && entry.state === 'paused') ? t(' · the style previews wait') : ''
-  if (waits) return `${job.label || wordOf(job)}${job.label ? ':' : ''} ${t('{0} of {1}', Math.min(job.done + 1, job.total), job.total)}${waits}`
-  if (job.label) return t('{0}: {1} of {2}', job.label, Math.min(job.done + 1, job.total), job.total)
-  return `${wordOf(job)} ${t('{0} of {1}', Math.min(job.done + 1, job.total), job.total)}${job.tiles ? t(' · in tiles') : ''}`
+  if (waits) return `${job.label || wordOf(job)}${job.label ? ':' : ''} ${t('{0} of {1}', placeIn(job), job.total)}${waits}`
+  if (job.label) return t('{0}: {1} of {2}', job.label, placeIn(job), job.total)
+  return `${wordOf(job)} ${t('{0} of {1}', placeIn(job), job.total)}${job.tiles ? t(' · in tiles') : ''}`
 }
 
 /** The disabled look of a main button: never a dimmed orange one. */

@@ -467,6 +467,55 @@ test('[GEN-058] a picture made without what was asked for says so: the checkpoin
   await expect(notice(page)).toContainText('The checkpoint old_one.safetensors is not here: the one that is loaded was used. A reference picture was deleted before this was made')
 })
 
+test('[MODEL-127] a job says which of several checkpoints of one name was used, or that the one here is another file', async ({ page, request }) => {
+  await settled(request)
+  let state = 'running'
+  const job = () => ({ id: 'j1', kind: 'finish', state, done: state === 'done' ? 1 : 0, total: 1, label: 'Hires fix', created: 1, notes: { alike: ['nyx', 'a\\nyx.safetensors'], other: ['dream', 'dream.safetensors'] } })
+  await page.route('**/nyxdiffusion/jobs', (route) => route.fulfill({ json: { jobs: [job()] } }))
+  await page.route('**/nyxdiffusion/library', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), jobs: [job()] } }))
+  await open(page)
+  await page.waitForTimeout(1200)
+  state = 'done'
+  await expect(notice(page)).toContainText('Several checkpoints here are called nyx: a\\nyx.safetensors was used. The checkpoint dream.safetensors here is another file than the one the picture was made with.')
+})
+
+test('[MODEL-127] What this file says names how many files here have the name of its checkpoint', async ({ page }) => {
+  let model: Record<string, unknown> = { here: true, name: 'nyx', alike: 2 }
+  await page.route('**/nyxdiffusion/picture/read*', async (route) => {
+    const json = await (await route.fetch()).json()
+    return route.fulfill({ json: { ...json, format: 'a1111', settings: { ...json.settings, model: 'nyx' }, host: { ...json.host, model }, take: { ...json.take, model: 'a\\nyx.safetensors' } } })
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  const drop = () => page.evaluate(async () => {
+    const data = new DataTransfer()
+    const canvas = new OffscreenCanvas(64, 64)
+    canvas.getContext('2d')!.fillRect(0, 0, 64, 64)
+    data.items.add(new File([await canvas.convertToBlob({ type: 'image/png' })], 'one.png', { type: 'image/png' }))
+    for (const type of ['dragover', 'drop']) document.querySelector('main')!.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
+  })
+  const reading = page.getByRole('dialog', { name: 'What this file says' })
+  await drop()
+  await expect(reading).toContainText('2 files here have this name: a\\nyx.safetensors is taken')
+  await page.keyboard.press('Escape')
+  await expect(reading).toHaveCount(0)
+  model = { here: true, name: 'nyx', other: true }
+  await drop()
+  await expect(reading).toContainText('the file of this name here is another one')
+})
+
+test('[PLOT-016] the picture being made is counted past one that failed', async ({ page, request }) => {
+  await settled(request)
+  const job = { id: 'j1', kind: 'sheet', state: 'running', done: 1, total: 4, progress: 0.5, label: '', created: 1, pictures: [], notes: { failed: 1 } }
+  await page.route('**/nyxdiffusion/jobs', (route) => route.fulfill({ json: { jobs: [job] } }))
+  await page.route('**/nyxdiffusion/library', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), jobs: [job] } }))
+  await open(page)
+  const queue = page.getByRole('button', { name: /^Queue: / })
+  await expect(queue).toHaveAccessibleName(/\b3 of 4\b/)
+  await queue.click()
+  await expect(page.getByRole('dialog', { name: 'Queue' }).getByRole('list', { name: 'Being made' })).toContainText('3 of 4')
+})
+
 test('[UI-076] an edit that came back shows itself in the large view of its own picture only', async ({ page, request }) => {
   const ids = await picked(request, 2)
   await open(page)

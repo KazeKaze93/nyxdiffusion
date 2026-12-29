@@ -6998,6 +6998,11 @@
   "The LoRA {0} is not here: put it in the loras folder, or take it out of the prompt.": "LoRA {0} здесь нет: положите её в папку loras или уберите из промпта.",
   "The LoRA {0} is not in the loras folder any more.": "LoRA {0} больше нет в папке loras.",
   "The weight of the LoRA {0} changes over the steps: a video takes one weight for the whole of it.": "Вес LoRA {0} меняется по шагам: в видео у неё один вес на весь ролик.",
-  "The weight of the LoRA {0} is not a number from -{1} to {2}: {3}.": "Вес LoRA {0} должен быть числом от -{1} до {2}, а указано: {3}."
+  "The weight of the LoRA {0} is not a number from -{1} to {2}: {3}.": "Вес LoRA {0} должен быть числом от -{1} до {2}, а указано: {3}.",
+  "{0} files here have this name: {1} is taken": "файлов с таким именем здесь: {0}, взят {1}",
+  "Several checkpoints here are called {0}: {1} is used.": "Чекпоинтов с именем {0} здесь несколько: берётся {1}.",
+  "Several checkpoints here are called {0}: {1} was used.": "Чекпоинтов с именем {0} здесь несколько: взят {1}.",
+  "The checkpoint {0} here is another file than the one the picture was made with.": "Чекпоинт {0} здесь не тот файл, которым сделана картинка.",
+  "the file of this name here is another one": "файл с этим именем здесь другой"
  }
 }

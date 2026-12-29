@@ -6,6 +6,7 @@ import { KitsTogether } from '@/components/KitsTogether'
 import { TourHint } from '@/components/Tour'
 import { STARTERS } from '@/lib/kits'
 import { StarterCards } from '@/stations/compose/Starters'
+import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
 
 import { CivitaiSearch, useIndex } from './CivitaiStation'
@@ -40,7 +41,7 @@ export function CatalogStation() {
   const [tab, setTabNow] = useState<Tab>(storedTab)
   // A search is made on the first look at its tab, not before.
   const [seen, setSeen] = useState<Tab[]>([tab])
-  const [pick, setPick] = useState<Pick | null>(null)
+  const [pick, setPick] = useWork<Pick | null>('civitai:pick', '', null) // there again after another station
   const updates = useUpdates((state) => state.rows)
   const index = useIndex()
   const running = useStore((state) => state.downloads.filter((job) => job.state === 'waiting' || job.state === 'running').length)

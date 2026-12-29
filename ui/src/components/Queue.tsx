@@ -10,6 +10,7 @@ import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { StationId, ToolId } from '@/lib/layout'
+import { placeIn } from '@/lib/toolJob'
 import type { Job } from '@/types'
 
 /* The queue: what is being made and what waits, of every station, in the top bar. */
@@ -81,7 +82,7 @@ function QueueRow({ job, jobs }: { job: Job; jobs: Job[] }) {
           <span className="min-w-0 truncate text-sm" title={name}>{name}</span>
           {place && place !== name && <span className="shrink-0 text-xs text-muted-foreground">{place}</span>}
           <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-            {waits ? (job.total > 1 ? counted(job.total) : '') : job.state === 'paused' ? '' : `${t('{0} of {1}', Math.min(job.done + 1, job.total), job.total)} · ${share}%`}
+            {waits ? (job.total > 1 ? counted(job.total) : '') : job.state === 'paused' ? '' : `${t('{0} of {1}', placeIn(job), job.total)} · ${share}%`}
           </span>
         </span>
         {job.words && <span className="truncate text-xs text-muted-foreground" title={job.words}>{job.words}</span>}
