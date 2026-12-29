@@ -10,8 +10,15 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - Turn such a workflow into a simple tool: its author chooses which inputs are shown and shares it as one file
 - Run a workflow again in your own ComfyUI with a new seed or prompt
 
+## Models
+- Pictures, in this order: MOSS-Image, FLUX.1 (dev, schnell, Krea), Qwen-Image, FLUX.3 klein, Chroma, MiniMax H3 Image (*trial first*)
+- Then Ideogram 4, ERNIE-Image and FLUX.2 dev
+- Video: LTX-2.3 and SCAIL-2, besides those under "Video and sound"
+- Sound: Stable Audio 3, MiniMax Music 3, YuE2
+- 3D: Pixal3D
+- When somebody asks: SD 3.5, HiDream, Lumina 2, Fibo 2 and others that ComfyUI's core reads. Tell us which one you use
+
 ## Pictures
-- MOSS-Image: pictures from words and tags, with its LoRAs
 - Move a thing in a picture: click it, lift it off, the place behind it is filled in, then drag, resize or remove it
 - A face from a reference picture on SDXL and SD 1.5: PuLID, IP-Adapter FaceID (*trial first*)
 - Better background removal: RMBG-2.0, Lucida (*trial first*)
