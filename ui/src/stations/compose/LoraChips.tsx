@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
 
 import { Select, SliderField } from '@/components/ui/controls'
-import { FIT_WORDS, firstWeight, fitOf, madeFor, otherBase, overSteps, scheduleProblem, triggersOf, weightText } from '@/lib/loras'
+import { useLoraPlace } from '@/lib/loraPlace'
+import { FIT_WORDS, firstWeight, fitOf, otherBase, overSteps, scheduleProblem, triggersOf, weightText } from '@/lib/loras'
 import { cn } from '@/lib/utils'
-import { GOING_ON, modelOf, useStore } from '@/store'
+import { GOING_ON, useStore } from '@/store'
 import type { LoraChip, ModelEntry } from '@/types'
 import { t } from '@/lib/i18n'
 
@@ -80,21 +81,24 @@ export function useLoraChip(chip: LoraChip): { shown: string; problem: string } 
 /** Why a chip is shown red: its LoRA is not on the host, or is made for another line. */
 function useChipProblem(chip: LoraChip, entry: ModelEntry | undefined) {
   const options = useStore((state) => state.options)
-  const model = useStore(modelOf)
-  const checkpoints = useStore((state) => state.models.checkpoints)
+  const { against, film } = useLoraPlace()
   // A name the host takes: one of its LoRAs, or one's alias.
   const known = (name: string) =>
     options!.loras.some((one) => one.toLowerCase() === name) || Object.keys(options!.loraAliases ?? {}).some((alias) => alias.toLowerCase() === name)
   if (options && !known(chip.name.toLowerCase())) return t('Not in the engine\'s LoRA folders.')
-  const other = entry ? otherBase(entry, madeFor(options, model, checkpoints ?? [])) : ''
-  return other && entry ? `${t('It is {0}, not for the checkpoint in use.', other)} ${FIT_WORDS[fitOf(entry, madeFor(options, model, checkpoints ?? [])) || 'no']}` : ''
+  const wrong = film?.problem(chip)
+  if (wrong) return wrong
+  const other = entry ? otherBase(entry, against) : ''
+  if (other && film) return t('It is {0}, not for the video model in use: it does nothing there.', other)
+  return other && entry ? `${t('It is {0}, not for the checkpoint in use.', other)} ${FIT_WORDS[fitOf(entry, against) || 'no']}` : ''
 }
 
 /** What can be changed of a LoRA of the request. */
 export function LoraSettings({ chip, index }: { chip: LoraChip; index: number }) {
   const entry = useEntry(chip.name)
   const goingOn = useStore((state) => !!state.request?.switch)
-  const { setChip, noteModel } = useStore.getState()
+  const { set: setChip, film } = useLoraPlace()
+  const { noteModel } = useStore.getState()
   const problem = useChipProblem(chip, entry)
   const words = triggersOf(entry)
   const [text, setText] = useState(chip.text)
@@ -114,6 +118,7 @@ export function LoraSettings({ chip, index }: { chip: LoraChip; index: number })
   return (
     <div className="flex flex-col gap-3">
       {problem && <p className="text-xs leading-snug text-destructive">{problem}</p>}
+      {film?.note(chip.name) && <p className="text-xs leading-snug text-muted-foreground [overflow-wrap:anywhere]">{film.note(chip.name)}</p>}
       {chip.text ? (
         <div className="flex flex-col gap-1">
           <label className="text-xs text-muted-foreground" htmlFor={`chip-text-${index}`}>
@@ -136,7 +141,7 @@ export function LoraSettings({ chip, index }: { chip: LoraChip; index: number })
           {why ? (
             <p className="text-xs leading-snug text-destructive">{why}</p>
           ) : (
-            schedule && (
+            schedule && !film && (
               <p className="text-xs leading-snug text-muted-foreground">{useStore.getState().options?.descriptions?.fields.lora_steps?.use}</p>
             )
           )}
@@ -154,7 +159,7 @@ export function LoraSettings({ chip, index }: { chip: LoraChip; index: number })
           onCommit={(weight) => change({ weight: Math.round(weight * 100) / 100 })}
         />
       )}
-      <BlocksField chip={chip} index={index} />
+      {!film && <BlocksField chip={chip} index={index} />}
       {words.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <span className="text-xs text-muted-foreground">{t('Trigger words that go with it')}</span>

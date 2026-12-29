@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react'
 
 import { api } from '@/api'
 import { LitWords } from '@/components/LitWords'
+import { LoraPlaceContext } from '@/lib/loraPlace'
 import { triggersOf } from '@/lib/loras'
 import { packName } from '@/lib/packName'
 import type { Side } from '@/lib/pieces'
@@ -62,6 +63,7 @@ function stepWords(again: boolean, side: Side, box: HTMLTextAreaElement) {
  * unless Ctrl+Space asks for tags. */
 export function WordsField({ value, onChange, cards = false, side, areaRef, className, onKeyDown, onBlur, ...rest }: Props) {
   const area = useRef<HTMLTextAreaElement>(null)
+  const place = useContext(LoraPlaceContext)
   const [shown, setShown] = useState<Suggestion[]>([])
   const [at, setAt] = useState(0)
   const asked = useRef(0)
@@ -84,7 +86,7 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
     const typed = piece.typed.toLowerCase()
     const state = useStore.getState()
     const triggers: Suggestion[] = []
-    for (const chip of state.request?.loras ?? []) {
+    for (const chip of place?.chips ?? state.request?.loras ?? []) {
       const entry = state.models.loras?.find((one) => one.name.toLowerCase() === chip.name.toLowerCase())
       for (const word of triggersOf(entry)) {
         if (word.toLowerCase().includes(typed) && !triggers.some((one) => one.text === word))

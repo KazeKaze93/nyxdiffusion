@@ -24,7 +24,7 @@ export function FamilyChoice({ name, value, fileLine, onChange }: { name: string
   const lines = useStore((state) => state.options?.checkpointLines)
   const [writing, setWriting] = useState<string | null>(null)
   const known = useMemo(() => {
-    const all = new Set([...LINES, ...(loras ?? []).map((entry) => entry.line), ...Object.values(lines ?? {}), value])
+    const all = new Set([...LINES, ...(loras ?? []).filter((entry) => entry.base !== 'Video').map((entry) => entry.line), ...Object.values(lines ?? {}), value])
     all.delete('')
     all.delete('SDXL')
     return [...all]

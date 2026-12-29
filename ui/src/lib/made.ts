@@ -51,6 +51,10 @@ export function filmParameters(film: Picture) {
     ['FPS', film.video?.fps ?? params.fps],
     ['Seconds', params.seconds],
     ['Fast LoRA', params.fast ? params.lora || 'yes' : ''],
+    ...(params.loras_on ?? []).flatMap((one): [string, unknown][] => [
+      one.half ? [`LoRA half of ${one.name}`, `${one.half} noise only`] : [`LoRA files of ${one.name}`, one.files.length > 1 ? one.files.join(' + ') : ''],
+      [`LoRA layers of ${one.name}`, one.layers && `${one.layers[0]} of ${one.layers[1]}`],
+    ]),
     ['EasyCache', cached === undefined ? '' : params.skipped === undefined ? cached : `${cached}, ${params.skipped} steps skipped`],
     ['Enlarged', enlarged && `x${enlarged.scale} by ${enlarged.model}`],
     [smoothed?.slow ? 'Slow motion' : 'Smoothed', smoothed && `x${smoothed.times} frames by ${smoothed.model}`],

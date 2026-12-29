@@ -1070,6 +1070,8 @@ export interface Picture {
     took?: number
     /** The steps EasyCache skipped in a film. */
     skipped?: number
+    /** The user's own LoRAs of a film as they were put on: the half one went on alone, and how many of its layers fit where not all did. */
+    loras_on?: { name: string; weight: number; files: string[]; half?: 'high' | 'low'; missing?: string; layers?: [number, number] }[]
     /** The film this one carries on from its end (a draft or its finished version). */
     after?: string
     /** A film enlarged by a video upscaler: from which film, how many times, with which model. */
@@ -1136,6 +1138,8 @@ export interface VideoFamily {
   cache?: boolean
   /** It makes nothing from words alone (Wan 2.2 14B, image to video). */
   pictureNeeded?: boolean
+  /** The model is two files, for the noisy steps and for the rest (Wan 2.2 14B). */
+  pair?: boolean
   /** `last_steps`: the steps of a film with a last frame, where they are others. */
   defaults: { steps: number; fast_steps: number; seconds: number; width: number; height: number; last_steps?: number }
   /** The sizes it is made for, where they are not those of all. */
@@ -1154,7 +1158,10 @@ export interface LaterModel {
 }
 
 export interface VideoOptions {
-  models: { name: string; family: string }[]
+  /** `line`: what the LoRAs for it are made for, as the index says it of them; '' where it is not known. */
+  models: { name: string; family: string; line?: string }[]
+  /** Of the LoRAs that are one of two files for Wan 2.2 14B: which half, the name of the other, or the file missing. */
+  loraHalves?: Record<string, { half: 'high' | 'low'; other?: string; missing?: string }>
   /** The video models here that cannot be used yet, and what each is (video.not_yet()). */
   later?: LaterModel[]
   families: Record<string, VideoFamily>

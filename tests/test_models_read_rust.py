@@ -49,6 +49,10 @@ def tensors(*names, meta=None):
     return header
 
 
+def wide(name, shape):
+    return {name: {"dtype": "F16", "shape": shape, "data_offsets": [0, 2]}}
+
+
 FREQUENCY = json.dumps({"10_set": {" red hair ": 3, "smile": 2.9, "solo": True, "": 9, "odd": "x"},
                         "5_other": {"smile": 1, "blue sky": 3, "zeta": 4}, "bad": [1, 2]})
 
@@ -108,6 +112,15 @@ FILES = {
     "loras/weights/five.json": "{broken",
     "loras/weights/six.safetensors": safetensors(tensors("lora_te_x")),
     "loras/weights/six.json": json.dumps({"preferred weight": "0.0", "modelVersionId": 0}),
+    # LoRAs of video models: the line is the model, by the width of its layers.
+    "loras/film/h3.safetensors": safetensors(wide("diffusion_model.blocks.0.attn.qkv_proj.lora_A.weight", [16, 5376])),
+    "loras/film/wan14.safetensors": safetensors(wide("lora_unet_blocks_0_cross_attn_k.lora_down.weight", [16, 5120])),
+    "loras/film/wan5 pony.safetensors": safetensors(wide("blocks.0.self_attn.v.lora_down.weight", [16, 3072])),
+    "loras/film/wan1.safetensors": safetensors(wide("blocks.0.self_attn.q.lora_A.default.weight", [16, 1536])),
+    "loras/film/unknown.safetensors": safetensors(wide("blocks.0.self_attn.q.lora_B.weight", [5120, 16])),
+    "loras/film/ltx2.safetensors": safetensors(wide("diffusion_model.transformer_blocks.0.attn1.to_k.lora_A.weight", [16, 4096])),
+    "loras/film/ltx.safetensors": safetensors(wide("transformer.transformer_blocks.0.attn1.to_k.lora_A.weight", [16, 2048])),
+    "loras/film/broken shape.safetensors": safetensors({"blocks.0.self_attn.q.lora_A.weight": {"dtype": "F16", "shape": "wide", "data_offsets": [0, 2]}}),
     # A LoRA folder elsewhere, reached through a link and given again as a folder of its own.
     "elsewhere/deep/linked lora.safetensors": safetensors(tensors("lora_unet_down_blocks_0_x")),
     "elsewhere/deep/linked lora.preview.jpeg": "picture",

@@ -226,14 +226,15 @@ test('[VIDEO-084] a video deleted after it was shown leaves the timeline of the 
   await page.evaluate(() => localStorage.removeItem('nyxdiffusion.video.edit'))
 })
 
-test('[VIDEO-072] a LoRA tag in the prompt of a video is said to do nothing', async ({ page }) => {
+test('[VIDEO-072] a LoRA tag in the prompt of a video is a chip, and other words are none', async ({ page }) => {
   await open(page)
   await goTo(page, 'Video')
   const words = videoForm(page).getByLabel('Prompt', { exact: true })
   await words.fill('a boat <lora:ink_style:0.8>')
-  await expect(videoForm(page).getByText('A LoRA written in the prompt does nothing in a video.', { exact: false })).toBeVisible()
+  const chips = videoForm(page).getByRole('region', { name: 'LoRAs' }).locator('li')
+  await expect(chips).toHaveText(/ink_style/)
   await words.fill('a boat, lora: ink')
-  await expect(videoForm(page).getByText('A LoRA written in the prompt', { exact: false })).toHaveCount(0)
+  await expect(chips).toHaveCount(0)
 })
 
 test('[AUDIO-026] a song: its words, tempo, key and model are read, copied and taken again', async ({ page, request }) => {

@@ -114,7 +114,7 @@ A family is one entry of `FAMILIES` in `nyxdiffusion/comfy.py`: the tensors that
 
 ## Adding a video family
 
-A video family is one entry of `FAMILIES` in `nyxdiffusion/video.py`: the graph it is made by (`graph`, a branch of `ComfyHost._made_video` in `nyxdiffusion/comfy.py`), the tensors that tell it (`tell`, `without`, and `channels` where the shape of a tensor tells families apart), whether it is a checkpoint, the words its text encoder and VAEs are found by, its frame grid, frames a second, sampler, CFG, shift, negative prompt and defaults. Take every number from ComfyUI's own template for the model. Add a test with a made-up header in `tests/test_video.py`, and make a film from words, and from a picture where the family takes one, with a real model before listing it in the README.
+A video family is one entry of `FAMILIES` in `nyxdiffusion/video.py`: the graph it is made by (`graph`, a branch of `ComfyHost._made_video` in `nyxdiffusion/comfy.py`), the tensors that tell it (`tell`, `without`, and `channels` where the shape of a tensor tells families apart), whether it is a checkpoint, the words its text encoder and VAEs are found by, its frame grid, frames a second, sampler, CFG, shift, negative prompt and defaults. Take every number from ComfyUI's own template for the model. The user's own LoRAs go on through `_FilmLoras` in the same branch, and `LORA_LINES` names what they are made for, as `VIDEO_LINES` in `nyxdiffusion/model_index.py` and `app/server/src/models.rs` tells it of a file. Add a test with a made-up header in `tests/test_video.py`, and make a film from words, and from a picture where the family takes one, with a real model before listing it in the README.
 
 ## Screenshots
 

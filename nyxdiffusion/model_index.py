@@ -18,7 +18,7 @@ import os
 import re
 import struct
 import threading
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
 
 from .shared import Guard
 
@@ -28,7 +28,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 5   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told
+CACHE_VERSION = 6   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line
 
 
 def read_safetensors_shapes(path):
@@ -101,6 +101,8 @@ BY_TENSORS = [
     (r"^decoder\.condition_embedder\.", "Audio"),
     # Wan, a whole model or a LoRA: its layers are q, k, v, o, where Anima's are q_proj, k_proj.
     (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v|o|k_img|v_img)\.", "Video"),
+    # A LoRA of MiniMax H3, and one of LTX with sound.
+    (r"(^|[._])blocks[._]\d+[._]attn[._]qkv_proj[._]|(^|[._])transformer_blocks[._]\d+[._](audio_attn\d|audio_to_video_attn|video_to_audio_attn)[._]", "Video"),
     (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
     # Krea 2, a whole model or a LoRA, by its own names or those of diffusers (text_fusion, attn.to_gate).
     (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
@@ -120,6 +122,35 @@ def base_by_tensors(names):
         test = re.compile(pattern)
         if any(test.search(key) for key in names):
             return name
+    return ""
+
+
+# The video models a LoRA is made for, by a layer's name and how wide it is: (pattern, {width: line}),
+# None for any width. Wan 2.1 and Wan 2.2 of 14B are one: their layers are the same.
+VIDEO_LINES = [
+    (r"(^|[._])blocks[._]\d+[._]attn[._]qkv_proj[._]", {None: "MiniMax H3"}),
+    (r"(^|[._])transformer_blocks[._]\d+[._](audio_attn\d|audio_to_video_attn|video_to_audio_attn)[._]", {None: "LTX-2"}),
+    (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v)[._]", {5120: "Wan 14B", 3072: "Wan 2.2 5B", 1536: "Wan 1.3B"}),
+    (r"^(diffusion_model|transformer)\.transformer_blocks\.\d+\.attn1\.to_(q|k|v)\.", {4096: "LTX-2", 2048: "LTX-Video"}),
+]
+# The side of a LoRA that takes what goes into the layer, or the layer's own weight: its second side is the width.
+TAKES_IN = re.compile(r"(lora_A(\.default)?|lora_down|lora\.down|(self|cross)_attn\.[qkv]|to_[qkv])\.weight$|\.diff$")
+
+
+def video_line(shapes):
+    # type: (Mapping[str, Any]) -> str
+    """The video model a LoRA, or a model, is of, by {tensor name: shape} of its header; "" where they do not say."""
+    for pattern, widths in VIDEO_LINES:
+        test = re.compile(pattern)
+        found = [name for name in shapes if test.search(name)]
+        if not found:
+            continue
+        if None in widths:
+            return widths[None]
+        for name in found:
+            width = shapes[name][1] if TAKES_IN.search(name) and len(shapes[name]) > 1 else None
+            if isinstance(width, int) and width in widths:
+                return widths[width]
     return ""
 
 
@@ -245,7 +276,9 @@ def describe_file(kind, root, path):
     stem = os.path.splitext(path)[0]
     relative = os.path.relpath(path, root).replace("\\", "/")
     side = _sidecar(stem)
-    meta, tensors = read_safetensors(path)
+    meta, shapes = read_safetensors_shapes(path)
+    film = video_line(shapes) if kind == "loras" else ""
+    base = base_of(meta) or base_by_tensors(list(shapes)) or ("Video" if film or re.search(VIDEO, str(side.get("baseModel") or "").lower()) else "")
     stat = os.stat(path)
     version = side.get("modelVersionId")
     weight = _number(side.get("preferred weight"))
@@ -264,8 +297,8 @@ def describe_file(kind, root, path):
         "sha256": str(side.get("sha256") or "").lower(),
         "civitai": {"model": side.get("modelId"), "version": version}
         if isinstance(version, int) or str(version or "").isdigit() else None,
-        "base": base_of(meta) or base_by_tensors(tensors) or ("Video" if re.search(VIDEO, str(side.get("baseModel") or "").lower()) else ""),
-        "line": line_of(meta, os.path.basename(stem), str(side.get("baseModel") or "")) if kind != "embeddings" else "",
+        "base": base,
+        "line": film if base == "Video" and kind == "loras" else line_of(meta, os.path.basename(stem), str(side.get("baseModel") or "")) if kind != "embeddings" else "",
         "tags": tags_of(meta) if kind == "loras" else [],
         "title": str(meta.get("modelspec.title") or meta.get("ss_output_name") or "").strip(),
     }
