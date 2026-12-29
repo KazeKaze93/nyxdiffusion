@@ -123,6 +123,10 @@ class Host(object):
         # Host's own default: the request cleaner does not read the aliases.
         return {}
 
+    def lora_files(self):
+        # Host's own default: no two LoRAs of these hosts share a file's name.
+        return {}
+
     def vaes(self):
         return list(self.spec["vaes"])
 
