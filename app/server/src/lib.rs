@@ -1390,7 +1390,8 @@ async fn comic_exported(shared: &Shared, mut asked: std::collections::HashMap<St
 
 /// A change of a whole comic, None when `what` is one of its pages: rename {name}, copy, bin,
 /// unbin {undo}, tidy (the first comic, gone when nothing was put into it). Answers the comic's
-/// name from now on; bin what brings it back and whether the Recycle Bin has it.
+/// name from now on; bin what brings it back and whether the Recycle Bin has it. What the bin does
+/// not take is asked about (`ask`), and goes for good only with "forever".
 fn whole_comic(library: &library::Library, root: &std::path::Path, what: &str, project: &str, given: &serde_json::Map<String, Value>) -> Result<Option<(u16, Value)>, library::Trouble> {
     let comic = comics::Comic::new(root, project);
     let refused = |(status, why): comics::Refused| Ok(Some((status, json!({"error": why}))));
@@ -1411,9 +1412,16 @@ fn whole_comic(library: &library::Library, root: &std::path::Path, what: &str, p
             Err(why) => refused(why),
         },
         "bin" => {
+            let binned = match comic.fits_bin() {
+                Ok(binned) => binned,
+                Err(why) => return refused(why),
+            };
+            if !binned && given.get("forever") != Some(&json!(true)) {
+                return Ok(Some((200, json!({"ask": {"forever": true}}))));
+            }
             let pictures = library.of_comic(project)?;
-            match comic.bin(&pictures) {
-                Ok((undo, binned)) => {
+            match comic.bin(&pictures, binned) {
+                Ok(undo) => {
                     library.link_pages(project, &pictures.into_iter().map(|(id, _)| (id, None)).collect::<Vec<_>>())?;
                     Ok(Some((200, json!({"project": project, "undo": undo, "binned": binned}))))
                 }
@@ -1429,7 +1437,7 @@ fn whole_comic(library: &library::Library, root: &std::path::Path, what: &str, p
         },
         "tidy" => {
             let blank = comic.blank() && library.of_comic(project)?.is_empty();
-            Ok(Some((200, json!({"gone": blank && comic.bin(&[]).is_ok()}))))
+            Ok(Some((200, json!({"gone": blank && comic.fits_bin().is_ok_and(|binned| comic.bin(&[], binned).is_ok())}))))
         }
         _ => Ok(None),
     }

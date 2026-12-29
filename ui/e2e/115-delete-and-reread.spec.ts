@@ -117,6 +117,28 @@ test('[VIDEO-069] one that cannot be deleted stays, with the reason', async ({ p
   await expect(page.locator(`[data-film="${film.id}"]`)).toHaveCount(1)
 })
 
+test('[AUDIO-028] a sound others are said in the voice of is asked about before it goes', async ({ page, request }) => {
+  const brought = await request.post('/nyxdiffusion/sounds/import?name=voice.wav', { data: quiet() })
+  expect(brought.ok(), await brought.text()).toBe(true)
+  const [voice] = await listed(request, 'sounds')
+  const said = await request.post('/nyxdiffusion/audio', { data: { model: 'VoxCPM2', prompt: 'Good evening', count: 2, seed: 7, sample: voice.id } })
+  expect(said.ok(), await said.text()).toBe(true)
+  await settled(request)
+  await open(page)
+  await goTo(page, 'Audio')
+  const row = page.locator(`[data-sound="${voice.id}"]`)
+  const asks = page.getByRole('alertdialog')
+  await row.getByRole('button', { name: 'Delete the sound' }).click()
+  await expect(asks).toContainText('2 sounds are said in its voice. They stay and play as before')
+  await asks.getByRole('button', { name: 'Cancel' }).click()
+  await expect(row).toHaveCount(1)
+  await row.getByRole('button', { name: 'Delete the sound' }).click()
+  await asks.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(row).toHaveCount(0)
+  await undo(page).click()
+  await expect(row).toHaveCount(1)
+})
+
 test('[AUDIO-022] a sound that plays is deleted: it falls silent, and comes back with Undo', async ({ page, request }) => {
   for (const name of ['one', 'two']) {
     const answer = await request.post(`/nyxdiffusion/sounds/import?name=${name}.wav`, { data: quiet() })

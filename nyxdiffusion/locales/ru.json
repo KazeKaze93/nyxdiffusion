@@ -69,6 +69,7 @@
   "{0} {0|picture is|pictures are} right already.": "Уже верны: {0} {0|картинка|картинки|картинок}.",
   "{0} {0|picture was|pictures were} read anew before.": "Раньше прочитано заново: {0} {0|картинка|картинки|картинок}.",
   "{0} {0|picture|pictures} could not be read and {0|stays as it is|stay as they are}": "Не удалось прочитать {0} {0|картинку|картинки|картинок}, {0|она останется|они останутся|они останутся} как есть",
+  "{0} {0|sound is|sounds are} said in its voice. {0|It stays|They stay} and {0|plays|play} as before, but nothing more can be said in this voice.": "Его голосом {0|озвучен|озвучены|озвучено} ещё {0} {0|звук|звука|звуков}. {0|Он останется и будет|Они останутся и будут|Они останутся и будут} играть как раньше, но сказать этим голосом что-то ещё уже не получится.",
   "{0} {0|video was|videos were} made from it. {0|It stays|They stay} and {0|plays|play} as before, but can no longer be joined with it or made in full from a draft.": "По нему {0|сделано|сделаны|сделано} ещё {0} видео. {0|Оно останется и будет|Они останутся и будут|Они останутся и будут} играть как раньше, но склеить {0|его|их|их} с этим или сделать из черновика полную версию уже не получится.",
   "Add the original file again to have its data: it comes in as a new picture.": "Чтобы получить данные, добавьте исходный файл ещё раз: он появится как новая картинка.",
   "another picture lies under the name of the file now": "под именем файла теперь лежит другая картинка",

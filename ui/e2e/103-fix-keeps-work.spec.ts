@@ -745,3 +745,66 @@ for (const [at, name] of (['img2img', 'Change', 'Relight'] as const).entries()) 
     await expect.poll(() => asks(page)).toBe(false)
   })
 }
+
+type Waiting = { id: string; kind: string; state: string; pictures: string[] }
+for (const [at, name] of (['img2img', 'Change', 'Relight'] as const).entries()) {
+  test(`[FIX-059] ${name}: the variants of before are shown again when the next job is taken out of the queue`, async ({ page, request }) => {
+    await two(page, request, 1030301 + at * 10, name)
+    await asked(page, name)
+    await settled(request)
+    const variant = (number: number) => page.getByRole('button', { name: `Variant ${number}`, exact: true })
+    await expect(variant(4)).toBeVisible()
+    const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+    const before = await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a long wall', count: 40, cards: [], refs: [], controls: [] } } })
+    expect(before.ok()).toBe(true)
+    await asked(page, name)
+    await expect(variant(1)).toHaveCount(0) // places for the new ones
+    const { jobs } = (await (await request.get('/nyxdiffusion/jobs')).json()) as { jobs: Waiting[] }
+    const mine = jobs.filter((job) => job.kind === (name === 'img2img' ? 'redraw' : 'instruct') && job.state === 'waiting')
+    expect(mine).toHaveLength(1)
+    // Left meanwhile: what of before is there is still something to ask about.
+    await goTo(page, 'Settings')
+    expect((await request.post('/nyxdiffusion/jobs/cancel', { data: { job: mine[0].id } })).ok()).toBe(true)
+    await request.post('/nyxdiffusion/jobs/cancel', { data: { job: (await before.json()).job.id } })
+    await settled(request)
+    await page.waitForTimeout(1500) // the page has heard of it
+    expect(await asks(page)).toBe(true)
+    await goTo(page, 'Fix')
+    await expect(variant(4)).toBeVisible()
+    await variant(2).click()
+    expect(await variant(2).locator('img').evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth))).toBeGreaterThan(0)
+    await top(page, 'Keep').click()
+    await expect.poll(() => asks(page)).toBe(false)
+    await expect(variant(1)).toHaveCount(0)
+  })
+}
+
+test('[FIX-059] Inpaint: a press the server refuses, and a job that fails, leave the variants of before on the page', async ({ page, request }) => {
+  await two(page, request, 1030341, 'Inpaint')
+  await page.getByRole('radio', { name: 'Brush', exact: true }).click()
+  await paint(page, [0.3, 0.4], [0.6, 0.4])
+  await side(page).getByLabel('What should be here').fill('a red kite')
+  await side(page).getByRole('spinbutton', { name: 'Variants' }).fill('2')
+  const go = side(page).getByRole('button', { name: /^Inpaint\b.*2/ })
+  const variant = (number: number) => page.getByRole('button', { name: `Variant ${number}`, exact: true })
+  await go.click()
+  await settled(request)
+  await expect(variant(2)).toBeVisible()
+  await page.route('**/nyxdiffusion/fix/repaint', (route) => route.fulfill({ status: 400, json: { error: 'not in this test' } }))
+  await go.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'not in this test' })).toBeVisible()
+  await expect(variant(2)).toBeVisible()
+  // One that failed before its first picture.
+  const failed = 'f'.repeat(32)
+  await page.unroute('**/nyxdiffusion/fix/repaint')
+  await page.route('**/nyxdiffusion/fix/repaint', (route) => route.fulfill({ json: { job: { id: failed, kind: 'repaint', state: 'failed', total: 2, done: 0, progress: 0, error: 'no memory', pictures: [], sheet: '', notes: {} } } }))
+  await page.route('**/nyxdiffusion/jobs', async (route) => {
+    const answer = await route.fetch()
+    const body = await answer.json()
+    await route.fulfill({ json: { ...body, jobs: [...body.jobs, { id: failed, kind: 'repaint', state: 'failed', total: 2, done: 0, progress: 0, error: 'no memory', pictures: [], sheet: '', notes: {} }] } })
+  })
+  await go.click()
+  await expect(variant(2)).toBeVisible()
+  await variant(2).click()
+  await expect(top(page, 'Keep')).toBeEnabled()
+})

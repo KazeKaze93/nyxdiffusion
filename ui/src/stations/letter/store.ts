@@ -226,7 +226,9 @@ interface State {
   /** A copy of a whole comic, opened. */
   copyComic: (project: string) => Promise<void>
   /** A whole comic into the Recycle Bin, with Undo in the notice. */
-  deleteComic: (project: string) => Promise<void>
+  deleteComic: (project: string, forever?: boolean) => Promise<void>
+  /** The comic asked about before it is deleted for good: the Recycle Bin does not take it. */
+  askedForever: string | null
   /** Put a voice box or a form into a box drawn on the image and open the field for its text. */
   addBox: (kind: 'voice' | 'card', box: Box) => void
   /** A bubble, voice box or form in a panel of the page, for the placement engine to place once it has its text. */
@@ -2385,17 +2387,20 @@ export const useStore = create<State>((set, get) => {
         if (first) await goTo(copy, first.number)
       }),
 
-    deleteComic: (project) =>
+    askedForever: null,
+    deleteComic: (project, forever = false) =>
       inTurn(async () => {
+        set({ askedForever: null })
         const open = folderName(get().page.project) === project
         // Saved first: Undo brings the comic back with what was on the page.
         if (open && !(await keepIt())) return
         const place = [...new Set((get().comics ?? []).map((entry) => entry.project))].indexOf(project)
-        const { undo, binned } = await asking(get().savedAs?.project === project ? { project } : null, async () => {
-          const done = await api.wholeComic('bin', { project })
-          forgetComic(project)
+        const { ask, undo, binned } = await asking(get().savedAs?.project === project ? { project } : null, async () => {
+          const done = await api.wholeComic('bin', { project, forever })
+          if (!done.ask) forgetComic(project)
           return done
         })
+        if (ask) return set({ askedForever: project })
         await get().loadComics()
         window.dispatchEvent(new Event('nyx:comic-pages'))
         if (open) {

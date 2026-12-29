@@ -69,6 +69,7 @@
   "{0} {0|picture is|pictures are} right already.": "{0} 张图片的数据已经正确。",
   "{0} {0|picture was|pictures were} read anew before.": "之前已重新读取 {0} 张图片。",
   "{0} {0|picture|pictures} could not be read and {0|stays as it is|stay as they are}": "{0} 张图片无法读取，保持原样",
+  "{0} {0|sound is|sounds are} said in its voice. {0|It stays|They stay} and {0|plays|play} as before, but nothing more can be said in this voice.": "有 {0} 个声音使用它的音色。它们会保留并照常播放，但不能再用这个音色朗读新的内容。",
   "{0} {0|video was|videos were} made from it. {0|It stays|They stay} and {0|plays|play} as before, but can no longer be joined with it or made in full from a draft.": "有 {0} 个视频由它制作。它们会保留并照常播放，但不能再与它拼接，也不能再从草稿生成完整版本。",
   "Add the original file again to have its data: it comes in as a new picture.": "要得到数据，请重新添加原文件：它会作为新图片出现。",
   "another picture lies under the name of the file now": "该文件名下现在是另一张图片",

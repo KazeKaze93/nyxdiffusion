@@ -13,6 +13,7 @@ import { cardTitle, tokensOf } from '@/lib/tokens'
 import { categoryName } from '@/lib/category'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -76,7 +77,6 @@ export function RedrawStation() {
   const fixing = useStore((state) => state.fixing)
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
   const limits = useStore((state) => state.options?.redraw)
-  const jobs = useStore((state) => state.jobs)
   // The newest version of the picture: what was finished or fixed last, or the draft.
   const source = picture ? picture.final || picture.id : null
   const own = startWords(picture)
@@ -93,14 +93,9 @@ export function RedrawStation() {
   const [chosen, setChosen] = useWork<'' | 'model' | 'full'>('redraw.size', source, '')
   const worked = times <= LARGER ? 'full' : chosen || (times > MUCH_LARGER ? 'model' : 'full')
   const small = size && `${near8(size.width / Math.sqrt(times))} × ${near8(size.height / Math.sqrt(times))}`
-  const [jobId, setJobId] = useWork<string | null>('redraw.job', source, null)
-  // How many variants the last press asked for; 0 before the first. The strip stands from then on.
-  const [asked, setAsked] = useWork('redraw.asked', source, 0)
+  const { job, running, variants, asked, press, begun, jobId, former } = useToolJob('redraw', source)
   const [shown, setShown] = useWork<string | null>('redraw.shown', source, null) // a variant on show, or null for the picture
 
-  const job = jobs.find((entry) => entry.id === jobId)
-  const running = job?.state === 'waiting' || job?.state === 'running'
-  const variants = job?.pictures ?? []
 
   // Another picture sent here, or a variant kept: its own size and words, nothing of the last one.
   useEffect(() => {
@@ -131,12 +126,11 @@ export function RedrawStation() {
     await ask().finally(() => (asking.current = false))
   }
   const ask = async () => {
-    // The server throws away the variants not kept: the strip starts again.
+    // The variants not kept give way to the first new one: the strip starts again.
     setShown(null)
-    setAsked(count)
+    press(count)
     const started = await useStore.getState().redraw(prompt, strength, count, worked)
-    setJobId(started)
-    if (started === null) setAsked(0) // it could not be asked for: the page says why
+    begun(started)
   }
 
   const keep = async () => {
@@ -144,7 +138,7 @@ export function RedrawStation() {
   }
 
   // Variants made and none kept yet: leaving the page asks first.
-  useUnkept(t('img2img has unsaved variants'), variants.length || running ? `${jobId}:${shown ?? ''}` : '', { job: variants.length ? null : jobId })
+  useUnkept(t('img2img has unsaved variants'), variants.length || running ? `${jobId}:${shown ?? ''}` : '', { job: variants.length || former ? null : jobId })
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

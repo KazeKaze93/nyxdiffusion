@@ -15,6 +15,7 @@ import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { cameToNothing } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
@@ -560,15 +561,19 @@ function EyesSection({ of, motion, setMotion, made, eyeless, spot, keep, box, si
   keep: (variant: string, which: 'closed' | 'aside') => Promise<void>
 }) {
   const jobs = useStore((state) => state.jobs)
-  const [asked, setAsked] = useWork<{ which: 'closed' | 'aside'; job: string } | null>('motion.eyes', of, null)
+  const [asked, setAsked] = useWork<{ which: 'closed' | 'aside'; job: string; before: string } | null>('motion.eyes', of, null)
   const [chosen, setChosen] = useWork('motion.chosen', of, '')
   const job = asked ? jobs.find((entry) => entry.id === asked.job) : undefined
   const running = job?.state === 'waiting' || job?.state === 'running'
+  // A job that came to nothing leaves the variants of the one before.
+  const before = cameToNothing(job) ? jobs.find((entry) => entry.id === asked?.before) : undefined
+  const variants = (before ?? job)?.pictures ?? []
   const wanted = EYES.filter((one) => (one.which === 'closed' ? motion.blink : motion.glance))
   const make = async (which: 'closed' | 'aside', prompt: string) => {
     const id = await useStore.getState().repaint(spot(), prompt, 0.75, 4, { soft: true })
     if (id) {
-      setAsked({ which, job: id })
+      const former = cameToNothing(job) ? asked?.before : asked?.job
+      setAsked({ which, job: id, before: (asked?.which === which && former) || '' })
       setChosen('')
     }
   }
@@ -591,9 +596,9 @@ function EyesSection({ of, motion, setMotion, made, eyeless, spot, keep, box, si
             <>
               {running && <p role="status" className="text-2xs text-muted-foreground">{t('Repainting the eyes: {0} of {1}', String(job.done), String(job.total))}</p>}
               {job.state === 'failed' && <p role="alert" className="text-2xs text-destructive">{job.error}</p>}
-              {job.pictures.length > 0 && (
+              {variants.length > 0 && (
                 <div className="grid grid-cols-2 gap-1">
-                  {job.pictures.map((id, index) => (
+                  {variants.map((id, index) => (
                     <button key={id} type="button" aria-label={t('Use these eyes: variant {0}', String(index + 1))} aria-pressed={chosen === id}
                       onClick={() => {
                         setChosen(id)

@@ -956,6 +956,32 @@ test('[LETTER-040] a whole comic is copied and deleted, and Undo brings it back 
   expect(await pictured(page, 'Chapter')).toBe(404)
 })
 
+test('[LETTER-057] a comic the Recycle Bin does not take is asked about, and says no word of the bin', async ({ page }) => {
+  await twoPages(page, 'Heavy')
+  // The room of the bin is a matter of the server (test_letter_rust.py).
+  await page.route('**/nyxdiffusion/letter/comic/bin', async (route) => {
+    if (route.request().postDataJSON().forever !== true) return route.fulfill({ json: { ask: { forever: true } } })
+    const answer = await route.fetch()
+    return route.fulfill({ json: { ...(await answer.json()), binned: false } })
+  })
+  const asks = page.getByRole('alertdialog', { name: 'Delete “Heavy” for good?' })
+  await whole(page, 'Heavy', 'Delete')
+  await expect(asks).toContainText('The Recycle Bin does not take it')
+  await expect(asks.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(asks).toHaveCount(0)
+  expect(await saved(page, 'Heavy')).toEqual([1, 2])
+  await expect(page.getByText(/^Deleted: Heavy/)).toHaveCount(0)
+  await expect(tiles(page)).toHaveCount(2)
+  await whole(page, 'Heavy', 'Delete')
+  await asks.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(page.getByText('Deleted: Heavy.', { exact: true })).toBeVisible()
+  await expect(asks).toHaveCount(0)
+  expect(await saved(page, 'Heavy')).toEqual([])
+  await page.getByRole('status').or(page.getByRole('region')).getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await expect.poll(() => saved(page, 'Heavy')).toEqual([1, 2])
+})
+
 test('[LETTER-041] the first comic with nothing on its page does not stay in the list', async ({ page }) => {
   // One of that name with pages, left by another file, is not the first comic.
   await page.request.post('/nyxdiffusion/letter/comic/bin', { data: { project: 'comic' } })

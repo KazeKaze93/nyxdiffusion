@@ -1498,22 +1498,35 @@ class Works(object):
 
     def _note_variants(self, job):
         # type: (Job) -> None
-        """The list this job puts its variants in is remembered as its tool's (_make_way)."""
+        """The list this job puts its variants in is remembered as its tool's (_former)."""
         tools = self._variants.setdefault(job.request["picture"], {})
         self._variants.move_to_end(job.request["picture"])
         tools.setdefault(tool_of(job.kind, job.request), []).append(job.pictures)
         while len(self._variants) > 200:
             self._variants.popitem(last=False)
 
-    def _make_way(self, kind, request):
-        # type: (str, Dict[str, Any]) -> None
-        """The variants a tool made of the picture before and that were not chosen make way for its
-        new ones. Those of the other tools stay: they may still be chosen from there. What no tool
-        is known to have made (before a restart) goes too, unless a job is just making some."""
-        tools = dict(self._variants.get(request["picture"], {}))
-        mine = set(one for made in tools.pop(tool_of(kind, request), []) for one in made)
+    def _former(self, kind, picture_id, request=None):
+        # type: (str, str, Optional[Dict[str, Any]]) -> List[str]
+        """The variants of the picture that make way for the new ones of a tool, as they are at the
+        press: those the tool made before and that were not chosen. Those of the other tools stay: they
+        may still be chosen from there. What no tool is known to have made (before a restart) goes too,
+        unless a job is just making some."""
+        tools = dict(self._variants.get(picture_id, {}))
+        mine = set(one for made in tools.pop(tool_of(kind, request or {}), []) for one in made)
         others = set(one for lists in tools.values() for made in lists for one in made)
-        self.library.drop_variants(request["picture"], others, mine if self.queue.busy() else None)
+        busy = self.queue.busy()
+        return [one for one in self.library.variants_of(picture_id) if (one in mine if busy else one not in others)]
+
+    def _keep_variant(self, job, image, params, sheet, infotext):
+        # type: (Job, Image.Image, Dict[str, Any], str, str) -> None
+        """A variant a tool made, kept. With the first of a job the ones of before go (_former), not
+        sooner: a job taken out of the queue, or one that fails, leaves them."""
+        request = job.request
+        variant = self.library.add(image, params, sheet, infotext, parent=request["picture"], kind="variant", made_from=request["source"])
+        job.pictures.append(variant["id"])
+        if len(job.pictures) == 1:
+            self.library.drop_variants(request["picture"], request.get("former") or [])
+        job.done += 1
 
     @staticmethod
     def _at_once(job):
@@ -4568,7 +4581,7 @@ class Works(object):
             request["turbo"] = True
         if request["inpaint"] and self._fit_way(record)[0] not in ("control", "turns"):
             return 400, {"error": self._fit_way(record)[1]}
-        self._make_way("repaint", request)
+        request["former"] = self._former("repaint", picture_id, request)
         count = number("count", REPAINT["count"], *REPAINT_LIMITS["count"], whole=True)
         if drawn is not None:
             request["mask"] = body["mask"]
@@ -4624,10 +4637,7 @@ class Works(object):
                 if job.stop:
                     return
                 done = {"take": took, "strength": 0}
-                variant = self.library.add(self._as_clear(image, request["source"]), dict(carried(record["params"]), repaint=done), record["sheet"], "",
-                                           parent=request["picture"], kind="variant", made_from=request["source"])
-                job.pictures.append(variant["id"])
-                job.done += 1
+                self._keep_variant(job, self._as_clear(image, request["source"]), dict(carried(record["params"]), repaint=done), record["sheet"], "")
                 return
         # A spot inside a region of a picture made with regions starts from that region's words
         # and its negative, as detailing does: what is drawn there is that character's. A thing
@@ -4668,10 +4678,7 @@ class Works(object):
                 done = dict(done, face=request["face"])
             if loras:
                 done = dict(done, prompt=said, loras=loras)  # the words as they were given, and what they were drawn with
-            variant = self.library.add(self._as_clear(out, request["source"]), dict(carried(record["params"]), repaint=done), record["sheet"], infotext,
-                                       parent=request["picture"], kind="variant", made_from=request["source"])
-            job.pictures.append(variant["id"])
-            job.done += 1
+            self._keep_variant(job, self._as_clear(out, request["source"]), dict(carried(record["params"]), repaint=done), record["sheet"], infotext)
 
     def answer_redraw(self, body):
         """Redraw a whole picked picture with new words: body["id"], body["prompt"] (and
@@ -4707,7 +4714,7 @@ class Works(object):
         why = lora_steps_problem({"prompt": request["prompt"], "negative": request["negative"], "steps": record["params"].get("steps")})
         if why:
             return 400, {"error": why}
-        self._make_way("redraw", request)
+        request["former"] = self._former("redraw", picture_id, request)
         count = number("count", REDRAW["count"], *REDRAW_LIMITS["count"], whole=True)
         return 200, {"job": self.queue.submit("redraw", request, count)}
 
@@ -4747,11 +4754,7 @@ class Works(object):
                 done["size"] = list(out.size)  # what it was drawn at
             if out.size != image.size:
                 out = out.resize(image.size, Image.LANCZOS)
-            variant = self.library.add(self._as_clear(out, request["source"]), dict(params, redraw=done),
-                                       record["sheet"], infotext, parent=request["picture"], kind="variant",
-                                       made_from=request["source"])
-            job.pictures.append(variant["id"])
-            job.done += 1
+            self._keep_variant(job, self._as_clear(out, request["source"]), dict(params, redraw=done), record["sheet"], infotext)
 
     def answer_instruct(self, body):
         """Change a picked picture as words say, with an edit model: body["id"], body["words"]
@@ -4829,7 +4832,7 @@ class Works(object):
             request["outfit"] = dressed
         if body.get("tool") in ("colour", "light"):
             request["tool"] = body["tool"]
-        self._make_way("instruct", request)
+        request["former"] = self._former("instruct", picture_id, request)
         count = len(each) if each else whole("count", INSTRUCT["count"], *INSTRUCT_LIMITS["count"])
         return 200, {"job": self.queue.submit("instruct", request, count)}
 
@@ -4953,10 +4956,7 @@ class Works(object):
                 return  # given up half-way: not kept
             if out.size != image.size:
                 out = out.resize(image.size, Image.LANCZOS)
-            variant = self.library.add(out, dict(carried(record["params"]), instruct=how), record["sheet"], infotext,
-                                       parent=request["picture"], kind="variant", made_from=request["source"])
-            job.pictures.append(variant["id"])
-            job.done += 1
+            self._keep_variant(job, out, dict(carried(record["params"]), instruct=how), record["sheet"], infotext)
 
     def _painted_map(self, light, size):
         """The light a light's painted strokes lay, as the app's server draws it (POST
@@ -5012,7 +5012,7 @@ class Works(object):
             request["turbo"] = True
         if request["inpaint"] and self._fit_way(record)[0] not in ("control", "turns"):
             return 400, {"error": self._fit_way(record)[1]}
-        self._make_way("extend", request)
+        request["former"] = self._former("extend", picture_id, request)
         count = number("count", EXTEND["count"], *EXTEND_LIMITS["count"], whole=True)
         return 200, {"job": self.queue.submit("extend", request, count)}
 
@@ -5046,11 +5046,7 @@ class Works(object):
                 out = canvas.blend_in(out, drawn, spot)
                 if job.stop:
                     return  # given up half-way: not kept
-            variant = self.library.add(self._as_clear(out, request["source"], request["sides"]), dict(params, width=out.width, height=out.height, extend=dict(how, sides=request["sides"], **({"prompt": request["prompt"], "loras": loras} if loras else {}))),
-                                       record["sheet"], infotext,
-                                       parent=request["picture"], kind="variant", made_from=request["source"])
-            job.pictures.append(variant["id"])
-            job.done += 1
+            self._keep_variant(job, self._as_clear(out, request["source"], request["sides"]), dict(params, width=out.width, height=out.height, extend=dict(how, sides=request["sides"], **({"prompt": request["prompt"], "loras": loras} if loras else {}))), record["sheet"], infotext)
 
     def answer_versions(self, query):
         """The versions of a picture, query["id"] its draft or any version of it, in the order
@@ -5425,7 +5421,7 @@ class Works(object):
                    "words": words[:MAX_TEXT], "strokes": strokes, "seed": seed if seed >= 0 else random.randrange(0, 2 ** 31)}
         if drawn is not None:
             request["mask"] = body["mask"]
-        self._make_way("addon_tool", request)
+        request["former"] = self._former("addon_tool", picture_id, request)
         return 200, {"job": self.queue.submit("addon_tool", request, whole("count", 1, 1, ADDON_TOOL_MOST))}
 
     def _run_addon_tool(self, job):
@@ -5493,10 +5489,7 @@ class Works(object):
             done = {"tool": request["tool"], "label": label, "settings": request["settings"], "seed": seed}
             if request["words"]:
                 done["words"] = request["words"]
-            variant = self.library.add(self._as_clear(out, request["source"]), dict(carried(record["params"]), addon_tool=done), record["sheet"], "",
-                                       parent=request["picture"], kind="variant", made_from=request["source"])
-            job.pictures.append(variant["id"])
-            job.done += 1
+            self._keep_variant(job, self._as_clear(out, request["source"]), dict(carried(record["params"]), addon_tool=done), record["sheet"], "")
 
     def adjust_addons_table(self):
         # type: () -> List[Dict[str, Any]]

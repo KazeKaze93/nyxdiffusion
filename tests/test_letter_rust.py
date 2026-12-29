@@ -736,6 +736,35 @@ class LetterTest(Both):
         self.assertEqual(ask("tidy", "comic"), (200, {"gone": True}))
         self.assertFalse(os.path.isdir(os.path.join(comics, "comic")))
 
+    def test_a_comic_the_bin_does_not_take_goes_only_when_told(self):
+        """[LETTER-056] Each page fits the bin, all together do not: Windows deletes the folder for good, and
+        nothing was asked."""
+        folder = os.path.join(self.engine_folder, "letter", "comic-pages", "Book")
+        os.makedirs(os.path.join(folder, "_edit"))
+        for number in (1, 2, 3):
+            with io.open(os.path.join(folder, "_edit", "page_%02d.json" % number), "w") as handle:
+                handle.write("{}")
+            with io.open(os.path.join(folder, "page_%02d.png" % number), "wb") as handle:
+                handle.write(b"x" * 1000)
+        works = web.Works(Host(), self.engine_folder)
+        works.library.add(Image.new("RGB", (30, 40)), {"prompt": "a jug"}, "%032x" % 1)
+        works.library.close()
+        bin_folder = os.path.join(self.root, "bin")
+        self.env = {"NYXD_BIN": bin_folder, "NYXD_BIN_ROOM": "2500"}
+        self.start()
+        folder = os.path.join(self.server_folder, "letter", "comic-pages", "Book")
+        ask = lambda what, **body: self.post("/letter/comic/" + what, dict({"project": "Book"}, **body))
+        for body in ({}, {"forever": False}, {"forever": "yes"}):
+            self.assertEqual(ask("bin", **body), (200, {"ask": {"forever": True}}))
+        self.assertEqual((len(os.listdir(folder)), os.path.exists(bin_folder)), (4, False))
+        status, gone = ask("bin", forever=True)
+        self.assertEqual(status, 200, gone)
+        self.assertEqual((status, gone["binned"], os.path.isdir(folder), os.path.exists(bin_folder)), (200, False, False, False))
+        self.assertEqual(ask("unbin", undo=gone["undo"]), (200, {"project": "Book"}))
+        self.assertEqual(len(os.listdir(folder)), 4)
+        # No such comic: nothing to ask about.
+        self.assertEqual(self.post("/letter/comic/bin", {"project": "None"})[0], 404)
+
     def test_what_is_lettered_on_a_picture_is_kept_beside_it(self):
         """[LETTER-034] It was in the browser alone, of the last forty pictures."""
         works = web.Works(Host(), self.engine_folder)

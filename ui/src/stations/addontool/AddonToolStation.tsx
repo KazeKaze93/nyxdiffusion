@@ -14,6 +14,7 @@ import { useHistory } from '@/lib/history'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -73,7 +74,6 @@ export function AddonToolStation() {
   const tool = useStore((state) => state.options?.fixAddons?.find((entry) => entry.tool === state.fixTool))
   const fixing = useStore((state) => state.fixing)
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
-  const jobs = useStore((state) => state.jobs)
   const source = picture ? picture.final || picture.id : null
 
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
@@ -82,15 +82,11 @@ export function AddonToolStation() {
   const [strokes, setStrokes] = useWork<Stroke[]>(`${fixTool}.strokes`, source, [])
   const [brush, setBrush] = useState(40)
   const [count, setCount] = useVariants(fixTool)
-  const [jobId, setJobId] = useWork<string | null>(`${fixTool}.job`, source, null)
-  const [asked, setAsked] = useWork(`${fixTool}.asked`, source, 0)
+  const { job, running, variants, asked, press, begun, jobId, former } = useToolJob(fixTool, source)
   const [shown, setShown] = useWork<string | null>(`${fixTool}.shown`, source, null)
   const svg = useRef<SVGSVGElement | null>(null)
   const drawing = useRef(false)
 
-  const job = jobs.find((entry) => entry.id === jobId)
-  const running = job?.state === 'waiting' || job?.state === 'running'
-  const variants = job?.pictures ?? []
 
   // Another tool or another picture has settings and strokes of its own.
   useEffect(() => {
@@ -120,10 +116,9 @@ export function AddonToolStation() {
   const ask = async () => {
     if (!tool) return
     setShown(null)
-    setAsked(count)
+    press(count)
     const started = await useStore.getState().fixAddon(tool.tool, settings, tool.words ? words : '', tool.mask ? strokes : [], count)
-    setJobId(started)
-    if (started === null) setAsked(0)
+    begun(started)
   }
   const keep = async () => {
     if (shown) await useStore.getState().promote(shown, t('changed'))
@@ -134,7 +129,7 @@ export function AddonToolStation() {
     setStrokes(next.strokes)
     setShown(null)
   }, { of: `${fixTool}:${source}` })
-  useUnkept(t('{0} has unsaved variants', tool?.label ?? ''), variants.length || strokes.length || running ? `${jobId}:${shown ?? ''}:${strokes.length}` : '', { job: variants.length || strokes.length ? null : jobId })
+  useUnkept(t('{0} has unsaved variants', tool?.label ?? ''), variants.length || strokes.length || running ? `${jobId}:${shown ?? ''}:${strokes.length}` : '', { job: variants.length || strokes.length || former ? null : jobId })
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

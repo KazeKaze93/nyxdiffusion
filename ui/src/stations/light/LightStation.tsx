@@ -14,6 +14,7 @@ import { useHistory } from '@/lib/history'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { useVariants, VariantsField } from '@/components/Variants'
@@ -66,7 +67,6 @@ export function LightStation() {
   const fixing = useStore((state) => state.fixing)
   const picture = useStore((state) => state.tray.find((entry) => entry.id === state.fixing))
   const limits = useStore((state) => state.options?.instruct)
-  const jobs = useStore((state) => state.jobs)
   const source = picture ? picture.final || picture.id : null
   // The edit models, then IC-Light's files (they light the picture as the preview shows it, on SD 1.5).
   const models = [...(limits?.models ?? []), ...(limits?.relights ?? []).filter((one) => !(limits?.models ?? []).includes(one))]
@@ -105,16 +105,12 @@ export function LightStation() {
   const [busy, setBusy] = useState('')
   const [model, setModel] = useState('')
   const [count, setCount] = useVariants('relight')
-  const [jobId, setJobId] = useWork<string | null>('light.job', fixing, null)
-  const [asked, setAsked] = useWork('light.asked', fixing, 0)
+  const { job, running, variants, asked, press, begun, jobId, former, clear } = useToolJob('light', fixing)
   const [shown, setShown] = useWork<string | null>('light.shown', fixing, null)
   // The version the model pass starts from: it becomes the picture's latest, and is not "another picture".
   const carried = useRef<string | null>(null)
   const dial = useRef<HTMLDivElement>(null)
 
-  const job = jobs.find((entry) => entry.id === jobId)
-  const running = job?.state === 'waiting' || job?.state === 'running'
-  const variants = job?.pictures ?? []
   const chosen = models.includes(model) ? model : (models[0] ?? '')
 
   // The light is of the picture; what is shown is of its version: a version kept starts anew.
@@ -125,8 +121,7 @@ export function LightStation() {
     if (source !== null && source === carried.current) return
     carried.current = null
     setShown(null)
-    setJobId(null)
-    setAsked(0)
+    clear()
     setTouched(false)
   }, [source])
 
@@ -267,12 +262,11 @@ export function LightStation() {
       const { words, short } = await api.relightWords(light)
       setTouched(false)
       setShown(null)
-      setAsked(count)
+      press(count)
       // IC-Light reads tags, not an ask: the light alone.
       const started = await useStore.getState().instruct(!(limits?.models ?? []).includes(chosen) ? short : words, chosen, count,
         byBackground && backdrop ? [backdrop] : undefined, undefined, undefined, 'light')
-      setJobId(started)
-      if (started === null) setAsked(0) // it could not be asked for: the page says why
+      begun(started)
     } catch (failed) {
       useStore.setState({ error: said(failed) })
     } finally {
@@ -289,7 +283,7 @@ export function LightStation() {
     setShown(null)
     setEditing((place) => Math.min(place, next.set.more?.length ?? 0))
   }, { of: source })
-  useUnkept(t('Relight has unsaved changes'), touched ? asking : variants.length || running ? `${jobId}:${shown ?? ''}` : '', { job: touched || variants.length ? null : jobId })
+  useUnkept(t('Relight has unsaved changes'), touched ? asking : variants.length || running ? `${jobId}:${shown ?? ''}` : '', { job: touched || variants.length || former ? null : jobId })
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

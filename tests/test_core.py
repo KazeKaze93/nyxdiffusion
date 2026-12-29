@@ -1366,13 +1366,108 @@ class FixTest(Temp):
         again = run(works.answer_redraw, prompt="a bird")
         self.assertEqual((there(inpaint + extend + again), there(redraw)), ([True] * 6, [False, False]))
         # While something else is being made only the tool's own go.
+        unknown = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "x"}, "s1", parent=first, kind="variant")["id"]
         works.queue.busy = lambda: True
-        works._make_way("extend", {"picture": first})
+        self.assertEqual(sorted(works._former("extend", first)), sorted(extend))
         del works.queue.busy
-        self.assertEqual((there(inpaint + again), there(extend)), ([True] * 4, [False, False]))
+        self.assertEqual(sorted(works._former("extend", first)), sorted(extend + [unknown]))
         # One of them kept: the rest go, whoever made them.
         self.assertEqual(works.answer_promote({"id": first, "variant": inpaint[1]})[0], 200)
         self.assertEqual(there(inpaint + again), [False, True, False, False])
+
+    def test_the_variants_of_before_stay_until_a_new_one_is_made(self):
+        """[FIX-058] They were deleted at the press: a job that failed, or was taken out of the queue, left
+        neither the old ones nor new ones."""
+        from nyxdiffusion.web import VARIANT_TOOLS
+
+        held, wait = threading.Event(), threading.Event()
+        state = {"fail": False, "hold": False}
+
+        class Host(FakeHost):
+            def _step(self):
+                if state["hold"]:
+                    held.set()
+                    wait.wait(20)
+                if state["fail"]:
+                    raise RuntimeError("no memory")
+
+            def repaint(self, *given):
+                self._step()
+                return FakeHost.repaint(self, *given)
+
+            def finish(self, *given):
+                self._step()
+                return FakeHost.finish(self, *given)
+
+            def edit(self, *given):
+                self._step()
+                return FakeHost.edit(self, *given)
+
+        works = Works(Host(), self.folder)
+        first = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat", "seed": 5, "steps": 4}, "s1")["id"]
+        works.answer_mark({"id": first, "picked": True})
+        works._fix_addons = {"a:one": {"label": "One", "settings": {}, "labels": {}, "words": False, "mask": False, "model": False,
+                                       "run": lambda plane, spot, settings, ctx: works.host._step() or plane}}
+        spot = [{"points": [[10, 10], [40, 40]], "width": 20}]
+        ways = {"repaint": (works.answer_repaint, {"strokes": spot, "prompt": "a hat"}), "redraw": (works.answer_redraw, {"prompt": "a dog"}),
+                "instruct": (works.answer_instruct, {"words": "make it night"}), "extend": (works.answer_extend, {"sides": {"left": 64}}),
+                "addon_tool": (works.answer_fix_addon, {"tool": "a:one"})}
+        self.assertEqual(set(ways), set(VARIANT_TOOLS))
+        there = lambda ids: [works.library.get(one) is not None for one in ids]
+
+        def press(kind):
+            ask, body = ways[kind]
+            status, answer = ask(dict({"id": first, "count": 2}, **body))
+            self.assertEqual(status, 200, answer)
+            return answer["job"]["id"]
+
+        def ended(job):
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            return works.queue.get(job)
+
+        for kind in VARIANT_TOOLS:
+            with self.subTest(kind):
+                old = list(ended(press(kind)).pictures)
+                self.assertEqual(there(old), [True, True])
+                state["fail"] = True
+                self.assertEqual((ended(press(kind)).state, there(old)), ("failed", [True, True]))
+                state["fail"] = False
+                # One waits behind another tool's work and is taken out; then one is stopped before its first.
+                state["hold"] = True
+                other = press("redraw" if kind != "redraw" else "extend")
+                self.assertTrue(held.wait(20))
+                works.queue.cancel(press(kind))
+                self.assertEqual(there(old), [True, True])
+                works.queue.cancel(other)
+                wait.set()
+                ended(other)
+                held.clear(), wait.clear()
+                stopped = press(kind)
+                self.assertTrue(held.wait(20))
+                works.queue.cancel(stopped)
+                state["hold"] = False
+                wait.set()
+                self.assertEqual((ended(stopped).pictures, there(old)), ([], [True, True]))
+                held.clear(), wait.clear()
+                # What is made at last takes their place.
+                new = ended(press(kind)).pictures
+                self.assertEqual((there(new), there(old)), ([True, True], [False, False]))
+
+    def test_a_job_waiting_behind_another_leaves_what_that_one_made(self):
+        """[FIX-058] The second of two presses does not take away what the first made and nobody has seen."""
+        works = Works(FakeHost(), self.folder)
+        first = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "a cat", "seed": 5, "steps": 4}, "s1")["id"]
+        works.answer_mark({"id": first, "picked": True})
+        gate = threading.Event()
+        run = works._run
+        works.queue._run = lambda job: (gate.wait(20), run(job))
+        old = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "x"}, "s1", parent=first, kind="variant")["id"]
+        jobs = [works.answer_redraw({"id": first, "count": 1, "prompt": words})[1]["job"]["id"] for words in ("a dog", "a bird")]
+        self.assertIsNotNone(works.library.get(old))
+        gate.set()
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertIsNone(works.library.get(old))
+        self.assertEqual([works.library.get(works.queue.get(job).pictures[0]) is not None for job in jobs], [True, True])
 
     def test_one_model_behind_three_tools_makes_variants_of_each(self):
         """[FIX-035] Change, Colorize and Relight ask the same edit model."""

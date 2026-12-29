@@ -392,10 +392,15 @@ impl Comic {
         done.map(|()| name)
     }
 
-    /// The comic into the Recycle Bin with all its files: what brings it back on the page, and
-    /// whether the bin has it. As with a video (library/deleting.rs), a second name of each file
+    /// Whether the Recycle Bin takes the comic: as the one folder it goes as, however small its files are.
+    pub fn fits_bin(&self) -> Result<bool, Refused> {
+        if self.numbers().is_empty() { Err(NO_COMIC) } else { Ok(recycle::takes(std::slice::from_ref(&self.folder))) }
+    }
+
+    /// The comic deleted with all its files, into the Recycle Bin with `binned`, else for good: what
+    /// brings it back on the page. As with a video (library/deleting.rs), a second name of each file
     /// stays aside for that. `pictures`: the library's pictures of its pages, written down with it.
-    pub fn bin(&self, pictures: &[(String, i64)]) -> Result<(String, bool), Refused> {
+    pub fn bin(&self, pictures: &[(String, i64)], binned: bool) -> Result<String, Refused> {
         if self.numbers().is_empty() {
             return Err(NO_COMIC);
         }
@@ -408,15 +413,14 @@ impl Comic {
             let _ = std::fs::remove_dir_all(&place);
             return Err(NOT_WRITTEN);
         }
-        let binned = recycle::takes(&files.iter().map(|file| self.folder.join(file)).collect::<Vec<_>>());
-        if !recycle::delete_folder(&self.folder, recycle::there()) {
+        if !recycle::delete_folder(&self.folder, binned) {
             // Another program holds a part of it: whole again.
             linked(&files, &place.join("comic"), &self.folder);
             let _ = std::fs::remove_dir_all(&place);
             return Err(STUCK);
         }
         let_go(place.parent().unwrap_or(&place));
-        Ok((undo, binned))
+        Ok(undo)
     }
 
     /// Whether it is the comic a first try is saved into, and nothing was put on its pages.
