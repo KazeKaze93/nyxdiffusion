@@ -371,8 +371,11 @@ def _model(graph, node_id):
             name = _said(graph, inputs.get("lora_name"))
             if isinstance(name, str):
                 weight = _said(graph, inputs.get("strength_model"))
-                loras.append({"name": re.sub(r"\.safetensors$", "", name.replace("\\", "/").split("/")[-1]),
+                whole = name.replace("\\", "/")
+                loras.append({"name": re.sub(r"\.safetensors$", "", whole.split("/")[-1]),
                               "weight": float(weight) if isinstance(weight, (int, float)) else 1.0})
+                if "/" in whole:
+                    loras[-1]["file"] = whole  # its folder tells two of one name apart
         node_id = _link(_said(graph, inputs.get("model")))
     return None, list(reversed(loras))
 
@@ -469,6 +472,8 @@ def params_of_graph(text, named, longest):
     length = 0
     for lora in read["loras"]:
         name = re.sub(r"\.(safetensors|ckpt|pt|pth|sft|gguf)$", "", lora["name"], flags=re.IGNORECASE)
+        here = named("lora", lora["file"]) if "file" in lora else None
+        name = here if here and "/" in here else name  # one of several of that file name
         if not name or re.search(r"[<>:]", name) or abs(lora["weight"]) == float("inf") or lora["weight"] != lora["weight"]:
             continue
         tag = "<lora:%s:%s>" % (name, ("%.4f" % lora["weight"]).rstrip("0").rstrip("."))

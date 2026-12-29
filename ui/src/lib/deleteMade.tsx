@@ -20,6 +20,7 @@ interface Asked {
   title: string
   versions: number
   used: number
+  voiced: number
   forever: boolean
 }
 
@@ -87,6 +88,9 @@ export function useDeleteMade(attribute: 'data-film' | 'data-sound' | 'data-shap
       ) : <p>{t('Its other versions go with it: {0}.', asked.versions)}</p>)}
       {asked.used > 0 && what === 'both' && (
         <p>{t('{0} {0|video was|videos were} made from it. {0|It stays|They stay} and {0|plays|play} as before, but can no longer be joined with it or made in full from a draft.', asked.used)}</p>
+      )}
+      {asked.voiced > 0 && what === 'both' && (
+        <p>{t('{0} {0|sound is|sounds are} said in its voice. {0|It stays|They stay} and {0|plays|play} as before, but nothing more can be said in this voice.', asked.voiced)}</p>
       )}
     </Ask>
   )

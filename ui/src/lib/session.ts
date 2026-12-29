@@ -1,3 +1,4 @@
+import { loraNameOf } from '@/lib/loras'
 import { t } from '@/lib/i18n'
 import { piecesIn } from '@/lib/pieces'
 import { asSeed } from '@/lib/seeds'
@@ -65,7 +66,7 @@ export const readSession = (): Record<string, unknown> | null => {
 
 /** What there is on the disk now, for what the form names. */
 export interface Here {
-  options: Pick<Options, 'model' | 'models' | 'loras' | 'samplers' | 'schedulers' | 'controls' | 'limits'> & { vaes?: string[] }
+  options: Pick<Options, 'model' | 'models' | 'loras' | 'loraAliases' | 'loraFiles' | 'samplers' | 'schedulers' | 'controls' | 'limits'> & { vaes?: string[] }
   /** The ids of the reference pictures. */
   references: Set<string>
   /** Whether a style is in the packs. */
@@ -149,8 +150,10 @@ export function restored(kept: Record<string, unknown>, base: SheetRequest, here
   const loras = (Array.isArray(kept.loras) ? kept.loras : []).filter(
     (chip) => isObject(chip) && typeof chip.name === 'string' && (chip.weight === null || typeof chip.weight === 'number') && typeof chip.text === 'string' && texts(chip.triggers),
   ) as NonNullable<SheetRequest['loras']>
+  const nameOf = loraNameOf(here.options)
   request.loras = loras.filter((chip) => {
-    const there = here.options.loras.some((name) => name.toLowerCase() === chip.name.toLowerCase())
+    const mine = nameOf(chip.name).toLowerCase()
+    const there = here.options.loras.some((name) => name.toLowerCase() === mine)
     if (!there) gone(chip.name)
     return there
   })

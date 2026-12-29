@@ -507,6 +507,11 @@ fn model(graph: &Map<String, Value>, node_id: Option<String>) -> (Option<String>
                     _ => 1.0,
                 };
                 loras.push(json!({"name": ending.replace(file, "").into_owned(), "weight": weight}));
+                let whole = name.replace('\\', "/");
+                if whole.contains('/') {
+                    // Its folder tells two of one name apart.
+                    loras.last_mut().expect("just put in")["file"] = json!(whole);
+                }
             }
         }
         node_id = link(Some(&said(graph, inputs.get("model"))));
@@ -653,7 +658,9 @@ pub fn params_of_graph(text: &str, named: &dyn Fn(&str, &Value) -> Option<String
     let mut tags: Vec<String> = Vec::new();
     let mut length = 0;
     for lora in read["loras"].as_array().into_iter().flatten() {
-        let name = short(lora["name"].as_str().unwrap_or(""));
+        let here = lora.get("file").and_then(|file| named("lora", file)).filter(|here| here.contains('/'));
+        // One of several of that file name, else the file's name alone.
+        let name = here.unwrap_or_else(|| short(lora["name"].as_str().unwrap_or("")));
         if name.is_empty() || name.contains(['<', '>', ':']) {
             continue;
         }
@@ -755,8 +762,11 @@ fn listed(facts: &Value, key: &str) -> Vec<String> {
     facts.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
 }
 
-/// `Works._here_name`: this host's name of a sampler ("sampler") or a schedule ("scheduler").
+/// `Works._here_name`: this host's name of a sampler ("sampler"), a schedule ("scheduler") or a LoRA ("lora").
 pub fn here_name(facts: &Value, data: &std::path::Path, key: &str, wanted: Option<&Value>) -> Option<String> {
+    if key == "lora" {
+        return wanted.and_then(Value::as_str).and_then(|wanted| crate::lora_names::called(facts, wanted));
+    }
     let have = listed(facts, if key == "sampler" { "samplers" } else { "schedulers" });
     let wanted = wanted.and_then(Value::as_str).filter(|wanted| !wanted.is_empty())?;
     if have.iter().any(|one| one == wanted) {
@@ -837,8 +847,16 @@ pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Pat
     }
     if let Some(Value::Array(loras)) = found.get_mut("loras") {
         for lora in loras.iter_mut() {
-            let name = text_of(lora.get("name"));
-            lora["here"] = json!(known.contains(&short(&name).to_lowercase()) || known.contains(&name.to_lowercase()));
+            let mut name = text_of(lora.get("name"));
+            let file = lora.as_object_mut().and_then(|lora| lora.shift_remove("file"));
+            let mine = crate::lora_names::called(here.facts, file.as_ref().and_then(Value::as_str).unwrap_or(&name));
+            if let Some(mine) = mine.as_ref().filter(|mine| mine.contains('/')) {
+                // One of several of that file name.
+                lora["name"] = json!(mine);
+                name = mine.clone();
+            }
+            let several = here.facts.get("loraFiles").and_then(Value::as_object).is_some_and(|files| files.keys().any(|one| short(one).to_lowercase() == short(&name).to_lowercase()));
+            lora["here"] = json!(crate::lora_names::find(here.facts, &name).is_some() || known.contains(&name.to_lowercase()) || (known.contains(&short(&name).to_lowercase()) && !several));
         }
     }
     if let Some(Value::Array(cards)) = found.get_mut("cards") {

@@ -695,7 +695,7 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
-        families[family] = {"fps": parts["fps"], "sound": bool(parts.get("sound")), "firstFrame": bool(parts.get("first_frame")),
+        families[family] = {"fps": parts["fps"], "grid": list(parts["grid"]), "sound": bool(parts.get("sound")), "firstFrame": bool(parts.get("first_frame")),
                             "lastFrame": bool(parts.get("last_frame")), "motion": bool(parts.get("motion")),
                             "talk": bool(parts.get("talk") or parts.get("sound_driven")) and family in set(talking),
                             # Wan S2V makes nothing without a voice.

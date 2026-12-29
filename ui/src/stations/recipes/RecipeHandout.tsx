@@ -188,6 +188,11 @@ export function RecipeHandout({ recipe, onClose }: { recipe: Recipe; onClose: ()
             </label>
           ))}
         </div>
+        {!!now?.random?.length && (
+          <p data-random className="break-words text-xs leading-snug text-warning">
+            {t('Random styles do not go along: {0}. Where no pack has {1|this category|these categories}, nothing is drawn from {1|it|them}.', now.random.join(', '), now.random.length)}
+          </p>
+        )}
       </section>
       {!!now?.inputs.length && (
         <section aria-label={t('Pictures it was made from')} className="flex flex-col gap-1.5">

@@ -27,7 +27,7 @@ from test_civitai_read_rust import CivitaiRig, Stand, ok  # noqa: E402
 from test_host_facts import Engine  # noqa: E402
 from test_library_rust import setUpModule  # noqa: E402,F401
 
-from nyxdiffusion import recipes, web  # noqa: E402
+from nyxdiffusion import lora_names, recipes, web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 
 SECRET = "Secretname"  # stands for a user's name, in every path and name that must not go out
@@ -70,9 +70,8 @@ class Side(object):
                 for here, _folders, names in os.walk(side.kinds[kind]):
                     for name in names:
                         if name.endswith((".safetensors", ".pth")):
-                            path = os.path.relpath(os.path.join(here, name), side.kinds[kind])
-                            found.append(os.path.splitext(name)[0] if stems else path)
-                return sorted(found)
+                            found.append(os.path.relpath(os.path.join(here, name), side.kinds[kind]))
+                return sorted(lora_names.named(sorted(found))) if stems else sorted(found)
 
             def models(self):
                 return self.listed("checkpoints")
@@ -82,6 +81,9 @@ class Side(object):
 
             def loras(self):
                 return self.listed("loras", stems=True)
+
+            def lora_files(self):
+                return lora_names.shared(lora_names.named(self.listed("loras")))
 
             def vaes(self):
                 return self.listed("vae")
@@ -273,6 +275,52 @@ class ShareTest(CivitaiRig):
         time.sleep(0.1)
         used = b.ask("/recipes/use", {"id": kept})[1]
         self.assertFalse(used["request"].get("model"), used)
+
+    def test_two_loras_of_one_file_name(self):
+        """[RECIPE-028] The second LoRA of a file name went out as the first: its hash was the other file's, and at
+        the receiver the first one was put in."""
+        a, b = self.side("a"), self.side("b")
+        first, second = tensors(2), tensors(3, 700)
+        a.put("loras", "look/ink.safetensors", first)
+        a.put("loras", "%s/ink.safetensors" % SECRET, second)
+        b.put("loras", "old/ink.safetensors", second)
+        b.put("loras", "aa/ink.safetensors", first)
+        a.start(), b.start()
+        name = next(name for name, file in a.works.host.lora_files().items() if file.startswith(SECRET))
+        other = "look/ink" if name == "ink" else "ink"
+        for words, files, taken in (
+                ("a mill <lora:%s:0.6>" % name, [("ink.safetensors", sha(second))], "a mill <lora:old/ink:0.6>"),
+                ("a mill <lora:%s:0.4>" % other, [("ink.safetensors", sha(first))], "a mill <lora:ink:0.4>"),
+                # Both: a number tells them apart, not a folder of this computer.
+                ("a mill <lora:%s:0.6> <lora:%s:0.4>" % (name, other), None, "a mill <lora:old/ink:0.6> <lora:ink:0.4>")):
+            kept = a.keep(request={"prompt": words, "negative": ""}, axes={"x": {"kind": "lora", "values": "0, 1", "lora": name}})
+            used = a.ask("/recipes/use", {"id": kept})[1]
+            self.assertEqual((used["request"]["prompt"], used["axes"]["x"]["lora"]), (words, name))  # here it is as it was
+            data = a.hand_out(kept)[0]
+            self.assertNotIn(SECRET.lower().encode(), data.lower())
+            given = json.loads(data.decode())["files"]
+            if files:
+                self.assertEqual([(one["name"], one["sha256"]) for one in given], files)
+            else:
+                self.assertEqual((sorted(one["name"] for one in given), sorted(one["sha256"] for one in given)),
+                                 (["ink 2.safetensors", "ink.safetensors"], sorted([sha(first), sha(second)])))
+            read = b.ask("/recipes/read", raw=data)[1]["recipe"]
+            self.assertEqual(set(row["state"] for row in b.files(read, read=True).values()), {"here"})
+            there = b.ask("/recipes/import", raw=data)[1]["recipe"]["id"]
+            self.assertEqual(b.ask("/recipes/use", {"id": there})[1]["request"]["prompt"], taken)
+
+    def test_random_categories_are_named_before_the_file_is_saved(self):
+        """[RECIPE-029] The styles of a random category stay in the packs here, and nobody was told."""
+        a = self.side("a").start()
+        kept = a.keep(request={"prompt": "a mill, {sg:Scene@my_pack}, {sgd:light:Dusk,-Noon}, {a|b}", "negative": "{SG:scene@my_pack}", "seed": 4,
+                               "cards": [{"name": "SKY_Any", "source": "p.csv", "prompt": "{sg:clouds}", "negative": ""}],
+                               "regions": {"layout": "bands", "prompts": ["{sg:boats}", "sea"], "negatives": ["", ""]}},
+                      axes={"x": {"kind": "text", "values": "-\n{sg:birds}"}})
+        random = lambda **more: a.ask("/recipes/handout", dict({"id": kept}, **more))[1]["random"]  # noqa: E731
+        self.assertEqual(sorted(random()), ["birds", "boats", "clouds", "light", "scene@my_pack"])
+        self.assertEqual(random(parts=["seed"]), [])
+        plain = a.keep(request={"prompt": "a mill {a|b}", "negative": ""})
+        self.assertEqual(a.ask("/recipes/handout", {"id": plain})[1]["random"], [])
 
     def test_nothing_of_this_computer_goes_out(self):
         """[RECIPE-007] The names of the user's folders went out in a recipe's file."""

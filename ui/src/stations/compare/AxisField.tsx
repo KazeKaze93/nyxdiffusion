@@ -5,7 +5,7 @@ import { SMALL_OUTLINE } from '@/components/ui/button'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { Select, ToggleGroup } from '@/components/ui/controls'
 import { WordsField } from '@/components/WordsField'
-import { LORA_WEIGHTS, UNCHANGED, blocksProblem, numberProblem, valuesOfAxis } from '@/lib/axes'
+import { LORA_WEIGHTS, UNCHANGED, blocksProblem, numberProblem, settingProblem, settingValue, valuesOfAxis } from '@/lib/axes'
 import { t } from '@/lib/i18n'
 import { axisChoice, listedOptions, numberSettings, samplingAxisProblem } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
@@ -290,7 +290,7 @@ function AxisValues({ which, label, cardTitles, allTitles }: { which: AxisKey; l
   const setAxis = useStore((state) => state.setAxis)
   const values = valuesOfAxis(form)
   const put = (next: string[]) => setAxis(which, { values: next.join('\n') })
-  const names = { sampler: options?.samplers, scheduler: options?.schedulers, model: options?.models }[form.kind]
+  const kinds = useStore((state) => [state.axisX.kind, state.axisY.kind, state.axisZ.kind].join('\n'))
   const said = 'text-xs leading-snug text-muted-foreground'
   if (form.kind === 'none') return null
   if (form.kind.startsWith('cards:')) return <p className={said}>{cardTitles(form.kind.slice('cards:'.length)).join(' · ') || t('No selected style remains in this category.')}</p>
@@ -300,8 +300,23 @@ function AxisValues({ which, label, cardTitles, allTitles }: { which: AxisKey; l
   if (form.kind === 'replace') return <PromptRows key="replace" label={label} which={which} replace />
   if (form.kind === 'emotions') return <Emotions label={label} which={which} />
   if (form.kind === 'sampling') return <SamplingAxis which={which} label={label} />
-  if (names)
-    return <ValueChips label={label} values={values} onChange={put} known={asKnown(names)} problemOf={(value) => (names.includes(value) ? '' : t('“{0}” is not here.', value))} placeholder={names[0]} />
+  const kind = form.kind
+  if ((kind === 'sampler' || kind === 'scheduler') && options) {
+    const names = options[`${kind}s`]
+    return (
+      <ValueChips
+        label={label}
+        values={values}
+        onChange={put}
+        known={asKnown(names)}
+        named={(text) => settingValue(kind, text, options)}
+        problemOf={(value) => settingProblem(kind, value, options, kinds.split('\n'))}
+        placeholder={names[0]}
+      />
+    )
+  }
+  if (kind === 'model' && options)
+    return <ValueChips label={label} values={values} onChange={put} known={asKnown(options.models)} problemOf={(value) => (options.models.includes(value) ? '' : t('“{0}” is not here.', value))} placeholder={options.models[0]} />
   if (form.kind === 'lora_blocks')
     return (
       <>

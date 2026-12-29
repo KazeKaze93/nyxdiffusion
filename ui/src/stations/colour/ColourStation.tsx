@@ -22,6 +22,7 @@ import { useLivePreview } from '@/lib/livePreview'
 import { usePictureSize } from '@/lib/pictureSize'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { keptAs, useStore } from '@/store'
@@ -74,7 +75,6 @@ function Colouring({ picture }: { picture: Picture }) {
   const source = picture.final || picture.id
   const files = useStore((state) => state.options?.colour_models)
   const limits = useStore((state) => state.options?.instruct)
-  const jobs = useStore((state) => state.jobs)
   const tray = useStore((state) => state.tray)
   const [settings, setSettings] = useWork<ColourSettings>('colour.settings', source, { way: 'model', model: '', strength: 1, strokes: [], gap: 8, lines: 50, ownLines: false })
   const { way, strokes } = settings
@@ -95,12 +95,8 @@ function Colouring({ picture }: { picture: Picture }) {
   const [like, setLike] = useWork<string | null>('colour.like', source, null)
   const [extra, setExtra] = useWork('colour.extra', '', '')
   const [count, setCount] = useVariants('colour-like')
-  const [jobId, setJobId] = useWork<string | null>('colour.job', source, null)
-  const [asked, setAsked] = useWork('colour.asked', source, 0)
+  const { job, running, variants, asked, press, begun, jobId, former } = useToolJob('colour', source)
   const [shown, setShown] = useWork<string | null>('colour.shown', source, null)
-  const job = jobs.find((entry) => entry.id === jobId)
-  const running = job?.state === 'waiting' || job?.state === 'running'
-  const variants = job?.pictures ?? []
   const first = variants[0]
   useEffect(() => {
     if (first) setShown((now) => now ?? first)
@@ -109,10 +105,9 @@ function Colouring({ picture }: { picture: Picture }) {
   const run = async () => {
     if (!like || !editModel || running) return
     setShown(null)
-    setAsked(count)
+    press(count)
     const started = await useStore.getState().instruct([LIKE_WORDS, extra.trim()].filter(Boolean).join(' '), editModel, count, [like], undefined, undefined, 'colour')
-    setJobId(started)
-    if (started === null) setAsked(0) // it could not be asked for: the page says why
+    begun(started)
   }
 
   // What the server is asked for; null while there is nothing to show yet.
@@ -135,7 +130,7 @@ function Colouring({ picture }: { picture: Picture }) {
     }
   }
   const history = useHistory(settings, setSettings, { of: source })
-  useUnkept(t('Colorize has unsaved changes'), painted || shown || running ? JSON.stringify([settings, shown, running && jobId]) : '', { job: painted || shown ? null : jobId })
+  useUnkept(t('Colorize has unsaved changes'), painted || shown || running ? JSON.stringify([settings, shown, running && jobId]) : '', { job: painted || shown || former ? null : jobId })
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

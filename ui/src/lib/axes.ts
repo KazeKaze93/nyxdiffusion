@@ -1,6 +1,6 @@
 import { t } from '@/lib/i18n'
 import { largeRange, MOST_SEED } from '@/lib/seeds'
-import type { AxisForm, CardRef, LoraChip, Matrix, SamplingRequest, Sheet, SheetRequest } from '@/types'
+import type { AxisForm, CardRef, LoraChip, Matrix, Options, SamplingRequest, Sheet, SheetRequest } from '@/types'
 
 /* The axes of an X/Y/Z plot as the page works with them. What the server takes of an axis is in
  * nyxdiffusion/axes.py. An axis's values are kept as a text with one on each line. */
@@ -21,6 +21,45 @@ export function valuesOfAxis(form: Pick<AxisForm, 'kind' | 'values'>): string[] 
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line && !seen.has(key(line)) && !!seen.add(key(line)))
+}
+
+/** A name as `Euler A`, `SGMUniform` or `sgm uniform` are one. */
+const folded = (name: string) => name.replace(/ /g, '').toLowerCase()
+
+/** What a value of a Sampler or a Schedule type axis sets here, null for a name nobody knows
+ * (axes.py `setting`). `Euler a` of A1111 is the sampler here called otherwise; a sampler may name
+ * its schedule too, `DPM++ 2M Karras`. */
+export function settingNamed(kind: 'sampler' | 'scheduler', text: string, options: Pick<Options, 'samplers' | 'schedulers' | 'otherNames'>): { sampler?: string; scheduler?: string } | null {
+  const here = (key: 'sampler' | 'scheduler', name: string) => {
+    const have = options[`${key}s`]
+    const others = options.otherNames?.[key] ?? {}
+    const alike = folded(name)
+    return have.find((one) => one === name) ?? others[name] ?? have.find((one) => folded(one) === alike) ?? others[Object.keys(others).find((one) => folded(one) === alike) ?? '']
+  }
+  const name = text.trim()
+  const own = here(kind, name)
+  if (own) return { [kind]: own }
+  if (kind === 'scheduler') return null
+  for (let at = name.indexOf(' '); at >= 0; at = name.indexOf(' ', at + 1)) {
+    const [sampler, scheduler] = [here('sampler', name.slice(0, at)), here('scheduler', name.slice(at + 1))]
+    if (sampler && scheduler) return { sampler, scheduler }
+  }
+  return null
+}
+
+/** The value as it is called here, as it was typed when nobody knows it. */
+export function settingValue(kind: 'sampler' | 'scheduler', text: string, options: Pick<Options, 'samplers' | 'schedulers' | 'otherNames'>): string {
+  const sets = settingNamed(kind, text, options)
+  return sets ? [sets.sampler, sets.scheduler].filter(Boolean).join(' ') : text
+}
+
+/** What is wrong with a value of a Sampler or a Schedule type axis; '' for nothing. `kinds`: the axes of the plot. */
+export function settingProblem(kind: 'sampler' | 'scheduler', text: string, options: Pick<Options, 'samplers' | 'schedulers' | 'otherNames'>, kinds: string[]): string {
+  const sets = settingNamed(kind, text, options)
+  if (sets?.sampler && sets.scheduler && kinds.includes('scheduler')) return t('“{0}” sets the schedule type too, and another axis changes it.', text)
+  if (sets) return ''
+  if (kind === 'scheduler' && settingNamed('sampler', text, options)) return t('“{0}” names a sampler: this axis takes schedule types alone.', text)
+  return t('“{0}” is not here.', text)
 }
 
 /** Whether the axis is set to anything, for a recipe to keep it. */

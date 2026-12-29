@@ -25,7 +25,7 @@ const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.repla
 const cardKey = (card: { source: string; name: string }) => `${card.source}\n${card.name}`
 
 /** The LoRAs of a ComfyUI graph as tags, as written in words. */
-export const loraTags = (read: FileRead) => read.loras.map((lora) => `<lora:${shortModel(lora.name)}:${lora.weight}>`)
+export const loraTags = (read: FileRead) => read.loras.map((lora) => `<lora:${lora.name.replace(/\.(safetensors|sft|ckpt|gguf|pt|pth|bin)$/i, '')}:${lora.weight}>`)
 
 /** Every line the file has something for, against the request as it is now. */
 export function readLines(read: FileRead, request: SheetRequest, options: Options | null): ReadLine[] {

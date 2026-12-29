@@ -10,6 +10,7 @@ import { NumberStepper } from '@/components/ui/number'
 import { SliderField, Switch, SwitchField } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
+import { useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -116,7 +117,6 @@ export function ExtendStation() {
   const fitModel = useStore((state) => state.options?.repaint.inpaintModel ?? '')
   const fitWay = useStore((state) => fitWayOf(state.options, String(picture?.params.model ?? '')))
   const canFit = fitWay === 'control' || fitWay === 'turns'
-  const jobs = useStore((state) => state.jobs)
   const source = picture ? picture.final || picture.id : null
 
   const kept = useState(storedKept)[0]
@@ -132,14 +132,10 @@ export function ExtendStation() {
   // Both opposite sides grow alike: the picture stays in the middle.
   const [both, setBoth] = useState(kept.both ?? false)
   const [focused, setFocused] = useState<Side | null>(null)
-  const [jobId, setJobId] = useWork<string | null>('extend.job', source, null)
-  const [asked, setAsked] = useWork('extend.asked', source, 0)
+  const { job, running, variants, asked, press, begun } = useToolJob('extend', source)
   const [shown, setShown] = useWork<string | null>('extend.shown', source, null)
   const drag = useRef<{ side: Side; x: number; y: number; from: number; scale: number } | null>(null)
 
-  const job = jobs.find((entry) => entry.id === jobId)
-  const running = job?.state === 'waiting' || job?.state === 'running'
-  const variants = job?.pictures ?? []
 
   useEffect(() => {
     try {
@@ -238,11 +234,10 @@ export function ExtendStation() {
   }
   const ask = async () => {
     setShown(null)
-    setAsked(count)
+    press(count)
     setMade(sides)
     const started = await useStore.getState().extend(sides, prompt.trim(), strength, count, inpaint && canFit, loras)
-    setJobId(started)
-    if (started === null) setAsked(0)
+    begun(started)
   }
   const keep = async () => {
     if (shown) await useStore.getState().promote(shown, t('extended'))
