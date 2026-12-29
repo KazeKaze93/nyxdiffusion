@@ -285,7 +285,7 @@ test('[VIDEO-037] a film being made says how far it is', async ({ page }) => {
   }
 })
 
-test('[VIDEO-081] the length named is the one the model makes: MiniMax H3 takes set numbers of frames', async ({ page }) => {
+test('[VIDEO-085] the length named is the one the model makes: MiniMax H3 takes set numbers of frames', async ({ page }) => {
   await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
   await page.route('**/nyxdiffusion/options', async (route) => {
     const answer = await route.fetch()
