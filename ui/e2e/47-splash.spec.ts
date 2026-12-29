@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+
 import { expect, test, type Page } from '@playwright/test'
 
 import { open } from './helpers'
@@ -332,6 +334,14 @@ test('the first start: a picture beside the form, the own list for folders, the 
   const [[, saved]] = await calls(page, 'save_setup')
   expect(saved).toEqual({ setup: { models_root: 'D:/ComfyUI/models', processor: false, copy_tools_from: ['D:/reForge'], copy_from: '' } })
 })
+
+for (const [code, name] of [['ru', 'A1111, Forge или reForge'], ['zh-CN', 'A1111、Forge 或 reForge']] as const)
+  test(`[I18N-006] the kinds of installs to copy from are named in the language of the page, ${code}`, async ({ page }) => {
+    const { strings } = JSON.parse(fs.readFileSync(new URL(`../../nyxdiffusion/locales/${code}.json`, import.meta.url), 'utf8')) as { strings: Record<string, string> }
+    await withShell(page, { look: ['dark', 'system'], words: strings, setup: { comfyui: ['D:/ComfyUI'], webui: ['D:/reForge'] } })
+    await page.goto(SPLASH + '#setup')
+    await expect(page.locator('#sources .kind')).toHaveText(['ComfyUI', name])
+  })
 
 // The first start shows one scene at two times of day: the night with the dark look, the morning with the light one.
 for (const [theme, shown, hidden] of [['dark', 'night', 'day'], ['light', 'day', 'night']]) {

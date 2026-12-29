@@ -219,6 +219,30 @@ export function LibraryView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrived])
 
+  // Pictures made while the top of the list is looked at come in by themselves too. Further down
+  // they would move what is looked at: they are there the next time the library is asked.
+  const takeIn = useRef<(more: number) => void>(() => undefined)
+  takeIn.current = (more) => {
+    if (!found || (scroll.current?.scrollTop ?? 0) > 8) return
+    const number = asking.current
+    api
+      .searchLibrary({ ...query(0), limit: Math.min(200, found.pictures.length + more) })
+      .then((answer) => number === asking.current && setFound((now) => ({ ...answer, pictures: withMore(answer.pictures, now?.pictures ?? []) })))
+      .catch(() => undefined) // the next one that lands asks again
+  }
+  // Told by their ids: only the newest batches are listed there, so as one comes another goes, and the number stays.
+  useEffect(() => {
+    const idsOf = (sheets: ReturnType<typeof useStore.getState>['sheets']) => new Set(sheets.flatMap((sheet) => sheet.pictures.map((picture) => picture.id)))
+    let had = idsOf(useStore.getState().sheets)
+    return useStore.subscribe((state, was) => {
+      if (state.sheets === was.sheets) return
+      const now = idsOf(state.sheets)
+      const more = [...now].filter((id) => !had.has(id)).length
+      had = now
+      if (more) takeIn.current(more)
+    })
+  }, [])
+
   /** Where the page stood before each deletion, for its Undo. */
   const before = useRef<{ top: number; many: number }[]>([])
   /** The picture the keys go to once the list is there anew. */

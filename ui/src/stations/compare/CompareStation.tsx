@@ -213,7 +213,7 @@ export function CompareStation() {
     .filter((job) => job.kind === 'matrix' && job.sheet && !known.has(job.sheet) && asked[job.sheet])
     .reverse()
   // This station's own: a film or a batch of another one is in the queue of the top bar.
-  const job = ownJob(jobs, (one) => one.kind === 'matrix')
+  const job = ownJob(jobs, (one) => one.kind === 'matrix' && !one.tries)
   const waiting = active(jobs).filter((one) => one.state === 'waiting' && one.id !== job?.id).length
   const form = JSON.stringify([axisX, axisY, axisZ, request.width, request.height])
   const preview = total > 0 && !wrong && form !== last

@@ -1579,6 +1579,10 @@ function SheetList({ alone }: { alone: boolean }) {
   /** Where the list was last put by the page itself: a scroll that ends elsewhere is the person's. */
   const putAt = useRef(0)
 
+  /** Where the list was left, while it is being put there again (below). */
+  const newest = order[0] ?? ''
+  const back = useRef(leftAt.newest === newest ? { top: leftAt.top, put: 0 } : null)
+
   // The sheets put above the window that way, not seen yet: once one is ready (its job is over)
   // and still above, a quiet "New pictures above ↑" says where it went. A sheet counts as seen as
   // soon as its top is in the window.
@@ -1614,7 +1618,10 @@ function SheetList({ alone }: { alone: boolean }) {
     // Held in its place: the batch at the top of the window, or the first one that stayed.
     const seen = order.filter((key) => before.has(key))
     const stayed = seen.filter((key) => before.get(key)! <= box.scrollTop + box.offsetTop + 1).at(-1) ?? seen[0]
-    const following = toSheet || followed.current
+    // While the list is put back where it was left, its sheets only change size: that is no scroll
+    // of the person's, and the place is not moved by it.
+    if (order.length !== before.size || order.some((key) => !before.has(key))) back.current = before.size ? null : back.current
+    const following = toSheet || followed.current || back.current
     if (stayed !== undefined && !following && (inside.current || box.scrollTop > 0)) {
       const moved = (now.get(stayed) ?? 0) - (before.get(stayed) ?? 0)
       if (moved < 0) box.scrollTop += moved
@@ -1661,12 +1668,18 @@ function SheetList({ alone }: { alone: boolean }) {
 
   // The styles looked at and back again: the list stands where it was, while its newest sheet is
   // still the same one.
-  const newest = order[0] ?? ''
+  // The panels beside it come a few frames later, and the batch shown large changes its height with
+  // the room: put there anew each time, until the list is scrolled by the person.
   useLayoutEffect(() => {
     const box = list.current
-    if (box && !awaited.current && leftAt.newest === newest) box.scrollTop = leftAt.top
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    if (!box || !room || !back.current) return
+    if (awaited.current || followed.current) {
+      back.current = null
+      return
+    }
+    box.scrollTop = back.current.top
+    back.current.put = box.scrollTop
+  }, [room])
 
   /** To the newest of the sheets above, in one jump; the note goes once its top is in the window. */
   const toNewest = () => {
@@ -1700,8 +1713,10 @@ function SheetList({ alone }: { alone: boolean }) {
       onPointerLeave={() => (inside.current = false)}
       onScroll={(event) => {
         const box = event.currentTarget
+        if (back.current && Math.abs(box.scrollTop - back.current.put) > 1) back.current = null
         leftAt.newest = newest
-        leftAt.top = box.scrollTop
+        // Not yet as far down as it was left: that place still holds.
+        leftAt.top = back.current?.top ?? box.scrollTop
         if (Math.abs(box.scrollTop - putAt.current) > 1) followed.current = ''
         // Once the window no longer reaches past the sheets, the spacer can go without moving them.
         if (extra.current > 0 && box.scrollTop + box.clientHeight <= endOf(box)) setExtra(0)

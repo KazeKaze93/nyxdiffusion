@@ -825,13 +825,15 @@ export const api = {
   /** Changes whenever a file of any kind of model came, went or was written. */
   modelsRev: () => get<{ rev: string }>('/models/rev'),
   /** One or several models into the Recycle Bin. `ask`: what has to be known before; `sure` answers the first, `forever` the second. */
-  deleteModels: (kind: ModelKind, files: string[], sure: boolean, forever: boolean) =>
-    post<{ ask?: { loaded?: string[]; folders?: string[]; forever?: string[]; bytes?: number }; deleted?: string[]; left?: string[]; binned?: boolean; undo?: string }>('/models/delete', { kind, files, sure, forever }),
+  deleteModels: (kind: ModelKind, entries: ModelEntry[], sure: boolean, forever: boolean) =>
+    post<{ ask?: { loaded?: string[]; folders?: string[]; forever?: string[]; bytes?: number }; deleted?: string[]; left?: string[]; binned?: boolean; undo?: string }>('/models/delete', {
+      kind, files: entries.map((entry) => entry.file), paths: Object.fromEntries(entries.map((entry) => [entry.file, entry.path])), sure, forever,
+    }),
   restoreModels: (undo: string) => post<Record<string, never>>('/models/restore', { undo }),
   modelFolders: () => get<ModelFolders>('/models/folders'),
   lookModelFolder: (folder: string) => post<ModelFoldersLook>('/models/folders/look', { folder }),
   addModelFolder: (folder: string, kind: string) => post<{ folder: string; models: number }>('/models/folders/add', { folder, kind }),
-  revealModel: (kind: ModelKind, file: string) => post<Record<string, never>>('/models/reveal', { kind, file }),
+  revealModel: ({ kind, file, path }: ModelEntry) => post<Record<string, never>>('/models/reveal', { kind, file, path }),
   models: (kind: ModelKind, query: { q?: string; favourites?: boolean; sort?: string } = {}) => {
     const params = new URLSearchParams({ kind })
     if (query.q) params.set('q', query.q)
@@ -896,7 +898,9 @@ export const api = {
   forgetKits: (ids: KitId[]) => post<{ stopped: number }>('/kits/forget', { ids }),
   checkKit: (id: KitId) => post<{ files: { name: string; state: 'whole' | 'broken' | 'own' }[] }>('/kits/check', { id }),
   mendKit: (id: KitId) => post<{ deleted: number; bytes: number }>('/kits/mend', { id }),
-  removeKit: (id: KitId, paths: string[]) => post<{ deleted: number; bytes: number }>('/kits/remove', { id, paths }),
+  /** `ask`: the bin does not take them; `forever` answers it. `undo`: for `restoreModels`. */
+  removeKit: (id: KitId, paths: string[], forever: boolean) =>
+    post<{ ask?: { forever: string[]; bytes: number }; deleted?: number; bytes?: number; binned?: boolean; left?: string[]; undo?: string }>('/kits/remove', { id, paths, forever }),
   openKitFolder: (id: KitId) => post<Record<string, never>>('/kits/folder', { id }),
   hfFilters: () => get<{ purposes: HubFilter[]; libraries: HubFilter[]; licenses: HubFilter[] }>('/hf/filters'),
   hfAccount: () => get<SiteAccount>('/hf/account'),

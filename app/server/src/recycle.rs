@@ -2,6 +2,8 @@
 //! desktop, from where it can be had back. What does not fit there, and everything on a Mac, goes for good.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, SystemTime};
 
 /// Whether deleted files go to a bin here. NYXD_NO_BIN: the tests leave nothing in the user's.
 pub fn there() -> bool {
@@ -16,15 +18,111 @@ fn stand_in() -> Option<PathBuf> {
     std::env::var_os("NYXD_BIN").filter(|given| !given.is_empty()).map(PathBuf::from)
 }
 
-/// Whether the bin takes these files, all of one disk: more than there is room for in it, or files on
-/// a disk without a bin (a stick, the network), would be deleted for good.
+/// What this program put into the bin in the last minutes: its path, its size and when.
+struct Lately {
+    path: PathBuf,
+    bytes: u64,
+    at: SystemTime,
+}
+static LATELY: Mutex<Vec<Lately>> = Mutex::new(Vec::new());
+/// Deletions so close together count as one: the page still offers to undo the first of them, and
+/// many pictures go a part at a time.
+const TOGETHER: Duration = Duration::from_secs(600);
+
+fn lately() -> MutexGuard<'static, Vec<Lately>> {
+    LATELY.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Whether the bin takes all of these together: more than there is room for in it, or files on a disk
+/// without a bin (a stick, the network), would be deleted for good.
 pub fn takes(paths: &[PathBuf]) -> bool {
-    let Some(first) = paths.first() else { return true };
-    if !there() {
-        return false;
+    fits(&[paths.to_vec()]) == [true]
+}
+
+/// Which of these deletions, one after another, the bins take whole. A full bin makes room by throwing
+/// out for good what came first, so they are counted together, and with them what went there a moment ago.
+pub fn fits(each: &[Vec<PathBuf>]) -> Vec<bool> {
+    struct Bin {
+        disk: String,
+        room: Option<u64>,
+        held: u64,
     }
-    let most = if stand_in().is_some() { std::env::var("NYXD_BIN_ROOM").ok().and_then(|most| most.parse().ok()) } else { room(first) };
-    most.is_none_or(|most| paths.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>() < most)
+    if !there() {
+        return each.iter().map(Vec::is_empty).collect();
+    }
+    let mut bins: Vec<Bin> = Vec::new();
+    // For each deletion, what it brings to which bin.
+    let mut asked: Vec<Vec<(usize, u64)>> = Vec::new();
+    for paths in each {
+        let mut brings: Vec<(usize, u64)> = Vec::new();
+        for path in paths {
+            let disk = disk_of(path);
+            let at = bins.iter().position(|bin| bin.disk == disk).unwrap_or_else(|| {
+                bins.push(Bin { disk, room: room_for(path), held: 0 });
+                bins.len() - 1
+            });
+            let bytes = size_of(path);
+            match brings.iter_mut().find(|(bin, _)| *bin == at) {
+                Some((_, sum)) => *sum += bytes,
+                None => brings.push((at, bytes)),
+            }
+        }
+        asked.push(brings);
+    }
+    for (at, bin) in bins.iter_mut().enumerate() {
+        let Some(room) = bin.room else { continue };
+        let all: u64 = asked.iter().flatten().filter(|(one, _)| *one == at).map(|(_, bytes)| bytes).sum();
+        let before: Vec<(PathBuf, u64, SystemTime)> = {
+            let mut lately = lately();
+            lately.retain(|one| one.at.elapsed().is_ok_and(|gone| gone < TOGETHER));
+            lately.iter().filter(|one| disk_of(&one.path) == bin.disk).map(|one| (one.path.clone(), one.bytes, one.at)).collect()
+        };
+        // Whether it still lies there is looked at only where that decides.
+        if !before.is_empty() && before.iter().map(|one| one.1).sum::<u64>() + all >= room {
+            bin.held = still_there(&before);
+        }
+    }
+    asked.iter().map(|brings| {
+        let fit = brings.iter().all(|(at, bytes)| bins[*at].room.is_none_or(|room| bins[*at].held + bytes < room));
+        if fit {
+            brings.iter().for_each(|(at, bytes)| bins[*at].held += bytes);
+        }
+        fit
+    }).collect()
+}
+
+fn size_of(path: &Path) -> u64 {
+    match std::fs::symlink_metadata(path) {
+        Ok(about) if about.is_dir() => std::fs::read_dir(path).into_iter().flatten().flatten().map(|entry| size_of(&entry.path())).sum(),
+        Ok(_) => std::fs::metadata(path).map_or(0, |about| about.len()),
+        Err(_) => 0,
+    }
+}
+
+/// What tells the disk a path is on; the bins that have a limit are Windows' and the tests'.
+fn disk_of(path: &Path) -> String {
+    if stand_in().is_some() {
+        return String::new();
+    }
+    #[cfg(windows)]
+    return shell::root_of(path).unwrap_or_default().to_lowercase();
+    #[cfg(not(windows))]
+    path.parent().unwrap_or(path).to_string_lossy().into_owned()
+}
+
+fn room_for(path: &Path) -> Option<u64> {
+    if stand_in().is_some() { std::env::var("NYXD_BIN_ROOM").ok().and_then(|most| most.parse().ok()) } else { room(path) }
+}
+
+/// The bytes of these deletions that lie in the bin yet: neither brought back nor thrown out.
+fn still_there(gone: &[(PathBuf, u64, SystemTime)]) -> u64 {
+    if let Some(folder) = stand_in() {
+        return gone.iter().filter(|(path, ..)| is_there(&folder.join(path.file_name().unwrap_or_default()))).map(|one| one.1).sum();
+    }
+    #[cfg(windows)]
+    return shell::still_there(gone);
+    #[cfg(not(windows))]
+    0
 }
 
 #[cfg(windows)]
@@ -43,6 +141,15 @@ fn room(_: &Path) -> Option<u64> {
 /// Delete files, into the bin with `bin`; those that could not be (a program holds them) are given
 /// back.
 pub fn delete(paths: &[PathBuf], bin: bool) -> Vec<PathBuf> {
+    let at = SystemTime::now();
+    let sizes: Vec<u64> = if bin { paths.iter().map(|path| size_of(path)).collect() } else { Vec::new() };
+    let left = put(paths, bin);
+    let gone = paths.iter().zip(sizes).filter(|(path, _)| !left.contains(path)).map(|(path, bytes)| Lately { path: path.clone(), bytes, at });
+    lately().extend(gone);
+    left
+}
+
+fn put(paths: &[PathBuf], bin: bool) -> Vec<PathBuf> {
     if let Some(folder) = stand_in().filter(|_| bin) {
         let _ = std::fs::create_dir_all(&folder);
         for path in paths {
@@ -50,6 +157,10 @@ pub fn delete(paths: &[PathBuf], bin: bool) -> Vec<PathBuf> {
             if place.is_dir() {
                 // An older folder of that name (a comic) makes room: the bin takes both.
                 let _ = std::fs::rename(&place, folder.join(crate::new_id()));
+            } else if is_there(path) {
+                // Deleted and brought back by its second name, it is the same file still: on Linux a
+                // rename onto it does nothing and says it did.
+                let _ = std::fs::remove_file(&place);
             }
             let _ = std::fs::rename(path, place);
         }
@@ -88,7 +199,9 @@ pub fn delete_folder(folder: &Path, bin: bool) -> bool {
 /// Files `delete` put into the bin at `since` or later, back where they were; the ones that could not
 /// be are given back: the bin was emptied, or something else has the name now.
 pub fn bring_back(paths: &[PathBuf], since: std::time::SystemTime) -> Vec<PathBuf> {
-    paths.iter().filter(|path| is_there(path) || !came_back(path, since)).cloned().collect()
+    let left: Vec<PathBuf> = paths.iter().filter(|path| is_there(path) || !came_back(path, since)).cloned().collect();
+    lately().retain(|one| !paths.contains(&one.path) || left.contains(&one.path));
+    left
 }
 
 fn came_back(path: &Path, since: std::time::SystemTime) -> bool {
@@ -141,6 +254,7 @@ mod shell {
         fn GetVolumePathNameW(path: *const u16, root: *mut u16, length: u32) -> i32;
         fn GetVolumeNameForVolumeMountPointW(root: *const u16, name: *mut u16, length: u32) -> i32;
         fn GetDriveTypeW(root: *const u16) -> u32;
+        fn GetDiskFreeSpaceExW(folder: *const u16, free: *mut u64, total: *mut u64, all_free: *mut u64) -> i32;
     }
     const FIXED: u32 = 3;
 
@@ -148,6 +262,7 @@ mod shell {
     pub fn room(path: &Path) -> Option<u64> {
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
         let (mut root, mut name) = ([0u16; 1024], [0u16; 64]);
+        let mut whole = 0u64;
         // SAFETY: each text ends with a zero, each place is as long as it is said to be, and all outlive the calls.
         let (fixed, named) = unsafe {
             if GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), 1024) == 0 {
@@ -162,11 +277,72 @@ mod shell {
         let name = String::from_utf16_lossy(&name);
         let volume = name.get(name.find('{')?..=name.find('}')?).filter(|_| named)?;
         let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{volume}");
-        let kept = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(key).ok()?;
-        if kept.get_value::<u32, _>("NukeOnDelete").is_ok_and(|on| on != 0) {
+        let kept = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(key).ok();
+        if kept.as_ref().is_some_and(|kept| kept.get_value::<u32, _>("NukeOnDelete").is_ok_and(|on| on != 0)) {
             return Some(0);
         }
-        kept.get_value::<u32, _>("MaxCapacity").ok().map(|megabytes| u64::from(megabytes) << 20)
+        if let Some(megabytes) = kept.and_then(|kept| kept.get_value::<u32, _>("MaxCapacity").ok()) {
+            return Some(u64::from(megabytes) << 20);
+        }
+        // Written down only once the bin of that disk was used or looked at.
+        // SAFETY: the text ends with a zero and outlives the call; the two places not wanted may be null.
+        let told = unsafe { GetDiskFreeSpaceExW(root.as_ptr(), std::ptr::null_mut(), &mut whole, std::ptr::null_mut()) } != 0;
+        told.then(|| usual(whole))
+    }
+
+    /// What Windows gives the bin of a disk of this size until the user says otherwise: a tenth of the
+    /// first 40 GB and a twentieth of the rest.
+    pub fn usual(disk: u64) -> u64 {
+        let first = disk.min(40 << 30);
+        first / 10 + (disk - first) / 20
+    }
+
+    /// The top of the disk a path is on.
+    pub fn root_of(path: &Path) -> Option<String> {
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let mut root = [0u16; 1024];
+        // SAFETY: the text ends with a zero, the place is as long as it is said to be, and both outlive the call.
+        let told = unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), 1024) } != 0;
+        told.then(|| String::from_utf16_lossy(&root[..root.iter().position(|unit| *unit == 0).unwrap_or(0)]))
+    }
+
+    /// One thing in a bin: the path it had, in small letters, when it went, the file and the note of it.
+    struct Binned {
+        from: String,
+        at: u64,
+        kept: PathBuf,
+        note: PathBuf,
+    }
+
+    /// The disk's bin is a folder: `$Recycle.Bin\<user>\$Rxxxxxx.ext` is the file and `$Ixxxxxx.ext`
+    /// the note of it. What is noted there and lies there yet; that of other users cannot be read.
+    fn lying(root: &str) -> Vec<Binned> {
+        let users = std::fs::read_dir(Path::new(root).join("$Recycle.Bin")).into_iter().flatten().flatten();
+        users.filter_map(|user| std::fs::read_dir(user.path()).ok()).flatten().flatten().filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let rest = name.strip_prefix("$I")?;
+            let (from, at) = std::fs::read(entry.path()).ok().and_then(|note| told(&note))?;
+            let kept = entry.path().with_file_name(format!("$R{rest}"));
+            kept.exists().then(|| Binned { from: from.to_lowercase(), at, kept, note: entry.path() })
+        }).collect()
+    }
+
+    /// A path as the bin notes it, in small letters, and a time as it does. The clock of the file
+    /// system may stand a little behind.
+    fn noted(path: &Path, at: std::time::SystemTime) -> (String, u64) {
+        let at = at.duration_since(std::time::SystemTime::UNIX_EPOCH).map_or(0, |at| at.as_nanos() as u64 / 100 + TO_1970).saturating_sub(20_000_000);
+        (path.to_string_lossy().replace('/', "\\").to_lowercase(), at)
+    }
+
+    pub fn still_there(gone: &[(PathBuf, u64, std::time::SystemTime)]) -> u64 {
+        let Some(root) = gone.first().and_then(|(path, ..)| root_of(path)) else { return 0 };
+        let mut all: std::collections::HashMap<String, Vec<u64>> = std::collections::HashMap::new();
+        lying(&root).into_iter().for_each(|one| all.entry(one.from).or_default().push(one.at));
+        gone.iter().filter(|(path, _, at)| {
+            let (from, since) = noted(path, *at);
+            // Each note stands for one deletion: a file deleted twice lies there twice.
+            all.get_mut(&from).and_then(|times| times.iter().position(|at| *at >= since).map(|found| times.swap_remove(found))).is_some()
+        }).map(|one| one.1).sum()
     }
 
     /// 1601, where Windows counts its hundreds of nanoseconds from, to 1970.
@@ -185,35 +361,15 @@ mod shell {
         Some((String::from_utf16(&units).ok()?, number(16)?))
     }
 
-    /// The disk's bin is a folder: `$Recycle.Bin\<user>\$Rxxxxxx.ext` is the file and `$Ixxxxxx.ext`
-    /// the note of it. The newest of this path deleted since then is renamed back, as Explorer does.
+    /// The newest of this path deleted since then is renamed back, as Explorer does.
     pub fn bring_back(path: &Path, since: std::time::SystemTime) -> bool {
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-        let mut root = [0u16; 1024];
-        // SAFETY: the text ends with a zero, the place is as long as it is said to be, and both outlive the call.
-        if unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), 1024) } == 0 {
-            return false;
-        }
-        let root = String::from_utf16_lossy(&root[..root.iter().position(|unit| *unit == 0).unwrap_or(0)]);
-        // The clock of the file system may stand a little behind.
-        let since = since.duration_since(std::time::SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_nanos() as u64 / 100 + TO_1970).saturating_sub(20_000_000);
-        let wanted = path.to_string_lossy().replace('/', "\\").to_lowercase();
-        // Those of other users of the machine cannot be read.
-        let users = std::fs::read_dir(Path::new(&root).join("$Recycle.Bin")).into_iter().flatten().flatten();
-        let mut found: Option<(u64, PathBuf, PathBuf)> = None;
-        for entry in users.filter_map(|user| std::fs::read_dir(user.path()).ok()).flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let Some(rest) = name.strip_prefix("$I") else { continue };
-            let Some((from, at)) = std::fs::read(entry.path()).ok().and_then(|note| told(&note)) else { continue };
-            let kept = entry.path().with_file_name(format!("$R{rest}"));
-            if from.to_lowercase() == wanted && at >= since && kept.is_file() && found.as_ref().is_none_or(|(before, ..)| at > *before) {
-                found = Some((at, kept, entry.path()));
-            }
-        }
-        let Some((_, kept, note)) = found else { return false };
-        let back = std::fs::rename(kept, path).is_ok();
+        let Some(root) = root_of(path) else { return false };
+        let (wanted, since) = noted(path, since);
+        let found = lying(&root).into_iter().filter(|one| one.from == wanted && one.at >= since && one.kept.is_file()).max_by_key(|one| one.at);
+        let Some(found) = found else { return false };
+        let back = std::fs::rename(found.kept, path).is_ok();
         if back {
-            let _ = std::fs::remove_file(note);
+            let _ = std::fs::remove_file(found.note);
         }
         back
     }
@@ -250,6 +406,39 @@ mod tests {
     fn a_disk_without_a_bin_takes_nothing() {
         assert_eq!(shell::room(Path::new(r"\\127.0.0.1\none\a.safetensors")), Some(0));
         assert_ne!(shell::room(&std::env::temp_dir()), Some(0));
+    }
+
+    /// [MODEL-100] Where Windows has not written down yet what the bin of a disk takes.
+    #[cfg(windows)]
+    #[test]
+    fn what_a_bin_takes_until_it_is_written_down() {
+        for (disk, megabytes) in [(812_418_854_912, 40787), (1_000_186_310_656, 49740), (1_187_752_439_808, 58684), (10 << 30, 1024)] {
+            assert_eq!(shell::usual(disk) >> 20, megabytes);
+        }
+    }
+
+    /// [MODEL-101] What was put into the bin a moment ago is known to lie there, until it is brought back.
+    #[cfg(windows)]
+    #[test]
+    fn what_lies_in_the_bin_yet_is_told() {
+        let folder = std::env::temp_dir().join(format!("nyxd-lying-{}", crate::new_id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = crate::models::realpath(&folder).unwrap().join("лежит.safetensors");
+        let one = std::slice::from_ref(&path);
+        std::fs::write(&path, b"seven b").unwrap();
+        if takes(one) {
+            let began = SystemTime::now();
+            let gone = [(path.clone(), 7, began)];
+            assert_eq!(shell::still_there(&gone), 0);
+            assert!(delete(one, true).is_empty());
+            assert_eq!(shell::still_there(&gone), 7);
+            assert_eq!(shell::still_there(&[gone[0].clone(), gone[0].clone()]), 7, "one note is one deletion");
+            assert!(lately().iter().any(|one| one.path == path && one.bytes == 7));
+            assert!(bring_back(one, began).is_empty());
+            assert_eq!(shell::still_there(&gone), 0);
+            assert!(!lately().iter().any(|one| one.path == path));
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     /// [MODEL-057] The bin's note of a file, as Windows 10 and as the ones before it write it.

@@ -405,6 +405,7 @@ class Works(object):
         self.host = host
         self.folder = folder or DATA_DIR
         self._folders_lock, self._folders_stamp = threading.Lock(), 0  # connect_folders
+        self._folders, self._folders_there, self._folders_next = {}, set(), 0.0
         styles = styles or STYLES_DIR
         # Add-ons: folders of data (packs, LUTs, fonts, presets, recipes) switched on (addons.py).
         # The add-ons are the app's server's (addon_store.rs): it tells this engine when they
@@ -413,7 +414,7 @@ class Works(object):
         self.templates = mockups.Templates(self.addons.mockup_folders)
         # The packs of NyxDiffusion's own folder come before the host's, the add-ons' after.
         self.cards = Cards(lambda: csv_files(styles) + list(host.style_files()) + self.addons.card_files())
-        self.library = Library(self.folder)
+        self.library = Library(self.folder, prune=jobs_module.SERVER is None)
         self.library.card_of = self.cards.get
         # A picture per card for Compose's tiles: chosen, made for it, or Style Grid's (card_pictures.py).
         self.card_pictures = CardPictures(os.path.join(self.folder, "card_pictures"), StyleGrid(host.stylegrid))
@@ -446,6 +447,8 @@ class Works(object):
         # engine on its own keeps them itself.
         if isinstance(self.queue, ServerQueue):
             self.library.keeper = self.queue.hand
+        else:
+            self.library.needed = self.queue.in_use
         # Adjust: looks of their own, and the smaller copies a preview is worked out on.
         self.looks = adjust.Looks(os.path.join(self.folder, "looks.json"), self._addon_looks)
         # LUTs taken in (.cube files): a LUT step names one by id and is looked up here.
@@ -654,7 +657,8 @@ class Works(object):
         by_path = {}
         for entry in entries:
             mine = self.model_notes.find("checkpoints", entry["file"], entry.get("sha256") or "")
-            by_path[entry["file"].replace("\\", "/").lower()] = (entry, mine)
+            # Of one name in two folders the first is the one that is loaded.
+            by_path.setdefault(entry["file"].replace("\\", "/").lower(), (entry, mine))
         if not by_path:
             return {}
         by_name = {}
@@ -1340,27 +1344,36 @@ class Works(object):
     def connect_folders(self):
         """The model folders of other programs the user connected (`model-folders.json`, written by
         the server's transfer.rs: {program: {kind: [folder, ...]}}), told to the host when the file
-        has changed."""
+        has changed, or when one of them came or went with its disk."""
         path = os.path.join(self.folder, "model-folders.json")
         try:
             stamp = os.stat(path).st_mtime_ns
         except OSError:
             stamp = 0
         with self._folders_lock:
-            if stamp == self._folders_stamp:
+            began = time.monotonic()
+            same = stamp == self._folders_stamp
+            if same and began < self._folders_next:
                 return
-            folders = {}  # type: Dict[str, List[str]]
-            try:
-                if stamp:
-                    with open(path, encoding="utf-8") as handle:
-                        kept = json.load(handle)
-                    for kinds in kept.values():
-                        for kind, listed in kinds.items():
-                            folders.setdefault(str(kind), []).extend(str(folder) for folder in listed)
-            except (OSError, ValueError, AttributeError, TypeError):
-                return  # half written or not ours: what is connected stays
+            folders = self._folders
+            if not same:
+                folders = {}  # type: Dict[str, List[str]]
+                try:
+                    if stamp:
+                        with open(path, encoding="utf-8") as handle:
+                            kept = json.load(handle)
+                        for kinds in kept.values():
+                            for kind, listed in kinds.items():
+                                folders.setdefault(str(kind), []).extend(str(folder) for folder in listed)
+                except (OSError, ValueError, AttributeError, TypeError):
+                    return  # half written or not ours: what is connected stays
+            there = set((kind, folder) for kind, listed in folders.items() for folder in listed if os.path.isdir(folder))
+            # A disk of the network that is away is long in saying so: not asked at every step.
+            self._folders_next = time.monotonic() + 20 * (time.monotonic() - began)
+            if same and there == self._folders_there:
+                return
             self.host.connect_folders(folders)
-            self._folders_stamp = stamp
+            self._folders, self._folders_there, self._folders_stamp = folders, there, stamp
 
     def host_facts(self):
         # type: () -> Dict[str, Any]
@@ -2045,8 +2058,7 @@ class Works(object):
                 if record is not None and source != picture_id:
                     record = self._as_source(record, job)
                 if record is None or image is None:
-                    job.done += 1  # deleted since it was asked for: nothing to finish
-                    continue
+                    raise RuntimeError("The picture is gone from the library.")
                 self.live.begin(1, source=picture_id, interrupt=self.host.interrupt)
                 try:
                     self._finish_one(job, picture_id, record, image, asked, finished, source)
@@ -5030,7 +5042,7 @@ class Works(object):
             # One pass a spot, each on what the one before drew, with a seed of its own.
             out, infotext = larger, ""
             for number, spot in enumerate(spots):
-                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), sheet, dict(how, seed=seeds.after(how["seed"], 1000 * number)))
+                drawn, infotext = self.host.repaint(out, canvas.spot_mask(out.size, spot), sheet, dict(how, seed=seeds.after(how["seed"], 1000 * number), padding=canvas.sight(out.size, spot)))
                 out = canvas.blend_in(out, drawn, spot)
                 if job.stop:
                     return  # given up half-way: not kept
@@ -6004,7 +6016,7 @@ def lettering_routes(lettering, works):
         ("POST", "/letter/page/compose", "json", lettering.answer_page_compose),
         ("POST", "/letter/page/place", "json", lettering.answer_page_place),
         ("POST", "/letter/page/export", "json", export),
-        ("POST", "/letter/page/load", "json", lambda body: lettering.answer_page_load(body, pages_root)),
+        ("POST", "/letter/page/load", "json", lambda body: comic_pages.load(lettering, body or {}, pages_root)),
         ("GET", "/letter/page/specs", "json", here_only(lambda query: lettering.answer_page_specs(query.get("folder", "")))),
         ("POST", "/letter/page/import", "json", here_only(lettering.answer_page_import)),
         ("POST", "/letter/page/open", "json", lambda body: lettering.answer_page_open(dict(body, path=of_now(body.get("path"))), folders())),

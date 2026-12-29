@@ -29,6 +29,7 @@ FORMAT = re.compile(r"\{[a-z_0-9]*(?:![rs])?(?::[^{}]*)?\}")
 # of another program's settings, what is asked of a model. Translated, they would break.
 DATA = {
     "Made with NyxDiffusion.",
+    "NyxDiffusion (+https://github.com/KazeKaze93/nyxdiffusion)",
     "Negative prompt:",
     "LoRAs baked in:",
     "The person is the one in the reference image.",
@@ -45,7 +46,7 @@ VENDORED = ("preprocess",)
 TOLD = ("outfit.py",)
 # SQL said to the library's database, not to a person.
 SQL = re.compile(r"^(SELECT|INSERT|UPDATE|DELETE|PRAGMA|CREATE|DROP|ALTER|WITH|VACUUM) ")
-CODE = re.compile(r"[\\/]{2}|\w+\(\)|<[a-z]+>|\btraceback\b|^\[|=\s*%|\w+\.\w+\(", re.I)
+CODE = re.compile(r"(?<!:)[\\/]{2}|\w+\(\)|<[a-z]+>|\btraceback\b|^\[|=\s*%|\w+\.\w+\(", re.I)
 
 
 def _docstrings(tree):
@@ -77,8 +78,10 @@ def placeholders(text):
 
 
 # What the app's server says: any sentence given as a value there (`"error": "…"`, `format!("…")`,
-# `refuse("…".into())`), whatever carries it to the page.
-RUST_SENTENCE = re.compile(r'(?:\(|,|=>|:|\{|return)\s*"((?:[^"\\\n]|\\.)*)"')
+# `refuse("…".into())`, `const NO: &str = "…"`, `|_| "…"`, one on a line of its own), whatever carries
+# it to the page. A line marked `// told to a model` holds words for a model (ui/scripts/strings.mjs
+# leaves it out too).
+RUST_SENTENCE = re.compile(r'(?:^|=|\(|,|=>|:|\{|\||return)\s*"((?:[^"\\\n]|\\.)*)"', re.M)
 # Words of the server told to a model, not to a person.
 RUST_TOLD = ("character_sheet.rs",)
 # Sentences of one source said about several sites. Each site gets its own: a pattern that opens
@@ -97,6 +100,7 @@ def rust_errors():
         if name.endswith(".rs"):
             with io.open(path, encoding="utf-8") as handle:
                 source = handle.read().split("#[cfg(test)]")[0]
+            source = "\n".join(line for line in source.split("\n") if "// told to a model" not in line)
             for text in RUST_SENTENCE.findall(source):
                 text = text.replace('\\"', '"')
                 if text.startswith("{name} ") and name in RUST_SITES and text.endswith(".") and not text.endswith((" refused.", " 416.")):

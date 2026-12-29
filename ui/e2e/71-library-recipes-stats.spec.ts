@@ -423,3 +423,107 @@ test('[RECIPE-026] Undo after Use of a recipe gives back the whole form: checkpo
   const mixed = await form()
   expect(mixed.whole).toMatchObject({ prompt: 'mine by now', width: 640, model: other, regions: { ratios: [1, 2] } })
 })
+
+test('[RECIPE-027] Undo after Use of a recipe with a LoRA takes that LoRA away again, and brings back the one of before', async ({ page, request }) => {
+  await open(page)
+  await goTo(page, 'Generate')
+  const words = page.locator('aside').getByLabel('Prompt', { exact: true })
+  const chips = page.locator('aside').getByRole('region', { name: 'Styles and LoRAs' })
+  const made = await request.post('/nyxdiffusion/recipes/save', { data: { name: 'With a LoRA', note: '', request: { prompt: 'a field at dusk, <lora:detail_slider:0.8>', negative: 'fog', model: '', steps: 21, width: 640, height: 640, cards: [] } } })
+  expect(made.ok()).toBe(true)
+  const use = async () => {
+    await goTo(page, 'Recipes')
+    await card(page, 'With a LoRA').getByRole('button', { name: 'Use', exact: true }).click()
+    await expect(notice(page)).toContainText('from the recipe “With a LoRA”')
+    await expect(words).toHaveValue(/a field at dusk, <lora:detail_slider:0\.8>/)
+    await expect(chips).toContainText('detail_slider')
+  }
+  const undo = () => notice(page).getByRole('button', { name: 'Undo' }).click()
+
+  await words.fill('a jug')
+  await use()
+  await undo()
+  await expect(words).toHaveValue('a jug')
+  await expect(chips.getByText('detail_slider')).toHaveCount(0)
+
+  // A LoRA of one's own comes back, the one of the recipe goes.
+  await words.fill('a jug, <lora:pony_look:0.5>')
+  await words.blur()
+  await expect(chips).toContainText('pony_look')
+  const before = await words.inputValue()
+  await use()
+  await undo()
+  await expect(words).toHaveValue(before)
+  await expect(chips.getByText('detail_slider')).toHaveCount(0)
+  await expect(chips).toContainText('pony_look')
+
+  // What was typed since stays, the LoRA of the recipe goes all the same.
+  await words.fill('a jug')
+  await use()
+  await words.press('Control+End')
+  await words.pressSequentially(', a bell')
+  await undo()
+  await expect(words).toHaveValue('a jug, a bell')
+  await expect(chips.getByText('detail_slider')).toHaveCount(0)
+})
+
+test('[LIB-044] pictures made while the library is open come into it; further down the list stays as it is', async ({ page, request }) => {
+  for (let at = 0; at < 6; at++) await makeSheet(request, `before the kites ${at}`, 8)
+  await open(page)
+  await goTo(page, 'Library')
+  const list = page.locator('[data-found]')
+  await expect(list.first()).toBeVisible()
+  const ends = async () => {
+    await settled(request)
+    return (await sheets(request))[0].pictures[0].id
+  }
+  // Asked for from this page, so that the page hears of its end, and the library opened before it.
+  const make = async (words: string) => {
+    await goTo(page, 'Generate')
+    await page.locator('aside').getByLabel('Prompt', { exact: true }).fill(words)
+    await page.locator('aside [aria-label="Batch count"]').fill('4')
+    await page.locator('aside').getByRole('button', { name: /^(Generate|Add) ?/ }).last().click()
+    await goTo(page, 'Library')
+    await expect(list.first()).toBeVisible()
+  }
+  await make('a kite at the top')
+  const first = await ends()
+  await expect(page.locator(`[data-found="${first}"]`)).toBeVisible()
+  expect(await list.evaluateAll((all) => new Set(all.map((one) => one.getAttribute('data-found'))).size === all.length)).toBe(true)
+
+  await make('a kite further down')
+  await list.first().evaluate((one) => {
+    let box = one.parentElement!
+    while (box.scrollHeight <= box.clientHeight + 10 || getComputedStyle(box).overflowY === 'visible') box = box.parentElement!
+    box.scrollTop = 400
+  })
+  const top = () => page.locator(`[data-found="${first}"]`).evaluate((one) => Math.round(one.getBoundingClientRect().top))
+  await page.waitForTimeout(200)
+  const was = await top()
+  await ends()
+  await page.waitForTimeout(1500) // nothing is to happen: time for it to happen wrongly
+  expect(await top()).toBe(was)
+})
+
+test('[LIB-045] with more batches than the page lists, a batch of one picture comes into the open library too', async ({ page, request }) => {
+  for (let at = 0; at < 14; at++) await makeSheet(request, `one lantern ${at}`, 1)
+  const kept = await sheets(request)
+  // Of one each, so the number of pictures stays; a pinned batch of another test may stand after them.
+  expect(kept.slice(0, 12).map((sheet) => sheet.pictures.length)).toEqual(Array(12).fill(1))
+  let newest = kept[0].id
+  await open(page)
+  for (const words of ['a lantern lit', 'a second lantern lit']) {
+    await goTo(page, 'Generate')
+    await page.locator('aside').getByLabel('Prompt', { exact: true }).fill(words)
+    await page.locator('aside [aria-label="Batch count"]').fill('1')
+    // Variants of a picture go first, so that the library is open before it is made.
+    expect((await request.post('/nyxdiffusion/fix/redraw', { data: { id: kept[0].pictures[0].id, prompt: 'a lantern', strength: 0.5, count: 8, seed: -1 } })).ok()).toBe(true)
+    await page.locator('aside').getByRole('button', { name: /^(Generate|Add) ?/ }).last().click()
+    await goTo(page, 'Library')
+    await expect(page.locator('[data-found]').first()).toBeVisible()
+    expect((await sheets(request))[0].id).toBe(newest) // not made yet
+    await settled(request)
+    newest = (await sheets(request))[0].id
+    await expect(page.locator(`[data-found="${(await sheets(request))[0].pictures[0].id}"]`)).toBeVisible()
+  }
+})

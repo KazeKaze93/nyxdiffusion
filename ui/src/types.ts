@@ -189,6 +189,8 @@ export interface ModelEntry {
   name: string
   /** The file inside its folder of the host, as `models/note` takes it. */
   file: string
+  /** Where it lies: of two folders with a file of that name, the one that is used. */
+  path?: string
   folder: string
   size: number
   modified: number
@@ -1384,7 +1386,7 @@ export interface Job {
   height?: number
   /** It failed, and something else was asked for since. */
   passed?: boolean
-  /** It tries a merge of the Merge station. */
+  /** It is the Merge station's: a batch on a merge not saved, or a comparison (`matrix`). */
   tries?: boolean
 }
 
@@ -1554,7 +1556,8 @@ export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'fa
 /** The folder of models of the set-up, and those added in Settings. */
 export interface ModelFolders {
   folder: string
-  added: { folder: string; there: boolean; kinds: { kind: string; models: number }[] }[]
+  /** `hidden`: models that are not listed, as a folder before has the same name. */
+  added: { folder: string; there: boolean; kinds: { kind: string; models: number }[]; hidden?: number }[]
 }
 /** What a folder has that may be added: `layout` '' has no program's names, `kind` is what its own name says. */
 export interface ModelFoldersLook {
@@ -1587,6 +1590,10 @@ export interface KitFile {
   /** Under a name of the person's own; the other whole sets that use it. Neither is deleted with the set. */
   own?: boolean
   users?: KitId[]
+  /** In a folder of another program: used, never deleted with the set. */
+  theirs?: boolean
+  /** Outside the program's own folder, where others may read it too. */
+  shared?: boolean
 }
 
 /** What is said of a generative model before it is fetched, from its own page or from what was measured here. */

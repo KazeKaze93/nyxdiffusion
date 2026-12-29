@@ -292,12 +292,15 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
     let data_folder = config.data.clone();
     let downloads = config.downloads.clone();
+    kits::begin(&data_folder);
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, page_settings, looks, recipes, handouts: Default::default(), host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), folders: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), own_styles: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
         copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default(), shelf: Default::default(), takes: Default::default() };
+    let line = shared.line.clone();
+    shared.library.ask_in_use(Box::new(move || line.in_use()));
     library::clear_aside(&data_folder);
     comics::clear_aside(&data_folder);
     let asker = shared.clone();
@@ -519,10 +522,13 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/kits/folder"), axum::routing::post(kits_folder))
         .route(&format!("{PREFIX}/kits/check"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_check)))
         .route(&format!("{PREFIX}/kits/remove"), axum::routing::post(|State(shared): State<Shared>, body| {
-            let data = shared.config.data.clone();
-            kits_files(State(shared), body, move |facts, given| kits::answer_remove(facts, given, &data))
+            let (config, shelf) = (shared.config.clone(), shared.shelf.clone());
+            kits_files(State(shared), body, move |facts, given| kits::answer_remove(facts, given, &kits::Places::new(&config.root, &config.data, facts), &shelf))
         }))
-        .route(&format!("{PREFIX}/kits/mend"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_mend)))
+        .route(&format!("{PREFIX}/kits/mend"), axum::routing::post(|State(shared): State<Shared>, body| {
+            let config = shared.config.clone();
+            kits_files(State(shared), body, move |facts, given| kits::answer_mend(facts, given, &kits::Places::new(&config.root, &config.data, facts)))
+        }))
         .route(&format!("{PREFIX}/kits/plan"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_plan)))
         .route(&format!("{PREFIX}/kits/stop"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_stop)))
         .route(&format!("{PREFIX}/kits/forget"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_forget)))
@@ -1266,14 +1272,16 @@ async fn letter_kept(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
     let id = card_answers::query_of(pairs).remove("id").unwrap_or_default();
     let answer = ask_library(&shared, move |library, _| Ok(library.record(&id)?.map(|_| lettered::read(library.folder(), &id)))).await;
     match answer {
+        Ok(Some(Err(lettered::Unread::Held))) => answered(503, json!({"error": "What is lettered on this picture could not be read: another program is using its file. Open the picture again in a moment."})),
         Ok(Some(kept)) => answered(200, json!({"damaged": kept.is_err(), "kept": kept.unwrap_or(None)})),
         Ok(None) => answered(404, json!({"error": "That picture is not in the library."})),
         Err(response) => response,
     }
 }
 
-/// POST /letter/kept {id, at, kept}: keeps what is lettered on a picture beside it, null for
-/// nothing. `at` is when it was lettered, in ms: what is there and newer stays.
+/// POST /letter/kept {id, at, kept, mine}: keeps what is lettered on a picture beside it, null for
+/// nothing. `at` is when it was lettered, in ms: what is there and newer stays. `mine`: the copies
+/// that window knows, by their `at`; another one there is not written over, and the answer is 409.
 async fn letter_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let mut given = object_of(&body);
     let id = importing::text_or_empty(given.get("id"));
@@ -1283,9 +1291,11 @@ async fn letter_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
         _ => return answered(400, json!({"error": "There is nothing to keep."})),
     };
     let at = given.get("at").and_then(Value::as_f64).unwrap_or(0.0);
-    let answer = ask_library(&shared, move |library, _| Ok(library.record(&id)?.map(|_| lettered::keep(library.folder(), &id, at, kept.as_ref())))).await;
+    let mine: Option<Vec<f64>> = given.get("mine").and_then(Value::as_array).map(|known| known.iter().filter_map(Value::as_f64).collect());
+    let answer = ask_library(&shared, move |library, _| Ok(library.record(&id)?.map(|_| lettered::keep(library.folder(), &id, at, kept.as_ref(), mine.as_deref())))).await;
     match answer {
-        Ok(Some(Ok(()))) => answered(200, json!({})),
+        Ok(Some(Ok(true))) => answered(200, json!({})),
+        Ok(Some(Ok(false))) => answered(409, json!({"error": "This picture was lettered in another window meanwhile."})),
         Ok(Some(Err(_))) => {
             let (status, why) = py::not_saved();
             answered(status, why)
@@ -2393,7 +2403,7 @@ async fn kits_list(State(shared): State<Shared>) -> Response {
         Ok(facts) => facts,
         Err(response) => return response,
     };
-    answered(200, on_files(move || kits::answer_list(&facts, &shared.config.data)).await)
+    answered(200, on_files(move || kits::answer_list(&facts, &kits::Places::new(&shared.config.root, &shared.config.data, &facts))).await)
 }
 
 async fn kits_install(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
@@ -2643,7 +2653,7 @@ async fn tell_model(shared: &Shared, path: std::path::PathBuf, kind: String) -> 
     let belongs = match told["kind"].as_str() {
         Some(other) if !other.is_empty() && other != kind => {
             let facts = facts_of(shared).await;
-            facts.ok().and_then(|facts| models::download_folders_of(&facts, other).into_iter().next()).map(|folder| (other.to_string(), std::path::PathBuf::from(folder)))
+            facts.ok().and_then(|facts| models::download_folder(&facts, &shared.config.data, other)).map(|folder| (other.to_string(), folder))
         }
         _ => None,
     };

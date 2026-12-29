@@ -407,8 +407,7 @@ pub fn short_words_painted(light: &Light, strokes: &[Stroke]) -> String {
 /// reference, so the model is asked to make that light believable, not to invent one.
 pub fn words(light: &Light) -> String {
     let around = if light.ambient <= 25.0 { " The rest of the picture is dark." } else { "" };
-    // Said to a model, in English, never translated: the page's strings script does not take it.
-    const ASK: &str = "Make the lighting look natural and believable, as it is lit now:";
+    const ASK: &str = "Make the lighting look natural and believable, as it is lit now:"; // told to a model, in English, never translated
     let each: Vec<String> = light
         .all()
         .iter()

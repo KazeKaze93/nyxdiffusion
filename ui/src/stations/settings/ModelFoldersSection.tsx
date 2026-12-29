@@ -128,6 +128,7 @@ export function ModelFoldersSection() {
                   <span className={one.there ? 'text-xs tabular-nums text-muted-foreground' : 'text-xs text-warning'}>
                     {one.there ? countLine(one.kinds) || t('No models in it') : t('Not there now. Its models come back when the disk is connected.')}
                   </span>
+                  {!!one.hidden && <span className="text-xs text-muted-foreground">{t('{0} {0|model is|models are} left out: a folder read before has the same {0|name|names}.', one.hidden)}</span>}
                 </div>
                 <Button variant="outline" size="sm" className="shrink-0" aria-label={t('Take off {0}', one.folder)} title={t('Its models are no longer listed here; the files stay where they are.')} onClick={() => void takeOff(one.folder)}>{t('Take off')}</Button>
               </li>

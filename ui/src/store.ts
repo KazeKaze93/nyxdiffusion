@@ -955,10 +955,16 @@ export const useStore = create<State>((write, get, store) => {
   // Whoever sets the request, its words and its chips are of one piece (lib/requestWords.ts).
   const words = keeper(() => get()?.request ?? null, (request) => write({ request }), { triggers: triggersByName, nameOf: (name) => loraNameOf(arriving ?? get().options)(name) })
   let arriving: Options | null | undefined
+  /** What became of a request once it was set: the LoRA tags of its words are chips then. */
+  const kept = new WeakMap<SheetRequest, SheetRequest>()
   const set: typeof write = (partial) => {
     const change = typeof partial === 'function' ? partial(get()) : partial
     arriving = change.options
-    write(change.request && change.request !== get().request ? { ...change, request: words.settled(change.request) } : change)
+    if (change.request && change.request !== get().request) {
+      const request = words.settled(change.request)
+      kept.set(change.request, request)
+      write({ ...change, request })
+    } else write(change)
     arriving = undefined
     if (change.models?.loras) words.again()
   }
@@ -1174,7 +1180,7 @@ export const useStore = create<State>((write, get, store) => {
   /** Undo of a change of the request, from `was` to what it is once the change is made. */
   const undoing = (was: SheetRequest, made: SheetRequest) => () => {
     const now = get().request
-    if (now) set({ request: takenBack(now, was, made), notice: '', noticeUndo: null })
+    if (now) set({ request: takenBack(now, was, kept.get(made) ?? made), notice: '', noticeUndo: null })
   }
 
   /** A job was asked for: show it at once and start watching. */
@@ -1201,9 +1207,11 @@ export const useStore = create<State>((write, get, store) => {
   }
 
   /** A sheet asked for on this page: the results go to it, and are shown at once unless the
-   * person works in another station (a picture asked for from the large view over it). */
-  const startedHere = (job: Job, show = true) => {
-    if (show) get().showResults()
+   * person works in another station (a picture asked for from the large view over it, or `from`
+   * left before the engine answered). */
+  const startedHere = async (asked: Promise<{ job: Job }>, { show = true, from = get().station } = {}) => {
+    const { job } = await asked
+    if (show && get().station === from) get().showResults()
     else get().setMiddle('results')
     set({ toSheet: job.sheet ?? '' })
     started(job)
@@ -1645,17 +1653,19 @@ ${one.name}`, one])) } }))
       get().takeTags()
     },
     repeatSheet: async (id) => {
+      const from = get().station
       const made = await formOf(id)
       if (!made) return
       // Without a part of it, it would be another picture under the same name: said, not made.
       if (made.missing.length) return set({ error: t('This batch cannot be generated again. No longer here: {0}.', made.missing.join(', ')), notice: '' })
       try {
-        startedHere((await api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, seed: -1 }), get().early, get().turbo)).job)
+        await startedHere(api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, seed: -1 }), get().early, get().turbo), { from })
       } catch (error) {
         fail(error)
       }
     },
     batchFromPicked: async (id, most) => {
+      const from = get().station
       const picked = get().sheets.find((one) => one.id === id)?.pictures.filter((picture) => picture.picked) ?? []
       const made = await formOf(id)
       if (!made || !picked.length) return
@@ -1668,7 +1678,7 @@ ${one.name}`, one])) } }))
           set({ refCards: cards })
           if (!refs.some((pick) => pick.id === card.id)) refs.push({ id: card.id, ...PICKED })
         }
-        startedHere((await api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, refs, seed: -1 }), get().early, get().turbo)).job)
+        await startedHere(api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, refs, seed: -1 }), get().early, get().turbo), { from })
       } catch (error) {
         fail(error)
       }
@@ -2004,7 +2014,7 @@ ${one.name}`, one])) } }))
         const run = () => {
           const { request: held } = get()
           const back = (Object.keys(beside) as (keyof typeof beside)[]).filter((key) => get()[key] === beside[key]).map((key) => [key, now[key]])
-          set({ ...Object.fromEntries(back), ...(held && now.request ? { request: takenBack(held, now.request, made) } : {}), notice: '', noticeUndo: null })
+          set({ ...Object.fromEntries(back), ...(held && now.request ? { request: takenBack(held, now.request, kept.get(made) ?? made) } : {}), notice: '', noticeUndo: null })
         }
         const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), ...notes].join(' ')
         set({ request: made, ...beside, station: 'compose', error: '', notice, noticeUndo: now.request ? { notice, run } : null })
@@ -2320,7 +2330,7 @@ ${one.name}`, one])) } }))
       const blocked = requestBlock(get())
       if (blocked) return set({ error: blocked, notice: '' })
       try {
-        startedHere((await api.sheet(sendable(get(), request), get().early, get().turbo)).job)
+        await startedHere(api.sheet(sendable(get(), request), get().early, get().turbo))
       } catch (error) {
         fail(error)
       }
@@ -2333,7 +2343,7 @@ ${one.name}`, one])) } }))
       if (blocked) return set({ error: blocked, notice: '' })
       try {
         const sent: SheetRequest = { ...sendable(get(), request), model: merge.a, merge, mix: undefined, switch: undefined }
-        startedHere((await api.sheet(sent, get().early, false)).job)
+        await startedHere(api.sheet(sent, get().early, false))
       } catch (error) {
         fail(error)
       }
@@ -2362,7 +2372,7 @@ ${one.name}`, one])) } }))
       const { request, likeness, early, turbo } = get()
       if (!request) return
       try {
-        startedHere((await api.like(id, likeness, request.count, early, turbo, request.batch ?? 1)).job, get().station === 'compose')
+        await startedHere(api.like(id, likeness, request.count, early, turbo, request.batch ?? 1), { show: get().station === 'compose' })
       } catch (error) {
         fail(error)
       }
@@ -2935,11 +2945,11 @@ const keepNow = () => {
   if (keeping === undefined) return
   window.clearTimeout(keeping)
   keeping = undefined
-  const { request } = useStore.getState()
-  if (request && storedRestore()) keepSession(request)
+  const { request, options } = useStore.getState()
+  if (request && storedRestore()) keepSession(request, options?.model)
 }
 useStore.subscribe((state, before) => {
-  if (!before.request || state.request === before.request) return
+  if (!before.request || (state.request === before.request && state.options?.model === before.options?.model)) return
   if (keeping === undefined) keeping = window.setTimeout(keepNow, KEEP_MS)
 })
 window.addEventListener('pagehide', keepNow)

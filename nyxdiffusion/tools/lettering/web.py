@@ -392,7 +392,9 @@ def session_png(session, which):
         image.save(buffer, "PNG", compress_level=1)
         cached = buffer.getvalue()
         with _lock:
-            session["png"][key] = cached
+            # Another picture may have taken its place meanwhile: these bytes are not of that one.
+            if session["image" if key == "original" else "result"] is image:
+                session["png"][key] = cached
     return cached
 
 
@@ -505,9 +507,11 @@ def session_thumb(session):
     with _lock:
         cached = session["png"].get("thumb")
     if cached is None:
-        cached = thumbnail_jpeg(session["image"])
+        image = session["image"]
+        cached = thumbnail_jpeg(image)
         with _lock:
-            session["png"]["thumb"] = cached
+            if session["image"] is image:
+                session["png"]["thumb"] = cached
     return cached
 
 

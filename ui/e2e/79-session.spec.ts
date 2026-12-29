@@ -50,6 +50,26 @@ test('off in Settings: what was kept is deleted, and the next start is empty', a
   await expect(prompt(page)).toHaveValue('')
 })
 
+test('[GEN-109] the checkpoint of the form is the same after a start, when another one counts as loaded', async ({ page }) => {
+  let loaded = 'fake-b.safetensors'
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await route.fetch()
+    const options = (await answer.json()) as { model: string; settings: object }
+    await route.fulfill({ response: answer, json: { ...options, model: loaded, settings: { ...options.settings, model: '' } } })
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  await prompt(page).fill('a pier')
+  await expect.poll(async () => (await kept(page))?.prompt).toBe('a pier')
+  expect((await kept(page))?.model).toBe('')
+  // As after a start: nothing is loaded, and the first by name counts as loaded.
+  loaded = 'fake-a.safetensors'
+  await page.reload()
+  await goTo(page, 'Generate')
+  await expect(prompt(page)).toHaveValue('a pier')
+  await expect(page.getByRole('combobox', { name: 'Model', exact: true }).first()).toContainText('fake-b')
+})
+
 test('what is gone from the disk is named once, the rest comes back', async ({ page, request }) => {
   await request.post('/nyxdiffusion/references/add?name=session%20card.png', { data: PICTURE })
   await open(page)
@@ -124,6 +144,16 @@ test('restored: each field only where it can still be used', () => {
   expect(lost.request.sampling).toBeUndefined()
   expect(back({ model: '', mix: { model: 'b.safetensors', ratio: 0.5 } }).request.mix).toEqual({ model: 'b.safetensors', ratio: 0.5 })
   expect(back({ model: '', mix: { model: 'q.safetensors', ratio: 0.5 } }).missing).toEqual(['q.safetensors'])
+  // [GEN-109] The checkpoint that was loaded stays, though after a start another one counts as loaded.
+  const other = { ...here, options: { ...here.options, model: 'a.safetensors' } }
+  const then = (kept: Record<string, unknown>) => restored(kept, base, other)
+  expect(then({ model: '', loaded: 'b.safetensors', shift: 3 }).request).toMatchObject({ model: 'b.safetensors', shift: 3 })
+  expect(then({ model: '', loaded: 'a.safetensors', shift: 3 }).request).toMatchObject({ model: '', shift: 3 })
+  expect(then({ model: '', shift: 3 }).request).toMatchObject({ model: '', shift: 3 })
+  expect(then({ model: 'a.safetensors', loaded: 'b.safetensors' }).request.model).toBe('a.safetensors')
+  const away = then({ model: '', loaded: 'z.safetensors', shift: 3 })
+  expect(away.missing).toEqual(['z.safetensors'])
+  expect(away.request.shift).toBeUndefined()
   // LoRAs by name in any case; a style once, however often it is gone.
   expect(back({ loras: [{ name: 'DETAIL', weight: null, text: '', triggers: [] }] }).request.loras).toHaveLength(1)
   expect(back({ cards: [{ source: 's', name: 'GONE' }, { source: 't', name: 'GONE' }, { source: 's', name: 'OK' }] })).toMatchObject({ request: { cards: [{ source: 's', name: 'OK' }] }, missing: ['GONE'] })

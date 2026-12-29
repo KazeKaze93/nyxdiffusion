@@ -2349,6 +2349,7 @@
   "That file is too large.": "Файл слишком большой.",
   "That folder does not exist.": "Такой папки нет.",
   "That folder has no pictures.": "В этой папке нет картинок.",
+  "A1111, Forge or reForge": "A1111, Forge или reForge",
   "No ComfyUI, A1111, Forge or reForge was found here.": "ComfyUI, A1111, Forge или reForge здесь не найдены.",
   "That folder is neither ComfyUI nor an A1111, Forge or reForge with Style Grid.": "Эта папка — не ComfyUI и не A1111, Forge или reForge со Style Grid.",
   "That folder is not there any more.": "Этой папки больше нет.",
@@ -6392,7 +6393,6 @@
   "Not for an X/Y/Z plot.": "Не для X/Y/Z plot.",
   "nothing is deleted": "ничего не удаляется",
   "nothing to delete now": "сейчас удалять нечего",
-  "Nothing to delete: these files are your own or serve other tools.": "Удалять нечего: это ваши собственные файлы или они нужны другим инструментам.",
   "Of the two that find text, one is enough.": "Из двух моделей для поиска текста достаточно одной.",
   "Open Regional Prompter": "Открыть Regional Prompter",
   "Open the folder of the logs": "Открыть папку логов",
@@ -6953,6 +6953,14 @@
   "There is not enough room for this video: it needs {0} GB, and the disk has {1} GB free.": "Для этого видео не хватает места: нужно {0} ГБ, на диске свободно {1} ГБ.",
   "Video {0}": "Видео {0}",
   "Videos being added": "Добавляемые видео",
-  "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders, image encoders or VAEs.": "Куда его положить? Выберите чекпоинты, LoRA, эмбеддинги, диффузионные модели, текстовые энкодеры, энкодеры изображений или VAE."
+  "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders, image encoders or VAEs.": "Куда его положить? Выберите чекпоинты, LoRA, эмбеддинги, диффузионные модели, текстовые энкодеры, энкодеры изображений или VAE.",
+  "To the Recycle Bin, {0}:": "В корзину, {0}:",
+  "in a folder of another program": "в папке другой программы",
+  "Nothing to delete: these files are your own, serve other tools or lie in a folder of another program.": "Удалять нечего: это ваши собственные файлы, они нужны другим инструментам или лежат в папке другой программы.",
+  "{0} {0|model is|models are} left out: a folder read before has the same {0|name|names}.": "{0} {0|модель не показана|модели не показаны|моделей не показано}: в папке, которая читается раньше, есть файл с тем же именем.",
+  "Page {0} was changed in another window: it stays as it is there, and this one became page {1}.": "Страницу {0} изменили в другом окне: там она остаётся как есть, а эта стала страницей {1}.",
+  "This picture was lettered in another window meanwhile, and that stays with it. What you see here is not kept: press Keep to have it as a picture, or open the picture again to go on from what is kept.": "Тем временем надписи на этой картинке изменили в другом окне, и с ней остаются они. То, что видно здесь, не сохранено: нажмите «Оставить», чтобы получить это отдельной картинкой, или откройте картинку заново и продолжите с сохранённого.",
+  "This picture was lettered in another window meanwhile.": "Тем временем надписи на этой картинке изменили в другом окне.",
+  "What is lettered on this picture could not be read: another program is using its file. Open the picture again in a moment.": "Не удалось прочитать надписи этой картинки: их файл занят другой программой. Откройте картинку ещё раз чуть позже."
  }
 }

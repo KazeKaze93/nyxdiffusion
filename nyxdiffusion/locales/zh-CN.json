@@ -2349,6 +2349,7 @@
   "That file is too large.": "那个文件太大。",
   "That folder does not exist.": "那个文件夹不存在。",
   "That folder has no pictures.": "那个文件夹里没有图片。",
+  "A1111, Forge or reForge": "A1111、Forge 或 reForge",
   "No ComfyUI, A1111, Forge or reForge was found here.": "此处未找到 ComfyUI、A1111、Forge 或 reForge。",
   "That folder is neither ComfyUI nor an A1111, Forge or reForge with Style Grid.": "该文件夹既不是 ComfyUI，也不是装有 Style Grid 的 A1111、Forge 或 reForge。",
   "That folder is not there any more.": "该文件夹已不存在。",
@@ -6392,7 +6393,6 @@
   "Not for an X/Y/Z plot.": "不适用于 X/Y/Z 图表。",
   "nothing is deleted": "不删除任何内容",
   "nothing to delete now": "目前没有可删除的内容",
-  "Nothing to delete: these files are your own or serve other tools.": "没有可删除的文件：它们是你自己的，或供其他工具使用。",
   "Of the two that find text, one is enough.": "两个查找文字的模型只需安装一个。",
   "Open Regional Prompter": "打开 Regional Prompter",
   "Open the folder of the logs": "打开日志文件夹",
@@ -6953,6 +6953,14 @@
   "There is not enough room for this video: it needs {0} GB, and the disk has {1} GB free.": "空间不足以存放此视频：需要 {0} GB，磁盘可用 {1} GB。",
   "Video {0}": "视频 {0}",
   "Videos being added": "正在添加的视频",
-  "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders, image encoders or VAEs.": "放到哪里？请选择大模型、LoRA、嵌入、扩散模型、文本编码器、图像编码器或 VAE。"
+  "Where does it go? Choose checkpoints, LoRAs, embeddings, diffusion models, text encoders, image encoders or VAEs.": "放到哪里？请选择大模型、LoRA、嵌入、扩散模型、文本编码器、图像编码器或 VAE。",
+  "To the Recycle Bin, {0}:": "移到回收站，{0}：",
+  "in a folder of another program": "在其他程序的文件夹中",
+  "Nothing to delete: these files are your own, serve other tools or lie in a folder of another program.": "没有可删除的文件：它们是你自己的、供其他工具使用，或在其他程序的文件夹中。",
+  "{0} {0|model is|models are} left out: a folder read before has the same {0|name|names}.": "有 {0} 个模型未列出：先读取的文件夹中有同名文件。",
+  "Page {0} was changed in another window: it stays as it is there, and this one became page {1}.": "第 {0} 页已在另一个窗口中更改：那边的内容保持不变，这一页成为第 {1} 页。",
+  "This picture was lettered in another window meanwhile, and that stays with it. What you see here is not kept: press Keep to have it as a picture, or open the picture again to go on from what is kept.": "这张图片的文字刚才在另一个窗口中改过，保留的是那边的内容。此处看到的内容未保存：按“保留”可将其存为图片，或重新打开这张图片，从已保存的内容继续。",
+  "This picture was lettered in another window meanwhile.": "这张图片的文字刚才在另一个窗口中改过。",
+  "What is lettered on this picture could not be read: another program is using its file. Open the picture again in a moment.": "无法读取这张图片上的文字：其文件正被其他程序使用。请稍后重新打开这张图片。"
  }
 }

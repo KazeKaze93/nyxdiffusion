@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { makeSheet, open, results, settled, sheets } from './helpers'
+import { goTo, makeSheet, open, results, settled, sheets, station } from './helpers'
 
 const list = (page: Page) => page.locator('main .scroll-thin').first()
 /** The newest sheet's heading is in the window of the list. */
@@ -72,4 +72,52 @@ test('More like this from far below goes to the new sheet at once', async ({ pag
   await expect(note).toBeVisible({ timeout: 30_000 })
   await note.click()
   await newestInView(page)
+})
+
+test('[GEN-105] the results stand where they were left when one comes back from another station', async ({ page, request }) => {
+  for (const words of ['a harbour', 'a mill', 'a bridge', 'a well']) await makeSheet(request, words, 4)
+  await open(page)
+  await results(page)
+  const place = () => list(page).evaluate((element) => element.scrollTop)
+  await expect(list(page).locator('[data-fit]').first()).toBeVisible()
+  await list(page).evaluate((element) => (element.scrollTop = 500))
+  await expect.poll(place).toBe(500)
+  for (const other of ['Library', 'Settings']) {
+    await goTo(page, other)
+    await station(page, 'Generate').click()
+    await expect(list(page).locator('[data-fit]').first()).toBeVisible()
+    await page.waitForTimeout(300) // the sizes of the tiles have settled
+    expect(await place(), other).toBe(500)
+  }
+})
+
+test('[GEN-108] beside a pinned batch too the results stand where they were left', async ({ page, request }) => {
+  for (const [words, count] of [['a barn', 6], ['a gate', 4], ['a lane', 6], ['a pond', 4], ['a roof', 2]] as const) await makeSheet(request, words, count)
+  const all = await sheets(request)
+  expect((await request.post('/nyxdiffusion/library/pin', { data: { sheet: all[2].id } })).ok()).toBe(true)
+  // On a busy machine the new size of a list is told some frames after the panel beside it came.
+  await page.addInitScript(() => {
+    const Real = window.ResizeObserver
+    window.ResizeObserver = class extends Real {
+      constructor(told: ResizeObserverCallback) {
+        super((entries, watch) => void setTimeout(() => told(entries, watch), 80))
+      }
+    }
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open(page)
+  await results(page)
+  const beside = page.locator('main .scroll-thin').filter({ has: page.locator('[data-sheet]') }).last()
+  await expect(page.locator('.nx-pinned')).toBeVisible()
+  await expect(beside.locator('[data-fit]').first()).toBeVisible()
+  await page.waitForTimeout(400)
+  await beside.evaluate((element) => (element.scrollTop = 1100))
+  for (const other of ['Library', 'Settings', 'Library']) {
+    await goTo(page, other)
+    await station(page, 'Generate').click()
+    await expect(beside.locator('[data-fit]').first()).toBeVisible()
+    await page.waitForTimeout(500) // the sizes of the tiles have settled
+    expect(await beside.evaluate((element) => element.scrollTop), other).toBe(1100)
+  }
+  expect((await request.post('/nyxdiffusion/library/pin', { data: { sheet: '' } })).ok()).toBe(true)
 })

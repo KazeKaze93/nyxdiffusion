@@ -370,6 +370,21 @@ class KeepTest(Both):
             if works is not None:
                 works.queue.close()
                 works.library.close()
+        # [PLOT-011] An engine that starts clears nothing under the app: a job of the server's line may wait with it.
+        old = library_module.Library(os.path.join(self.root, "e"))
+        old.needed = lambda: set(["oldest"])
+        oldest = [old.add(Image.new("RGB", (8, 8)), {"prompt": "x"}, "oldest" if not number else "s%d" % number)["id"] for number in range(library_module.KEEP_SHEETS + 1)][0]
+        old.close()
+        for server, there in ((("http://127.0.0.1:%d" % self.port, KEY), True), (None, False)):
+            jobs.SERVER = server
+            try:
+                works = web.Works(FakeHost(), os.path.join(self.root, "e"), self.styles)
+                self.assertEqual(works.library.get(oldest) is not None, there)
+            finally:
+                jobs.SERVER = saved
+                if server:
+                    works.queue.close()
+                works.library.close()
         alone = web.Works(FakeHost(), os.path.join(self.root, "d"), self.styles)
         try:
             self.assertIsNone(alone.library.keeper)

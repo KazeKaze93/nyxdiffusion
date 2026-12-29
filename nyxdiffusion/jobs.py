@@ -150,6 +150,18 @@ class Queue(object):
         with self._lock:
             return any(job.state in ("waiting", "running", "paused") for job in self._jobs)
 
+    def in_use(self):
+        """Every text the jobs that wait or run were asked for with: the ids of what they take are among them."""
+        def texts(value):
+            if isinstance(value, str):
+                yield value
+            elif isinstance(value, (dict, list, tuple)):
+                for one in value.values() if isinstance(value, dict) else value:
+                    for text in texts(one):
+                        yield text
+        with self._lock:
+            return set(text for job in self._jobs if job.state in ("waiting", "running", "paused") for text in texts(job.request))
+
     def changed(self, job):
         # type: (Job) -> None
         """A finished job's pictures changed (a take-back): nothing to tell here."""
