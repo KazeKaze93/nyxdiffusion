@@ -176,6 +176,30 @@ test('stopped, refused, failed and tried again', async ({ page }) => {
   await expect(aside(page).getByRole('button', { name: 'Make video' })).toBeVisible()
 })
 
+test('[KITS-019] a download that broke off and came by Try again leaves no red mark', async ({ page }) => {
+  const kits = new Kits()
+  await kits.play(page)
+  await fix(page, 'LivePortrait')
+  const kit = aside(page).locator('[data-kit="face"]')
+  const mark = page.locator('header').getByRole('button', { name: /^Downloads/ })
+  await kit.getByRole('button', { name: /^Download and install/ }).click()
+  const files = kits.jobs.length
+  for (const job of kits.jobs) Object.assign(job, { state: 'failed', error: 'The disk is full.' })
+  await expect(kit.getByRole('alert')).toHaveText('The disk is full.')
+  await expect(mark).toHaveClass(/text-destructive/)
+  await expect(mark).toHaveText(String(files))
+  await kit.getByRole('button', { name: 'Try again' }).click()
+  await expect(mark).not.toHaveClass(/text-destructive/)
+  // They come; the first tries stay in the list of the server as they ended.
+  for (const one of kits.set('face').files) one.here = true
+  for (const job of kits.jobs.slice(files)) Object.assign(job, { state: 'done', done: job.size })
+  await expect(mark).toHaveText(String(files))
+  await expect(mark).not.toHaveClass(/text-destructive/)
+  await mark.click()
+  await expect(page.getByRole('dialog', { name: 'Downloads' }).getByRole('listitem')).toHaveCount(files)
+  await expect(page.getByRole('dialog', { name: 'Downloads' })).not.toContainText('The disk is full.')
+})
+
 test('by hand: the folders, the files with their pages, found by a new look', async ({ page }) => {
   const kits = new Kits()
   await kits.play(page)

@@ -36,8 +36,9 @@ const KAOMOJI = new Set([
   '||_||',
 ])
 
-/** A tag as the words say it: underscores as spaces, a kaomoji kept, brackets escaped. */
-export const spoken = (name: string, spaces = true) => (KAOMOJI.has(name) || !spaces ? name : name.replace(/_/g, ' ')).replace(/\(/g, '\\(').replace(/\)/g, '\\)')
+/** A tag as the words say it: underscores as spaces, a kaomoji kept, brackets and
+ * backslashes escaped (a single backslash is dropped as the words are read). */
+export const spoken = (name: string, spaces = true) => (KAOMOJI.has(name) || !spaces ? name : name.replace(/_/g, ' ')).replace(/[\\()]/g, '\\$&')
 
 /** Danbooru's categories as tagcomplete's lists number them; e621's differ a little. */
 const CATEGORY: Record<number, string> = {
@@ -115,7 +116,7 @@ export function pieceAt(text: string, caret: number, lastWord = false, least = T
 const key = (value: string) =>
   value
     .toLowerCase()
-    .replace(/\\/g, '')
+    .replace(/\\([\\()])/g, '$1')
     .replace(/[\s_]+/g, '_')
 
 /** Up to `most` tags the typed piece may start: itself first, then those that start with it, then those
@@ -168,9 +169,9 @@ export function putIn(words: string, piece: { start: number; end: number }, text
 }
 
 /** The words with the piece replaced by `text` as it is, in a sentence: no comma after it,
- * a tag's escapes left out. */
+ * a tag's escapes of brackets left out. */
 export function spliced(words: string, piece: { start: number; end: number }, text: string) {
-  const plain = text.replace(/\\/g, '')
+  const plain = text.replace(/\\([()])/g, '$1')
   return {
     text: words.slice(0, piece.start) + plain + words.slice(piece.end),
     caret: piece.start + plain.length,

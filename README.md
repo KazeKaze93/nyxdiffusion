@@ -109,8 +109,8 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up.
 2. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`.
 3. Click the ones worth keeping. They go to the tray at the bottom and stay there, also after a restart.
-4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed, and the result takes its place.
-5. Point at a picture in the tray and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
+4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The draft leaves the tray, and the result stands in its place under `Results`, marked `Hires fix`; click it to put it into the tray again.
+5. Point at a picture, in the tray or under `Results`, and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
 
 `Ctrl+K` from any place opens quick find: a few letters of a station, a tool of `Fix`, an action or a setting, and Enter goes there.
 
@@ -245,7 +245,7 @@ What a model can follow, and with what:
 
 With several faces in a reference, the page shows them and you choose one. Where none is found, it says so and offers the whole picture.
 
-What the model cannot do is not offered, and the page says with what each reference is followed. Nothing is downloaded: the models have to be on disk. Which files, where they go, and what came of trying each combination is in [docs/REFERENCES.md](docs/REFERENCES.md).
+What the model cannot do is not offered, and the page says with what each reference is followed. Nothing is downloaded by itself: the models have to be on disk, and some, those of Krea 2 among them, can be installed from `Settings` › `Optional models`. Which files, where they go, and what came of trying each combination is in [docs/REFERENCES.md](docs/REFERENCES.md).
 
 ### ControlNet
 
@@ -502,7 +502,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 - **Civitai**: words or a pasted link; base model, type, period, author, tag. Adult models and previews are hidden unless `Adult models` is on. A model's page has its versions, files, trigger words and examples; `Use these settings` fills the form.
 - **Hugging Face**: words or `owner/name`; a model's files are listed and each goes into the folder it belongs to, checked by its sha256.
 - A model of a family that is not put together here says `Does not run here` in the place of `Fits, …`; it can be downloaded all the same. For one loaded in parts the page names the text encoder and the VAE it needs. After a download the file's header is read: one of another kind goes to the folder of that kind, and one that will not run is named under `Downloads`.
-- **Downloads** go one at a time into your model folders. One that broke off goes on from where it stood when you ask for the file again, also after a restart, wherever the whole file can be checked at the end. A file Civitai's scan did not pass is marked. A language model of no use here is said to be one.
+- **Downloads** go two at a time into your model folders. One that broke off goes on from where it stood when you ask for the file again, also after a restart, wherever the whole file can be checked at the end. A file Civitai's scan did not pass is marked. A language model of no use here is said to be one.
 - **Updates**: `Look for newer versions` sends the hashes of your files to Civitai, only when you press it.
 - **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment; one pasted on the page goes first. A key goes only to the site it was given for, over https; the engine and add-ons do not get it.
 - **Posting**: `Post a draft to Civitai…` in the tray's menu. Publishing stays on Civitai's site.

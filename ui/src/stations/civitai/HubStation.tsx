@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ChevronRight, ExternalLink, Lock } from 'lucide-react'
 
 import { api } from '@/api'
@@ -12,6 +12,7 @@ import { advised, baseName, forgetAbout, forgetRefusals, heavy, held, needed, pr
 import { UNFIT_WORDS, familyBy, partWords, unfit, unfitWhy } from '@/lib/runs'
 import { storedLanguage, t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
+import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
 import type { HubFile, HubFilter, HubItem, HubKind, HubModel } from '@/types'
 
@@ -101,34 +102,43 @@ function ago(updated: string): string {
 const LINK = /^(?:https?:\/\/)?(?:www\.)?(?:huggingface\.co|hf\.co)\/(?!(?:datasets|spaces|docs|blog|papers|collections|api)\/)([A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95})(?:[/?#].*)?$/
 const NAME = /^[A-Za-z0-9][\w.-]{0,95}\/[A-Za-z0-9][\w.-]{0,95}$/
 
+/** What was found and how far it was looked through: there again when one comes back to the tab. */
+const left = { top: 0 }
+
 /** `asked`: a purpose another station opened it with; `at` tells one time from the next. */
 export function HubStation({ asked: from }: { asked?: { value: string; at: number } }) {
-  const [words, setWords] = useState('')
-  const [asked, setAsked] = useState('')
-  const [purpose, setPurpose] = useState(from?.value ?? '')
+  // Another station lets go of the tab: what was looked for, found and opened is kept.
+  const [words, setWords] = useWork('hub:words', '', '')
+  const [asked, setAsked] = useWork('hub:asked', '', '')
+  const [purpose, setPurpose] = useWork('hub:purpose', '', from?.value ?? '')
   useEffect(() => {
     if (from?.value) setPurpose(from.value)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from])
-  const [type, setType] = useState('')
-  const [format, setFormat] = useState('')
-  const [all, setAll] = useState(false)
-  const [sort, setSort] = useState('downloads')
-  const [madeFrom, setMadeFrom] = useState('') // the model it was made from
-  const [license, setLicense] = useState('')
+  const [type, setType] = useWork('hub:type', '', '')
+  const [format, setFormat] = useWork('hub:format', '', '')
+  const [all, setAll] = useWork('hub:all', '', false)
+  const [sort, setSort] = useWork('hub:sort', '', 'downloads')
+  const [madeFrom, setMadeFrom] = useWork('hub:madeFrom', '', '') // the model it was made from
+  const [license, setLicense] = useWork('hub:license', '', '')
   const filters = useHubFilters()
   const [adult] = useState(() => storedFilters()?.adult !== false)
-  const [items, setItems] = useState<HubItem[]>([])
-  const [next, setNext] = useState<string | null>(null)
+  const [items, setItems] = useWork<HubItem[]>('hub:items', '', [])
+  const [next, setNext] = useWork<string | null>('hub:next', '', null)
   const [searching, setSearching] = useState(false)
   const [problem, setProblem] = useState('')
   const [going, setGoing] = useState(false) // the next part of the same search is on its way
   const [stopped, setStopped] = useState('') // why the next part did not come; those shown stay
   const [nonce, setNonce] = useState(0)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useWork<string | null>('hub:selected', '', null)
   const tokenRow = useRef<HTMLButtonElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const newest = useRef(0)
-  const foundFor = useRef('') // the search `next` goes on with
+  const [foundFor, setFoundFor] = useWork('hub:foundFor', '', '') // the search the items are of and `next` goes on with
+  const list = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = left.top
+  }, [])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setAsked(words.trim()), 400)
@@ -139,15 +149,26 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
   // it, or has nothing else for it: half a name is no repository yet.
   const linked = asked.match(LINK)?.[1] ?? ''
   const named = linked || (NAME.test(asked) ? asked : '')
+  const opened = useRef(linked) // the one there when one comes back was opened then, and may be closed since
   useEffect(() => {
-    if (linked) setSelected(linked)
+    if (linked && linked !== opened.current) setSelected(linked)
+    opened.current = linked
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linked])
 
   const query = { q: linked || asked, purpose, type, format, sort, all: all ? '1' : '', tags: [license, madeFrom && `base_model:${madeFrom}`].filter(Boolean).join(',') }
   const key = JSON.stringify([query, nonce])
   useEffect(() => {
-    const control = new AbortController()
     newest.current += 1
+    if (foundFor === key) {
+      // Come back to, from another station or from another search begun meanwhile: it is there.
+      setSearching(false)
+      setGoing(false)
+      setProblem('')
+      setStopped('')
+      return
+    }
+    const control = new AbortController()
     forgetRefusals()
     setSearching(true)
     setGoing(false)
@@ -158,7 +179,7 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
       .then((found) => {
         setItems(found.models)
         setNext(found.next)
-        foundFor.current = key
+        setFoundFor(key)
         if (!named) return
         const there = found.models.find((item) => item.id.toLowerCase() === named.toLowerCase())
         if (there || !found.models.length) setSelected(there?.id ?? named)
@@ -167,6 +188,7 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
         if (control.signal.aborted) return
         setItems([])
         setNext(null)
+        setFoundFor('')
         setProblem(error.message)
       })
       .finally(() => !control.signal.aborted && setSearching(false))
@@ -176,7 +198,7 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
 
   const more = async () => {
     // The end of the list may be reached before a new search has begun to show: `next` is the old one's.
-    if (!next || foundFor.current !== key) return
+    if (!next || foundFor !== key) return
     const mine = newest.current
     setSearching(true)
     setGoing(true)
@@ -240,7 +262,7 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
       </div>
 
       <div className="flex min-h-0 flex-1">
-      <section aria-label={t('Results')} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 py-3">
+      <section ref={list} aria-label={t('Results')} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 py-3" onScroll={(event) => (left.top = event.currentTarget.scrollTop)}>
         {problem ? (
           <div className="flex flex-col items-start gap-1.5 text-xs">
             <span className="text-destructive">{problem}</span>
@@ -401,7 +423,7 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
   const few: FileGroup[] = []
   for (const group of main) if (all || few.reduce((sum, one) => sum + one.files.length, 0) < MOST_FILES) few.push(all ? group : { ...group, files: group.files.slice(0, MOST_FILES) })
   const fileOf = (group: FileGroup) => group.files.find((file) => file.path === other[`${group.kind} ${group.name}`]) ?? advised(group, model.memory)
-  const comes = (group: FileGroup) => chosen[`${group.kind} ${group.name}`] ?? needed(group)
+  const comes = (group: FileGroup) => chosen[`${group.kind} ${group.name}`] ?? needed(group, beside)
   const lacking = beside.filter((group) => !group.files.some((file) => file.here || coming.includes(file.path)) && comes(group))
   const takeBeside = async () => {
     // One that cannot come does not keep the others from coming.

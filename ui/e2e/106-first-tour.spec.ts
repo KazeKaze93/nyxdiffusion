@@ -180,7 +180,7 @@ test('the quick search finds it', async ({ page }) => {
   await expect(page.locator('[data-setting="tour"]')).toBeInViewport()
 })
 
-test('no model: a quiet button under the way to one, then the model, then the prompt', async ({ page }) => {
+test('[FIRST-004] no model: a quiet button under the way to one, then the model, then the prompt', async ({ page }) => {
   const state = await newcomer(page, { models: [] })
   await open(page)
   await tab(page, 'Results').click()
@@ -190,6 +190,8 @@ test('no model: a quiet button under the way to one, then the model, then the pr
   expect((await box(quiet)).y).toBeGreaterThan((await box(main)).y)
   await quiet.click()
   await expect(hint(page, 'model')).toContainText('1 of 4')
+  // [FIRST-004] As many as there are.
+  await expect(hint(page, 'model')).toContainText('There are 5 to start with.')
   await clear(page)
   // Back is the offer again.
   await hint(page).getByRole('button', { name: 'Back' }).click()

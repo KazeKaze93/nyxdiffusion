@@ -2,21 +2,21 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { readFileSync } from 'node:fs'
 
-import { notice, open, ownSettings } from './helpers'
+import { goTo, notice, open, ownSettings } from './helpers'
 
 // Updates in Settings (app/src-tauri/src/update.rs): only in the desktop app's window, whose shell
 // is stood in for here by a fake `window.__TAURI__` that answers as update.rs does and keeps the
 // commands it was given.
 test.describe.configure({ mode: 'serial' })
 
-type Fake = { current?: string; notes?: string; can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; password?: boolean; checkFinds?: boolean; slow?: boolean; error?: string; trouble?: string }
+type Fake = { current?: string; notes?: string; can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; password?: boolean; checkFinds?: boolean; going?: boolean; slow?: boolean; error?: string; trouble?: string }
 
 async function withShell(page: Page, fake: Fake) {
   await ownSettings(page)
   await page.addInitScript((fake: Fake) => {
     const view = {
       current: fake.current ?? '0.1.0', notes: fake.notes ?? '', can: fake.can ?? true, auto: true, checking: false, checked: false,
-      found: fake.found ?? null, error: '', trouble: '', installFailed: false, unfinished: fake.unfinished ?? false, password: fake.password ?? false, installing: false, downloading: fake.downloading ?? false, done: 0, total: null as number | null,
+      found: fake.found ?? null, error: '', trouble: '', installFailed: false, unfinished: fake.unfinished ?? false, password: fake.password ?? false, installing: fake.going ?? false, downloading: fake.downloading ?? false, done: fake.going ? 5 * 1048576 : 0, total: fake.going ? 20 * 1048576 : (null as number | null),
     }
     const calls: [string, unknown][] = []
     ;(globalThis as unknown as Record<string, unknown>).__calls = calls
@@ -132,6 +132,59 @@ test('[SHELL-034] the look and the download are seen while they go, though the s
   await end()
   await expect(page.getByRole('alert').locator('p')).toHaveText('Could not reach GitHub. Check the connection and try again.')
   await expect(install).toBeEnabled()
+})
+
+test('[SHELL-036] an update is seen from every station: begun in the tray, at its end and when it fails', async ({ page }) => {
+  await withShell(page, { found: { version: '0.2.0', notes: '', date: '' }, slow: true })
+  await open(page)
+  const mark = page.locator('header').getByRole('button', { name: /^Downloads/ })
+  await expect(mark).toHaveCount(0)
+  // The tray asks the shell, not the page: the page only hears that something began.
+  const tray = (command: string) => page.evaluate((command) => {
+    void (globalThis as unknown as { __TAURI__: { core: { invoke: (command: string) => Promise<unknown> } } }).__TAURI__.core.invoke(command)
+    window.dispatchEvent(new Event('nyx-update'))
+  }, command)
+  const came = (mb: number) => page.evaluate((mb) => (globalThis as unknown as { __came: (mb: number) => void }).__came(mb), mb)
+  const end = () => page.evaluate(() => (globalThis as unknown as { __end: () => void }).__end())
+  await tray('update_check')
+  await mark.click()
+  const own = page.getByRole('dialog', { name: 'Downloads' }).getByRole('group', { name: 'Update of the program' })
+  await expect(own).toContainText('Looking for a new version…')
+  await end()
+  await expect(mark).toHaveCount(0)
+
+  await tray('update_install')
+  await expect(notice(page)).toContainText('NyxDiffusion 0.2.0 is downloading. Then the program closes and opens again by itself.')
+  await expect(mark).toHaveText('25%')
+  await goTo(page, 'Library')
+  await came(12.5)
+  await expect(mark).toHaveText('63%')
+  await mark.click()
+  await expect(own).toContainText('12.5 of 20.0 MB, then the program closes and opens again by itself.')
+  await expect(own.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '63')
+  await page.keyboard.press('Escape')
+  // Here whole: said before the window goes.
+  await came(20)
+  await expect(notice(page)).toContainText('NyxDiffusion 0.2.0 is downloaded. The program closes to install it and opens again by itself.')
+
+  await expect(page.getByText('NyxDiffusion 0.2.0 is downloading.')).toHaveCount(0)
+
+  await end()
+  await expect(mark).toHaveClass(/text-destructive/)
+  await expect(page.getByText('The program closes to install it')).toHaveCount(0)
+  await mark.click()
+  await expect(own).toContainText('Could not reach GitHub. Check the connection and try again.')
+  await own.getByRole('button', { name: 'Show in Settings' }).click()
+  await expect(page.getByRole('alert').getByRole('button', { name: 'Try again' })).toBeVisible()
+  await mark.click()
+  await page.getByRole('dialog', { name: 'Downloads' }).getByRole('button', { name: 'Clear finished' }).click()
+  await expect(mark).toHaveCount(0)
+})
+
+test('[SHELL-036] a page loaded while an update goes shows it at once', async ({ page }) => {
+  await withShell(page, { found: { version: '0.2.0', notes: '', date: '' }, going: true })
+  await open(page)
+  await expect(page.locator('header').getByRole('button', { name: 'Downloads: 25%' })).toBeVisible()
 })
 
 test('a version found at the start shows without a look; a release with no notes or date', async ({ page }) => {
@@ -287,6 +340,17 @@ test('the notes of the version on offer: marks drawn, HTML and other links as pl
   expect(await page.evaluate(() => 'hurt' in window)).toBe(false)
   const button = (await found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' }).boundingBox())!
   expect(button.y).toBeLessThan((await found.getByRole('heading', { name: 'Faster' }).boundingBox())!.y)
+})
+
+test('[SHELL-035] a numbered list of the notes stands as a list with its numbers, a broken line goes on', async ({ page }) => {
+  const notes = ['# What is new in 0.2.0', '', 'To begin:', '1. Choose a model,', '   any of them', '2. Write a **prompt**', '', '3) Generate', '- a point', '', 'The first was out in', '2026. Many followed.'].join('\n')
+  await withShell(page, { found: { version: '0.2.0', notes, date: '' } })
+  await openUpdates(page)
+  const found = page.getByRole('region', { name: 'The new version' })
+  await expect(found.locator('ol > li')).toHaveText(['Choose a model, any of them', 'Write a prompt', 'Generate'])
+  await expect(found.locator('ul > li')).toHaveText(['a point'])
+  await expect(found.getByText('To begin:', { exact: true })).toBeVisible()
+  await expect(found.getByText('The first was out in 2026. Many followed.', { exact: true })).toBeVisible()
 })
 
 test('once after an update a notice leads to what is new; not at the first start, nor after going back', async ({ page }) => {

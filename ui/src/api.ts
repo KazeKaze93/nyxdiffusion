@@ -242,7 +242,7 @@ export const api = {
   watching: () => get<WatchTold>('/watching'),
   /** How many pictures are in a folder; refused when it may not be watched. */
   watchLook: (folder: string) => post<{ pictures: number }>('/watching/look', { folder }),
-  watchBegin: (asked: { folder: string; old: boolean; how?: FinishHow | null; prompt?: string; look?: WatchLook }) => post<WatchTold>('/watching/begin', asked),
+  watchBegin: (asked: { folder: string; old: boolean; how?: FinishHow | null; prompt?: string; model?: string; look?: WatchLook }) => post<WatchTold>('/watching/begin', asked),
   watchDo: (what: 'pause' | 'resume' | 'retry' | 'end') => post<WatchTold>(`/watching/${what}`, {}),
   jobs: () => get<{ jobs: Job[]; model?: string }>('/jobs'),
   /** How the picture being made looks; only {seq} when nothing changed since `seen`. */

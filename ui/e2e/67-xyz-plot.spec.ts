@@ -529,3 +529,33 @@ test('[PLOT-014] a list of samplers and schedules as another program names them 
   expect(params[2].scheduler).toBe('Karras')
   expect(params[0].scheduler).not.toBe('Karras')
 })
+
+test('[PLOT-015] after a cell that failed the one being made is the next, not the failed one', async ({ page, request }) => {
+  await plot(page, 'a mill in the rain')
+  await put(page, 'X', 'CFG', '3, 5, 7')
+  await make(page, request)
+  const { id, pictures } = await newest(request)
+  const second = (pictures as unknown as { id: string; params: { matrix: { x: number } } }[]).find((one) => one.params.matrix.x === 1)!
+  // As it stands half-way: the first failed, the second is there, the third is being made.
+  await page.route('**/nyxdiffusion/library', async (route) => {
+    const answer = await route.fetch()
+    const json = await answer.json()
+    const sheet = json.sheets.find((one: { id: string }) => one.id === id)
+    sheet.pictures = sheet.pictures.filter((one: { params: { matrix: { x: number } } }) => one.params.matrix.x === 1)
+    await route.fulfill({ response: answer, json })
+  })
+  await page.route('**/nyxdiffusion/jobs', async (route) => {
+    const answer = await route.fetch()
+    const json = await answer.json()
+    const job = json.jobs.find((one: { sheet: string }) => one.sheet === id)
+    Object.assign(job, { state: 'running', done: 1, total: 3, progress: 0.5, notes: { failed: 1 } })
+    await route.fulfill({ response: answer, json: { ...json, jobs: [job] } })
+  })
+  await page.reload()
+  await goTo(page, 'X/Y/Z plot')
+  const cells = page.getByRole('region', { name: 'CFG', exact: true }).filter({ has: page.locator(`img[src*="${second.id}"]`) }).getByRole('cell')
+  await expect(cells).toHaveCount(3)
+  await expect(cells.nth(2)).toContainText('being made')
+  await expect(cells.nth(0)).not.toContainText('being made')
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})

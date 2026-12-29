@@ -273,3 +273,84 @@ test('[UI-051] every search field has its glass, and a cross that clears it and 
   await page.getByRole('tab', { name: 'Civitai' }).click()
   await holds('Search Civitai')
 })
+
+test('[UI-120] a tag with a backslash is found by it and put in escaped, so that the picture gets it whole', async ({ page }) => {
+  await list(page, [['\\m/', 0, 5000, ''], ['smile_(expression)', 0, 100, '']])
+  await open(page)
+  await prompt(page).fill('')
+  await prompt(page).pressSequentially('\\m')
+  await expect(offered(page)).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await expect(prompt(page)).toHaveValue('\\\\m/, ')
+  await prompt(page).pressSequentially('smile')
+  await expect(offered(page)).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await expect(prompt(page)).toHaveValue('\\\\m/, smile \\(expression\\), ')
+})
+
+test('[MODEL-110] Hugging Face: what was looked for, found and opened is there again after another station', async ({ page }) => {
+  let searches = 0
+  await page.route('**/nyxdiffusion/hf/search?*', (route) => {
+    searches += 1
+    return route.fulfill({ json: { models: Array.from({ length: 40 }, (_, at) => ({ id: `maker/look-${at}`, downloads: 1, likes: 1, pipeline: 'text-to-image', tags: [], gated: false, updated: '' })), next: null } })
+  })
+  await page.route('**/nyxdiffusion/hf/model?*', (route) =>
+    route.fulfill({ json: { id: new URL(route.request().url()).searchParams.get('id'), rev: 'a'.repeat(40), gated: false, pipeline: 'text-to-image', tags: [], license: '', downloads: 1, likes: 1, token: false, files: [] } }),
+  )
+  await open(page)
+  await goTo(page, 'Catalog')
+  await page.getByRole('tab', { name: 'Hugging Face' }).click()
+  const field = page.getByRole('searchbox', { name: 'Search Hugging Face' })
+  const format = page.getByRole('button', { name: /^Format: / })
+  await field.fill('look')
+  await format.click()
+  await page.getByRole('option', { name: 'GGUF', exact: true }).click()
+  const last = page.getByRole('option', { name: 'look-39' })
+  await last.click()
+  const link = page.getByRole('complementary', { name: 'The model on Hugging Face' }).getByRole('link', { name: 'On Hugging Face' })
+  await expect(link).toHaveAttribute('href', 'https://huggingface.co/maker/look-39')
+  await page.waitForTimeout(600) // the words are asked for a moment after the last key
+  const asked = searches
+  const box = page.getByRole('region', { name: 'Results' })
+  const top = await box.evaluate((one) => one.scrollTop)
+  expect(top).toBeGreaterThan(100)
+  await goTo(page, 'Generate')
+  await goTo(page, 'Catalog')
+  await expect(field).toHaveValue('look')
+  await expect(format).toHaveAccessibleName(/GGUF/)
+  await expect(link).toHaveAttribute('href', 'https://huggingface.co/maker/look-39')
+  expect(await box.evaluate((one) => one.scrollTop)).toBe(top)
+  await page.waitForTimeout(600)
+  expect(searches).toBe(asked)
+  // One closed stays closed, a link that opened it or not.
+  await field.fill('https://huggingface.co/maker/look-two')
+  await expect(link).toHaveAttribute('href', 'https://huggingface.co/maker/look-two')
+  await page.waitForTimeout(300)
+  await page.getByRole('complementary', { name: 'The model on Hugging Face' }).getByRole('button').first().click()
+  await expect(link).toHaveCount(0)
+  await goTo(page, 'Generate')
+  await goTo(page, 'Catalog')
+  await expect(field).toHaveValue('https://huggingface.co/maker/look-two')
+  await expect(link).toHaveCount(0)
+})
+
+test('[MODEL-110] Hugging Face: going back to the words before while the next search is on its way does not leave it searching', async ({ page }) => {
+  await page.route('**/nyxdiffusion/hf/search?*', async (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q') ?? ''
+    if (q === 'slow') await new Promise((done) => setTimeout(done, 4000))
+    await route.fulfill({ json: { models: [{ id: `maker/${q || 'first'}`, downloads: 1, likes: 1, pipeline: 'text-to-image', tags: [], gated: false, updated: '' }], next: null } }).catch(() => undefined)
+  })
+  await page.route('**/nyxdiffusion/hf/model?*', (route) => route.fulfill({ status: 404, json: { error: 'No such model.' } }))
+  await open(page)
+  await goTo(page, 'Catalog')
+  await page.getByRole('tab', { name: 'Hugging Face' }).click()
+  const field = page.getByRole('searchbox', { name: 'Search Hugging Face' })
+  const found = page.getByRole('listbox', { name: 'Models on Hugging Face' })
+  await expect(found.getByRole('option')).toHaveCount(1)
+  await field.fill('slow')
+  await expect(found).toHaveAttribute('aria-busy', 'true')
+  await field.fill('')
+  await expect(found).toHaveAttribute('aria-busy', 'false', { timeout: 2000 })
+  await expect(found.getByRole('option', { name: 'first' })).toBeVisible()
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})

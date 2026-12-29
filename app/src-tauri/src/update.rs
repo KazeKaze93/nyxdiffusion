@@ -313,6 +313,14 @@ pub fn found(version: &str, notes: Option<&str>, date: Option<String>, packages:
     Found { version: version.into(), notes, date, packages }
 }
 
+/// Tells the page that a look or an install has begun, whoever asked for it: it then asks how it goes
+/// (lib/update.ts). A page loaded later asks by itself.
+fn tell_page(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.eval("window.dispatchEvent(new Event('nyx-update'))");
+    }
+}
+
 /// Looks for a newer version; the view after it. A build that cannot update, or a look already
 /// under way, changes nothing. `lock`: the list of Python packages this app runs on.
 pub async fn check(app: &AppHandle, lock: Option<&Path>) -> View {
@@ -327,6 +335,7 @@ pub async fn check(app: &AppHandle, lock: Option<&Path>) -> View {
         view.trouble.clear();
         view.install_failed = false;
     });
+    tell_page(app);
     let address = endpoint(std::env::var(ENDPOINT_VARIABLE).ok().as_deref());
     // Not in a build of the repository: its folder is no install.
     let folder = std::env::current_exe().ok().filter(|_| !cfg!(debug_assertions)).and_then(|program| into_folder(&program));
@@ -403,6 +412,7 @@ pub async fn install(app: &AppHandle, still: impl Future<Output = bool> + Send, 
         view.trouble.clear();
         view.install_failed = false;
     });
+    tell_page(app);
     let handle = app.clone();
     let mut done = 0u64;
     let downloaded = update

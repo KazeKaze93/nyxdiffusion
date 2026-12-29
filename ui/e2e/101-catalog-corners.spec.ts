@@ -175,6 +175,34 @@ test('[MODEL-025] Hugging Face: what a model lacks comes by itself when the mode
   expect(reads).toBeGreaterThan(0)
 })
 
+test('[MODEL-109] Hugging Face: of one VAE under two names only the fuller one comes with the model', async ({ page }) => {
+  await catalog(page)
+  const file = (path: string, size: number, kind: string, sha256: string) => ({ path, size: size * GB, sha256, kind, split: false })
+  await page.route('**/nyxdiffusion/civitai/downloads', (route: Route) => route.fulfill({ json: { jobs: [] } }))
+  await page.route('**/nyxdiffusion/hf/search?*', (route: Route) => route.fulfill({ json: { models: [{ id: 'maker/SeedVR2', downloads: 1, likes: 1, pipeline: '', tags: [], gated: false, updated: '' }], next: null } }))
+  // As Comfy-Org/SeedVR2 has them; another VAE that is no copy stays taken.
+  await page.route('**/nyxdiffusion/hf/model?*', (route: Route) => route.fulfill({ json: {
+    id: 'maker/SeedVR2', rev: 'a'.repeat(40), gated: false, pipeline: '', tags: [], license: '', downloads: 9, likes: 1, token: false, memory: 16 * GB,
+    files: [file('diffusion_models/seedvr2_3b_fp16.safetensors', 6, 'diffusion_models', '1'), file('vae/ema_vae_fp16.safetensors', 0.47, 'vae', '2'), file('vae/seedvr2_ema_vae_fp16.safetensors', 0.47, 'vae', '2'), file('vae/sound_vae.safetensors', 0.2, 'vae', '3')],
+  } }))
+  const taken: string[] = []
+  await page.route('**/nyxdiffusion/hf/download', (route: Route) => {
+    taken.push((route.request().postDataJSON() as { path: string }).path)
+    return route.fulfill({ json: { ...JOB, source: 'huggingface' } })
+  })
+  await open(page)
+  await goTo(page, 'Catalog')
+  await page.getByRole('tab', { name: 'Hugging Face' }).click()
+  await page.getByRole('option', { name: 'SeedVR2' }).click()
+  const side = page.getByRole('complementary', { name: 'The model on Hugging Face' })
+  const row = side.getByRole('region', { name: 'It also needs' }).getByRole('listitem')
+  await expect(row).toHaveCount(3)
+  await expect(row.filter({ hasText: /VAE.*[^_]ema_vae/ }).filter({ hasNotText: 'seedvr2_ema' }).getByRole('switch')).not.toBeChecked()
+  await expect(row.filter({ hasText: 'seedvr2_ema_vae' }).getByRole('switch')).toBeChecked()
+  await side.getByRole('region', { name: 'Model files' }).getByRole('button', { name: 'Download' }).first().click()
+  await expect.poll(() => [...taken].sort()).toEqual(['diffusion_models/seedvr2_3b_fp16.safetensors', 'vae/seedvr2_ema_vae_fp16.safetensors', 'vae/sound_vae.safetensors'])
+})
+
 /** A text of the page in Russian. */
 const texts = (JSON.parse(fs.readFileSync('../nyxdiffusion/locales/ru.json', 'utf8')) as { strings: Record<string, string> }).strings
 const ru = (english: string) => {
@@ -222,7 +250,8 @@ test('[UI-058] what the server alone says comes in the language chosen, a broken
   await catalog(page)
   const jobs = [
     { ...JOB, state: 'failed', error: 'Civitai cannot be reached: timed out. What came is kept: asking for it again goes on from there.' },
-    { ...JOB, id: 'd2', state: 'failed', error: 'The old version could not be removed, another program holds it: D:\\m\\a.safetensors.' },
+    // Another file: of one asked for twice only the last try is shown.
+    { ...JOB, id: 'd2', version: 13, file: 'v3.safetensors', state: 'failed', error: 'The old version could not be removed, another program holds it: D:\\m\\a.safetensors.' },
   ]
   await page.route('**/nyxdiffusion/civitai/downloads', (route: Route) => route.fulfill({ json: { jobs } }))
   await page.addInitScript("localStorage.setItem('nyxdiffusion.language', 'ru')")

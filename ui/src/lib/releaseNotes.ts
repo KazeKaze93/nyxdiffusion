@@ -1,14 +1,14 @@
 /** What is new in a version: the text of its release on GitHub, in English. Of this very version
  * the app has a copy built in, so that it can be read without a net.
  *
- * `###` headings, `- ` lists, bold, code and links are read here into plain parts; nothing of it is
+ * `###` headings, `- ` and `1. ` lists, bold, code and links are read here into plain parts; nothing of it is
  * ever taken as HTML. */
 import { desktopInvoke } from '@/lib/desktop'
 import { t } from '@/lib/i18n'
 import { useStore } from '@/store'
 
 export type Piece = { kind: 'text' | 'bold' | 'code'; text: string } | { kind: 'link'; text: string; url: string }
-export type Block = { kind: 'heading' | 'text'; pieces: Piece[] } | { kind: 'list'; items: Piece[][] }
+export type Block = { kind: 'heading' | 'text'; pieces: Piece[] } | { kind: 'list'; items: Piece[][]; from?: number }
 
 function piecesOf(line: string): Piece[] {
   const found: Piece[] = []
@@ -26,15 +26,20 @@ function piecesOf(line: string): Piece[] {
 
 export function blocksOf(text: string): Block[] {
   // Lines that go together first: a paragraph or a list item may be broken over several.
-  const lines: { kind: 'heading' | 'item' | 'text'; text: string }[] = []
+  const lines: { kind: 'heading' | 'item' | 'text'; text: string; number?: number }[] = []
   let open = false
   // Its first line names the version, which stands above it on the page.
   for (const line of text.trim().replace(/^#\s.*/, '').split(/\r?\n/)) {
     const said = line.trim()
     const heading = /^#{1,6}\s+(.+)$/.exec(said)
     const item = /^[-*]\s+(.+)$/.exec(said)
+    // A paragraph broken before a number (`in\n2026. It…`) goes on: only a list's first number begins one.
+    const counted = /^(\d{1,3})[.)]\s+(.+)$/.exec(said)
+    const last = lines[lines.length - 1]
+    const numbered = counted && (!open || last?.number !== undefined || counted[1] === '1') ? counted : null
     if (heading) lines.push({ kind: 'heading', text: heading[1] })
     else if (item) lines.push({ kind: 'item', text: item[1] })
+    else if (numbered) lines.push({ kind: 'item', text: numbered[2], number: Number(numbered[1]) })
     else if (said && open) lines[lines.length - 1].text += ` ${said}`
     else if (said) lines.push({ kind: 'text', text: said })
     open = !!said && !heading
@@ -43,8 +48,8 @@ export function blocksOf(text: string): Block[] {
   for (const line of lines) {
     const last = blocks[blocks.length - 1]
     if (line.kind !== 'item') blocks.push({ kind: line.kind, pieces: piecesOf(line.text) })
-    else if (last?.kind === 'list') last.items.push(piecesOf(line.text))
-    else blocks.push({ kind: 'list', items: [piecesOf(line.text)] })
+    else if (last?.kind === 'list' && (last.from === undefined) === (line.number === undefined)) last.items.push(piecesOf(line.text))
+    else blocks.push({ kind: 'list', items: [piecesOf(line.text)], from: line.number })
   }
   return blocks
 }

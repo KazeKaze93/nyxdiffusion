@@ -73,10 +73,10 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools, seen, onSe
   const rejected = sheet.pictures.filter((picture) => picture.rejected).length
   const total = columns.length * rows.length * tables.length
   // The first cell with no picture yet is the one being made: cells are made row by row. Those
-  // skipped on the way stay without one.
+  // skipped or failed on the way stay without one.
   const lacking = tables.flatMap((_, z) => rows.flatMap((__, y) => columns.flatMap((___, x) => (place(x, y, z) ? [] : [[x, y, z]]))))
   const deleted = (x: number, y: number, z: number) => sheet.gone?.some((place) => place[0] === x && place[1] === y && place[2] === z)
-  const next = job?.state === 'running' ? lacking[job.notes?.skipped ?? 0] : undefined
+  const next = job?.state === 'running' ? lacking[(job.notes?.skipped ?? 0) + (job.notes?.failed ?? 0)] : undefined
   const seedOfPlot = names.xname === 'Seed' || names.yname === 'Seed' || names.zname === 'Seed' ? undefined : first?.params.seed
 
   // Whole plot: the largest tile with which every row and column is in view, never under the floor.

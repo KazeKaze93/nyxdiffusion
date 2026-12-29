@@ -5,12 +5,14 @@ import { api } from '@/api'
 import { KitsLeft } from '@/components/KitsTogether'
 import { FOLDER_WORDS, shortSize } from '@/lib/civitai'
 import { unfinished } from '@/lib/kits'
+import { closingSaid, isHere, useUpdate, type UpdateView } from '@/lib/update'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiDownload, FileKind, HubKind, ModelEntry, ModelKind } from '@/types'
 
 import { QUIET_LINK } from './CivitaiStation'
 import { t } from '@/lib/i18n'
+import { downloaded, troubleSaid } from '@/stations/settings/UpdatesSection'
 
 /* The Catalog's downloads. */
 
@@ -31,13 +33,65 @@ const folderOf = (job: CivitaiDownload) => {
   return `${(at >= 0 ? [kind, ...parts.slice(at + 1)] : [kind]).join('/')}/`
 }
 
+/** What a download brings, the same for one asked for again from anywhere. */
+const brings = (job: CivitaiDownload) => [job.kind === 'kit' ? 'kit' : `${job.source ?? ''} ${job.model} ${job.version ?? ''} ${job.remote ?? ''}`, job.folder, job.file].join('\n').toLowerCase()
+
+/** Those to be shown: not cleared, and of one that failed or was stopped and was asked for again since, the last alone. */
+export function standing(jobs: CivitaiDownload[], cleared: string[]) {
+  const last = new Map(jobs.map((job) => [brings(job), job]))
+  return jobs.filter((job) => !cleared.includes(job.id) && !((job.state === 'failed' || job.state === 'cancelled') && last.get(brings(job)) !== job))
+}
+
+/** The program's own update among the downloads: looked for, on its way, or failed and not cleared. */
+const useOwnUpdate = () => useUpdate(({ view, cleared }) => (view && (view.checking || view.installing || (view.installFailed && !cleared)) ? view : null))
+
+function OwnUpdate({ view }: { view: UpdateView }) {
+  const share = view.total ? Math.min(1, view.done / view.total) : 0
+  const name = view.checking ? 'NyxDiffusion' : t('NyxDiffusion {0}', view.found?.version ?? '')
+  return (
+    <div role="group" aria-label={t('Update of the program')} className="flex flex-col gap-1 py-1.5">
+      <div className="flex items-center gap-2">
+        <span className={cn('min-w-0 flex-1 truncate text-xs font-semibold', view.installFailed && 'text-destructive')}>{name}</span>
+        {view.installFailed && <span className="shrink-0 text-2xs text-destructive">{t('failed')}</span>}
+      </div>
+      {view.checking ? (
+        <span className="text-2xs text-muted-foreground">{t('Looking for a new version…')}</span>
+      ) : view.installing ? (
+        <>
+          <div
+            role="progressbar"
+            aria-label={t('Downloading {0}', name)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(share * 100)}
+            className="h-0.5 overflow-hidden rounded bg-secondary"
+          >
+            <div className="nx-fill h-full bg-foreground" style={{ transform: `scaleX(${share})` }} />
+          </div>
+          <span className="text-2xs tabular-nums text-muted-foreground">
+            {isHere(view) ? closingSaid(view) : t('{0}, then the program closes and opens again by itself.', downloaded(view.done, view.total))}
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="text-2xs text-destructive">{troubleSaid(view.trouble, true)}</span>
+          <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => useStore.getState().showSettings('updates')}>
+            {t('Show in Settings')}</button>
+        </>
+      )}
+    </div>
+  )
+}
+
 /** Every download, two at a time, in order: on the Catalog's tab and in the top bar's list. */
 export function DownloadsPart() {
   const all = useStore((state) => state.downloads)
   const cleared = useStore((state) => state.downloadsCleared)
   const speeds = useStore((state) => state.downloadSpeeds)
-  const jobs = all.filter((job) => !cleared.includes(job.id))
+  const jobs = standing(all, cleared)
   const finished = jobs.filter((job) => job.state === 'done' || job.state === 'failed' || job.state === 'cancelled')
+  const own = useOwnUpdate()
+  const count = jobs.length + (own ? 1 : 0)
   const again = async (job: CivitaiDownload) => {
     try {
       if (job.kind === 'kit') await api.installKit(job.kit!, job.from)
@@ -56,20 +110,24 @@ export function DownloadsPart() {
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between">
         <span className="text-xs text-muted-foreground">
-          {t('Downloads')}{' '}<span className="tabular-nums">{jobs.length}</span>
+          {t('Downloads')}{' '}<span className="tabular-nums">{count}</span>
         </span>
-        {finished.length > 0 && (
+        {(finished.length > 0 || (own?.installFailed && !own.installing)) && (
           <button
             type="button"
             className={QUIET_LINK}
-            onClick={() => clear(finished.map((job) => job.id))}
+            onClick={() => {
+              clear(finished.map((job) => job.id))
+              useUpdate.setState({ cleared: true })
+            }}
           >
             {t('Clear finished')}</button>
         )}
       </div>
       <KitsLeft className="rounded-md border p-2.5" />
+      {own && <OwnUpdate view={own} />}
       {jobs.length === 0 ? (
-        <span className="text-xs text-muted-foreground">{t('Nothing downloading.')}</span>
+        !own && <span className="text-xs text-muted-foreground">{t('Nothing downloading.')}</span>
       ) : (
         <ul aria-label={t('Downloads')} className="flex flex-col">
           {jobs.map((job) => (
@@ -145,9 +203,10 @@ export function DownloadsPart() {
   )
 }
 
-/** The share of what is being downloaded that has arrived, in percent; null when nothing is. */
-export function arrived(jobs: CivitaiDownload[]): number | null {
-  const live = jobs.filter((job) => job.state === 'running' || job.state === 'waiting')
+/** The share of what is being downloaded that has arrived, in percent, the program's update with it; null when nothing is. */
+export function arrived(jobs: CivitaiDownload[], own: UpdateView | null = null): number | null {
+  const live: { size?: number | null; done: number }[] = jobs.filter((job) => job.state === 'running' || job.state === 'waiting')
+  if (own?.installing) live.push({ size: own.total, done: own.done })
   if (!live.length) return null
   const size = live.reduce((sum, job) => sum + (job.size ?? 0), 0)
   return size ? Math.min(100, Math.round((live.reduce((sum, job) => sum + job.done, 0) / size) * 100)) : 0
@@ -157,13 +216,17 @@ export function arrived(jobs: CivitaiDownload[]): number | null {
 export function DownloadsPill() {
   const all = useStore((state) => state.downloads)
   const cleared = useStore((state) => state.downloadsCleared)
-  const jobs = all.filter((job) => !cleared.includes(job.id))
+  const jobs = standing(all, cleared)
   const left = useStore((state) => unfinished(state.kits, state.downloads, state.kitsWanted).length)
-  if (!jobs.length && !left) return null
-  const share = arrived(jobs)
-  const failed = jobs.some((job) => job.state === 'failed')
+  const own = useOwnUpdate()
+  const station = useStore((state) => state.station)
+  const count = jobs.length + (own ? 1 : 0)
+  if (!count && !left) return null
+  const share = arrived(jobs, own)
+  const failed = jobs.some((job) => job.state === 'failed') || (!!own?.installFailed && !own.installing)
   return (
-    <Popover.Root>
+    // Closed where a line of it leads to another station.
+    <Popover.Root key={station}>
       <Popover.Trigger asChild>
         <button
           type="button"
@@ -175,7 +238,7 @@ export function DownloadsPill() {
           )}
         >
           <Download className="size-3.5" aria-hidden />
-          {share === null ? jobs.length || left : `${share}%`}
+          {share === null ? count || left : `${share}%`}
         </button>
       </Popover.Trigger>
       <Popover.Portal>

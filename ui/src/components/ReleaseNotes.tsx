@@ -18,7 +18,11 @@ export function ReleaseNotes({ notes }: { notes: string }) {
   return (
     <div lang="en" className="flex max-w-xl flex-col gap-2 break-words text-xs leading-relaxed text-muted-foreground">
       {blocksOf(notes).map((block, index) =>
-        block.kind === 'list' ? (
+        block.kind === 'list' && block.from !== undefined ? (
+          <ol key={index} start={block.from} className="flex list-decimal flex-col gap-1 pl-5">
+            {block.items.map((item, at) => <li key={at}><Line pieces={item} /></li>)}
+          </ol>
+        ) : block.kind === 'list' ? (
           <ul key={index} className="flex list-disc flex-col gap-1 pl-4">
             {block.items.map((item, at) => <li key={at}><Line pieces={item} /></li>)}
           </ul>

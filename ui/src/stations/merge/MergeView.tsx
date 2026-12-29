@@ -636,7 +636,10 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
   const jobs = useStore((state) => state.jobs)
   const prompt = useStore((state) => state.request?.prompt ?? '')
   const styles = useStore((state) => state.request?.cards.length ?? 0)
-  const rows = trials.filter((one) => one.tab === tab)
+  const cleared = useStore((state) => state.clearedSheets)
+  const mine = trials.filter((one) => one.tab === tab)
+  const rows = mine.filter((one) => !cleared.includes(one.sheet))
+  const off = mine.map((one) => one.sheet).filter((id) => cleared.includes(id))
   const oldest = useStore((state) => oldestTrial(state)?.id ?? '')
   const [lost, setLost] = useState<string[]>([]) // whose file does not open any more
   return (
@@ -655,8 +658,9 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
         const job = jobs.find((one) => one.sheet === row.sheet)
         const working = job?.state === 'waiting' || job?.state === 'running'
         const name = row.items.map((item) => item.label).join(' · ')
-        // They are made in their order: the first with no picture yet is at work.
-        const next = ids.findIndex((id) => !id)
+        // They are made in their order: the first with no picture yet is at work, those that failed left behind.
+        const lacking = ids.flatMap((id, at) => (id ? [] : [at]))
+        const next = lacking[(job?.notes?.skipped ?? 0) + (job?.notes?.failed ?? 0)] ?? row.items.length
         return (
           <div key={row.sheet} className="flex flex-col gap-1">
           {sheet && !working && (
@@ -672,7 +676,7 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
               const deleted = !!ids[at] || sheet?.gone?.some((place) => place[0] === at)
               const share = job ? Math.max(0, Math.min(99, Math.round((job.progress * job.total - job.done) * 100))) : 0
               const said = working
-                ? job.state === 'running' && at === next ? `${share}%` : t('waiting')
+                ? at < next ? t('Failed') : job.state === 'running' && at === next ? `${share}%` : t('waiting')
                 : deleted ? t('No longer here') : job?.state === 'failed' ? t('Failed') : job?.state === 'cancelled' ? t('cancelled') : t('No longer here')
               const now = item.ratio !== undefined && shareOf(item.ratio) === shareOf(ratio)
               return (
@@ -703,6 +707,11 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
           </div>
         )
       })}
+      {off.length > 0 && (
+        <button type="button" className={cn('self-center text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground', FOCUS)} onClick={() => useStore.getState().showCleared(off)}>
+          {t('Show the {0} cleared {0|batch|batches} again', off.length)}
+        </button>
+      )}
     </section>
   )
 }
