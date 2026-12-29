@@ -227,6 +227,8 @@ function Standing({ told }: { told: WatchTold }) {
 /** Switching a watch on: the folder, one kind of work, and what is to become of the pictures there. */
 function SetUp({ setup }: { setup: WatchSetup }) {
   const finish = useStore((state) => state.finish)
+  // As `Model` shows it: the one chosen, also when nothing was made with it yet.
+  const model = useStore((state) => state.request?.model || state.options?.model || '')
   const [folder, setFolder] = useState(() => {
     try {
       return setup.folder ?? window.localStorage.getItem(LAST_FOLDER) ?? ''
@@ -277,7 +279,7 @@ function SetUp({ setup }: { setup: WatchSetup }) {
       // no storage: the folder is chosen again next time
     }
     try {
-      takeWatching(await api.watchBegin({ folder, old: old === 'all', ...(kind === 'adjust' && chosen ? { look: { name: chosen.name, stack: chosen.stack } } : { how: finish, prompt }) }))
+      takeWatching(await api.watchBegin({ folder, old: old === 'all', ...(kind === 'adjust' && chosen ? { look: { name: chosen.name, stack: chosen.stack } } : { how: finish, prompt, model }) }))
       useWatching.setState({ setup: null })
     } catch (error) {
       setWrong((error as Error).message)
@@ -304,6 +306,11 @@ function SetUp({ setup }: { setup: WatchSetup }) {
               <span className="min-w-0 tabular-nums">{howSaid(finish)}</span>
               <button type="button" className={cn(SMALL_OUTLINE, 'shrink-0')} onClick={settings}>{t('Hires fix settings')}</button>
             </div>
+            {model && (
+              <p data-model={model} title={model} className="break-words text-xs leading-snug text-muted-foreground">
+                {t('Pictures whose checkpoint is not here or not named are done with {0}.', shortName(model))}
+              </p>
+            )}
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
               {t('Prompt for pictures with no prompt')}
               <input className={FIELD} placeholder={t('optional')} value={prompt} onChange={(event) => setPrompt(event.target.value)} />

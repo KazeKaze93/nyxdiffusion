@@ -5,7 +5,7 @@ import { crc32, deflateSync } from 'node:zlib'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { chooseFolder, current, goTo, inApp, makeSheet, open, ownSettings, results, settled, sheets, station } from './helpers'
+import { choose, chooseFolder, current, goTo, inApp, makeSheet, open, ownSettings, results, settled, sheets, station } from './helpers'
 
 // The watched folder: new pictures of one folder go through Hires fix or a preset of Adjust.
 
@@ -137,6 +137,35 @@ test('[GEN-081] a picture whose checkpoint is not here is done with the one of t
   const said = block(page).getByRole('region', { name: 'Done otherwise' })
   await expect(said).toContainText('theirs.png')
   await expect(said).toContainText('The checkpoint someones_xl is not here: fake-a was used.')
+})
+
+test('[GEN-118] the checkpoint chosen in Model is the one of the watch, though nothing was made with it, and is named before Turn on', async ({ page, request }) => {
+  // The last picture is of another one: that is what the engine calls its model.
+  await makeSheet(request, 'a pier before the watch', 1)
+  await open(page)
+  await choose(page, page.getByRole('combobox', { name: 'Model', exact: true }), /fake-b/)
+  await setUp(page)
+  await chooseFolder(page, field(page), folder)
+  await expect(block(page)).toContainText('Pictures whose checkpoint is not here or not named are done with fake-b.')
+  await block(page).getByRole('button', { name: 'Turn on' }).click()
+  await expect(sign(page)).toHaveAttribute('data-watched', 'on')
+  writeFileSync(join(folder, 'theirs.png'), png(++seed, 64, 'a pier\nSteps: 20, Sampler: Euler a, CFG scale: 6, Seed: 5, Size: 64x64, Model: someones_xl'))
+  put('no data.png')
+  writeFileSync(join(folder, 'own.png'), png(++seed, 64, 'a pier\nSteps: 20, Sampler: Euler a, CFG scale: 6, Seed: 5, Size: 64x64, Model: fake-a'))
+  await expect(count(page, 'done')).toHaveText('3', { timeout: 60_000 })
+  await expect(block(page).getByRole('region', { name: 'Done otherwise' })).toContainText('The checkpoint someones_xl is not here: fake-b was used.')
+  const found = (await (await request.post('/nyxdiffusion/library/search', { data: { source: 'watched' } })).json()) as { pictures: { params: { model: string } }[] }
+  // A picture taken in keeps the name it came with.
+  const models = found.pictures.slice(0, 3).map((one) => one.params.model.replace('.safetensors', '')).sort()
+  expect(models).toEqual(['fake-a', 'fake-b', 'someones_xl'])
+})
+
+test('[GEN-118] a checkpoint that went meanwhile is refused in words, and none is put in its place', async ({ page, request }) => {
+  await open(page)
+  await inApp(page)
+  const answer = await request.post('/nyxdiffusion/watching/begin', { data: { folder, how: {}, prompt: '', model: 'gone.safetensors' } })
+  expect([answer.status(), (await answer.json()).error]).toEqual([400, 'The checkpoint gone.safetensors is not here any more. Choose another one.'])
+  expect((await (await request.get('/nyxdiffusion/watching')).json()).state).toBe('off')
 })
 
 test('a preset of Adjust; the pause is one press in the bar, and the watch goes on from there', async ({ page, request }) => {

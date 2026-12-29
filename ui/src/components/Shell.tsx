@@ -591,7 +591,10 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
                   ]
                 })}
               </div>
-              <span className="text-xs text-muted-foreground">{t('Done in this order, after enlarging.')}</span>
+              <span className="text-xs text-muted-foreground">
+                {t('Done in this order, after enlarging.')}
+                {detail.some((step) => step.most) && ` ${t('The most in one picture, the surest first: {0}.', detail.filter((step) => step.most).map((step) => `${detailerName(step.name)} ${step.most}`).join(', '))}`}
+              </span>
             </>
           )}
           {posable && (

@@ -31,12 +31,21 @@ const folderOf = (job: CivitaiDownload) => {
   return `${(at >= 0 ? [kind, ...parts.slice(at + 1)] : [kind]).join('/')}/`
 }
 
+/** What a download brings, the same for one asked for again from anywhere. */
+const brings = (job: CivitaiDownload) => [job.kind === 'kit' ? 'kit' : `${job.source ?? ''} ${job.model} ${job.version ?? ''} ${job.remote ?? ''}`, job.folder, job.file].join('\n').toLowerCase()
+
+/** Those to be shown: not cleared, and of one that failed or was stopped and was asked for again since, the last alone. */
+export function standing(jobs: CivitaiDownload[], cleared: string[]) {
+  const last = new Map(jobs.map((job) => [brings(job), job]))
+  return jobs.filter((job) => !cleared.includes(job.id) && !((job.state === 'failed' || job.state === 'cancelled') && last.get(brings(job)) !== job))
+}
+
 /** Every download, two at a time, in order: on the Catalog's tab and in the top bar's list. */
 export function DownloadsPart() {
   const all = useStore((state) => state.downloads)
   const cleared = useStore((state) => state.downloadsCleared)
   const speeds = useStore((state) => state.downloadSpeeds)
-  const jobs = all.filter((job) => !cleared.includes(job.id))
+  const jobs = standing(all, cleared)
   const finished = jobs.filter((job) => job.state === 'done' || job.state === 'failed' || job.state === 'cancelled')
   const again = async (job: CivitaiDownload) => {
     try {
@@ -157,7 +166,7 @@ export function arrived(jobs: CivitaiDownload[]): number | null {
 export function DownloadsPill() {
   const all = useStore((state) => state.downloads)
   const cleared = useStore((state) => state.downloadsCleared)
-  const jobs = all.filter((job) => !cleared.includes(job.id))
+  const jobs = standing(all, cleared)
   const left = useStore((state) => unfinished(state.kits, state.downloads, state.kitsWanted).length)
   if (!jobs.length && !left) return null
   const share = arrived(jobs)

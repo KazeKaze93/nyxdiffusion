@@ -289,6 +289,17 @@ test('the notes of the version on offer: marks drawn, HTML and other links as pl
   expect(button.y).toBeLessThan((await found.getByRole('heading', { name: 'Faster' }).boundingBox())!.y)
 })
 
+test('[SHELL-035] a numbered list of the notes stands as a list with its numbers, a broken line goes on', async ({ page }) => {
+  const notes = ['# What is new in 0.2.0', '', 'To begin:', '1. Choose a model,', '   any of them', '2. Write a **prompt**', '', '3) Generate', '- a point', '', 'The first was out in', '2026. Many followed.'].join('\n')
+  await withShell(page, { found: { version: '0.2.0', notes, date: '' } })
+  await openUpdates(page)
+  const found = page.getByRole('region', { name: 'The new version' })
+  await expect(found.locator('ol > li')).toHaveText(['Choose a model, any of them', 'Write a prompt', 'Generate'])
+  await expect(found.locator('ul > li')).toHaveText(['a point'])
+  await expect(found.getByText('To begin:', { exact: true })).toBeVisible()
+  await expect(found.getByText('The first was out in 2026. Many followed.', { exact: true })).toBeVisible()
+})
+
 test('once after an update a notice leads to what is new; not at the first start, nor after going back', async ({ page }) => {
   await withShell(page, { current: VERSION, notes: NOTES })
   const kept = () => page.evaluate(() => window.localStorage.getItem('nyxdiffusion.version'))

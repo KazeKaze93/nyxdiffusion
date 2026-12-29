@@ -938,6 +938,7 @@
  "The changes have no part called \"{0}\".",
  "The character reference is not here any more.",
  "The checkpoint {0} is mixed in.",
+ "The checkpoint {0} is not here any more. Choose another one.",
  "The checkpoint {0} is not here.",
  "The checkpoint {0} is not here: the one that is loaded is used.",
  "The checkpoint {0} is not in ComfyUI's checkpoints folder.",

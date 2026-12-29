@@ -78,6 +78,19 @@ test('Enlarge only says that the details still change the picture, unless they a
   for (const name of ['body parts', 'face', 'mine']) await expect(panel(page).getByRole('checkbox', { name, exact: true })).toBeVisible()
 })
 
+test('[GEN-119] how many places of a picture the details take at most is said', async ({ page }) => {
+  await batch(page, 512, 512)
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await route.fetch()
+    const step = (name: string, most: number) => ({ name, most, model: `${name}.pt`, confidence: 0.5, strength: 0.3, limits: { confidence: [0, 1], strength: [0, 1] } })
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), detail: [step('face', 6), step('hands', 2)] } })
+  })
+  await open(page)
+  await results(page)
+  await button(page).click()
+  await expect(panel(page)).toContainText('The most in one picture, the surest first: face 6, hands 2.')
+})
+
 test('the tray: thumbnails to look at, the open picture in the colour of picking', async ({ page }) => {
   await batch(page, 512, 768)
   await open(page)

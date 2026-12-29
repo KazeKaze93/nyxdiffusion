@@ -76,8 +76,15 @@ export function advised(group: FileGroup, memory: number | undefined): HubFile {
   return fits.at(-1) ?? group.files[0]
 }
 
-/** Whether what lies beside a model is needed by it: a writer of prompts or captions is not. */
-export const needed = (group: FileGroup) => !/(?:^|[._-])(?:pe|enhancer|captioner|caption)(?=$|[._-])/i.test(group.name)
+/** The same file is in the group of a fuller name too (`seedvr2_ema_vae` beside `ema_vae`): that one is
+ * the one to take, a part being found by the family in its name. */
+const twin = (group: FileGroup, others: FileGroup[]) => {
+  const fuller = others.filter((one) => one.kind === group.kind && one.name.length > group.name.length).flatMap((one) => one.files)
+  return group.files.every((file) => !!file.sha256 && fuller.some((one) => one.sha256 === file.sha256))
+}
+
+/** Whether what lies beside a model is needed by it: a writer of prompts or captions is not, nor a second copy of a file. */
+export const needed = (group: FileGroup, others: FileGroup[] = []) => !twin(group, others) && !/(?:^|[._-])(?:pe|enhancer|captioner|caption)(?=$|[._-])/i.test(group.name)
 
 /** Whether a kind is one whose size decides how a picture is made. */
 export const heavy = (kind: HubKind | '') => kind === 'checkpoints' || kind === 'diffusion_models'

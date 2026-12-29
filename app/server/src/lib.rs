@@ -1721,8 +1721,9 @@ async fn watching_look(State(shared): State<Shared>, body: axum::body::Bytes) ->
     }
 }
 
-/// POST /watching/begin {"folder", "how", "prompt"} or {"folder", "look"}, "old": the pictures
-/// there already as well. The settings are kept as they are now.
+/// POST /watching/begin {"folder", "how", "prompt", "model"} or {"folder", "look"}, "old": the pictures
+/// there already as well. "model": the checkpoint chosen on the page, without it the one used last.
+/// The settings are kept as they are now.
 async fn watching_begin(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
     let mut work = serde_json::Map::new();
@@ -1743,8 +1744,14 @@ async fn watching_begin(State(shared): State<Shared>, body: axum::body::Bytes) -
         work.insert("kind".into(), json!("finish"));
         work.insert("how".into(), request::clean_finish(given.get("how").unwrap_or(&Value::Null), &facts));
         work.insert("prompt".into(), json!(py::text(given.get("prompt"), request::MAX_TEXT)));
-        // For the pictures that name no checkpoint: the one of this moment, not of a later one.
-        work.insert("model".into(), json!(importing::text_or_empty(facts.get("model"))));
+        // For the pictures that name no checkpoint: the one of this moment, not of a later one. The one
+        // chosen may never have made a picture: the engine's own `model` is the one that made the last.
+        let chosen = importing::text_or_empty(given.get("model"));
+        let here = |name: &str| facts.get("models").and_then(Value::as_array).is_some_and(|models| models.iter().any(|one| one.as_str() == Some(name)));
+        if !chosen.is_empty() && !here(&chosen) {
+            return answered(400, json!({"error": format!("The checkpoint {chosen} is not here any more. Choose another one.")}));
+        }
+        work.insert("model".into(), json!(if chosen.is_empty() { importing::text_or_empty(facts.get("model")) } else { chosen }));
     }
     let (folder, old) = (folder_given(&given), given.get("old") == Some(&Value::Bool(true)));
     let begun = on_files(move || match not_watched(&shared, &folder) {

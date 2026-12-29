@@ -1,8 +1,8 @@
 # Reference pictures in full
 
-What a reference picture is and how it is used is in the [README](../README.md#reference-pictures). This page says, for each model, with what a reference is followed, which files that needs, and what came of trying it.
+What a reference picture is and how it is used is in the [README](../README.md#reference-images). This page says, for each model, with what a reference is followed, which files that needs, and what came of trying it.
 
-Nothing is downloaded by NyxDiffusion: every model named here has to be on disk already. What the model cannot do is not offered, and the page says with what each reference is followed.
+Nothing is downloaded by itself: every model named here has to be on disk. Some, those of Krea 2 among them, can be installed from `Settings › Optional models`; the others you put there yourself. What the model cannot do is not offered, and the page says with what each reference is followed.
 
 ## SD and SDXL checkpoints
 

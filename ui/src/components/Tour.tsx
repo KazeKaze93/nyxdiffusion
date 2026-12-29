@@ -3,6 +3,7 @@ import { ArrowLeft, X } from 'lucide-react'
 
 import { Button, FOCUS } from '@/components/ui/button'
 import { t } from '@/lib/i18n'
+import { STARTERS } from '@/lib/kits'
 import { shortName } from '@/lib/loras'
 import { showSaved } from '@/lib/saving'
 import { backOf, beginTour, endTour, exampleFor, offerSeen, pictureThere, placeOf, PROMPT, toGenerate, toPrompt, toSave, useStep, useTour, type Step } from '@/lib/tour'
@@ -127,7 +128,7 @@ function Hint({ step, inline }: { step: Step; inline: boolean }) {
       text = t('Compare the pictures and the sizes and download the one you like. Any of them will do, and more can be added later.')
     } else {
       title = t('Open the models')
-      text = t('Press “{0}”. There are four to start with.', t('Choose a model'))
+      text = t('Press “{0}”. There are {1} to start with.', t('Choose a model'), STARTERS.length)
     }
   } else if (step === 'ready') {
     title = t('The model is ready')

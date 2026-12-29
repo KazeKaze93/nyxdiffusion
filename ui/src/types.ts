@@ -721,7 +721,7 @@ export interface Options {
   /** How pictures are finished with nothing set by hand: the host's own settings, else NyxDiffusion's own. */
   finishBase?: FinishHow
   /** What is gone over after finishing, in this order, and the detector file of each. Empty: this host has none. */
-  detail: { name: string; model: string; confidence: number; strength: number; limits: { confidence: [number, number]; strength: [number, number] } }[]
+  detail: { name: string; model: string; confidence: number; strength: number; /** So many places of a picture at most. */ most?: number; limits: { confidence: [number, number]; strength: [number, number] } }[]
   limits: Record<string, [number, number]>
   variation: { min: number; max: number; default: number }
   /** The samplers a sheet can be shown at half of its steps with; empty where the host cannot. */
@@ -1384,7 +1384,7 @@ export interface Job {
   each?: number
   cards?: CardRef[]
   /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `skipped`: its pictures left out while they were made. */
-  notes?: { plain?: number; gone?: string; lost?: boolean; moved?: boolean; loras_gone?: string[]; why?: string[]; skipped?: number; file?: string; kind?: 'checkpoints' | 'loras' }
+  notes?: { plain?: number; gone?: string; lost?: boolean; moved?: boolean; loras_gone?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
   /** The words it was asked for with, as written; '' when it has none. */

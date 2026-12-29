@@ -1670,6 +1670,8 @@ class Works(object):
                         return
                     traceback.print_exc()
                     failed.append(error)
+                    # The page counts them to know which place is being made.
+                    job.notes["failed"] = len(failed)
             if failed:
                 raise failed[0]
             return
@@ -2356,7 +2358,7 @@ class Works(object):
                      "limits": dict((key, list(value)) for key, value in LIMITS.items()),
                      "variation": {"min": VARIATION[0], "max": VARIATION[1], "default": VARIATION_DEFAULT},
                      "detail": [{"name": step["name"], "model": os.path.basename(step["model"]), "confidence": step["confidence"],
-                                 "strength": step["strength"], "limits": dict((key, list(value)) for key, value in detail.STEP_LIMITS.items())}
+                                 "strength": step["strength"], "most": step["top"] or detail.MAX_PLACES, "limits": dict((key, list(value)) for key, value in detail.STEP_LIMITS.items())}
                                 for step in plan],
                      # ControlNet units: what each type has on this host, and the limits of a unit.
                      "controls": {"types": self._control_types(), "bases": self._control_bases(), "max": controls.MAX_IN_REQUEST, "defaults": dict(controls.DEFAULTS),

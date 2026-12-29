@@ -64,6 +64,32 @@ class RunsTest(unittest.TestCase):
             self.works._run_finish(job)
         self.assertEqual(sorted(one["params"]["prompt"] for one in self.finals()), ["one", "three"])
 
+    def test_the_cells_that_failed_are_counted_as_they_fail(self):
+        """[PLOT-015] The page shows the picture being made at the first place without one but for these."""
+        cells = [dict(self.works.clean({"prompt": prompt, "width": 256, "height": 256}), seed=3) for prompt in ("one", "bad", "three", "bad too", "five")]
+        job, seen = Job("matrix", {"sheet": "sheet-2", "cells": cells}, len(cells)), []
+        generate = self.host.generate
+
+        def watched(*given):
+            seen.append(job.describe()["notes"].get("failed", 0))
+            return generate(*given)
+
+        with mock.patch.object(self.host, "generate", watched):
+            with self.assertRaisesRegex(RuntimeError, "These words cannot be used"):
+                self.works._run_kind(job)
+        self.assertEqual((seen, job.notes["failed"], job.done), ([0, 0, 1, 1, 2], 2, 3))
+
+    def test_the_page_is_told_how_many_places_a_step_of_the_details_takes(self):
+        """[GEN-119] Two hands at most, six of the others: what the options say is what detail.run keeps."""
+        found = [(1.0, Image.new("L", (64, 64), 255))] * 9
+        with mock.patch.object(detail, "available", lambda: True), mock.patch.object(self.host, "detectors", lambda: ["face_x.pt", "hand_x.pt"]):
+            said = dict((step["name"], step["most"]) for step in self.works.answer_options()[1]["detail"])
+            steps = self.works.detail_plan()
+        self.assertEqual(said, {"face": 6, "hands": 2})
+        for step in steps:
+            _, report = detail.run(Image.new("RGB", (64, 64)), {}, lambda image, *_more: (image, {}), [step], lambda *_given: found)
+            self.assertEqual(report[0]["found"], said[step["name"]])
+
     def test_a_job_stopped_half_way_is_cancelled_not_failed(self):
         """[GEN-029] The pass that is cut short is said by the engine as an error."""
         job = Job("finish", {}, 2)

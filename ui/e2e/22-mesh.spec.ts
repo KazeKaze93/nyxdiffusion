@@ -38,6 +38,18 @@ test('without Direct3D-V3 there is no finer shape to ask for', async ({ page, re
   expect((sent as unknown as Record<string, unknown>).refine).toBe(0)
 })
 
+test('[MESH-007] without a model for 3D only those that are made here are named', async ({ page }) => {
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await (await route.fetch()).json()
+    route.fulfill({ json: { ...answer, mesh: { ...answer.mesh, models: [] } } })
+  })
+  await open(page)
+  await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: '3D', exact: true }).click()
+  const form = page.getByRole('complementary', { name: 'The 3D model to make' })
+  await expect(form).toContainText('Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 with colours too.')
+  await expect(form).not.toContainText('Pixal3D')
+})
+
 test('a finer shape kept from before that is not here any more reads as off', async ({ page }) => {
   // The fake host has the stages 512 and 1024; 1536 was kept from a setup that had it.
   await page.addInitScript(() => localStorage.setItem('nyxdiffusion.mesh.form', JSON.stringify({ refine: 1536 })))

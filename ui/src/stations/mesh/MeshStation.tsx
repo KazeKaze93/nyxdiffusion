@@ -237,7 +237,7 @@ export function MeshStation() {
           <div className="flex flex-col gap-2 text-xs text-muted-foreground">
             {error && <p role="alert" className="text-destructive">{error}</p>}
             <p>{t('There is no model for 3D here. One is made of a checkpoint or of a diffusion model with its parts.')}</p>
-            <p>{t('Made here: Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 and Pixal3D with colours too.')}</p>
+            <p>{t('Made here: Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 with colours too.')}</p>
             {MESH_KITS.map((id, index) => <KitInstall key={id} id={id} under={index > 0} />)}
             <NoModel purpose="image-to-3d" className="py-1" />
           </div>
