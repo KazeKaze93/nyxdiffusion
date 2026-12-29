@@ -11,6 +11,7 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - Run a workflow again in your own ComfyUI with a new seed or prompt
 
 ## Pictures
+- MOSS-Image: pictures from words and tags, with its LoRAs
 - Move a thing in a picture: click it, lift it off, the place behind it is filled in, then drag, resize or remove it
 - A face from a reference picture on SDXL and SD 1.5: PuLID, IP-Adapter FaceID (*trial first*)
 - Better background removal: RMBG-2.0, Lucida (*trial first*)
