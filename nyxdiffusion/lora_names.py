@@ -6,7 +6,10 @@ meant, and each of the others is called by its folder too: <lora:style/ink:1>, <
 one in no folder. app/server/src/lora_names.rs finds a name the same way.
 """
 import os
-from typing import Dict, Iterable, List, Mapping, Optional
+import re
+from typing import Dict, Iterable, List, Mapping, Optional, Tuple
+
+LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
 
 
 def short(name):
@@ -79,3 +82,27 @@ def name_of(file, files):
     # type: (str, Iterable[str]) -> str
     """What a file of the folders is called by."""
     return next((name for name, one in named(files).items() if one == file), short(file))
+
+
+def split_loras(prompt):
+    # type: (str) -> Tuple[str, List[Tuple[str, float]]]
+    """A prompt with the <lora:NAME:WEIGHT> tags of the A1111 family taken out of it, and the
+    tags as (name, weight), each name once. ComfyUI does not read such tags; the host loads
+    the LoRAs they name. A tag with no weight, or one that is no number, counts as 1."""
+    found = []  # type: List[Tuple[str, float]]
+
+    def take(match):
+        name = match.group(1).strip()
+        try:
+            weight = float(match.group(2)) if match.group(2) not in (None, "") else 1.0
+        except ValueError:
+            weight = 1.0
+        if name and name.lower() not in [known.lower() for known, _ in found]:
+            found.append((name, weight))
+        return ""
+
+    text = LORA_TAG.sub(take, prompt or "")
+    # The commas the tags stood between are left behind: one comma between two tags is enough.
+    text = re.sub(r"[ \t]*,(?:[ \t]*,)+", ",", text)
+    text = re.sub(r"^[\s,]+|[\s,]+$", "", text)
+    return text, found

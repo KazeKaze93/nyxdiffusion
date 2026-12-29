@@ -38,9 +38,9 @@ import os
 import random
 import re
 from fractions import Fraction
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from . import sampling, seeds
+from . import lora_names, model_index, sampling, seeds
 
 # All the numbers are those of ComfyUI's own workflow for the model (its templates).
 # The negative prompt of ComfyUI's Wan workflows, as Wan's own authors wrote it.
@@ -171,6 +171,10 @@ LONGEST_ENLARGED = 3840  # the longest side of an enlarged film, in pixels
 SMOOTH_STEPS = (2, 3, 4)
 MOST_SMOOTHED = 1500
 MAX_TEXT = 4000
+MOST_WEIGHT = 10         # of a LoRA, either way
+# What the LoRAs of each family are made for, as the index of the models says it.
+LORA_LINES = {"minimax_h3": "MiniMax H3", "wan22_5b": "Wan 2.2 5B", "ltxv": "LTX-Video", "ltx25": "LTX-2",
+              "wan_animate2": "Wan 14B", "wan_i2v": "Wan 14B", "wan_flf2v": "Wan 14B", "wan_s2v": "Wan 14B", "wan22_t2v": "Wan 14B", "wan22_i2v": "Wan 14B"}
 # The sizes offered, as ComfyUI's templates name them: (label, width, height). Each is a
 # multiple of 32 on both sides, which every family here takes.
 SIZES = [
@@ -262,6 +266,139 @@ def paired(names):
             called = pair_name(name)
             pairs[called if called not in pairs else name] = (name, other)
     return pairs, alone
+
+
+# A LoRA for Wan 2.2 14B is mostly two files too, named more freely than the models: StyleHigh and
+# StyleLow, style-H and style-L, style_HN and style_LN. Such a name says a half only where the file
+# with the other word is here as well; HALF does alone, and so does HALF_WORD beside "Wan 2.2".
+LORA_HALVES = (HALF, HALF_WORD, re.compile(r"(?<=[a-z0-9])(High|Low)()(?![a-z])"), re.compile(r"(?<![A-Za-z])(HN|LN|H|L)()(?![A-Za-z])", re.IGNORECASE))
+# "Wan2.2 high quality": no half.
+HIGH_WHAT = re.compile(r"(high|low)[ _.-]*(quality|res|def|detail|contrast|speed|poly|key|angle|light|motion|vram)", re.IGNORECASE)
+OTHER_WORD = {"high": "low", "low": "high", "h": "l", "l": "h", "hn": "ln", "ln": "hn"}
+
+
+def lora_halves(names, files=None):
+    # type: (Iterable[str], Optional[Mapping[str, str]]) -> Dict[str, Dict[str, str]]
+    """Of the names LoRAs are called by, those of one half of a pair for Wan 2.2 14B: {name: {"half":
+    "high" or "low", "other": the name of the other file, "missing": what it would be called when it is
+    not here}}. `files`: lora_names.shared(), the paths of those that share a file's name."""
+    names = list(names)
+    paths = dict((name, (files or {}).get(name, name).replace("\\", "/")) for name in names)
+    here = dict((path.lower(), name) for name, path in paths.items())
+
+    def swapped(one):
+        word = OTHER_WORD[one.group(1).lower()]
+        return (word.upper() if one.group(1).isupper() else word.capitalize() if one.group(1)[0].isupper() else word) + one.group(2)
+
+    found = {}
+    for name, path in paths.items():
+        for way in LORA_HALVES:
+            said = set(one.group(1).lower()[0] for one in way.finditer(path))
+            if len(said) != 1:
+                continue
+            missing = way.sub(swapped, path)
+            other = here.get(missing.lower())
+            if other is None and way is not HALF and not (way is HALF_WORD and WAN22.search(path) and not HIGH_WHAT.search(path)):
+                continue
+            about = {"half": "high" if said.pop() == "h" else "low"}
+            found[name] = dict(about, other=other) if other is not None else dict(about, missing=missing.rsplit("/", 1)[-1])
+            break
+    return found
+
+
+def lora_places(tags, names, files=None, pair=False):
+    # type: (Iterable[Tuple[str, float]], Iterable[str], Optional[Mapping[str, str]], bool) -> List[Dict[str, Any]]
+    """Where the LoRAs of a film's words go: [{"name", "weight", "on"}] in the order of the tags, "on"
+    the name of the LoRA for each file of the model, None for a file it does not touch. On a model of
+    two files (`pair`) one of a pair brings the other half with it, at the same weight, unless the
+    words name that one too; one whose other half is not here goes on its own half alone; one that
+    does not say a half goes on both. A name that is not here has "on": []."""
+    names, files = list(names), files or {}
+    halves = lora_halves(names, files) if pair else {}
+    called = [(lora_names.find(name, names, files), name, weight) for name, weight in tags]
+    asked = set(name for name, _written, _weight in called if name)
+    places, seen = [], set()  # type: List[Dict[str, Any]], set
+    for name, written, weight in called:
+        if name in seen:  # the same file under another way of writing it
+            continue
+        place = {"name": name or written, "weight": weight, "on": []}  # type: Dict[str, Any]
+        places.append(place)
+        if name is None:
+            continue
+        seen.add(name)
+        half = halves.get(name)
+        if half:
+            other = half.get("other")
+            other = None if other in asked else other
+            place["half"] = half["half"]
+            if half.get("missing"):
+                place["missing"] = half["missing"]
+            place["on"] = [name, other] if half["half"] == "high" else [other, name]
+        else:
+            place["on"] = [name] * (2 if pair else 1)
+    return places
+
+
+def loras_told(places, layers=None):
+    # type: (Iterable[Dict[str, Any]], Optional[Mapping[str, Tuple[int, int]]]) -> List[Dict[str, Any]]
+    """What a film keeps of its LoRAs, from lora_places(): their weights and files, the half one went
+    on alone, and {file: (layers that fit, layers it has)} of those that did not fit whole."""
+    told = []
+    for place in places:
+        on = [one for one in place["on"] if one]
+        about = {"name": place["name"], "weight": place["weight"], "files": sorted(set(on), key=on.index)}
+        if None in place["on"]:
+            about["half"] = place["half"]
+            if place.get("missing"):
+                about["missing"] = place["missing"]
+        found = [(layers or {}).get(one) for one in about["files"]]
+        fit, of = sum(one[0] for one in found if one), sum(one[1] for one in found if one)
+        if fit < of:
+            about["layers"] = [fit, of]
+        told.append(about)
+    return told
+
+
+def lora_problem(prompt, names, files=None):
+    # type: (str, Iterable[str], Optional[Mapping[str, str]]) -> str
+    """Why no film can be made with the LoRAs of a prompt, for the page; "" for nothing: one that is
+    not here, a weight that changes over the steps or by block, a weight that is no number."""
+    names = list(names)
+    for tag in lora_names.LORA_TAG.finditer(prompt or ""):
+        name, weight = tag.group(1).strip(), (tag.group(2) or "").strip()
+        if lora_names.find(name, names, files or {}) is None:
+            return "The LoRA %s is not here: put it in the loras folder, or take it out of the prompt." % name
+        if "@" in weight:
+            return "The weight of the LoRA %s changes over the steps: a video takes one weight for the whole of it." % name
+        if re.search(r":\s*lbw\s*=", tag.group(0), re.IGNORECASE):
+            return "The LoRA %s has weights by block: a video takes one weight for all of it." % name
+        try:
+            fine = not weight or abs(float(weight)) <= MOST_WEIGHT  # not for nan
+        except ValueError:
+            fine = False
+        if not fine:
+            return "The weight of the LoRA %s is not a number from -%d to %d: %s." % (name, MOST_WEIGHT, MOST_WEIGHT, weight)
+    return ""
+
+
+def kept_words(prompt):
+    # type: (str) -> str
+    """A prompt no longer than MAX_TEXT, with the LoRAs of what was cut off kept after it."""
+    if len(prompt) <= MAX_TEXT:
+        return prompt
+    tags = [one for one in lora_names.LORA_TAG.finditer(prompt)]
+    end = next((one.start() for one in tags if one.start() < MAX_TEXT < one.end()), MAX_TEXT)
+    left = [one.group(0) for one in tags if one.start() >= end]
+    return ", ".join([prompt[:end]] + left)
+
+
+def line_of(family, header=None):
+    # type: (str, Any) -> str
+    """What the LoRAs for a model of this family are said to be made for (model_index.video_line);
+    Wan 2.1 from words alone comes in two widths, told by the header."""
+    if family == "wan_t2v" and header is not None:
+        return model_index.video_line(dict((name.replace("model.diffusion_model.", ""), (about or {}).get("shape") or []) for name, about in header.items()))
+    return LORA_LINES.get(family, "")
 
 
 def _wan_shape(header):
@@ -441,7 +578,7 @@ def clean(body, family, seed=None):
     given_seed = min(given_seed, seeds.MOST)
     seconds = round(number("seconds", SECONDS[0], SECONDS[1], defaults["seconds"]), 2)
     request = {
-        "prompt": str(body.get("prompt") or "")[:MAX_TEXT],
+        "prompt": kept_words(str(body.get("prompt") or "")),
         "model": str(body.get("model") or ""),
         "family": family,
         "width": width,
@@ -526,9 +663,11 @@ def caching(family, request):
 
 def words_of(request):
     # type: (Dict[str, Any]) -> str
-    """What the model is told: the prompt, and after it what is heard and what is said, for the
-    models that make the sound with the film and take one text for both."""
+    """What the model is told: the prompt without the tags of its LoRAs, and after it what is heard
+    and what is said, for the models that make the sound with the film and take one text for both."""
     words = [str(request.get("prompt") or "")]
+    if lora_names.LORA_TAG.search(words[0]):  # else word for word as written
+        words[0] = lora_names.split_loras(words[0])[0]
     if request.get("sound_words"):
         words.append("Sound: %s" % request["sound_words"])
     if request.get("speech"):
@@ -618,6 +757,14 @@ def describe(request):
                 ("Frames", request.get("frames")), ("FPS", request.get("fps")), ("Seconds", request.get("seconds"))]
     if request.get("fast"):
         settings.append(("Fast LoRA", request.get("lora") or "yes"))
+    # What a tag of the prompt does not say: which files went on which half of a pair, and what did not fit.
+    for one in request.get("loras_on") or []:
+        if one.get("half"):
+            settings.append(("LoRA half of %s" % one["name"], "%s noise only" % one["half"]))
+        elif len(one["files"]) > 1:
+            settings.append(("LoRA files of %s" % one["name"], " + ".join(one["files"])))
+        if one.get("layers"):
+            settings.append(("LoRA layers of %s" % one["name"], "%d of %d" % tuple(one["layers"])))
     cached = (request.get("sampling") or {}).get(CACHE)
     if cached:
         settings.append((sampling.LABELS[CACHE], "%s, %s steps skipped" % (cached.get("reuse_threshold"), request["skipped"]) if "skipped" in request
@@ -685,13 +832,15 @@ def sizes_of(listed):
     return [{"label": label, "width": width, "height": height} for label, width, height in listed]
 
 
-def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=(), later=None):
-    # type: (Dict[str, str], Dict[str, str], Iterable[str], Iterable[str], Iterable[str], Iterable[str], Optional[Dict[str, str]]) -> Dict[str, Any]
+def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=(), later=None, lines=None, halves=None):
+    # type: (Dict[str, str], Dict[str, str], Iterable[str], Iterable[str], Iterable[str], Iterable[str], Optional[Dict[str, str]], Optional[Dict[str, str]], Optional[Dict[str, Dict[str, str]]]) -> Dict[str, Any]
     """What the page needs for the Video station: the video models there are ({name: family}),
     each family's settings, the LoRA that makes it fast where there is one ({family: name}) and
     the models that enlarge films; `talking`: the families that can speak a voice here;
     `smoothers`: the models that put frames between frames; `two_talking`: the families in which
-    two people can speak here; `later`: the models not made here yet, {name: what it is}."""
+    two people can speak here; `later`: the models not made here yet, {name: what it is};
+    `lines`: what the LoRAs of a model are made for, where its family alone does not say (line_of);
+    `halves`: lora_halves()."""
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
@@ -701,15 +850,16 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
                             # Wan S2V makes nothing without a voice.
                             "voiceNeeded": bool(parts.get("sound_driven")), "talkFps": parts.get("talk_fps") or parts["fps"],
                             "talkTwo": bool(parts.get("talk_two")) and family in set(talking) and family in set(two_talking),
-                            "cache": bool(parts.get("cache")), "pictureNeeded": bool(parts.get("picture_needed")),
+                            "cache": bool(parts.get("cache")), "pictureNeeded": bool(parts.get("picture_needed")), "pair": bool(parts.get("pair")),
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
         if parts.get("sizes"):
             families[family]["sizes"] = sizes_of(parts["sizes"])
         if parts.get("sigmas") and parts.get("last_frame"):  # one pass alone: clean()
             families[family]["defaults"]["last_steps"] = len(parts["sigmas"]) - 1
-    return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
+    return {"models": [{"name": name, "family": family, "line": (lines or {}).get(name) or line_of(family)} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             # "missing": the file a half of a pair needs beside it.
             "later": [dict({"name": name, "is": called}, **({"missing": other_half(name)} if half_of(name) and called == half_called(name) else {})) for name, called in sorted((later or {}).items(), key=lambda item: item[0].lower())],
+            "loraHalves": halves or {},
             "families": families, "sizes": sizes_of(SIZES),
             "seconds": list(SECONDS), "most": MAX_COUNT, "between": MAX_BETWEEN,
             "upscalers": sorted(upscalers, key=str.lower), "enlarge": list(ENLARGE_STEPS),

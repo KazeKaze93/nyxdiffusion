@@ -50,7 +50,7 @@ export interface Settling {
   /** LoRA tags the user typed, waiting for the field to be left. */
   typed: Set<string>
 }
-type Held = Pick<SheetRequest, 'prompt' | 'negative' | 'cards' | 'loras' | 'pieces'>
+export type Held = Pick<SheetRequest, 'prompt' | 'negative' | 'cards' | 'loras' | 'pieces'>
 
 export const PLACEHOLDER = '{prompt}'
 export const cardKey = (card: CardRef) => `card:${card.source}\n${card.name}`

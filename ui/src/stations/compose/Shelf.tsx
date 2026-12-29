@@ -9,14 +9,15 @@ import { useFolds } from '@/lib/folds'
 import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
 import { FamilyChoice, FamilyWhy, hasFamily } from '@/components/FamilyChoice'
-import { FIT_WORDS, MAKES, embeddingWord, entryOfCheckpoint, fitOf, madeFor, makesOf, makesPictures, type Makes, otherBase, ownSettingsLine, recommendedOf, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
+import { useLoraPlace } from '@/lib/loraPlace'
+import { MAKES, embeddingWord, entryOfCheckpoint, fitOf, fitWords, makesOf, makesPictures, type Makes, otherBase, ownSettingsLine, recommendedOf, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
 import { useDeleteModels } from '@/lib/deleteModels'
 import { modelTitle } from '@/lib/modelTitle'
 import { cn } from '@/lib/utils'
 import { fail, modelOf, notesKept, useStore } from '@/store'
 import type { ModelEntry, ModelKind } from '@/types'
 
-import { NO_CHIPS, TriggerChips } from './LoraChips'
+import { TriggerChips } from './LoraChips'
 import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
 
@@ -182,11 +183,11 @@ function StarButton({ entry, onStar, className }: { entry: ModelEntry; onStar: (
 
 /** What a model is in the request now: the tag at the bottom of its picture, or ''. */
 function useInRequest(): (entry: ModelEntry) => string {
-  const chips = useStore((state) => state.request?.loras)
+  const { chips } = useLoraPlace()
   const prompt = useStore((state) => state.request?.prompt ?? '')
   const model = useStore(modelOf)
   return (entry) => {
-    if (entry.kind === 'loras') return chips?.some((chip) => chip.name.toLowerCase() === entry.name.toLowerCase()) ? t('in use') : ''
+    if (entry.kind === 'loras') return chips.some((chip) => chip.name.toLowerCase() === entry.name.toLowerCase()) ? t('in use') : ''
     if (entry.kind === 'checkpoints') return model && entryOfCheckpoint(model, [entry]) ? t('in use') : ''
     return prompt.includes(embeddingWord(entry)) ? t('in the prompt') : ''
   }
@@ -474,15 +475,14 @@ function Detail({
   onClose: () => void
 }) {
   const options = useStore((state) => state.options)
-  const chips = useStore((state) => state.request?.loras) ?? NO_CHIPS
-  const { noteModel, setChip } = useStore.getState()
+  const { chips, set: setChip, against, film } = useLoraPlace()
+  const { noteModel } = useStore.getState()
   const [large, setLarge] = useState(false)
   // The preview could not be read: then there is nothing to open large.
   const [broken, setBroken] = useState(false)
-  const model = useStore(modelOf)
-  const checkpoints = useStore((state) => state.models.checkpoints)
   if (!options) return null
-  const fit = entry.kind === 'loras' ? fitOf(entry, madeFor(options, model, checkpoints ?? [])) : ''
+  const fit = entry.kind === 'loras' ? fitOf(entry, against) : ''
+  const half = entry.kind === 'loras' && fit !== 'no' ? film?.note(entry.name) : ''
   const note = (changes: Parameters<typeof noteModel>[2]) =>
     void noteModel(entry.kind, entry.file, changes).then((mine) => {
       if (mine) onChange({ ...entry, mine })
@@ -526,7 +526,8 @@ function Detail({
       <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
         {entry.file} · {megabytes(entry.size)} · {baseLine(entry)}
       </p>
-      {fit && <p data-fit={fit} className={cn('text-xs leading-snug', fit === 'no' ? 'text-destructive' : fit === 'architecture' ? 'text-warning' : 'text-muted-foreground')}>{FIT_WORDS[fit]}</p>}
+      {fit && <p data-fit={fit} className={cn('text-xs leading-snug', fit === 'no' ? 'text-destructive' : fit === 'architecture' ? 'text-warning' : 'text-muted-foreground')}>{fitWords(fit, !!film)}</p>}
+      {half && <p className="text-xs leading-snug text-muted-foreground [overflow-wrap:anywhere]">{half}</p>}
       {entry.description.trim() && <Described text={entry.description} />}
       {entry.kind === 'loras' && (
         <>
@@ -663,11 +664,11 @@ function Detail({
 }
 
 /** The shelf of one kind of model. `onSelectCheckpoint` is how the hint about a line goes to the checkpoint's own settings. */
-export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; select?: string; onShowCheckpoint: (file: string) => void }) {
+export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; select?: string; onShowCheckpoint?: (file: string) => void }) {
   const options = useStore((state) => state.options)
-  const model = useStore(modelOf)
+  const { chips, against, model, film, add: addChip, remove: removeChip } = useLoraPlace()
   const checkpoints = useStore((state) => state.models.checkpoints)
-  const { readModels, noteModel, addChip, removeChip, pickModel, setRequest } = useStore.getState()
+  const { readModels, noteModel, pickModel, setRequest } = useStore.getState()
   const inRequest = useInRequest()
   const [typed, setQuery] = useState('')
   const query = typed.trim()
@@ -755,7 +756,6 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   }, [select, ready])
 
   const hosts = useMemo(() => (kind === 'checkpoints' ? hostNames(options?.models ?? [], found ?? []) : new Map<string, string>()), [kind, options, found])
-  const against = useMemo(() => madeFor(options, model, checkpoints ?? []), [options, model, checkpoints])
   if (!options) return null
   const names = KIND_NAMES[kind]
   const all = found ?? []
@@ -820,7 +820,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   }
   const main = (entry: ModelEntry) => {
     if (kind === 'loras') {
-      const at = useStore.getState().request?.loras?.findIndex((chip) => chip.name.toLowerCase() === entry.name.toLowerCase()) ?? -1
+      const at = chips.findIndex((chip) => chip.name.toLowerCase() === entry.name.toLowerCase())
       if (at >= 0) removeChip(at)
       else addChip(entry.name)
     } else if (kind === 'checkpoints' && !makesPictures(entry)) {
@@ -971,7 +971,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             {kind !== 'checkpoints' && ` (${loaded || t('none')})`}
           </span>
         </div>
-        {kind === 'loras' && !family && !against.line && model && (
+        {kind === 'loras' && !film && !family && !against.line && model && (
           <p className="mx-4 mt-2 shrink-0 text-xs text-muted-foreground">
             {loaded} {' '}{t('has no family set.')}{' '}
             <button
@@ -979,7 +979,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               className="text-foreground underline-offset-2 hover:underline"
               onClick={() => {
                 const entry = entryOfCheckpoint(model, checkpoints ?? [])
-                if (entry) onShowCheckpoint(entry.file)
+                if (entry) onShowCheckpoint?.(entry.file)
               }}
             >
               {t('Set it')}</button>{' '}
@@ -1011,12 +1011,12 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
                     <button
                       type="button"
                       aria-expanded={open}
-                      title={fit === 'apart' ? t('These checkpoints work in the stations Video, Audio and 3D') : FIT_WORDS[fit]}
+                      title={fit === 'apart' ? t('These checkpoints work in the stations Video, Audio and 3D') : fitWords(fit, !!film)}
                       onClick={() => setOthersOpen(open ? othersOpen.filter((one) => one !== fit) : [...othersOpen, fit])}
                       className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                     >
                       <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} aria-hidden />
-                      {fit === 'apart' ? t('For video, sound and 3D ({0})', list.length) : fit === 'no' ? t('Do not fit this checkpoint ({0})', list.length) : t('Of another family, the result is not guaranteed ({0})', list.length)}
+                      {fit === 'apart' ? t('For video, sound and 3D ({0})', list.length) : fit === 'no' ? (film ? t('Do not fit this video model ({0})', list.length) : t('Do not fit this checkpoint ({0})', list.length)) : t('Of another family, the result is not guaranteed ({0})', list.length)}
                     </button>
                     {open && tiles(list, '')}
                   </section>

@@ -30,6 +30,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import around, audio, batching, commit, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
 from .host import PART_KINDS, Host
+from .lora_names import split_loras
 from .seeds import after as seed_after
 from .shared import tensors_of
 
@@ -126,7 +127,6 @@ ANIMA_READER = "siglip2-base-patch16-512"
 PIXEL_UPSCALERS = ["Lanczos", "Bicubic", "Nearest"]
 # An upscale model's file up to this many bytes is a quick one: ESRGAN's are 67 MB, DAT's 140.
 LIGHT_UPSCALER = 100 * 1000 * 1000
-LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
 
 
 
@@ -361,30 +361,6 @@ def lora_name(file_name):
     # type: (str) -> str
     """What a LoRA file is called by in a prompt (nyxdiffusion.lora_names)."""
     return lora_names.name_of(file_name, _files("loras"))
-
-
-def split_loras(prompt):
-    # type: (str) -> Tuple[str, List[Tuple[str, float]]]
-    """A prompt with the <lora:NAME:WEIGHT> tags of the A1111 family taken out of it, and the
-    tags as (name, weight), each name once. ComfyUI does not read such tags; the host loads
-    the LoRAs they name. A tag with no weight, or one that is no number, counts as 1."""
-    found = []  # type: List[Tuple[str, float]]
-
-    def take(match):
-        name = match.group(1).strip()
-        try:
-            weight = float(match.group(2)) if match.group(2) not in (None, "") else 1.0
-        except ValueError:
-            weight = 1.0
-        if name and name.lower() not in [known.lower() for known, _ in found]:
-            found.append((name, weight))
-        return ""
-
-    text = LORA_TAG.sub(take, prompt or "")
-    # The commas the tags stood between are left behind: one comma between two tags is enough.
-    text = re.sub(r"[ \t]*,(?:[ \t]*,)+", ",", text)
-    text = re.sub(r"^[\s,]+|[\s,]+$", "", text)
-    return text, found
 
 
 # The families whose joint attention parts of the frame are put on (_joint_regional).
@@ -1144,6 +1120,104 @@ class _Halves(object):
                 comfy.model_management.cleanup_models_gc()
             self._held[number] = nodes.UNETLoader().load_unet(name, "default")[0]
         return self._held[number]
+
+
+class _FilmLoras(object):
+    """The user's own LoRAs of one film, put on its model or on the halves of a pair (video.lora_places),
+    on the model's layers alone, as ComfyUI's video workflows load them. One that fits no layer
+    stops the film: ComfyUI leaves it out with a line in the log."""
+
+    def __init__(self, request, pair):
+        # type: (Dict[str, Any], bool) -> None
+        table = lora_names.named(_files("loras")) if request.get("loras") else {}
+        self.places = video.lora_places(request.get("loras") or [], table, lora_names.shared(table), pair)
+        gone = next((one["name"] for one in self.places if not one["on"]), None)
+        if gone is not None:
+            raise RuntimeError("The LoRA %s is not in the loras folder any more." % gone)
+        self.files = table
+        self.layers = {}  # type: Dict[str, Tuple[int, int]]
+
+    def on(self, number):
+        # type: (int) -> List[Tuple[str, float]]
+        """The LoRAs of a file of the model, those at weight 0 left out: they change nothing."""
+        return [(one["on"][number], one["weight"]) for one in self.places if one["on"][number] and one["weight"]]
+
+    def holds(self, file_name, number):
+        # type: (str, int) -> bool
+        return any(self.files[name] == file_name for name, _weight in self.on(number))
+
+    def put(self, model, number=0, all_halves=False):
+        """The model with its LoRAs on it, the very same one without any. `all_halves`: those of the
+        other half are read too, so that one that does not fit is told before the first leg is made."""
+        if all_halves:
+            for name, _weight in self.on(1):
+                self._patches(model, name)
+        chosen = self.on(number)
+        if chosen:
+            model = model.clone()
+        for name, weight in chosen:
+            for patches in self._patches(model, name):
+                model.add_patches(patches, weight)
+        return model
+
+    def _patches(self, model, name):
+        """The changes a LoRA makes to the model, in parts that name a layer once (lora_halves);
+        those of another shape than their layer left out, and how many fit counted."""
+        import comfy.lora
+        import comfy.lora_convert
+        import comfy.utils
+        import folder_paths
+
+        path = folder_paths.get_full_path_or_raise("loras", self.files[name])
+        state = comfy.lora_convert.convert_lora(comfy.utils.load_torch_file(path, safe_load=True))
+        key_map = comfy.lora.model_lora_keys_unet(model.model, {})
+        weights = model.model.state_dict()
+        made, fit = [], set()
+        for part in lora_halves.parts(state, key_map):
+            found = dict((key, patch) for key, patch in comfy.lora.load_lora(part, key_map, log_missing=False).items() if lora_fits(key, patch, weights))
+            # A layer's weight and its bias are one; the slices of one weight are layers of the LoRA each.
+            fit.update((key, "") if isinstance(key, str) else (key[0], str(key[1:])) for key in found)
+            made.append(found)
+        if not fit:
+            raise RuntimeError("The LoRA %s fits no layer of this video model: it was made for another one. Take it out of the prompt." % name)
+        whole = len(set(lora_layer(key) for key in state))
+        self.layers[name] = (min(len(set((key.rsplit(".", 1)[0], part) for key, part in fit)), whole), whole)
+        return made
+
+    def told(self):
+        # type: () -> List[Dict[str, Any]]
+        return video.loras_told(self.places, self.layers)
+
+
+LAYER_END = re.compile(r"[._]lora[._](up|down|mid|A|B|linear_layer)([._](up|down|default))*(\.weight)?$|"
+                       r"\.(alpha|dora_scale|diff|diff_b|set_weight|reshape_weight|oft_blocks|oft_diag|rescale|w_norm|b_norm|[ab][12]\.weight|(hada|lokr)_\w+)$")
+
+
+def lora_layer(key):
+    # type: (str) -> str
+    """The layer a tensor of a LoRA is of: its name without the ending that says which part it is."""
+    return LAYER_END.sub("", key)
+
+
+def lora_fits(key, patch, weights):
+    # type: (Any, Any, Any) -> bool
+    """Whether a change of a LoRA, as ComfyUI reads it, is of the size of the model's layer it names
+    (a key, or a key and the slice of it). ComfyUI tries such a one, and leaves the layer as it was."""
+    name, part = (key, None) if isinstance(key, str) else (key[0], key[1] if len(key) > 1 else None)
+    weight = weights.get(name)
+    if weight is None:
+        return False
+    shape = list(weight.shape)
+    if part is not None:
+        shape[part[0]] = part[2]
+    if isinstance(patch, tuple):  # ("diff", (tensor, ...))
+        given = patch[1][0] if len(patch) > 1 and patch[0] in ("diff", "set") and patch[1] else None
+        return given is None or list(given.shape) == shape
+    parts = getattr(patch, "weights", None)
+    if getattr(patch, "name", "") != "lora" or not isinstance(parts, (tuple, list)) or len(parts) < 6 or parts[3] is not None or parts[5] is not None:
+        return True  # another kind of change: its own to judge
+    up, down = parts[0], parts[1]
+    return up.shape[0] == shape[0] and up.shape[0] * down.flatten(start_dim=1).shape[1] == math.prod(shape)
 
 
 class ComfyHost(Host):
@@ -2140,6 +2214,15 @@ class ComfyHost(Host):
         """The video models here that are not made with yet, as {name: what it is} (video.not_yet)."""
         return self._video_files()[1]
 
+    def video_lines(self):
+        # type: () -> Dict[str, str]
+        wide = [name for name, family in self.video_models().items() if family == "wan_t2v"]
+        if not wide:
+            return {}
+        import folder_paths
+
+        return dict((name, video.line_of("wan_t2v", tensors_of(folder_paths.get_full_path("diffusion_models", name) or ""))) for name in wide)
+
     def _video_files(self):
         # type: () -> Tuple[Dict[str, str], Dict[str, str], Dict[str, Tuple[str, str]]]
         """({name: family}, {name: what it is} of those not made with, {name: (high, low)} of the
@@ -2216,13 +2299,16 @@ class ComfyHost(Host):
         except Exception:
             return False
 
-    def _fast(self, model, family, number=0):
+    def _fast(self, model, family, number=0, own=None):
         """(the video model with its family's fast LoRA on it, the LoRA's name), whichever folder
-        the LoRA lies in; as it was, and "", without one. `number`: which of a pair's two."""
+        the LoRA lies in; as it was, and "", without one. `number`: which of a pair's two. One
+        among the user's own (`own`, _FilmLoras) is put on there, at the weight given to it."""
         names, kind = self._video_fast(family)
         if not names:
             return model, ""
         name = names[number]
+        if own is not None and kind == "loras" and own.holds(name, number):
+            return model, name
         if kind == "loras":
             import nodes
 
@@ -2361,8 +2447,9 @@ class ComfyHost(Host):
         # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str], Optional[str]) -> Optional[Dict[str, Any]]
         """One film of a request (nyxdiffusion.video.clean), written to `path` as an .mp4 with its
         sound: what ComfyUI's own workflow for the family does. `first` and `last` are pictures
-        (PIL) to start and end on, or None. Gives {"cover": the first frame (PIL), "lora": the fast
-        LoRA used or ""}; None when it was stopped."""
+        (PIL) to start and end on, or None. request["loras"]: the user's own, [(name, weight)]. Gives
+        {"cover": the first frame (PIL), "lora": the fast LoRA used or "", "loras": what was put on
+        (video.loras_told)}; None when it was stopped."""
         def work():
             if video.FAMILIES[request["family"]]["graph"] == "wan_animate2":
                 return self._animated_video(request, first, motion, path)
@@ -2411,6 +2498,8 @@ class ComfyHost(Host):
         followed = min(source.get_frame_count(), total + int(math.ceil(float(request["fps"]))))
         commit.enough(commit.pictures(*source.get_dimensions(), followed) + 2 * commit.pictures(width, height, total))
         model, clip, vae, _audio = self._video_models(request["model"], family)
+        own = _FilmLoras(request, False)
+        model = own.put(model)
         vision = self._clip_vision_of(request["model"], parts)
         source = source.get_components()
         poses, sound = source.images, source.audio
@@ -2479,7 +2568,7 @@ class ComfyHost(Host):
         from PIL import Image
 
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
-        return {"cover": cover, "lora": "", "frames": int(frames.shape[0]), "sound": sound is not None}
+        return {"cover": cover, "lora": "", "loras": own.told(), "frames": int(frames.shape[0]), "sound": sound is not None}
 
     def _talking_video(self, request, first, voice, path):
         """A picture that speaks or sings a voice: ComfyUI's template "video_wan2_1_infinitetalk"
@@ -2504,7 +2593,9 @@ class ComfyHost(Host):
         if request.get("fast") and parts.get("fast_sampling"):
             parts = dict(parts, **parts["fast_sampling"])
         model, clip, vae, _audio = self._video_models(request["model"], family)
-        model, lora = self._fast(model, family) if request.get("fast") else (model, "")
+        own = _FilmLoras(request, False)
+        model, lora = self._fast(model, family, own=own) if request.get("fast") else (model, "")
+        model = own.put(model)
         voices = list(voice) if isinstance(voice, (list, tuple)) else [voice]
         patch_name = self.video_talk_two(family) if len(voices) > 1 else self.video_talk(family)
         if not patch_name and len(voices) > 1:
@@ -2574,7 +2665,7 @@ class ComfyHost(Host):
         from PIL import Image
 
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
-        return {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": True}
+        return {"cover": cover, "lora": lora, "loras": own.told(), "frames": int(frames.shape[0]), "sound": True}
 
     # Wan S2V makes a film in pieces of this many frames, each going on from the film so far
     # (ComfyUI's template: "Chunk Length" 77).
@@ -2613,7 +2704,9 @@ class ComfyHost(Host):
         if not heard_name:
             raise RuntimeError("Wan S2V needs the audio encoder wav2vec2_large_english in the audio_encoders folder.")
         model, clip, vae, _audio = self._video_models(request["model"], family)
-        model, lora = self._fast(model, family) if request.get("fast") else (model, "")
+        own = _FilmLoras(request, False)
+        model, lora = self._fast(model, family, own=own) if request.get("fast") else (model, "")
+        model = own.put(model)
         model = nodes_model_advanced.ModelSamplingSD3().patch(model, parts["shift"])[0]
         cached = getattr(self, "_talk", None)
         if cached is None or cached[0] != "s2v:" + heard_name:
@@ -2666,7 +2759,7 @@ class ComfyHost(Host):
         from PIL import Image
 
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
-        return {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": True}
+        return {"cover": cover, "lora": lora, "loras": own.told(), "frames": int(frames.shape[0]), "sound": True}
 
     # InfiniteTalk makes a film in pieces of this many frames, each going on from the last
     # TALK_CONTEXT frames of the film so far (ComfyUI's template: 81 and 9).
@@ -2683,6 +2776,7 @@ class ComfyHost(Host):
 
         family = request["family"]
         parts = video.sampling_of(request, last is not None)
+        own = _FilmLoras(request, bool(parts.get("pair")))  # one that is gone is told before the models are read
         whole, clip, vae, audio_vae = self._video_models(request["model"], family)
         lora = self.video_fast(family) if request.get("fast") else ""
 
@@ -2768,7 +2862,8 @@ class ComfyHost(Host):
                 guider = None  # lets go of the first half before the second is loaded
                 model = whole.half(number) if legs > 1 else whole
                 if request.get("fast"):
-                    model = self._fast(model, family, number)[0]
+                    model = self._fast(model, family, number, own)[0]
+                model = own.put(model, number, all_halves=legs > 1 and not number)
                 if parts.get("shift"):
                     from comfy_extras import nodes_model_advanced
 
@@ -2823,7 +2918,7 @@ class ComfyHost(Host):
         from PIL import Image
 
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
-        about = {"cover": cover, "lora": lora, "frames": int(frames.shape[0]), "sound": sound is not None}
+        about = {"cover": cover, "lora": lora, "loras": own.told(), "frames": int(frames.shape[0]), "sound": sound is not None}
         if legs > 1:
             about["files"] = list(whole.files)
         return dict(about, skipped=skipped) if cached else about
@@ -2857,7 +2952,9 @@ class ComfyHost(Host):
 
         family = request["family"]
         parts = video.FAMILIES[family]
+        own = _FilmLoras(request, False)
         model, clip, vae, audio_vae = self._video_models(request["model"], family)
+        model = own.put(model)
         width, height, length, fps = request["width"], request["height"], request["frames"], parts["fps"]
         first, last = prepared(first), prepared(last)
         encode = nodes.CLIPTextEncode()
@@ -2910,7 +3007,7 @@ class ComfyHost(Host):
         heard = out(nodes_lt_audio.LTXVAudioVAEDecode.execute(sound, audio_vae))[0] if request.get("sound") is not False else None
         out(nodes_video.CreateVideo.execute(frames, float(fps), audio=heard))[0].save_to(path)
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
-        return {"cover": cover, "lora": "", "frames": int(frames.shape[0]), "sound": heard is not None}
+        return {"cover": cover, "lora": "", "loras": own.told(), "frames": int(frames.shape[0]), "sound": heard is not None}
 
     def video_upscalers(self):
         # type: () -> Dict[str, str]

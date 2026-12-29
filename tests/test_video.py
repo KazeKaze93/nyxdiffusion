@@ -543,6 +543,75 @@ class RequestTest(unittest.TestCase):
         self.assertTrue(text.endswith(", Enlarged: x2.0 by seedvr2.safetensors"), text)
 
 
+class FilmLorasTest(unittest.TestCase):
+    """The user's own LoRAs of a film: tags in its prompt, as in a picture's."""
+
+    def test_the_halves_of_a_pair_by_their_names(self):
+        """[VIDEO-087]"""
+        names = ["ink_high_noise", "ink_low_noise", "FogHigh", "FogLow", "rain-H", "rain-L", "sea_HN", "sea_LN", "Wan2.2_mist_low", "a_high_noise_b",
+                 "high quality", "Wan2.2 high quality", "highlands", "slow", "shallow_h", "plain", "castle_high", "wan22-both high low"]
+        halves = video.lora_halves(names)
+        for high, low in (("ink_high_noise", "ink_low_noise"), ("FogHigh", "FogLow"), ("rain-H", "rain-L"), ("sea_HN", "sea_LN")):
+            self.assertEqual((halves.pop(high), halves.pop(low)), ({"half": "high", "other": low}, {"half": "low", "other": high}))
+        # Alone: the word is a half's only with "noise" beside it, or beside "Wan 2.2".
+        self.assertEqual(halves, {"Wan2.2_mist_low": {"half": "low", "missing": "Wan2.2_mist_high"}, "a_high_noise_b": {"half": "high", "missing": "a_low_noise_b"}})
+        # Two files of one name in two folders: told by the folder.
+        files = {"ink": "wan high_noise\\ink.safetensors", "wan low_noise/ink": "wan low_noise\\ink.safetensors"}
+        self.assertEqual(video.lora_halves(list(files), files), {"ink": {"half": "high", "other": "wan low_noise/ink"}, "wan low_noise/ink": {"half": "low", "other": "ink"}})
+        self.assertEqual(video.lora_halves([]), {})
+
+    def test_where_each_goes(self):
+        """[VIDEO-087] One of a pair brings the other; a lone half goes on its own; the rest on both."""
+        names = ["ink_high_noise", "ink_low_noise", "fog_low_noise", "plain"]
+
+        def on(tags, pair=True):
+            return [(one["on"], one["weight"]) for one in video.lora_places(tags, names, {}, pair)]
+
+        self.assertEqual(on([("ink_high_noise", 0.8)]), [(["ink_high_noise", "ink_low_noise"], 0.8)])
+        self.assertEqual(on([("INK_low_noise", 0.8)]), [(["ink_high_noise", "ink_low_noise"], 0.8)])
+        # Both named: each on its own half with its own weight.
+        self.assertEqual(on([("ink_low_noise", 0.5), ("ink_high_noise", 1.0)]), [([None, "ink_low_noise"], 0.5), (["ink_high_noise", None], 1.0)])
+        self.assertEqual(on([("fog_low_noise", 1.0), ("plain", -1.0), ("gone", 1.0)]), [([None, "fog_low_noise"], 1.0), (["plain", "plain"], -1.0), ([], 1.0)])
+        # A model of one file has no halves.
+        self.assertEqual(on([("ink_high_noise", 0.8)], False), [(["ink_high_noise"], 0.8)])
+        told = video.loras_told(video.lora_places([("ink_high_noise", 0.8), ("fog_low_noise", 1.0), ("plain", 0.0)], names, {}, True), {"ink_high_noise": (3, 4), "ink_low_noise": (4, 4)})
+        self.assertEqual(told, [{"name": "ink_high_noise", "weight": 0.8, "files": ["ink_high_noise", "ink_low_noise"], "layers": [7, 8]},
+                                {"name": "fog_low_noise", "weight": 1.0, "files": ["fog_low_noise"], "half": "low", "missing": "fog_high_noise"},
+                                {"name": "plain", "weight": 0.0, "files": ["plain"]}])
+        lines = video.describe({"prompt": "x", "loras_on": told})
+        self.assertIn("LoRA files of ink_high_noise: ink_high_noise + ink_low_noise, LoRA layers of ink_high_noise: 7 of 8, LoRA half of fog_low_noise: low noise only", lines)
+        self.assertNotIn("of plain", lines)
+
+    def test_what_a_video_does_not_take_is_said(self):
+        """[VIDEO-088]"""
+        names = ["ink", "fog"]
+        for prompt in ("a boat", "", "a boat <lora:ink>", "<lora:INK:-0.5> <lora:fog:10>", "<lora:ink:0>", "<lora:ink:>"):
+            self.assertEqual(video.lora_problem(prompt, names), "", prompt)
+        for prompt, says in (("<lora:ink:1> <lora:rain:1>", "The LoRA rain is not here"), ("<lora:ink:1@0.5,0@1>", "changes over the steps"),
+                             ("<lora:ink:1:lbw=MIDD>", "has weights by block"), ("<lora:ink:11>", "is not a number from -10 to 10: 11."),
+                             ("<lora:ink:nan>", ": nan."), ("<lora:ink:lots>", ": lots.")):
+            self.assertIn(says, video.lora_problem(prompt, names), prompt)
+
+    def test_the_model_reads_the_words_without_the_tags(self):
+        """[VIDEO-089] Without a tag they stay letter for letter: the same film as ever."""
+        self.assertEqual(video.words_of({"prompt": "a boat ,  at sea \n"}), "a boat ,  at sea \n")
+        self.assertNotIn("<", video.words_of({"prompt": "a boat <lora:ink:0.8>, at sea", "sound_words": "waves"}))
+        self.assertIn("Sound: waves", video.words_of({"prompt": "a boat <lora:ink:0.8>, at sea", "sound_words": "waves"}))
+        # Cut at the most a prompt holds, the tags after the cut are kept, one on it is not cut in two.
+        kept = video.clean({"prompt": "x" * (video.MAX_TEXT - 3) + "<lora:ink:0.5> more <lora:fog:1>"}, "minimax_h3")["prompt"]
+        self.assertEqual(kept, "x" * (video.MAX_TEXT - 3) + ", <lora:ink:0.5>, <lora:fog:1>")
+
+    def test_the_page_is_told_what_fits_each_model(self):
+        """[VIDEO-090]"""
+        said = video.options({"h3": "minimax_h3", "w": "wan_t2v", "p": "wan22_i2v"}, {}, lines={"w": "Wan 1.3B"}, halves={"a": {"half": "high"}})
+        self.assertEqual(dict((one["name"], one["line"]) for one in said["models"]), {"h3": "MiniMax H3", "w": "Wan 1.3B", "p": "Wan 14B"})
+        self.assertEqual((said["loraHalves"], said["families"]["wan22_i2v"]["pair"], said["families"]["minimax_h3"]["pair"]), ({"a": {"half": "high"}}, True, False))
+        for width, line in ((5120, "Wan 14B"), (1536, "Wan 1.3B"), (99, "")):
+            self.assertEqual(video.line_of("wan_t2v", wan(width, 16)), line)
+        for family in video.FAMILIES:
+            self.assertTrue(family == "wan_t2v" or video.line_of(family), family)
+
+
 class LibraryTest(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()
@@ -1245,6 +1314,63 @@ class RoutesTest(unittest.TestCase):
         self.assertNotIn("sampling", full)
         self.assertNotIn("skipped", full)
 
+    def film_of(self, works, answered):
+        status, answer = answered
+        self.assertEqual(status, 200, answer)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        return works.library.get(job.pictures[0])
+
+    def test_a_film_with_loras(self):
+        """[VIDEO-091] They reach the host, are kept with the film and in its PNG, and are on it when it is made in full."""
+        host = FakeHost()
+        host.loras = lambda: ["ink_high_noise", "ink_low_noise", "fog"]
+        works = self.works(host)
+        asked, plain = [], host.make_video
+        host.make_video = lambda request, *rest, **more: asked.append(dict(request)) or plain(request, *rest, **more)
+        prompt = "a boat <lora:fog:0.5>, at sea <lora:ink_high_noise:0>"
+        film = self.film_of(works, works.answer_video({"prompt": prompt, "model": "fake-video.safetensors", "seed": 4, "fast": True, "seconds": 1}))
+        self.assertEqual(asked[0]["loras"], [("fog", 0.5), ("ink_high_noise", 0.0)])
+        self.assertNotIn("<lora", asked[0]["prompt"])
+        params = film["params"]
+        self.assertEqual((params["prompt"], params["loras_on"]), (prompt, [{"name": "fog", "weight": 0.5, "files": ["fog"]}, {"name": "ink_high_noise", "weight": 0.0, "files": ["ink_high_noise"]}]))
+        self.assertNotIn("loras", params)
+        with Image.open(works.library.path(film["id"])) as cover:
+            self.assertIn("<lora:fog:0.5>", cover.info["parameters"])
+        full = self.film_of(works, works.answer_video_finish({"id": film["id"]}))
+        self.assertEqual((full["params"]["prompt"], full["params"]["loras_on"], asked[1]["loras"], asked[1]["fast"]), (prompt, params["loras_on"], asked[0]["loras"], False))
+        # The frame taken out for Fix: no LoRA of a video model goes on a model of pictures.
+        framed = works.answer_video_frame({"id": film["id"], "at": 0})[1]["picture"]
+        self.assertNotIn("<lora", framed["params"]["prompt"])
+        # On a pair, one file brings the other.
+        picture = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "p"}, "pictures")["id"]
+        pair = self.film_of(works, works.answer_video({"prompt": "x <lora:ink_low_noise:1>", "model": "fake-wan2.2_i2v_14B (high + low noise)", "first": picture, "seconds": 1}))
+        self.assertEqual(pair["params"]["loras_on"], [{"name": "ink_low_noise", "weight": 1.0, "files": ["ink_high_noise", "ink_low_noise"]}])
+        # Without a LoRA nothing is written of them.
+        self.assertNotIn("loras_on", self.film_of(works, works.answer_video({"prompt": "x", "model": "fake-video.safetensors", "seconds": 1}))["params"])
+
+    def test_a_lora_that_is_gone_stops_it_before_the_queue(self):
+        """[VIDEO-092] For a new film and for one made in full; words that are only a tag are none."""
+        host = FakeHost()
+        host.loras = lambda: ["fog"]
+        works = self.works(host)
+        ask = lambda prompt: works.answer_video({"prompt": prompt, "model": "fake-video.safetensors", "fast": True, "seconds": 1})  # noqa: E731
+        self.assertEqual(ask("x <lora:rain:1>"), (400, {"error": "The LoRA rain is not here: put it in the loras folder, or take it out of the prompt."}))
+        self.assertEqual(ask("<lora:fog:1>"), (400, {"error": "Write what the video should show."}))
+        film = self.film_of(works, ask("x <lora:fog:1>"))
+        host.loras = lambda: []
+        status, answer = works.answer_video_finish({"id": film["id"]})
+        self.assertEqual((status, "The LoRA fog is not here" in answer["error"]), (400, True))
+
+    def test_an_older_film_whose_lora_did_nothing_is_finished_without_it(self):
+        """[VIDEO-093]"""
+        works = self.works(FakeHost())
+        film = self.film_of(works, works.answer_video({"prompt": "x", "model": "fake-video.safetensors", "fast": True, "seconds": 1}))
+        with works.library._lock:
+            works.library._records[film["id"]]["params"]["prompt"] = "a boat <lora:rain:1>"
+        full = self.film_of(works, works.answer_video_finish({"id": film["id"]}))
+        self.assertEqual(full["params"]["prompt"], "a boat")
+
     def test_fast_without_the_lora_is_the_usual_steps(self):
         host = FilmHost()
         works = self.works(host)
@@ -1925,6 +2051,111 @@ class ComfyPairTest(unittest.TestCase):
             self.made(self.T2V)
         self.assertEqual((len(self.calls), self.host._part), (1, 0.0))
 
+    WHOLE = {"blocks.0.q": [8, 8], "blocks.1.q": [8, 8]}
+
+    def with_loras(self, **files):
+        """LoRAs here, {name: {layer: shape}}, and models that note what is put on them."""
+        test = self
+        torch = sys.modules["torch"]
+
+        class Weights(object):
+            def __init__(self, name, on=()):
+                self.name, self.on = name, list(on)
+                self.model = types.SimpleNamespace(state_dict=lambda: dict(("diffusion_model.%s.weight" % layer, torch.zeros(*shape)) for layer, shape in test.WHOLE.items()))
+
+            def clone(self):
+                return Weights(self.name, self.on)
+
+            def get_model_object(self, _name):
+                return self.name
+
+            def add_patches(self, patches, weight):
+                self.on.append((sorted(patches), weight))
+                self.name += "+%g" % weight
+
+        sys.modules["nodes"].UNETLoader = lambda: types.SimpleNamespace(load_unet=lambda name, _kind: (Weights(name),))
+        for name in files:
+            self.put("loras", name + ".safetensors", {})
+
+        def load(path, safe_load=True):
+            layers = files[os.path.splitext(os.path.basename(path))[0]]
+            state = {}
+            for layer, (up, down) in layers.items():
+                state["diffusion_model.%s.lora_B.weight" % layer], state["diffusion_model.%s.lora_A.weight" % layer] = torch.zeros(up, 2), torch.zeros(2, down)
+            return state
+
+        def read(state, key_map, log_missing=True):
+            found = {}
+            for key, target in key_map.items():
+                if key + ".lora_B.weight" in state:
+                    found[target] = types.SimpleNamespace(name="lora", weights=(state[key + ".lora_B.weight"], state[key + ".lora_A.weight"], None, None, None, None))
+            return found
+
+        keys = lambda _model, _map: dict(("diffusion_model.%s" % layer, "diffusion_model.%s.weight" % layer) for layer in self.WHOLE)  # noqa: E731
+        paths = sys.modules["folder_paths"]
+        paths.get_full_path_or_raise = lambda kind, name: paths.get_full_path(kind, name)
+        for name, parts in (("comfy.lora", {"load_lora": read, "model_lora_keys_unet": keys}), ("comfy.lora_convert", {"convert_lora": lambda state: state}),
+                            ("comfy.utils", {"load_torch_file": load})):
+            was, made = sys.modules.get(name), types.ModuleType(name)
+            for key in dir(was) if was is not None else ():
+                if not key.startswith("__"):
+                    setattr(made, key, getattr(was, key))
+            for key, one in parts.items():
+                setattr(made, key, one)
+            sys.modules[name] = made
+            setattr(sys.modules["comfy"], name.split(".")[1], made)
+            self.addCleanup(lambda name=name, was=was: sys.modules.pop(name, None) if was is None else sys.modules.__setitem__(name, was))
+
+    FITS = {"blocks.0.q": (8, 8), "blocks.1.q": (8, 8)}
+
+    def test_each_half_gets_its_lora(self):
+        """[VIDEO-094] The pair on its halves, a lone half on its own, the rest on both; weight 0 and none leave the model as it is."""
+        self.with_loras(ink_high_noise=self.FITS, ink_low_noise=self.FITS, fog_low_noise=self.FITS, plain=self.FITS)
+        high, low = "wan2.2_t2v_high_noise_14B.safetensors", "wan2.2_t2v_low_noise_14B.safetensors"
+        for loras, names in (([("ink_low_noise", 0.8)], [high + "+0.8", low + "+0.8"]), ([("fog_low_noise", 0.5)], [high, low + "+0.5"]),
+                             ([("plain", -1.0), ("ink_high_noise", 0.25)], [high + "+-1+0.25", low + "+-1+0.25"]),
+                             ([("ink_high_noise", 1.0), ("ink_low_noise", 0.5)], [high + "+1", low + "+0.5"]),
+                             ([("plain", 0.0)], [high, low]), ([], [high, low])):
+            del self.calls[:]
+            family = "wan22_t2v"
+            request = dict(video.clean({"prompt": "x", "model": self.T2V, "seconds": 1, "seed": 1}, family), loras=loras)
+            made = self.host._made_video(request, None, None, os.path.join(self.root, "out.mp4"))
+            self.assertEqual([one[0] for one in self.calls], names, loras)
+            self.assertEqual([one["name"] for one in made["loras"]], [name for name, _ in loras])
+        # The model kept for the next film has none of them on it.
+        del self.calls[:]
+        self.made(self.T2V)
+        self.assertEqual([one[0] for one in self.calls], [high, low])
+
+    def test_a_lora_of_another_model_is_said_before_the_first_leg(self):
+        """[VIDEO-095] ComfyUI leaves a layer of another size as it was and says it in the log alone."""
+        wide = {"blocks.0.q": (4, 4), "blocks.1.q": (4, 4)}
+        self.with_loras(ink_high_noise=self.FITS, ink_low_noise=wide, half=dict(self.FITS, **{"blocks.1.q": (4, 4)}), other={"input_blocks.0": (8, 8)})
+
+        def film(*loras):
+            request = dict(video.clean({"prompt": "x", "model": self.T2V, "seconds": 1, "seed": 1}, "wan22_t2v"), loras=list(loras))
+            return self.host._made_video(request, None, None, os.path.join(self.root, "out.mp4"))
+
+        for name, told in (("ink_high_noise", "ink_low_noise"), ("other", "other")):
+            with self.assertRaisesRegex(RuntimeError, "^The LoRA %s fits no layer of this video model" % told):
+                film((name, 1.0))
+            self.assertEqual((self.calls, self.host._part), ([], 0.0))
+        with self.assertRaisesRegex(RuntimeError, "^The LoRA gone is not in the loras folder any more"):
+            film(("gone", 1.0))
+        self.assertEqual(film(("half", 1.0))["loras"], [{"name": "half", "weight": 1.0, "files": ["half"], "layers": [1, 2]}])
+
+    def test_the_fast_lora_among_ones_own_is_not_put_on_twice(self):
+        """[VIDEO-096]"""
+        self.with_loras(**{"wan2.2_t2v_lightx2v_4steps_lora_%s_noise" % half: self.FITS for half in ("high", "low")})
+        name = "wan2.2_t2v_lightx2v_4steps_lora_high_noise"
+        added = []
+        sys.modules["nodes"].LoraLoaderModelOnly = lambda: types.SimpleNamespace(load_lora_model_only=lambda model, name, strength: (added.append(name) or model,))
+        for weight, times in ((0.7, 0), (0.0, 2)):
+            del added[:], self.calls[:]
+            request = dict(video.clean({"prompt": "x", "model": self.T2V, "seconds": 1, "seed": 1, "fast": True}, "wan22_t2v"), loras=[(name, weight)])
+            self.host._made_video(request, None, None, os.path.join(self.root, "out.mp4"))
+            self.assertEqual((len(added), self.calls[0][0].endswith("+0.7")), (times, bool(weight)))
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -2018,6 +2249,21 @@ class ComfyLtxTest(unittest.TestCase):
         made, log = self.film(first=True, sound=False)
         self.assertEqual([one[-1] for one in log if one[0] in ("compress", "start")], [18, 0.7, 1.0])
         self.assertEqual((made["sound"], [one[0] for one in log if one[0] == "hear"], log[-1]), (False, [], ("save", 24.0, None)))
+
+    def test_a_lora_is_on_the_model_of_both_passes(self):
+        """[VIDEO-094] LTX-2.5: put on once, for both; without one the model is the one that was loaded."""
+        ComfyPairTest.with_loras(self, ink=ComfyPairTest.FITS)
+        guided = []
+        node = sys.modules["comfy_extras.nodes_lt"].LTXVDualCFGGuider
+        was = node.execute
+        node.execute = lambda model, *rest: guided.append(model.name) or was(model, *rest)
+        for loras, name in (([("ink", 0.8)], self.NAME + "+0.8"), ([], self.NAME)):
+            del guided[:]
+            request = dict(video.clean({"prompt": "x", "model": self.NAME, "seconds": 5, "seed": 7}, "ltx25"), loras=loras)
+            made = self.host._ltx_video(request, None, None, os.path.join(self.root, "out.mp4"))
+            self.assertEqual((set(guided), len(made["loras"])), ({name}, len(loras)))
+
+    WHOLE = ComfyPairTest.WHOLE
 
     def test_a_last_picture_takes_one_pass_at_the_full_size(self):
         """[VIDEO-054]"""

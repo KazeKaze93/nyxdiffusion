@@ -214,11 +214,13 @@ export function otherBase(entry: Pick<ModelEntry, 'kind' | 'base' | 'line'>, aga
 /** How a model goes with the one of the next sheet. `family`: one architecture and one family;
  * `architecture`: the same architecture, but another family, or a family nobody has named: it
  * loads, and what comes out is not promised; `no`: another architecture, it does not work;
- * '' when the base of either is not known. Only SDXL parts into families. */
+ * '' when the base of either is not known, or the line of a video model. Only SDXL parts into families. */
 export type Fit = 'family' | 'architecture' | 'no' | ''
 export function fitOf(own: { base: string; line: string }, against: { base: string; line: string }): Fit {
   if (!own.base || !against.base) return ''
   if (own.base !== against.base) return 'no'
+  // Video models part by what their layers are: a LoRA of one does nothing on another.
+  if (own.base === 'Video') return !own.line || !against.line ? '' : own.line === against.line ? 'family' : 'no'
   return own.base !== 'SDXL' || (!!own.line && !!against.line && sameLine(own.line, against.line)) ? 'family' : 'architecture'
 }
 /** The same in words, for a title. */
@@ -227,6 +229,10 @@ export const FIT_WORDS: Record<Exclude<Fit, ''>, string> = {
   architecture: t('Same architecture as the checkpoint in use, but not the same family for certain: it will load, the result is not guaranteed.'),
   no: t('Another architecture than the checkpoint in use: it does not work with it.'),
 }
+
+/** The same for the model of a video, which is no checkpoint. */
+export const fitWords = (fit: Exclude<Fit, ''>, film: boolean) =>
+  !film ? FIT_WORDS[fit] : fit === 'no' ? t('Made for another model: it does not work with the video model in use.') : t('Made for the video model in use.')
 
 // ------------------------------------------------------------------ the finishing sentence
 
