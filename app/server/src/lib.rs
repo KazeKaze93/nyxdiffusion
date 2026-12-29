@@ -1905,11 +1905,21 @@ async fn models_list(State(shared): State<Shared>, Query(pairs): Query<Vec<(Stri
         Err(response) => return response,
     };
     let query = card_answers::query_of(pairs);
-    let (status, answer) = on_files(move || {
-        let use_of = shared.library.model_use().ok();
-        models::answer_models(&shared.model_index, &shared.config.data, &facts, use_of.as_ref(), &query)
-    })
-    .await;
+    let read = |facts: Value| {
+        let (shared, query) = (shared.clone(), query.clone());
+        on_files(move || {
+            let use_of = shared.library.model_use().ok();
+            models::answer_models(&shared.model_index, &shared.config.data, &facts, use_of.as_ref(), &query)
+        })
+    };
+    let (mut status, mut answer) = read(facts).await;
+    if lora_names::twice(&answer) {
+        // A LoRA of a name that is here already, copied in just now: the facts are older than its file.
+        shared.host.outdated().await;
+        if let Ok(facts) = facts_of(&shared).await {
+            (status, answer) = read(facts).await;
+        }
+    }
     answered(status, answer)
 }
 

@@ -424,6 +424,30 @@ class ModelsTest(ModelFolders):
         time.sleep(2.2)
         self.assertEqual(self.same({"kind": "loras"})["models"], [])
 
+    def test_a_second_lora_of_one_name_copied_in_just_now(self):
+        """[MODEL-107] The shelf read the new file at once and its name from facts up to 2 seconds old: both were called
+        by the short name, and the second one put the first in."""
+        folder = self.folders["loras"][0]
+        host = self.works.host
+        for name in ("twin_a", "twin_b"):
+            self.get("/host/facts")  # young facts, without the file that comes now
+            os.makedirs(os.path.join(folder, name))
+            with open(os.path.join(folder, name, "twin.safetensors"), "wb") as handle:
+                handle.write(safetensors(tensors("a", "b")))
+            files = {"twin": "twin_a/twin.safetensors"}
+            if name == "twin_b":
+                files["twin_b/twin"] = "twin_b/twin.safetensors"
+                host.lora_files = lambda: dict(files)
+            host.loras = lambda: sorted(files)
+            end = time.time() + 1.5  # the word of the new file from the watch of the folder comes a moment later
+            while True:
+                listed = json.loads(self.get("/models?kind=loras")[2].decode("utf-8"))["models"]
+                found = dict((entry["file"], entry["name"]) for entry in listed if "twin" in entry["file"])
+                if name + "/twin.safetensors" in found or time.time() > end:
+                    break
+                time.sleep(0.02)
+            self.assertEqual(found, dict((file, called) for called, file in files.items()))
+
     def test_broken_notes_and_no_notes(self):
         for text in ("", "{", "[]", '{"notes": []}', '{"notes": {"loras/style.safetensors": 5}}'):
             for folder in (self.engine_folder, self.server_folder):

@@ -19,6 +19,12 @@ pub fn name_of<'a>(facts: &'a Value, file: &str) -> Option<&'a str> {
     files(facts).find(|(_, one)| one.to_lowercase() == file).map(|(name, _)| name)
 }
 
+/// Whether a list of LoRAs (models::answer_models) calls two files by one name.
+pub fn twice(answer: &Value) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    answer["kind"] == "loras" && answer["models"].as_array().into_iter().flatten().filter_map(|one| one["name"].as_str()).any(|name| !seen.insert(name.to_lowercase()))
+}
+
 /// `lora_names.find`: the host's name that a tag's name means.
 pub fn find(facts: &Value, name: &str) -> Option<String> {
     let wanted = name.trim().replace('\\', "/").to_lowercase();
