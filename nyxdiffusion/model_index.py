@@ -106,6 +106,8 @@ BY_TENSORS = [
     (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
     # Krea 2, a whole model or a LoRA, by its own names or those of diffusers (text_fusion, attn.to_gate).
     (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
+    # MOSS-Image, a whole model or a LoRA: its q, k, v and o stand under "proj".
+    (r"shared_block_modulation|(^|[._])layers[._]\d+[._]proj[._](ffn_up_gate|ffn_down|qkv|q|k|v|o)[._]", "MOSS-Image"),
     (r"double_stream_modulation_img", "FLUX.2"),
     (r"(^|\.)double_blocks\.\d+\..*single_blocks|^single_blocks\.", "FLUX.1"),
     (r"cap_embedder|context_refiner", "Z-Image"),
@@ -175,6 +177,7 @@ VIDEO = r"(^|[^a-z])(wan.?(video|2)|hunyuan.?video|ltx|mochi|cogvideo)"
 BASES = [
     (VIDEO, "Video"),
     (r"krea.?2", "Krea 2"),
+    (r"moss.?image", "MOSS-Image"),
     (r"flux.?2", "FLUX.2"),
     (r"flux", "FLUX.1"),
     (r"z.?image", "Z-Image"),

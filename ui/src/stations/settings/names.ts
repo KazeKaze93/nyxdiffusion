@@ -15,7 +15,7 @@ export const names = (): Record<string, [string, string]> => ({
   height: [t('Height'), ''],
   steps: [t('Steps'), ''],
   cfg: ['CFG', ''],
-  shift: [t('Shift (empty: the model’s)'), t('Anima, Z-Image and Krea 2')],
+  shift: [t('Shift (empty: the model’s)'), t('Anima, Z-Image, Krea 2 and MOSS-Image')],
   prediction: [t('Prediction'), t('SD 1.5 and SDXL checkpoints whose file does not say')],
   sampler: [t('Sampler'), ''],
   scheduler: [t('Schedule type'), ''],

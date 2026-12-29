@@ -6,6 +6,8 @@ const KNOWN: [RegExp, (found: RegExpMatchArray) => string][] = [
   [/qwen.*image.*edit[-_ ]?(\d{4})?/i, (found) => `Qwen-Image-Edit${found[1] ? ` ${found[1]}` : ''}`],
   [/krea[-_ ]?2.*raw/i, () => 'Krea 2 Raw'],
   [/krea[-_ ]?2.*turbo/i, () => 'Krea 2 Turbo'],
+  [/moss[-_ ]?image.*turbo/i, () => 'MOSS-Image Turbo'],
+  [/moss[-_ ]?image[-_ ]?(sft|base)/i, (found) => `MOSS-Image ${found[1].toLowerCase() === 'sft' ? 'SFT' : 'Base'}`],
   [/ic[-_]?light.*fbc/i, () => 'IC-Light FBC'],
   [/ic[-_]?light.*fc/i, () => 'IC-Light FC'],
   [/promax/i, () => 'ControlNet Union ProMax'],

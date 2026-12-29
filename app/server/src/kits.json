@@ -2361,6 +2361,56 @@
   ]
  },
  {
+  "id": "moss",
+  "name": "MOSS-Image SFT",
+  "license": "Apache-2.0",
+  "memory": 12,
+  "mirror": true,
+  "facts": {
+   "architecture": "MOSS-Image, DiT, 5B",
+   "sizes": [
+    "1024 × 1024",
+    "896 × 1152",
+    "1536 × 1024"
+   ],
+   "loras": "MOSS-Image",
+   "card": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"
+  },
+  "files": [
+   {
+    "repo": "Comfy-Org/MOSS-Image",
+    "rev": "2929efe3cdd506c0a430bcfca70a9a8d805cc095",
+    "path": "text_encoders/qwen3.5_9b_int8_convrot.safetensors",
+    "folder": "text_encoders",
+    "size": 9748121532,
+    "sha256": "32e3787472f708fa5f83624acbf5ef23f7fc89c439e05065ea57cfe5a97f025a",
+    "also": [
+     7343591088,
+     19306312328
+    ]
+   },
+   {
+    "repo": "Comfy-Org/MOSS-Image",
+    "rev": "2929efe3cdd506c0a430bcfca70a9a8d805cc095",
+    "path": "vae/flux2-vae.safetensors",
+    "folder": "vae",
+    "size": 336211292,
+    "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+    "also": [
+     336213556
+    ]
+   },
+   {
+    "repo": "Comfy-Org/MOSS-Image",
+    "rev": "2929efe3cdd506c0a430bcfca70a9a8d805cc095",
+    "path": "diffusion_models/moss_image_sft_int8_convrot.safetensors",
+    "folder": "diffusion_models",
+    "size": 5413698958,
+    "sha256": "b4d1475bc7eeffd7b809e82ea13a1fba1fb85c4e18365af3813722faa5c0fe4f"
+   }
+  ]
+ },
+ {
   "id": "krea-look",
   "name": "Krea 2 Identity Edit V2",
   "license": "Krea 2 Identity Edit V2 License (non-commercial)",

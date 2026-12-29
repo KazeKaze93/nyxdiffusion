@@ -179,7 +179,13 @@ FAMILY_ONLY = {"nag": ("flux2klein",)}  # type: Dict[str, Tuple[str, ...]]
 # skipping three blocks was found harmless at the default scale. Anima has 40
 # blocks; Z-Image 30, falling apart from 4 and from 14 at scale 3, whole from 7; Klein's are
 # its 20 single-stream blocks (the 4B).
-SLG_FIRST = {"anima": 15, "zimage": 7, "flux2klein": 7, "krea2": 14}
+# MOSS-Image has 42, and its authors skip from 22.
+SLG_FIRST = {"anima": 15, "zimage": 7, "flux2klein": 7, "krea2": 14, "mossimage": 22}
+
+# The block a family's own workflow leaves out of the negative's pass, and until which share of the
+# steps (ComfyUI's SkipLayerGuidanceDiTSimple): part of how the family is drawn, in every pass with a
+# negative (CFG above 1); skip-layer guidance takes its place (apply).
+SKIPPED_NEGATIVE = {"mossimage": (22, 0.5)}
 
 
 # Options added by add-ons, by name: {"label", "module", "kind" (a core node) or "patch"
@@ -505,25 +511,26 @@ def skip_cfg_patch(model, share):
 def slg_blocks(diffusion, family, settings):
     # type: (Any, str, Dict[str, Any]) -> Tuple[str, List[int]]
     """Which blocks skip-layer guidance skips: (where they are, their numbers). Where is
-    "single_block" for FLUX.2 Klein (skipped through ComfyUI's "dit" replace patches), else the
+    "single_block" for FLUX.2 Klein and MOSS-Image (skipped through ComfyUI's "dit" replace patches;
+    MOSS-Image's blocks write into what they are given, so a hook could not hand it back), else the
     name of the model's own list of blocks: "blocks" (Anima, Krea 2), "layers" (Z-Image)."""
-    where = {"anima": "blocks", "zimage": "layers", "flux2klein": "single_blocks", "krea2": "blocks"}.get(family)
+    where = {"anima": "blocks", "zimage": "layers", "flux2klein": "single_blocks", "krea2": "blocks", "mossimage": "layers"}.get(family)
     if where is None:
-        raise RuntimeError("Skip-layer guidance works on Anima, Z-Image, FLUX.2 Klein and Krea 2 only.")
+        raise RuntimeError("Skip-layer guidance works on Anima, Z-Image, FLUX.2 Klein, Krea 2 and MOSS-Image only.")
     total = len(getattr(diffusion, where, None) or [])
     first = settings["block"] if settings["block"] >= 0 else SLG_FIRST[family]
     numbers = list(range(first, first + settings["count"]))
     if not total or numbers[-1] >= total:
         asked = "block %d" % numbers[0] if len(numbers) == 1 else "blocks %d to %d" % (numbers[0], numbers[-1])
         raise RuntimeError("Skip-layer guidance: this model has blocks 0 to %d; %s will not fit." % (total - 1, asked))
-    return ("single_block" if family == "flux2klein" else where), numbers
+    return ("single_block" if family in ("flux2klein", "mossimage") else where), numbers
 
 
 def slg_patch(model, settings, family, helpers):
     # type: (Any, Dict[str, Any], str, Dict[str, Callable[..., Any]]) -> Any
     """Skip-layer guidance on a clone of the model: in a share of the steps, one more pass of the
     words with some blocks skipped, and the guidance pushed away from what that pass gives.
-    The blocks are skipped for that pass alone: on Klein through ComfyUI's "dit" replace
+    The blocks are skipped for that pass alone: on Klein and MOSS-Image through ComfyUI's "dit" replace
     patches, on Anima and Z-Image by a hook on each block that hands back its input, put on
     before the pass and taken off after it. helpers: the host's calc_cond_batch and
     set_model_options_patch_replace (as "patch_replace")."""
@@ -709,6 +716,28 @@ def _tell_negative(model):
     model.model_options["sampler_post_cfg_function"] = list(functions[:-1]) + [told]
 
 
+def skipped_negative_patch(model, block, until, helpers):
+    # type: (Any, int, float, Dict[str, Callable[..., Any]]) -> Any
+    """The negative's pass with one block left out, up to a share of the steps, on a clone of the
+    model (SKIPPED_NEGATIVE). Written after ComfyUI's SkipLayerGuidanceDiTSimple."""
+    low = float(model.get_model_object("model_sampling").percent_to_sigma(until))
+    patched = model.clone()
+
+    def calc(args):
+        conds, options = args["conds"], args["model_options"]
+
+        def run(asked, how):
+            return helpers["calc_cond_batch"](args["model"], asked, args["input"], args["sigma"], how)
+
+        if len(conds) != 2 or conds[0] is None or conds[1] is None or float(args["sigma"].reshape(-1)[0]) < low:
+            return run(conds, options)
+        without = helpers["patch_replace"](options.copy(), lambda given, extra: given, "dit", "single_block", block)
+        return [run([conds[0], None], options)[0], run([None, conds[1]], without)[1]]
+
+    patched.set_model_sampler_calc_cond_batch_function(calc)
+    return patched
+
+
 def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=None):
     # type: (Any, Optional[Dict[str, Any]], Optional[Callable[[str, str, Any, Dict[str, Any]], Any]], Optional[Callable[[], Any]], Optional[Dict[str, Callable[..., Any]]], Optional[str], Optional[float]) -> Any
     """The model with the options that are on, in ORDER; the model itself when none is. node is
@@ -723,6 +752,9 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
         # left out, or the finish would not be of the picture as it was made.
         raise RuntimeError("The sampling option %s requires an inactive add-on: switch it on, or turn the option off."
                            % gone[0])
+    if "slg" in options and family in SKIPPED_NEGATIVE:
+        model = model.clone()
+        model.model_options.pop("sampler_calc_cond_batch_function", None)  # skipped_negative_patch: one or the other
     for name in order():
         if name not in options:
             continue
@@ -764,7 +796,7 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
             continue
         if name == "slg":
             if not family or helpers is None or "patch_replace" not in helpers:
-                raise RuntimeError("Skip-layer guidance works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein, Krea 2) on ComfyUI only.")
+                raise RuntimeError("Skip-layer guidance works on diffusion transformers (Anima, Z-Image, FLUX.2 Klein, Krea 2, MOSS-Image) on ComfyUI only.")
             model = slg_patch(model, options[name], family, helpers)
             continue
         if module is None:

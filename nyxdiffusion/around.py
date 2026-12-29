@@ -20,7 +20,8 @@ from . import seeds
 # surroundings plainly better than by the ordinary pass. Not Z-Image: tried on five pictures, at
 # three times the time the seams stayed and things nobody asked for came.
 # Krea 2: of three pictures two fitted, one kept a seam; with 2 turns, one did.
-TURNS = {"anima": 2, "flux2klein": 3, "krea2": 3}
+# MOSS-Image: of three, two were a pasted rectangle without it and fitted with it, one fitted anyway.
+TURNS = {"anima": 2, "flux2klein": 3, "krea2": 3, "mossimage": 3}
 PULL = 5.0     # how far past the picture what is around is taken where the model expects something else
 STRIDE = 0.2   # the length of a turn, as a share of the noise left
 
