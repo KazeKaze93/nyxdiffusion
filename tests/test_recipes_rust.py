@@ -27,6 +27,9 @@ from nyxdiffusion import recipes, web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 
 MARK = recipes.MARK
+# The version stands in one place for the test too: a release raises it.
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "src-tauri", "tauri.conf.json"), encoding="utf-8") as _conf:
+    VERSION = json.load(_conf)["version"]
 
 
 def setUpModule():
@@ -404,7 +407,7 @@ class RoutesTest(Both):
                 continue
             # What goes out is a recipe of its own (recipe_handout.rs): no id, no add-on; the rest as it is kept.
             given = json.loads(data.decode("utf-8"))
-            self.assertEqual((status, given.pop("app")), (200, "0.1.0"), recipe_id)
+            self.assertEqual((status, given.pop("app")), (200, VERSION), recipe_id)
             self.assertEqual(given, dict((key, value) for key, value in kept.items() if key not in ("id", "addon")), recipe_id)
             self.assertRegex(headers.get("content-disposition"), r'^attachment; filename="[a-z0-9_-]+\.nyxd\.json"$')
             self.assertEqual(headers.get("content-type"), "application/json")
