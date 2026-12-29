@@ -960,7 +960,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               {t('Favourites only')}</button>
             {kind !== 'embeddings' && <FilterMany name={t('Type')} value={types} options={typeOptions} onChange={setTypes} className="max-w-72" />}
             {(baseOptions.length > 1 || bases.length > 0) && <FilterMany name={t('Model family')} value={bases} options={baseOptions} onChange={setBases} className="max-w-72" />}
-            {(lineOptions.length > 1 || lines.length > 0) && <FilterMany name={t('SDXL family')} value={lines} options={lineOptions} onChange={setLines} className="max-w-72" />}
+            {!film && (lineOptions.length > 1 || lines.length > 0) && <FilterMany name={t('SDXL family')} value={lines} options={lineOptions} onChange={setLines} className="max-w-72" />}
             <Select small label={t('Sort')} className="h-8 w-auto shrink-0" value={sort} onValueChange={setSort} items={sorts.map((entry) => ({ value: entry.value, label: entry.label }))} />
             {headings.length > 1 && <FoldAll folded={headings.every((one) => folds.folded.includes(one))} onToggle={() => folds.toggleAll(headings)} />}
           </div>
