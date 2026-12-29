@@ -13,7 +13,7 @@ import { SearchField } from '@/components/ui/search'
 import { shortSize } from '@/lib/civitai'
 import { holding } from '@/lib/found'
 import { t } from '@/lib/i18n'
-import { entryOfCheckpoint, shortName } from '@/lib/loras'
+import { entryOfCheckpoint, loraNameOf, shortName } from '@/lib/loras'
 import { predictionWords } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -620,7 +620,7 @@ function SaveLora() {
 
 /** The picture of a LoRA, when it has one. */
 function LoraPicture({ name }: { name: string }) {
-  const entry = useStore((state) => state.models.loras?.find((one) => one.name === name || one.file.replace(/\\/g, '/').replace(/\.[^./]+$/, '').split('/').pop() === name))
+  const entry = useStore((state) => state.models.loras?.find((one) => one.name === name) ?? state.models.loras?.find((one) => one.file.replace(/\\/g, '/').replace(/\.[^./]+$/, '').split('/').pop() === name))
   return (
     <span className="size-10 shrink-0 overflow-hidden rounded bg-secondary" aria-hidden>
       {entry?.picture && <img src={api.modelPictureUrl('loras', entry.file)} alt="" loading="lazy" decoding="async" className="size-full object-cover" />}
@@ -745,7 +745,7 @@ export function MergeView() {
   const ready = tab === 'bake' ? !!mix.a && mix.loras.length > 0 : !!mix.a && !!mix.b && (mix.method === 'sum' || !!mix.c)
   // The LoRA taken out last of these two, tried on what it was taken out against.
   const taken = jobs.filter((job) => job.kind === 'lora_extract' && job.state === 'done' && job.notes?.file).at(-1)?.notes?.file
-  const lora = taken && (options.loras ?? []).find((name) => name.replace(/\\/g, '/').split('/').pop() === taken.replace(/\\/g, '/').split('/').pop()?.replace(/\.safetensors$/i, ''))
+  const lora = taken && (options.loras ?? []).find((name) => name === loraNameOf(options)(taken.includes('/') || taken.includes('\\') ? taken : `./${taken}`))
   const tabs: { id: Tab; label: string; about: string }[] = [
     { id: 'mix', label: t('Mix two models'), about: t('The new model takes something from each') },
     { id: 'bake', label: t('Bake a LoRA into a checkpoint'), about: t('The LoRA becomes a part of the model and need not be added') },

@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import around, audio, batching, commit, live, lora_blocks, lora_halves, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
+from . import around, audio, batching, commit, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
 from .host import PART_KINDS, Host
 from .seeds import after as seed_after
 from .shared import tensors_of
@@ -359,8 +359,8 @@ def pose_frames(result):
 
 def lora_name(file_name):
     # type: (str) -> str
-    """What a LoRA file is called by in a prompt: the file without its folder and ending."""
-    return os.path.splitext(os.path.basename(file_name.replace("\\", "/")))[0]
+    """What a LoRA file is called by in a prompt (nyxdiffusion.lora_names)."""
+    return lora_names.name_of(file_name, _files("loras"))
 
 
 def split_loras(prompt):
@@ -1593,7 +1593,10 @@ class ComfyHost(Host):
         return (out if out.size == image.size else out.resize(image.size, Image.LANCZOS)), ""
 
     def loras(self):
-        return sorted(set(lora_name(name) for name in _files("loras")), key=str.lower)
+        return sorted(lora_names.named(_files("loras")), key=str.lower)
+
+    def lora_files(self):
+        return lora_names.shared(lora_names.named(_files("loras")))
 
     def connect_folders(self, folders):
         try:
@@ -4037,11 +4040,9 @@ class ComfyHost(Host):
 
         if not tags:
             return model, clip
-        by_name = {}
-        for file_name in _files("loras"):
-            by_name.setdefault(lora_name(file_name).lower(), file_name)
+        files = _files("loras")
         for name, weight in tags:
-            file_name = by_name.get(name.lower())
+            file_name = lora_names.file_of(name, files)
             if file_name is None:
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
             value = (blocks or {}).get(name.lower())
@@ -4240,14 +4241,12 @@ class ComfyHost(Host):
 
         from . import lora_steps, masked_lora
 
-        by_name = {}
-        for file_name in _files("loras"):
-            by_name.setdefault(lora_name(file_name).lower(), file_name)
+        files = _files("loras")
         patched = model.clone()
         keys = comfy.lora.model_lora_keys_unet(patched.model, {})
         loras = []
         for name, schedule in over:
-            file_name = by_name.get(name.lower())
+            file_name = lora_names.file_of(name, files)
             if file_name is None:
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
             highest = max(weight for _, weight in schedule)
@@ -4358,12 +4357,10 @@ class ComfyHost(Host):
 
         from . import masked_lora
 
-        by_name = {}
-        for file_name in _files("loras"):
-            by_name.setdefault(lora_name(file_name).lower(), file_name)
+        files = _files("loras")
 
         def find(name):
-            file_name = by_name.get(name.lower())
+            file_name = lora_names.file_of(name, files)
             return folder_paths.get_full_path("loras", file_name) if file_name else None
 
         files = masked_lora.lora_files(given["prompts"], find)

@@ -78,6 +78,11 @@ pub fn has_tokens(text: &str) -> bool {
     token().is_match(text)
 }
 
+/// The categories the tokens of the words draw from, as they are written, in lower case.
+pub fn categories(text: &str) -> Vec<String> {
+    token().captures_iter(text).map(|found| parse(&found[2]).0).filter(|category| !category.is_empty()).collect()
+}
+
 /// Whether the words have a variant or a wildcard list to draw.
 pub fn has_variants(text: &str) -> bool {
     let chars: Vec<char> = text.chars().collect();

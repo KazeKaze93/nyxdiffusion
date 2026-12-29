@@ -681,6 +681,10 @@ export interface Options {
   loras: string[]
   /** Other names the host takes for a LoRA in a prompt (the A1111 family's aliases), each to its name in `loras`. */
   loraAliases?: Record<string, string>
+  /** Of `loras`, those whose file's name several files have, each to its file from its folder: `style/ink`. */
+  loraFiles?: Record<string, string>
+  /** What the A1111 family calls this host's samplers and schedules, each to the name here (web.py `_other_names`). */
+  otherNames?: { sampler: Record<string, string>; scheduler: Record<string, string> }
   samplers: string[]
   schedulers: string[]
   upscalers: string[]
@@ -910,6 +914,8 @@ export interface Handout {
   files: (Pick<RecipeFile, 'kind' | 'name' | 'page' | 'done' | 'total'> & { size?: number; sha256?: string; state: 'ready' | 'reading' | 'unknown' })[]
   inputs: { for: string; at: number; what: string; size: number; picture: string; chosen: boolean }[]
   example: { width: number; height: number; size: number } | null
+  /** The categories its words draw styles from at random: they stay in the packs here. */
+  random?: string[]
   token?: string
 }
 export type RecipePart = 'prompt' | 'styles' | 'model' | 'settings' | 'seed' | 'finish' | 'axes'

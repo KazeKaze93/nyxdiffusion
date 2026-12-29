@@ -37,7 +37,7 @@ from .jobs import Job, ServerQueue, make_queue
 from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
-from . import audio, batching, detail, file_read, lora_blocks, merging, mesh, outfit, seeds, subtitles, video
+from . import audio, batching, detail, file_read, lora_blocks, lora_names, merging, mesh, outfit, seeds, subtitles, video
 from .shared import Guard, read_kept, settled
 from .library import ADJUSTED, FIX_MARKS, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, pinned_sheet, read_parameters
 from .library import describe as a1111_text
@@ -1395,6 +1395,8 @@ class Works(object):
             can_detail = False
         # "loraAliases": other names the host takes for a LoRA ({alias: name}), for reading a picture's file.
         facts = {"model": self.host.model(), "models": models, "loras": list(self.host.loras()), "loraAliases": dict(self.host.lora_aliases()),
+                 # Those whose file's name several files have, each to its file (lora_names.py).
+                 "loraFiles": dict(self.host.lora_files()),
                  "vaes": list(self.host.vaes()),
                  "samplers": list(self.host.samplers()), "schedulers": list(self.host.schedulers()), "upscalers": list(self.host.upscalers()),
                  "upscaler": self.host.usual_upscaler(), "defaults": dict(self.host.defaults()), "batches": bool(self.host.batches()), "transparent": bool(self.host.transparent()),
@@ -2287,6 +2289,10 @@ class Works(object):
                      "model": host.model(), "models": host.models(), "loras": host.loras(),
                      # Other names of LoRAs the host takes in a prompt: {alias: name}.
                      "loraAliases": host.lora_aliases(),
+                     # Those whose file's name several files have, each to its file.
+                     "loraFiles": host.lora_files(),
+                     # What the A1111 family calls the samplers and schedules of this host: {"sampler": {its name: this host's}, "scheduler": ...}.
+                     "otherNames": dict((key, self._other_names(key)) for key in ("sampler", "scheduler")),
                      "samplers": samplers, "schedulers": schedulers, "upscalers": upscalers, "vaes": host.vaes(), "transparent": host.transparent(),
                      # A LoRA on some blocks only: whether this host can, and the presets, in the page's words.
                      "loraBlocks": {"can": host.lora_blocks(), "presets": [{"value": value, "label": lora_blocks.label(value)} for value in lora_blocks.all_presets()]},
@@ -2482,7 +2488,7 @@ class Works(object):
         given_request = body.get("request") if isinstance(body.get("request"), dict) else {}
         picks = given_request.get("cards")
         for given in (body.get("x"), body.get("y"), body.get("z")):
-            missing = axes.gone(given, picks, card_of, self.host.loras(), samplers, self.host.schedulers(), self.host.models())
+            missing = axes.gone(given, picks, card_of, self.host.loras(), samplers, self.host.schedulers(), self.host.models(), self._here_name)
             if missing:
                 return 400, {"error": "An axis of this plot needs “%s”, which is not here any more. Bring it back, or make a plot without it." % missing}
         if isinstance(body.get("sheet"), str) and isinstance(picks, list):
@@ -2491,7 +2497,7 @@ class Works(object):
             if missing:
                 return 400, {"error": "The style “%s” of this plot is not here any more. Bring its pack back, or make a new plot." % missing}
         # A LoRA's blocks are an axis only where this host puts a LoRA on some blocks itself.
-        x, y, z = [axes.clean_axis(given, request, card_of, limits, samplers, self.host.loras(), self.host.schedulers(), self.host.models())
+        x, y, z = [axes.clean_axis(given, request, card_of, limits, samplers, self.host.loras(), self.host.schedulers(), self.host.models(), self._here_name)
                 if self.host.lora_blocks() or not isinstance(given, dict) or given.get("kind") != "lora_blocks" else None
                 for given in (body.get("x"), body.get("y"), body.get("z"))]
         x, y, z = ([axis for axis in (x, y, z) if axis is not None] + [None, None, None])[:3]
@@ -2500,6 +2506,9 @@ class Works(object):
         used = [axis for axis in (x, y, z) if axis is not None]
         if any(axes.same(axis, other) for number, axis in enumerate(used) for other in used[number + 1:]):
             return 400, {"error": "Two axes use the same setting. Change one."}
+        both = axes.schedule_twice(used)
+        if both:
+            return 400, {"error": "The sampler “%s” names a schedule type too, and another axis changes it. Take one of them out." % both}
         total = 1
         for axis in used:
             total *= len(axis["values"])
@@ -3660,11 +3669,26 @@ class Works(object):
         answer = {"picture": record, "request": request, "read": bool(found.get("prompt") or "steps" in found)}
         return 200, dict(answer, unknown=unknown) if unknown else answer
 
+    def _other_names(self, key):
+        # type: (str) -> Dict[str, str]
+        """The names the other kind of host has for this host's samplers or schedules, each to this host's."""
+        pairs = dict(file_read.KNOWN_NAMES.get(key) or {})
+        pairs.update(self.names().get(key) or {})
+        found = dict((name, self._here_name(key, name)) for pair in pairs.items() for name in pair)
+        return dict((name, here) for name, here in found.items() if here and here != name)
+
+    def _here_lora(self, name):
+        # type: (str) -> Optional[str]
+        """This host's name of the LoRA a tag names, None when it is not here."""
+        return lora_names.find(name, self.host.loras(), self.host.lora_files())
+
     def _here_name(self, key, wanted):
         # type: (str, Any) -> Optional[str]
         """This host's name of a sampler ("sampler") or a schedule ("scheduler") named `wanted`:
         the same name, or the one the other kind of host calls it by (names()); None when this
-        host has no such one."""
+        host has no such one. "lora": what a prompt calls a LoRA's file (lora_names.called)."""
+        if key == "lora":
+            return lora_names.called(wanted, self.host.loras(), self.host.lora_files())
         have = self.host.samplers() if key == "sampler" else self.host.schedulers()
         if not isinstance(wanted, str) or not wanted:
             return None
@@ -3711,7 +3735,11 @@ class Works(object):
         # A LoRA is here when this host has a file of that name, or takes it as an alias.
         known = set(short(name).lower() for name in self.host.loras()) | set(alias.lower() for alias in self.host.lora_aliases())
         for lora in found["loras"]:
-            lora["here"] = short(lora["name"]).lower() in known or lora["name"].lower() in known
+            here = self._here_name("lora", lora.pop("file", lora["name"]))
+            if here is not None and "/" in here:
+                lora["name"] = here  # one of several of that file name
+            several = short(lora["name"]).lower() in (short(name).lower() for name in self.host.lora_files())
+            lora["here"] = self._here_lora(lora["name"]) is not None or lora["name"].lower() in known or (short(lora["name"]).lower() in known and not several)
         for card in found["cards"]:
             mine = self.cards.get(str(card.get("source") or ""), card["name"])
             card["here"] = mine is not None
@@ -4590,6 +4618,7 @@ class Works(object):
         """The words of a spot or of a larger frame with the LoRAs the picture was made with, and their names; the
         job says which are not here any more."""
         here = [os.path.splitext(os.path.basename(name.replace("\\", "/")))[0] for name in self.host.loras()] + list(self.host.loras()) + list(self.host.lora_aliases())
+        here += [match.group(1).strip() for match in lora_blocks.TAG.finditer(str(record["params"].get("prompt") or "")) if self._here_lora(match.group(1))]
         words, used, gone = lora_blocks.carried_on(words, str(record["params"].get("prompt") or ""), here)
         if gone:
             job.notes["loras_gone"] = gone
