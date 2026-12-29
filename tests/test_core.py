@@ -2205,6 +2205,37 @@ class AxesTest(Temp):
         self.assertEqual([p["params"]["sampler"] for p in pictures], ["Euler", "Euler a"])
         self.assertEqual(pictures[0]["params"]["matrix"]["ys"], [])
 
+    def test_an_axis_takes_the_names_of_a1111(self):
+        """[PLOT-014] The host's own names were the only ones taken: a list pasted from A1111 was refused whole."""
+        class Comfy(FakeHost):
+            def samplers(self):
+                return ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde"]
+
+            def schedulers(self):
+                return ["normal", "karras", "sgm_uniform"]
+
+        works = Works(Comfy(), self.folder, self.packs())
+        ask = lambda **body: works.answer_matrix(dict({"request": {"prompt": "a cat", "sampler": "euler", "scheduler": "normal"}}, **body))  # noqa: E731
+        made = lambda: [(p["params"]["sampler"], p["params"]["scheduler"]) for p in works.answer_library()[1]["sheets"][0]["pictures"]]  # noqa: E731
+        for axis, sets in (
+                ({"kind": "sampler", "values": "Euler a\neuler A\nDPM++ 2M\ndpm++ 2m karras\nDPM++ 2M SDE SGM Uniform\neuler"},
+                 [("euler_ancestral", "normal"), ("dpmpp_2m", "normal"), ("dpmpp_2m", "karras"), ("dpmpp_2m_sde", "sgm_uniform"), ("euler", "normal")]),
+                ({"kind": "scheduler", "values": "Karras\nSGM Uniform\nSGMUniform"}, [("euler", "karras"), ("euler", "sgm_uniform")])):
+            status, answer = ask(x=axis)
+            self.assertEqual(status, 200, answer)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            self.assertEqual(made(), sets)
+        # A name nobody knows is said as it was written, half a name too.
+        for kind, name in (("sampler", "Euler b"), ("sampler", "DPM++ 2M Karas"), ("sampler", "Karras"), ("scheduler", "DPM++ 2M Karras"), ("scheduler", "Euler a")):
+            status, answer = ask(x={"kind": kind, "values": "euler\n%s" % name if kind == "sampler" else name})
+            self.assertEqual(status, 400)
+            self.assertIn("“%s”" % name, answer["error"])
+        # Two axes that both change the schedule: refused, not one of them passed over.
+        status, answer = ask(x={"kind": "sampler", "values": "euler\nDPM++ 2M Karras"}, y={"kind": "scheduler", "values": "normal"})
+        self.assertEqual((status, "names a schedule type too" in answer["error"]), (400, True))
+        self.assertEqual(ask(x={"kind": "sampler", "values": "euler\nDPM++ 2M"}, y={"kind": "scheduler", "values": "Normal"})[0], 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+
 
 class RecipesTest(Temp):
     packs = CardsTest.packs

@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { EmptyState } from '@/components/ui/empty'
 import { WordsField } from '@/components/WordsField'
-import { LORA_WEIGHTS, blocksProblem, lasting, numberProblem, paceOf, valuesOfAxis } from '@/lib/axes'
+import { LORA_WEIGHTS, blocksProblem, lasting, numberProblem, paceOf, settingProblem, valuesOfAxis } from '@/lib/axes'
 import { useClosing } from '@/lib/closing'
 import { t } from '@/lib/i18n'
 import { settingsSentence } from '@/lib/loras'
@@ -53,12 +53,13 @@ const storedSize = (): Size => {
 const presetsOf = (options: Options) => (options.loraBlocks?.presets ?? []).map((preset) => preset.value)
 
 /** What is wrong with the values of an axis, in one line; '' for nothing. */
-function axisProblem(form: AxisForm, options: Options, family: string): string {
+function axisProblem(form: AxisForm, options: Options, family: string, kinds: string[]): string {
   if (form.kind === 'sampling') return samplingAxisProblem(form, options.sampling ?? [], listedOptions(options, family))
   if ((form.kind === 'lora' || form.kind === 'lora_blocks') && !form.lora) return form.kind === 'lora' ? t('Choose which LoRA’s weight changes.') : t('Choose which LoRA’s blocks change.')
-  const names = { sampler: options.samplers, scheduler: options.schedulers, model: options.models }[form.kind]
   const values = valuesOfAxis(form)
-  if (names) return values.filter((value) => !names.includes(value)).map((value) => t('“{0}” is not here.', value))[0] ?? ''
+  const kind = form.kind
+  if (kind === 'sampler' || kind === 'scheduler') return values.map((value) => settingProblem(kind, value, options, kinds)).find(Boolean) ?? ''
+  if (kind === 'model') return values.filter((value) => !options.models.includes(value)).map((value) => t('“{0}” is not here.', value))[0] ?? ''
   if (form.kind === 'lora_blocks') return values.map((value) => blocksProblem(value, presetsOf(options))).find(Boolean) ?? ''
   if (form.kind === 'replace' && values.length === 1) return t('Prompt S/R: say what takes its place.')
   if (['cfg', 'steps', 'seed', 'lora'].includes(form.kind)) {
@@ -191,7 +192,7 @@ export function CompareStation() {
   const twice = forms.some((form, index) => forms.slice(index + 1).some((other) => sameThing(form, other)))
   // What is wrong with the axes; the words may still be missing.
   const wrong =
-    forms.map((form) => axisProblem(form, options, family)).find(Boolean) ||
+    forms.map((form) => axisProblem(form, options, family, forms.map((one) => one.kind))).find(Boolean) ||
     (total > 0 && twice
       ? t('Two axes use the same setting. Change one.')
       : counts.some((count) => count > options.axes.values)

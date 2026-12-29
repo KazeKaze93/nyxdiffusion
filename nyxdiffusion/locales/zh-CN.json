@@ -2,6 +2,10 @@
  "code": "zh-CN",
  "name": "简体中文",
  "strings": {
+  "“{0}” names a sampler: this axis takes schedule types alone.": "“{0}”包含采样器名称：此轴只接受调度器。",
+  "“{0}” sets the schedule type too, and another axis changes it.": "“{0}”同时设置了调度器，而另一个轴也在更改它。",
+  "Random styles do not go along: {0}. Where no pack has {1|this category|these categories}, nothing is drawn from {1|it|them}.": "随机样式不会随文件一起传递：{0}。如果对方的样式包中没有这些分类，就不会从中抽取任何样式。",
+  "The sampler “{0}” names a schedule type too, and another axis changes it. Take one of them out.": "采样器“{0}”的名称里还包含调度器，而另一个轴也在更改它。请去掉其中一个。",
   "The proxy could not be kept: {0}.": "无法保存代理设置：{0}。",
   "A password is kept": "密码已保存",
   "about {0} of {1} MB": "约 {0} / {1} MB",

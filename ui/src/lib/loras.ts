@@ -73,10 +73,23 @@ export function firstWeight(chip: LoraChip): number | null {
 /** The name the host lists a LoRA under, for a name a tag was written with: an alias of the
  * A1111 family (what its own LoRA cards write with "Alias from file") becomes the file's name,
  * so the chip finds its LoRA in the index; any other name stays as written. */
-export function loraNameOf(options: Pick<Options, 'loras' | 'loraAliases'> | null | undefined): (name: string) => string {
+export function loraNameOf(options: Pick<Options, 'loras' | 'loraAliases' | 'loraFiles'> | null | undefined): (name: string) => string {
   const names = new Map((options?.loras ?? []).map((name) => [name.toLowerCase(), name]))
   const aliases = new Map(Object.entries(options?.loraAliases ?? {}).map(([alias, name]) => [alias.toLowerCase(), name]))
-  return (name) => names.get(name.toLowerCase()) ?? aliases.get(name.toLowerCase()) ?? name
+  // One of a folder is the file there, or the only one of that name wherever it lies now (lora_names.py `find`).
+  const inFolder = (name: string) => {
+    const path = name.replace(/\\/g, '/').toLowerCase()
+    if (!path.includes('/')) return undefined
+    const own = names.get(path)
+    if (own) return own
+    const file = path.replace(/^\.\//, '')
+    const there = Object.entries(options?.loraFiles ?? {}).find(([, one]) => one.toLowerCase() === file || one.toLowerCase().replace(/\.[^./]+$/, '') === file)
+    if (there) return there[0]
+    const last = file.replace(/^.*\//, '')
+    const alike = [...names].filter(([one]) => [last, last.replace(/\.[^.]+$/, '')].includes(one.replace(/^.*[\\/]/, '')))
+    return alike.length === 1 ? alike[0][1] : undefined
+  }
+  return (name) => names.get(name.toLowerCase()) ?? aliases.get(name.toLowerCase()) ?? inFolder(name) ?? name
 }
 
 /** What is wrong with a chip's weight over the steps, in the server's sentence; '' for nothing. */

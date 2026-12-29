@@ -13,6 +13,7 @@ use serde_json::{json, Map, Value};
 
 use crate::hashes::Hashes;
 use crate::library::{lora_key, model_file};
+use crate::lora_names;
 use crate::models::{self, ModelIndex};
 use crate::recipes::bare;
 
@@ -162,6 +163,21 @@ pub fn each_name(recipe: &mut Map<String, Value>, change: &mut dyn FnMut(&'stati
     }
 }
 
+/// What a name is known by here: a LoRA by the host's own name for it, its folder in it where
+/// several files have the name; anything else as `key_of` says.
+pub fn key_in(facts: &Value, kind: &str, name: &str) -> String {
+    if kind != "lora" {
+        return key_of(kind, name);
+    }
+    if let Some(here) = lora_names::find(facts, name) {
+        return here.to_lowercase();
+    }
+    // One of a folder that is not here is not the one of that name in another folder.
+    let key = lora_key(name);
+    let several = facts.get("loraFiles").and_then(Value::as_object).is_some_and(|files| files.keys().any(|one| lora_key(one) == key));
+    if several && name.contains(['/', '\\']) { name.trim().replace('\\', "/").to_lowercase() } else { key }
+}
+
 /// Two names of one file, as each kind is called.
 fn key_of(kind: &str, name: &str) -> String {
     if kind == "lora" { lora_key(name) } else { model_file(name).to_lowercase() }
@@ -184,15 +200,15 @@ pub fn needs(recipe: &Map<String, Value>, facts: &Value) -> Vec<Need> {
         if no_file(kind, name) && names_of(facts, kind).iter().any(|one| one == name) {
             return None;
         }
-        let key = key_of(kind, name);
-        if key.is_empty() || found.iter().any(|one| one.kind == kind && key_of(kind, &one.name) == key) {
+        let key = key_in(facts, kind, name);
+        if key.is_empty() || found.iter().any(|one| one.kind == kind && key_in(facts, kind, &one.name) == key) {
             return None;
         }
-        let about = said.into_iter().flatten().find(|file| file.get("kind") == Some(&json!(kind)) && file.get("name").and_then(Value::as_str).is_some_and(|name| key_of(kind, name) == key));
+        let about = said.into_iter().flatten().find(|file| file.get("kind") == Some(&json!(kind)) && file.get("name").and_then(Value::as_str).is_some_and(|name| key_in(facts, kind, name) == key));
         let text = |key: &str| about.and_then(|about| about.get(key)).and_then(Value::as_str);
         found.push(Need {
             kind,
-            name: text("name").map_or_else(|| bare(name).to_string(), str::to_string),
+            name: text("name").map_or_else(|| lora_names::find(facts, name).filter(|_| kind == "lora" && key.contains('/')).unwrap_or_else(|| bare(name).to_string()), str::to_string),
             size: about.and_then(|about| about.get("size")).and_then(Value::as_u64),
             sha256: text("sha256").unwrap_or("").to_string(),
             page: about.and_then(|about| about.get("page")).cloned().unwrap_or(Value::Null),
@@ -239,10 +255,13 @@ impl<'a> Locals<'a> {
 
     /// Which file of this computer a need is.
     pub fn judge(&mut self, need: &Need, hashes: &Hashes) -> Judged {
-        let key = key_of(need.kind, &need.name);
-        let alias = (need.kind == "lora").then(|| self.facts.get("loraAliases").and_then(Value::as_object).into_iter().flatten().find(|(alias, _)| alias.to_lowercase() == key).and_then(|(_, name)| name.as_str()).map(lora_key)).flatten();
+        let facts = self.facts;
+        let key = key_in(facts, need.kind, &need.name);
+        let alias = (need.kind == "lora").then(|| self.facts.get("loraAliases").and_then(Value::as_object).into_iter().flatten().find(|(alias, _)| alias.to_lowercase() == key).and_then(|(_, name)| name.as_str()).map(|name| key_in(facts, "lora", name))).flatten();
         let all = self.of(need.kind);
-        let named = |local: &&Local| key_of(need.kind, &local.host) == key || alias.as_ref().is_some_and(|alias| *alias == key_of(need.kind, &local.host));
+        // A name of the host is its own key.
+        let host_key = |local: &Local| if need.kind == "lora" { local.host.to_lowercase() } else { key_of(need.kind, &local.host) };
+        let named = |local: &&Local| host_key(local) == key || alias.as_ref().is_some_and(|alias| *alias == host_key(local));
         let same = all.iter().find(named);
         let differs = |local: &Local| matches!((need.size, local.size), (Some(one), Some(other)) if one != other);
         if need.sha256.is_empty() {
@@ -322,7 +341,9 @@ fn listed(facts: &Value, index: &ModelIndex, kind: &'static str) -> Vec<Local> {
     names_of(facts, kind)
         .into_iter()
         .map(|host| {
-            let at = by_name.get(&plain(&host)).or_else(|| (bare(&host) == host).then(|| by_file.get(&plain(&host))).flatten());
+            let own = (kind == "lora").then(|| lora_names::file(facts, &host)).flatten().and_then(|file| files.iter().position(|local| local.file.eq_ignore_ascii_case(file)));
+            let at = own.as_ref();
+            let at = at.or_else(|| by_name.get(&plain(&host)).or_else(|| (bare(&host) == host).then(|| by_file.get(&plain(&host))).flatten()));
             match at {
                 Some(at) => Local { host, ..files[*at].clone() },
                 None => Local { file: host.replace('\\', "/"), host, path: None, size: None, side_sha: String::new(), page: Value::Null },
@@ -403,9 +424,9 @@ pub fn put_in(recipe: &mut Map<String, Value>, facts: &Value, index: &ModelIndex
     let mut wanted = needs(recipe, facts);
     // A plot's checkpoints are known by their files, as the request's are.
     each_name(&mut recipe.clone(), &mut |kind, name| {
-        let key = key_of(kind, name);
-        if !key.is_empty() && !no_file(kind, name) && !wanted.iter().any(|one| one.kind == kind && key_of(kind, &one.name) == key) {
-            wanted.push(Need { kind, name: bare(name).to_string(), size: None, sha256: String::new(), page: Value::Null });
+        let key = key_in(facts, kind, name);
+        if !key.is_empty() && !no_file(kind, name) && !wanted.iter().any(|one| one.kind == kind && key_in(facts, kind, &one.name) == key) {
+            wanted.push(Need { kind, name: if key.contains('/') { name.to_string() } else { bare(name).to_string() }, size: None, sha256: String::new(), page: Value::Null });
         }
         None
     });
@@ -431,13 +452,15 @@ pub fn put_in(recipe: &mut Map<String, Value>, facts: &Value, index: &ModelIndex
             _ => None,
         };
         if let Some(new) = new {
-            names.insert((need.kind, key_of(need.kind, &need.name)), new);
+            names.insert((need.kind, key_in(facts, need.kind, &need.name)), new);
         }
     }
     each_name(recipe, &mut |kind, name| {
         // The name as the host has it needs no other.
-        let new = names.get(&(kind, key_of(kind, name)))?;
-        (new.is_empty() || !names_of(facts, kind).iter().any(|one| one == name)).then(|| new.clone())
+        let new = names.get(&(kind, key_in(facts, kind, name)))?;
+        // A LoRA told by its hash may be the other one of that name.
+        let other = kind == "lora" && !new.eq_ignore_ascii_case(name) && lora_names::file(facts, new).is_some();
+        (new.is_empty() || other || !names_of(facts, kind).iter().any(|one| one == name)).then(|| new.clone())
     });
     notes
 }

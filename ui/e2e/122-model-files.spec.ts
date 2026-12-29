@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path'
 
 import { expect, test, type Page, type Route } from '@playwright/test'
 
-import { chooseFolder, goTo, inApp, open } from './helpers'
+import { chooseFolder, goTo, inApp, open, results, settled, sheets } from './helpers'
 
 // The files of models: one that comes or goes while the program is open, deleting from the shelf,
 // the folders they are read from, and what of the sites' models does not run here.
@@ -32,6 +32,7 @@ const tick = (page: Page, name: string) => page.getByRole('checkbox', { name: `S
 const detail = (page: Page) => page.getByRole('complementary', { name: 'The chosen model' })
 const bar = (page: Page) => page.getByRole('group', { name: 'Selected models' })
 const ask = (page: Page) => page.getByRole('alertdialog')
+const panel = (page: Page) => page.locator('aside:not([aria-label="The chosen model"])').first()
 const shelf = async (page: Page, kind = 'LoRAs') => {
   await goTo(page, 'Generate')
   await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: new RegExp(`^${kind}`) }).click()
@@ -333,4 +334,41 @@ test('[MODEL-086] a download that went to another folder says where, and one tha
   const list = page.getByRole('list', { name: 'Downloads' })
   await expect(list.getByText('Its file shows it is of another kind, so it went to:')).toHaveCount(1)
   await expect(list.getByText('It does not run here: FLUX.1 models are not supported yet.')).toHaveCount(1)
+})
+
+test('[MODEL-107] the second of two LoRAs with one file name is the one that is used', async ({ page, request }) => {
+  put(lora('twin_a/twin'), LORA)
+  put(lora('twin_b/twin'), LORA)
+  try {
+    await open(page)
+    await shelf(page)
+    // The first keeps the short name, as in words written before; the other is called by its folder.
+    await expect(tile(page, 'twin')).toHaveCount(1)
+    await tile(page, 'twin_b/twin').click()
+    await expect(detail(page)).toContainText('twin_b')
+    await page.getByRole('button', { name: 'Use it' }).click()
+    await expect(panel(page).getByRole('button', { name: /^twin_b\/twin .*: its weight and trigger words/ })).toBeVisible()
+    const words = panel(page).getByLabel('Prompt', { exact: true })
+    await words.fill(`a mill, ${await words.inputValue()}`)
+    const sending = page.waitForRequest((asking) => asking.url().endsWith('/nyxdiffusion/sheet') && asking.method() === 'POST')
+    const answered = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/sheet'))
+    await panel(page).getByRole('button', { name: /^Generate/ }).click()
+    expect(((await sending).postDataJSON() as { request: { prompt: string } }).request.prompt).toContain('<lora:twin_b/twin:')
+    expect((await answered).status()).toBe(200)
+    await settled(request)
+    // Used again from the picture it is the same one, and it is said to be here.
+    const [sheet] = await sheets(request)
+    expect(JSON.stringify(sheet)).toContain('<lora:twin_b/twin:')
+    await words.fill('')
+    await words.blur()
+    await expect(panel(page).getByRole('button', { name: /^twin/ })).toHaveCount(0)
+    await results(page)
+    await page.locator(`section[data-sheet="${sheet.id}"]`).getByRole('button', { name: /^Batch: / }).click()
+    await page.getByRole('menuitem', { name: 'Use its prompt and settings' }).click()
+    const chip = panel(page).getByRole('button', { name: /^twin_b\/twin .*: its weight and trigger words/ })
+    await expect(chip).toHaveAttribute('title', /^Weight and trigger words/)
+    await expect(words).toHaveValue(/<lora:twin_b\/twin:/)
+  } finally {
+    for (const folder of ['twin_a', 'twin_b']) fs.rmSync(join(MODELS, 'loras', folder), { recursive: true, force: true })
+  }
 })

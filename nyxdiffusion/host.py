@@ -92,6 +92,12 @@ class Host(object):
         {alias: name}. Only the A1111 family has them (a LoRA's own `ss_output_name`)."""
         return {}
 
+    def lora_files(self):
+        # type: () -> Dict[str, str]
+        """Of the names of loras(), those whose file's name several files have, each to its file from its
+        folder (lora_names.shared): what tells two LoRAs of one file name apart."""
+        return {}
+
     def refresh_models(self):
         # type: () -> None
         """List the model files on disk again, so that one just added (a download) is offered.
@@ -706,11 +712,21 @@ class FakeHost(Host):
 
     def loras(self):
         if self.models_folder:
-            found = []
-            for _, _, names in os.walk(os.path.join(self.models_folder, "loras")):
-                found.extend(os.path.splitext(name)[0] for name in names if name.endswith(".safetensors"))
-            return sorted(found, key=str.lower)
+            return sorted(self._named_loras(), key=str.lower)
         return ["example_style", "example_character"]
+
+    def _named_loras(self):
+        from . import lora_names
+
+        root, found = os.path.join(self.models_folder, "loras"), []
+        for folder, _, names in os.walk(root):
+            found.extend(os.path.relpath(os.path.join(folder, name), root) for name in names if name.endswith(".safetensors"))
+        return lora_names.named(sorted(found))
+
+    def lora_files(self):
+        from . import lora_names
+
+        return lora_names.shared(self._named_loras()) if self.models_folder else {}
 
     def lora_aliases(self):
         # As the A1111 family: a LoRA's `ss_output_name`, where it differs from its file's name.

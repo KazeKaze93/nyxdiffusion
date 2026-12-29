@@ -49,6 +49,7 @@ pub mod lettered;
 pub mod library;
 pub mod lineart;
 pub mod lockfile;
+pub mod lora_names;
 pub mod making;
 pub mod model_folders;
 pub mod models;

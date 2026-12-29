@@ -27,6 +27,7 @@ export function ValueChips({
   onChange,
   numbers,
   known,
+  named,
   problemOf,
   placeholder,
   quick,
@@ -38,6 +39,8 @@ export function ValueChips({
   /** Numbers: what is typed is read as a list and as A1111's ranges. `step` starts the range's step. */
   numbers?: { step: number; limits?: [number, number]; whole?: boolean }
   known?: Known[]
+  /** Names that may be written otherwise (A1111's samplers): what one is called here. None has a comma in it, so a list may be apart by them. */
+  named?: (text: string) => string
   problemOf?: (value: string) => string
   placeholder?: string
   /** Words offered beside the numbers (`off`, `on`). */
@@ -54,9 +57,9 @@ export function ValueChips({
   }
   const take = (typed: string) => {
     setText('')
-    const found = numbers ? numbersOf(typed) : typed.split(/[\n;]+/).map((part) => part.trim()).filter(Boolean)
+    const found = numbers ? numbersOf(typed) : typed.split(named ? /[\n;,]+/ : /[\n;]+/).map((part) => part.trim()).filter(Boolean)
     // A name in any case is the one the list has.
-    add(found.map((value) => known?.find((one) => one.value.toLowerCase() === value.toLowerCase() || one.label.toLowerCase() === value.toLowerCase())?.value ?? value))
+    add(found.map((value) => known?.find((one) => one.value.toLowerCase() === value.toLowerCase() || one.label.toLowerCase() === value.toLowerCase())?.value ?? named?.(value) ?? value))
   }
   return (
     <div className="flex flex-col gap-1.5">
@@ -96,7 +99,7 @@ export function ValueChips({
           onChange={(event) => (numbers && /[,;]$/.test(event.target.value) ? take(event.target.value) : setText(event.target.value))}
           onPaste={(event) => {
             const pasted = event.clipboardData.getData('text')
-            if (!/[\n;]/.test(pasted) && !(numbers && /,/.test(pasted))) return
+            if (!/[\n;]/.test(pasted) && !((numbers || named) && /,/.test(pasted))) return
             event.preventDefault()
             take(text + pasted)
           }}

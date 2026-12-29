@@ -2,6 +2,10 @@
  "code": "ru",
  "name": "Русский",
  "strings": {
+  "“{0}” names a sampler: this axis takes schedule types alone.": "«{0}» называет сэмплер, а эта ось принимает только Schedule type.",
+  "“{0}” sets the schedule type too, and another axis changes it.": "«{0}» задаёт ещё и Schedule type, а его меняет другая ось.",
+  "Random styles do not go along: {0}. Where no pack has {1|this category|these categories}, nothing is drawn from {1|it|them}.": "Случайные стили с файлом не передаются: {0}. Если в паках получателя {1|такой категории|таких категорий|таких категорий} нет, из {1|неё|них|них} ничего не выпадет.",
+  "The sampler “{0}” names a schedule type too, and another axis changes it. Take one of them out.": "В имени сэмплера «{0}» есть и Schedule type, а его меняет другая ось. Уберите одно из двух.",
   "The proxy could not be kept: {0}.": "Не удалось сохранить прокси: {0}.",
   "A password is kept": "Пароль сохранён",
   "about {0} of {1} MB": "около {0} из {1} МБ",

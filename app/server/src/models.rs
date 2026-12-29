@@ -1065,6 +1065,10 @@ pub fn answer_models(index: &ModelIndex, data: &Path, facts: &Value, use_of: Opt
         map.insert("path".into(), json!(path.to_string_lossy()));
         let sha = map.get("sha256").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
         let file = map.get("file").map(py::py_str).unwrap_or_default();
+        // Two LoRAs of one file name are told apart by their folders, as the prompt names them.
+        if let Some(name) = (kind == "loras").then(|| crate::lora_names::name_of(facts, &file)).flatten() {
+            map.insert("name".into(), json!(name));
+        }
         map.insert("mine".into(), note_of(&notes, &kind, &file, &sha));
         if let Some(table) = table {
             let key = if kind == "loras" { lora_key(&text_of(&Value::Object(map.clone()), "name")) } else { model_file(&file).to_lowercase() };
