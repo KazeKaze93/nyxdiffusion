@@ -12,6 +12,9 @@ const empty = (page: Page) => page.getByRole('group', { name: /^Panel \d+ is emp
 const thumbs = (page: Page) => page.locator('footer').getByRole('button', { name: /^Seed \d+/ })
 const layout = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Layouts' }).getByRole('radio', { name, exact: true })
 
+// An answer held back may still be on its way when a test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 /** Letter on a comic page of its own, in a comic of this name with nothing in it yet. */
 async function comic(page: Page, name: string, pictures = 3) {
   await makeSheet(page.request, `for ${name}`, pictures)
@@ -1223,7 +1226,6 @@ test('[LETTER-058] the picture is shown again while a page waits for the one bef
   await page.getByRole('tab', { name: 'All texts at once' }).click()
   await expect(page.getByRole('textbox', { name: 'Caption', exact: true })).toHaveValue('Of the picture')
   for (const number of [1, 2]) expect((await opened(page, 'Slow page', number)).lettering.texts?.caption ?? '').toBe('')
-  await page.unrouteAll({ behavior: 'wait' })
 })
 
 test('[LETTER-051] pages moved in another window: a save writes over none of them, the page becomes a new one', async ({ page }) => {
@@ -1275,5 +1277,4 @@ test('[LETTER-054] a page saved while the comic is moved or deleted: it goes whe
   await expect(strip(page).getByRole('button', { name: 'Comic: On_its_way' })).toHaveCount(0)
   await page.waitForTimeout(1500) // for a save that comes late
   expect(await saved(page, 'On_its_way')).toEqual([])
-  await page.unrouteAll({ behavior: 'wait' }) // a late answer still on its way would break the end of the test
 })
