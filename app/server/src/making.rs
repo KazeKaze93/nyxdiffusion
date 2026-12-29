@@ -9,6 +9,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::cards::{Cards, Places};
+use crate::checkpoint_names;
 use crate::library::{truthy, Library, Trouble};
 use crate::recipes::{Recipes, MARK};
 use crate::request;
@@ -166,7 +167,7 @@ pub fn answer_save(recipes: &Recipes, body: &Map<String, Value>, here: &Here) ->
 /// body["note"]. Its own words and its cards when the picture has them apart, else its whole
 /// prompt; its settings and its seed; how it was finished, when it was; the grade of its newest
 /// version without lettering, when Adjust made that one. `count` is the form's own.
-pub fn answer_from(recipes: &Recipes, library: &Library, body: &Map<String, Value>, here: &Here, count: Value) -> Result<(u16, Value), Trouble> {
+pub fn answer_from(recipes: &Recipes, library: &Library, body: &Map<String, Value>, here: &Here, count: Value, sha_of: &dyn Fn(&str) -> String) -> Result<(u16, Value), Trouble> {
     let mut record = library.record(&crate::py::id_text(body.get("id")))?;
     if let Some(found) = &record {
         let kind = found.get("kind").cloned().unwrap_or_else(|| json!("draft"));
@@ -202,7 +203,21 @@ pub fn answer_from(recipes: &Recipes, library: &Library, body: &Map<String, Valu
     recipe.insert("kind".into(), json!(MARK));
     recipe.insert("name".into(), name);
     recipe.insert("note".into(), body.get("note").cloned().unwrap_or(Value::Null));
-    recipe.insert("request".into(), here.recipe_request(&here.clean(&Value::Object(given))));
+    // The checkpoint by its name here; where that is not certain, as written, which is said when
+    // the recipe is used.
+    let wanted = crate::importing::text_or_empty(params.get("model"));
+    let models: Vec<String> = here.facts.get("models").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    let meant = checkpoint_names::find(&wanted, &crate::importing::text_or_empty(params.get(checkpoint_names::HASH)), &models, sha_of);
+    let certain = meant.alike == 1 && !meant.other;
+    if certain {
+        given.insert("model".into(), json!(meant.name));
+    }
+    let mut request = here.recipe_request(&here.clean(&Value::Object(given)));
+    if !wanted.is_empty() && !certain {
+        let code = crate::importing::text_or_empty(params.get(checkpoint_names::HASH));
+        request["model"] = json!(checkpoint_names::with_hash(&wanted, &code));
+    }
+    recipe.insert("request".into(), request);
     let id = record.get("id").and_then(Value::as_str).unwrap_or("").to_string();
     if let Some(last) = library.final_of(&id)? {
         let how = last.get("params").and_then(|params| params.get("finish")).cloned().unwrap_or(Value::Null);

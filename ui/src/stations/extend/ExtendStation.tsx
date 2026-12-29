@@ -10,7 +10,7 @@ import { NumberStepper } from '@/components/ui/number'
 import { SliderField, Switch, SwitchField } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
-import { useToolJob } from '@/lib/toolJob'
+import { placeIn, useFirstShown, useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -132,7 +132,7 @@ export function ExtendStation() {
   // Both opposite sides grow alike: the picture stays in the middle.
   const [both, setBoth] = useState(kept.both ?? false)
   const [focused, setFocused] = useState<Side | null>(null)
-  const { job, running, variants, asked, press, begun } = useToolJob('extend', source)
+  const { job, running, variants, asked, press, begun, pressed } = useToolJob('extend', source)
   const [shown, setShown] = useWork<string | null>('extend.shown', source, null)
   const drag = useRef<{ side: Side; x: number; y: number; from: number; scale: number } | null>(null)
 
@@ -157,10 +157,7 @@ export function ExtendStation() {
     }
   }, [source])
 
-  useEffect(() => {
-    if (variants.length && shown === null) setShown(variants[0])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variants.length])
+  useFirstShown('extend', source, pressed, variants, shown, setShown)
 
   const W = size?.width ?? 0
   const H = size?.height ?? 0
@@ -498,7 +495,7 @@ export function ExtendStation() {
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-1.5 border-t bg-card p-3">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
-              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
+              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', placeIn(job), job.total)}</span>
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}

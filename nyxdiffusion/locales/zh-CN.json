@@ -6998,6 +6998,11 @@
   "The LoRA {0} is not here: put it in the loras folder, or take it out of the prompt.": "没有找到 LoRA {0}：请将其放入 loras 文件夹，或从提示词中删除。",
   "The LoRA {0} is not in the loras folder any more.": "LoRA {0} 已不在 loras 文件夹中。",
   "The weight of the LoRA {0} changes over the steps: a video takes one weight for the whole of it.": "LoRA {0} 的权重随步数变化：视频全程只能使用一个权重。",
-  "The weight of the LoRA {0} is not a number from -{1} to {2}: {3}.": "LoRA {0} 的权重不是 -{1} 到 {2} 之间的数字：{3}。"
+  "The weight of the LoRA {0} is not a number from -{1} to {2}: {3}.": "LoRA {0} 的权重不是 -{1} 到 {2} 之间的数字：{3}。",
+  "{0} files here have this name: {1} is taken": "此处有 {0} 个同名文件：采用 {1}",
+  "Several checkpoints here are called {0}: {1} is used.": "此处有多个名为 {0} 的大模型：使用 {1}。",
+  "Several checkpoints here are called {0}: {1} was used.": "此处有多个名为 {0} 的大模型：已使用 {1}。",
+  "The checkpoint {0} here is another file than the one the picture was made with.": "此处的大模型 {0} 与生成该图片所用的不是同一个文件。",
+  "the file of this name here is another one": "此处的同名文件是另一个文件"
  }
 }

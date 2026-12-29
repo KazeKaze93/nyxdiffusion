@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Download, X } from 'lucide-react'
 
 import { FamilyChoice } from '@/components/FamilyChoice'
@@ -32,6 +32,7 @@ import { t } from '@/lib/i18n'
 import { entryOfCheckpoint, madeFor, shortName } from '@/lib/loras'
 import { UNFIT_WORDS, familyOfBase, unfit, unfitWhy } from '@/lib/runs'
 import { cn } from '@/lib/utils'
+import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
 import type { CivitaiItem, ModelEntry } from '@/types'
 
@@ -75,6 +76,9 @@ export function useIndex(): ModelEntry[] {
   return useMemo(() => [...(models.checkpoints ?? []), ...(models.loras ?? []), ...(models.embeddings ?? [])], [models])
 }
 
+/** How far the list was looked through: there again when one comes back to the tab. */
+const left = { top: 0 }
+
 export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pick: Pick | null; onPick: (pick: Pick | null) => void }) {
   const options = useStore((state) => state.options)
   const checkpoints = useStore((state) => state.models.checkpoints)
@@ -107,10 +111,11 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
     const kept = options?.checkpointDefaults?.[loaded] ?? {}
     await useStore.getState().keepOwnSettings(loaded, { ...kept, line }, t('{0} is in the {1} family.', shortName(loaded), line))
   }
-  const [words, setWords] = useState('')
-  const [asked, setAsked] = useState('') // the words the search was made with, 400 ms after the last key
-  const [items, setItems] = useState<CivitaiItem[]>([])
-  const [next, setNext] = useState<string | null>(null)
+  // Another station lets go of the tab: what was looked for and found is kept.
+  const [words, setWords] = useWork('civitai:words', '', '')
+  const [asked, setAsked] = useWork('civitai:asked', '', '') // the words the search was made with, 400 ms after the last key
+  const [items, setItems] = useWork<CivitaiItem[]>('civitai:items', '', [])
+  const [next, setNext] = useWork<string | null>('civitai:next', '', null)
   const [searching, setSearching] = useState(false)
   const [problem, setProblem] = useState('')
   const [keyless, setKeyless] = useState(false) // it is a key that is wanting
@@ -122,7 +127,11 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
   const keyRow = useRef<HTMLButtonElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const aborter = useRef<AbortController | null>(null)
-  const foundFor = useRef('') // the search `next` goes on with
+  const [foundFor, setFoundFor] = useWork('civitai:foundFor', '', '') // the search the items are of and `next` goes on with
+  const list = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = left.top
+  }, [])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setAsked(words.trim()), 400)
@@ -134,6 +143,14 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
     aborter.current?.abort()
     const control = new AbortController()
     aborter.current = control
+    if (foundFor === queryKey) {
+      // Come back to, from another station or from another search begun meanwhile: it is there.
+      setSearching(false)
+      setGoing(false)
+      setProblem('')
+      setStopped('')
+      return
+    }
     setSearching(true)
     setGoing(false)
     setProblem('')
@@ -143,13 +160,14 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
       .then((found) => {
         setItems(found.items)
         setNext(found.next)
-        foundFor.current = queryKey
+        setFoundFor(queryKey)
         if (found.link) onPick({ id: found.link.model, version: found.link.version ?? null })
       })
       .catch((error: Error) => {
         if (control.signal.aborted) return
         setItems([])
         setNext(null)
+        setFoundFor('')
         setProblem(error.message)
         setKeyless(says(error, /an API key/))
       })
@@ -160,7 +178,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
 
   const more = async () => {
     // The end of the list may be reached before a new search has begun to show: `next` is the old one's.
-    if (!next || foundFor.current !== queryKey) return
+    if (!next || foundFor !== queryKey) return
     const mine = aborter.current
     setSearching(true)
     setGoing(true)
@@ -270,7 +288,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
 
       <div className="flex min-h-0 flex-1">
       {/* The results. */}
-      <section aria-label={t('Results')} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 py-3">
+      <section ref={list} onScroll={(event) => (left.top = event.currentTarget.scrollTop)} aria-label={t('Results')} className="scroll-thin min-w-0 flex-1 overflow-y-auto px-4 py-3">
             <p className="mb-2 text-xs text-muted-foreground">{t('{0} shown', shown.length)}{items.length > 0 && next === null && ` · ${t('that is all')}`}{shown.length < items.length && ` · ${t('{0} installed hidden', items.length - shown.length)}`}</p>
             {problem ? (
               <div className="flex flex-col items-start gap-1.5 text-xs">

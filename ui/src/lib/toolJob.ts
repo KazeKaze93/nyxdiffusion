@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+
 import { useStore } from '@/store'
 import type { Job } from '@/types'
 
@@ -5,6 +7,9 @@ import { useWork } from './work'
 
 /** It ended and made nothing: failed, or was taken out of the queue. */
 export const cameToNothing = (job: Job | undefined) => !!job && /^(done|failed|cancelled)$/.test(job.state) && !job.pictures.length
+
+/** Which of its pictures a job is on: those that failed are behind it; one left out is not in `total` any more. */
+export const placeIn = (job: Job) => Math.min(job.done + (job.notes?.failed ?? 0) + 1, job.total)
 
 /** As many presses as are remembered. */
 const MOST = 20
@@ -29,6 +34,7 @@ export function useToolJob(tool: string, source: string | null) {
   return {
     job,
     jobId,
+    pressed: last,
     asked: made.asked,
     running: job?.state === 'waiting' || job?.state === 'running',
     variants: job?.pictures ?? [],
@@ -37,4 +43,17 @@ export function useToolJob(tool: string, source: string | null) {
     begun: (id: string | null) => setMade((was) => (id ? { ...was, ids: [...was.ids, id].slice(-MOST) } : { ...was, asked: was.ids.some(holds) ? was.asked : 0 })),
     clear: () => setMade(NONE),
   }
+}
+
+/** The first variant of a run is put on show, once: the picture gone back to since stays, whatever
+ * comes after. `pressed`: the job of the last press, of useToolJob. */
+export function useFirstShown(tool: string, source: string | null, pressed: string | null, variants: string[], shown: string | null, setShown: (id: string) => void) {
+  const [met, setMet] = useWork<string | null>(`${tool}.met`, source, null)
+  const first = variants[0]
+  useEffect(() => {
+    if (!first || !pressed || met === pressed) return
+    setMet(pressed)
+    if (shown === null) setShown(first)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [first, pressed])
 }

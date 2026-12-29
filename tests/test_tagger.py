@@ -49,6 +49,10 @@ class TaggerTest(unittest.TestCase):
         self.assertEqual(made["words"], "some character, 1girl, long hair, ^_^, smile \\(expression\\)")
         self.assertEqual(tagger.chosen(scores, names, general=0.55)["words"], "some character, 1girl, long hair")
 
+    def test_a_backslash_of_a_tag_is_escaped(self):
+        """[GEN-120] A single backslash is dropped as the words are read: the tag said something else."""
+        self.assertEqual([tagger.spoken(name) for name in ("\\m/", "\\||/", "smile_(a)")], ["\\\\m/", "\\\\||/", "smile \\(a\\)"])
+
     def test_a_picture_is_made_square_on_white_in_bgr(self):
         picture = Image.new("RGBA", (40, 20), (255, 0, 0, 255))
         made = tagger.prepared(picture, 16)

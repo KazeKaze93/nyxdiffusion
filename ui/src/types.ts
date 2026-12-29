@@ -1391,7 +1391,7 @@ export interface Job {
   each?: number
   cards?: CardRef[]
   /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `skipped`: its pictures left out while they were made. */
-  notes?: { plain?: number; gone?: string; lost?: boolean; moved?: boolean; loras_gone?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
+  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; moved?: boolean; loras_gone?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
   /** The words it was asked for with, as written; '' when it has none. */
@@ -1844,7 +1844,8 @@ export interface FileRead {
   own_words: string | null
   own_negative?: string | null
   loras: { name: string; weight: number; here: boolean }[]
-  host: { model: { here: boolean; name: string }; sampler: boolean; scheduler: boolean }
+  /** `alike`: how many files here have its name; `other`: its hash says the one here is another file. */
+  host: { model: { here: boolean; name: string; alike?: number; other?: boolean }; sampler: boolean; scheduler: boolean }
   other: { key: string; value: string }[]
   raw: string | null
   comfy: { samplers: number; read_from: string | null; why: string | null } | null

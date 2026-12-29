@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
+use crate::checkpoint_names;
 use crate::library::{self, truthy};
 use crate::making::Here;
 use crate::pictures;
@@ -815,7 +816,7 @@ pub fn names_here(named: crate::importing::Named, sampler: Option<&Value>, sched
 }
 
 /// POST /picture/read: the file as the body, "name" in the query.
-pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Path) -> (u16, Value) {
+pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Path, sha_of: &dyn Fn(&str) -> String) -> (u16, Value) {
     if data.is_empty() {
         return (400, json!({"error": "no image"}));
     }
@@ -830,15 +831,27 @@ pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Pat
     let settings = found["settings"].as_object().cloned().unwrap_or_default();
     let models = listed(here.facts, "models");
     let wanted = settings.get("model").and_then(Value::as_str).filter(|wanted| !wanted.is_empty());
-    let matched = wanted.and_then(|wanted| models.iter().find(|model| *model == wanted).or_else(|| models.iter().find(|model| short(model) == short(wanted))).cloned());
+    let code = checkpoint_names::hash_in(found["other"].as_array().map_or(&[], Vec::as_slice));
+    let meant = wanted.map_or_else(Default::default, |wanted| {
+        let meant = checkpoint_names::find(wanted, &code, &models, sha_of);
+        // The same name with another ending.
+        if meant.name.is_some() { meant } else { checkpoint_names::find(&short(wanted), "", &models, sha_of) }
+    });
     let (sampler, scheduler) = names_here(&|key, name| here_name(here.facts, folder, key, Some(name)), settings.get("sampler"), settings.get("scheduler"));
     let shown_model = match settings.get("model") {
         Some(model) if truthy(Some(model)) => short(&py::py_str(model)),
         _ => String::new(),
     };
+    let mut about = json!({"here": meant.name.is_some(), "name": shown_model});
+    if meant.alike > 1 {
+        about["alike"] = json!(meant.alike);
+    }
+    if meant.other {
+        about["other"] = json!(true);
+    }
     found.insert(
         "host".into(),
-        json!({"model": {"here": matched.is_some(), "name": shown_model}, "sampler": sampler.is_some(), "scheduler": scheduler.is_some()}),
+        json!({"model": about, "sampler": sampler.is_some(), "scheduler": scheduler.is_some()}),
     );
     // A LoRA is here when this host has a file of that name, or takes it as an alias.
     let mut known: HashSet<String> = listed(here.facts, "loras").iter().map(|name| short(name).to_lowercase()).collect();
@@ -925,7 +938,7 @@ pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Pat
     if let Some(scheduler) = scheduler {
         take.insert("scheduler".into(), json!(scheduler));
     }
-    if let Some(matched) = matched {
+    if let Some(matched) = meant.name {
         take.insert("model".into(), json!(matched));
     }
     if let Some(Value::String(vae)) = settings.get("vae").filter(|vae| truthy(Some(vae))) {

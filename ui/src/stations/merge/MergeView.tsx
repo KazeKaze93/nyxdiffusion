@@ -16,6 +16,7 @@ import { t } from '@/lib/i18n'
 import { entryOfCheckpoint, loraNameOf, shortName } from '@/lib/loras'
 import { predictionWords } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
+import { placeIn } from '@/lib/toolJob'
 import { useStore } from '@/store'
 import type { MergeAbout, MergeRecipe } from '@/types'
 
@@ -674,7 +675,7 @@ function Trials({ tab, children }: { tab: Tab; children: ReactNode }) {
             {row.items.map((item, at) => {
               const id = ids[at] && !lost.includes(ids[at]) ? ids[at] : undefined
               const deleted = !!ids[at] || sheet?.gone?.some((place) => place[0] === at)
-              const share = job ? Math.max(0, Math.min(99, Math.round((job.progress * job.total - job.done) * 100))) : 0
+              const share = job ? Math.max(0, Math.min(99, Math.round((job.progress * job.total - (placeIn(job) - 1)) * 100))) : 0
               const said = working
                 ? at < next ? t('Failed') : job.state === 'running' && at === next ? `${share}%` : t('waiting')
                 : deleted ? t('No longer here') : job?.state === 'failed' ? t('Failed') : job?.state === 'cancelled' ? t('cancelled') : t('No longer here')

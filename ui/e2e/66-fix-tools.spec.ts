@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { open, settled, sheets } from './helpers'
+import { goTo, open, settled, sheets } from './helpers'
 
 /* The panels of the tools of Fix: one width for all, sliders that take a typed value, and what
  * each tool shows of what it is going to do. */
@@ -254,6 +254,78 @@ test('Inpaint: the eraser, the mask hidden and turned inside out, a soft edge as
   await expect(page.getByText('The mask is empty: all of it was erased.')).toBeVisible()
   await button('Clear').click()
   await expect(mask).toHaveCount(0)
+})
+
+test('[FIX-060] Inpaint: the picture gone back to stays when the next variant comes, and can be painted', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem('nyxd.variants.repaint', '2'))
+  await opened(page, request, 660008, 'Inpaint')
+  // As many variants of the job are told of as are let, and it goes on until all are.
+  let told = 1
+  const back = (one: { kind: string; state: string; pictures: string[] }) =>
+    one.kind === 'repaint' && one.pictures.length > told ? { ...one, state: 'running', done: told, pictures: one.pictures.slice(0, told) } : one
+  for (const url of ['**/nyxdiffusion/jobs', '**/nyxdiffusion/library'])
+    await page.route(url, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      const answer = await route.fetch()
+      const json = await answer.json()
+      return route.fulfill({ response: answer, json: { ...json, ...(json.jobs ? { jobs: json.jobs.map(back) } : {}) } })
+    })
+  const image = async () => (await canvas(page).locator('img').first().boundingBox())!
+  const draw = async (y: number) => {
+    const { x, y: top, width, height } = await image()
+    await page.mouse.move(x + width * 0.2, top + height * y)
+    await page.mouse.down()
+    await page.mouse.move(x + width * 0.8, top + height * y, { steps: 5 })
+    await page.mouse.up()
+  }
+  await side(page).getByLabel('What should be here').fill('a flower')
+  await draw(0.5)
+  const run = side(page).getByRole('button', { name: /^Inpaint · 2 variants$/ })
+  await run.click()
+  const strip = page.getByRole('group', { name: 'Variants made' })
+  const picture = strip.getByRole('button', { name: 'Picture' })
+  await expect(strip.getByRole('button', { name: 'Variant 1' })).toHaveAttribute('aria-pressed', 'true')
+  await picture.click()
+  await settled(request)
+  told = 0 // an answer of before that came late
+  await expect(strip.getByRole('button', { name: 'Variant 1' })).toHaveCount(0)
+  told = 2
+  await expect(strip.getByRole('button', { name: 'Variant 2' })).toBeVisible()
+  await expect(run).toBeEnabled()
+  await expect(picture).toHaveAttribute('aria-pressed', 'true')
+  await draw(0.3)
+  const sent = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/fix/repaint'))
+  await run.click()
+  expect((await sent).postDataJSON().strokes).toHaveLength(2)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
+test('[FIX-060] the jobs are asked about one question at a time: a late answer does not put them back to what they were', async ({ page, request }) => {
+  await opened(page, request, 660009, 'Inpaint')
+  let [now, most] = [0, 0]
+  await page.route('**/nyxdiffusion/jobs', async (route) => {
+    most = Math.max(most, ++now)
+    await new Promise((done) => setTimeout(done, 1500))
+    now -= 1
+    await route.fallback()
+  })
+  await side(page).getByLabel('What should be here').fill('a flower')
+  const box = (await canvas(page).locator('img').first().boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.5, { steps: 5 })
+  await page.mouse.up()
+  const asked = page.waitForRequest('**/nyxdiffusion/jobs')
+  await side(page).getByRole('button', { name: /^Inpaint · / }).click()
+  await asked
+  // Another job asked for while that question is on its way.
+  await goTo(page, 'Generate')
+  await page.locator('aside').getByLabel('Prompt', { exact: true }).fill('a stone bridge at night')
+  await page.locator('aside').getByLabel('Prompt', { exact: true }).press('Control+Enter')
+  await expect(page.locator('main [data-tile] img').first()).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(4000)
+  expect(most).toBe(1)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
 test('Inpaint: the eraser takes a stroke of colour whole, and only one it touches', async ({ page, request }) => {

@@ -334,6 +334,44 @@ test('[MODEL-110] Hugging Face: what was looked for, found and opened is there a
   await expect(link).toHaveCount(0)
 })
 
+test('[MODEL-128] Civitai: what was looked for, found and opened is there again after another station', async ({ page }) => {
+  let searches = 0
+  const item = (id: number) => ({ id, name: `Look ${id}`, type: 'LORA', kind: 'loras', nsfw: false, creator: 'maker', tags: [], baseModel: 'Illustrious', picture: '', stats: {}, latest: id })
+  await page.route('**/nyxdiffusion/civitai/key', (route) => route.fulfill({ json: { set: false, from: '', end: '' } }))
+  await page.route('**/nyxdiffusion/civitai/model*', (route) => route.fulfill({ status: 404, json: { error: 'No such model.' } }))
+  await page.route('**/nyxdiffusion/civitai/search?*', (route) => {
+    searches += 1
+    return route.fulfill({ json: { items: Array.from({ length: 60 }, (_, at) => item(at + 1)), next: null } })
+  })
+  await open(page)
+  await goTo(page, 'Catalog')
+  await page.getByRole('tab', { name: 'Civitai' }).click()
+  const field = page.getByRole('searchbox', { name: 'Search Civitai' })
+  await field.fill('look')
+  await page.waitForTimeout(600) // the words are asked for a moment after the last key
+  const last = page.locator('[data-item="60"]')
+  await last.click()
+  const beside = page.getByRole('complementary', { name: 'The model on Civitai' })
+  await expect(beside).toBeVisible()
+  const box = page.getByRole('region', { name: 'Results' })
+  const top = await box.evaluate((one) => one.scrollTop)
+  expect(top).toBeGreaterThan(100)
+  const asked = searches
+  await goTo(page, 'Generate')
+  await goTo(page, 'Catalog')
+  await expect(field).toHaveValue('look')
+  await expect(beside).toBeVisible()
+  await expect(last).toBeVisible()
+  expect(await box.evaluate((one) => one.scrollTop)).toBe(top)
+  await page.waitForTimeout(600)
+  expect(searches).toBe(asked)
+  await beside.getByRole('button', { name: 'Close the model' }).click()
+  await goTo(page, 'Generate')
+  await goTo(page, 'Catalog')
+  await expect(field).toHaveValue('look')
+  await expect(beside).toHaveCount(0)
+})
+
 test('[MODEL-110] Hugging Face: going back to the words before while the next search is on its way does not leave it searching', async ({ page }) => {
   await page.route('**/nyxdiffusion/hf/search?*', async (route) => {
     const q = new URL(route.request().url()).searchParams.get('q') ?? ''

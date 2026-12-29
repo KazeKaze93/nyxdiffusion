@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Field, SwitchField, TEXTAREA, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
-import { useToolJob } from '@/lib/toolJob'
+import { placeIn, useFirstShown, useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -82,7 +82,7 @@ export function InstructStation() {
   const [words, setWords] = useWork('instruct.words', '', '')
   const [model, setModel] = useState('')
   const [count, setCount] = useVariants('instruct')
-  const { job, running, variants, asked, press, begun, jobId, former } = useToolJob('instruct', source)
+  const { job, running, variants, asked, press, begun, jobId, former, pressed } = useToolJob('instruct', source)
   const [shown, setShown] = useWork<string | null>('instruct.shown', source, null)
   // Other pictures of the tray read beside the picture: picture 2 and 3 of the words.
   const [others, setOthers] = useWork<string[]>('instruct.others', fixing, [])
@@ -121,11 +121,7 @@ export function InstructStation() {
 
   const chosen = models.includes(model) ? model : (models[0] ?? '')
 
-  // The first variant made is put on show.
-  useEffect(() => {
-    if (variants.length && shown === null) setShown(variants[0])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variants.length])
+  useFirstShown('instruct', source, pressed, variants, shown, setShown)
 
   const dressing = mode === 'outfit'
   const ready = !!source && (dressing ? dressable : words.trim().length > 0) && !!chosen && !running
@@ -304,7 +300,7 @@ export function InstructStation() {
         <div className="sticky -bottom-3.5 -mx-3.5 -mb-3.5 mt-auto flex flex-col gap-1.5 border-t bg-card p-3.5">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
-              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
+              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', placeIn(job), job.total)}</span>
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}

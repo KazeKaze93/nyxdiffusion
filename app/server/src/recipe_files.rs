@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
+use crate::checkpoint_names;
 use crate::hashes::Hashes;
 use crate::library::{lora_key, model_file};
 use crate::lora_names;
@@ -261,7 +262,9 @@ impl<'a> Locals<'a> {
         let all = self.of(need.kind);
         // A name of the host is its own key.
         let host_key = |local: &Local| if need.kind == "lora" { local.host.to_lowercase() } else { key_of(need.kind, &local.host) };
-        let named = |local: &&Local| host_key(local) == key || alias.as_ref().is_some_and(|alias| *alias == host_key(local));
+        // A1111 writes a checkpoint without its ending.
+        let no_ending = need.kind == "checkpoint" && checkpoint_names::is_bare(&need.name);
+        let named = |local: &&Local| host_key(local) == key || (no_ending && checkpoint_names::stem(bare(&local.host)) == key) || alias.as_ref().is_some_and(|alias| *alias == host_key(local));
         let same = all.iter().find(named);
         let differs = |local: &Local| matches!((need.size, local.size), (Some(one), Some(other)) if one != other);
         if need.sha256.is_empty() {
@@ -305,6 +308,15 @@ impl<'a> Locals<'a> {
             judged.local = Some(local.clone());
         }
         judged
+    }
+}
+
+/// The sha256 of the checkpoints by their names here, where it is known; nothing is read for it.
+pub fn checkpoint_shas<'a>(facts: &'a Value, index: &'a ModelIndex, hashes: &'a Hashes) -> impl Fn(&str) -> String + 'a {
+    let all: OnceLock<Vec<Local>> = OnceLock::new();
+    move |name| {
+        let local = all.get_or_init(|| listed(facts, index, "checkpoint")).iter().find(|local| local.host == name);
+        local.and_then(|local| local.path.as_ref().and_then(|path| hashes.known_sha(path)).or_else(|| Some(local.side_sha.clone()))).unwrap_or_default()
     }
 }
 
@@ -357,10 +369,23 @@ pub fn shown(recipe: &Map<String, Value>, facts: &Value, index: &ModelIndex, has
     shown_with(recipe, &mut Locals::new(facts, index), hashes)
 }
 
+/// Where a need stands, and how far the file that may be it is read. One that was still being read
+/// as it was judged and is read by now is judged anew: else it would pass for one never read, and
+/// the page, which asks again only while something is read, would leave it at that.
+fn stands(locals: &mut Locals, need: &Need, hashes: &Hashes, progress: &mut dyn FnMut(&std::path::Path) -> Option<(u64, u64)>) -> (Judged, Option<(u64, u64)>) {
+    let judged = locals.judge(need, hashes);
+    if judged.state == State::Here || judged.unread.is_empty() {
+        return (judged, None);
+    }
+    match judged.unread.iter().find_map(|path| progress(path)) {
+        None => (locals.judge(need, hashes), None),
+        reading => (judged, reading),
+    }
+}
+
 pub fn shown_with(recipe: &Map<String, Value>, locals: &mut Locals, hashes: &Hashes) -> Value {
     let rows = needs(recipe, locals.facts).into_iter().map(|need| {
-        let judged = locals.judge(&need, hashes);
-        let reading = if judged.state == State::Here { None } else { judged.unread.iter().find_map(|path| hashes.progress(path)) };
+        let (judged, reading) = stands(locals, &need, hashes, &mut |path| hashes.progress(path));
         let state = match (&judged.state, reading) {
             (_, Some(_)) => "reading",
             (State::Here, _) => "here",
@@ -420,7 +445,7 @@ pub fn answer_files(recipe: &Map<String, Value>, body: &Map<String, Value>, fact
 /// here: its tag would fail the generation. Notes on each; on LoRAs only where the `words` are taken.
 pub fn put_in(recipe: &mut Map<String, Value>, facts: &Value, index: &ModelIndex, hashes: &Hashes, words: bool) -> Vec<String> {
     let mut locals = Locals::new(facts, index);
-    let (mut notes, mut names) = (Vec::new(), HashMap::new());
+    let (mut notes, mut names, mut by_name) = (Vec::new(), HashMap::new(), std::collections::HashSet::new());
     let mut wanted = needs(recipe, facts);
     // A plot's checkpoints are known by their files, as the request's are.
     each_name(&mut recipe.clone(), &mut |kind, name| {
@@ -432,6 +457,9 @@ pub fn put_in(recipe: &mut Map<String, Value>, facts: &Value, index: &ModelIndex
     });
     for need in wanted {
         let judged = locals.judge(&need, hashes);
+        if need.kind == "checkpoint" && judged.by_name && judged.state == State::Here {
+            by_name.insert(key_in(facts, need.kind, &need.name));
+        }
         let new = match (judged.state, judged.local) {
             (State::Here, Some(local)) => Some(local.host),
             (State::Unread, Some(local)) => {
@@ -455,7 +483,17 @@ pub fn put_in(recipe: &mut Map<String, Value>, facts: &Value, index: &ModelIndex
             names.insert((need.kind, key_in(facts, need.kind, &need.name)), new);
         }
     }
+    let models = names_of(facts, "checkpoint");
+    let sha_of = checkpoint_shas(facts, index, hashes);
     each_name(recipe, &mut |kind, name| {
+        if kind == "checkpoint" && by_name.contains(&key_in(facts, kind, name)) {
+            // Several files may have the name: the folder it was written with tells them apart.
+            let found = checkpoint_names::find(name, "", &models, &sha_of);
+            if let Some(note) = checkpoint_names::note(name, &found).filter(|note| !notes.contains(note)) {
+                notes.push(note);
+            }
+            return found.name;
+        }
         // The name as the host has it needs no other.
         let new = names.get(&(kind, key_in(facts, kind, name)))?;
         // A LoRA told by its hash may be the other one of that name.
@@ -479,5 +517,31 @@ mod tests {
         assert_eq!(without("<lora:gone:1>,snow"), "snow");
         assert_eq!(without("a coat <LoRA:gone:1:lbw=XL> in snow"), "a coat  in snow");
         assert_eq!(without("snow, <lora:here:0.6> , quality, "), "snow, <lora:here:0.6> , quality, ");
+    }
+
+    /// [RECIPE-030] A file read to its end between the two questions, whether it is the one and
+    /// whether it is being read, passed for one never read, and the page left it at that.
+    #[test]
+    fn a_file_read_to_its_end_meanwhile_is_told_at_once() {
+        let root = std::env::temp_dir().join(format!("nyxd-recipe-files-{}", std::process::id()));
+        let folder = root.join("vae");
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("other.safetensors");
+        std::fs::write(&path, b"the contents").unwrap();
+        let facts = json!({"vaes": ["other.safetensors"], "partFolders": {"vae": [folder.to_string_lossy()]}});
+        let (index, hashes) = (ModelIndex::new(&root), Hashes::new(&root));
+        let need = Need { kind: "vae", name: "soft.safetensors".into(), size: Some(12), sha256: crate::hashes::sha256_of(&path).unwrap(), page: Value::Null };
+        let mut locals = Locals::new(&facts, &index);
+        let never = stands(&mut locals, &need, &hashes, &mut |path| hashes.progress(path));
+        assert_eq!((never.0.state, never.0.unread.len(), never.1), (State::Missing, 1, None));
+        hashes.first(std::slice::from_ref(&path));
+        let (judged, reading) = stands(&mut locals, &need, &hashes, &mut |path| {
+            while hashes.pending() > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            hashes.progress(path)
+        });
+        assert_eq!((judged.state, judged.local.map(|local| local.host), reading), (State::Here, Some("other.safetensors".into()), None));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

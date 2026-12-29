@@ -7,7 +7,7 @@ import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/b
 import { Select } from '@/components/ui/controls'
 import { FolderField } from '@/components/ui/folder'
 import { t } from '@/lib/i18n'
-import { plainWhy, shortName } from '@/lib/loras'
+import { checkpointSaid, plainWhy, shortName } from '@/lib/loras'
 import { noFolders, openFolder } from '@/lib/saving'
 import { cn } from '@/lib/utils'
 import { doWatching, stopWatched, takeWatching, useWatching, type WatchSetup } from '@/lib/watching'
@@ -32,9 +32,10 @@ const REASONS: Record<string, string> = {
 }
 
 /** What was done otherwise than asked for a picture: the checkpoint in place of its own, no tiles, no details. */
-const notedSaid = (notes: { gone?: string; why?: string[]; said?: string } | null, model?: string) =>
+const notedSaid = (notes: { gone?: string; alike?: [string, string]; other?: [string, string]; why?: string[]; said?: string } | null, model?: string) =>
   [
     notes?.gone && (model ? t('The checkpoint {0} is not here: {1} was used.', notes.gone, shortName(model)) : t('The checkpoint {0} is not here: the one that is loaded was used.', notes.gone)),
+    checkpointSaid(notes),
     notes?.why?.length && t('Not in tiles: {0}.', [...new Set(notes.why.map(plainWhy))].join(', ')),
     notes?.said && t('Hires fix is done, what follows it is not: {0}', notes.said),
   ]

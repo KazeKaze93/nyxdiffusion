@@ -12,7 +12,7 @@ import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { SliderField, Switch, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
-import { useToolJob } from '@/lib/toolJob'
+import { placeIn, useFirstShown, useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
@@ -142,7 +142,7 @@ export function RepaintStation() {
   const [takeStrength, setTakeStrength] = useWork('repaint.take', '', takeLimits?.strength ?? 0.3)
   const lama = takeLimits?.lama ?? ''
   const [count, setCount] = useVariants('repaint')
-  const { job, running, variants, asked, press, begun } = useToolJob('repaint', source)
+  const { job, running, variants, asked, press, begun, pressed } = useToolJob('repaint', source)
   const [shown, setShown] = useWork<string | null>('repaint.shown', source, null) // a variant on show, or null for the picture
   // The brush in hand: the spot brush of before, or the one that paints a colour (a hint).
   const [hand, setHand] = useState<'spot' | 'erase' | 'colour' | 'click'>('spot')
@@ -204,11 +204,7 @@ export function RepaintStation() {
     }
   }, [source])
 
-  // The first variant made is put on show.
-  useEffect(() => {
-    if (variants.length && shown === null) setShown(variants[0])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variants.length])
+  useFirstShown('repaint', source, pressed, variants, shown, setShown)
 
   const width = size ? Math.max(2, Math.round(brush * Math.min(size.width, size.height))) : 0
   // Taking away: colour strokes have no part in it; the words are not needed.
@@ -731,7 +727,7 @@ export function RepaintStation() {
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-1.5 border-t bg-card p-3">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
-              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
+              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', placeIn(job), job.total)}</span>
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}

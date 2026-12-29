@@ -40,6 +40,7 @@ import { alongside } from '@/lib/sizes'
 import type { Job, Matrix, Picture, Sheet as SheetData, SheetRequest, TurboState } from '@/types'
 import { headingOf, lasting, plotName } from '@/lib/axes'
 import { storedLanguage, t } from '@/lib/i18n'
+import { placeIn } from '@/lib/toolJob'
 
 export const FIELD =
   'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
@@ -1168,7 +1169,7 @@ function Making({ job }: { job: Job }) {
   if (job.state !== 'running') return <>{t('Waiting')}</>
   const share = Math.round(job.progress * 100)
   const said = [
-    t('{0} of {1}', Math.min(job.done + 1, job.total), job.total),
+    t('{0} of {1}', placeIn(job), job.total),
     job.steps ? t('step {0} of {1}', job.step ?? 0, job.steps) : '',
     // Nothing counted yet: the model is being loaded, the prompt read.
     job.progress > 0 ? `${share}%` : t('getting ready'),

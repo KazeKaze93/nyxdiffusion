@@ -14,7 +14,7 @@ import { useHistory } from '@/lib/history'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
-import { useToolJob } from '@/lib/toolJob'
+import { placeIn, useFirstShown, useToolJob } from '@/lib/toolJob'
 import { useWork } from '@/lib/work'
 import { cn } from '@/lib/utils'
 import { useVariants, VariantsField } from '@/components/Variants'
@@ -105,7 +105,7 @@ export function LightStation() {
   const [busy, setBusy] = useState('')
   const [model, setModel] = useState('')
   const [count, setCount] = useVariants('relight')
-  const { job, running, variants, asked, press, begun, jobId, former, clear } = useToolJob('light', fixing)
+  const { job, running, variants, asked, press, begun, jobId, former, clear, pressed } = useToolJob('light', fixing)
   const [shown, setShown] = useWork<string | null>('light.shown', fixing, null)
   // The version the model pass starts from: it becomes the picture's latest, and is not "another picture".
   const carried = useRef<string | null>(null)
@@ -131,11 +131,7 @@ export function LightStation() {
     setTouched(false)
   }, [source])
 
-  // The first variant made is put on show.
-  useEffect(() => {
-    if (variants.length && shown === null) setShown(variants[0])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variants.length])
+  useFirstShown('light', fixing, pressed, variants, shown, setShown)
 
   // ---- the preview: made again a moment after the light moves, the last asked shown
   const asking = JSON.stringify(light)
@@ -517,7 +513,7 @@ export function LightStation() {
           )}
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
-              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', Math.min(job.done + 1, job.total), job.total)}</span>
+              <span className="min-w-0 truncate">{job.state === 'waiting' ? t('Waiting') : t('Variant {0} of {1}', placeIn(job), job.total)}</span>
               <button
                 type="button"
                 onClick={() => void useStore.getState().cancel(job.id)}

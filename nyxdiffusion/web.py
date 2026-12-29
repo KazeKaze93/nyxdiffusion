@@ -37,7 +37,7 @@ from .jobs import Job, ServerQueue, make_queue
 from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
-from . import audio, batching, detail, file_read, lora_blocks, lora_names, merging, mesh, outfit, seeds, subtitles, video
+from . import audio, batching, checkpoint_names, detail, file_read, lora_blocks, lora_names, merging, mesh, outfit, seeds, subtitles, video
 from .shared import Guard, read_kept, settled
 from .library import ADJUSTED, FIX_MARKS, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, pinned_sheet, read_parameters
 from .library import describe as a1111_text
@@ -1317,7 +1317,7 @@ class Works(object):
         # type: (Dict[str, Any]) -> Tuple[str, str]
         """Host.fit_way() of the checkpoint a picture is gone over with: its own, or the one in
         use where its own is gone (_with_checkpoint)."""
-        return self.host.fit_way(self._host_checkpoint(str(record["params"].get("model") or "")) or self.host.model())
+        return self.host.fit_way(self._checkpoint_of(record["params"]).name or self.host.model())
 
     def _fitted(self, how, record):
         # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
@@ -1648,9 +1648,10 @@ class Works(object):
     def _make_sheet(self, job, request, on_image):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None
         """The pictures of a sheet, a sheet like a picture or a sheet with axes."""
-        if request.get("gone"):
-            job.notes["gone"] = request["gone"]
-            request = dict((key, value) for key, value in request.items() if key != "gone")
+        told = dict((key, request[key]) for key in ("gone", "alike", "other") if request.get(key))
+        if told:
+            job.notes.update(told)
+            request = dict((key, value) for key, value in request.items() if key not in told)
 
         if request.get("cells") is not None:
             # X/Y plot, or one whose words draw cards, variants or wildcard lists: one
@@ -2260,14 +2261,21 @@ class Works(object):
         # type: (Job, Dict[str, Any]) -> Dict[str, Any]
         """The record of a picture gone over again, with its checkpoint by the name it has here now.
         One that is gone: the one in use, or the one kept with the watched folder for its pictures,
-        which the job's notes say ("gone") and the new version's record tells."""
+        which the job's notes say ("gone") and the new version's record tells. The notes also say
+        when several here have its name ("alike"), or when the one here is another file ("other")."""
         wanted = str(record["params"].get("model") or "")
-        found = self._host_checkpoint(wanted) if wanted else ""
+        meant = self._checkpoint_of(record["params"])
+        found = meant.name if wanted else ""
+        job.notes.update(checkpoint_names.said(wanted, meant))
         if found is None and self.host.models():
             found = self._host_checkpoint(str(job.request.get("model") or "")) if job.request.get(WATCHED) else None
             found = found or self.host.model()
             job.notes["gone"] = recipes.model_file(wanted)
-        return dict(record, params=dict(record["params"], model=found)) if found else record
+        if not found:
+            return record
+        # By its name here it is certain: the hash of the file it came with is not needed any more.
+        params = dict((key, value) for key, value in record["params"].items() if key != checkpoint_names.HASH)
+        return dict(record, params=dict(params, model=found))
 
     def _as_clear(self, out, picture_id, sides=None):
         # type: (Image.Image, str, Optional[Dict[str, int]]) -> Image.Image
@@ -2390,7 +2398,8 @@ class Works(object):
             if base is None:
                 return 404, {"error": "That picture is not in the library."}
             wanted = str(base["params"].get("model") or "")
-            here = self._host_checkpoint(wanted) if wanted else ""
+            meant = self._checkpoint_of(base["params"])
+            here = meant.name if wanted else ""
             # Batch size as the form has them now, not as the picture was made.
             request = self.clean(dict(base["params"], model=here or "", count=like.get("count", 1), batch=like.get("batch", 1)))
             if request["seed"] < 0:
@@ -2403,6 +2412,7 @@ class Works(object):
             request["parent"] = base["id"]
             if here is None and self.host.models():
                 request["gone"] = recipes.model_file(wanted)  # made with the one in use, which the job's notes say
+            request.update(checkpoint_names.said(wanted, meant))
         else:
             request, why = self._request_of(body.get("request"))
             if why:
@@ -2917,7 +2927,13 @@ class Works(object):
             given["cards"] = []  # the prompt of the picture has the cards' words in it already
         given["regions"] = regions_as_written(params.get("regions"))
         recipe = {"kind": recipes.MARK, "name": body.get("name") or "Seed %s" % params.get("seed", ""),
-                  "note": body.get("note"), "request": self._recipe_request(self.clean(given))}
+                  "note": body.get("note")}
+        meant = self._checkpoint_of(params)
+        certain = meant.alike == 1 and not meant.other
+        recipe["request"] = self._recipe_request(self.clean(dict(given, model=meant.name) if certain else given))
+        if params.get("model") and not certain:
+            # As written: it is said when the recipe is used.
+            recipe["request"]["model"] = checkpoint_names.with_hash(str(params["model"]), str(params.get(checkpoint_names.HASH) or ""))
         final = self.library.final_of(record["id"])
         if final is not None:
             recipe["finish"] = self.clean_finish(final["params"].get("finish"))
@@ -2983,8 +2999,10 @@ class Works(object):
         given.update(prompt=prompt, negative=negative, cards=picks)
         wanted = given.get("model") or ""
         short = recipes.model_file
-        match = next((name for name in self.host.models() if name == wanted), None) or \
-            next((name for name in self.host.models() if wanted and short(name) == short(wanted)), None)
+        meant = self._checkpoint_of({"model": wanted})
+        match = meant.name
+        if checkpoint_names.note(wanted, meant):
+            notes.append(checkpoint_names.note(wanted, meant))
         if wanted and match is None and short(wanted) != short(self.host.model()):
             notes.append("The checkpoint %s is not here: the one that is loaded is used." % short(wanted))
         given["model"] = "" if match is None or match == self.host.model() else match
@@ -2992,8 +3010,7 @@ class Works(object):
         for key in ("mix", "switch"):
             other = given.get(key)
             if isinstance(other, dict) and isinstance(other.get("model"), str):
-                found = next((name for name in self.host.models() if name == other["model"]), None) or \
-                    next((name for name in self.host.models() if short(name) == short(other["model"])), None)
+                found = self._host_checkpoint(other["model"])
                 given[key] = dict(other, model=found or other["model"])
         # A sampler or a schedule the other kind of host calls by another name is the same one
         # here, under this host's name, when the table of names knows the pair (names()).
@@ -3409,9 +3426,43 @@ class Works(object):
         """The host's own name of a checkpoint kept by name: the same name, else the same file
         (an A1111-family host writes the hash after a checkpoint once it has loaded it). None
         when the host has no such file."""
-        models = self.host.models()
-        short = recipes.model_file
-        return next((found for found in models if found == name), None) or             next((found for found in models if name and short(found) == short(name)), None)
+        return self._checkpoint_of({"model": name}).name
+
+    def _checkpoint_of(self, params):
+        # type: (Dict[str, Any]) -> checkpoint_names.Found
+        """The checkpoint a picture names, by its name and the hash A1111 wrote beside it."""
+        return checkpoint_names.find(str(params.get("model") or ""), str(params.get(checkpoint_names.HASH) or ""), self.host.models(), self._checkpoint_shas())
+
+    def _checkpoint_shas(self):
+        # type: () -> Callable[[str], str]
+        """_checkpoint_sha() for the checkpoints of one question: what the server knows is read once."""
+        kept = []  # type: List[Dict[str, Any]]
+
+        def sha_of(name):
+            # type: (str) -> str
+            if not kept:
+                try:
+                    with open(os.path.join(self.folder, "model-hashes.json"), encoding="utf-8") as source:
+                        kept.append(dict(json.load(source)["files"]))
+                except Exception:  # none yet, or being written: then only a .json beside the model says it
+                    kept.append({})
+            return self._checkpoint_sha(name, kept[0])
+        return sha_of
+
+    def _checkpoint_sha(self, name, known):
+        # type: (str, Dict[str, Any]) -> str
+        """The sha256 of a checkpoint where it is known: worked out by the server for the file as
+        it is now (hashes.rs), or said by the .json beside it. "": not known; nothing is read for it."""
+        path = self.host.merge_source(name)
+        if not path or not os.path.isfile(path):
+            return ""
+        real = os.path.realpath(path)
+        about = os.stat(real)
+        row = known.get(real)
+        if isinstance(row, dict) and row.get("stamp") == [about.st_size, str(about.st_mtime_ns)]:
+            return str(row.get("sha256") or "")
+        side = model_index._sidecar(os.path.splitext(path)[0])
+        return str(side.get("sha256") or "").lower()
 
     def answer_card_pictures_settings(self, query=None):
         """{base, negative, seconds}, and with query["model"] the size pictures would be made at
@@ -3646,7 +3697,10 @@ class Works(object):
             return 400, {"error": "That file is not a picture."}
         found, tags, graph = {}, [], False  # type: Dict[str, Any], List[str], bool
         if text.strip():
-            found = read_parameters(text)
+            other = []  # type: List[Dict[str, str]]
+            found = read_parameters(text, other)
+            if found.get("model") and checkpoint_names.hash_in(other):
+                found[checkpoint_names.HASH] = checkpoint_names.hash_in(other)
         elif isinstance(prompt, str):  # ComfyUI's graph
             found, tags = file_read.params_of_graph(prompt, self._here_name, MAX_TEXT)
             graph = bool(found or tags)
@@ -3679,6 +3733,8 @@ class Works(object):
             elif found[key] in unknown:
                 params[key] = found[key]
         params["model"] = str(found.get("model") or "")
+        if found.get(checkpoint_names.HASH):
+            params[checkpoint_names.HASH] = found[checkpoint_names.HASH]
         params["imported"] = str(name or "")[:200]
         record = self.library.add(image, params, sheet or uuid.uuid4().hex, text)
         answer = {"picture": record, "request": request, "read": bool(found.get("prompt") or "steps" in found)}
@@ -3740,12 +3796,19 @@ class Works(object):
             return re.sub(r"\.(safetensors|ckpt|pt|pth|sft|gguf)$", "", recipes.model_file(name), flags=re.IGNORECASE)
         models = self.host.models()
         wanted = settings.get("model")
-        match = None
+        meant = checkpoint_names.Found(None, 0, False)
         if isinstance(wanted, str) and wanted:
-            match = next((model for model in models if model == wanted), None) or \
-                next((model for model in models if short(model) == short(wanted)), None)
+            meant = checkpoint_names.find(wanted, checkpoint_names.hash_in(found["other"]), models, self._checkpoint_shas())
+            if meant.name is None:  # the same name with another ending
+                meant = checkpoint_names.find(short(wanted), "", models, self._checkpoint_shas())
+        match = meant.name
         sampler, scheduler = file_read.names_here(self._here_name, settings.get("sampler"), settings.get("scheduler"))
-        found["host"] = {"model": {"here": match is not None, "name": short(wanted) if wanted else ""},
+        about = {"here": match is not None, "name": short(wanted) if wanted else ""}  # type: Dict[str, Any]
+        if meant.alike > 1:
+            about["alike"] = meant.alike
+        if meant.other:
+            about["other"] = True
+        found["host"] = {"model": about,
                          "sampler": sampler is not None, "scheduler": scheduler is not None}
         # A LoRA is here when this host has a file of that name, or takes it as an alias.
         known = set(short(name).lower() for name in self.host.loras()) | set(alias.lower() for alias in self.host.lora_aliases())
