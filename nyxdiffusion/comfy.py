@@ -1171,6 +1171,11 @@ class _FilmLoras(object):
         path = folder_paths.get_full_path_or_raise("loras", self.files[name])
         state = comfy.lora_convert.convert_lora(comfy.utils.load_torch_file(path, safe_load=True))
         key_map = comfy.lora.model_lora_keys_unet(model.model, {})
+        # Names without the "diffusion_model." before them, as DiffSynth writes them for Wan: ComfyUI
+        # reads them for some models alone.
+        for key, target in list(key_map.items()):
+            if isinstance(key, str) and key.startswith("diffusion_model."):
+                key_map.setdefault(key[len("diffusion_model."):], target)
         weights = model.model.state_dict()
         made, fit = [], set()
         for part in lora_halves.parts(state, key_map):

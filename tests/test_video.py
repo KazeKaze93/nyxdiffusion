@@ -2144,6 +2144,15 @@ class ComfyPairTest(unittest.TestCase):
             film(("gone", 1.0))
         self.assertEqual(film(("half", 1.0))["loras"], [{"name": "half", "weight": 1.0, "files": ["half"], "layers": [1, 2]}])
 
+    def test_a_lora_with_bare_names_of_layers_goes_on_too(self):
+        """[VIDEO-102] DiffSynth writes Wan's layers without "diffusion_model."; ComfyUI put none of them on, in silence."""
+        self.with_loras(bare=self.FITS)
+        load = sys.modules["comfy.utils"].load_torch_file
+        sys.modules["comfy.utils"].load_torch_file = lambda path, safe_load=True: dict((key.replace("diffusion_model.", ""), one) for key, one in load(path).items())
+        request = dict(video.clean({"prompt": "x", "model": self.T2V, "seconds": 1, "seed": 1}, "wan22_t2v"), loras=[("bare", 1.0)])
+        made = self.host._made_video(request, None, None, os.path.join(self.root, "out.mp4"))
+        self.assertEqual(([one[0][-2:] for one in self.calls], made["loras"]), (["+1", "+1"], [{"name": "bare", "weight": 1.0, "files": ["bare"]}]))
+
     def test_the_fast_lora_among_ones_own_is_not_put_on_twice(self):
         """[VIDEO-096]"""
         self.with_loras(**{"wan2.2_t2v_lightx2v_4steps_lora_%s_noise" % half: self.FITS for half in ("high", "low")})
