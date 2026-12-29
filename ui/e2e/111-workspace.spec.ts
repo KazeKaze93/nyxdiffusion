@@ -199,7 +199,8 @@ test('[GEN-090] a pinned batch stays in sight and whole while new ones come, ove
   await page.reload()
   await results(page)
   await expect(pinned(page).locator('[data-tile]')).toHaveCount(2)
-  const all = await sheets(request)
+  // Pictures added from outside and plots are kept beside the twelve: another file may have left some.
+  const all = (await sheets(request)).filter((one) => !one.taken && !('trial' in one))
   expect(all).toHaveLength(13)
   expect(all.at(-1)).toMatchObject({ id: first.id, deletable: 0 })
   for (const picture of first.pictures) expect((await request.get(`/nyxdiffusion/image/${picture.id}/full`)).status()).toBe(200)
