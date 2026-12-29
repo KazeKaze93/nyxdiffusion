@@ -392,6 +392,12 @@ class Host(object):
         """The LoRA that makes a video model of this family in few steps, "" when there is none."""
         return ""
 
+    def video_lines(self):
+        # type: () -> Dict[str, str]
+        """What the LoRAs of a video model are made for, {name: line}, of those whose family alone
+        does not say it (video.line_of)."""
+        return {}
+
     def video_talk(self, family):
         # type: (str) -> str
         """The model that makes a video model of this family speak a voice (InfiniteTalk), "" when
@@ -406,9 +412,10 @@ class Host(object):
 
     def make_video(self, request, first, last, path, stopped, motion=None, voice=None):
         # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str], Optional[str]) -> Optional[Dict[str, Any]]
-        """One film, written to `path` as an .mp4: {"cover", "lora", "frames", "sound"}; None
-        when it was stopped. `motion` is the .mp4 whose motion a Wan Animate film takes; `voice`
-        the sound file (.flac, or a film's .mp4) a talking film speaks."""
+        """One film, written to `path` as an .mp4: {"cover", "lora", "loras", "frames", "sound"}; None
+        when it was stopped. request["loras"]: the user's own LoRAs, [(name, weight)]. `motion` is the
+        .mp4 whose motion a Wan Animate film takes; `voice` the sound file (.flac, or a film's
+        .mp4) a talking film speaks."""
         raise RuntimeError("Videos are made only in ComfyUI and NyxDiffusion's own app.")
 
     def video_upscalers(self):
@@ -827,6 +834,15 @@ class FakeHost(Host):
     talks = True
 
     def make_video(self, request, first, last, path, stopped, motion=None, voice=None):
+        from . import video
+
+        made = self._fake_video(request, first, last, path, stopped, motion, voice)
+        if made is not None:
+            places = video.lora_places(request.get("loras") or [], self.loras(), self.lora_files(), bool(video.FAMILIES[request["family"]].get("pair")))
+            made["loras"] = video.loras_told(places)
+        return made
+
+    def _fake_video(self, request, first, last, path, stopped, motion, voice):
         from . import video
 
         frames = []

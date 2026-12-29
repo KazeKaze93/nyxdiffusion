@@ -19,7 +19,9 @@ const PREVIEW_SECONDS: u32 = 4;
 /// The wallpaper's title: the first words of the prompt the film was made from, cut at a word
 /// before 60 characters, or a plain name when there is none.
 pub fn title(params: &serde_json::Map<String, Value>) -> String {
-    let prompt = params.get("prompt").and_then(Value::as_str).unwrap_or("");
+    static LORA: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let lora = LORA.get_or_init(|| regex::Regex::new(r"(?i)<lora:[^>]*>").unwrap());
+    let prompt = lora.replace_all(params.get("prompt").and_then(Value::as_str).unwrap_or(""), ",");
     let words = prompt.split(|c: char| c.is_whitespace() || c == ',').filter(|word| !word.is_empty());
     let mut title = String::new();
     for word in words {
@@ -94,6 +96,7 @@ mod tests {
         assert!(long.chars().count() <= 60 && long.ends_with("lighthouse"), "{long}");
         assert_eq!(long.split(' ').count(), 5);
         assert_eq!(title(&params("  ,, ")), "NyxDiffusion film");
+        assert_eq!(title(&params("<lora:Soft Look:0.8>, a lighthouse<LORA:x>")), "a lighthouse", "[VIDEO-086] its LoRAs are no words of a title");
         assert_eq!(title(&serde_json::Map::new()), "NyxDiffusion film");
         // A single word longer than the limit leaves the plain name, not a cut word.
         assert_eq!(title(&params(&"x".repeat(80))), "NyxDiffusion film");

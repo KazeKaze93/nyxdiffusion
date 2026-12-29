@@ -3867,7 +3867,7 @@ class Works(object):
         return video.options(models, dict((family, self.host.video_fast(family)) for family in set(models.values())),
                              self.host.video_upscalers(), [family for family in set(models.values()) if self.host.video_talk(family)],
                              self.host.video_smoothers(), [family for family in set(models.values()) if self.host.video_talk_two(family)],
-                             self._video_later())
+                             self._video_later(), self.host.video_lines(), video.lora_halves(self.host.loras(), self.host.lora_files()))
 
     def _video_later(self):
         # type: () -> Dict[str, str]
@@ -3887,7 +3887,7 @@ class Works(object):
         if name not in models:
             return 400, {"error": "There is no video model named %s here." % name}
         request = video.clean(body, models[name])
-        if not request["prompt"].strip():
+        if not lora_names.split_loras(request["prompt"])[0]:
             return 400, {"error": "Write what the video should show."}
         for key in ("first", "last"):
             if request[key] and self.library.path(request[key]) is None:
@@ -3899,7 +3899,7 @@ class Works(object):
             return 400, {"error": "The video to continue is no longer in the library."}
         if video.FAMILIES[request["family"]].get("picture_needed") and not (request["first"] or request["last"] or request["after"]):
             return 400, {"error": "This model makes a video from a picture: choose a first or a last frame."}
-        wrong = self._video_lacks(request) or self._fit_motion(request) or self._fit_voice(request)
+        wrong = self._video_loras(request) or self._video_lacks(request) or self._fit_motion(request) or self._fit_voice(request)
         if wrong:
             return 400, {"error": wrong}
         if request["fast"] and not self.host.video_fast(request["family"]):
@@ -3910,6 +3910,11 @@ class Works(object):
         count = request.pop("count")
         # With keyframes, each film is made as one stretch from each picture to the next.
         return 200, {"job": self.queue.submit("video", request, count * (len(request["between"]) + 1)), "sheet": request["sheet"]}
+
+    def _video_loras(self, request):
+        # type: (Dict[str, Any]) -> str
+        """What stops a film with the LoRAs of its prompt, before the job waits for its turn; ""."""
+        return video.lora_problem(request["prompt"], self.host.loras(), self.host.lora_files())
 
     def _video_lacks(self, request):
         # type: (Dict[str, Any]) -> str
@@ -4057,7 +4062,7 @@ class Works(object):
                 if part < stretches - 1:
                     params.pop("last_crop", None)
             film = os.path.join(self.library.images, "%s.making.mp4" % uuid.uuid4().hex)
-            told = dict(params, prompt=video.words_of(params))
+            told = dict(params, prompt=video.words_of(params), loras=lora_names.split_loras(params["prompt"])[1])
             started = time.time()
             try:
                 if motion:
@@ -4072,6 +4077,8 @@ class Works(object):
                 params["frames"] = made["frames"]
                 if made.get("lora"):
                     params["lora"] = made["lora"]
+                if made.get("loras"):
+                    params["loras_on"] = made["loras"]
                 for key in ("skipped", "files"):
                     if key in made:
                         params[key] = made[key]
@@ -4102,6 +4109,9 @@ class Works(object):
             return 400, {"error": gone or "The video model %s is not here any more." % params.get("model")}
         asked = dict(params, fast=False, count=1, steps=None, sampling=None)
         asked.pop("lora", None)
+        if "loras_on" not in params:
+            # Made when a LoRA in the prompt of a video did nothing: its finished version has none either.
+            asked["prompt"] = video.words_of({"prompt": params.get("prompt")})
         request = video.clean(asked, models[params["model"]], seed=int(params.get("seed") or 0))
         if isinstance(params.get("keys"), dict):
             request["keys"] = params["keys"]  # a stretch of a film through keyframes stays one
@@ -4112,7 +4122,7 @@ class Works(object):
                              else "The picture to end on is not in the library any more."}
         if request["after"] and self.library.video_path(request["after"]) is None:
             return 400, {"error": "The video to continue is no longer in the library."}
-        wrong = self._video_lacks(request) or self._fit_motion(request) or self._fit_voice(request)
+        wrong = self._video_loras(request) or self._video_lacks(request) or self._fit_motion(request) or self._fit_voice(request)
         if wrong:
             return 400, {"error": wrong}
         request["parent"] = record["id"]
@@ -4135,6 +4145,8 @@ class Works(object):
         film = self.library.get(picture_id) or {}
         params = dict((key, value) for key, value in (film.get("params") or {}).items()
                       if key in ("prompt", "model", "seed", "width", "height"))
+        # Its LoRAs are of the video model: a picture gone over by another cannot have them.
+        params["prompt"] = video.words_of({"prompt": params.get("prompt")})
         params["frame_of"] = {"id": film.get("parent") or picture_id, "at": round(at, 3)}
         record = self.library.add(frame, params, uuid.uuid4().hex, video.describe(dict(film.get("params") or {})))
         record = self.library.mark(record["id"], {"picked": True}) or record

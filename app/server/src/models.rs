@@ -42,7 +42,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 5.0;
+const CACHE_VERSION: f64 = 6.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -197,9 +197,15 @@ fn watch(folders: &[PathBuf], changed: Arc<AtomicBool>) -> Option<notify::Recomm
 /// (metadata, tensor names) of a .safetensors file's header; nothing for another file or a bad
 /// header (model_index.read_safetensors).
 fn read_header(path: &Path) -> (Map<String, Value>, Vec<String>) {
+    let (meta, header) = read_shapes(path);
+    (meta, header.keys().cloned().collect())
+}
+
+/// (metadata, {tensor name: what the header says of it}) (model_index.read_safetensors_shapes).
+fn read_shapes(path: &Path) -> (Map<String, Value>, Map<String, Value>) {
     let name = path.to_string_lossy().to_lowercase();
     if !(name.ends_with(".safetensors") || name.ends_with(".sft")) {
-        return (Map::new(), Vec::new());
+        return (Map::new(), Map::new());
     }
     let read = || -> Option<Map<String, Value>> {
         let mut source = std::fs::File::open(path).ok()?;
@@ -216,13 +222,12 @@ fn read_header(path: &Path) -> (Map<String, Value>, Vec<String>) {
             _ => None,
         }
     };
-    let Some(header) = read() else { return (Map::new(), Vec::new()) };
-    let meta = match header.get("__metadata__") {
+    let Some(mut header) = read() else { return (Map::new(), Map::new()) };
+    let meta = match header.remove("__metadata__") {
         Some(Value::Object(found)) => found.iter().map(|(key, value)| (key.clone(), Value::String(py::py_str(value)))).collect(),
         _ => Map::new(),
     };
-    let names = header.keys().filter(|key| *key != "__metadata__").cloned().collect();
-    (meta, names)
+    (meta, header)
 }
 
 fn patterns(table: &'static OnceLock<Vec<(Regex, &'static str)>>, given: &[(&str, &'static str)]) -> &'static [(Regex, &'static str)] {
@@ -243,6 +248,8 @@ fn base_by_tensors(names: &[String]) -> &'static str {
             (r"^(model\.diffusion_model\.)?decoder\.condition_embedder\.", "Audio"),
             // Wan, a whole model or a LoRA: its layers are q, k, v, o, where Anima's are q_proj, k_proj.
             (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v|o|k_img|v_img)\.", "Video"),
+            // A LoRA of MiniMax H3, and one of LTX with sound.
+            (r"(^|[._])blocks[._]\d+[._]attn[._]qkv_proj[._]|(^|[._])transformer_blocks[._]\d+[._](audio_attn\d|audio_to_video_attn|video_to_audio_attn)[._]", "Video"),
             (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
             // Krea 2, a whole model or a LoRA, by its own names or those of diffusers (text_fusion, attn.to_gate).
             (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
@@ -256,6 +263,36 @@ fn base_by_tensors(names: &[String]) -> &'static str {
         ],
     );
     table.iter().find(|(pattern, _)| names.iter().any(|name| pattern.is_match(name))).map_or("", |(_, name)| name)
+}
+
+/// The video models a LoRA is made for, by a layer's name and how wide it is: the lines by width,
+/// that of 0 for any (VIDEO_LINES).
+const VIDEO_LINES: [(&str, &[(u64, &str)]); 4] = [
+    (r"(^|[._])blocks[._]\d+[._]attn[._]qkv_proj[._]", &[(0, "MiniMax H3")]),
+    (r"(^|[._])transformer_blocks[._]\d+[._](audio_attn\d|audio_to_video_attn|video_to_audio_attn)[._]", &[(0, "LTX-2")]),
+    (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v)[._]", &[(5120, "Wan 14B"), (3072, "Wan 2.2 5B"), (1536, "Wan 1.3B")]),
+    (r"^(diffusion_model|transformer)\.transformer_blocks\.\d+\.attn1\.to_(q|k|v)\.", &[(4096, "LTX-2"), (2048, "LTX-Video")]),
+];
+
+/// The video model a LoRA is of, by its layers; "" where they do not say (video_line).
+fn video_line(tensors: &Map<String, Value>) -> &'static str {
+    static TABLE: OnceLock<(Vec<Regex>, Regex)> = OnceLock::new();
+    let (tests, takes_in) = TABLE.get_or_init(|| {
+        let takes_in = r"(lora_A(\.default)?|lora_down|lora\.down|(self|cross)_attn\.[qkv]|to_[qkv])\.weight$|\.diff$";
+        (VIDEO_LINES.iter().map(|(pattern, _)| Regex::new(pattern).unwrap()).collect(), Regex::new(takes_in).unwrap())
+    });
+    for (test, (_, widths)) in tests.iter().zip(VIDEO_LINES) {
+        for (name, about) in tensors.iter().filter(|(name, _)| test.is_match(name)) {
+            if widths[0].0 == 0 {
+                return widths[0].1;
+            }
+            let width = if takes_in.is_match(name) { about["shape"][1].as_u64() } else { None };
+            if let Some((_, line)) = widths.iter().find(|(one, _)| Some(*one) == width) {
+                return line;
+            }
+        }
+    }
+    ""
 }
 
 fn text_of(meta: &Map<String, Value>, key: &str) -> String {
@@ -391,7 +428,8 @@ fn describe(kind: &str, root: &Path, path: &Path) -> Value {
     let name = Path::new(&stem).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let folder = relative.rsplit_once('/').map_or("", |(folder, _)| folder).to_string();
     let side = sidecar(&stem);
-    let (meta, tensors) = read_header(path);
+    let (meta, tensors) = read_shapes(path);
+    let film = if kind == "loras" { video_line(&tensors) } else { "" };
     let meta_data = std::fs::metadata(path);
     let version = side.get("modelVersionId").cloned().unwrap_or(Value::Null);
     let side_text = |key: &str| -> String {
@@ -403,12 +441,12 @@ fn describe(kind: &str, root: &Path, path: &Path) -> Value {
         other => is_digits(&if truthy(Some(other)) { py::py_str(other) } else { String::new() }),
     };
     let base = match base_of(&meta) {
-        "" => base_by_tensors(&tensors),
+        "" => base_by_tensors(&tensors.keys().cloned().collect::<Vec<_>>()),
         found => found,
     };
     let civitai_base = side.get("baseModel").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
     static ON_CIVITAI: OnceLock<Regex> = OnceLock::new();
-    let base = if base.is_empty() && ON_CIVITAI.get_or_init(|| Regex::new(VIDEO).unwrap()).is_match(&civitai_base.to_lowercase()) { "Video" } else { base };
+    let base = if base.is_empty() && (!film.is_empty() || ON_CIVITAI.get_or_init(|| Regex::new(VIDEO).unwrap()).is_match(&civitai_base.to_lowercase())) { "Video" } else { base };
     let title = [text_of(&meta, "modelspec.title"), text_of(&meta, "ss_output_name")].into_iter().find(|text| !text.is_empty()).unwrap_or_default();
     let mut entry = Map::new();
     entry.insert("kind".into(), json!(kind));
@@ -429,7 +467,7 @@ fn describe(kind: &str, root: &Path, path: &Path) -> Value {
         if is_whole { json!({"model": side.get("modelId").cloned().unwrap_or(Value::Null), "version": version}) } else { Value::Null },
     );
     entry.insert("base".into(), json!(base));
-    entry.insert("line".into(), json!(if kind == "embeddings" { "" } else { line_of(&meta, &name, &civitai_base) }));
+    entry.insert("line".into(), json!(if kind == "embeddings" { "" } else if kind == "loras" && base == "Video" { film } else { line_of(&meta, &name, &civitai_base) }));
     entry.insert("tags".into(), json!(if kind == "loras" { tags_of(&meta) } else { Vec::new() }));
     entry.insert("title".into(), json!(py::strip(&title)));
     Value::Object(entry)

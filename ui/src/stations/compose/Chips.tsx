@@ -7,6 +7,7 @@ import { categoryName } from '@/lib/category'
 import { dragChip } from '@/lib/chipDrag'
 import { t } from '@/lib/i18n'
 import { light } from '@/lib/litChip'
+import { useLoraPlace } from '@/lib/loraPlace'
 import { loraKey } from '@/lib/loras'
 import { packName } from '@/lib/packName'
 import { bare, cardKey, placesOf, SIDES } from '@/lib/pieces'
@@ -53,7 +54,7 @@ function toWords(key: string) {
 }
 
 /** One chip: what it is, and a × of its own. */
-function Shell({ id, kind, name, removeLabel, bad, open, children }: { id: string; kind: 'style' | 'lora' | 'random'; name: string; removeLabel: string; bad?: boolean; open?: boolean; children: ReactNode }) {
+function Shell({ id, kind, name, removeLabel, bad, open, onRemove, children }: { id: string; kind: 'style' | 'lora' | 'random'; name: string; removeLabel: string; bad?: boolean; open?: boolean; onRemove?: () => void; children: ReactNode }) {
   return (
     <li
       data-chip={id}
@@ -70,7 +71,7 @@ function Shell({ id, kind, name, removeLabel, bad, open, children }: { id: strin
       )}
     >
       {children}
-      <button type="button" tabIndex={-1} aria-label={removeLabel} title={removeLabel} onClick={() => remove(id)} className={cn('mr-[3px] flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground', RING)}>
+      <button type="button" tabIndex={-1} aria-label={removeLabel} title={removeLabel} onClick={onRemove ?? (() => remove(id))} className={cn('mr-[3px] flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground', RING)}>
         <X className="size-3" aria-hidden />
       </button>
     </li>
@@ -105,11 +106,12 @@ const RandomChip = memo(function RandomChip({ id, token, label, tip, tab }: { id
 
 const LoraTile = memo(function LoraTile({ id, chip, index, tab }: { id: string; chip: LoraChip; index: number; tab: boolean }) {
   const { shown, problem } = useLoraChip(chip)
+  const { film, remove: removeAt } = useLoraPlace()
   const [open, setOpen] = useState(false)
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Shell id={id} kind="lora" name={chip.name} removeLabel={t('Remove {0}', chip.name)} bad={!!problem} open={open}>
-        <Popover.Trigger data-chip-body tabIndex={tab ? 0 : -1} aria-label={t('{0} {1}: its weight and trigger words', chip.name, shown)} title={`${problem || t('Weight and trigger words')}\n${DRAG_TIP()}`} className={BODY}>
+      <Shell id={id} kind="lora" name={chip.name} removeLabel={t('Remove {0}', chip.name)} bad={!!problem} open={open} onRemove={film && (() => removeAt(index))}>
+        <Popover.Trigger data-chip-body tabIndex={tab ? 0 : -1} aria-label={t('{0} {1}: its weight and trigger words', chip.name, shown)} title={film ? problem || [t('Weight and trigger words'), film.note(chip.name)].filter(Boolean).join('\n') : `${problem || t('Weight and trigger words')}\n${DRAG_TIP()}`} className={BODY}>
           <span className="shrink-0 text-muted-foreground">LoRA</span>
           <span className="truncate">{chip.name}</span>
           <span className="shrink-0 tabular-nums">{shown}</span>
@@ -130,6 +132,31 @@ const LoraTile = memo(function LoraTile({ id, chip, index, tab }: { id: string; 
     </Popover.Root>
   )
 })
+
+/** The LoRAs of a video's prompt, under it. What a half without its other file goes on is said in sight. */
+export function FilmLoras({ onChoose, choosing }: { onChoose: () => void; choosing: boolean }) {
+  const { chips, film } = useLoraPlace()
+  useEffect(() => void useStore.getState().readModels('loras').catch(() => undefined), [])
+  const halves = useStore((state) => state.options?.video?.loraHalves)
+  const alone = chips.filter((chip) => film?.note(chip.name) && Object.entries(halves ?? {}).some(([name, about]) => name.toLowerCase() === chip.name.toLowerCase() && about.missing))
+  return (
+    <section aria-label={t('LoRAs')} className="-mt-1.5 flex flex-col gap-1.5">
+      <div className="flex min-h-7 items-center">
+        <h3 className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{t('LoRAs')}{chips.length > 0 && <span className="ml-1 tabular-nums">{chips.length}</span>}</h3>
+        <button type="button" aria-label={t('Choose LoRAs')} title={t('Choose LoRAs')} aria-pressed={choosing} onClick={onChoose} className={cn('flex h-7 shrink-0 items-center gap-0.5 rounded-md px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground active:bg-selected aria-pressed:bg-selected aria-pressed:text-foreground', RING)}>
+          <Plus className="size-3" aria-hidden />
+          {t('LoRAs')}
+        </button>
+      </div>
+      {chips.length > 0 && (
+        <ul aria-label={t('LoRAs')} className="flex flex-wrap gap-1.5">
+          {chips.map((chip, index) => <LoraTile key={loraKey(chip.name)} id={loraKey(chip.name)} chip={chip} index={index} tab />)}
+        </ul>
+      )}
+      {alone.map((chip) => <p key={chip.name} role="status" className="text-xs leading-snug text-warning [overflow-wrap:anywhere]">{chip.name}: {film!.note(chip.name)}</p>)}
+    </section>
+  )
+}
 
 /** The block `Styles and LoRAs`. `titleOf`: a style's title and category, once they are known; `randomOf`: what a
  * token is called and what it draws from. */

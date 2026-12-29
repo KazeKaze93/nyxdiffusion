@@ -143,6 +143,26 @@ class ModelIndexTest(unittest.TestCase):
         lines = dict((entry["name"], entry["line"]) for entry in self.index.list("checkpoints"))
         self.assertEqual((lines["xl_check"], lines["noobaiXL_eps"], lines["old_check"]), ("Pony", "NoobAI", ""))
 
+    def test_a_video_lora_says_which_model_it_is_for(self):
+        """[MODEL-125] By the width of its layers, as the keys of each trainer call them."""
+        for shapes, line in (({"diffusion_model.blocks.0.attn.qkv_proj.lora_A.weight": [16, 5376]}, "MiniMax H3"),
+                             ({"diffusion_model.blocks.0.self_attn.q.lora_A.weight": [16, 5120]}, "Wan 14B"),
+                             ({"lora_unet_blocks_0_cross_attn_k.lora_down.weight": [16, 5120], "lora_unet_blocks_0_cross_attn_k.alpha": []}, "Wan 14B"),
+                             ({"blocks.0.self_attn.v.lora_down.weight": [16, 3072]}, "Wan 2.2 5B"),
+                             ({"blocks.0.self_attn.q.lora_A.default.weight": [16, 1536]}, "Wan 1.3B"),
+                             # The side that gives out is not the width; a width of no model here is not guessed.
+                             ({"blocks.0.self_attn.q.lora_B.weight": [5120, 1536]}, ""), ({"blocks.0.self_attn.q.lora_A.weight": [16, 999]}, ""),
+                             ({"diffusion_model.transformer_blocks.0.audio_attn1.to_q.lora_A.weight": [16, 2048]}, "LTX-2"),
+                             ({"diffusion_model.transformer_blocks.0.attn1.to_k.lora_A.weight": [16, 4096]}, "LTX-2"),
+                             ({"transformer.transformer_blocks.0.attn1.to_k.lora_A.weight": [16, 2048]}, "LTX-Video"),
+                             ({"lora_unet_input_blocks_4_1_transformer_blocks_0_attn1_to_q.lora_down.weight": [16, 640]}, ""), ({}, "")):
+            self.assertEqual(model_index.video_line(shapes), line, shapes)
+        body = json.dumps({"diffusion_model.blocks.0.attn.qkv_proj.lora_A.weight": {"dtype": "F16", "shape": [1, 5376], "data_offsets": [0, 2]}}).encode("utf-8")
+        with open(os.path.join(self.loras, "pony film.safetensors"), "wb") as target:
+            target.write(struct.pack("<Q", len(body)) + body + b"\x00\x00")
+        found = [entry for entry in self.index.list("loras") if entry["name"] == "pony film"][0]
+        self.assertEqual((found["base"], found["line"]), ("Video", "MiniMax H3"))
+
     def test_a_bad_header_is_no_metadata(self):
         broken = os.path.join(self.loras, "broken.safetensors")
         with open(broken, "wb") as target:

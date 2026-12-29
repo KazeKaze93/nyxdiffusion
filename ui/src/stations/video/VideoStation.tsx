@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Dialog } from 'radix-ui'
 import { ArrowRight, Download, Expand, Film, Gauge, Link2, Maximize2, Pencil, Scissors, Trash2, Volume2, Waves, X } from 'lucide-react'
 import { api } from '@/api'
@@ -7,6 +7,7 @@ import { NoModel } from '@/components/NoModel'
 import { EmptyState } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
+import { weightText } from '@/lib/loras'
 import { lastSeedOf } from '@/lib/numbers'
 import type { Seed } from '@/lib/seeds'
 import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
@@ -23,7 +24,10 @@ import { AddFilm, FilmsComing } from '@/components/AddFilm'
 import { useTakeFilms } from '@/lib/takeFilms'
 import { MadeActions, MadeWords } from '@/components/MadeWith'
 import { filmFile, filmLabel, filmParameters, filmTitle, goneOf, madeByModel, paramsOf, saidTaken } from '@/lib/made'
+import { LoraPlaceContext, lorasGone, useFilmLoras } from '@/lib/loraPlace'
 import { useStore } from '@/store'
+import { FilmLoras } from '../compose/Chips'
+import { Shelf } from '../compose/Shelf'
 import { FilmEditor } from './FilmEditor'
 import { FrameSlot, MIDDLE, Stage, type Crop } from './Stage'
 import { SOUND_FILES } from '../audio/AudioStation'
@@ -379,6 +383,17 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
         {model && <><dt>{t('Model')}</dt><dd>{model}</dd></>}
         {!!stepsMade && <><dt>{t('Steps')}</dt><dd>{stepsMade}</dd></>}
         {fast && lora && <><dt>{t('Fast LoRA')}</dt><dd>{lora}</dd></>}
+        {(film.params.loras_on ?? []).map((one) => (
+          <Fragment key={one.name}>
+            <dt>LoRA</dt>
+            <dd title={one.files.join('\n')}>
+              {one.name} {weightText(one.weight)}
+              {[!one.weight && t('not put on'), one.half && t('{0} half only', `${one.half} noise`), one.layers && t('{0} of its {1} layers fit', one.layers[0], one.layers[1])].filter(Boolean).map((said) => (
+                <span key={String(said)} className={cn('block text-2xs', one.layers ? 'text-warning' : 'text-muted-foreground')}>{said}</span>
+              ))}
+            </dd>
+          </Fragment>
+        ))}
         {seed !== undefined && <><dt>{t('Seed')}</dt><dd>{String(seed)}</dd></>}
         {showing === film.id && film.params.skipped !== undefined && <><dt>EasyCache</dt><dd>{t('{0} of {1} steps skipped', film.params.skipped, film.params.steps)}</dd></>}
         {about && <><dt>{t('Sound')}</dt><dd>{about.sound ? t('yes') : t('no')}</dd></>}
@@ -613,6 +628,8 @@ export function VideoStation() {
   const [open, setOpen] = useState<Picture | null>(null)
   const [large, setLarge] = useState(false)
   const [editing, setEditing] = useState(false)
+  /** The LoRAs stand in place of the videos, to choose from. */
+  const [choosing, setChoosing] = useState(false)
   const [error, setError] = useState('')
   // A film to carry on from its end: the new film starts on its last frame.
   const [after, setAfter] = useState(left.after)
@@ -746,7 +763,15 @@ export function VideoStation() {
     </main>
     </div>
   )
-  const shown = (stage?: React.ReactNode) => editing ? (
+  const shown = (stage?: React.ReactNode) => choosing && form ? (
+    <main aria-label={t('Choose LoRAs')} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-2 px-4 pt-3">
+        <h2 className="flex-1 text-md font-bold">{t('LoRAs')}</h2>
+        <Button size="sm" variant="outline" onClick={() => setChoosing(false)}>{t('Back to videos')}</Button>
+      </div>
+      <Shelf kind="loras" />
+    </main>
+  ) : editing ? (
     <FilmEditor films={sheets.flatMap((sheet) => sheet.pictures)} onMade={load} onClose={() => setEditing(false)} />
   ) : films(stage)
   const finish = async (id: string) => {
@@ -818,6 +843,7 @@ export function VideoStation() {
     }
   }
   const modelName = chosenModelOf(video, form?.model)?.name ?? ''
+  const loras = useFilmLoras(form?.prompt ?? '', (prompt) => setForm({ prompt }), video, modelName)
   useEffect(() => {
     if (modelName) setStationModel('video', modelName)
   }, [modelName, setStationModel])
@@ -861,6 +887,7 @@ export function VideoStation() {
       !known && String(made.model),
       ...([[made.first, t('First frame')], [made.last, t('Last frame')], [made.after, t('the video it continues')], [made.motion_from, t('Motion from')], [made.voice, t('Voice')], [made.voice2, t('Second voice')]] as const)
         .map(([id, name]) => !!id && gone.has(id) && name),
+      ...lorasGone(made.prompt ?? '').map((name) => t('LoRA {0}', name)),
     ].filter((one): one is string => !!one)
     const threshold = made.sampling?.easycache?.reuse_threshold
     setForm({
@@ -884,7 +911,7 @@ export function VideoStation() {
       setAfter(kept.after)
     })
   }
-  const player = inPanel && !editing && (
+  const player = inPanel && !editing && !choosing && (
     <ChosenFilm key={inPanel.id} film={inPanel} asked={!!open} plays={!!open && moved !== inPanel.id} onDelete={() => deleting.remove(inPanel, filmTitle(inPanel))} large={large} onLarge={setLarge} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
       onSound={(id, sound) => void putSound(id, sound)} onLoop={makeLoop}
       onCarry={canCarry ? setAfter : undefined} onUse={(film) => void use(film)} whyNotUse={form ? '' : t('There is no video model here to use them with.')}
@@ -933,6 +960,7 @@ export function VideoStation() {
   const cache = canCache && form.cache
   const make = async () => {
     setError('')
+    setChoosing(false)
     try {
       const { sheet } = await api.makeVideo({
         model: model.name, prompt: form.prompt, width: size.width, height: size.height, seconds: form.seconds,
@@ -999,6 +1027,7 @@ export function VideoStation() {
     />
   )
   return (
+    <LoraPlaceContext.Provider value={loras}>
     <div className="relative flex min-h-0 min-w-0 flex-1">
       <aside aria-label={t('Video to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
         <Field label={t('Prompt')} hint={t('The scene, what moves and how, and the camera.')}>
@@ -1006,10 +1035,12 @@ export function VideoStation() {
             aria-label={t('Prompt')}
             value={form.prompt}
             onChange={(text) => setForm({ prompt: text })}
+            onBlur={loras.left}
             rows={6}
             placeholder={t('e.g. {0}', t('A sailboat drifts across a calm lake at sunrise, the camera slowly moves closer.'))}
           />
         </Field>
+        <FilmLoras choosing={choosing} onChoose={() => setChoosing(!choosing)} />
         {family.motion && (
           <FilmPicker label={t('Motion from')} value={form.motion} films={allFilms.slice(0, 24)} onChange={(id, added) => {
             const film = added ?? allFilms.find((one) => one.id === id)
@@ -1096,7 +1127,6 @@ export function VideoStation() {
         )}
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        {/<lora:/i.test(form.prompt) && <p role="status" className="text-xs text-warning">{t('A LoRA written in the prompt does nothing in a video. Its tag is read as plain words.')}</p>}
         {wantsPicture && <p className="text-xs text-muted-foreground">{t('This model makes a video from a picture: choose a first or a last frame.')}</p>}
         <VariantsField value={count} onChange={setCount} most={video.most} className="justify-between" />
         <Button onClick={() => void make()} disabled={!form.prompt.trim() || wantsPicture || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried) || (!!family.voiceNeeded && !talking)}>
@@ -1108,5 +1138,6 @@ export function VideoStation() {
       {player}
       {deleting.dialog}
     </div>
+    </LoraPlaceContext.Provider>
   )
 }
