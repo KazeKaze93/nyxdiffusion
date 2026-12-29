@@ -1122,9 +1122,9 @@ export const useStore = create<State>((set, get) => {
     }
   }
 
-  /** Open a saved page once the open one is saved. */
+  /** Open a saved page once the open one is saved. The page is shown when it is there, not when its turn
+   * comes: the picture asked for meanwhile stays shown, and what is written on it is the picture's. */
   const goTo = async (project: string, number: number, undoable = true) => {
-    if (get().source !== 'page') get().setSource('page')
     if (await keepIt()) await loadSaved(project, number, undoable)
   }
 
@@ -2294,7 +2294,10 @@ export const useStore = create<State>((set, get) => {
         if (await saveOpen()) set({ status: t('Page {0} is new and empty.', get().page.number), warning: false })
       }),
 
-    openComicPage: (number) => inTurn(() => goTo(get().page.project, number)),
+    openComicPage: (number) => {
+      if (get().source !== 'page') get().setSource('page')
+      return inTurn(() => goTo(get().page.project, number))
+    },
 
     duplicatePage: (number) =>
       inTurn(async () => {

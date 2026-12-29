@@ -1200,6 +1200,32 @@ test('[LETTER-050] the picture is shown again while a page is being opened: what
   expect((await opened(page, 'Late page', 1)).lettering.texts?.caption ?? '').toBe('')
 })
 
+test('[LETTER-058] the picture is shown again while a page waits for the one before it to be drawn: the picture stays shown, and what is written goes on it', async ({ page }) => {
+  await twoPages(page, 'Slow page')
+  await late(page, '**/letter/page/compose')
+  const drawn = page.waitForRequest('**/letter/page/compose')
+  await tile(page, 2).click()
+  await drawn
+  await tile(page, 1).click()
+  let come = () => {}
+  const written = new Promise<void>((done) => (come = done))
+  await page.route('**/letter/page/load', async (route) => {
+    await written
+    await route.continue()
+  })
+  const asked = page.waitForRequest('**/letter/page/load') // page 1 is asked for when page 2 is drawn
+  await page.getByRole('button', { name: 'Picture', exact: true }).click()
+  await asked
+  await caption(page, 'Of the picture')
+  come()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('button', { name: 'Picture', exact: true }).click()
+  await page.getByRole('tab', { name: 'All texts at once' }).click()
+  await expect(page.getByRole('textbox', { name: 'Caption', exact: true })).toHaveValue('Of the picture')
+  for (const number of [1, 2]) expect((await opened(page, 'Slow page', number)).lettering.texts?.caption ?? '').toBe('')
+  await page.unrouteAll({ behavior: 'wait' })
+})
+
 test('[LETTER-051] pages moved in another window: a save writes over none of them, the page becomes a new one', async ({ page }) => {
   await twoPages(page, 'Two windows')
   const save = page.locator('header').getByRole('button', { name: 'Save page' })
@@ -1249,4 +1275,5 @@ test('[LETTER-054] a page saved while the comic is moved or deleted: it goes whe
   await expect(strip(page).getByRole('button', { name: 'Comic: On_its_way' })).toHaveCount(0)
   await page.waitForTimeout(1500) // for a save that comes late
   expect(await saved(page, 'On_its_way')).toEqual([])
+  await page.unrouteAll({ behavior: 'wait' }) // a late answer still on its way would break the end of the test
 })
