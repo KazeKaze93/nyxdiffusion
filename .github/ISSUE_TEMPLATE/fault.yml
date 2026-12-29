@@ -1,0 +1,69 @@
+name: Something is broken
+description: The program does the wrong thing, stops, or does not start
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the program opens, `Settings` › `Diagnostics` › `Report a problem…` fills most of this in for you.
+        [Troubleshooting](https://github.com/KazeKaze93/nyxdiffusion/wiki/Troubleshooting) may already have the answer.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do just before?
+      placeholder: |
+        1. Opened Fix, Inpaint
+        2. Painted a spot and pressed Inpaint
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of NyxDiffusion
+      description: In Settings › Updates
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux, AppImage
+        - Linux, .deb
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: card
+    attributes:
+      label: Graphics card, video memory, driver
+      placeholder: RTX 3060, 12 GB, 580.88
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: If it is about a picture, a video or a sound
+  - type: textarea
+    id: log
+    attributes:
+      label: Report or log
+      description: The text of `Copy the report` in Settings › Diagnostics, or the end of `Logs/engine.log`. Read it first and take out what you do not want to show.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshots
+      description: Fit for everyone, please.

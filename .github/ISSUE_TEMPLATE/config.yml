@@ -1,0 +1,9 @@
+# Blank issues stay on: "Report a problem" in the program opens issues/new with its text filled in.
+blank_issues_enabled: true
+contact_links:
+  - name: A question
+    url: https://github.com/KazeKaze93/nyxdiffusion/discussions/categories/q-a
+    about: How do I do this, why does it look like that
+  - name: The wiki
+    url: https://github.com/KazeKaze93/nyxdiffusion/wiki
+    about: Step by step, from the installer to a finished picture
