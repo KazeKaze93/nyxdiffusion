@@ -245,7 +245,7 @@ mod tests {
             ("loras", "Ink.safetensors", "<lora:inkwell:1>", false),
             ("embeddings", "bad_hands.pt", "worst quality, bad_hands", true),
             ("embeddings", "bad_hands.pt", "worst quality", false),
-            // [MODEL-204] A model of two files is asked for by the name of the pair, or of its other half.
+            // [MODEL-224] A model of two files is asked for by the name of the pair, or of its other half.
             ("checkpoints", "wan/wan2.2_i2v_high_noise_14B_fp8.safetensors", "wan/wan2.2_i2v_14B_fp8 (high + low noise)", true),
             ("checkpoints", "wan/wan2.2_i2v_low_noise_14B_fp8.safetensors", "wan/wan2.2_i2v_14B_fp8 (high + low noise)", true),
             ("checkpoints", r"wan\Wan2.2-I2V-A14B-LowNoise-Q6_K.gguf", "wan/Wan2.2-I2V-A14B-Q6_K (high + low noise)", true),
