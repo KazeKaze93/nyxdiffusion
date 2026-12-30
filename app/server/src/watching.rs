@@ -25,6 +25,8 @@ use crate::{importing, py};
 pub const FILE: &str = "watching.db";
 /// Seconds between two looks at the folder.
 pub const LOOK_EVERY: f64 = 2.0;
+/// Seconds between two looks that ask each file by itself (`pictures_in`).
+const EACH_EVERY: f64 = 60.0;
 /// Seconds a picture that cannot be read is waited for after it last changed: a copy may have
 /// come to a halt half-way.
 const PATIENCE: f64 = 30.0;
@@ -151,6 +153,8 @@ struct Kept {
     /// Dropped once by an engine that stopped: a second time is a failure.
     again: HashSet<String>,
     looked: f64,
+    /// When each file was last asked by itself.
+    each: f64,
     /// Held back by the user's own jobs or by an engine that is not there.
     held: bool,
 }
@@ -161,7 +165,21 @@ pub struct Watching {
 }
 
 fn stamp_of(path: &Path) -> Option<Stamp> {
-    let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;
+    #[cfg(test)]
+    ASKED.with(|times| times.set(times.get() + 1));
+    stamp_by(&std::fs::metadata(path).ok()?)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often a file by itself was asked for its size and time.
+    static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn stamp_by(meta: &std::fs::Metadata) -> Option<Stamp> {
+    if !meta.is_file() {
+        return None;
+    }
     let time = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).map(|since| since.as_nanos() as i64).unwrap_or(0);
     Some((meta.len() as i64, time))
 }
@@ -179,7 +197,11 @@ fn hidden(_entry: &std::fs::DirEntry) -> bool {
 
 /// The pictures of a folder, without its subfolders, hidden files and half-made downloads
 /// (`a.png.part` does not end as a picture does). An error when the folder is not there.
-fn pictures_in(folder: &Path) -> std::io::Result<Vec<(String, Stamp)>> {
+///
+/// Windows tells the size and time of a file with the list of its folder, but late for one that is being
+/// written. So what the list says is taken only where it is what is `known` already; any other file is
+/// asked by itself, as each of them was: 50 000 took over a second, every two seconds.
+fn pictures_in(folder: &Path, known: &HashMap<String, Stamp>) -> std::io::Result<Vec<(String, Stamp)>> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(folder)? {
         let entry = entry?;
@@ -188,7 +210,9 @@ fn pictures_in(folder: &Path) -> std::io::Result<Vec<(String, Stamp)>> {
         if name.starts_with('.') || !PICTURES.iter().any(|ending| lower.ends_with(ending)) || hidden(&entry) {
             continue;
         }
-        if let Some(stamp) = stamp_of(&entry.path()) {
+        let listed = if cfg!(windows) { entry.metadata().ok().and_then(|meta| stamp_by(&meta)) } else { None };
+        let same = listed.filter(|stamp| known.get(&name) == Some(stamp));
+        if let Some(stamp) = same.or_else(|| stamp_of(&entry.path())) {
             found.push((name, stamp));
         }
     }
@@ -548,7 +572,7 @@ impl Watching {
 
     /// How many pictures are in a folder that may be watched.
     pub fn count(folder: &Path) -> Result<usize, &'static str> {
-        pictures_in(folder).map(|found| found.len()).map_err(|_| "This folder cannot be read.")
+        pictures_in(folder, &HashMap::new()).map(|found| found.len()).map_err(|_| "This folder cannot be read.")
     }
 
     /// Switches a watch on; `old`: the pictures there already are asked for too.
@@ -557,7 +581,7 @@ impl Watching {
         if kept.watch.is_some() {
             return Err("A folder is watched already. Turn that off first.".into());
         }
-        let found = pictures_in(folder).map_err(|_| "This folder cannot be read.".to_string())?;
+        let found = pictures_in(folder, &HashMap::new()).map_err(|_| "This folder cannot be read.".to_string())?;
         let watch = Watch { folder: folder.to_string_lossy().into_owned(), work, since: now };
         // As they are now: one that is still being written changes, and then it is a new one.
         let there: Vec<(String, Row)> = if old { Vec::new() } else { found.into_iter().map(|(name, stamp)| (name, Row { stamp, state: "old".into(), seen: now, at: now, ..Row::default() })).collect() };
@@ -848,12 +872,21 @@ impl Watching {
 
     /// Looks at the folder when it is time, and says which file is next when one may go.
     fn choose(&self, now: f64, world: &dyn World) -> Option<(Watch, String, Row)> {
-        let (folder, due) = {
-            let kept = self.kept();
-            (kept.watch.as_ref()?.folder.clone(), now - kept.looked >= LOOK_EVERY || now < kept.looked)
+        let (folder, due, known) = {
+            let mut kept = self.kept();
+            let folder = kept.watch.as_ref()?.folder.clone();
+            let due = now - kept.looked >= LOOK_EVERY || now < kept.looked;
+            // Now and then each file is asked by itself all the same: a list can stay behind for good, as
+            // of a file written under another name of it.
+            let each = due && !(0.0..EACH_EVERY).contains(&(now - kept.each));
+            if each {
+                kept.each = now;
+            }
+            let known = if due && !each { kept.files.iter().map(|(name, row)| (name.clone(), row.stamp)).collect() } else { HashMap::new() };
+            (folder, due, known)
         };
         // Listed without the lock: a sleeping disk or a network drive may take its time.
-        let listed = due.then(|| pictures_in(Path::new(&folder)));
+        let listed = due.then(|| pictures_in(Path::new(&folder), &known));
         let taken = due && world.taken(Path::new(&folder));
         let mut kept = self.kept();
         let watch = kept.watch.clone().filter(|watch| watch.folder == folder)?;
@@ -1104,6 +1137,21 @@ mod tests {
             let watching = Watching::new(&self.data);
             watching.begin(&self.folder, finish_work(), old, *self.now.borrow()).unwrap();
             (watching, Fake::new(&self.root))
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn measure_a_large_folder() {
+        let folder = PathBuf::from(std::env::var("NYXD_LARGE_FOLDER").unwrap());
+        for _ in 0..3 {
+            let begun = std::time::Instant::now();
+            let found = pictures_in(&folder, &HashMap::new()).unwrap();
+            let each = begun.elapsed();
+            let known = found.iter().cloned().collect();
+            let begun = std::time::Instant::now();
+            assert_eq!(pictures_in(&folder, &known).unwrap(), found);
+            println!("{} files: each asked {each:?}, by the list {:?}", found.len(), begun.elapsed());
         }
     }
 

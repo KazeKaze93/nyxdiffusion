@@ -799,8 +799,9 @@ export interface Options {
   /** The start of the engine this is of: another after each. */
   startedAs?: string
   /** The wildcard lists for __name__ in the words: their number of entries by name, and the
-   * folder the user's own .txt lists go in. */
-  wildcards?: { folder: string; lists: Record<string, number> }
+   * folder the user's own .txt lists go in. Not read: the lists over `mostMB` (`large`), and `more` files
+   * past the first `mostFiles`. */
+  wildcards?: { folder: string; lists: Record<string, number>; large?: string[]; more?: number; mostFiles?: number; mostMB?: number }
   /** What every setting and every value of the lists means. */
   descriptions?: Descriptions
 }
