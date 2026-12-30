@@ -43,6 +43,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'video-words': { title: t('Video from words'), about: t('Wan 2.2 14B: 5-second videos without sound, with fast LoRAs for drafts.') },
   'video-picture': { title: t('Video from a picture'), about: t('Wan 2.2 14B: starts on your picture, ends on it, or goes from one to another. With fast LoRAs for drafts.') },
   'video-ltx': { title: t('Video with sound'), about: t('LTX-2.5: videos of up to 15 seconds with sound and speech, from words or from a picture.') },
+  'video-ltx23': { title: t('Video with sound: LTX-2.3'), about: t('LTX-2.3: videos of up to 15 seconds with sound and speech, from words or from a picture. Open to download without an account.') },
   'video-larger': { title: t('Enlarge a video ×2'), about: t('For Video › Enlarge video: every frame twice as large and sharper, without flicker between frames.') },
   'video-larger-4': { title: t('Enlarge a video ×4'), about: t('For Video › Enlarge video: small videos four times as large.') },
   'mesh-picture': { title: t('3D model from a picture'), about: t('Hunyuan 3D 2.1: the shape of an object from one picture of it, without colours, and the cut of its background. The licence does not cover the EU, the UK and South Korea.') },
@@ -93,6 +94,7 @@ export const KIT_PROMPTS: Partial<Record<KitId, string>> = {
   light: t('Short descriptions separated by commas: who or what, the surroundings, the light, the style.'),
   'video-words': t('Describe the scene and the movement in plain words. The more detail there is, the richer the video.'),
   'video-picture': t('Describe in plain words how the picture comes to life: who moves and how. The more detail there is, the richer the video.'),
+  'video-ltx23': t('Describe the scene, the movement and the camera in plain words, then what is heard. What someone says goes into Spoken words, or into the prompt in quotation marks.'),
   'video-ltx': t('Describe the scene, the movement and the camera in plain words, then what is heard. What someone says goes into Spoken words, or into the prompt in quotation marks.'),
 }
 

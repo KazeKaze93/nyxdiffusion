@@ -2489,14 +2489,15 @@ class ComfyHost(Host):
     # it goes by, the folder it is in, and what it is called to a person.
     VIDEO_PARTS = (("encoder", "text_encoders", "a text encoder"), ("encoder2", "text_encoders", "a second text encoder"),
                    ("audio_vae", "vae", "a VAE for its sound"), ("vae", "vae", "a VAE"),
-                   ("latent_upscaler", "latent_upscale_models", "a latent upscaler"), ("clip_vision", "clip_vision", "a CLIP vision model"))
+                   ("latent_upscaler", "latent_upscale_models", "a latent upscaler"), ("clip_vision", "clip_vision", "a CLIP vision model"),
+                   ("dev_lora", "loras", "a LoRA that lets it work in few steps,"))
 
     def _beside(self, name, family, word):
         # type: (str, str, str) -> str
         """The file of one of VIDEO_PARTS for a video model; an error that says what to put where
         without it, "" for a family that needs none."""
         words = video.FAMILIES[family].get(word)
-        if not words:
+        if not words or (word == "dev_lora" and not video.is_ltx_dev(name)):
             return ""
         kind, what = next((kind, what) for one, kind, what in self.VIDEO_PARTS if one == word)
         found = part_named(_files(kind), words)
@@ -2533,6 +2534,12 @@ class ComfyHost(Host):
             parts = video.FAMILIES[family]
             files = dict((word, self._beside(name, family, word)) for word, _kind, _what in self.VIDEO_PARTS if word != "clip_vision")
             audio = nodes.VAELoader().load_vae(files["audio_vae"])[0] if files["audio_vae"] else None
+            clip = None
+            if family == "ltx23_full":
+                from comfy_extras import nodes_lt_audio
+
+                audio = nodes_lt_audio.LTXVAudioVAELoader.execute(name).result[0]
+                clip = nodes_lt_audio.LTXAVTextEncoderLoader.execute(files["encoder"], name).result[0]
             if parts.get("checkpoint"):
                 model, _clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
             else:
@@ -2545,8 +2552,10 @@ class ComfyHost(Host):
                     model = _Halves(pair)
                 else:
                     model = nodes.UNETLoader().load_unet(name, "default")[0]
-            clip = (nodes.DualCLIPLoader().load_clip(files["encoder"], files["encoder2"], parts["clip_type"], "default")[0] if files["encoder2"]
-                    else nodes.CLIPLoader().load_clip(files["encoder"], parts["clip_type"], "default")[0])
+            if files["dev_lora"]:
+                model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, files["dev_lora"], self.LTX_DEV_LORA)[0]
+            clip = clip or (nodes.DualCLIPLoader().load_clip(files["encoder"], files["encoder2"], parts["clip_type"], "default")[0] if files["encoder2"]
+                            else nodes.CLIPLoader().load_clip(files["encoder"], parts["clip_type"], "default")[0])
             loaded = (name, model, clip, vae, audio)
             with self._lock:
                 self._video = loaded
@@ -3092,9 +3101,10 @@ class ComfyHost(Host):
     # frame of a film is), as ComfyUI's templates prepare it.
     LTX_PICTURE = 1536
     LTX_COMPRESSION = 18
+    LTX_DEV_LORA = 0.5  # the strength of the distilled LoRA on the full model of LTX-2.3
 
     def _ltx_video(self, request, first, last, path):
-        """A film of LTX-2.5 with its sound: at half the size, enlarged as a latent and gone over once
+        """A film of LTX-2.5 or 2.3 with its sound: at half the size, enlarged as a latent and gone over once
         more; with a picture to end on in one pass at the full size (video.FAMILIES says from where)."""
         import comfy.model_management
         import comfy.samplers
@@ -3136,7 +3146,7 @@ class ComfyHost(Host):
                     positive, negative, film = out(nodes_lt.LTXVAddGuide.execute(positive, negative, vae, film, picture, at, 0.7))[:3]
         elif first is not None:
             film = out(nodes_lt.LTXVImgToVideoInplace.execute(vae, first, film, 0.7))[0]
-        sampler = comfy.samplers.ksampler("euler_ancestral", {"eta": 0.0 if last is not None else 1.0, "s_noise": 1.0})
+        sampler = comfy.samplers.ksampler("euler_ancestral", {"eta": 0.0 if last is not None or parts["sampler"] == "euler" else 1.0, "s_noise": 1.0})
         begun = 0
         self._part = 0.0
         try:
