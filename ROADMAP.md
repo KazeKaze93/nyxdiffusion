@@ -28,11 +28,14 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 
 ## Choosing among drafts
 - A small local model that puts the likely ones first: the same for everyone at the start, then it learns from what you pick and reject. It stays on your computer, never deletes anything and can be switched off (*trial first*)
+- Reject with a reason, if you like: hands, face, composition. The program counts them and proposes what to change
+- What differs between two pictures: prompt, LoRAs, settings, each to be taken with one press
 
 ## Speed
 - The whole queue planned: prompts encoded together, jobs grouped by model (*trial first*)
 - A branch from the middle of a picture: another LoRA, CFG or end of the prompt, the composition kept
 - Time and video memory told before you press Generate
+- Night shift: the queue works until the hour you set and gives the card up while you play (*trial first*)
 
 ## Models
 - Pictures: Chroma
@@ -45,6 +48,7 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 ## Pictures
 - Move a thing in a picture: click it, lift it off, the place behind it is filled in, then drag, resize or remove it
 - Liquify, clone and heal by brush, a paint brush
+- The best of several versions of a picture, joined by brush: a hand from one, a face from another
 - Light layers, and PSD files with layers
 - A face from a reference picture on SDXL and SD 1.5: PuLID, IP-Adapter FaceID (*trial first*)
 - Better background removal: RMBG-2.0, Lucida (*trial first*)
