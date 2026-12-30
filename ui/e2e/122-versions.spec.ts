@@ -23,7 +23,7 @@ async function picked(request: APIRequestContext, prompt: string) {
 
 /** The picture turned a quarter round, kept by Crop: a version made without the engine. */
 async function turned(page: Page, id: string) {
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
   await open(page)
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Crop', exact: true }).click()
   await page.getByRole('button', { name: 'Rotate left' }).click()

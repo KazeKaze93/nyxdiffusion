@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Activity, Check, CircleHelp, Eye, FolderOpen, Footprints, History, Images, Languages, Palette, Play, SunMoon, Upload, ZoomIn, type LucideIcon } from 'lucide-react'
+import { Activity, Check, CircleHelp, DoorOpen, Eye, FolderOpen, Footprints, History, Images, Languages, Palette, Play, SunMoon, Upload, ZoomIn, type LucideIcon } from 'lucide-react'
 
 import { api } from '@/api'
 import { chooseLanguage, storedLanguage, t, type Language } from '@/lib/i18n'
@@ -13,10 +13,12 @@ import { chooseFigure, chooseSplash, storedFigure, storedSplash, type Figure, ty
 import { Button, FOCUS, FOCUS_OUT } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
 import { chooseRestore, storedRestore } from '@/lib/session'
+import { arranged } from '@/lib/layout'
 import { beginTour } from '@/lib/tour'
 import { cn } from '@/lib/utils'
-import { useStore } from '@/store'
+import { START_LAST, START_USUAL, startOf, useStore } from '@/store'
 
+import { names } from './names'
 import { MiniWindow } from './Preview'
 
 const BUILT_IN: [string, string][] = [
@@ -430,6 +432,38 @@ function StartPicture({ splash, spark }: { splash: Splash; spark: boolean }) {
   )
 }
 
+/** The station a start of the program opens on: kept in the layout (`setup.start`), its only place. */
+function OpensChoice() {
+  const setup = useStore((state) => state.options?.setup)
+  const canMerge = useStore((state) => !!state.options?.merge?.can)
+  const named = names()
+  // Fix and Letter open for a picture: a start has none to give them.
+  const starts = arranged('stations', setup).filter((part) => !part.hidden && part.id !== 'fix' && part.id !== 'letter' && (part.id !== 'merge' || canMerge)).map((part) => part.id)
+  return (
+    <Setting
+      id="opens"
+      icon={DoorOpen}
+      title={t('Opens on')}
+      about={t('The station shown at startup')}
+      control={
+        <Select
+          label={t('Opens on')}
+          className="w-64"
+          value={startOf(setup)}
+          options={[...starts, START_LAST]}
+          renderOption={(option) => (option === START_LAST ? t('The last one open') : (named[option]?.[0] ?? option))}
+          onValueChange={(value) => {
+            const next = { ...(setup ?? { kind: 'nyxdiffusion-setup' as const, version: 1, name: '', note: '', known: [], places: {} }) }
+            if (value === START_USUAL) delete next.start
+            else next.start = value
+            void useStore.getState().setSetup(next)
+          }}
+        />
+      }
+    />
+  )
+}
+
 /** The app's own start page: how it shows the steps of a start, and what runs along its line. */
 function StartChoice() {
   const [splash, setSplash] = useState<Splash>(storedSplash)
@@ -502,6 +536,7 @@ export function LookSection() {
       <ScaleChoice />
       <MotionChoice />
       <LiveChoice />
+      <OpensChoice />
       <SessionChoice />
       <StartChoice />
       <TourChoice />

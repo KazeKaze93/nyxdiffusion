@@ -26,7 +26,7 @@ async function onePicture(page: Page, prompt: string) {
 test('Redraw: its own words, disabled when empty, what is sent, Keep', async ({ page, request }) => {
   const id = await onePicture(page, 'a lighthouse on a cliff')
   expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
   await open(page)
   await expect(current(page)).toHaveText('Fix')
 
@@ -65,7 +65,7 @@ test('Redraw on a picture that drew cards: the words as drawn, its cards, and a 
   const { tray } = await (await request.get('/nyxdiffusion/library')).json()
   const drawn = tray.find((entry: { id: string }) => entry.id === id).params.prompt as string
   expect(drawn).not.toContain('{sg:')
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
   await open(page)
   await page.getByRole('button', { name: 'img2img', exact: true }).first().click()
   const field = page.getByLabel('What the picture should show')

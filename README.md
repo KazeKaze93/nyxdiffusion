@@ -106,7 +106,7 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 
 ## Quick start
 
-1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up.
+1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up. It opens on Generate; `Opens on` in Settings › Appearance chooses another station or the last one open.
 2. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`.
 3. Click the ones worth keeping. They go to the tray at the bottom and stay there, also after a restart.
 4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The draft leaves the tray, and the result stands in its place under `Results`, marked `Hires fix`; click it to put it into the tray again.

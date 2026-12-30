@@ -105,7 +105,7 @@ test.beforeAll(async ({ request }) => {
 const tools = (page: Page) => page.getByRole('group', { name: 'Tool of the Fix station' })
 const aside = (page: Page) => page.locator('aside').last()
 const fix = async (page: Page, tool: string) => {
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture}' }))`)
   await open(page)
   await tools(page).getByRole('button', { name: tool }).click()
 }

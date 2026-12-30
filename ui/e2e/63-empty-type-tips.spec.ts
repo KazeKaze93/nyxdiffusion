@@ -239,7 +239,7 @@ for (const language of ['en', 'ru', 'zh-CN']) {
   test(`placeholders of the narrow search fields fit: ${language}`, async ({ page }) => {
     await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.language', '${language}')`)
     for (const at of ['civitai', 'library']) {
-      await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: '${at}' }))`)
+      await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: '${at}' }))`)
       await page.goto('/nyxdiffusion/ui')
       await expect(page.locator('input[placeholder]').first()).toBeVisible()
       // A search field also keeps room for its clear button, a little wider than its text is high.

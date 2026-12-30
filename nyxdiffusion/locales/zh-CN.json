@@ -2860,12 +2860,9 @@
   "Fix tools": "修复工具",
   "Move {0} down": "将 {0} 下移",
   "Move {0} up": "将 {0} 上移",
-  "Open on": "启动时打开",
   "Save as a file": "另存为文件",
   "Show {0}": "显示 {0}",
-  "The one it was left on": "上次打开的功能区",
   "The page is laid out as “{0}”.": "已应用布局“{0}”。",
-  "The station the page shows when it opens": "启动时打开的功能区",
   "{0} hidden {0|setting|settings} in use": "{0} 项隐藏的设置正在使用",
   "FreeU, PAG, DeepCache and the rest": "FreeU、PAG、DeepCache 等",
   "Hide the fields hidden in Settings": "收起在「设置」中隐藏的字段",
@@ -6444,7 +6441,6 @@
   "The report has what is above and the last lines of the logs. Keys, tokens and your user name in paths are taken out; the lines may hold names of your files and models.": "报告包含以上信息和日志的最后几行。密钥、令牌和路径中的用户名已去除；日志中可能包含你的文件名和模型名。",
   "The report is copied: paste it into a message.": "报告已复制，可粘贴到消息中。",
   "The rest": "其他",
-  "the station it was left on": "上次关闭时所在的工作站",
   "This section is as it usually is.": "此部分已恢复默认。",
   "To make a layout of your own, change what you want below, then save it under a name.": "要创建自己的布局，请在下方更改所需内容，然后命名保存。",
   "variable": "可变字体",
@@ -7071,6 +7067,8 @@
   "Video from a picture: HunyuanVideo 1.5": "图片生成视频：HunyuanVideo 1.5",
   "Video from words: HunyuanVideo 1.5": "文字生成视频：HunyuanVideo 1.5",
   "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, HunyuanVideo 1.5, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "此处支持：带声音的 MiniMax H3、Wan 2.1、Wan 2.2、HunyuanVideo 1.5、LTX-Video，以及带声音的 LTX-2.3 和 LTX-2.5。",
-  "The sets of Wan share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.": "Wan 的各套文件共用一个文本编码器和一个 VAE，HunyuanVideo 的两套也是如此：只需下载一次。"
+  "The sets of Wan share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.": "Wan 的各套文件共用一个文本编码器和一个 VAE，HunyuanVideo 的两套也是如此：只需下载一次。",
+  "The last one open": "上次打开的功能区",
+  "The station shown at startup": "程序启动时显示的功能区"
  }
 }
