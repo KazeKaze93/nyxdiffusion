@@ -23,7 +23,8 @@ from . import seeds
 # FLUX.1 dev: of three, one fitted only with it, one anyway, one kept a seam. Not schnell: all three seams stayed.
 # MOSS-Image: of three, two were a pasted rectangle without it and fitted with it, one fitted anyway.
 # Qwen-Image 2512, 20 steps: of three, two fitted only with it, one came out alike; Extend went on without a seam.
-TURNS = {"anima": 2, "flux1": 3, "flux2klein": 3, "krea2": 3, "mossimage": 3, "qwenimage": 3}
+# FLUX.3 klein, the usual file and the base: of three spots all were better with it, two of them only fitted so; Extend without a seam.
+TURNS = {"anima": 2, "flux1": 3, "flux2klein": 3, "krea2": 3, "mossimage": 3, "qwenimage": 3, "flux3klein": 3, "flux3kleinbase": 3}
 PULL = 5.0     # how far past the picture what is around is taken where the model expects something else
 STRIDE = 0.2   # the length of a turn, as a share of the noise left
 

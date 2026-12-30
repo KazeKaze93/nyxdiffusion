@@ -1947,6 +1947,7 @@ class ComfyPairTest(unittest.TestCase):
         import threading
 
         host._lock, host._video, host._part = threading.Lock(), None, 0.0
+        host._gguf = ns(installed=lambda: False)
         host._let_go_of_seconds = lambda: None
         for kind, name in (("text_encoders", "umt5_xxl.safetensors"), ("vae", "wan_2.1_vae.safetensors")):
             self.put(kind, name, {})
