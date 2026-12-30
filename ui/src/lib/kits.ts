@@ -15,7 +15,6 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'control-zimage': { title: t('ControlNet for {0}', 'Z-Image Turbo'), about: t('Follows the edges, strokes, depth, pose or light and dark of a picture.') },
   'control-qwen': { title: t('ControlNet for {0}', 'Qwen-Image'), about: t('Follows the edges, strokes, depth, pose or light and dark of a picture.') },
   'control-qwen21': { title: t('ControlNet for {0}', 'Qwen-Image 2.1'), about: t('Follows the lines, strokes, depth, pose or light and dark of a picture. Not for commercial use.') },
-  'control-h3': { title: t('ControlNet for {0}', 'MiniMax H3 Image'), about: t('Follows the edges, strokes, depth, pose or light and dark of a picture.') },
   'control-anima': { title: t('ControlNet for {0}', 'Anima'), about: t('Five small models: lines, strokes, depth, pose, and one for any drawing.') },
   'control-moss': { title: t('ControlNet for {0}', 'MOSS-Image'), about: t('Three LoRAs that follow the edges, depth or pose of a picture.') },
   cutout: { title: t('Remove the background'), about: t('Cut-outs with a transparent background, and masks of the figure.') },

@@ -288,22 +288,6 @@
   ]
  },
  {
-  "id": "control-h3",
-  "name": "ControlNet Union 2.0 pruned (MiniMax H3 Image)",
-  "license": "MiniMax H3 Community License",
-  "license_url": "https://huggingface.co/alibaba-pai/MiniMax-H3-Fun-Controlnet-Union-2.0/blob/main/LICENSE",
-  "files": [
-   {
-    "repo": "berryber09/MiniMax-H3-Fun-Controlnet-Union-2.0-pruned-w4a8",
-    "rev": "af94c7052ed2652066a87b9a3c0988b4cbeba285",
-    "path": "minimax_h3_fun_controlnet_union_2.0_pruned_w4a8.safetensors",
-    "folder": "model_patches",
-    "size": 2845336376,
-    "sha256": "7e7d31399f0396819f7aabcf3f7a9cc3e975757570454c5a3bfb093b16859037"
-   }
-  ]
- },
- {
   "id": "control-anima",
   "name": "Anima LLLite",
   "license": "CircleStone Labs Non-Commercial License",

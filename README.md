@@ -283,12 +283,11 @@ SD and SDXL aside, a ControlNet fits one family of models only. The program tell
 | FLUX.1 | `FLUX.1-dev-ControlNet-Union-Pro-2.0…` (Shakker Labs), InstantX, XLabs | edges, soft edges, depth, pose, light and dark |
 | Qwen-Image | `Qwen-Image-2512-Fun-Controlnet-Union…` (alibaba-pai), InstantX, DiffSynth | edges, soft edges, scribble, depth, pose, light and dark |
 | Qwen-Image 2.1 | `Qwen-Image-2.1-Fun-Controlnet-Union…` (alibaba-pai) | lines, edges, soft edges, scribble, depth, pose, light and dark |
-| MiniMax H3 Image | `minimax_h3_fun_controlnet_union_2.0…` (alibaba-pai) | edges, soft edges, scribble, depth, pose, light and dark |
 | MOSS-Image | `moss_image_sft_…_control_lora` | edges, depth or pose: a LoRA for each, one at a time, without regions, a mask or steps |
 
 Tried on an RTX 5080 (16 GB) at 1024: Z-Image Turbo 9 to 17 s, Anima 19 to 48 s, FLUX.1 dev 20 to 33 s, MOSS-Image 23 to 28 s, Qwen-Image 2512 in 20 steps 87 to 103 s. Edges hold the letters of the guide too: a sign keeps its old words on MOSS-Image and Qwen-Image, while depth leaves the words to the prompt. InstantX's file for Qwen-Image was made for the first one and hardly holds 2512.
 
-For Krea 2 a pose goes through `Pose` among the reference images. For FLUX.2 Klein, FLUX.3 Klein, Chroma and Ming-Image none was published, and the page says so.
+For Krea 2 a pose goes through `Pose` among the reference images. For FLUX.2 Klein, FLUX.3 Klein, Chroma, Ming-Image and MiniMax H3 Image none was published, and the page says so. The one for MiniMax H3 is made for the video model.
 
 `A QR code` among the reference images makes a code from a link. With a QR ControlNet (QR Code Monster) the pictures tried could be scanned from a weight of 1.1 on SD 1.5 and of 1.6 to 2 on SDXL. The picture says whether its code reads, and what; `Check again` in `How it was made` asks once more, also after Fix. Leave its white border light.
 

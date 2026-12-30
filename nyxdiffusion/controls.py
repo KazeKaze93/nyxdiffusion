@@ -46,12 +46,13 @@ MODEL_WORDS = {
 UNION_WORDS = ("union", "promax")
 
 # The families of models that have ControlNets of their own, and the name those are told by
-# (model_index.control_family). The others have none: nothing was published for them.
+# (model_index.control_family). The others have none: nothing
+# was published for them. That of MiniMax H3 is for the video model: on H3 Image it disturbs a picture and steers nothing.
 # Where a new unit starts for the models of a base, where its makers say otherwise than DEFAULTS. At weight 1 to the
 # end FLUX.1 keeps the lines and forgets the prompt (tried with Union Pro 2.0).
 STARTS = {"FLUX.1": {"weight": 0.7, "end": 0.8}}  # type: Dict[str, Dict[str, float]]
 FAMILY_BASES = {"anima": "Anima", "zimage": "Z-Image", "flux1": "FLUX.1", "flux1schnell": "FLUX.1", "qwenimage": "Qwen-Image",
-                "qwenimage21": "Qwen-Image 2.1", "h3image": "MiniMax H3 Image", "mossimage": "MOSS-Image"}
+                "qwenimage21": "Qwen-Image 2.1", "mossimage": "MOSS-Image"}
 # The control LoRAs of MOSS-Image, which read the guide as a reference picture: told by their names, as
 # they are LoRAs like any other.
 CONTROL_LORA = re.compile(r"moss.?image.*(canny|depth|normal|pose).*control|moss.?image.*control.*(canny|depth|normal|pose)", re.I)

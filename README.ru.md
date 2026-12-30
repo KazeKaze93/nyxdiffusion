@@ -285,12 +285,11 @@ NyxDiffusion — отдельная программа в своём окне. �
 | FLUX.1 | `FLUX.1-dev-ControlNet-Union-Pro-2.0…` (Shakker Labs), InstantX, XLabs | края, мягкие края, глубина, поза, свет и тень |
 | Qwen-Image | `Qwen-Image-2512-Fun-Controlnet-Union…` (alibaba-pai), InstantX, DiffSynth | края, мягкие края, набросок, глубина, поза, свет и тень |
 | Qwen-Image 2.1 | `Qwen-Image-2.1-Fun-Controlnet-Union…` (alibaba-pai) | линии, края, мягкие края, набросок, глубина, поза, свет и тень |
-| MiniMax H3 Image | `minimax_h3_fun_controlnet_union_2.0…` (alibaba-pai) | края, мягкие края, набросок, глубина, поза, свет и тень |
 | MOSS-Image | `moss_image_sft_…_control_lora` | края, глубина или поза: для каждого своя LoRA, по одной, без областей, маски и шагов |
 
 Проверено на RTX 5080 (16 ГБ) при 1024: Z-Image Turbo 9–17 с, Anima 19–48 с, FLUX.1 dev 20–33 с, MOSS-Image 23–28 с, Qwen-Image 2512 за 20 шагов 87–103 с. Края держат и буквы исходной картинки: на MOSS-Image и Qwen-Image вывеска сохраняет старую надпись, а глубина оставляет надпись промпту. Файл InstantX для Qwen-Image сделан для первой версии, на 2512 он почти не действует.
 
-Для Krea 2 поза задаётся через `Позу` среди референсов. Для FLUX.2 klein, FLUX.3 klein, Chroma и Ming-Image ControlNet никто не публиковал, и страница так и говорит.
+Для Krea 2 поза задаётся через `Позу` среди референсов. Для FLUX.2 klein, FLUX.3 klein, Chroma, Ming-Image и MiniMax H3 Image ControlNet никто не публиковал, и страница так и говорит. Тот, что есть для MiniMax H3, сделан для видеомодели.
 
 `QR-код` среди референсов делает код из ссылки. С QR-моделью ControlNet (QR Code Monster) пробные картинки сканировались при весе от 1.1 на SD 1.5 и от 1.6 до 2 на SDXL. Картинка говорит, читается ли её код и что в нём; `Проверить снова` в `Как это сделано` проверяет ещё раз, в том числе после правки. Белую рамку кода оставляйте светлой.
 

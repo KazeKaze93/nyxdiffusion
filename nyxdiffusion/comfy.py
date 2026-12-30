@@ -5961,9 +5961,6 @@ class ComfyHost(Host):
         if about["base"] == "Anima":
             from comfy_extras.nodes_model_patch import AnimaLLLiteApply
             return AnimaLLLiteApply().apply_patch(model, patch, hint, weight, start, end)[0]
-        if about["base"] == "MiniMax H3 Image":
-            from comfy_extras.nodes_minimax_h3 import MiniMaxH3FunControlNetApply
-            return MiniMaxH3FunControlNetApply.execute(model, patch, vae, weight, start, end, control_video=hint).args[0]
         from comfy_extras.nodes_model_patch import QwenImageDiffsynthControlnet
         made = QwenImageDiffsynthControlnet().diffsynth_controlnet(model, patch, vae, hint, weight, start_percent=start, end_percent=end)[0]
         if unit.get("mask_image") is not None and about["base"] in PATCH_MASKED and made is not model:
