@@ -65,7 +65,7 @@
 | **前后对比** | 图片的任一旧版本可与最新版并排，或放在同一条分割线下。 |
 | **文字** | 对话气泡、说明文字、拟声词和整页漫画，不需要模型（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)）。 |
 | **视频** | 文生视频、图生视频、首尾帧、关键帧、会说话的图片、取自另一段视频的动作：MiniMax H3、Wan 2.1 和 2.2、Wan VACE、Wan Animate 2、SCAIL-2、HunyuanVideo 1.5、LTX-Video、带声音的 LTX-2.3 和 2.5。放大、插帧、循环、剪辑、导出到 Wallpaper Engine。 |
-| **音频** | 由文字生成声音和歌曲：Stable Audio Open、ACE-Step 1.5、ACE Music V1 Flash。用现成的声音或录音中的声音朗读：VoxCPM2、Qwen3-TTS、OmniVoice、Supertonic 3 等。 |
+| **音频** | 由文字生成声音和歌曲：Stable Audio 3 和 Open、ACE-Step 1.5、ACE Music V1 Flash、MiniMax Music 3、YuE2。用现成的声音或录音中的声音朗读：VoxCPM2、Qwen3-TTS、OmniVoice、Supertonic 3 等。 |
 | **3D** | 由一张图片生成物体模型：Hunyuan 3D 2.1 和 TRELLIS.2，保存为 `.glb`。 |
 | **X/Y/Z plot** | 同一种子上最多三个轴：以表格显示、一起缩放、带标题存为一张 PNG。 |
 | **图库、配方、统计** | 所有图片可按提示词、样式、模型和日期查找；整套设置存成一个 `.nyxd.json` 文件；哪些样式和设置常被挑中，哪些从未被挑中。 |
@@ -444,8 +444,11 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
 | Stable Audio Open 1.0 | `checkpoints` 中的 `stable-audio-open-1.0`，VAE 在文件内 | `text_encoders` 中的 `t5-base` | 由文字生成声音和音乐，1 到 47 秒；50 步，CFG 5 |
+| Stable Audio 3 | `checkpoints` 中的 `stable_audio_3_medium...`（声音和音乐）、`stable_audio_3_small_sfx...`（声音）、`stable_audio_3_small_music...`（音乐），VAE 在其中；`_base` 文件也可用 | `text_encoders` 中的 `t5gemma_b_b_ul2` | 由文字生成声音和音乐，44.1 kHz 立体声，Medium 最长 380 秒，小型最长 120 秒；8 步，不用 CFG；`_base` 文件为 50 步，CFG 7 |
 | ACE-Step 1.5 | `diffusion_models` 中的 `acestep_v1.5_...` | `text_encoders` 中的 `qwen_0.6b_ace15` 和 `qwen_1.7b_ace15`（或 `_4b_`）；`vae` 中的 `ace_1.5_vae`；`checkpoints` 中的 `ace_step_1.5_..._aio` 已全部包含，无需其他文件 | 带歌词或纯音乐的歌曲，10 到 240 秒；速度、调性、拍号和语言；8 步 |
 | ACE Music V1 Flash | `checkpoints` 中的 `ace_music_v1_flash_...`，文本编码器和 VAE 在其中 | 无 | 带歌词或纯音乐的歌曲，最长 10 分钟，48 kHz 立体声；模型根据风格描述自行决定速度、调性和语言（可在描述中写明），先写乐谱再生成音乐；长度是上限，歌曲可能提前结束；15 步 |
+| MiniMax Music 3 | `diffusion_models` 中的 `minimax_music3_dit...` | `text_encoders` 中的 `minimax_music3_text_encoder...`；`vae` 中的 `minimax_music3_vae...` | 带歌词或纯音乐的歌曲，最长 5 分钟，44.1 kHz 立体声；速度、调性和语言写在风格里；歌曲可能提前结束；30 步，CFG 1.7 |
+| YuE2（3B） | `checkpoints` 中的 `yue2_3b...`，全部在其中 | 无 | 带歌词或纯音乐的歌曲，最长 6 分钟，48 kHz 立体声，英文和中文效果最好；先写乐谱；歌曲可能提前结束；32 步；不可商用 |
 | VoxCPM2 | `voxcpm` 中的四个文件，5 GB；在 `设置` › `可选模型` › `音频` 或音频页下载 | 无 | 语音，48 kHz，长度随文字；10 步，CFG 2 |
 | Supertonic 3 | `speech` 中的文件，0.4 GB；同样下载 | 无 | 语音，44.1 kHz，十个现成声音，在处理器上运行；8 步 |
 | OmniVoice | `speech` 中的文件，3 GB；同样下载 | 无 | 语音，24 kHz，600 多种语言；权重不可用于商业用途；32 步 |

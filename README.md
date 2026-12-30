@@ -63,7 +63,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Before and after** | Any version of a picture beside the newest, side by side or under one line to drag. |
 | **Letter** | Speech bubbles, captions, sound effects and whole comic pages, drawn with no model ([sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)). |
 | **Video** | Text to video, image to video, first and last frame, keyframes, a picture that speaks, motion taken from another video: MiniMax H3, Wan 2.1 and 2.2, Wan VACE, Wan Animate 2, SCAIL-2, HunyuanVideo 1.5, LTX-Video, LTX-2.3 and 2.5 with sound. Upscaling, frame interpolation, loops, an editor, Wallpaper Engine export. |
-| **Audio** | Sounds and songs from text: Stable Audio Open, ACE-Step 1.5, ACE Music V1 Flash. Speech in a ready voice or in the voice of a recording, by VoxCPM2, Qwen3-TTS, OmniVoice, Supertonic 3 and more. |
+| **Audio** | Sounds and songs from text: Stable Audio 3 and Open, ACE-Step 1.5, ACE Music V1 Flash, MiniMax Music 3, YuE2. Speech in a ready voice or in the voice of a recording, by VoxCPM2, Qwen3-TTS, OmniVoice, Supertonic 3 and more. |
 | **3D** | A model of an object from one picture: Hunyuan 3D 2.1 and TRELLIS.2, saved as `.glb`. |
 | **X/Y/Z plot** | Up to three axes on one seed, shown as a table, zoomed together, saved as one PNG with its headings. |
 | **Library, recipes, statistics** | Every picture kept, found by prompt, styles, model and date; a whole setup as one `.nyxd.json` file; which styles and settings get picked and which never do. |
@@ -442,8 +442,11 @@ The Audio station makes sounds and songs from words with an audio model of Comfy
 | Family | The model | Beside it | Made |
 |---|---|---|---|
 | Stable Audio Open 1.0 | `stable-audio-open-1.0` in `checkpoints`, its VAE inside | `t5-base` in `text_encoders` | sounds and music from words, 1 to 47 seconds; 50 steps, CFG 5 |
+| Stable Audio 3 | `stable_audio_3_medium...` for both, `stable_audio_3_small_sfx...` for sounds, `stable_audio_3_small_music...` for music, in `checkpoints`, the VAE inside; the `_base` files too | `t5gemma_b_b_ul2` in `text_encoders` | sounds and music from words, 44.1 kHz stereo, up to 380 seconds with Medium and 120 with the small ones; 8 steps, no CFG; the `_base` files 50 steps, CFG 7 |
 | ACE-Step 1.5 | `acestep_v1.5_...` in `diffusion_models` | `qwen_0.6b_ace15` and `qwen_1.7b_ace15` (or `_4b_`) in `text_encoders`; `ace_1.5_vae` in `vae`; nothing beside `ace_step_1.5_..._aio` in `checkpoints`, which has them inside | songs with words, or instrumentals, 10 to 240 seconds; tempo, key, metre and language; 8 steps |
 | ACE Music V1 Flash | `ace_music_v1_flash_...` in `checkpoints`, its text encoders and VAE inside | nothing | songs with words, or instrumentals, up to 10 minutes, 48 kHz stereo; it plans tempo, key and language itself from the style (name them there), writes a score, then the music; the length is a ceiling, the song may end sooner; 15 steps |
+| MiniMax Music 3 | `minimax_music3_dit...` in `diffusion_models` | `minimax_music3_text_encoder...` in `text_encoders`; `minimax_music3_vae...` in `vae` | songs with words, or instrumentals, up to 5 minutes, 44.1 kHz stereo; tempo, key and language are said in the style; the song may end sooner; 30 steps, CFG 1.7 |
+| YuE2 (3B) | `yue2_3b...` in `checkpoints`, all inside | nothing | songs with words, or instrumentals, up to 6 minutes, 48 kHz stereo, best in English and Chinese; it writes a score first; the song may end sooner; 32 steps; not for commercial use |
 | VoxCPM2 | its four files in `voxcpm`, 5 GB; `Settings › Optional models › Audio` or the Audio station downloads them | nothing | speech, 48 kHz, as long as the text; 10 steps, CFG 2 |
 | Supertonic 3 | its files in `speech`, 0.4 GB; downloaded the same way | nothing | speech, 44.1 kHz, in ten ready voices, on the processor; 8 steps |
 | OmniVoice | its files in `speech`, 3 GB; downloaded the same way | nothing | speech, 24 kHz, over 600 languages; the weights are not for commercial use; 32 steps |
