@@ -11,6 +11,7 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - Run a workflow again in your own ComfyUI with a new seed or prompt
 
 ## Your own way of working
+- Pinned recipes on Generate: your whole setup, with its model, LoRAs and settings, by one press
 - Chains: drafts, a pick, Hires fix, faces, colour and saving as one list of steps, run by one press and shared as one file. No graph
 - A track of steps: the prompt, LoRAs, CFG and ControlNet changing along one picture
 - More places in a pass where an add-on or a node of ComfyUI's core can be put in
