@@ -330,10 +330,10 @@ function Framing({ picture }: { picture: Picture }) {
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold">{t('Rotate and flip')}</h3>
           <div className="grid grid-cols-2 gap-1.5 [&>button]:gap-1 [&>button]:px-1 [&>button]:tracking-tight">
-            <button type="button" className={SMALL_OUTLINE} onClick={() => reshaped({ ...frame, turns: ((frame.turns + 3) % 4) as Frame['turns'] })}>
+            <button type="button" className={SMALL_OUTLINE} disabled={!size} onClick={() => reshaped({ ...frame, turns: ((frame.turns + 3) % 4) as Frame['turns'] })}>
               <RotateCcw className="size-3.5" aria-hidden />
               {t('Rotate left')}</button>
-            <button type="button" className={SMALL_OUTLINE} onClick={() => reshaped({ ...frame, turns: ((frame.turns + 1) % 4) as Frame['turns'] })}>
+            <button type="button" className={SMALL_OUTLINE} disabled={!size} onClick={() => reshaped({ ...frame, turns: ((frame.turns + 1) % 4) as Frame['turns'] })}>
               <RotateCw className="size-3.5" aria-hidden />
               {t('Rotate right')}</button>
             <button type="button" aria-pressed={frame.flip_x} className={cn(SMALL_OUTLINE, frame.flip_x && 'border-chosen bg-chosen-soft')} title={t('A mirrored face can look odd to those who know it, and text in the picture reads backwards.')} onClick={() => change({ ...frame, flip_x: !frame.flip_x })}>

@@ -75,6 +75,104 @@ class CaptionTest(unittest.TestCase):
             self.assertEqual(seen, ["a fox", "a wolf"])
 
 
+GOOD = {"high_level_description": "A fox.", "compositional_deconstruction": {"background": "A wood.", "elements": [
+    {"type": "text", "desc": "white", "text": "ЛЕС", "bbox": [1, 2, 3, 4]}, {"type": "obj", "desc": "a fox"}, {"type": "other", "desc": "x"}, "junk"]}}
+
+
+class WritingTest(unittest.TestCase):
+    """[MODEL-220] A prompt in plain words is written out by the text encoder; what it cannot write stays as it was."""
+
+    def test_what_is_taken_of_an_answer(self):
+        import json
+
+        made = ideogram.read_caption("Here it is:\n```json\n%s\n``` {" % json.dumps(GOOD))
+        self.assertEqual(made, '{"high_level_description":"A fox.","compositional_deconstruction":{"background":"A wood.","elements":'
+                               '[{"type":"text","text":"ЛЕС","desc":"white"},{"type":"obj","desc":"a fox"}]}}')
+        self.assertTrue(ideogram.is_caption(made))
+        style = {"art_style": "cartoon", "medium": "", "aesthetics": "warm", "lighting": 3, "photo": "x"}
+        self.assertIn('"A fox.","style_description":{"aesthetics":"warm","art_style":"cartoon"},"comp', ideogram.read_caption(json.dumps(dict(GOOD, style_description=style))))
+        self.assertEqual(ideogram.read_caption(json.dumps(dict(GOOD, style_description="warm"))), made)
+        cut = json.dumps(GOOD)[:60]
+        for answer in ("", None, "I cannot help with that.", cut, "[]", '{"a": 1}', json.dumps(dict(GOOD, high_level_description="")),
+                       json.dumps(dict(GOOD, compositional_deconstruction={"elements": []})), json.dumps(dict(GOOD, compositional_deconstruction=[1]))):
+            self.assertIsNone(ideogram.read_caption(answer), answer)
+
+    def host(self, answers):
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        host._captions = {}
+        self.asked = []
+        self.enterContext(mock.patch.object(ideogram, "write_caption", lambda clip, words: self.asked.append(words) or answers.get(words)))
+        return host
+
+    def test_weights_are_no_words(self):
+        for given, said in (("a (cat:1.2), (a (red:0.8) hat:1.1)", "a cat, a red hat"), ("at (12:30) (sharp)", "at 12 (sharp)"), ("a (small) dog", "a (small) dog"), ("", "")):
+            self.assertEqual(ideogram.bare(given), said)
+
+    def test_written_once_and_its_tags_kept(self):
+        host = self.host({"a fox": '{"a":1}'})
+        self.assertEqual(host._captioned("m", None, "a fox <lora:arc:0.8>", 20), '{"a":1} <lora:arc:0.8>')
+        self.assertEqual(host._captioned("m", None, "a fox", 20), '{"a":1}')
+        self.assertEqual(self.asked, ["a fox"])
+        self.assertEqual(host.caption_of("m", "a fox <lora:arc:0.8>"), '{"a":1}')
+        self.assertIsNone(host.caption_of("m", "another"))
+
+    def test_what_stays_as_it_is(self):
+        host = self.host({})
+        for prompt in ("", "<lora:arc:1>", '{"high_level_description":"x"}', "a [fox:wolf:0.5]"):
+            self.assertEqual(host._captioned("m", None, prompt, 20), prompt)
+        self.assertEqual(self.asked, [])
+        self.assertEqual(host._captioned("m", None, "refused", 20), "refused", "no caption: the words themselves")
+        self.assertIsNone(host.caption_of("m", "refused"))
+
+    def test_the_switch(self):
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        for given, on in ((True, True), (False, False), (None, False), ("yes", False)):
+            host._for_pass({"asWritten": given})
+            self.assertIs(host._as_written, on)
+
+
+class RegionsTest(unittest.TestCase):
+    """[MODEL-222] Parts of the frame are objects with boxes in the caption."""
+
+    def test_the_boxes(self):
+        from nyxdiffusion import regions
+
+        def of(**given):
+            return ideogram.boxes(regions.hard_masks(given, 100, 50))
+
+        self.assertEqual(of(ratios=[1, 1], prompts=["a", "b"]), [[30, 15, 970, 485], [30, 515, 970, 985]])
+        self.assertEqual(of(ratios=[1, 1], across=False, prompts=["a", "b"]), [[15, 30, 485, 970], [515, 30, 985, 970]])
+        self.assertEqual(of(layout="grid", ratios=[0.5, 0.5], prompts=["a"] * 4)[3], [515, 515, 985, 985])
+        import torch
+
+        self.assertEqual(ideogram.boxes(torch.zeros(1, 10, 10, dtype=torch.bool)), [[30, 30, 970, 970]], "nowhere: the whole frame")
+
+    def test_the_caption(self):
+        import json
+
+        written = '{"high_level_description":"Two women.","style_description":{"medium":"photograph"},"compositional_deconstruction":{"background":"A park.","elements":[{"type":"obj","desc":"a guess"},{"type":"text","text":"HI","desc":"red"}]}}'
+        made = json.loads(ideogram.with_regions("two people, a sign HI", written, ["a woman ", "", "a man"], [[1, 2, 3, 4], [0, 0, 0, 0], [5, 6, 7, 8]]))
+        self.assertEqual((made["high_level_description"], made["style_description"]), ("two people, a sign HI", {"medium": "photograph"}))
+        parts = made["compositional_deconstruction"]
+        self.assertEqual(parts["background"], "A park.")
+        self.assertEqual(parts["elements"], [{"type": "obj", "bbox": [1, 2, 3, 4], "desc": "a woman"}, {"type": "obj", "bbox": [5, 6, 7, 8], "desc": "a man"},
+                                             {"type": "text", "text": "HI", "desc": "red"}])
+        own = json.loads(ideogram.with_regions(written, None, ["a cat"], [[1, 2, 3, 4]]))
+        self.assertEqual((own["high_level_description"], len(own["compositional_deconstruction"]["elements"])), ("Two women.", 3), "the user's own stays whole")
+        for words, caption in (("a park", None), ("", None), ('{"a":1}', None), ("a park", "no caption")):
+            made = json.loads(ideogram.with_regions(words, caption, ["a cat", "a dog"], [[1, 2, 3, 4]] * 2))
+            self.assertEqual(len(made["compositional_deconstruction"]["elements"]), 2)
+        self.assertEqual(json.loads(ideogram.with_regions("", None, ["a cat", "a dog"], [[1, 2, 3, 4]] * 2))["high_level_description"], "a cat, a dog")
+
+    def test_words_over_the_steps_are_refused(self):
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        given = {"ratios": [1, 1], "prompts": ["a [cat:dog:0.5]", "b"], "negatives": ["", ""]}
+        with self.assertRaisesRegex(RuntimeError, "change over the steps"):
+            host._laid_out("m", {"prompt": "a park", "regions": given, "steps": 20}, 512, 512)
+        given["prompts"][0] = "a (cat:1.2)"
+        self.assertIn('"desc":"a cat"', host._laid_out("m", {"prompt": "a park <lora:x:1>", "regions": given, "steps": 20}, 512, 512))
+
+
 class GuidanceTest(unittest.TestCase):
     def test_the_guidance_is_lowered_at_the_end_only(self):
         """[MODEL-217] 3 for 7 in the last share, never under 1, and put back after each step, an error too."""

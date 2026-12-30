@@ -2,6 +2,7 @@ import type { CivitaiItem, CivitaiPicture, FileKind, ModelEntry, Options, SheetR
 import { t } from '@/lib/i18n'
 import { FIT_WORDS, sameLine } from '@/lib/loras'
 import { civitaiNames } from '@/lib/runs'
+import type { Pin } from '@/lib/pins'
 
 /* The Civitai station's own reckoning: the filters as Civitai takes them, the
  * tags of a result from the models index, and an example's settings as a request. */
@@ -56,7 +57,7 @@ export const BASES = ['Illustrious', 'NoobAI', 'SDXL 1.0', 'Pony']
 /** What Civitai filters by, for when its own list cannot be read. */
 export const KNOWN = {
   types: Object.keys(TYPE_WORDS),
-  bases: ['Anima', 'Chroma', 'Ernie', 'Ernie Turbo', 'Flux.1 D', 'Flux.1 S', 'Flux.1 Krea', 'Flux.1 Kontext', 'Flux.2 D', 'Flux.2 Klein 9B', 'Flux.2 Klein 4B', 'HiDream', 'Hunyuan Video', 'Illustrious', 'Krea 2', 'LTXV2', 'Lumina', 'MiniMax H3', 'MiniMax H3 Image', 'MOSS Image', 'NoobAI', 'Pony', 'Pony V7', 'Qwen', 'SD 1.5', 'SD 2.1', 'SDXL 1.0', 'SDXL Hyper', 'SDXL Lightning', 'Wan Video 2.2 I2V-A14B', 'Wan Video 2.2 T2V-A14B', 'ZImageBase', 'ZImageTurbo'],
+  bases: ['Anima', 'Chroma', 'Ernie', 'Ernie Turbo', 'Flux.1 D', 'Flux.1 S', 'Flux.1 Krea', 'Flux.1 Kontext', 'Flux.2 D', 'Flux.2 Klein 9B', 'Flux.2 Klein 4B', 'HiDream', 'Hunyuan Video', 'Ideogram 4.0', 'Ideogram 4.6', 'Illustrious', 'Krea 2', 'LTXV2', 'Lumina', 'MiniMax H3', 'MiniMax H3 Image', 'MOSS Image', 'NoobAI', 'Pony', 'Pony V7', 'Qwen', 'SD 1.5', 'SD 2.1', 'SDXL 1.0', 'SDXL Hyper', 'SDXL Lightning', 'Wan Video 2.2 I2V-A14B', 'Wan Video 2.2 T2V-A14B', 'ZImageBase', 'ZImageTurbo'],
 }
 const bare = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
 /** Of Civitai's bases, those of the loaded checkpoint's architecture. */
@@ -250,10 +251,10 @@ function hostName(given: string, list: string[], names: Record<string, string> |
 const OLD_SCHEDULES = ['Karras', 'Exponential', 'SGM Uniform', 'Polyexponential', 'Simple', 'Uniform', 'Normal', 'Beta']
 
 /** An example's settings as changes of the request, and the notice that says what was taken. */
-export function exampleRequest(settings: CivitaiPicture['settings'], options: Options): { changes: Partial<SheetRequest>; notice: string } {
+export function exampleRequest(settings: CivitaiPicture['settings'], options: Options, left: Pin[] = []): { changes: Partial<SheetRequest>; notice: string } {
   const changes: Partial<SheetRequest> = {}
   const said: string[] = []
-  const left: string[] = []
+  const lost: string[] = []
   if (typeof settings.prompt === 'string') {
     changes.prompt = settings.prompt
     said.push(t('prompt'))
@@ -265,15 +266,15 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
   if (typeof settings.width === 'number' && typeof settings.height === 'number') {
     changes.width = settings.width
     changes.height = settings.height
-    said.push(`${settings.width} × ${settings.height}`)
+    if (!left.includes('size')) said.push(`${settings.width} × ${settings.height}`)
   }
   if (typeof settings.steps === 'number') {
     changes.steps = Math.round(settings.steps)
-    said.push(t('{0} {0|step|steps}', changes.steps))
+    if (!left.includes('steps')) said.push(t('{0} {0|step|steps}', changes.steps))
   }
   if (typeof settings.cfg === 'number') {
     changes.cfg = settings.cfg
-    said.push(`CFG ${settings.cfg}`)
+    if (!left.includes('cfg')) said.push(`CFG ${settings.cfg}`)
   }
   if (typeof settings.guidance === 'number' && settings.guidance > 0) {
     changes.guidance = settings.guidance
@@ -296,21 +297,21 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
     const name = hostName(sampler, options.samplers, options.names?.sampler)
     if (name) {
       changes.sampler = name
-      said.push(sampler)
-    } else left.push(t('Its sampler “{0}” is missing from this engine.', sampler))
+      if (!left.includes('sampler')) said.push(sampler)
+    } else lost.push(t('Its sampler “{0}” is missing from this engine.', sampler))
   }
   if (scheduler) {
     const name = hostName(scheduler, options.schedulers, options.names?.scheduler)
     if (name) {
       changes.scheduler = name
-      said.push(scheduler)
-    } else left.push(t('Its schedule “{0}” is missing from this engine.', scheduler))
+      if (!left.includes('scheduler')) said.push(scheduler)
+    } else lost.push(t('Its schedule “{0}” is missing from this engine.', scheduler))
   }
   if (settings.seed !== undefined) {
     changes.seed = settings.seed
-    said.push(t('seed {0}', settings.seed))
+    if (!left.includes('seed')) said.push(t('seed {0}', settings.seed))
   }
-  const notice = [t('Copied from the example: {0}. Styles and references removed.', said.join(', ') || 'nothing'), ...left.map((line) => `· ${line}`)].join(' ')
+  const notice = [t('Copied from the example: {0}. Styles and references removed.', said.join(', ') || 'nothing'), ...lost.map((line) => `· ${line}`)].join(' ')
   return { changes, notice }
 }
 

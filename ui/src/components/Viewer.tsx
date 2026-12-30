@@ -423,6 +423,7 @@ function Made({ picture, sheet, finished, shown }: { picture: Picture | undefine
     <div className="flex flex-col gap-3 text-sm leading-snug">
       <h2 className="text-sm font-semibold">{t('How it was made')}</h2>
       {words && block(t('Prompt'), <p className="whitespace-pre-wrap break-words">{words}</p>)}
+      {params.caption && block(t('Caption the model read'), <p className="whitespace-pre-wrap break-words">{params.caption}</p>)}
       {cards.length > 0 &&
         block(
           t('Styles, in prompt order'),

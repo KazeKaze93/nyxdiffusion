@@ -516,6 +516,9 @@ class Works(object):
         # A transparent background (LayerDiffuse, SDXL), where the host has its files.
         if given.get("transparent") is True and self.host.transparent():
             request["transparent"] = True
+        # The prompt as it is written: no caption is made of it (Ideogram 4).
+        if given.get("asWritten") is True:
+            request["asWritten"] = True
         # A picture that tiles: its edges wrap round, or its left and right only for a 360°
         # panorama ("across"). The engine checks the checkpoint.
         if given.get("seamless") is True or given.get("seamless") == "across":
@@ -1477,6 +1480,7 @@ class Works(object):
             if finish is not None:
                 saved["finish"] = dict(finish)
             try:
+                self._settings_guard.sure()
                 temp = self._settings_file + ".tmp"
                 with io.open(temp, "w", encoding="utf-8") as handle:
                     handle.write(json.dumps(saved, ensure_ascii=False, indent=2))
@@ -2232,8 +2236,7 @@ class Works(object):
         if job.stop or self.live.end():
             return
         final = self.library.add(self._as_clear(out, source), params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=source)
-        # A finished picture goes on to the next station, and off the tray: nothing is left to do there.
-        # Made again it is being tried: it stays where it is.
+        # A finished picture goes on to the next station. Made again it is being tried: it stays where it is.
         if not job.request.get("sources"):
             self.library.finished(picture_id)
         job.pictures.append(final["id"])
@@ -4353,6 +4356,8 @@ class Works(object):
         request = mesh.clean(body, models[name], refines=self.host.mesh_refines())
         if not request["image"] or self.library.path(request["image"]) is None:
             return 400, {"error": "The picture to make a 3D model of is not in the library any more."}
+        if any(request.get(side) and self.library.path(request[side]) is None for side in mesh.VIEWS):
+            return 400, {"error": "A picture of another side of the object is not in the library any more: choose it again."}
         request["sheet"] = uuid.uuid4().hex
         request["label"] = "3D model"
         count = request.pop("count")
@@ -4364,8 +4369,18 @@ class Works(object):
         image = self.library.open(request["image"])
         if image is None:
             raise RuntimeError("The picture to make a 3D model of is not in the library any more.")
-        mask = self._figure(image)[0] if request.get("cut") else None
-        seen = mesh.prepare(image, mask, family=request["family"])
+        def ready(picture):
+            cut = self._figure(picture)[0] if request.get("cut") else None
+            return cut, mesh.prepare(picture, cut, family=request["family"])
+
+        mask, seen = ready(image)
+        views = {}
+        for side in mesh.VIEWS:
+            if request.get(side):
+                other = self.library.open(request[side])
+                if other is None:
+                    raise RuntimeError("A picture of another side of the object is not in the library any more: choose it again.")
+                views[side] = ready(other)[1]
         for number in range(job.total):
             if job.stop:
                 return
@@ -4373,9 +4388,11 @@ class Works(object):
             params["seed"] = seeds.after(request["seed"], number)
             made = os.path.join(self.library.images, "%s.making.glb" % uuid.uuid4().hex)
             try:
-                shape = self.host.make_mesh(params, seen, made, lambda: job.stop, figure=(image, mask))
+                shape = self.host.make_mesh(params, seen, made, lambda: job.stop, figure=(image, mask), views=views)
                 if shape is None or job.stop:
                     return
+                if shape.get("angle"):
+                    params["angle"] = shape["angle"]
                 record = self.library.add_mesh(made, shape["cover"], params, request["sheet"], shape, mesh.describe(params))
             finally:
                 if os.path.exists(made):

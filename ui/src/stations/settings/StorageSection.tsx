@@ -44,11 +44,14 @@ const LOSES: Partial<Record<StoragePart['id'], string>> = {
   fonts: t('Comics and watermarks that use these fonts will show another one.'),
   backups: t('Without them an earlier state of the library cannot be brought back.'),
   cache: t('They are fetched again when they are wanted.'),
-  small: t('The pictures stay. Their small copies are made again as you look through the library, which is slower the first time.'),
+  small: t('The pictures stay. Their small copies are made again as you look through the library, which is slower the first time. Every picture is read through before, which takes minutes in a large library.'),
   temporary: t('Unfinished files of work that was broken off, and archives already handed out.'),
   checkpoints: t('Without a checkpoint no picture can be generated.'),
   tools: t('The tools that need these models stop working until they are downloaded again.'),
 }
+
+/** Small copies that stayed, for they are all that is left to see of a damaged picture. */
+const unread = (kept: number) => (kept ? ` ${t('{0} small {0|copy|copies} stayed: the {0|picture|pictures} behind {0|it|them} {0|is|are} damaged.', kept)}` : '')
 
 /** The question before a part of the storage is deleted: what, where, how much, and whether it can
  * be had back. Enter and Escape both keep everything. */
@@ -58,11 +61,11 @@ function DeletePart({ part, bin, onClose, onDeleted }: { part: StoragePart; bin:
   const go = async () => {
     setBusy(true)
     try {
-      const { freed, left, first } = await api.deleteStorage(part.id, part.files)
+      const { freed, left, first, kept } = await api.deleteStorage(part)
       useStore.setState(
         left
           ? { notice: '', error: t('{0} {0|file|files} could not be deleted: another program is using them or they are read-only. For example, {1}', left, first ?? '') }
-          : { error: '', notice: recycled ? t('{0} moved to the Recycle Bin.', fileSize(freed)) : t('Freed {0}.', fileSize(freed)), noticeUndo: null },
+          : { error: '', notice: recycled ? t('{0} moved to the Recycle Bin.', fileSize(freed)) : t('Freed {0}.', fileSize(freed)) + unread(kept), noticeUndo: null },
       )
     } catch (error) {
       fail(error)
@@ -89,12 +92,12 @@ function ClearAgain({ parts, onClose, onCleared }: { parts: StoragePart[]; onClo
   const go = async () => {
     setBusy(true)
     try {
-      const { freed, left, first, changed } = await api.clearStorage(Object.fromEntries(parts.map((part) => [part.id, part.files])))
+      const { freed, left, first, kept: damaged, changed } = await api.clearStorage(Object.fromEntries(parts.map((part) => [part.id, part.files])))
       const kept = changed.length ? ` ${t('Some of it changed meanwhile and stayed: look at the sizes and clear it again.')}` : ''
       useStore.setState(
         left
           ? { notice: '', error: t('{0} {0|file|files} could not be deleted: another program is using them or they are read-only. For example, {1}', left, first ?? '') }
-          : { error: '', notice: t('Freed {0}.', fileSize(freed)) + kept, noticeUndo: null },
+          : { error: '', notice: t('Freed {0}.', fileSize(freed)) + unread(damaged) + kept, noticeUndo: null },
       )
     } catch (error) {
       fail(error)

@@ -42,22 +42,23 @@ export const windowBegun = () => {
 }
 
 /** Off: what was kept is forgotten at once. */
-export const chooseRestore = (on: boolean, request: SheetRequest | null, loaded = '') => {
+export const chooseRestore = (on: boolean, request: SheetRequest | null, loaded = '', pins: string[] = []) => {
   try {
     window.localStorage.setItem(ON_KEY, on ? '1' : '0')
-    if (on && request) keepSession(request, loaded)
+    if (on && request) keepSession(request, loaded, pins)
     else window.localStorage.removeItem(KEY)
   } catch {
     // A browser that keeps nothing: every start is a fresh one.
   }
 }
 
-/** `loaded`: the checkpoint an unnamed one stands for now. After the next start another one stands for it. */
-export const keepSession = (request: SheetRequest, loaded = '') => {
+/** `loaded`: the checkpoint an unnamed one stands for now. After the next start another one stands for it.
+ * `pins`: the pinned fields (lib/pins.ts), kept with the values they hold. */
+export const keepSession = (request: SheetRequest, loaded = '', pins: string[] = []) => {
   // A trial of the Merge station and the recipe a form was set from are not the person's own form.
   const { merge: _merge, recipe: _recipe, ...kept } = request
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(kept.model || !loaded ? kept : { ...kept, loaded }))
+    window.localStorage.setItem(KEY, JSON.stringify({ ...kept, ...(kept.model || !loaded ? {} : { loaded }), ...(pins.length ? { pins } : {}) }))
   } catch {
     // No room, or no storage: the last form kept stays.
   }
@@ -93,7 +94,7 @@ export const cardsOf = (kept: Record<string, unknown>): CardRef[] => {
 }
 
 /** The fields that are simply absent while they are off. */
-const EXTRAS = ['regions', 'loras', 'sampling', 'shift', 'guidance', 'prediction', 'switch', 'mix', 'transparent', 'seamless', 'merge'] as const
+const EXTRAS = ['regions', 'loras', 'sampling', 'shift', 'guidance', 'prediction', 'switch', 'mix', 'transparent', 'seamless', 'asWritten', 'merge'] as const
 
 /** A form without them. A start takes its settings from the last batch, and what a person has
  * since taken off must not come back with those. */
@@ -132,6 +133,7 @@ export function restored(kept: Record<string, unknown>, base: SheetRequest, here
   }
   for (const key of ['batch', 'clipSkip'] as const) if (Number.isInteger(kept[key]) && (kept[key] as number) >= 0) request[key] = kept[key] as number
   if (typeof kept.transparent === 'boolean') request.transparent = kept.transparent
+  if (kept.asWritten === true) request.asWritten = true
   if (typeof kept.seamless === 'boolean' || kept.seamless === 'across') request.seamless = kept.seamless
   if (typeof kept.vae === 'string') {
     if (!kept.vae || here.options.vaes?.includes(kept.vae)) request.vae = kept.vae

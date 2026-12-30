@@ -41,13 +41,13 @@ export const PARTS: Record<PlaceName, readonly string[]> = {
   fixTools: ['anatomy', 'text', 'repaint', 'retouch', 'extend', 'redraw', 'instruct', 'light', 'colour', 'adjust', 'frame', 'pixel', 'motion', 'warp', 'face'] satisfies ToolId[],
   compose: ['words', 'negative', 'cards', 'references', 'guides', 'regions', 'prompt'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
-  request: ['model', 'vae', 'width', 'height', 'count', 'batch', 'transparent', 'seamless', 'steps', 'cfg', 'guidance', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'early', 'turbo'],
+  request: ['model', 'vae', 'asWritten', 'width', 'height', 'count', 'batch', 'transparent', 'seamless', 'steps', 'cfg', 'guidance', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'early', 'turbo'],
 }
 /** The groups of the generation settings, in their order. A field moves only inside its group. */
 export type RequestGroup = 'model' | 'picture' | 'sampling' | 'more' | 'speed'
 export const REQUEST_GROUPS: readonly RequestGroup[] = ['model', 'picture', 'sampling', 'more', 'speed']
 export const REQUEST_GROUP: Record<string, RequestGroup> = {
-  model: 'model', vae: 'model',
+  model: 'model', vae: 'model', asWritten: 'model',
   width: 'picture', height: 'picture', count: 'picture', batch: 'picture', transparent: 'picture', seamless: 'picture',
   steps: 'sampling', cfg: 'sampling', guidance: 'sampling', sampler: 'sampling', scheduler: 'sampling', seed: 'sampling', shift: 'sampling', prediction: 'sampling',
   clipSkip: 'more', likeness: 'more', sampling: 'more',

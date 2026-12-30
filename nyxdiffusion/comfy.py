@@ -368,11 +368,11 @@ def _sigma_at(sampling, share):
     return float(sampling.percent_to_sigma(max(0.001, float(share) - 0.01))) if share else None
 
 
-def _v3(node, *inputs):
+def _v3(node, *inputs, **named):
     """What a node of ComfyUI's newer kind (comfy_api IO.ComfyNode) gives for these inputs, run
     the way ComfyUI runs it: on a clone of its class with its hidden inputs (none outside a
     graph, so no progress text on a node), its outputs as a tuple."""
-    made = node.PREPARE_CLASS_CLONE(None).execute(*inputs)
+    made = node.PREPARE_CLASS_CLONE(None).execute(*inputs, **named)
     return getattr(made, "result", made)
 
 
@@ -2099,7 +2099,7 @@ class ComfyHost(Host):
         return self._layer_files() is not None
 
     def sample_settings(self):
-        return {"shifts": dict(SHIFTS), "prediction": True, "guided": list(GUIDED)}
+        return {"shifts": dict(SHIFTS), "prediction": True, "guided": list(GUIDED), "captioned": list(ideogram.CAPTIONED)}
 
     def faces(self):
         # The model's own attention reads the face (_like): SD and SDXL checkpoints, inside ComfyUI.
@@ -3967,7 +3967,7 @@ class ComfyHost(Host):
                     header = tensors_of(folder_paths.get_full_path(kind, name) or "")
                 except Exception:  # not a .safetensors file, or not one whose header can be read
                     continue
-                family = audio.family_of_names(header, checkpoint=kind == "checkpoints")
+                family = audio.family_of(name, header, checkpoint=kind == "checkpoints")
                 if family and name not in found:
                     found[name] = family
         for family, parts in audio.FAMILIES.items():
@@ -4186,6 +4186,11 @@ class ComfyHost(Host):
             # The length the model is told is the length asked, as Stable Audio was trained.
             positive, negative = out(nodes_audio.ConditioningStableAudio.execute(positive, negative, 0.0, seconds))[:2]
             latent = out(nodes_audio.EmptyLatentAudio.execute(seconds, 1))[0]
+        elif parts["graph"] == "stable_audio3":
+            # The length is told by the latent itself.
+            encode = nodes.CLIPTextEncode()
+            positive, negative = encode.encode(clip, request["prompt"])[0], encode.encode(clip, "")[0]
+            latent = out(nodes_audio.EmptyLatentAudio.execute(seconds, 1))[0]
         elif parts["graph"] == "ace_music_flash":
             from comfy_extras import nodes_ace
 
@@ -4200,6 +4205,21 @@ class ComfyHost(Host):
                 plan_mode={"plan_mode": "use supplied plan", "plan": plan}, abc=score))[:2]
             negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
             latent = out(nodes_ace.EmptyAceMusicFlashLatentAudio.execute(length, 1))[0]
+        elif parts["graph"] == "minimax_music3":
+            from comfy_extras import nodes_minimax_music
+
+            # The song is as long as its text encoder wrote it, the length asked at most.
+            positive, length = out(nodes_minimax_music.MiniMaxMusic3TextEncode.execute(clip, request["prompt"], request["lyrics"], int(request["seed"]), seconds, parts["cfg"], 50))[:2]
+            negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
+            latent = out(nodes_minimax_music.EmptyMiniMaxMusic3LatentAudio.execute(length, 1))[0]
+        elif parts["graph"] == "yue2":
+            from comfy_extras import nodes_yue2
+
+            seed, words = int(request["seed"]), (request["prompt"], request["lyrics"])
+            score = out(nodes_yue2.YuE2GenerateABC.execute(clip, *words, seed, "full", 8192))[0]
+            positive, length = out(nodes_yue2.YuE2GenerateMusic.execute(clip, *words, seed, "full", seconds, 1.0, 0.95, 100, 1.2, abc=score))[:2]
+            negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
+            latent = out(nodes_yue2.EmptyYuE2LatentAudio.execute(length, 1))[0]
         else:  # ace_step15
             from comfy_extras import nodes_ace, nodes_model_advanced
 
@@ -4230,7 +4250,8 @@ class ComfyHost(Host):
         guider.set_cfg(parts["cfg"])
         sampler = comfy.samplers.sampler_object(parts["sampler"])
         sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], steps).cpu()
-        samples = comfy.sample.fix_empty_latent_channels(model, latent["samples"])
+        # The node of an empty sound counts its length for the first Stable Audio; without what it says of it a sound of the third is twice as long.
+        samples = comfy.sample.fix_empty_latent_channels(model, latent["samples"], latent.get("downscale_ratio_spacial"), latent.get("downscale_ratio_temporal"))
         noise = nodes_custom_sampler.Noise_RandomNoise(seed).generate_noise({"samples": samples})
         total = max(1, sigmas.shape[-1] - 1)
 
@@ -4265,7 +4286,7 @@ class ComfyHost(Host):
                     header = tensors_of(folder_paths.get_full_path(kind, name) or "")
                 except Exception:
                     continue
-                family = mesh.family_of_names(header, checkpoint=kind == "checkpoints")
+                family = mesh.family_of(name, header, checkpoint=kind == "checkpoints")
                 if family and name not in found:
                     found[name] = family
         return found
@@ -4370,20 +4391,22 @@ class ComfyHost(Host):
                 self._mesh = loaded
         return loaded[1]
 
-    def make_mesh(self, request, image, path, stopped, figure=None):
-        # type: (Dict[str, Any], Image.Image, str, Callable[[], bool], Any) -> Optional[Dict[str, Any]]
+    def make_mesh(self, request, image, path, stopped, figure=None, views=None):
+        # type: (Dict[str, Any], Image.Image, str, Callable[[], bool], Any, Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]
         """One mesh of a request (nyxdiffusion.mesh.clean) from `image` (already as the model
         wants it: mesh.prepare), written to `path` as a .glb: what ComfyUI's own workflow for the
         family does, then the mesh brought down to the faces asked and smoothed. Gives {"cover":
         a picture of it (PIL), "vertices", "faces"}; None when it was stopped. With
         request["refine"], the shape is made finer by Direct3D-V3 (_refined) looking at `figure`,
-        (the picture, the mask of its figure or None), before it is brought down."""
+        (the picture, the mask of its figure or None), before it is brought down. `views`: the other
+        sides of the object for a family that takes them, {"left", "back", "right"}, as `image`.
+        Gives "angle" too where the camera's angle was read off the picture."""
         def work():
-            return self._made_mesh(request, image, path, figure if figure is not None else (image, None))
+            return self._made_mesh(request, image, path, figure if figure is not None else (image, None), views or {})
 
         return self._on_queue(work, stopped)
 
-    def _made_mesh(self, request, image, path, figure):
+    def _made_mesh(self, request, image, path, figure, views):
         import copy
 
         import numpy as np
@@ -4392,9 +4415,13 @@ class ComfyHost(Host):
         from PIL import Image
 
         held = self._mesh_models(request["model"], request["family"])
-        pixels = torch.from_numpy(np.asarray(image.convert("RGB")).astype(np.float32) / 255.0)[None]
+        def tensor(picture):
+            return torch.from_numpy(np.asarray(picture.convert("RGB")).astype(np.float32) / 255.0)[None]
+
+        pixels, angle = tensor(image), None
         if mesh.FAMILIES[request["family"]]["graph"] == "trellis2":
-            shape = self._trellis2(request, held, pixels, figure)
+            seen, angle = self._seen_in_3d(request["family"], held, pixels, dict((side, tensor(one)) for side, one in views.items()))
+            shape = self._trellis2(request, held, seen, figure)
         else:
             shape = self._hunyuan3d(request, held, pixels, figure)
         glb = nodes_save_3d.mesh_item_to_glb_bytes(shape, 0)
@@ -4411,7 +4438,30 @@ class ComfyHost(Host):
             shown.normals = shape.normals @ turn.T.to(shape.normals.dtype)
         seen_from = _v3(post.RenderMesh, shown, "auto", 768, 768, "#202024")[0]
         cover = Image.fromarray((seen_from[0].float().cpu().numpy() * 255.0).round().clip(0, 255).astype(np.uint8), "RGB")
-        return {"cover": cover, "vertices": int(shape.vertices.shape[1]), "faces": int(shape.faces.shape[1])}
+        made = {"cover": cover, "vertices": int(shape.vertices.shape[1]), "faces": int(shape.faces.shape[1])}
+        return dict(made, angle=angle) if angle else made
+
+    def _seen_in_3d(self, family, held, pixels, views):
+        """((positive, negative), angle) of the picture for the stages of TRELLIS.2: as TRELLIS.2 is
+        told it, or as Pixal3D is, by the angle of its camera. The angle is read by MoGe where it is
+        here, else the usual one is taken and None given back; several views have their own."""
+        from comfy_extras import nodes_trellis2 as trellis
+
+        parts = mesh.FAMILIES[family]
+        if parts.get("look") != "pixels":
+            return _v3(trellis.Trellis2Conditioning, held["encoder"], pixels)[:2], None
+        if parts.get("views"):
+            return _v3(trellis.Pixal3DMultiViewConditioning, held["encoder"], parts["angle"], front=pixels, **views)[:2], None
+        angle = None
+        camera = part_named(_files("geometry_estimation"), parts["camera"])
+        if camera is not None:
+            from comfy_extras import nodes_moge
+
+            if "camera" not in held:
+                held["camera"] = _v3(nodes_moge.LoadMoGeModel, camera)[0]
+            geometry = _v3(nodes_moge.MoGeInference, held["camera"], pixels, 9, 0.0, 4, True, True, 3)[0]
+            angle = round(max(1.0, min(170.0, float(_v3(nodes_moge.MoGeGeometryToFOV, geometry, "horizontal", "degrees")[0]))), 2)
+        return _v3(trellis.Pixal3DConditioning, held["encoder"], pixels, angle or parts["angle"])[:2], angle
 
     def _hunyuan3d(self, request, held, pixels, figure):
         """The mesh of ComfyUI's Hunyuan 3D 2.1 template, brought down to the faces asked and smoothed."""
@@ -4432,9 +4482,9 @@ class ComfyHost(Host):
             shape = _v3(post.DecimateMesh, shape, int(request["faces"]), {"placement_mode": "midpoint"})[0]
         return _v3(post.MeshSmoothNormals, shape, 180.0)[0]
 
-    def _trellis2(self, request, held, pixels, figure):
-        """The textured mesh of ComfyUI's TRELLIS.2 template (3d_pixal3d_trellis2_image_to_model,
-        its TRELLIS.2 branch): structure, shape, the shape upsampled and its colours, each with
+    def _trellis2(self, request, held, seen, figure):
+        """The textured mesh of ComfyUI's template for TRELLIS.2 and Pixal3D
+        (3d_pixal3d_trellis2_image_to_model) from the picture as the model was told it: structure, shape, the shape upsampled and its colours, each with
         the template's sampler, steps and CFG; then remeshed, brought down to the faces asked,
         unwrapped, and its colour, metal, roughness, normals and shading baked into textures."""
         import nodes
@@ -4449,7 +4499,7 @@ class ComfyHost(Host):
             model = _v3(nodes_custom_sampler.CFGOverride, held["model"], 1.0, start, 1.0)[0]
             return nodes_model_advanced.RescaleCFG().patch(model, rescale)[0]
 
-        positive, negative = _v3(trellis.Trellis2Conditioning, held["encoder"], pixels)[:2]
+        positive, negative = seen
         structure_model = nodes_model_advanced.ModelSamplingSD3().patch(overridden(0.667, 0.7), 5.0)[0]
         shape_model = overridden(0.769, 0.5)
         empty = _v3(trellis.EmptyTrellis2LatentStructure, 1)[0]
@@ -4736,6 +4786,7 @@ class ComfyHost(Host):
         guidance = params.get("guidance")
         self._guidance = float(guidance) if isinstance(guidance, (int, float)) and not isinstance(guidance, bool) and guidance >= 0 else None
         self._prediction = params.get("prediction") if params.get("prediction") in PREDICTIONS else ""
+        self._as_written = params.get("asWritten") is True
         merge = params.get("merge")
         self._merge = merge if isinstance(merge, dict) else None
 
@@ -5074,6 +5125,8 @@ class ComfyHost(Host):
             model = ideogram.Second(lambda: self._second_of(checkpoint)).apply(model)
         model = self._mixed(model, mix)
         bare = clip
+        if family in ideogram.CAPTIONED and not self._as_written:
+            prompt = self._captioned(checkpoint, bare, prompt, steps)
         model, (positive, negative_c) = self._worded(model, clip, prompt, negative, steps)
         guidance = self.guidance_of(checkpoint, self._guidance)
         if guidance is not None:
@@ -5087,6 +5140,55 @@ class ComfyHost(Host):
                 model = self._krea_look(model, split_loras(prompt)[1])
             positive, negative_c = self._reading(looks, bare, vae, split_loras(prompt)[0], split_loras(negative)[0], positive, negative_c, family)
         return model, vae, positive, negative_c
+
+    _captions = {}  # type: Dict[Tuple[str, str], str]  # (model, words): the caption written of them
+
+    _seen = None  # type: Any  # the piece of a picture, its spot in grey, that the words of a masked pass are for
+
+    _as_written = False  # the request's "asWritten": no caption is written of the prompt (_for_pass)
+
+    def caption_of(self, name, prompt):
+        # type: (str, str) -> Optional[str]
+        """The caption that was written of a prompt for this model, to keep with the picture; None when none was."""
+        words = split_loras(prompt)[0].strip()
+        made = self._captions.get((name, words))
+        return made if made != words else None
+
+    def _laid_out(self, name, request, width, height):
+        # type: (str, Dict[str, Any], int, int) -> str
+        """The caption of a request with regions (ideogram.with_regions)."""
+        from . import prompt_syntax, regions
+
+        given, steps = request["regions"], int(request.get("steps") or 25)
+        prompt = split_loras(str(request.get("prompt") or ""))[0].strip()
+        if any(len(prompt_syntax.ranges(text, steps)) > 1 for text in [prompt] + list(given["prompts"]) if not ideogram.is_caption(text)):
+            raise RuntimeError("Words that change over the steps do not go together with regions on Ideogram 4: remove one of the two.")
+        words = prompt if ideogram.is_caption(prompt) else ideogram.bare(prompt_syntax._plain(prompt))
+        places = ideogram.boxes(regions.hard_masks(given, max(1, width // 8), max(1, height // 8)))
+        caption = None if self._as_written else self.caption_of(name, prompt)
+        return ideogram.with_regions(words, caption, [ideogram.bare(prompt_syntax._plain(text)) for text in given["prompts"]], places)
+
+    def _captioned(self, name, clip, prompt, steps):
+        # type: (str, Any, str, int) -> str
+        """The prompt with its plain words written out as a caption (ideogram.write_caption), its LoRA tags kept.
+        Words that are a caption, change over the steps or give none stay as they are, and so do all of them with
+        the request's "asWritten"."""
+        from . import prompt_syntax
+
+        words = split_loras(prompt)[0].strip()
+        if not words or ideogram.is_caption(words) or len(prompt_syntax.ranges(words, steps)) > 1:
+            return prompt
+        if self._seen is not None:  # a spot in a picture: its own each time, not kept
+            made = ideogram.write_caption(clip, ideogram.bare(prompt_syntax._plain(words)), self._seen)
+            tags = " ".join(re.findall(r"<[^<>]+>", prompt))
+            return " ".join(one for one in (made or words, tags) if one)
+        if (name, words) not in self._captions:
+            made = ideogram.write_caption(clip, ideogram.bare(prompt_syntax._plain(words)))
+            if len(self._captions) > 200:
+                self._captions.clear()
+            self._captions[(name, words)] = made or words
+        tags = " ".join(re.findall(r"<[^<>]+>", prompt))
+        return " ".join(one for one in (self._captions[(name, words)], tags) if one)
 
     def _second_of(self, name):
         # type: (str) -> Any
@@ -5194,6 +5296,8 @@ class ComfyHost(Host):
         if family:
             if wanted:
                 raise RuntimeError("A LoRA for one region works on UNet models (SDXL and the like) for now, not on %s." % family)
+            if family in ideogram.CAPTIONED:  # its own way to lay a picture out: no attention is touched
+                return model, conditioning(self._laid_out(name, request, width, height)), negative
             return self._joint_regional(family, model, positive, negative, given, width, height, conditioning)
 
         def encoded(text, found=None):
@@ -5758,13 +5862,20 @@ class ComfyHost(Host):
 
         from .tools.anatomy import passes as P
 
-        model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
+        piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur), size_step(self.family(self._checkpoint_for(checkpoint))))
+        if self.family(self._checkpoint_for(checkpoint)) in ideogram.CAPTIONED and strength >= ideogram.SEEN_FROM:
+            grey = piece[:, :, :3].copy()
+            grey[mask > 127] = 128
+            self._seen = torch.from_numpy(grey.astype(np.float32) / 255.0)[None]
+        try:
+            model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
+        finally:
+            self._seen = None
         if self.family(self._checkpoint_for(checkpoint)) in READING_FAMILIES:
             looks = None  # read with the words
         if settings.get("sampling"):
             model = sampling.apply(model, settings["sampling"], node=self._node, empty=lambda: self._empty(checkpoint),
                                    helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(checkpoint)), cfg=settings.get("cfg"))
-        piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur), size_step(self.family(self._checkpoint_for(checkpoint))))
         x0, y0, width, height = box
         self.live.box(x0, y0, width, height, image.shape[1], image.shape[0])
         fit = (piece.shape[1], piece.shape[0])  # the piece's own size: a square, or a rectangle for a long area
@@ -6486,6 +6597,15 @@ class ComfyHost(Host):
                 params.pop("guidance", None)
                 if guidance is not None:
                     params["guidance"] = guidance  # what it was made with, the model's own said too
+                params.pop("caption", None)
+                caption = None
+                if self.family(made[1]) in ideogram.CAPTIONED:
+                    if request.get("regions"):
+                        caption = self._laid_out(made[1], request, int(params["width"]), int(params["height"]))
+                    elif not request.get("asWritten"):
+                        caption = self.caption_of(made[1], str(request.get("prompt") or ""))
+                if caption:
+                    params["caption"] = caption  # what the model read in place of the prompt
                 step = size_step(self.family(made[1]))
                 if step > 8:  # what it was made at, when the size asked for fell between two cells
                     params["width"], params["height"] = int(params["width"]) // step * step, int(params["height"]) // step * step

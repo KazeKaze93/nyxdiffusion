@@ -129,6 +129,7 @@ class ModelNotes(object):
         return self._notes
 
     def _save(self):
+        self._lock.sure()
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         temporary = self.path + ".tmp"
         with open(temporary, "w", encoding="utf-8") as target:

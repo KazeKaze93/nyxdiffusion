@@ -45,6 +45,9 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'speech-moss': { title: t('Say a text aloud: 17 languages, a free licence'), about: t('The voice of a recording speaks 17 languages at 48 kHz, Russian among them; without a recording the model picks a voice. For cards with 16 GB and more.') },
   'speech-breeze': { title: t('Say a text aloud: a described or recorded voice'), about: t('English and Chinese, in a voice described in words or that of a recording. Not for commercial use.') },
   'speech-words': { title: t('Subtitles from speech'), about: t('Writes down what is said in a video or a sound, with the time of each word. 30 languages. For Video › Edit video and for voice samples.') },
+  'sound-stable': { title: t('Sounds and music by words'), about: t('Stable Audio 3, two small models: sounds, and music without a voice, up to 2 minutes, in a second or two. Companies earning over a million dollars a year need a licence of their own.') },
+  'song-minimax': { title: t('Songs: MiniMax Music 3'), about: t('Songs of up to 5 minutes from a description and their words. Companies earning over 20 million dollars a year need a licence of their own.') },
+  'song-yue': { title: t('Songs: YuE2'), about: t('Songs of up to 6 minutes in English and Chinese, composed as a score first. It always sings, music without a voice is not for it. Not for commercial use.') },
   'sound-effects': { title: t('Sounds by words'), about: t('Audio › Sounds and music: rain, steps, a door, up to 30 seconds. Told in English or Chinese.') },
   'video-words': { title: t('Video from words'), about: t('Wan 2.2 14B: 5-second videos without sound, with fast LoRAs for drafts.') },
   'video-picture': { title: t('Video from a picture'), about: t('Wan 2.2 14B: starts on your picture, ends on it, or goes from one to another. With fast LoRAs for drafts.') },
@@ -56,6 +59,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'video-control': { title: t('Video that follows a video'), about: t('Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or starts and ends on your pictures. To put a person from a picture into a video, take the 14B model.') },
   'video-larger': { title: t('Enlarge a video ×2'), about: t('For Video › Enlarge video: every frame twice as large and sharper, without flicker between frames.') },
   'video-larger-4': { title: t('Enlarge a video ×4'), about: t('For Video › Enlarge video: small videos four times as large.') },
+  'mesh-pixal': { title: t('3D model with colours'), about: t('Pixal3D: the shape and its colours, close to the picture, and the cut of its background.') },
   'mesh-picture': { title: t('3D model from a picture'), about: t('Hunyuan 3D 2.1: the shape of an object from one picture of it, without colours, and the cut of its background. The licence does not cover the EU, the UK and South Korea.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
   photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
@@ -66,6 +70,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'flux3-klein': { title: t('FLUX.3 klein: pictures from words, and changes to them'), about: t('Draws and also edits: give it a picture and say what to change. Lifelike or drawn, with English lettering. The licence limits commercial use.') },
   chroma: { title: t('Chroma: pictures from words'), about: t('Photographed, painted or drawn, by a model with a free licence. Takes a negative prompt, and draws better with one.') },
   ernie: { title: t('ERNIE-Image Turbo: pictures from words'), about: t('A picture in 8 steps, photographed or drawn, strong at posters and long lettering in English and Chinese. Free licence.') },
+  ideogram: { title: t('Ideogram 4: pictures from words'), about: t('Lettering, posters and photographs, laid out exactly. Its own filter refuses some prompts, harmless ones too, with a grey picture. Not for commercial use.') },
   'qwen-image': { title: t('Qwen-Image 2512: pictures from words'), about: t('Follows long descriptions closely, lifelike or drawn, with English and Chinese lettering. Slow: 50 steps, or 4 to 8 with a Lightning LoRA.') },
   'h3-image': { title: t('MiniMax H3 Image: large pictures'), about: t('Pictures of 2048 × 2048 in 6 steps, also from up to three reference images. The licence does not cover the EU, the UK, South Korea and the USA.') },
   'krea-raw': { title: t('Krea 2 Raw: the model before Turbo'), about: t('Takes a CFG and a negative prompt, and LoRAs trained on it. Slower: 28 to 52 steps, or 8 with the Turbo LoRA.') },
@@ -84,7 +89,7 @@ export const SPEECH_KITS = ['speech', 'speech-supertonic', 'speech-omnivoice', '
 export const VIDEO_KITS = ['video-words', 'video-picture', 'video-ltx'] as const satisfies readonly KitId[]
 
 /** The model offered in the 3D station while there is none. */
-export const MESH_KITS = ['mesh-picture'] as const satisfies readonly KitId[]
+export const MESH_KITS = ['mesh-picture', 'mesh-pixal'] as const satisfies readonly KitId[]
 
 /** The models offered while there is none, in this order (Compose, Starters). */
 export const STARTERS = ['anime', 'photo', 'krea', 'edit', 'light'] as const satisfies readonly KitId[]
@@ -106,6 +111,7 @@ export const KIT_PROMPTS: Partial<Record<KitId, string>> = {
   'flux3-klein': t('Describe the picture in plain English and in detail: a few words give a plain picture. Lettering goes in quotation marks. A negative prompt does nothing.'),
   chroma: t('Describe the picture in plain English, in detail, and say whether it is a photograph, a painting or a drawing. Lettering goes in quotation marks. A negative prompt works and helps: low quality, blurry, deformed.'),
   ernie: t('Describe the picture in plain words, in detail, in English or Chinese: a few words give a plain picture. Lettering goes in quotation marks. A negative prompt does nothing.'),
+  ideogram: t('Describe the picture in plain words: the text encoder writes them out as the detailed caption the model reads. Lettering goes in quotation marks. A caption in JSON goes in as it is. A negative prompt does nothing.'),
   'qwen-image': t('Describe the picture in plain words, in detail, in English or Chinese. Lettering goes in quotation marks. A negative prompt works.'),
   'h3-image': t('Describe the picture in plain words, in detail. Lettering goes in quotation marks. A negative prompt does nothing.'),
   edit: t('Say in plain words what to draw, or what to change in a picture. Lettering may come out wrong. A negative prompt does nothing.'),

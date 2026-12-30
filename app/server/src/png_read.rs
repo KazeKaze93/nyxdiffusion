@@ -189,6 +189,24 @@ pub fn texts_of(data: &[u8]) -> Option<(Texts, usize)> {
     Some((texts, start))
 }
 
+/// Whether a PNG is as it was written, to its end: the sum of every part of it is right. Readers pass
+/// over a wrong one, and show what they make of the rest.
+pub fn sound(data: &[u8]) -> bool {
+    let Some(mut left) = data.strip_prefix(b"\x89PNG\r\n\x1a\n") else { return false };
+    while let Some((length, rest)) = left.split_first_chunk::<4>() {
+        let Some((part, rest)) = rest.split_at_checked((u32::from_be_bytes(*length) as usize).saturating_add(4)) else { return false };
+        let Some((sum, rest)) = rest.split_first_chunk::<4>() else { return false };
+        if crc32fast::hash(part) != u32::from_be_bytes(*sum) {
+            return false;
+        }
+        if part.starts_with(b"IEND") {
+            return true;
+        }
+        left = rest;
+    }
+    false
+}
+
 /// The PNG with one more text, before its picture: as tEXt where Latin-1 holds it, else as iTXt, as
 /// `pictures::png` writes them. None for what is no PNG.
 pub fn with_text(data: &[u8], key: &str, value: &str) -> Option<Vec<u8>> {

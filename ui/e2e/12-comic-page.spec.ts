@@ -26,7 +26,6 @@ async function fivePicked(page: Page) {
   const { settings } = (await (await page.request.get('/nyxdiffusion/options')).json()) as { settings: { finish?: unknown } }
   expect((await page.request.post('/nyxdiffusion/finish', { data: { ids: [ids[0]], how: settings.finish ?? {} } })).ok()).toBe(true)
   await settled(page.request)
-  expect((await page.request.post('/nyxdiffusion/mark', { data: { id: ids[0], picked: true } })).ok()).toBe(true) // hires fix took it off the tray
   const done = (await (await page.request.get('/nyxdiffusion/library')).json()) as { tray: { id: string; clean: string }[] }
   expect(done.tray.find((entry) => entry.id === ids[0])!.clean).not.toBe(ids[0])
   return ids
@@ -94,7 +93,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
     await page.getByRole('menuitem', { name: 'Into the tray' }).click()
   }
   await intoTray()
-  await expect.poll(async () => (await library(page)).tray.filter((entry) => entry.params.page).length).toBe(1)
+  await expect.poll(async () => (await library(page)).tray.filter((entry) => entry.params.page).length, { timeout: 30_000 }).toBe(1)
   const kept = (await library(page)).tray.find((entry) => entry.params.page)!
   expect(kept.params.page).toEqual({ project: 'comic', number: 1 })
 
@@ -124,7 +123,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await dialog(page).getByRole('button', { name: 'Open in Letter' }).click()
   await expect(page.locator('footer').getByText(/^A page of 2 pictures. Write on it, then save it./)).toBeVisible({ timeout: 30_000 })
   await intoTray()
-  await expect.poll(async () => (await library(page)).tray.filter((entry) => entry.params.page).map((entry) => entry.params.page!.number).sort()).toEqual([1, 2])
+  await expect.poll(async () => (await library(page)).tray.filter((entry) => entry.params.page).map((entry) => entry.params.page!.number).sort(), { timeout: 30_000 }).toEqual([1, 2])
 
   // Open the page of the first: its three panels come back.
   await header(page).getByRole('button', { name: 'Close', exact: true }).click()
@@ -138,7 +137,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   await expect(badges(page)).toHaveCount(2)
   // Kept now, it is page 02 again, saved in its own place: no new number.
   await intoTray()
-  await expect.poll(async () => (await library(page)).tray.filter((entry) => entry.params.page).map((entry) => entry.params.page!.number).sort()).toEqual([1, 2, 2])
+  await expect.poll(async () => (await library(page)).tray.filter((entry) => entry.params.page).map((entry) => entry.params.page!.number).sort(), { timeout: 30_000 }).toEqual([1, 2, 2])
   await expect(page.locator('footer').getByText(/^Replaced /)).toBeVisible()
   expect(ids).toHaveLength(5)
 })

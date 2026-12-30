@@ -6,9 +6,12 @@ caption: caption() makes one of a plain prompt, and one that is written by hand 
 import json
 import math
 import os
+import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 FAMILY = "ideogram4"
+# The families whose text encoder writes a caption of a prompt in plain words.
+CAPTIONED = (FAMILY,)
 KEY = "sampler_calc_cond_batch_function"
 # The last share of the noise is drawn with less guidance, as its template: 3 where the whole has 7.
 LATE = (0.7, 3.0 / 7.0)
@@ -149,3 +152,102 @@ def is_caption(text):
         return isinstance(json.loads(text), dict)
     except ValueError:
         return False
+
+
+def bare(text):
+    # type: (str) -> str
+    """Words without their weights, "(cat:1.2)" as "cat": in a caption they would be lettering."""
+    before = None
+    while text != before:
+        before, text = text, re.sub(r"\(([^()]*):\s*-?\d*\.?\d+\s*\)", r"\1", text)
+    return text
+
+
+# Of a region, left free on each side of its box. Boxes that touch split the picture into panels, and with 0.08 there
+# were frames round them and people twice: tried on two seeds and a grid of four.
+MARGIN = 0.03
+
+
+def boxes(shapes):
+    # type: (Any) -> List[List[int]]
+    """The box of each region, as captions give one: top, left, bottom, right in thousandths of the frame. `shapes`:
+    a tensor (regions, height, width), true where the region is. One that is nowhere has the whole frame."""
+    found = []
+    for shape in shapes:
+        sides = []
+        for along in (shape.any(1), shape.any(0)):
+            places = along.nonzero().flatten().tolist() or [0, len(along) - 1]
+            first, last = places[0] / float(len(along)), (places[-1] + 1) / float(len(along))
+            free = (last - first) * MARGIN
+            sides.append((int(round((first + free) * 1000)), int(round((last - free) * 1000))))
+        found.append([sides[0][0], sides[1][0], sides[0][1], sides[1][1]])
+    return found
+
+
+def with_regions(words, caption, prompts, places):
+    # type: (str, Optional[str], Sequence[str], Sequence[Sequence[int]]) -> str
+    """The caption of a picture whose parts have words of their own: each an object with its box, as the models were
+    taught to lay a picture out. Of `caption`, the one written of the prompt's `words`, the place and the lettering
+    stay and its own guesses at the subjects do not; a caption the user wrote stays whole."""
+    own = is_caption(words)
+    made = json.loads(words) if own else json.loads(caption) if caption and is_caption(caption) else {}
+    parts = made.get("compositional_deconstruction")
+    parts = dict(parts) if isinstance(parts, dict) else {}
+    kept = [one for one in parts.get("elements") or [] if own or (isinstance(one, dict) and one.get("type") == "text")] if isinstance(parts.get("elements"), list) else []
+    mine = [{"type": "obj", "bbox": list(place), "desc": text.strip()} for text, place in zip(prompts, places) if text.strip()]
+    if not own:
+        made["high_level_description"] = words or ", ".join(one["desc"] for one in mine)
+    made["compositional_deconstruction"] = dict(parts, background=parts.get("background") or ("" if own else words), elements=mine + kept)
+    return json.dumps(made, ensure_ascii=False, separators=(",", ":"))
+
+
+# What the text encoder, a model that can also write, is told to make of a prompt in plain words. The two models
+# were taught on such captions alone: a short prompt as it is often gives their own grey "blocked" picture, a
+# harmless one too.
+ASKED = """You turn a request for a picture into one JSON object, the caption an image model reads. Answer with the JSON alone, on one line:
+{"high_level_description":"...","style_description":{"aesthetics":"...","lighting":"...","medium":"...","art_style":"..."},"compositional_deconstruction":{"background":"...","elements":[{"type":"obj","desc":"..."},{"type":"text","text":"...","desc":"..."}]}}
+high_level_description: one or two sentences with the medium or style (photograph, watercolor, anime drawing, poster), the subject and the mood. It begins with the shot and the medium the request asks for; where it names no shot, one that shows the subject large, filling most of the frame (close-up, upper body or full-length, a wide view for a landscape).
+style_description: a few words each for mood and colors, light, medium and style, as the request has them.
+background: the place, the light and the air, without the subjects.
+elements: one entry for each subject or thing of its own, from the most important on: how it looks, what it does, where it stands in the frame and how much of the frame it fills. Lettering is an entry of type text: its exact characters in "text", in the language of the request, the font, color and place in "desc". No lettering that was not asked for.
+Everything the request says stays, with its colors, numbers, names and style, and nothing is changed into something else. Add only what a picture needs and the request leaves open. Write the descriptions in English."""
+# The same for a spot that is painted anew: the encoder sees the piece it is cut out with.
+ASKED_SEEN = ASKED + """
+Here the picture exists already and is shown to you, with one spot of it painted over in flat grey. The request says what is to be in that spot. Write the caption of the finished picture as a whole: what is seen around the spot now, as it is, and in place of the grey what the request asks for, as a natural part of the scene, in its light and its style. The grey is never mentioned."""
+MOST = 1500  # tokens of a caption
+SEEN_FROM = 0.7  # the strength from which a spot is drawn anew more than touched up
+STYLE = ("aesthetics", "lighting", "medium", "art_style")
+
+
+def read_caption(answer):
+    # type: (str) -> Optional[str]
+    """The caption in what the text encoder answered, with its parts in the order the models know; None without one."""
+    start = str(answer or "").find("{")
+    try:
+        found = json.JSONDecoder().raw_decode(answer[start:])[0] if start >= 0 else None
+    except ValueError:
+        return None
+    parts = found.get("compositional_deconstruction") if isinstance(found, dict) else None
+    if not isinstance(parts, dict) or not isinstance(parts.get("elements"), list) or not found.get("high_level_description"):
+        return None
+    elements = [dict((key, one[key]) for key in ("type", "text", "desc") if isinstance(one.get(key), str))
+                for one in parts["elements"] if isinstance(one, dict) and one.get("type") in ("obj", "text")]
+    if not elements:
+        return None
+    made = {"high_level_description": str(found["high_level_description"])}  # type: Dict[str, Any]
+    style = found.get("style_description")
+    style = dict((key, style[key]) for key in STYLE if isinstance(style.get(key), str) and style[key].strip()) if isinstance(style, dict) else {}
+    if style:
+        made["style_description"] = style
+    made["compositional_deconstruction"] = {"background": str(parts.get("background") or ""), "elements": elements}
+    return json.dumps(made, ensure_ascii=False, separators=(",", ":"))
+
+
+def write_caption(clip, words, seen=None):
+    # type: (Any, str, Any) -> Optional[str]
+    """The caption the text encoder writes of a prompt in plain words, the same for the same words; None when it
+    writes none (it declined, or the answer was cut). `seen`: a picture (1, height, width, 3) in 0..1 with a grey
+    spot, which the words are for."""
+    shown = {} if seen is None else {"images": [seen]}
+    tokens = clip.tokenize(words, system_prompt=ASKED if seen is None else ASKED_SEEN, min_length=1, **shown)
+    return read_caption(clip.decode(clip.generate(tokens, do_sample=False, max_length=MOST)).strip())

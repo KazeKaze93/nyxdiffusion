@@ -11,8 +11,8 @@ use regex::Regex;
 use rusqlite::params;
 use serde_json::{json, Map, Value};
 
-use super::{newest_first, medium_of, picture_file, stays, truthy, whole, Library, Rec, State, Trouble};
-use crate::lockfile::Held;
+use super::{newest_first, medium_of, next_rev, picture_file, stays, truthy, whole, Library, Rec, State, Trouble};
+use crate::lockfile::{LONG, PATIENCE};
 use crate::pictures::{self, Pixels};
 use crate::py;
 
@@ -28,6 +28,16 @@ const UPSERT: &str = "INSERT INTO records (id, seq, sheet, created, kind, parent
      seq=excluded.seq, sheet=excluded.sheet, created=excluded.created, kind=excluded.kind, parent=excluded.parent, \
      medium=excluded.medium, picked=excluded.picked, rejected=excluded.rejected, station=excluded.station, \
      gone=excluded.gone, body=excluded.body, rev=excluded.rev";
+
+/// Where a test ends the program in the middle of a write (NYXD_DIE_AT: the step's name).
+#[cfg(test)]
+fn stop_here(step: &str) {
+    if std::env::var("NYXD_DIE_AT").is_ok_and(|at| at == step) {
+        std::process::exit(77);
+    }
+}
+#[cfg(not(test))]
+fn stop_here(_step: &str) {}
 
 /// A picture to keep: its colours, and its alpha channel when it has one (kept in its PNG).
 pub struct Made {
@@ -252,15 +262,91 @@ pub(super) fn files_of(folder: &Path, id: &str) -> Vec<std::path::PathBuf> {
     ]
 }
 
-fn remove_files(folder: &Path, id: &str) {
+/// Whether none of a record's files is there any more, the picture itself first: while another program
+/// holds that one, the others stay too.
+fn remove_files(folder: &Path, id: &str) -> bool {
+    let picture = picture_file(folder, id, false);
+    let mut clear = true;
     for path in files_of(folder, id) {
-        let _ = std::fs::remove_file(path);
+        let gone = match std::fs::remove_file(&path) {
+            Ok(()) => true,
+            Err(why) => why.kind() == std::io::ErrorKind::NotFound,
+        };
+        if !gone && path == picture {
+            return false;
+        }
+        clear &= gone;
+    }
+    clear
+}
+
+/// A file just written beside put in its place; one another program holds is asked for again, for up to 2 s.
+fn put_in_place(fresh: &Path, place: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(fresh, place) {
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied && tries < 100 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            done => return done,
+        }
     }
 }
 
 /// `_write`: the PNG (with its alpha channel when it has one) and its small JPEG, on white.
 fn write_files(folder: &Path, id: &str, made: &Made, texts: &[(&str, &str)]) -> std::io::Result<()> {
     std::fs::create_dir_all(folder.join("images"))?;
+    let (png, thumb) = files_made(made, texts);
+    std::fs::write(picture_file(folder, id, false), png)?;
+    std::fs::write(picture_file(folder, id, true), thumb)
+}
+
+/// The files of a picture replaced by `with`, the small copy first: written beside and put in their places,
+/// so that each is whole at any moment. When one cannot be, both are as they were. Gives what they were.
+fn replace_files(folder: &Path, id: &str, with: [&[u8]; 2]) -> std::io::Result<[Option<Vec<u8>>; 2]> {
+    let places = [true, false].map(|small| picture_file(folder, id, small));
+    let before = places.clone().map(|place| std::fs::read(place).ok());
+    let fresh = places.clone().map(|place| place.with_extension(format!("{}.tmp", token())));
+    let mut put = 0;
+    let done = fresh.iter().zip(with).try_for_each(|(fresh, data)| {
+        let mut file = std::fs::File::create(fresh)?;
+        std::io::Write::write_all(&mut file, data)?;
+        file.sync_all()
+    }).and_then(|()| {
+        fresh.iter().zip(&places).try_for_each(|(fresh, place)| {
+            put_in_place(fresh, place)?;
+            put += 1;
+            stop_here("replaced");
+            Ok(())
+        })
+    });
+    if let Err(error) = done {
+        for fresh in &fresh {
+            let _ = std::fs::remove_file(fresh);
+        }
+        if put > 0 {
+            put_files_back(folder, id, &before);
+        }
+        return Err(error);
+    }
+    Ok(before)
+}
+
+/// The files as `replace_files` found them.
+fn put_files_back(folder: &Path, id: &str, before: &[Option<Vec<u8>>; 2]) {
+    for (small, data) in [true, false].into_iter().zip(before) {
+        let place = picture_file(folder, id, small);
+        let Some(data) = data else { continue };
+        let fresh = place.with_extension(format!("{}.tmp", token()));
+        if let Err(error) = std::fs::write(&fresh, data).and_then(|()| put_in_place(&fresh, &place)) {
+            let _ = std::fs::remove_file(&fresh);
+            eprintln!("{} could not be put back: {error}", place.display());
+        }
+    }
+}
+
+fn files_made(made: &Made, texts: &[(&str, &str)]) -> (Vec<u8>, Vec<u8>) {
     let rgb = &made.rgb;
     let png = match &made.alpha {
         Some(alpha) => {
@@ -273,13 +359,23 @@ fn write_files(folder: &Path, id: &str, made: &Made, texts: &[(&str, &str)]) -> 
         }
         None => pictures::png(rgb, texts),
     };
-    std::fs::write(picture_file(folder, id, false), png)?;
     let base = match &made.alpha {
         Some(alpha) => pictures::on_white(rgb, alpha),
         None => rgb.clone(),
     };
     let thumb = pictures::thumbnail(&base, THUMB_SIDE);
-    std::fs::write(picture_file(folder, id, true), pictures::jpeg(&thumb, THUMB_QUALITY))
+    (png, pictures::jpeg(&thumb, THUMB_QUALITY))
+}
+
+/// Whether the film, the sound or the 3D model itself is gone, whatever is left of its cover.
+fn main_gone(folder: &Path, id: &str, medium: &str) -> bool {
+    let ending = match medium {
+        "film" => "mp4",
+        "sound" => "flac",
+        "mesh" => "glb",
+        _ => return false,
+    };
+    !folder.join("images").join(format!("{id}.{ending}")).is_file()
 }
 
 /// Whether a picture's small copy can be made from it: a whole PNG, by its first and last bytes.
@@ -351,8 +447,7 @@ fn page_of(rec: &Rec) -> Option<(&str, i64)> {
 pub(super) fn save(state: &mut State, rows: Vec<(String, i64, Map<String, Value>)>, dropped: &[String]) -> Result<(), Trouble> {
     let db = state.db.as_mut().expect("open while a question is answered");
     let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    transaction.execute("UPDATE counter SET rev = rev + 1", [])?;
-    let rev: i64 = transaction.query_row("SELECT rev FROM counter", [], |row| row.get(0))?;
+    let rev = next_rev(&transaction, state.rev)?;
     for (id, seq, record) in &rows {
         upsert(&transaction, id, *seq, record, rev)?;
     }
@@ -360,9 +455,7 @@ pub(super) fn save(state: &mut State, rows: Vec<(String, i64, Map<String, Value>
         transaction.execute("DELETE FROM records WHERE id = ?1", [id])?;
     }
     transaction.commit()?;
-    if rev == state.rev + 1 {
-        state.rev = rev;
-    }
+    state.rev = rev;
     for id in dropped {
         state.drop_id(id);
     }
@@ -397,22 +490,90 @@ fn older<'a>(state: &'a State, folder: &Path, kept: usize, pinned: &str) -> Vec<
         .collect()
 }
 
-/// `_prune`: the drafts outside the kept sheets (storage::kept_sheets) lose their files and are
-/// marked gone. What a job that waits or runs was asked for with (`needed`: a picture, or the batch it
+/// In the record of a picture being thrown away, from the moment it is marked gone until its files are:
+/// {"drop": its row goes too, "early": it was shown half-way}, as nyxdiffusion/library.py has it. A program
+/// that died between is made good by `sweep`.
+pub(super) const LEAVING: &str = "leaving";
+
+type Row = (String, i64, Map<String, Value>);
+
+fn leaving(id: &str, rec: &Rec, drop: bool) -> Row {
+    let mut record = whole(rec);
+    let early = truthy(record.shift_remove("early").as_ref());
+    record.insert("gone".into(), Value::Bool(true));
+    record.insert(LEAVING.into(), json!({"drop": drop, "early": early}));
+    (id.to_string(), rec.seq, record)
+}
+
+/// The files of what is marked as leaving, deleted: called after the save that marked it, so that a save
+/// that failed has cost nothing. A draft whose picture cannot be deleted now, or that a job took meanwhile,
+/// is of the library again; the next pruning comes to it. `again`: marked in an earlier run, which died
+/// before the files went: a draft whose picture is there is of the library again.
+fn clear(state: &mut State, folder: &Path, rows: Vec<Row>, needed: &HashSet<String>, again: bool) {
+    let (mut changed, mut dropped) = (Vec::new(), Vec::new());
+    for (id, seq, mut record) in rows {
+        let how = record.get(LEAVING).cloned().unwrap_or(Value::Null);
+        let (drop, picture) = (how["drop"] == true, picture_file(folder, &id, false));
+        let wanted = needed.contains(&id) || record.get("sheet").and_then(Value::as_str).is_some_and(|sheet| needed.contains(sheet));
+        let clear = (drop || !(again && picture.is_file() || wanted)) && remove_files(folder, &id);
+        stop_here("cleared");
+        if clear && drop {
+            dropped.push(id);
+            continue;
+        }
+        if !clear {
+            if drop || !picture.is_file() {
+                continue; // something of it is left: once more another time
+            }
+            record.shift_remove("gone");
+            if how["early"] == true {
+                record.insert("early".into(), json!(true));
+            }
+        }
+        record.shift_remove(LEAVING);
+        changed.push((id, seq, record));
+    }
+    if changed.is_empty() && dropped.is_empty() {
+        return;
+    }
+    if let Err(error) = save(state, changed, &dropped) {
+        // What this was called for is saved; `sweep` goes on from here.
+        eprintln!("The library could not note what was thrown away: {error:?}");
+    }
+}
+
+/// What an earlier run marked as leaving and did not come to, or could not delete.
+fn sweep(state: &mut State, folder: &Path, needed: &HashSet<String>) -> Result<(), Trouble> {
+    let ids: Vec<(String, i64)> = state.in_order().filter(|(_, rec)| rec.leaving).map(|(id, rec)| (id.clone(), rec.seq)).collect();
+    let mut rows = Vec::new();
+    for (id, seq) in ids {
+        let body: String = state.db().query_row("SELECT body FROM records WHERE id = ?1", [&id], |row| row.get(0))?;
+        if let Ok(Value::Object(record)) = serde_json::from_str(&body) {
+            rows.push((id, seq, record));
+        }
+    }
+    clear(state, folder, rows, needed, true);
+    Ok(())
+}
+
+/// `_prune`: the drafts outside the kept sheets (storage::kept_sheets) marked as leaving; their files
+/// go by `clear` once that is saved. What a job that waits or runs was asked for with (`needed`: a picture, or the batch it
 /// adds to) is left for a later time.
-fn pruned(state: &State, folder: &Path, needed: &HashSet<String>) -> Vec<(String, i64, Map<String, Value>)> {
+fn pruned(state: &State, folder: &Path, needed: &HashSet<String>) -> Vec<Row> {
     let Some(kept) = crate::storage::kept_sheets(folder) else { return Vec::new() };
     older(state, folder, kept, &crate::storage::pinned(folder))
         .into_iter()
         .filter(|(id, rec)| !needed.contains(*id) && !rec.sheet.as_str().is_some_and(|sheet| needed.contains(sheet)))
-        .map(|(id, rec)| {
-            remove_files(folder, id);
-            let mut record = whole(rec);
-            record.shift_remove("early");
-            record.insert("gone".into(), Value::Bool(true));
-            (id.clone(), rec.seq, record)
-        })
+        .map(|(id, rec)| leaving(id, rec, false))
         .collect()
+}
+
+/// The files of these, and of what an earlier pruning could not delete.
+fn sweep_after(state: &mut State, folder: &Path, thrown: Vec<Row>, needed: &HashSet<String>) {
+    clear(state, folder, thrown, needed, false);
+    if let Err(error) = sweep(state, folder, needed) {
+        eprintln!("What was thrown away before could not be looked at: {error:?}");
+    }
 }
 
 /// The version that stands for a picture, and whether it was put on top just now.
@@ -508,14 +669,15 @@ impl Library {
     /// size is the new one, it is no longer early; its place in the order stays. None for a
     /// picture that is not there.
     pub fn carried_on(&self, id: &str, made: &Made, took: Option<f64>, card_of: CardOf) -> Result<Option<Map<String, Value>>, Trouble> {
-        let _held = Held::take(self.folder.join("library.db.lock"));
+        let _held = self.hold(LONG)?;
         let done = self.with(|state| {
             let Some(rec) = state.live(id) else { return Ok(None) };
             let seq = rec.seq;
             let mut record = whole(rec);
             let params = record.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
             let (text, mine) = words_of(&params, "", (made.rgb.width, made.rgb.height), card_of);
-            write_files(&self.folder, id, made, &texts_of(&text, &mine)).map_err(|error| Trouble::Database(error.to_string()))?;
+            let (png, thumb) = files_made(made, &texts_of(&text, &mine));
+            let before = replace_files(&self.folder, id, [&thumb, &png]).map_err(|error| Trouble::Database(error.to_string()))?;
             record.insert("width".into(), json!(made.rgb.width));
             record.insert("height".into(), json!(made.rgb.height));
             if let Some(took) = took {
@@ -523,7 +685,12 @@ impl Library {
                 record.insert("took".into(), json!(py::round_to(before + took, 1)));
             }
             record.shift_remove("early");
-            save(state, vec![(id.to_string(), seq, record.clone())], &[])?;
+            if let Err(error) = save(state, vec![(id.to_string(), seq, record.clone())], &[]) {
+                // Half-way still, by its record: so are its files, and it can be carried on again.
+                put_files_back(&self.folder, id, &before);
+                return Err(error);
+            }
+            stop_here("saved");
             Ok(Some(record))
         })?;
         if done.is_some() {
@@ -566,8 +733,8 @@ impl Library {
         if let Some(took) = keep.took {
             record.insert("took".into(), json!(took));
         }
-        let _held = Held::take(self.folder.join("library.db.lock"));
-        let added = self.with(|state| {
+        let held = self.hold(LONG);
+        let added = if let Err(busy) = held { Err(busy) } else { self.with(|state| {
             if kind != "draft" {
                 record.insert("from".into(), json!(checked_from(state, keep.made_from, keep.parent)));
             }
@@ -575,11 +742,16 @@ impl Library {
             let new_sheet = kind == "draft" && !state.in_order().any(|(_, rec)| rec.sheet == sheet);
             let seq = next_seq(state)?;
             state.put(id.clone(), Rec::of(seq, record.clone()));
-            let mut rows = if new_sheet { pruned(state, &self.folder, &self.needed()) } else { Vec::new() };
-            rows.insert(0, (id.clone(), seq, record.clone()));
+            let thrown = if new_sheet { pruned(state, &self.folder, &self.needed()) } else { Vec::new() };
+            let rows = std::iter::once((id.clone(), seq, record.clone())).chain(thrown.iter().cloned()).collect();
             save(state, rows, &[])?;
+            stop_here("saved");
+            if new_sheet {
+                let needed = self.needed();
+                sweep_after(state, &self.folder, thrown, &needed);
+            }
             Ok(record.clone())
-        });
+        }) };
         if added.is_err() {
             remove_files(&self.folder, &id);
         }
@@ -620,7 +792,7 @@ impl Library {
     /// `Library.promote`: a variant chosen becomes the newest final of its parent; the other
     /// variants of that parent are thrown away. None when it is not a variant of that parent.
     pub fn promote(&self, variant: &str, parent: &str) -> Result<Option<Map<String, Value>>, Trouble> {
-        let _held = Held::take(self.folder.join("library.db.lock"));
+        let _held = self.hold(PATIENCE)?;
         self.with(|state| {
             let Some(rec) = state.live(variant) else { return Ok(None) };
             if rec.kind != "variant" || rec.parent != parent {
@@ -631,13 +803,12 @@ impl Library {
             let seq = next_seq(state)?;
             let dropped: Vec<String> = state
                 .in_order()
-                .filter(|(id, rec)| id.as_str() != variant && rec.kind == "variant" && rec.parent == parent)
+                .filter(|(id, rec)| id.as_str() != variant && rec.kind == "variant" && rec.parent == parent && !rec.gone)
                 .map(|(id, _)| id.clone())
                 .collect();
-            for id in &dropped {
-                remove_files(&self.folder, id);
-            }
-            save(state, vec![(variant.to_string(), seq, record.clone())], &dropped)?;
+            let thrown: Vec<Row> = dropped.iter().filter_map(|id| state.get(id).map(|rec| leaving(id, rec, true))).collect();
+            save(state, std::iter::once((variant.to_string(), seq, record.clone())).chain(thrown.iter().cloned()).collect(), &[])?;
+            clear(state, &self.folder, thrown, &HashSet::new(), false);
             Ok(Some(record))
         })
     }
@@ -646,7 +817,7 @@ impl Library {
     /// stood on top stays a version. `id` is the picture itself or any version of it. The newest
     /// version is answered as it is, with false. None when it is not there, or a variant.
     pub fn make_current(&self, id: &str) -> Result<Option<Current>, Trouble> {
-        let _held = Held::take(self.folder.join("library.db.lock"));
+        let _held = self.hold(PATIENCE)?;
         let copied = token();
         let done = self.with(|state| {
             let (Some(rec), Some((draft, listed))) = (state.live(id), super::versions(state, id)) else { return Ok(None) };
@@ -698,12 +869,13 @@ impl Library {
         if known.is_empty() {
             return Ok(());
         }
-        let _held = Held::take(self.folder.join("library.db.lock"));
+        // Their files are deleted already: this waits longer to be noted.
+        let _held = self.hold(LONG)?;
         self.with(|state| {
             let rows: Vec<(String, i64, Map<String, Value>)> = known
                 .iter()
-                .filter(|id| !picture_file(&self.folder, id, false).is_file())
                 .filter_map(|id| state.live(id).map(|rec| (id, rec)))
+                .filter(|(id, rec)| !picture_file(&self.folder, id, false).is_file() || main_gone(&self.folder, id, rec.medium))
                 .map(|(id, rec)| {
                     let mut record = whole(rec);
                     let early = record.shift_remove("early").unwrap_or(Value::Null);
@@ -717,10 +889,18 @@ impl Library {
         })
     }
 
+    /// At the first question after a start: what an earlier run was throwing away, brought to its end.
+    pub fn clear_up(&self) -> Result<(), Trouble> {
+        if !self.with(|state| Ok(state.in_order().any(|(_, rec)| rec.leaving)))? {
+            return Ok(());
+        }
+        let _held = self.hold(PATIENCE)?;
+        self.with(|state| sweep(state, &self.folder, &self.needed()))
+    }
+
     /// What `forget` marked gone and the user has put back from the Recycle Bin: of the library again,
     /// picked as it was. Drafts deleted by themselves are not in the bin and stay gone.
     pub fn come_back(&self) -> Result<(), Trouble> {
-        type Row = (String, i64, Map<String, Value>);
         let found = |state: &State| -> Result<Vec<Row>, Trouble> {
             let mut asked = state.db().prepare("SELECT id, seq, body FROM records WHERE gone = 1 AND body LIKE '%\"binned\"%'")?;
             let rows = asked.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)))?.collect::<Result<Vec<_>, _>>()?;
@@ -744,42 +924,10 @@ impl Library {
         if self.with(|state| Ok(found(state)?.is_empty()))? {
             return Ok(());
         }
-        let _held = Held::take(self.folder.join("library.db.lock"));
+        let _held = self.hold(PATIENCE)?;
         self.with(|state| {
             let rows = found(state)?;
             save(state, rows, &[])
-        })
-    }
-
-    /// The pictures kept from a page of a comic (params["page"]).
-    pub fn of_page(&self, comic: &str, number: i64) -> Result<Vec<String>, Trouble> {
-        self.with(|state| Ok(state.in_order().filter(|(_, rec)| page_of(rec) == Some((comic, number))).map(|(id, _)| id.clone()).collect()))
-    }
-
-    /// The pictures kept from pages of a comic after the pages were numbered anew: `moved` old to
-    /// new, None for a page that is gone; `back` the pictures of a page that came back.
-    pub fn renumber_pages(&self, comic: &str, moved: &std::collections::BTreeMap<i64, Option<i64>>, back: Option<(i64, &[String])>) -> Result<(), Trouble> {
-        let _held = Held::take(self.folder.join("library.db.lock"));
-        self.with(|state| {
-            let rows: Vec<(String, i64, Map<String, Value>)> = state
-                .in_order()
-                .filter_map(|(id, rec)| {
-                    let next = match back {
-                        Some((number, ids)) if ids.contains(id) => Some(number),
-                        _ => {
-                            let (named, number) = page_of(rec)?;
-                            if named != comic {
-                                return None;
-                            }
-                            *moved.get(&number)?
-                        }
-                    };
-                    let mut record = whole(rec);
-                    record.get_mut("params")?.as_object_mut()?.insert("page".into(), json!({"project": comic, "number": next}));
-                    Some((id.clone(), rec.seq, record))
-                })
-                .collect();
-            if rows.is_empty() { Ok(()) } else { save(state, rows, &[]) }
         })
     }
 
@@ -790,7 +938,7 @@ impl Library {
 
     /// These pictures are of these pages of `comic` from now on; None for a page that is gone.
     pub fn link_pages(&self, comic: &str, pictures: &[(String, Option<i64>)]) -> Result<(), Trouble> {
-        let _held = Held::take(self.folder.join("library.db.lock"));
+        let _held = self.hold(PATIENCE)?;
         self.with(|state| {
             let rows: Vec<(String, i64, Map<String, Value>)> = pictures
                 .iter()
@@ -808,7 +956,7 @@ impl Library {
     /// `Library.take_back`: delete a version of a picture while it is still its newest one;
     /// says whether it did.
     pub fn take_back(&self, version: &str, parent: &str) -> Result<bool, Trouble> {
-        let _held = Held::take(self.folder.join("library.db.lock"));
+        let _held = self.hold(PATIENCE)?;
         self.with(|state| {
             let Some(rec) = state.live(version) else { return Ok(false) };
             if rec.kind != "final" || rec.parent != parent {
@@ -818,8 +966,10 @@ impl Library {
             if newest.as_deref() != Some(version) {
                 return Ok(false);
             }
-            remove_files(&self.folder, version);
-            save(state, Vec::new(), &[version.to_string()])?;
+            let thrown = vec![leaving(version, rec, true)];
+            save(state, thrown.clone(), &[])?;
+            stop_here("saved");
+            clear(state, &self.folder, thrown, &HashSet::new(), false);
             Ok(true)
         })
     }

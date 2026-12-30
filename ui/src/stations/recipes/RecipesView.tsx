@@ -1,28 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookOpen, Check, ChevronRight, Ellipsis, TriangleAlert } from 'lucide-react'
+import { BookOpen, Check, ChevronRight, Ellipsis, Pin, TriangleAlert } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
-import { Button } from '@/components/ui/button'
+import { Button, FOCUS } from '@/components/ui/button'
 import { Select } from '@/components/ui/controls'
 import { EmptyState } from '@/components/ui/empty'
 import { CardName, useCardMarks } from '@/components/CardMark'
-import { FIELD, Labeled } from '@/components/Sheet'
 import { DISABLED } from '@/components/Shell'
 import { modelFile } from '@/lib/captions'
+import { MOST_PINNED, pinRecipe, pinsFull, usePinnedRecipes } from '@/lib/pinnedRecipes'
 import { RECIPE_PARTS } from '@/lib/recipeParts'
-import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { Recipe, RecipePart } from '@/types'
-import { axisSet } from '@/lib/axes'
 import { contents, FILE_WORDS, isHere, type Content } from './contents'
 import { ExamplePicture } from './parts'
 import { RecipeHandout } from './RecipeHandout'
+import { RecipeFields, useRecipeDraft } from './SaveRecipe'
 import { storedLanguage, t } from '@/lib/i18n'
-
-const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 const NO_STEPS: { name: string }[] = []
 const NO_MODELS: string[] = []
@@ -85,8 +81,28 @@ function UseParts({ recipe, held }: { recipe: Recipe; held: Content[] }) {
   )
 }
 
+/** Puts the recipe into the row of Generate, or takes it off; as many as the row has room for. */
+function PinToGenerate({ recipe }: { recipe: Recipe }) {
+  const pinned = usePinnedRecipes()
+  const on = pinned.some((one) => one.id === recipe.id)
+  const full = !on && pinned.length >= MOST_PINNED
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      disabled={full}
+      aria-label={t('Pin to Generate')}
+      title={full ? pinsFull() : on ? t('Pinned to Generate. Press to unpin.') : t('Pin to Generate')}
+      onClick={() => pinRecipe(recipe.id, !on)}
+      className={cn('flex size-[30px] shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-auto disabled:cursor-not-allowed disabled:bg-transparent disabled:text-disabled-foreground', FOCUS, on && 'text-chosen hover:text-chosen')}
+    >
+      <Pin className={cn('size-4', on && 'fill-current')} aria-hidden />
+    </button>
+  )
+}
+
 /** The columns of the table; a small window keeps one picture and leaves the checkpoint to the unfolded row. */
-const COLUMNS = 'grid grid-cols-[1.75rem_11.75rem_minmax(8rem,1.2fr)_minmax(6rem,1fr)_minmax(8rem,1.2fr)_9rem] items-center gap-x-4 px-4 max-xl:grid-cols-[1.75rem_2.75rem_minmax(0,1.2fr)_minmax(0,1fr)_9rem] max-xl:gap-x-2.5'
+const COLUMNS = 'grid grid-cols-[1.75rem_11.75rem_minmax(8rem,1.2fr)_minmax(6rem,1fr)_minmax(8rem,1.2fr)_10.75rem] items-center gap-x-4 px-4 max-xl:grid-cols-[1.75rem_2.75rem_minmax(0,1.2fr)_minmax(0,1fr)_10.75rem] max-xl:gap-x-2.5'
 
 /** A recipe as a row of the table; unfolded, everything it holds and which of it to take. */
 function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boolean; open: boolean; onOpen: (open: boolean) => void }) {
@@ -185,6 +201,7 @@ function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boo
             className="h-8 rounded-md bg-foreground px-3 text-sm font-semibold text-[hsl(var(--canvas))] outline-none hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           >
             {t('Use')}</button>
+          <PinToGenerate recipe={recipe} />
           <Popover.Root open={menu} onOpenChange={setMenu}>
             <Popover.Trigger asChild>
               <button type="button" aria-label={t('More for this recipe')} title={t('More for this recipe')} className="flex size-[30px] items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
@@ -303,17 +320,9 @@ let lastOpen = ''
 /** Recipes: the way of working kept as files, to use again and to hand to others. */
 export function RecipesView() {
   const recipes = useStore((state) => state.recipes)
-  const request = useStore((state) => state.request)
-  const finish = useStore((state) => state.finish)
-  const axisX = useStore((state) => state.axisX)
-  const axisY = useStore((state) => state.axisY)
-  const axisZ = useStore((state) => state.axisZ)
-  const detail = useStore((state) => state.options?.detail ?? NO_STEPS)
-  const { saveRecipe, openRecipe } = useStore.getState()
-  const [name, setName] = useState('')
-  const [note, setNote] = useState('')
-  // What is left out of the recipe; the axes until asked for, as they are another station's.
-  const [left, setLeft] = useState<RecipePart[]>(['axes'])
+  const { openRecipe } = useStore.getState()
+  const draft = useRecipeDraft()
+  const { worthIt } = draft
   const [open, setOpenNow] = useState(lastOpen)
   const file = useRef<HTMLInputElement>(null)
   const setOpen = (id: string) => {
@@ -339,28 +348,9 @@ export function RecipesView() {
     void useStore.getState().loadRecipes()
   }, [])
 
-  if (!request) return null
-  const hasAxes = [axisX, axisY, axisZ].some(axisSet)
-  // The form's request names its cards only; the recipe will hold them whole. Their titles are
-  // read off their names, as the packs read them, so both panels say `Neon Night`.
-  const now = contents({
-    request: { ...request, cards: request.cards.map((card) => ({ ...card, title: cardTitle(card.name), category: '', description: '', prompt: '', negative: '' })) },
-    finish: finish ?? undefined,
-    axes: hasAxes ? { x: axisX, y: axisY, z: axisZ } : undefined,
-  }, detail)
-  const parts = now.map((one) => one.part).filter((part) => !left.includes(part))
-  const worthIt = parts.length > 0 && (!!request.prompt.trim() || request.cards.length > 0 || !!request.loras?.length)
-  const saving = useRef(false)
   const save = async () => {
-    // A double click is one recipe.
-    if (saving.current) return
-    saving.current = true
     awaited.current = true
-    const kept = await saveRecipe(name.trim() || t('Recipe'), note, parts).finally(() => (saving.current = false))
-    if (kept) {
-      setName('')
-      setNote('')
-    }
+    await draft.save()
   }
   const pickFile = () => file.current?.click()
 
@@ -368,28 +358,7 @@ export function RecipesView() {
     <div className="flex min-h-0 min-w-0 flex-1">
       <aside className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
         <h2 className="text-sm font-medium">{t('Save the current settings')}</h2>
-        <Labeled label={t('Name')}>
-          {(id) => (
-            <input id={id} className={FIELD} value={name} maxLength={80} placeholder={t('e.g. {0}', t('Park in a coat'))} onChange={(event) => setName(event.target.value)} />
-          )}
-        </Labeled>
-        <Labeled label={t('Note')} hint={t('For whoever opens the recipe: what it is for, what to change')}>
-          {(id) => <textarea id={id} rows={2} className={AREA} value={note} maxLength={600} onChange={(event) => setNote(event.target.value)} />}
-        </Labeled>
-        <fieldset className="flex flex-col gap-2 rounded-[6px] border bg-background p-2.5">
-          <legend className="px-1 text-xs text-muted-foreground">{t('What it holds')}</legend>
-          {now.map(({ part, label, text }) => (
-            <label key={part} className="flex cursor-pointer items-start gap-2 text-xs">
-              <input type="checkbox" aria-label={label} className="mt-0.5" checked={!left.includes(part)} onChange={(event) => setLeft(event.target.checked ? left.filter((one) => one !== part) : [...left, part])} />
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium">{label}</span>
-                <span className="line-clamp-2 break-words text-muted-foreground" title={text}>
-                  {text}
-                </span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
+        <RecipeFields draft={draft} />
         <hr />
         <input
           ref={file}

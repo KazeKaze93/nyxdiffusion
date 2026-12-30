@@ -52,7 +52,7 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 - Night shift: the queue works until the hour you set and gives the card up while you play (*trial first*)
 
 ## Models
-- Pictures: Ideogram 4 and FLUX.2 dev
+- Pictures: FLUX.2 dev
 - Video: LTX-2.3 and SCAIL-2, besides those under "Video and sound"
 - Sound: Stable Audio 3, MiniMax Music 3, YuE2
 - 3D: Pixal3D
