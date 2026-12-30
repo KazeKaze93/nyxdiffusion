@@ -131,6 +131,17 @@ FAMILIES = {
                      "fast": None, "fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": False, "motion": True,
                      "sampler": "lcm", "scheduler": "simple", "cfg": 1.0, "shift": 5.0, "negative": WAN_NEGATIVE,
                      "defaults": {"steps": 10, "fast_steps": 10, "seconds": 5.0, "width": 480, "height": 864}},
+    # SCAIL-2 (Wan 2.1 14B): a picture's character moved as somebody in a film moves, or put into the
+    # film in their place. As ComfyUI's template "video_wan21_scail2_character_replacement": pieces of
+    # 81 frames that share 5, euler/simple, shift 5, 40 steps with CFG 5, or 6 without it with lightx2v's
+    # Wan 2.1 i2v LoRA at 0.8; SAM 3.1 finds who is who, the DPO LoRA goes on where it is on disk.
+    "scail2": {"graph": "scail2", "tell": [("patch_embedding_mask.weight", "patch_embedding_pose.weight", "img_emb.proj.0.weight")], "side": 32,
+               "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
+               "clip_vision": ("clip_vision_h",), "tracker": ("sam3.1",), "always_lora": ("scail_2_dpo",),
+               "fast": ("lightx2v", "i2v"), "fast_not": ("wan2.2", "wan22"), "fast_sampling": {"cfg": 1.0}, "fast_weight": 0.8,
+               "fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": False, "motion": True, "replaces": True,
+               "sampler": "euler", "scheduler": "simple", "cfg": 5.0, "shift": 5.0, "negative": "",
+               "defaults": {"steps": 40, "fast_steps": 6, "seconds": 5.0, "width": 480, "height": 864}},
     # Wan 2.1 image to video (14B, 480p or 720p): 36 channels in and CLIP vision features of the
     # picture. With a voice it talks: InfiniteTalk (a model patch) moves the lips, face and body
     # to the voice, at 25 frames a second as ComfyUI's template "video_wan2_1_infinitetalk" runs
@@ -238,6 +249,7 @@ LONGEST_ENLARGED = 3840  # the longest side of an enlarged film, in pixels
 SMOOTH_STEPS = (2, 3, 4)
 MOST_SMOOTHED = 1500
 MAX_TEXT = 4000
+MAX_WHO = 200  # letters of who in the film is meant (SCAIL-2)
 # How a film follows another one (Wan VACE): what is read from each of its frames and given to the
 # model; "film" gives the frames as they are, for one that is a control film already.
 FOLLOWED = ("pose", "depth", "lines", "film")
@@ -245,7 +257,7 @@ MOST_WEIGHT = 10         # of a LoRA, either way
 # What the LoRAs of each family are made for, as the index of the models says it.
 LORA_LINES = {"minimax_h3": "MiniMax H3", "wan22_5b": "Wan 2.2 5B", "ltxv": "LTX-Video", "ltx25": "LTX-2", "ltx23": "LTX-2", "ltx23_full": "LTX-2",
               "hunyuan15_t2v": "HunyuanVideo 1.5", "hunyuan15_t2v_cfg": "HunyuanVideo 1.5", "hunyuan15_i2v": "HunyuanVideo 1.5", "hunyuan15_i2v_step": "HunyuanVideo 1.5",
-              "wan_vace": "Wan 14B", "wan_vace_small": "Wan 1.3B", "wan_animate2": "Wan 14B", "wan_i2v": "Wan 14B", "wan_flf2v": "Wan 14B", "wan_s2v": "Wan 14B", "wan22_t2v": "Wan 14B", "wan22_i2v": "Wan 14B"}
+              "wan_vace": "Wan 14B", "wan_vace_small": "Wan 1.3B", "wan_animate2": "Wan 14B", "scail2": "Wan 14B", "wan_i2v": "Wan 14B", "wan_flf2v": "Wan 14B", "wan_s2v": "Wan 14B", "wan22_t2v": "Wan 14B", "wan22_i2v": "Wan 14B"}
 # The sizes offered, as ComfyUI's templates name them: (label, width, height). Each is a
 # multiple of 32 on both sides, which every family here takes.
 SIZES = [
@@ -265,7 +277,7 @@ WAN_NOT_YET = [
     ("control_adapter.conv.weight", "Wan Camera Control"),
     ("audio_proj.audio_proj_glob_1.layer.bias", "HuMo"),
     ("face_adapter.fuser_blocks.0.k_norm.weight", "Wan Animate"),
-    ("patch_embedding_mask.weight", "SCAIL 2"),
+    ("patch_embedding_mask.weight", ""),  # SCAIL-2, made here, has the tensor of the line below too
     ("patch_embedding_pose.weight", "SCAIL"),
     ("patch_embedding_global.weight", "WanDancer"),
 ]
@@ -472,6 +484,12 @@ def line_of(family, header=None):
     return LORA_LINES.get(family, "")
 
 
+def is_sam3(header):
+    # type: (Any) -> bool
+    """Whether a file is SAM 3, which finds and follows things by words: a helper, no model that draws."""
+    return isinstance(header, dict) and "detector.backbone.language_backbone.encoder.ln_final.weight" in header
+
+
 def _wan_shape(header):
     # type: (Any) -> Tuple[Any, List[int]]
     """(what gives the shape of a tensor or None, that of the patches) of a Wan model's header;
@@ -631,7 +649,8 @@ def family_of_names(names, checkpoint=False):
     only the families whose models are checkpoints; else only the others."""
     shapes = names if isinstance(names, dict) else {}
     present = set(names)
-    if any(name == one or name.endswith("." + one) for name in present for one in [RELAY] + [one for one, _called in WAN_NOT_YET]):
+    own = next((called for one, called in [(RELAY, "RelayVSR")] + WAN_NOT_YET if any(name == one or name.endswith("." + one) for name in present)), "")
+    if own:
         return None
     # A file may say what it is in its metadata (ComfyUI reads {"config": {"transformer": {"model_type"}}}).
     told = ""
@@ -740,6 +759,11 @@ def clean(body, family, seed=None):
             request[key] = [round(max(0.0, min(1.0, float(one))), 3) for one in at]
     if parts.get("follows") and request["motion_from"]:
         request["follow"] = body["follow"] if body.get("follow") in FOLLOWED else FOLLOWED[0]
+    if parts.get("replaces"):
+        request["replace"] = body.get("replace") is True
+        who = str(body.get("who") or "").strip()[:MAX_WHO]
+        if who:
+            request["who"] = who
     if parts.get("reference") and body.get("reference"):
         request["reference"] = str(body["reference"])
     if parts.get("sound"):
@@ -833,6 +857,18 @@ def fit_to_motion(request, frames, fps):
     request["fps"] = int(round(fps)) if abs(fps - round(fps)) < 1e-6 else fps
     request["frames"] = count
     request["seconds"] = round(count / fps, 2)
+
+
+def pieces_of(total, piece, shared):
+    # type: (int, int, int) -> List[int]
+    """How long each piece of a film of `total` frames (4k + 1) is, when a piece has `piece` frames at
+    most and all but the first begin with the last `shared` of the one before."""
+    lengths, made = [], 0
+    while made < total:
+        length = min(piece, total - made + (shared if made else 0))
+        lengths.append(length)
+        made += length - (shared if made else 0)
+    return lengths
 
 
 def fit_to_followed(request, seconds):
@@ -992,6 +1028,12 @@ def describe(request):
         settings.append(("Slow motion" if smoothed.get("slow") else "Smoothed", "x%s frames by %s" % (smoothed.get("times"), smoothed.get("model"))))
     if request.get("follow"):
         settings.append(("Follows", "%s of %s" % (request["follow"], request.get("motion_from"))))
+    if "replace" in request:
+        settings.append(("Character", "in the place of the person in %s" % request.get("motion_from") if request["replace"] else "moves as in %s" % request.get("motion_from")))
+    if request.get("helper_lora"):
+        settings.append(("LoRA of the model's makers", request["helper_lora"]))
+    if request.get("who"):
+        settings.append(("Who in the video", request["who"]))
     if request.get("unseen"):
         settings.append(("Frames with nobody seen", "%d of %d" % (request["unseen"], request.get("frames") or 0)))
     if request.get("reference"):
@@ -1066,7 +1108,7 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
         families[family] = {"fps": parts["fps"], "grid": list(parts["grid"]), "sound": bool(parts.get("sound")), "firstFrame": bool(parts.get("first_frame")),
-                            "lastFrame": bool(parts.get("last_frame")), "motion": bool(parts.get("motion")),
+                            "lastFrame": bool(parts.get("last_frame")), "motion": bool(parts.get("motion")), "replaces": bool(parts.get("replaces")),
                             "talk": bool(parts.get("talk") or parts.get("sound_driven")) and family in set(talking),
                             # Wan S2V makes nothing without a voice.
                             "voiceNeeded": bool(parts.get("sound_driven")), "talkFps": parts.get("talk_fps") or parts["fps"],

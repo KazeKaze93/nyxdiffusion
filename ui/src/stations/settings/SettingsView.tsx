@@ -14,7 +14,7 @@ import { FIXED, LAYOUTS, PARTS, REQUEST_GROUP, REQUEST_GROUPS, REQUEST_PRESETS, 
 import { LAYOUT_WORDS, nowLayout, rememberLayout, takeLayout } from '@/lib/takeLayout'
 import { cn } from '@/lib/utils'
 import { useSayPlace } from '@/lib/headerPlace'
-import { useStore } from '@/store'
+import { START_LAST, startOf, useStore } from '@/store'
 import type { SavedSetup, Setup } from '@/types'
 import { ConnectionSection } from './ConnectionSection'
 import { DeveloperSection } from './DeveloperSection'
@@ -129,16 +129,12 @@ function PartList({ place, parts, only, absent, waits }: { place: PlaceName; par
 function StationsSection() {
   const setup = useStore((state) => state.options?.setup)
   const canMerge = useStore((state) => !!state.options?.merge?.can)
-  const setSetup = useStore((state) => state.setSetup)
   const parts = arranged('stations', setup)
-  const named = names()
   const groups: [Group, string, string][] = [
     ['path', t('Main stations'), ''],
     ['beside', t('More tools'), ''],
     ['side', t('Library and management'), ''],
   ]
-  const starts = parts.filter((part) => !part.hidden && part.id !== 'fix' && part.id !== 'letter').map((part) => part.id)
-  const start = setup?.start && starts.includes(setup.start) ? setup.start : 'last'
   return (
     <div className="flex flex-col gap-5">
       {groups.map(([group, title, hint]) => (
@@ -153,24 +149,6 @@ function StationsSection() {
           />
         </section>
       ))}
-      <Labeled label={t('Open on')} hint={t('The station the page shows when it opens')}>
-        {(id) => (
-          <Select
-            id={id}
-            className="w-64"
-            value={start}
-            options={['last', ...starts]}
-            renderOption={(option) => (option === 'last' ? t('The one it was left on') : named[option]?.[0] ?? option)}
-            onValueChange={(value) => {
-              const base = setup ?? { kind: 'nyxdiffusion-setup' as const, version: 1, name: '', note: '', known: [], places: {} }
-              const next = { ...base }
-              if (value === 'last') delete next.start
-              else next.start = value
-              void setSetup(next)
-            }}
-          />
-        )}
-      </Labeled>
       <AddonStationsPart />
     </div>
   )
@@ -411,7 +389,7 @@ function SetupsSection() {
     void useStore.getState().loadSetups()
   }, [])
   const now = nowLayout(setup, saved)
-  const start = setup?.start ? (names()[setup.start]?.[0] ?? setup.start) : t('the station it was left on')
+  const start = startOf(setup)
   return (
     <div className="flex flex-col gap-7">
       <section className="flex flex-col gap-2">
@@ -472,8 +450,8 @@ function SetupsSection() {
           ))}
           <li className="flex items-center gap-3 py-1.5">
             <span className="w-44 shrink-0 text-sm">{t('Opens on')}</span>
-            <span className="min-w-0 flex-1 text-xs text-muted-foreground">{start}</span>
-            <button type="button" aria-label={t('Change: {0}', t('Opens on'))} className={SMALL_OUTLINE} onClick={() => useStore.getState().showSettings('stations')}>
+            <span className="min-w-0 flex-1 text-xs text-muted-foreground">{start === START_LAST ? t('The last one open') : (names()[start]?.[0] ?? start)}</span>
+            <button type="button" aria-label={t('Change: {0}', t('Opens on'))} className={SMALL_OUTLINE} onClick={() => useStore.getState().showSettings('look', '[data-setting="opens"]')}>
               {t('Change')}</button>
           </li>
         </ul>

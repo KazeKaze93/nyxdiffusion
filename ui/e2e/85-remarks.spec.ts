@@ -240,10 +240,12 @@ test('[UI-016] a layout of one’s own: what was changed is said, saved under a 
   await expect(page.locator('main')).toContainText('In use: Standard')
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Stations', exact: true }).click()
   await page.getByRole('switch', { name: 'Show Statistics' }).click()
+  // Two of them: another file may have left a layout without the Statistics alone.
+  await page.getByRole('switch', { name: 'Show Recipes' }).click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Layouts', exact: true }).click()
   await expect(page.locator('main')).toContainText('In use: Standard · changed')
   await page.getByRole('button', { name: 'Save as a new layout' }).click()
-  await page.getByLabel('Name', { exact: true }).fill('My own desk')
+  await page.getByLabel('Name', { exact: true }).first().fill('My own desk')
   await page.getByRole('button', { name: 'Save the layout' }).click()
   await expect(page.locator('main')).toContainText('In use: My own desk')
   await expect(page.locator('main')).not.toContainText('· changed')
