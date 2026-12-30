@@ -279,6 +279,24 @@ async function hub(page: Page, id: string, files: [string, number, string][]) {
   return page.getByRole('complementary', { name: 'The model on Hugging Face' })
 }
 
+test('[MODEL-227] Hugging Face: of many models none is advised, switches and rows of Downloads are told apart by the file', async ({ page }) => {
+  const job = (file: string) => ({ id: file, state: 'running', source: 'huggingface', name: 'Comfy-Org/SeedVR2', model: 'Comfy-Org/SeedVR2', version: null, kind: 'diffusion_models', file, size: 100, received: 10, speed: 1, error: '' })
+  await page.route('**/nyxdiffusion/civitai/downloads', async (route: Route) => {
+    const body = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...body, jobs: [job('seedvr2_3b_fp16.safetensors'), job('seedvr2_7b_fp16.safetensors')] } })
+  })
+  const kinds = ['3b', '3b_sharp', '7b', '7b_sharp'].flatMap((name): [string, number, string][] => [[`seedvr2_${name}_fp16.safetensors`, 6, 'diffusion_models'], [`seedvr2_${name}_fp8.safetensors`, 3, 'diffusion_models']])
+  const side = await hub(page, 'Comfy-Org/SeedVR2', [...kinds, ['one_vae.safetensors', 0.5, 'vae'], ['other_vae.safetensors', 0.5, 'vae']])
+  await expect(side.getByRole('region', { name: 'Model files' }).getByRole('listitem')).toHaveCount(8)
+  await expect(side.getByText(/^Take this one/)).toHaveCount(0)
+  await expect(side.getByRole('switch', { name: 'one_vae: comes with it' })).toBeVisible()
+  await expect(side.getByRole('switch', { name: 'other_vae: comes with it' })).toBeVisible()
+  await page.getByRole('button', { name: /^Downloads/ }).first().click()
+  const rows = page.getByRole('list', { name: 'Downloads' }).getByRole('listitem')
+  await expect(rows.filter({ hasText: 'seedvr2_3b_fp16.safetensors' })).toHaveCount(1)
+  await expect(rows.filter({ hasText: 'seedvr2_7b_fp16.safetensors' })).toHaveCount(1)
+})
+
 test('[MODEL-083] Hugging Face: a family that is not put together says so in the place of Fits, and can still be downloaded', async ({ page }) => {
   const side = await hub(page, 'black-forest-labs/FLUX.2-dev', [['flux2-dev.safetensors', 6, 'diffusion_models']])
   await expect(side.getByRole('note')).toContainText('NyxDiffusion does not run FLUX.2 dev models yet. The file can still be downloaded.')

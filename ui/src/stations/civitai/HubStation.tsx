@@ -479,7 +479,8 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
         <section aria-label={t('Model files')} className="flex flex-col gap-2">
           <h3 className="mt-1 text-sm font-semibold">{count > 1 ? t('Which file to take') : t('The file')}</h3>
           {few.map((group) => {
-            const best = !unfitOf(group) && heavy(group.kind) && group.files.length + main.length > 2 ? advised(group, model.memory) : null
+            // Which of a model's files, not which of many models: marked at each of eight it advises nothing.
+            const best = !unfitOf(group) && heavy(group.kind) && group.files.length > 1 && main.length < 3 ? advised(group, model.memory) : null
             return <Files key={`${group.kind} ${group.name}`} id={model.id} group={group} memory={model.memory} best={best} unfit={unfitOf(group)} take={take} />
           })}
           {!all && count > few.reduce((sum, group) => sum + group.files.length, 0) && (

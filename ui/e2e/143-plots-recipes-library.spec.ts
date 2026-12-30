@@ -71,7 +71,7 @@ test('[PLOT-018] the emotions over a plot are in the language of the page', asyn
   await expect(page.getByRole('columnheader', { name: 'happy' })).toHaveCount(0)
 })
 
-test('[EXPORT-010] one picture that cannot be read does not keep the others from the export; a stopped archive says that nothing was written', async ({ page, request }) => {
+test('[EXPORT-030] one picture that cannot be read does not keep the others from the export; a stopped archive says that nothing was written', async ({ page, request }) => {
   await makeSheet(request, 'an export of broken things', 3)
   await page.addInitScript("window.localStorage.removeItem('nyxdiffusion.export')")
   await page.route('**/nyxdiffusion/export/preview', (route) => route.fulfill({ status: 400, json: { error: 'A picture could not be read.' } }))

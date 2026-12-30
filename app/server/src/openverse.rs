@@ -265,7 +265,7 @@ mod tests {
         }
     }
 
-    /// [MODEL-206] The wait is for each piece: what keeps coming comes in whole, what stops is given up.
+    /// [MODEL-226] The wait is for each piece: what keeps coming comes in whole, what stops is given up.
     #[tokio::test]
     async fn a_large_one_over_a_slow_way_comes_in_whole() {
         use std::time::Duration;
