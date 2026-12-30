@@ -49,7 +49,7 @@ class RunsHere(unittest.TestCase):
             parts = [own[one["family"]]] + list((own[one["family"]].get("by_width") or ("", {}))[1].values())
             known = []
             for part in parts:
-                for key in ("encoder", "encoder2", "vae", "audio_vae", "shape_vae", "texture_vae"):
+                for key in ("encoder", "encoder2", "vae", "audio_vae", "clip_vision", "tracker", "shape_vae", "texture_vae"):
                     known += part.get(key) or ()
                 for words in part.get("encoders") or ():
                     known += words
@@ -72,7 +72,7 @@ class RunsHere(unittest.TestCase):
             ("OpenMOSS-Team/MOSS-Image-SFT", "MOSS-Image"), ("moss_image_turbo_8step", "MOSS-Image"), ("OpenMOSS-Team/MOSS-TTS", ""),
             ("MiniMaxAI/MiniMax-H3-Image", "MiniMax H3 Image"), ("minimax_h3_image_pruned_w4a8", "MiniMax H3 Image"), ("MiniMaxAI/MiniMax-H3", "MiniMax H3"),
             ("cagliostrolab/animagine-xl-4.0", ""), ("stabilityai/stable-diffusion-xl-base-1.0", ""), ("someone/my-lora", ""), ("Tencent/hunyuan3d-2.1", "Hunyuan 3D 2.1"),
-            ("tencent/Hunyuan3D-2", "Hunyuan 3D 2"), ("tencent/HunyuanVideo-1.5", "HunyuanVideo 1.5"), ("tencent/HunyuanVideo", "HunyuanVideo"), ("hunyuanvideo1.5_480p_i2v_step_distilled_fp8", "HunyuanVideo 1.5 I2V, few steps"), ("hunyuanvideo1.5_720p_i2v_fp16", "HunyuanVideo 1.5 I2V"), ("Lightricks/LTX-2", "LTX-2"), ("Lightricks/LTX-Video", "LTX-Video"),
+            ("tencent/Hunyuan3D-2", "Hunyuan 3D 2"), ("tencent/HunyuanVideo-1.5", "HunyuanVideo 1.5"), ("tencent/HunyuanVideo", "HunyuanVideo"), ("zai-org/SCAIL-2", "SCAIL-2"), ("wan2.1_14B_SCAIL_2_int8_convrot", "SCAIL-2"), ("zai-org/SCAIL-Preview", "SCAIL"), ("hunyuanvideo1.5_480p_i2v_step_distilled_fp8", "HunyuanVideo 1.5 I2V, few steps"), ("hunyuanvideo1.5_720p_i2v_fp16", "HunyuanVideo 1.5 I2V"), ("Lightricks/LTX-2", "LTX-2"), ("Lightricks/LTX-Video", "LTX-Video"),
             ("Lightricks/LTX-2.5", "LTX-2.5"), ("Lightricks/LTX-2.3", "LTX-2.3"), ("ltx-2.3-22b-dev-fp8", "LTX-2.3"), ("LTX2.3_comfy", "LTX-2.3"), ("Wan-AI/Wan2.2-T2V-A14B", "Wan 2.2 T2V"), ("Wan-AI/Wan2.2-TI2V-5B", "Wan 2.2 5B"),
             ("Wan-AI/Wan2.2-Animate-14B", "Wan Animate"), ("Wan-AI/Wan2.1-VACE-14B", "Wan 2.1 VACE"), ("Wan-AI/Wan2.1-VACE-1.3B", "Wan 2.1 VACE 1.3B"), ("wan2.2_fun_vace_high_noise", "Wan 2.2 VACE"), ("wan2.2_fun_control_high_noise", "Wan Fun"), ("Wan-AI/Wan2.1-I2V-14B-480P", "Wan 2.1 I2V"),
             ("microsoft/TRELLIS.2-4B", "TRELLIS.2"), ("microsoft/TRELLIS-image-large", "TRELLIS"), ("lodestones/Chroma1-HD", "Chroma"), ("lodestones/Chroma1-Radiance", "Chroma1-Radiance"), ("lodestones/Zeta-Chroma", "Zeta-Chroma"), ("stabilityai/stable-diffusion-3.5-large", "Stable Diffusion 3"),

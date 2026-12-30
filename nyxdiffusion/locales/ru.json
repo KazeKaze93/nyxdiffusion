@@ -7073,6 +7073,7 @@
   "The sets of Wan share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.": "У наборов Wan общие текстовый энкодер и VAE, у двух наборов HunyuanVideo тоже: они скачиваются один раз.",
   "The last one open": "Последний открытый",
   "The station shown at startup": "Раздел, который программа показывает при старте",
+
   "{0} {0|3D model is|3D models are} ready.": "{0|Готова|Готовы|Готово} {0} {0|3D-модель|3D-модели|3D-моделей}.",
   "{0} {0|picture is|pictures are} ready in Results.": "{0|Готова|Готовы|Готово} {0} {0|картинка|картинки|картинок} в результатах.",
   "{0} {0|sound is|sounds are} ready.": "{0|Готов|Готовы|Готово} {0} {0|звук|звука|звуков}.",
@@ -7080,6 +7081,19 @@
   "Show results": "Показать результаты",
   "The pictures of Merge are ready.": "Картинки «Слияния» готовы.",
   "The X/Y/Z plot is ready.": "X/Y/Z plot готов.",
-  "{0} {0|picture was|pictures were} deleted meanwhile and could not come back to the tray.": "{0} {0|картинка тем временем удалена и не вернулась|картинки тем временем удалены и не вернулись|картинок тем временем удалены и не вернулись} в список «В работе»."
+  "{0} {0|picture was|pictures were} deleted meanwhile and could not come back to the tray.": "{0} {0|картинка тем временем удалена и не вернулась|картинки тем временем удалены и не вернулись|картинок тем временем удалены и не вернулись} в список «В работе».",
+  "A character put into a video": "Персонаж в чужом видео",
+  "Describe the character and what they do, then the place.": "Опишите персонажа и что он делает, затем место.",
+  "Move the picture": "Оживить картинку",
+  "Only needed with several people or an animal. In English: woman in a red coat, dog.": "Нужно, только если людей несколько или это животное. По-английски: woman in a red coat, dog.",
+  "Replace the person": "Заменить человека",
+  "SCAIL-2: the character of a picture moves as somebody in a video moves, or takes their place in it.": "SCAIL-2: персонаж с картинки повторяет движения человека из видео или встаёт на его место.",
+  "The place comes from the picture.": "Место действия берётся из картинки.",
+  "The place, the light and the camera of the video stay.": "Место, свет и камера остаются из видео.",
+  "The sets of Wan and SCAIL-2 share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.": "У наборов Wan и SCAIL-2 общие текстовый энкодер и VAE, у двух наборов HunyuanVideo тоже: они скачиваются один раз.",
+  "Who in the video": "Кто в видео",
+  "No figure was found in the picture. Choose one where the character is seen clearly.": "На картинке не нашлось персонажа. Выберите такую, где его хорошо видно.",
+  "Nobody was found in the video by the words \"{0}\".": "В видео никто не нашёлся по словам «{0}».",
+  "Nobody was found in the video to copy the motion from. Say in words who it is.": "В видео с движениями никого не удалось найти. Напишите словами, кто это."
  }
 }
