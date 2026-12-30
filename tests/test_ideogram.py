@@ -89,6 +89,9 @@ class WritingTest(unittest.TestCase):
         self.assertEqual(made, '{"high_level_description":"A fox.","compositional_deconstruction":{"background":"A wood.","elements":'
                                '[{"type":"text","text":"ЛЕС","desc":"white"},{"type":"obj","desc":"a fox"}]}}')
         self.assertTrue(ideogram.is_caption(made))
+        style = {"art_style": "cartoon", "medium": "", "aesthetics": "warm", "lighting": 3, "photo": "x"}
+        self.assertIn('"A fox.","style_description":{"aesthetics":"warm","art_style":"cartoon"},"comp', ideogram.read_caption(json.dumps(dict(GOOD, style_description=style))))
+        self.assertEqual(ideogram.read_caption(json.dumps(dict(GOOD, style_description="warm"))), made)
         cut = json.dumps(GOOD)[:60]
         for answer in ("", None, "I cannot help with that.", cut, "[]", '{"a": 1}', json.dumps(dict(GOOD, high_level_description="")),
                        json.dumps(dict(GOOD, compositional_deconstruction={"elements": []})), json.dumps(dict(GOOD, compositional_deconstruction=[1]))):
