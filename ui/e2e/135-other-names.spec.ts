@@ -80,7 +80,7 @@ test('[UI-127] without a picture at work Hires fix says what it needs; in Russia
   await find(page, 'upscale')
   await expect(box(page).getByRole('option').filter({ hasText: 'Hires fix settings' })).toHaveAttribute('aria-disabled', 'true')
   for (const [language, asked] of [
-    ['ru', [['пресет', 'Рецепты'], ['апскейл', 'Настройки Hires fix'], ['метаданные', 'Прочитать файл'], ['сэмплер', 'Параметры генерации'], ['KSampler', 'Параметры генерации'], ['зтп штащ', 'Прочитать файл']]],
+    ['ru', [['пресет', 'Рецепты'], ['апскейл', 'Настройки Hires fix'], ['метаданные', 'Прочитать файл'], ['сэмплер', 'Сэмплер'], ['KSampler', 'Параметры генерации'], ['зтп штащ', 'Прочитать файл']]],
     ['zh-CN', [['预设', '配方'], ['文生图', '生成'], ['放大', '高清修复设置'], ['工作流', '配方'], ['PNG Info', '读取图片文件']]],
   ] as [string, [string, string][]][]) {
     await page.evaluate((value) => localStorage.setItem('nyxdiffusion.language', value), language)
