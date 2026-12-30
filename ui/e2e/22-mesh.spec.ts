@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { placed } from '../src/lib/meshPlace'
-import { current, makeSheet, open, results, settled, sheets } from './helpers'
+import { current, makeSheet, open, putFrame, results, settled, sheets } from './helpers'
 
 // The 3D station on the fake host: a picture in work sent to it from the tray, a sheet of 3D
 // models made of it, and one turned in the viewer. The fake host's models are boxes.
@@ -46,8 +46,38 @@ test('[MESH-007] without a model for 3D only those that are made here are named'
   await open(page)
   await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: '3D', exact: true }).click()
   const form = page.getByRole('complementary', { name: 'The 3D model to make' })
-  await expect(form).toContainText('Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 with colours too.')
-  await expect(form).not.toContainText('Pixal3D')
+  await expect(form).toContainText('Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 and Pixal3D with colours too.')
+})
+
+test('[MESH-012] a model of several views asks for the sides of the object, and only it is sent them', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.mesh.form'))
+  await makeSheet(request, 'a jester', 2)
+  const [front, left] = (await sheets(request))[0].pictures.map((one) => one.id)
+  for (const id of [front, left]) expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await open(page)
+  await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: '3D', exact: true }).click()
+  const form = page.getByRole('complementary', { name: 'The 3D model to make' })
+  await expect(form.getByRole('group', { name: 'Left side' })).toHaveCount(0)
+  await form.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name: 'fake-pixal3d-multiview.safetensors' }).click()
+  await putFrame(page, 'Front', front)
+  await putFrame(page, 'Left side', left)
+  await expect(form.getByRole('group', { name: 'Back side' })).toBeVisible()
+  const sent = async () => {
+    const asked = page.waitForRequest((one) => one.url().endsWith('/nyxdiffusion/mesh') && one.method() === 'POST')
+    await form.getByRole('button', { name: /^Generate \d+ 3D models?$/ }).click()
+    const body = (await asked).postDataJSON()
+    await settled(request)
+    return [body.image, body.left, body.back]
+  }
+  expect(await sent()).toEqual([front, left, undefined])
+  // Another model for a while: the sides are not sent to it, and are there again after.
+  await form.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name: 'fake-3d.safetensors' }).click()
+  expect(await sent()).toEqual([front, undefined, undefined])
+  await form.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name: 'fake-pixal3d-multiview.safetensors' }).click()
+  await expect(form.getByRole('group', { name: 'Left side' }).locator(`img[src*="${left}"]`)).toHaveCount(1)
 })
 
 test('a finer shape kept from before that is not here any more reads as off', async ({ page }) => {

@@ -21,6 +21,11 @@ A family:
              EmptyLatentHunyuan3Dv2
   details    how fine it can read the shape out: Hunyuan's octree resolution, TRELLIS.2's
              resolution of the upsampled shape
+  look       "pixels": its image encoder is asked as Pixal3D's is, with the `angle` of the camera in
+             degrees across, which one of `camera` (geometry_estimation) reads off the picture
+  views      the sides of the object it takes pictures of beside the front
+  views_family
+             the family of the files for several views, which their names tell
   texture    it paints the model with the colours of the picture
   background, margin
              the picture as its own preprocessing gives it: the colour behind the figure and
@@ -51,7 +56,21 @@ FAMILIES = {
                  # 1024 by default: on a 16 GB card two minutes a model, against eight at the
                  # template's 1536, and hardly a difference to see.
                  "defaults": {"steps": 12, "detail": 1024, "faces": 200000}},
+    # Pixal3D: TRELLIS.2's stages and VAEs, but each voxel looks at the very pixels it is seen at, so
+    # it follows the picture closer; the camera's angle is told (MoGe reads it off the picture). Its
+    # image encoder is DINOv3 ViT-L with NAF beside it. The figure spans 1/1.1 of the square.
+    "pixal3d": {"graph": "trellis2", "look": "pixels", "tell": [("img2shape.t_embedder.mlp.0.weight", "img2shape.blocks.0.cross_attn.proj_linear.weight")],
+                "views_family": "pixal3d_views", "angle": 49.13, "camera": ("moge_2_vitl", "moge_3_vitl", "moge_1_vitl"),
+                "encoder": ("dino_v3_l_naf", "dinov3_l_naf"), "shape_vae": ("trellis_2_shape_vae", "trellis2_shape_vae"),
+                "texture_vae": ("trellis_2_texture_vae", "trellis2_texture_vae"),
+                "details": [1024, 1536, 2048], "texture": True, "background": (0, 0, 0), "margin": 0.5 - 0.5 / 1.1,
+                "defaults": {"steps": 12, "detail": 1024, "faces": 200000}},
 }  # type: Dict[str, Dict[str, Any]]
+
+# Its multi-view file: the front and what there is of the other sides, drawn as from cameras standing
+# round the object (20 degrees, as ComfyUI's template). The same tensors: its name alone tells it.
+VIEWS = ("left", "back", "right")
+FAMILIES["pixal3d_views"] = dict((key, value) for key, value in dict(FAMILIES["pixal3d"], tell=[], views=VIEWS, angle=20.0).items() if key not in ("views_family", "camera"))
 
 # Direct3D-V3 (1.1 or the first): not a model that makes a mesh, but one that makes a mesh
 # finer, given the picture it was made from. Three stages, each a model of its own (a file with
@@ -68,6 +87,16 @@ MAX_COUNT = 64
 TEXTURE = 2048  # the side of the textures baked (TRELLIS.2's template bakes 4096: four times the file)
 # The most faces the mesh is brought down to (DecimateMesh); 0 keeps all.
 MOST_FACES = 2000000
+
+
+def family_of(name, header, checkpoint=False):
+    # type: (str, Any, bool) -> Optional[str]
+    """family_of_names() for a file, whose name alone tells a multi-view model from its like."""
+    import re
+
+    family = family_of_names(header, checkpoint)
+    several = FAMILIES[family].get("views_family") if family else None
+    return several if several and re.search(r"multi[ _.-]?view", re.split(r"[\\/]", name)[-1].lower()) else family
 
 
 def family_of_names(names, checkpoint=False):
@@ -143,6 +172,9 @@ def clean(body, family, seed=None, refines=()):
         "cut": body.get("cut", True) is not False,
         "refine": body.get("refine") if body.get("refine") in list(refines) and not isinstance(body.get("refine"), bool) else 0,
     }
+    for side in parts.get("views") or ():
+        if body.get(side):
+            request[side] = str(body[side])
     if parts["texture"]:
         request["texture"] = body.get("texture", True) is not False
     return request
@@ -156,7 +188,8 @@ def describe(request):
                 ("Background cut", "yes" if request.get("cut") else "no"),
                 ("Finer shape", request.get("refine") or None),
                 ("Texture", None if "texture" not in request else "yes" if request["texture"] else "no"),
-                ("From picture", request.get("image"))]
+                ("Camera angle", request.get("angle")),
+                ("From picture", request.get("image"))] + [("%s side" % side.capitalize(), request.get(side)) for side in VIEWS]
     return ", ".join("%s: %s" % (key, value) for key, value in settings if value not in (None, ""))
 
 
@@ -232,6 +265,6 @@ def options(models, cuts, refines=()):
     Direct3D-V3 can make a mesh finer to (none without it)."""
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": dict((family, {"defaults": dict(FAMILIES[family]["defaults"]), "details": list(FAMILIES[family]["details"]),
-                                       "texture": bool(FAMILIES[family]["texture"])})
+                                       "texture": bool(FAMILIES[family]["texture"]), "views": list(FAMILIES[family].get("views") or ())})
                              for family in sorted(set(models.values()))),
             "mostFaces": MOST_FACES, "most": MAX_COUNT, "cut": bool(cuts), "refines": sorted(refines)}
