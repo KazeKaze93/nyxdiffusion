@@ -146,7 +146,7 @@ export function Stage({ shape, mode, line, words, slots, between, onAdd, onSwap 
   line: string
   /** The model takes no pictures: only words. */
   words: boolean
-  /** The first frame and, on a model that ends on one, the last. */
+  /** The first frame, on a model that ends on one the last, and the reference picture of one that takes it. */
   slots: React.ReactNode[]
   between: React.ReactNode[]
   onAdd?: () => void
@@ -182,6 +182,7 @@ export function Stage({ shape, mode, line, words, slots, between, onAdd, onSwap 
           {between.map((slot, index) => [<ArrowRight key={`arrow-${index}`} className="size-4 shrink-0 text-muted-foreground" aria-hidden />, slot])}
           {slots[1] && <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
           {slots[1]}
+          {slots[2] && <span className="ml-2 flex min-w-0 flex-1">{slots[2]}</span>}
         </div>
       )}
     </section>

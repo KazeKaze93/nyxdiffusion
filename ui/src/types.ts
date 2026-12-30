@@ -698,7 +698,7 @@ export interface Options {
   /** Several pictures in one pass: whether this host can, how many at most, the samplers that may. */
   batch?: { can: boolean; most: number; samplers: string[]; /** Families that make one picture at a time. */ alone?: string[] }
   /** GGUF models: whether this host loads them, and the ones found that wait for the loader. */
-  gguf?: { can: boolean; installed?: boolean; download?: string; waiting?: string[] }
+  gguf?: { can: boolean; installed?: boolean; download?: string; waiting?: string[]; waiting_video?: string[] }
   /** A LoRA on some blocks only: whether this host can, and the presets with their words. */
   loraBlocks?: { can: boolean; presets: { value: string; label: string }[] }
   /** The Merge station: whether this host merges, the ranks of a LoRA taken out, the folder written to. */
@@ -1076,6 +1076,9 @@ export interface Picture {
     skipped?: number
     /** The user's own LoRAs of a film as they were put on: the half one went on alone, and how many of its layers fit where not all did. */
     loras_on?: { name: string; weight: number; files: string[]; half?: 'high' | 'low'; missing?: string; layers?: [number, number] }[]
+    /** What of another film it follows (Wan VACE), and in how many frames of that one nobody was seen. */
+    follow?: FollowWay
+    unseen?: number
     /** The film this one carries on from its end (a draft or its finished version). */
     after?: string
     /** A film enlarged by a video upscaler: from which film, how many times, with which model. */
@@ -1121,6 +1124,9 @@ export interface Picture {
   words?: string
 }
 
+/** What of another film is followed: poses, depth, outlines, or the film as it is, being a control film already. */
+export type FollowWay = 'pose' | 'depth' | 'lines' | 'film'
+
 export interface VideoFamily {
   fps: number
   /** [step, plus]: a film of it has step * k + plus frames (video.py, frames_for). */
@@ -1130,6 +1136,12 @@ export interface VideoFamily {
   lastFrame: boolean
   /** The family moves a picture as the people of a film move (Wan Animate). */
   motion: boolean
+  /** The ways its films can follow another film here (Wan VACE), empty for none. */
+  follow?: FollowWay[]
+  /** It takes a picture of what is to be seen in the film (Wan VACE). */
+  reference?: boolean
+  /** The model takes a reference but hardly follows it (Wan VACE 1.3B). */
+  referenceWeak?: boolean
   /** The family can make a picture speak a voice here (InfiniteTalk on disk). */
   talk: boolean
   /** Two people can speak, a voice each (InfiniteTalk multi). */
@@ -1282,6 +1294,10 @@ export interface VideoAsked {
   after: string
   /** The film whose motion the picture takes (Wan Animate). */
   motion_from: string
+  /** What of that film is followed (Wan VACE). */
+  follow?: FollowWay
+  /** A picture of what is to be seen (Wan VACE). */
+  reference?: string
   /** The voice the picture speaks (InfiniteTalk): a sound, or a film with its sound. */
   voice: string
   /** A second voice, spoken after the first by the person on the other half (InfiniteTalk multi). */
@@ -1568,7 +1584,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'moss' | 'krea-look' | 'krea-pose'
+export type KitId = 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'moss' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'

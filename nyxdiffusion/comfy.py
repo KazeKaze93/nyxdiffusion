@@ -1239,8 +1239,9 @@ class _Halves(object):
 
     ROOM = 1.25  # of the file: ComfyUI may hold it in another precision for a while
 
-    def __init__(self, files):
+    def __init__(self, files, gguf):
         self.files = tuple(files)
+        self.gguf = gguf
         self._held = {}  # type: Dict[int, Any]
 
     def half(self, number):
@@ -1250,16 +1251,19 @@ class _Halves(object):
         import nodes
         import torch
 
+        from . import gguf_models
+
         if number not in self._held:
             name = self.files[number]
-            path = folder_paths.get_full_path("diffusion_models", name)
+            packed = name.lower().endswith(".gguf")
+            path = gguf_models.path_of(name) if packed else folder_paths.get_full_path("diffusion_models", name)
             if path is None or not os.path.isfile(path):
                 raise RuntimeError("The model file %s is not here any more." % name)
             if self._held and comfy.model_management.get_free_memory(torch.device("cpu")) < os.path.getsize(path) * self.ROOM:
                 self._held.clear()
                 gc.collect()
                 comfy.model_management.cleanup_models_gc()
-            self._held[number] = nodes.UNETLoader().load_unet(name, "default")[0]
+            self._held[number] = self.gguf.load(name) if packed else nodes.UNETLoader().load_unet(name, "default")[0]
         return self._held[number]
 
 
@@ -2415,40 +2419,39 @@ class ComfyHost(Host):
     def video_lines(self):
         # type: () -> Dict[str, str]
         wide = [name for name, family in self.video_models().items() if family == "wan_t2v"]
-        if not wide:
-            return {}
-        import folder_paths
+        return dict((name, video.line_of("wan_t2v", self._header_of(name))) for name in wide)
 
-        return dict((name, video.line_of("wan_t2v", tensors_of(folder_paths.get_full_path("diffusion_models", name) or ""))) for name in wide)
-
-    def _video_files(self):
-        # type: () -> Tuple[Dict[str, str], Dict[str, str], Dict[str, Tuple[str, str]]]
+    def _video_files(self, waiting=False):
+        # type: (bool) -> Tuple[Dict[str, str], Dict[str, str], Dict[str, Tuple[str, str]]]
         """({name: family}, {name: what it is} of those not made with, {name: (high, low)} of the
-        models that are two files)."""
+        models that are two files). The .gguf ones only once their loader is here; `waiting`: those alone."""
         try:
             import folder_paths
         except Exception:
             return {}, {}, {}
+        from . import gguf_models
+
+        places = [] if waiting else [(kind, name, folder_paths.get_full_path(kind, name)) for kind in ("diffusion_models", "checkpoints") for name in _files(kind)]
+        if waiting or self.gguf().installed():
+            places += [("diffusion_models", name, gguf_models.path_of(name)) for name in gguf_models.files()]
         halves, pairs = {}, {}  # type: Dict[str, List[str]], Dict[str, Tuple[str, str]]
         found, later = {}, {}  # type: Dict[str, str], Dict[str, str]
-        for kind in ("diffusion_models", "checkpoints"):
-            for name in _files(kind):
-                path = folder_paths.get_full_path(kind, name) or ""
-                try:
-                    header = tensors_of(path)
-                except Exception:  # not a .safetensors file, or not one whose header can be read
-                    continue
-                called = video.not_yet(name, header)
-                if called:
-                    later.setdefault(name, called)
-                    continue
-                half = video.half_family(name, header) if kind == "diffusion_models" else ""
-                if half:
-                    halves.setdefault(half, []).append(name)
-                    continue
-                family = video.family_of_names(header, checkpoint=kind == "checkpoints")
-                if family and name not in found:
-                    found[name] = family
+        for kind, name, path in places:
+            try:
+                header = tensors_of(path or "")
+            except Exception:  # not a .safetensors file, or not one whose header can be read
+                continue
+            called = video.not_yet(name, header)
+            if called:
+                later.setdefault(name, called)
+                continue
+            half = video.half_family(name, header) if kind == "diffusion_models" else ""
+            if half:
+                halves.setdefault(half, []).append(name)
+                continue
+            family = video.family_of_names(header, checkpoint=kind == "checkpoints")
+            if family and name not in found:
+                found[name] = family
         for family, names in halves.items():
             whole, alone = video.paired(names)
             for name, files in whole.items():
@@ -2583,7 +2586,9 @@ class ComfyHost(Host):
                     pair = pairs.get(name)
                     if pair is None:
                         raise RuntimeError(video.why_gone(name, later) or "The video model %s is not here any more." % name)
-                    model = _Halves(pair)
+                    model = _Halves(pair, self.gguf())
+                elif name.lower().endswith(".gguf"):
+                    model = self.gguf().load(name)
                 else:
                     model = nodes.UNETLoader().load_unet(name, "default")[0]
             if files["dev_lora"]:
@@ -2651,8 +2656,63 @@ class ComfyHost(Host):
             # Never made smaller by itself: another film than asked would come of it.
             raise RuntimeError("The graphics card ran out of memory. Try a smaller resolution or a shorter video.") from error
 
-    def make_video(self, request, first, last, path, stopped, motion=None, voice=None):
-        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str], Optional[str]) -> Optional[Dict[str, Any]]
+    # What reads the frames of a film that is followed (video.FOLLOWED), of those here.
+    FOLLOW_NODES = {"pose": "DWPreprocessor", "depth": "DepthAnythingV2Preprocessor", "lines": "LineartStandardPreprocessor"}
+    FOLLOW_BATCH = 8  # frames read at once: between two such the job can be cancelled
+
+    def film_follows(self):
+        mappings = _node_mappings() or {}
+        return [way for way in video.FOLLOWED if way not in self.FOLLOW_NODES or self.FOLLOW_NODES[way] in mappings]
+
+    def _followed(self, request, path):
+        """(what the film at `path` gives Wan VACE to follow, frame by frame, at the rate and the size of
+        the request; in how many of them nobody was seen). A pose is black where there is nobody."""
+        import comfy.model_management
+        import numpy as np
+        import torch
+
+        size = (int(request["width"]), int(request["height"]))
+        pictures = video.frames_at(path, float(request["fps"]), int(request["frames"]), size)
+        if not pictures:
+            raise RuntimeError("The video to follow has no frames.")
+        frames = torch.from_numpy(np.stack([np.asarray(one) for one in pictures]).astype(np.float32) / 255.0)
+        del pictures
+        way = request["follow"]
+        if way not in self.FOLLOW_NODES:
+            return frames, 0
+        node = (_node_mappings() or {}).get(self.FOLLOW_NODES[way])
+        if node is None:
+            raise RuntimeError("This way of following a video is not available here.")
+        given = self._preprocessor_inputs(node, min(size))
+
+        def read(some, **more):
+            made = getattr(node(), node.FUNCTION)(**dict(given, image=some, **more))
+            result = (made.get("result") if isinstance(made, dict) else getattr(made, "result", made))[0][..., :3].float().cpu()
+            if result.shape[1:3] != some.shape[1:3]:
+                result = torch.nn.functional.interpolate(result.movedim(-1, 1), some.shape[1:3], mode="bilinear").movedim(1, -1)
+            found = pose_frames(made) or [] if way == "pose" else []
+            return result, [seen_clearly([one]) or hand_seen([one]) for one in found]
+
+        unseen = 0
+        for start in range(0, len(frames), self.FOLLOW_BATCH):
+            comfy.model_management.throw_exception_if_processing_interrupted()
+            some = frames[start:start + self.FOLLOW_BATCH].clone()
+            made, seen = read(some)
+            if way == "pose":
+                for at in [at for at in range(len(some)) if at >= len(seen) or not seen[at]]:
+                    # The finder of people was taught on photographs: the whole frame for a drawn figure.
+                    whole, again = read(some[at:at + 1], bbox_detector="None")
+                    made[at] = whole[0] if again and again[0] else 0.0
+                    unseen += 0 if again and again[0] else 1
+            # VACE learned outlines as dark lines on white; the preprocessor draws them light on black.
+            frames[start:start + self.FOLLOW_BATCH] = 1.0 - made if way == "lines" else made
+        if unseen == len(frames):
+            raise RuntimeError("Nobody was detected in the video to follow. Choose a video with a fully visible person, or follow its depth or outlines.")
+        comfy.model_management.soft_empty_cache()
+        return frames, unseen
+
+    def make_video(self, request, first, last, path, stopped, motion=None, voice=None, reference=None):
+        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str], Optional[str], Any) -> Optional[Dict[str, Any]]
         """One film of a request (nyxdiffusion.video.clean), written to `path` as an .mp4 with its
         sound: what ComfyUI's own workflow for the family does. `first` and `last` are pictures
         (PIL) to start and end on, or None. request["loras"]: the user's own, [(name, weight)]. Gives
@@ -2674,7 +2734,7 @@ class ComfyHost(Host):
                 commit.enough(parts["commit"] * commit.GB + more)
                 with commit.watched(comfy.system_memory, more=more):  # the usual is watched already (_here)
                     return self._ltx_video(request, first, last, path)
-            return self._made_video(request, first, last, path)
+            return self._made_video(request, first, last, path, motion, reference)
 
         return self._on_queue(lambda: self._told_plainly(work), stopped)
 
@@ -2969,12 +3029,26 @@ class ComfyHost(Host):
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
         return {"cover": cover, "lora": lora, "loras": own.told(), "frames": int(frames.shape[0]), "sound": True}
 
+    @staticmethod
+    def _reference_on_white(picture, width, height):
+        """A reference picture whole in the frame of a film, white beside it, as Wan VACE was taught on; None without one."""
+        if picture is None:
+            return None
+        import numpy as np
+        import torch
+        from PIL import Image, ImageOps
+
+        fitted = ImageOps.contain(picture.convert("RGB"), (int(width), int(height)), Image.LANCZOS)
+        whole = Image.new("RGB", (int(width), int(height)), (255, 255, 255))
+        whole.paste(fitted, ((whole.width - fitted.width) // 2, (whole.height - fitted.height) // 2))
+        return torch.from_numpy(np.asarray(whole, dtype=np.float32) / 255.0)[None, ...]
+
     # InfiniteTalk makes a film in pieces of this many frames, each going on from the last
     # TALK_CONTEXT frames of the film so far (ComfyUI's template: 81 and 9).
     TALK_PIECE = 81
     TALK_CONTEXT = 9
 
-    def _made_video(self, request, first, last, path):
+    def _made_video(self, request, first, last, path, motion=None, reference=None):
         import comfy.model_management
         import comfy.sample
         import comfy.samplers
@@ -2985,8 +3059,10 @@ class ComfyHost(Host):
         family = request["family"]
         parts = video.sampling_of(request, last is not None)
         own = _FilmLoras(request, bool(parts.get("pair")))  # one that is gone is told before the models are read
+        followed, unseen = self._followed(request, motion) if request.get("follow") else (None, 0)
         whole, clip, vae, audio_vae = self._video_models(request["model"], family)
         lora = self.video_fast(family) if request.get("fast") else ""
+        trim = 0  # the latents of a reference, before those of the film
 
         def tensor(picture):
             if picture is None:
@@ -3041,6 +3117,22 @@ class ComfyHost(Host):
                 positive, negative, latent = out(nodes_wan.WanFirstLastFrameToVideo.execute(
                     positive, negative, vae, width, height, length, 1, start_image=tensor(first), end_image=tensor(last),
                     clip_vision_start_image=seen_first, clip_vision_end_image=seen_last))[:3]
+            elif graph == "wan_vace":
+                import comfy.utils
+                from comfy_extras import nodes_wan
+
+                # What is followed, grey where nothing is; the pictures it starts and ends on are kept (mask 0).
+                control = torch.full((length, height, width, 3), 0.5)
+                if followed is not None:
+                    control[:len(followed)] = followed[:length]
+                masks = torch.ones((length, height, width))
+                for at, picture in ((0, first), (-1, last)):
+                    if picture is not None:
+                        control[at] = comfy.utils.common_upscale(tensor(picture).movedim(-1, 1), width, height, "lanczos", "center").movedim(1, -1)[0]
+                        masks[at] = 0.0
+                positive, negative, latent, trim = out(nodes_wan.WanVaceToVideo.execute(
+                    positive, negative, vae, width, height, length, 1, 1.0, control_video=control, control_masks=masks,
+                    reference_image=self._reference_on_white(reference, width, height)))[:4]
             elif graph == "wan22":
                 from comfy_extras import nodes_wan
 
@@ -3113,7 +3205,7 @@ class ComfyHost(Host):
                 model = None
         finally:
             self._part = 0.0
-        made = {"samples": samples.to(comfy.model_management.intermediate_device())}
+        made = {"samples": samples.to(comfy.model_management.intermediate_device())[:, :, int(trim):]}
         frames = nodes.VAEDecode().decode(vae, made)[0]
         if frames.dim() == 5:  # a video VAE gives [batch, frames, h, w, c]
             frames = frames.reshape(-1, *frames.shape[-3:])
@@ -3121,6 +3213,13 @@ class ComfyHost(Host):
         if audio_vae is not None and request.get("sound") is not False:
             decoded = nodes_audio.VAEDecodeAudio.execute(audio_vae, made)
             sound = getattr(decoded, "result", decoded)[0]
+        if motion and followed is not None:  # the sound of the film that is followed, as long as the new one
+            from comfy_api.latest import InputImpl
+
+            seconds = frames.shape[0] / float(parts["fps"])
+            sound = InputImpl.VideoFromFile(motion, duration=seconds).get_components().audio
+            if sound is not None:
+                sound = dict(sound, waveform=sound["waveform"][..., :int(round(sound["sample_rate"] * seconds))])
         film = nodes_video.CreateVideo.execute(frames, float(parts["fps"]), audio=sound)
         getattr(film, "result", film)[0].save_to(path)
         from PIL import Image
@@ -3129,6 +3228,8 @@ class ComfyHost(Host):
         about = {"cover": cover, "lora": lora, "loras": own.told(), "frames": int(frames.shape[0]), "sound": sound is not None}
         if legs > 1:
             about["files"] = list(whole.files)
+        if unseen:
+            about["unseen"] = unseen
         return dict(about, skipped=skipped) if cached else about
 
     # A picture an LTX-2.5 film starts or ends on: its long side, and how much it is compressed (as a
@@ -5647,6 +5748,29 @@ class ComfyHost(Host):
         return specs
 
     @staticmethod
+    def _preprocessor_inputs(node, resolution, settings=None):
+        # type: (Any, int, Optional[Dict[str, Any]]) -> Dict[str, Any]
+        """What a preprocessor node is given but the picture: its own defaults, and over them `settings`."""
+        given = {}  # type: Dict[str, Any]
+        asked = settings or {}
+        for group in ("required", "optional"):
+            for key, spec in (node.INPUT_TYPES().get(group) or {}).items():
+                if key in asked:
+                    given[key] = asked[key]
+                elif key == "image":
+                    continue
+                elif key == "resolution":
+                    given[key] = int(resolution)
+                elif key == "scale_stick_for_xinsr_cn":
+                    # Bones as wide as the ControlNets of SDXL learnt from (pose_edit.stick).
+                    given[key] = "enable" if resolution > 768 else "disable"
+                elif isinstance(spec, (list, tuple)) and len(spec) > 1 and isinstance(spec[1], dict) and "default" in spec[1]:
+                    given[key] = spec[1]["default"]
+                elif isinstance(spec, (list, tuple)) and spec and isinstance(spec[0], (list, tuple)) and spec[0]:
+                    given[key] = spec[0][0]
+        return given
+
+    @staticmethod
     def _preprocessed(name, image, resolution, settings=None):
         """What a preprocessor node makes of a picture (PIL), with its own defaults: the
         picture is its "image", resolution 0 the picture's shorter side. A picture, PIL."""
@@ -5658,24 +5782,9 @@ class ComfyHost(Host):
         if found is None:
             raise RuntimeError("This ComfyUI has no %s node any more." % name)
         picture = image.convert("RGB")
-        tensor = torch.from_numpy(np.asarray(picture).astype(np.float32) / 255.0)[None]
-        given = {}
-        asked = settings or {}
-        for group in ("required", "optional"):
-            for key, spec in (found.INPUT_TYPES().get(group) or {}).items():
-                if key in asked:
-                    given[key] = asked[key]
-                elif key == "image":
-                    given[key] = tensor
-                elif key == "resolution":
-                    given[key] = int(resolution or min(picture.size))
-                elif key == "scale_stick_for_xinsr_cn":
-                    # Bones as wide as the ControlNets of SDXL learnt from (pose_edit.stick).
-                    given[key] = "enable" if (resolution or min(picture.size)) > 768 else "disable"
-                elif isinstance(spec, (list, tuple)) and len(spec) > 1 and isinstance(spec[1], dict) and "default" in spec[1]:
-                    given[key] = spec[1]["default"]
-                elif isinstance(spec, (list, tuple)) and spec and isinstance(spec[0], (list, tuple)) and spec[0]:
-                    given[key] = spec[0][0]
+        given = ComfyHost._preprocessor_inputs(found, int(resolution or min(picture.size)), settings)
+        given["image"] = torch.from_numpy(np.asarray(picture).astype(np.float32) / 255.0)[None]
+
         def run():
             return (getattr(found(), found.FUNCTION) if getattr(found, "FUNCTION", None) else found.execute)(**given)
 
@@ -6034,6 +6143,7 @@ class ComfyHost(Host):
         state = {"can": installed or loader.can_install(), "installed": installed, "download": gguf_models.DOWNLOAD}
         if not installed:
             state["waiting"] = sorted(self._gguf_families(), key=str.lower)
+            state["waiting_video"] = sorted(self._video_files(waiting=True)[0], key=str.lower)
         return state
 
     def install_gguf(self, say, stopped):

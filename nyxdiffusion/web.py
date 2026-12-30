@@ -309,6 +309,11 @@ COMIC_PAGE = "A comic page is adjusted panel by panel: adjust its pictures, then
 MAX_FINISH = 64           # pictures taken from a folder by one job
 MAX_IMPORT = 64 * 1024 * 1024
 FOLDER_PICTURES = (".png", ".jpg", ".jpeg", ".webp")  # what a folder to finish is taken from
+# Why a film cannot follow another one in a way of video.FOLLOWED here: the preprocessor's files.
+FOLLOW_LACKS = {
+    "pose": "Following a pose needs the DWPose files yolox_l.onnx and dw-ll_ucoco_384_bs5.torchscript.pt in the engine's preprocessors folder. Without them, follow the outlines.",
+    "depth": "Following the depth needs a Depth Anything V2 file in the engine's preprocessors folder. Without it, follow the outlines.",
+}
 CARD_FAVOURITES = "card-favourites.json"  # in the data folder: [[source, name], ...]
 # The key a route that needs to know who asks finds the client's address under. It is set by
 # the framework glue after the query or the body is read, over anything sent with that name.
@@ -3940,7 +3945,8 @@ class Works(object):
         return video.options(models, dict((family, self.host.video_fast(family)) for family in set(models.values())),
                              self.host.video_upscalers(), [family for family in set(models.values()) if self.host.video_talk(family)],
                              self.host.video_smoothers(), [family for family in set(models.values()) if self.host.video_talk_two(family)],
-                             self._video_later(), self.host.video_lines(), video.lora_halves(self.host.loras(), self.host.lora_files()))
+                             self._video_later(), self.host.video_lines(), video.lora_halves(self.host.loras(), self.host.lora_files()),
+                             self.host.film_follows())
 
     def _video_later(self):
         # type: () -> Dict[str, str]
@@ -3998,7 +4004,17 @@ class Works(object):
     def _fit_motion(self, request):
         # type: (Dict[str, Any]) -> str
         """For a family that takes its motion from a film (Wan Animate): the film checked and the
-        request made at its rate and no longer than it. The error, or "" when all is well."""
+        request made at its rate and no longer than it; for one that may follow a film (Wan VACE), made
+        no longer than it. The error, or "" when all is well."""
+        if request.get("follow"):
+            record = self.library.get(request["motion_from"])
+            if record is None or self.library.video_path(request["motion_from"]) is None:
+                return "The video to follow is no longer in the library."
+            if request["follow"] not in self.host.film_follows():
+                return FOLLOW_LACKS.get(request["follow"], "This way of following a video is not available here.")
+            video.fit_to_followed(request, float((record.get("video") or {}).get("seconds") or 0))
+        if request.get("reference") and self.library.path(request["reference"]) is None:
+            return "The reference picture is no longer in the library."
         if not video.FAMILIES[request["family"]].get("motion"):
             return ""
         if not request["motion_from"]:
@@ -4108,9 +4124,14 @@ class Works(object):
         pictures[0] = video.cropped(pictures[0], size, request.get("first_crop"))
         pictures[-1] = video.cropped(pictures[-1], size, request.get("last_crop"))
         # Wan Animate: the film whose motion the picture takes, given to the host as a file.
+        # Of Wan VACE: the film that is followed, and a picture of what is to be seen.
         motion = self.library.video_path(request["motion_from"]) if request.get("motion_from") else None
         if request.get("motion_from") and motion is None:
-            raise RuntimeError("The source video for motion is no longer in the library.")
+            raise RuntimeError("The video to follow is no longer in the library." if request.get("follow") else "The source video for motion is no longer in the library.")
+        reference = self.library.path(request["reference"]) if request.get("reference") else None
+        if request.get("reference") and reference is None:
+            raise RuntimeError("The reference picture is no longer in the library.")
+        more = {"reference": Image.open(reference).convert("RGB")} if reference else {}  # type: Dict[str, Any]
         voice = self._voice_of(request["voice"])[0] if request.get("voice") else None
         if request.get("voice") and voice is None:
             raise RuntimeError("The voice is no longer in the library: choose a sound or a video with sound.")
@@ -4139,11 +4160,11 @@ class Works(object):
             started = time.time()
             try:
                 if motion:
-                    made = self.host.make_video(told, pictures[part], pictures[part + 1], film, lambda: job.stop, motion=motion)
+                    made = self.host.make_video(told, pictures[part], pictures[part + 1], film, lambda: job.stop, motion=motion, **more)
                 elif voice:
                     made = self.host.make_video(told, pictures[part], pictures[part + 1], film, lambda: job.stop, voice=voice)
                 else:
-                    made = self.host.make_video(told, pictures[part], pictures[part + 1], film, lambda: job.stop)
+                    made = self.host.make_video(told, pictures[part], pictures[part + 1], film, lambda: job.stop, **more)
                 if made is None or job.stop:
                     return
                 params["took"] = round(time.time() - started, 1)  # what the page says before the next one like it
@@ -4152,7 +4173,7 @@ class Works(object):
                     params["lora"] = made["lora"]
                 if made.get("loras"):
                     params["loras_on"] = made["loras"]
-                for key in ("skipped", "files"):
+                for key in ("skipped", "files", "unseen"):
                     if key in made:
                         params[key] = made[key]
                 about = {"frames": made["frames"], "fps": params["fps"], "seconds": video.seconds_of(made["frames"], params["fps"]),

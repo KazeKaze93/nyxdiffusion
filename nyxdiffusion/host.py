@@ -411,12 +411,19 @@ class Host(object):
         (InfiniteTalk multi), "" when there is none here (or no audio encoder for it)."""
         return ""
 
-    def make_video(self, request, first, last, path, stopped, motion=None, voice=None):
-        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str], Optional[str]) -> Optional[Dict[str, Any]]
+    def film_follows(self):
+        # type: () -> List[str]
+        """The ways (video.FOLLOWED) a film can follow another one on this host: those whose
+        preprocessor is here with its files."""
+        return []
+
+    def make_video(self, request, first, last, path, stopped, motion=None, voice=None, reference=None):
+        # type: (Dict[str, Any], Any, Any, str, Callable[[], bool], Optional[str], Optional[str], Any) -> Optional[Dict[str, Any]]
         """One film, written to `path` as an .mp4: {"cover", "lora", "loras", "frames", "sound"}; None
         when it was stopped. request["loras"]: the user's own LoRAs, [(name, weight)]. `motion` is the
         .mp4 whose motion a Wan Animate film takes; `voice` the sound file (.flac, or a film's
-        .mp4) a talking film speaks."""
+        .mp4) a talking film speaks; with request["follow"] `motion` is the film Wan VACE follows, and
+        `reference` a picture (PIL) of what is to be seen in it."""
         raise RuntimeError("Videos are made only in ComfyUI and NyxDiffusion's own app.")
 
     def video_upscalers(self):
@@ -798,7 +805,7 @@ class FakeHost(Host):
     def video_models(self):
         return {"fake-video.safetensors": "minimax_h3", "fake-wan-animate.safetensors": "wan_animate2",
                 "fake-wan-i2v.safetensors": "wan_i2v", "fake-wan-flf2v.safetensors": "wan_flf2v",
-                "fake-wan-s2v.safetensors": "wan_s2v", "fake-wan-t2v.safetensors": "wan_t2v",
+                "fake-wan-s2v.safetensors": "wan_s2v", "fake-wan-t2v.safetensors": "wan_t2v", "fake-wan-vace.safetensors": "wan_vace",
                 "fake-wan2.2_i2v_14B (high + low noise)": "wan22_i2v", "ltx-2.5-fake.safetensors": "ltx25"} if self.films else {}
 
     # Video models of the fake host that are not supported yet; a test may put some here.
@@ -835,10 +842,18 @@ class FakeHost(Host):
     # Whether the fake host has a model to speak with (InfiniteTalk); a test may take it away.
     talks = True
 
-    def make_video(self, request, first, last, path, stopped, motion=None, voice=None):
+    # The ways a film can follow another on the fake host; a test may take some away.
+    follows = ("pose", "depth", "lines", "film")
+
+    def film_follows(self):
+        return list(self.follows) if self.films else []
+
+    def make_video(self, request, first, last, path, stopped, motion=None, voice=None, reference=None):
         from . import video
 
-        made = self._fake_video(request, first, last, path, stopped, motion, voice)
+        made = self._fake_video(request, first if first is not None else reference, last, path, stopped, motion, voice)
+        if made is not None and request.get("follow") == "pose":
+            made["unseen"] = 1  # as if one frame had nobody in it
         if made is not None:
             places = video.lora_places(request.get("loras") or [], self.loras(), self.lora_files(), bool(video.FAMILIES[request["family"]].get("pair")))
             made["loras"] = video.loras_told(places)
