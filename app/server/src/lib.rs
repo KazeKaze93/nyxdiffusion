@@ -735,6 +735,7 @@ fn trouble(trouble: library::Trouble) -> Response {
     match trouble {
         library::Trouble::Newer => answered(503, json!({"error": "This library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed: install the newer version again."})),
         library::Trouble::NotOpen => answered(503, json!({"error": "The library is not open yet: the engine opens it when it starts."})),
+        library::Trouble::Busy => answered(503, json!({"error": library::BUSY})),
         library::Trouble::Database(why) => answered(500, json!({"error": format!("The library cannot be read: {why}")})),
     }
 }
@@ -1611,6 +1612,7 @@ impl watching::World for WatchWorld {
             Ok((200, made)) => Ok(made["picture"]["id"].as_str().unwrap_or_default().to_string()),
             Ok((_, made)) => Err(importing::text_or_empty(made.get("error"))),
             Err(library::Trouble::Database(why)) => Err(why),
+            Err(library::Trouble::Busy) => Err(library::BUSY.into()),
             Err(_) => Err("The library is not open yet: the engine opens it when it starts.".into()),
         }
     }
@@ -3322,10 +3324,11 @@ async fn reference_delete(State(shared): State<Shared>, body: axum::body::Bytes)
     let given = object_of(&body);
     let data = shared.config.data.clone();
     let (status, answer) = on_files(move || {
-        if !references::delete(&data, &py::id_text(given.get("id"))) {
-            return (404, json!({"error": "There is no such reference image."}));
+        match references::delete(&data, &py::id_text(given.get("id"))) {
+            Ok(true) => (200, json!({"cards": references::listed(&data)})),
+            Ok(false) => (404, json!({"error": "There is no such reference image."})),
+            Err(_) => py::not_saved(),
         }
-        (200, json!({"cards": references::listed(&data)}))
     })
     .await;
     answered(status, answer)

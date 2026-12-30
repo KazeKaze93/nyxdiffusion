@@ -34,13 +34,14 @@ import struct
 import threading
 import time
 import uuid
+import urllib.parse
 from collections import OrderedDict
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, PngImagePlugin
 
 from . import merging, seeds
-from .shared import Guard
+from .shared import Busy, Guard, settled
 
 THUMB_SIDE = 448           # the longer side of a sheet picture
 STATIONS = ("pick", "fix", "letter", "done")
@@ -67,6 +68,9 @@ KEEP_SHEETS = 12           # the sheets Pick shows; the drafts of older ones are
 DATABASE = "library.db"
 OLD_INDEX = "index.json"   # what the library was kept in before the database; moved in once
 KEEP_BACKUPS = 7           # daily copies of the database, in backups/
+# In the record of a picture being thrown away, from the moment it is marked gone until its files are:
+# {"drop": its row goes too, "early": it was shown half-way}. A program that died between is made good by _sweep().
+LEAVING = "leaving"
 SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library.sql")
 SCHEMA_VERSION = 2
 COLUMNS = "id, seq, sheet, created, kind, parent, medium, picked, rejected, station, gone, body, rev"
@@ -168,8 +172,15 @@ class Library(object):
         self._lock = _Guard(self.index_file, self._load, lambda: self._db.execute("PRAGMA data_version").fetchone()[0])
         with self._lock:
             self._move_old_index()
-            if prune and self._prune():
-                self._save()
+            if prune:
+                try:
+                    self._sweep()
+                    thrown = self._prune()
+                    if thrown:
+                        self._save()
+                        self._clear(thrown)
+                except Busy:
+                    pass  # another time
         self._back_up()
 
     # ------------------------------------------------------------ the database
@@ -197,14 +208,17 @@ class Library(object):
             self._db = None
 
     def _open(self):
-        """The database, checked: one that is damaged is put aside and the newest daily copy
-        taken in its place (or a new one begun when there is none). One that only cannot be read
-        now (no room on the disk, another program busy in it) is not damaged: the error is said
-        and the file stays."""
+        """The database, checked: one that is damaged, not there or without a single record is put aside
+        and the newest daily copy that is whole and has records taken in its place (or a new one begun
+        when there is none: the first start). One that only cannot be read now (no room on the disk,
+        another program busy in it) is not damaged: the error is said and the file stays."""
         db = None
         try:
-            db = self._connect()
-            healthy = db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+            # One that is not there is not asked for: SQLite would make an empty one.
+            healthy = os.path.exists(self.index_file)
+            if healthy:
+                db = self._connect()
+                healthy = db.execute("PRAGMA quick_check").fetchone()[0] == "ok" and (self._rows(db) > 0 or self._sound_copy() is None)
         except sqlite3.DatabaseError as error:
             # An error may carry more than its kind: the kind is the lowest byte.
             if (getattr(error, "sqlite_errorcode", None) or 0) & 0xFF not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
@@ -215,18 +229,58 @@ class Library(object):
         if not healthy:
             if db is not None:
                 db.close()
-            stamp = time.strftime("%Y%m%d-%H%M%S")
-            for end in ("", "-wal", "-shm"):
-                if os.path.exists(self.index_file + end):
-                    os.replace(self.index_file + end, "%s.damaged-%s%s" % (self.index_file, stamp, end))
-            copies = self._backup_files()
-            if copies:
-                # Whole or not at all: a copy cut off half-way would be the library from then on.
-                shutil.copyfile(copies[-1], self.index_file + ".tmp")
-                os.replace(self.index_file + ".tmp", self.index_file)
+            self._put_right()
             db = self._connect()
         self._upgrade(db)
         return db
+
+    def _put_right(self):
+        """The newest sound copy in the place of a database that is damaged, empty or not there. The copy
+        is made ready beside before anything is moved: when that fails, or the program dies at any step,
+        the next start finds the same to do."""
+        copy = self._sound_copy()
+        fresh = self.index_file + ".tmp"
+        if copy is not None:
+            shutil.copyfile(copy, fresh)
+            with io.open(fresh, "rb+") as handle:
+                settled(handle)
+            if not self._records_in(fresh):
+                raise OSError("The library's daily copy %s could not be copied whole." % os.path.basename(copy))
+            print("library.db was damaged or gone: %s is taken in its place" % os.path.basename(copy), flush=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        for end in ("-wal", "-shm", ""):
+            if os.path.exists(self.index_file + end):
+                os.replace(self.index_file + end, "%s.damaged-%s%s" % (self.index_file, stamp, end))
+        if copy is not None:
+            os.replace(fresh, self.index_file)
+
+    @staticmethod
+    def _rows(db):
+        # type: (Any) -> int
+        """How many records a database holds; 0 for one without the table too."""
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'records'").fetchone() is None:
+            return 0
+        return db.execute("SELECT count(*) FROM records").fetchone()[0]
+
+    def _records_in(self, path):
+        # type: (str) -> int
+        """How many records a copy holds, 0 for one that is damaged, empty or of a newer version. It is only read."""
+        place = os.path.abspath(path).replace("\\", "/")
+        try:
+            db = sqlite3.connect("file://%s?mode=ro" % urllib.parse.quote(place if place.startswith("/") else "/" + place, safe="/:"), uri=True, timeout=10)
+            try:
+                if db.execute("PRAGMA user_version").fetchone()[0] > SCHEMA_VERSION or db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    return 0
+                return self._rows(db)
+            finally:
+                db.close()
+        except sqlite3.Error:
+            return 0
+
+    def _sound_copy(self):
+        # type: () -> Optional[str]
+        """The newest daily copy that is whole and has records, or None."""
+        return next((copy for copy in reversed(self._backup_files()) if self._records_in(copy)), None)
 
     def _upgrade(self, db):
         """The schema as library.sql has it. A library of version 1 gets `rev` on its rows and
@@ -281,7 +335,9 @@ class Library(object):
         return [os.path.join(self.backups, name) for name in names]
 
     def _back_up(self):
-        """Today's copy of the database, once a day; the newest KEEP_BACKUPS are kept."""
+        """Today's copy of the database, once a day; the newest KEEP_BACKUPS are kept, and the newest of
+        the older ones that has more than twice today's records: records hardly ever go, so much was lost
+        since, and the copies from after that must not push out the one from before."""
         target = os.path.join(self.backups, "library-%s.db" % datetime.date.today().strftime("%Y%m%d"))
         if os.path.exists(target):
             return
@@ -294,7 +350,11 @@ class Library(object):
             os.replace(temp, target)
         except (OSError, sqlite3.Error):
             return
-        for old in self._backup_files()[:-KEEP_BACKUPS]:
+        many, spared = self._rows(self._db), False
+        for old in reversed(self._backup_files()[:-KEEP_BACKUPS]):
+            if not spared and self._records_in(old) > 2 * many:
+                spared = True
+                continue
             try:
                 os.remove(old)
             except OSError:
@@ -318,6 +378,7 @@ class Library(object):
             if isinstance(record, dict) and record.get("id") and record["id"] not in seen:
                 seen.add(record["id"])
                 rows.append(_row(record, len(rows) + 1))
+        self._lock.sure()
         self._db.execute("BEGIN IMMEDIATE")
         try:
             self._db.executemany("INSERT INTO records (%s) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)" % COLUMNS, rows)
@@ -390,7 +451,17 @@ class Library(object):
 
     def _save(self):
         """Write the rows changed since the last save, in one transaction: a crash leaves the
-        database as it was before or after, whole."""
+        database as it was before or after, whole. When it cannot be written, or not without
+        overwriting another program's change (Busy), what is in memory is read again next time."""
+        try:
+            self._write_rows()
+        except BaseException:
+            self._changed, self._removed, self._rev = set(), set(), None
+            self._lock.forget()
+            raise
+        self._lock.saved()
+
+    def _write_rows(self):
         changed, removed = self._changed, self._removed
         self._changed, self._removed = set(), set()
         rows = []
@@ -401,18 +472,21 @@ class Library(object):
             else:
                 rows.append(_row(record, self._seq[picture_id]))
         if rows or removed:
+            self._lock.sure()
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 self._db.execute("UPDATE counter SET rev = rev + 1")
                 rev = self._db.execute("SELECT rev FROM counter").fetchone()[0]
+                if self._rev is None or rev != self._rev + 1:
+                    raise Busy()  # written meanwhile by a program that went without the lock
                 self._db.executemany(UPSERT, [row[:-1] + (rev,) for row in rows])
                 self._db.executemany("DELETE FROM records WHERE id = ?", [(picture_id,) for picture_id in removed])
                 self._db.execute("COMMIT")
-            except sqlite3.Error:
-                self._db.execute("ROLLBACK")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
             self._rev = rev
-        self._lock.saved()
 
     def _file(self, picture_id, thumb):
         return os.path.join(self.images, "%s%s" % (picture_id, "-thumb.jpg" if thumb else ".png"))
@@ -461,16 +535,74 @@ class Library(object):
         return survives_pruning(record, parents) or any(
             os.path.isfile(os.path.join(self.images, record["id"] + end)) for end in (".letter.json", ".letter-damaged.json"))
 
+    def _leave(self, record, drop):
+        """Mark a record as being thrown away; its files go once that is saved (_clear())."""
+        record[LEAVING] = {"drop": drop, "early": bool(record.pop("early", None))}
+        record["gone"] = True
+        self._touch(record["id"])
+
+    def _delete_files(self, picture_id):
+        # type: (str) -> bool
+        """Whether none of a record's files is there any more, the picture itself first: while another
+        program holds that one, the others stay too."""
+        for path in self._files_of(picture_id):
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                if path == self._file(picture_id, False):
+                    return False
+        return not any(os.path.exists(path) for path in self._files_of(picture_id))
+
+    def _clear(self, ids, again=False):
+        # type: (Iterable[str], bool) -> None
+        """The files of what is marked as leaving, deleted: called after the save that marked it, so that
+        a save that failed has cost nothing. A draft whose picture cannot be deleted now, or that a
+        job took meanwhile, is of the library again; the next pruning comes to it. `again`: marked in an
+        earlier run, which died before the files went: a draft whose picture is there is of the library again."""
+        needed = self.needed()
+        for picture_id in ids:
+            record = self._records[picture_id]
+            leaving = record[LEAVING]
+            picture = self._file(picture_id, False)
+            clear = False
+            if leaving.get("drop") or not (again and os.path.isfile(picture) or picture_id in needed or record["sheet"] in needed):
+                clear = self._delete_files(picture_id)
+            if clear and leaving.get("drop"):
+                self._records.pop(picture_id)
+                self._seq.pop(picture_id, None)
+                self._removed.add(picture_id)
+                continue
+            if not clear:
+                if leaving.get("drop") or not os.path.isfile(picture):
+                    continue  # something of it is left: once more another time
+                record.pop("gone")
+                if leaving.get("early"):
+                    record["early"] = True
+            record.pop(LEAVING)
+            self._touch(picture_id)
+        try:
+            self._save()
+        except (sqlite3.Error, Busy) as error:  # what this was called for is saved; _sweep() goes on from here
+            print("The library could not note what was thrown away: %s" % error, flush=True)
+
+    def _sweep(self):
+        """What an earlier run marked as leaving and did not come to, or could not delete."""
+        left = [record["id"] for record in self._records.values() if record.get(LEAVING)]
+        if left:
+            self._clear(left, again=True)
+
     def _prune(self):
-        # type: () -> int
-        """Throw away the drafts of the sheets outside the kept ones (kept_sheets()): their files go,
-        their records stay marked "gone". What _survives() keeps stays whole. Says how many
-        were thrown away; the caller holds the lock and saves the index. A picture brought in from
+        # type: () -> List[str]
+        """Mark the drafts of the sheets outside the kept ones (kept_sheets()) as thrown away: their
+        records stay marked "gone", and their files go by _clear() once that is saved. What _survives()
+        keeps stays whole. Gives their ids; the caller holds the lock and saves the index. A picture brought in from
         outside counts for no sheet and is never among them (taken()), nor is a film, a sound or a 3D
         model: their stations have nothing to mark one as kept with."""
         kept = kept_sheets(self.folder)
         if kept is None:
-            return 0
+            return []
         drafts = [record for record in self._records.values()
                   if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and not taken(record) and medium_of(record) == "picture"]
         pinned = pinned_sheet(self.folder)
@@ -479,23 +611,33 @@ class Library(object):
         older = [pictures for apart in (False, True) for sheet, pictures in [one for one in ranked if trial(one[1][0]) == apart][kept:]
                  if not pinned or sheet != pinned]
         if not older:
-            return 0
+            return []
         parents, needed = self._parents(), self.needed()
-        count = 0
+        thrown = []
         for pictures in older:
             for record in pictures:
                 if self._survives(record, parents) or record["id"] in needed or record["sheet"] in needed:
                     continue  # what a job waits with is left for a later time
-                for path in self._files_of(record["id"]):
-                    try:
-                        os.remove(path)
-                    except OSError:
-                        pass
-                record.pop("early", None)
-                record["gone"] = True
-                self._touch(record["id"])
-                count += 1
-        return count
+                self._leave(record, False)
+                thrown.append(record["id"])
+        return thrown
+
+    def _save_new(self, picture_id, new_sheet):
+        """A record just put in, saved; a new sheet pushes the oldest one shown off the page: its drafts
+        go then. What cannot be saved leaves no files."""
+        try:
+            thrown = self._prune() if new_sheet else []
+            self._save()
+        except BaseException:
+            self._delete_files(picture_id)
+            raise
+        if new_sheet:
+            self._sweep_after(thrown)
+
+    def _sweep_after(self, thrown):
+        """The files of these, and of what an earlier pruning could not delete."""
+        self._clear(thrown)
+        self._sweep()
 
     # ------------------------------------------------------------ pictures
 
@@ -528,10 +670,7 @@ class Library(object):
             new_sheet = kind == "draft" and not any(other.get("sheet") == sheet for other in self._records.values())
             self._records[picture_id] = record
             self._touch(picture_id)
-            # A new sheet pushes the oldest one shown off the page: its drafts go now.
-            if new_sheet:
-                self._prune()
-            self._save()
+            self._save_new(picture_id, new_sheet)
         return dict(record)
 
     def add_video(self, film, cover, params, sheet, about, infotext="", kind="draft", parent=None):
@@ -590,9 +729,7 @@ class Library(object):
             new_sheet = record["kind"] == "draft" and not any(other.get("sheet") == sheet for other in self._records.values())
             self._records[picture_id] = record
             self._touch(picture_id)
-            if new_sheet:
-                self._prune()
-            self._save()
+            self._save_new(picture_id, new_sheet)
         return dict(record)
 
     def video_path(self, picture_id):
@@ -629,7 +766,8 @@ class Library(object):
         # type: (str, Image.Image, Dict[str, Any], str) -> Image.Image
         """The PNG of a picture and its small JPEG, written; the picture in RGB. A picture with
         an alpha channel (a transparent background) keeps it in its PNG; the JPEG shows it on
-        white, and open() gives the colours alone, as every tool works on them."""
+        white, and open() gives the colours alone, as every tool works on them. Written beside and
+        put in their places, the picture last: one that is there already stays whole until then."""
         alpha = image.getchannel("A") if image.mode in ("RGBA", "LA") else None
         image = image.convert("RGB")
         # A picture that says nothing of how it was made (taken in from outside, with no prompt)
@@ -647,18 +785,31 @@ class Library(object):
         if mine:
             extra = extra or PngImagePlugin.PngInfo()
             extra.add_text(CHUNK, mine)
+        try:
+            self._write_pair(picture_id, image, alpha, extra)
+        except BaseException:
+            for small in (True, False):
+                try:
+                    os.remove(self._file(picture_id, small) + ".tmp")
+                except OSError:
+                    pass
+            raise
+        return image
+
+    def _write_pair(self, picture_id, image, alpha, extra):
         if alpha is not None:
             kept = image.copy()
             kept.putalpha(alpha)
-            kept.save(self._file(picture_id, False), "PNG", pnginfo=extra)
+            kept.save(self._file(picture_id, False) + ".tmp", "PNG", pnginfo=extra)
             thumb = Image.new("RGB", image.size, (255, 255, 255))
             thumb.paste(image, (0, 0), alpha)
         else:
-            image.save(self._file(picture_id, False), "PNG", pnginfo=extra)
+            image.save(self._file(picture_id, False) + ".tmp", "PNG", pnginfo=extra)
             thumb = image.copy()
         thumb.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.LANCZOS)
-        thumb.save(self._file(picture_id, True), "JPEG", quality=88)
-        return image
+        thumb.save(self._file(picture_id, True) + ".tmp", "JPEG", quality=88)
+        for small in (True, False):
+            os.replace(self._file(picture_id, small) + ".tmp", self._file(picture_id, small))
 
     # ------------------------------------------------------------ pictures shown early
 
@@ -686,16 +837,23 @@ class Library(object):
 
     def early_state(self, picture_id):
         # type: (str) -> Optional[bytes]
-        """What the host keeps to carry a picture on, or None: not shown early, or the file lost."""
+        """What the host keeps to carry a picture on, or None: not shown early, or the file lost. One that is
+        there and cannot be read now is an error, not a loss: asked for again for up to 2 seconds."""
         with self._lock:
             record = self._live(picture_id)
             if record is None or not record.get("early"):
                 return None
-        try:
-            with io.open(self._early_file(picture_id), "rb") as handle:
-                return handle.read()
-        except (IOError, OSError):
-            return None
+        end = time.monotonic() + 2.0
+        while True:
+            try:
+                with io.open(self._early_file(picture_id), "rb") as handle:
+                    return handle.read()
+            except FileNotFoundError:
+                return None
+            except OSError as error:
+                if time.monotonic() > end:
+                    raise RuntimeError("What this half-way picture needs to go on cannot be read now (%s). It is kept: try again." % (error.strerror or error))
+            time.sleep(0.05)
 
     def carried_on(self, picture_id, image=None):
         # type: (str, Optional[Image.Image]) -> Optional[Dict[str, Any]]
@@ -708,19 +866,46 @@ class Library(object):
             record = self._live(picture_id)
             if record is None:
                 return None
-            if image is not None:
-                image = self._write(picture_id, image, record["params"])
-                record["width"], record["height"] = image.width, image.height
-                if took:
-                    record["took"] = round((record.get("took") or 0) + took, 1)
-            record.pop("early", None)
-            self._touch(picture_id)
-            self._save()
+            before = [(self._file(picture_id, small), self._bytes(self._file(picture_id, small))) for small in (False, True)] if image is not None else []
+            try:
+                if image is not None:
+                    image = self._write(picture_id, image, record["params"])
+                    record["width"], record["height"] = image.width, image.height
+                    if took:
+                        record["took"] = round((record.get("took") or 0) + took, 1)
+                record.pop("early", None)
+                self._touch(picture_id)
+                self._save()
+            except BaseException:
+                # Half-way still, by its record: so are its files, and it can be carried on again.
+                for path, data in before:
+                    self._put_back(path, data)
+                raise
         try:
             os.remove(self._early_file(picture_id))
         except OSError:
             pass
         return dict(record)
+
+    @staticmethod
+    def _bytes(path):
+        # type: (str) -> Optional[bytes]
+        try:
+            with io.open(path, "rb") as handle:
+                return handle.read()
+        except OSError:
+            return None
+
+    @staticmethod
+    def _put_back(path, data):
+        # type: (str, Optional[bytes]) -> None
+        try:
+            if data is not None and Library._bytes(path) != data:
+                with io.open(path + ".tmp", "wb") as handle:
+                    handle.write(data)
+                os.replace(path + ".tmp", path)
+        except OSError as error:
+            print("%s could not be put back: %s" % (path, error), flush=True)
 
     def _checked_from(self, made_from, parent):
         # type: (Optional[str], str) -> str
@@ -1048,7 +1233,6 @@ class Library(object):
             self._touch(variant_id, last=True)
             self._drop([other["id"] for other in self._records.values()
                         if other.get("kind") == "variant" and other.get("parent") == parent])
-            self._save()
             return dict(record)
 
     def take_back(self, version_id, parent):
@@ -1065,14 +1249,13 @@ class Library(object):
             if newest != version_id:
                 return False
             self._drop([version_id])
-            self._save()
             return True
 
     def variants_of(self, parent):
         # type: (str) -> List[str]
         """The ids of a picture's variants that were not chosen."""
         with self._lock:
-            return [record["id"] for record in self._records.values() if record.get("kind") == "variant" and record.get("parent") == parent]
+            return [record["id"] for record in self._records.values() if record.get("kind") == "variant" and record.get("parent") == parent and not record.get("gone")]
 
     def drop_variants(self, parent, ids):
         # type: (str, Iterable[str]) -> int
@@ -1080,22 +1263,16 @@ class Library(object):
         how many."""
         with self._lock:
             ids = [one for one in ids if (self._records.get(one) or {}).get("kind") == "variant" and self._records[one].get("parent") == parent]
-            self._drop(ids)
             if ids:
-                self._save()
+                self._drop(ids)
             return len(ids)
 
     def _drop(self, ids):
-        """Take records and their files out; the caller holds the lock and saves the index."""
+        """Save, with these records and their files out of the library; the caller holds the lock."""
         for picture_id in ids:
-            self._records.pop(picture_id, None)
-            self._seq.pop(picture_id, None)
-            self._removed.add(picture_id)
-            for path in self._files_of(picture_id):
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
+            self._leave(self._records[picture_id], True)
+        self._save()
+        self._clear(ids)
 
     def alpha(self, picture_id):
         # type: (str) -> Optional[Image.Image]

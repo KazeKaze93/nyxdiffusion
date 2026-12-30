@@ -14,8 +14,10 @@ import threading
 import time
 from typing import Any, Callable
 
-STALE = 15.0     # seconds after which a lock left behind by a program that died is taken over
-PATIENCE = 10.0  # seconds to wait for another program before going on regardless
+# Seconds after which a lock left behind by a program that died is taken over. On Windows one that
+# lives keeps the file open and nobody can take it away, so the wait need not be long.
+STALE = 2.0 if os.name == "nt" else 15.0
+PATIENCE = 10.0  # seconds to wait for another program; what is read is then read without it, a write is refused (Guard.sure)
 # On Windows a lock file another program is just taking away cannot be made for that moment
 # (access denied): it is tried again for this long before the folder is taken as one that cannot
 # be written to. Going on without the lock there lost writes (tests/test_looks_rust.py), and
@@ -64,6 +66,14 @@ def settled(handle):
     os.fsync(handle.fileno())
 
 
+class Busy(OSError):
+    """A write refused because another program holds the file: nothing was changed, it can be asked again."""
+
+    def __init__(self):
+        OSError.__init__(self, "The library is busy: another program is changing it, or its folder cannot be written to. "
+                               "Nothing was changed. Try again in a moment.")
+
+
 class Guard(object):
     def __init__(self, path, reload):
         # type: (str, Callable[[], None]) -> None
@@ -74,6 +84,7 @@ class Guard(object):
         self._thread = threading.RLock()
         self._depth = 0
         self._held = None  # type: Any  # the lock file, open, while it is held
+        self._nowhere = False  # there was no folder to make it in
         self._stamp = None  # type: Any
 
     def _now(self):
@@ -85,7 +96,7 @@ class Guard(object):
 
     def _take(self):
         end = time.time() + PATIENCE
-        denied = None
+        denied, self._nowhere = None, False
         while True:
             try:
                 # Kept open while it is held: Windows then lets nobody take it away, however long it takes.
@@ -104,10 +115,13 @@ class Guard(object):
                 denied = time.time() if denied is None else denied
                 if time.time() - denied > DENIED:
                     return None  # the folder cannot be written to: nothing to guard with
+            except FileNotFoundError:
+                self._nowhere = True
+                return None
             except OSError:
                 return None  # the folder cannot be written to: nothing to guard with
             if time.time() > end:
-                return None  # better to go on than to hang the page
+                return None  # the page is not to hang: it is read without the lock, a write is refused
             time.sleep(0.01)
 
     def __enter__(self):
@@ -144,6 +158,19 @@ class Guard(object):
                 pass
         self._thread.release()
         return False
+
+    def sure(self):
+        """Asked before every write: without the lock another program's change would be lost."""
+        if self._held is None and self._depth and self._nowhere:
+            os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)  # the first thing kept there
+            self._held = self._take()
+        if self._held is None:
+            self.forget()
+            raise Busy()
+
+    def forget(self):
+        """What is in memory is not what is on disk (a write failed): it is read again next time."""
+        self._stamp = None
 
     def saved(self):
         """The index was just written by this program: what is in memory is what is on disk."""

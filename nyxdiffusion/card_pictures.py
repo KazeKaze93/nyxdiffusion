@@ -232,6 +232,7 @@ class CardPictures(object):
         self._data = data
 
     def _save(self):
+        self._lock.sure()
         os.makedirs(self.folder, exist_ok=True)
         temp = self.index_file + ".tmp"
         with io.open(temp, "w", encoding="utf-8") as handle:
