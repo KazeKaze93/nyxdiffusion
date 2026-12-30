@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils'
 import { styleTags } from '@/lib/styleTags'
 import { described, styleWords } from '@/lib/styleWords'
 import { WordsField } from '@/components/WordsField'
-import { baseOfState, cardTargetOf, requestBlock, useStore } from '@/store'
+import { cardTargetOf, controlBaseOf, requestBlock, useStore } from '@/store'
 import type { Card, CardGroup, CardRef, Composed, ModelKind, Pack } from '@/types'
 
 import { CardMark, HoverPicture, useCardMarks } from '@/components/CardMark'
@@ -1009,14 +1009,14 @@ export function ComposeStation() {
     // The picture of a ControlNet deleted in the picker takes the ControlNet with it: the one
     // chosen next is a new one, and its settings open, as they would have.
     if (guideView.what === 'new' || !useStore.getState().request?.controls?.[guideView.index]) {
-      const made = options?.controls ? newGuide(id, options.controls, baseOfState(useStore.getState())) : null
-      const index = made ? addGuide(as ? guideOfPose(made, as, options!.controls!, baseOfState(useStore.getState())) : made) : -1
+      const made = options?.controls ? newGuide(id, options.controls, controlBaseOf(useStore.getState())) : null
+      const index = made ? addGuide(as ? guideOfPose(made, as, options!.controls!, controlBaseOf(useStore.getState())) : made) : -1
       setGuideView(index >= 0 ? { mode: 'edit', index } : { mode: 'none' })
       return
     }
     const guide = useStore.getState().request!.controls![guideView.index]
     setGuide(guideView.index, guideView.what === 'mask' ? { mask: id }
-      : as && options?.controls ? { ...guideOfPose(guide, as, options.controls, baseOfState(useStore.getState())), ref: id } : { ref: id })
+      : as && options?.controls ? { ...guideOfPose(guide, as, options.controls, controlBaseOf(useStore.getState())), ref: id } : { ref: id })
     setGuideView({ mode: 'edit', index: guideView.index })
   }
 

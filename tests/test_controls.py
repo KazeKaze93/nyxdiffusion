@@ -204,8 +204,8 @@ class BaseTest(unittest.TestCase):
         unit = {"model": "sub/pose15.safetensors", "mode": "balanced"}
         with unittest.mock.patch.dict(sys.modules, {"nodes": unittest.mock.MagicMock()}):
             with self.assertRaisesRegex(RuntimeError, r"pose15\.safetensors is made for SD 1\.5, and the checkpoint is SDXL"):
-                host._controlled(words, words, None, [unit], 64, 64)
-            self.assertEqual(host._controlled(words, words, None, [], 64, 64), (words, words))
+                host._controlled(None, words, words, None, [unit], 64, 64)
+            self.assertEqual(host._controlled(None, words, words, None, [], 64, 64), (None, words, words))
 
     def test_the_options_carry_them(self):
         works = Works(FakeHost(), self.folder)

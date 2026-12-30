@@ -225,6 +225,164 @@
   ]
  },
  {
+  "id": "control-flux1",
+  "name": "ControlNet Union Pro 2.0 (FLUX.1 dev)",
+  "license": "FLUX.1 dev Non-Commercial License",
+  "license_url": "https://huggingface.co/black-forest-labs/FLUX.1-dev/blob/main/LICENSE.md",
+  "files": [
+   {
+    "repo": "Shakker-Labs/FLUX.1-dev-ControlNet-Union-Pro-2.0",
+    "rev": "5d700aaad96c5ddcdf8a38ef9b22a82aac2c38e5",
+    "path": "diffusion_pytorch_model.safetensors",
+    "folder": "controlnet",
+    "size": 4281779224,
+    "sha256": "9d03f63f36206bab2f36aed5cfedc8693c2881397534e9d5f9ae9a0a41362517",
+    "name": "flux1-dev-controlnet-union-pro-2.0.safetensors"
+   }
+  ]
+ },
+ {
+  "id": "control-zimage",
+  "name": "ControlNet Union 2.1 lite (Z-Image Turbo)",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "alibaba-pai/Z-Image-Turbo-Fun-Controlnet-Union-2.1",
+    "rev": "5155fc56d17821007d6f62ac192c09e0f0e72016",
+    "path": "Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors",
+    "folder": "model_patches",
+    "size": 2016627488,
+    "sha256": "3ea098db9bd145be525c7e2366920b6d76c5ffd46b3d7aa8169bbc943fdaee35"
+   }
+  ]
+ },
+ {
+  "id": "control-qwen",
+  "name": "ControlNet Union 2602 (Qwen-Image 2512)",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "alibaba-pai/Qwen-Image-2512-Fun-Controlnet-Union",
+    "rev": "c21dcc372f9f52a55a6d4984cb56a0f0ac0807bc",
+    "path": "Qwen-Image-2512-Fun-Controlnet-Union-2602.safetensors",
+    "folder": "controlnet",
+    "size": 3512432536,
+    "sha256": "0d1ac366efaa27dec070b3a8ebe9a41b5ebc567913dee71ed992e7032f66dc37"
+   }
+  ]
+ },
+ {
+  "id": "control-qwen21",
+  "name": "ControlNet Union (Qwen-Image 2.1)",
+  "license": "Qwen Research License",
+  "license_url": "https://huggingface.co/alibaba-pai/Qwen-Image-2.1-Fun-Controlnet-Union/blob/main/LICENSE",
+  "files": [
+   {
+    "repo": "alibaba-pai/Qwen-Image-2.1-Fun-Controlnet-Union",
+    "rev": "8a4702014d4dabb5f896fcba917e2ee0a961465f",
+    "path": "Qwen-Image-2.1-Fun-Controlnet-Union.safetensors",
+    "folder": "model_patches",
+    "size": 7550979904,
+    "sha256": "65d6b66d734da9e7ff5ef04e7db3a133553a52a3f29a7fcb3e9cce8fa21dcfcd"
+   }
+  ]
+ },
+ {
+  "id": "control-h3",
+  "name": "ControlNet Union 2.0 pruned (MiniMax H3 Image)",
+  "license": "MiniMax H3 Community License",
+  "license_url": "https://huggingface.co/alibaba-pai/MiniMax-H3-Fun-Controlnet-Union-2.0/blob/main/LICENSE",
+  "files": [
+   {
+    "repo": "berryber09/MiniMax-H3-Fun-Controlnet-Union-2.0-pruned-w4a8",
+    "rev": "af94c7052ed2652066a87b9a3c0988b4cbeba285",
+    "path": "minimax_h3_fun_controlnet_union_2.0_pruned_w4a8.safetensors",
+    "folder": "model_patches",
+    "size": 2845336376,
+    "sha256": "7e7d31399f0396819f7aabcf3f7a9cc3e975757570454c5a3bfb093b16859037"
+   }
+  ]
+ },
+ {
+  "id": "control-anima",
+  "name": "Anima LLLite",
+  "license": "CircleStone Labs Non-Commercial License",
+  "license_url": "https://huggingface.co/circlestone-labs/Anima/blob/main/LICENSE.md",
+  "files": [
+   {
+    "repo": "Comfy-Org/Anima-LLLite",
+    "rev": "5b79999eead3359a3b888af05ae868d5abed34a2",
+    "path": "model_patches/anima-lllite-any-test-like-v2.safetensors",
+    "folder": "model_patches",
+    "size": 16403008,
+    "sha256": "8863424f04a2445815a827b22cbda557a085d2752e05fab54a2b303821a9e3b2"
+   },
+   {
+    "repo": "Comfy-Org/Anima-LLLite",
+    "rev": "5b79999eead3359a3b888af05ae868d5abed34a2",
+    "path": "model_patches/anima-lllite-depth-1.safetensors",
+    "folder": "model_patches",
+    "size": 7864128,
+    "sha256": "81357e51cd59874b4fbdda1eb3117aa73eafe36cc7efb9cf80a152d6bc8d0602"
+   },
+   {
+    "repo": "Comfy-Org/Anima-LLLite",
+    "rev": "5b79999eead3359a3b888af05ae868d5abed34a2",
+    "path": "model_patches/anima-lllite-lineart-1.safetensors",
+    "folder": "model_patches",
+    "size": 7787888,
+    "sha256": "1abfde93493445390632788339627c37c69c7792aef1e8104cf15ea5f2d379e9"
+   },
+   {
+    "repo": "Comfy-Org/Anima-LLLite",
+    "rev": "5b79999eead3359a3b888af05ae868d5abed34a2",
+    "path": "model_patches/anima-lllite-pose-1.safetensors",
+    "folder": "model_patches",
+    "size": 23310040,
+    "sha256": "ddb543be5e74ce8ca79ae45807aa0c1328a4888e00706727c6fd7100dde7c864"
+   },
+   {
+    "repo": "Comfy-Org/Anima-LLLite",
+    "rev": "5b79999eead3359a3b888af05ae868d5abed34a2",
+    "path": "model_patches/anima-lllite-scribble-1.safetensors",
+    "folder": "model_patches",
+    "size": 7864128,
+    "sha256": "cbc391a66cbb7e58b9007fae6f74aad91c479024589411c24bb7b70b945751c3"
+   }
+  ]
+ },
+ {
+  "id": "control-moss",
+  "name": "MOSS-Image Control LoRAs",
+  "license": "Apache-2.0",
+  "files": [
+   {
+    "repo": "makisekurisu-jp/MOSS-Image-SFT-Control-LoRA",
+    "rev": "86b48c6c5b810bba7892208537024837f730cb39",
+    "path": "moss_image_sft_canny_control_lora.safetensors",
+    "folder": "loras",
+    "size": 290254336,
+    "sha256": "1c4408155e563f6822b7afc856860068e90fb606d183b3fb5ed1ff81b812d977"
+   },
+   {
+    "repo": "makisekurisu-jp/MOSS-Image-SFT-Control-LoRA",
+    "rev": "86b48c6c5b810bba7892208537024837f730cb39",
+    "path": "moss_image_sft_depth_control_lora.safetensors",
+    "folder": "loras",
+    "size": 290254336,
+    "sha256": "e27db7c8e707cd1f2ff2e1335f3cefd7c56fda7efdd000af5e5fe2beb67d4078"
+   },
+   {
+    "repo": "makisekurisu-jp/MOSS-Image-SFT-Control-LoRA",
+    "rev": "86b48c6c5b810bba7892208537024837f730cb39",
+    "path": "moss_image_sft_pose_control_lora.safetensors",
+    "folder": "loras",
+    "size": 290254336,
+    "sha256": "2063c9bff0563d256cadf4bd02c185a2622aa2746ca60e1fc2daa40457d9c732"
+   }
+  ]
+ },
+ {
   "id": "cutout",
   "name": "BiRefNet",
   "license": "MIT",

@@ -635,7 +635,12 @@ class Host(object):
 
     def control_bases(self):
         # type: () -> Dict[str, str]
-        """The base each ControlNet file is made for ("SD 1.5", "SDXL"), where it can be told."""
+        """The base each ControlNet file is made for ("SD 1.5", "SDXL", "FLUX.1"), where it can be told."""
+        return {}
+
+    def control_without(self):
+        # type: () -> Dict[str, List[str]]
+        """What of a unit's settings a ControlNet file cannot do: {file: ["mask", "steps"]}."""
         return {}
 
     def preprocess(self, image, kind, preprocessor, resolution, settings=None):

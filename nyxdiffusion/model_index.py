@@ -259,6 +259,58 @@ def control_base(path):
     return ""
 
 
+def control_family(path):
+    # type: (str) -> Dict[str, Any]
+    """What a ControlNet file made for a model of a family of its own is, by its header: {"base": the name of
+    its models, "way": how the engine puts it on ("net", ComfyUI's ControlNet; "patch", a model patch), "types":
+    the kinds of guide its maker names (nyxdiffusion.controls), none for a file that only fills a spot}. {} for the
+    files of SD and SDXL and for any other file. Several makers name their files alike or not at all
+    (diffusion_pytorch_model), so the name only narrows what the header says."""
+    from . import controls
+
+    shapes = read_safetensors_shapes(path)[1]
+    name = os.path.basename(path).lower()
+
+    def side(tensor, which):
+        shape = shapes.get(tensor) or ()
+        return int(shape[which]) if len(shape) > which else 0
+
+    def told(base, way, types):
+        own = [kind for kind in controls.kinds_named(name) if kind != "inpaint"] if not controls.is_union(name) else []
+        return {"base": base, "way": way, "types": tuple(own or types)}
+
+    newest = "2602" in name  # the files of alibaba-pai of that month know more kinds
+    if "lllite_conditioning1.conv1.weight" in shapes:
+        return told("Anima", "patch", () if side("lllite_conditioning1.conv1.weight", 1) == 4 else ("lines", "edges", "scribble"))
+    if "control_all_x_embedder.2-1.weight" in shapes:
+        return told("Z-Image", "patch", ("pose", "edges", "softedge", "depth") + (("scribble",) if newest or "2601" in name else ())
+                    + (("recolor",) if newest else ()))
+    if "control_img_in.weight" in shapes:
+        taken = (side("control_img_in.weight", 0), side("control_img_in.weight", 1))
+        if taken == (4096, 129):
+            return told("Qwen-Image 2.1", "patch", ("pose", "lines", "edges", "softedge", "scribble", "depth", "recolor"))
+        if taken[0] == 3072:
+            return told("Qwen-Image", "net", ("pose", "edges", "softedge", "scribble", "depth") + (("recolor",) if newest else ()))
+        return {"base": "FLUX.2 dev", "way": "", "types": ()} if taken[0] == 6144 else {}
+    if "control_proj_in.weight" in shapes and "control_blocks.0.attn.qkv_proj.weight" in shapes:
+        return told("MiniMax H3 Image", "patch", ("pose", "edges", "softedge", "depth")
+                    + (("scribble", "recolor") if "control_blocks.9.after_proj.weight" in shapes else ()))
+    if "controlnet_blocks.0.y_rms.weight" in shapes:
+        return told("Qwen-Image", "patch", () if side("img_in.weight", 1) > 64 else ("edges", "depth"))
+    if "controlnet_x_embedder.weight" in shapes:
+        fills = side("controlnet_x_embedder.weight", 1) > 64
+        if "txt_norm.weight" in shapes:
+            return told("Qwen-Image", "net", () if fills else ("pose", "edges", "softedge", "depth"))
+        if side("context_embedder.weight", 1) == 4096 and side("controlnet_x_embedder.weight", 0) == 3072:
+            numbered = "controlnet_mode_embedder.weight" in shapes
+            return told("FLUX.1", "net", () if fills else ("pose", "edges", "depth", "tile", "recolor") if numbered
+                        else ("pose", "edges", "softedge", "depth", "recolor"))
+        return {}
+    if "input_hint_block.0.weight" in shapes and "double_blocks.0.img_attn.qkv.weight" in shapes:
+        return told("FLUX.1", "net", ())
+    return {}
+
+
 # The names of video models, in lower case, as headers and Civitai write them.
 VIDEO = r"(^|[^a-z])(wan.?(video|2)|hunyuan.?video|ltx|mochi|cogvideo)"
 

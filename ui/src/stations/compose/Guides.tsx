@@ -9,9 +9,9 @@ import { NumberStepper } from '@/components/ui/number'
 import { cn } from '@/lib/utils'
 import { useDroppedPictures, usePastedPictures, usePictureIntake } from '@/components/PicturePicker'
 import { familyName } from '@/lib/regions'
-import { GOING_ON, baseOfState, familyOf, useStore } from '@/store'
+import { GOING_ON, controlBaseOf, familyOf, useStore } from '@/store'
 import type { Guide, GuideMode, Options } from '@/types'
-import { KINDS, goesWith, kindName, modelOfKind } from '@/lib/controls'
+import { KINDS, canControl, canDo, goesWith, kindName, kindsFor, letGo, modelOfKind } from '@/lib/controls'
 import { t } from '@/lib/i18n'
 import { BlockOpen } from './PanelBlock'
 import { PoseEditor } from './PoseEditor'
@@ -45,9 +45,9 @@ const NONE = 'none'
 
 /** A new guide on a card: the first kind the host offers, with its first reader and model and the server's defaults. */
 export function newGuide(ref: string, controls: NonNullable<Options['controls']>, base = ''): Guide | null {
-  const types = Object.keys(controls.types)
+  const types = kindsFor(base, controls)
   // A kind with a model for this checkpoint, before one that has none.
-  const type = types.find((one) => controls.types[one].models.some((model) => goesWith(model, base, controls.bases))) ?? types[0]
+  const type = types.find((one) => controls.types[one].models.some((model) => goesWith(model, base, controls))) ?? types[0]
   if (!type) return null
   return guideOfKind({ ref, type, preprocessor: NONE, model: '', ...controls.defaults }, type, controls, base)
 }
@@ -55,13 +55,15 @@ export function newGuide(ref: string, controls: NonNullable<Options['controls']>
 /** A guide turned to another kind: that kind's first reader and model, its mode and settings back to their defaults. */
 function guideOfKind(guide: Guide, type: string, controls: NonNullable<Options['controls']>, base: string): Guide {
   const kind = controls.types[type]
+  const model = modelOfKind(kind.models, base, controls)
   return {
     ...guide,
     type,
     preprocessor: kind.preprocessors[0] ?? NONE,
-    model: modelOfKind(kind.models, base, controls.bases),
+    model,
     mode: controls.defaults.mode,
     settings: undefined,
+    ...letGo(model, controls),
   }
 }
 
@@ -71,16 +73,20 @@ export function guideOfPose(guide: Guide, as: 'pose' | 'depth', controls: NonNul
 }
 
 /** The guide's line in the request panel: weight, steps, who leads (when there is a choice), masked. */
-function lineOf(guide: Guide, modes: number, steps: number) {
+function lineOf(guide: Guide, modes: number, steps: number, ranged: boolean) {
   return [
     t('weight {0}', guide.weight.toFixed(2)),
-    t('steps {0}–{1}', ...stepsOf(guide.start, guide.end, steps)),
+    ranged ? t('steps {0}–{1}', ...stepsOf(guide.start, guide.end, steps)) : '',
     modes > 1 ? MODES[guide.mode].label : '',
     guide.mask ? t('mask') : '',
   ]
     .filter(Boolean)
     .join(' · ')
 }
+
+/** Why a family of models has no ControlNet here at all. */
+const noneFor = (family: string) =>
+  family === 'krea2' ? t('No ControlNet was published for Krea 2. A pose can be followed through Reference images.') : t('No ControlNet was published for {0}.', familyName(family))
 
 /** The `Guides` block of the request panel: a compact row for each guide; a click opens one. */
 export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: number | null; onOpen: (index: number) => void; onClose: () => void; onAdd: () => void; onRemove: (index: number) => void }) {
@@ -90,12 +96,12 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: 
   const steps = useStore((state) => state.request?.steps ?? 1)
   const { removeGuide } = useStore.getState()
   const most = controls?.max ?? 4
-  // A model of a family of its own (Anima, Z-Image, FLUX.2 Klein) takes no guides, whatever
-  // ControlNet files the host has.
+  // Of a family of its own only the ControlNets made for it count; for some none was published.
   const family = useStore((state) => familyOf(state))
   const goingOn = useStore((state) => !!state.request?.switch)
-  const base = useStore(baseOfState)
-  const offered = Object.keys(controls?.types ?? {}).length > 0 && !family
+  const base = useStore(controlBaseOf)
+  const offered = canControl(family, controls)
+  const published = !family || !!controls?.families?.[family]
   return (
     <div className="flex flex-col gap-1.5">
       <BlockOpen
@@ -103,11 +109,13 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: 
         count={`${guides.length}/${most}`}
         action={t('Add a ControlNet')}
         // One word in the row; the sentence only while a ControlNet chosen before is left out.
-        note={offered ? undefined : family ? t('not with {0}', familyName(family)) : t('no models for it')}
+        note={offered ? undefined : published ? t('no models for it') : t('not with {0}', familyName(family))}
         why={
           !offered
             ? family
-              ? `${familyName(family)} ${t('models take no ControlNet')}.`
+              ? published
+                ? t('No ControlNet model for {0} is installed. Settings, Optional models has one.', familyName(family))
+                : noneFor(family)
               : t('No ControlNet model is installed. Settings, Optional models has them.')
             : goingOn
               ? GOING_ON
@@ -118,9 +126,9 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: 
         onClick={onAdd}
       />
       {guides.length > 0 && offered && goingOn && <p className="text-xs leading-snug text-muted-foreground">{GOING_ON}</p>}
-      {guides.length > 0 && family && (
+      {guides.length > 0 && family && !offered && (
         <p className="text-xs leading-snug text-muted-foreground">
-          {familyName(family)} {' '}{t('models take no ControlNet')}{t(': the next generation goes without these.')}
+          {published ? t('No ControlNet model for {0} is installed.', familyName(family)) : noneFor(family)} {t('The next generation goes without these.')}
         </p>
       )}
       {guides.map((guide, index) => {
@@ -144,10 +152,10 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: 
               <span className="flex min-w-0 flex-col">
                 <span className="truncate text-sm font-semibold">{index + 1} · {kindName(guide.type)}</span>
                 {/* Why it stops Generate is said there; here, which one of them it is. */}
-                {!family && !goesWith(guide.model, base, controls?.bases) ? (
-                  <span className="truncate text-xs text-warning">{t('model for {0}', controls!.bases![guide.model])}</span>
+                {offered && !goesWith(guide.model, base, controls) ? (
+                  <span className="truncate text-xs text-warning">{controls?.bases?.[guide.model] ? t('model for {0}', controls.bases[guide.model]) : t('not a model for {0}', base)}</span>
                 ) : (
-                  <span className="truncate text-xs tabular-nums text-muted-foreground">{lineOf(guide, modes, steps)}</span>
+                  <span className="truncate text-xs tabular-nums text-muted-foreground">{lineOf(guide, modes, steps, canDo(guide.model, 'steps', controls))}</span>
                 )}
               </span>
             </button>
@@ -288,7 +296,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
   const cards = useStore((state) => state.refCards)
   const steps = useStore((state) => state.request?.steps ?? 1)
   const { setGuide } = useStore.getState()
-  const base = useStore(baseOfState)
+  const base = useStore(controlBaseOf)
   const overResults = useStore((state) => state.middle === 'results')
   const guide = guides[index]
   // The map drawn over the picture, to see whether they agree; the pose set by hand.
@@ -323,6 +331,8 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
 
   if (!guide || !controls) return null
   const kind = controls.types[guide.type]
+  const maskable = canDo(guide.model, 'mask', controls)
+  const kinds = kindsFor(base, controls)
   const card = cards.find((entry) => entry.id === guide.ref)
   const mask = guide.mask ? cards.find((entry) => entry.id === guide.mask) : undefined
   const specs = kind?.settings?.[guide.preprocessor] ?? []
@@ -414,10 +424,14 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
           <div className="flex shrink-0 flex-wrap items-center gap-2.5 text-xs">
             {mask && <img src={api.referenceUrl(mask.id, 'thumb')} alt="" className="size-9 shrink-0 rounded object-cover" />}
             <span className="shrink-0 font-medium">{t('Mask')}</span>
-            <span className="min-w-0 truncate text-muted-foreground">{mask ? t('acts only where the mask is white') : t('none: acts on the whole picture')}</span>
-            <button type="button" className={SMALL_OUTLINE} onClick={() => onPick('mask')}>
-              {mask ? t('Replace the mask') : t('Choose a mask')}
-            </button>
+            <span className="min-w-0 truncate text-muted-foreground">
+              {!maskable ? t('this model always acts on the whole picture') : mask ? t('acts only where the mask is white') : t('none: acts on the whole picture')}
+            </span>
+            {maskable && (
+              <button type="button" className={SMALL_OUTLINE} onClick={() => onPick('mask')}>
+                {mask ? t('Replace the mask') : t('Choose a mask')}
+              </button>
+            )}
             {mask && (
               <button type="button" className={SMALL_OUTLINE} onClick={() => setGuide(index, { mask: undefined })}>
                 <X className="size-3.5" aria-hidden />
@@ -441,7 +455,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
           <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
             {t('Control type')}<Select
               value={guide.type}
-              options={Object.keys(controls.types)}
+              options={kinds.includes(guide.type) ? kinds : [guide.type, ...kinds]}
               renderOption={kindName}
               onValueChange={(type) => setGuide(index, guideOfKind(guide, type, controls, base))}
             />
@@ -462,10 +476,14 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
             {t('Model')}<Select
               value={guide.model}
               options={kind?.models ?? []}
-              renderOption={(model) => (goesWith(model, base, controls.bases) ? model : `${model} · ${t('for {0}', controls.bases![model])}`)}
-              onValueChange={(model) => setGuide(index, { model })}
+              renderOption={(model) => (goesWith(model, base, controls) || !controls.bases?.[model] ? model : `${model} · ${t('for {0}', controls.bases[model])}`)}
+              onValueChange={(model) => setGuide(index, { model, ...letGo(model, controls) })}
             />
-            {!goesWith(guide.model, base, controls.bases) && <span role="alert" className="leading-snug text-warning">{t('This model is for {0}, the checkpoint is {1}.', controls.bases![guide.model], base)}</span>}
+            {!goesWith(guide.model, base, controls) && (
+              <span role="alert" className="leading-snug text-warning">
+                {controls.bases?.[guide.model] ? t('This model is for {0}, the checkpoint is {1}.', controls.bases[guide.model], base) : t('This model is not one for {0}.', base)}
+              </span>
+            )}
           </label>
           <SliderField
             label={t('Control weight')}
@@ -476,7 +494,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
             format={(value) => value.toFixed(2)}
             onChange={(weight) => setGuide(index, { weight })}
           />
-          <StepsRange start={guide.start} end={guide.end} steps={steps} onChange={(start, end) => setGuide(index, { start, end })} />
+          {canDo(guide.model, 'steps', controls) && <StepsRange start={guide.start} end={guide.end} steps={steps} onChange={(start, end) => setGuide(index, { start, end })} />}
           {kind && kind.modes.length > 1 && (
             <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
               {t('Control mode')}<ToggleGroup

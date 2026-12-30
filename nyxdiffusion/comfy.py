@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import around, audio, batching, commit, flux1, flux3, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
+from . import around, audio, batching, commit, controls, flux1, flux3, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -54,6 +54,8 @@ CONTROL_NODES = {
     "inpaint": [],
     "qr": [],  # the card is the hint as it is
 }
+# The families whose ControlNet is a patch that adds to the picture's tokens alone, so a unit's mask can weigh it.
+PATCH_MASKED = ("Z-Image", "Qwen-Image")
 # What reads the pose of a reference picture: the DWPose node of comfyui_controlnet_aux, with
 # the detector files it is set to when first put into a workflow.
 POSE_NODE = "DWPreprocessor"
@@ -5276,6 +5278,53 @@ class ComfyHost(Host):
                 "sampler": sampler if sampler in self.samplers() else start.get("sampler", "euler"),
                 "scheduler": scheduler if scheduler in self.schedulers() else start.get("scheduler", "normal")}
 
+    def _control_files(self):
+        # type: () -> Dict[str, Dict[str, Any]]
+        """{file: what it is (model_index.control_family), "folder"} of all ControlNet files: those of the
+        controlnet folders; the model patches told as one, which ComfyUI keeps apart; the control LoRAs of
+        MOSS-Image. A file of the same name in two folders is that of the first."""
+        import folder_paths
+
+        found = {}  # type: Dict[str, Dict[str, Any]]
+        for folder in ("controlnet", "model_patches"):
+            for name in _files(folder):
+                about = self._family_of_control(folder_paths.get_full_path(folder, name))
+                if name not in found and (about or folder == "controlnet"):
+                    found[name] = dict(about, folder=folder)
+        for name in _files("loras"):
+            if name not in found and controls.CONTROL_LORA.search(os.path.basename(name)):
+                found[name] = {"base": "MOSS-Image", "way": "lora", "types": tuple(controls.kinds_named(name)), "folder": "loras"}
+        return found
+
+    _control_families = {}  # type: Dict[Any, Dict[str, Any]]   # (path, size, changed): what it is, read once
+
+    def _family_of_control(self, path):
+        # type: (Any) -> Dict[str, Any]
+        try:
+            about = os.stat(path)
+        except (OSError, TypeError):
+            return {}
+        key = (path, about.st_size, about.st_mtime)
+        if key not in self._control_families:
+            self._control_families[key] = model_index.control_family(path)
+        return self._control_families[key]
+
+    def _control_patch(self, name, folder):
+        """A ControlNet that ComfyUI reads as a model patch, whichever folder it lies in: Civitai's and
+        the makers' pages send people to controlnet, ComfyUI looks into model_patches alone."""
+        import folder_paths
+        from comfy_extras.nodes_model_patch import ModelPatchLoader
+
+        if self._patch is None or self._patch[0] != name:
+            self._patch = None
+            loader, usual = ModelPatchLoader(), folder_paths.get_full_path_or_raise
+            folder_paths.get_full_path_or_raise = lambda kind, file: usual(folder if kind == "model_patches" else kind, file)
+            try:
+                self._patch = (name, loader.load_model_patch(name)[0])
+            finally:
+                folder_paths.get_full_path_or_raise = usual
+        return self._patch[1]
+
     def _control(self, name, kind):
         """The ControlNet of that file, told the kind of guide it gets when it is a union model
         (xinsir promax and the like). The one used last stays loaded."""
@@ -5283,7 +5332,7 @@ class ComfyHost(Host):
         import folder_paths
 
         if self._net is None or self._net[0] != name:
-            path = folder_paths.get_full_path("controlnet", name)
+            path = folder_paths.get_full_path("controlnet", name) or folder_paths.get_full_path("model_patches", name)
             if not path:
                 raise RuntimeError("The ControlNet model %s is not in ComfyUI's controlnet folders." % name)
             self._net = None  # let go of the other one before this one is loaded
@@ -5292,6 +5341,10 @@ class ComfyHost(Host):
                 raise RuntimeError("ComfyUI could not read the ControlNet model %s." % name)
             self._net = (name, net)
         net = self._net[1]
+        if getattr(getattr(net, "control_model", None), "num_union_modes", 0):  # FLUX.1's, with numbers of its own
+            told = net.copy()
+            told.set_extra_arg("control_type", [controls.FLUX_MODES[kind]] if kind in controls.FLUX_MODES else [])
+            return told
         if getattr(getattr(net, "control_model", None), "num_control_type", None) is None:
             return net
         try:
@@ -5698,13 +5751,12 @@ class ComfyHost(Host):
         """What each type of unit has here: the preprocessor nodes this ComfyUI has for it, and
         its ControlNet files for it (by name, union models too). ComfyUI's ControlNet has no
         control mode, so "balanced" alone."""
-        from . import controls
-
         mappings = _node_mappings() or {}
-        names = _files("controlnet")
+        files = self._control_files()
+        told = dict((name, about["types"]) for name, about in files.items() if about.get("base"))
         made = {}
         for kind in controls.TYPES:
-            models = controls.models_for(kind, names)
+            models = controls.models_for(kind, list(files), told)
             if models:
                 found = [name for name in CONTROL_NODES.get(kind, []) if name in mappings]
                 made[kind] = {"preprocessors": found, "models": models, "modes": ["balanced"],
@@ -5717,11 +5769,22 @@ class ComfyHost(Host):
         import folder_paths
 
         found = {}
-        for name in _files("controlnet"):
-            base = self._base_of_file(folder_paths.get_full_path("controlnet", name))
+        for name, about in self._control_files().items():
+            base = about.get("base") or self._base_of_file(folder_paths.get_full_path("controlnet", name))
             if base:
                 found[name] = base
         return found
+
+    def control_without(self):
+        """{file: what of a unit's settings it cannot do}: "mask", the part of the picture it acts in; "steps",
+        those it acts in. A patch in the model's own blocks acts on the whole picture, a LoRA in every step."""
+        made = {}
+        for name, about in self._control_files().items():
+            if about.get("way") == "lora":
+                made[name] = ["mask", "steps"]
+            elif about.get("way") == "patch" and about["base"] not in PATCH_MASKED:
+                made[name] = ["mask"]
+        return made
 
     def _base_of_file(self, path):
         # type: (Any) -> str
@@ -5821,43 +5884,93 @@ class ComfyHost(Host):
         mappings = _node_mappings() or {}
         return [name for name in CONTROL_NODES["depth"] if name in mappings]
 
-    def _controlled(self, positive, negative, vae, units, width, height):
-        """The conditioning made to follow the request's ControlNet units (nyxdiffusion.controls):
+    def _controlled(self, model, positive, negative, vae, units, width, height, request=None):
+        """(model, positive, negative) made to follow the request's ControlNet units (nyxdiffusion.controls):
         each card cut to the picture's shape, through its preprocessor (or as it is), applied
         with ControlNetApplyAdvanced at its weight between its start and end. A union model is
-        told its type's kind of hint."""
+        told its type's kind of hint.
+
+        A model of a family of its own takes the ControlNets made for it (controls.FAMILY_BASES), by one of three
+        ways, told by the file: as those of SDXL; as a patch of the model's blocks, on a clone that ends with the
+        pass; a control LoRA, which reads the guide as a reference picture beside the words."""
         import nodes
         import numpy as np
         import torch
         from PIL import Image, ImageOps
 
-        from . import controls
-
-        if units and self.family(self._checkpoint):
-            raise RuntimeError("ControlNet units work with A1111-family checkpoints (such as SDXL), not with %s."
-                               % self._checkpoint)
+        family = self.family(self._checkpoint) if units else None
+        if family and family not in controls.FAMILY_BASES:
+            raise RuntimeError("There is no ControlNet for models like %s: none was published for them." % self._checkpoint)
+        files = self._control_files() if family else {}
         # The words as the checkpoint encodes them are as wide as its ControlNets take them: a
         # ControlNet of another base stops in the middle of a sum, so it is said before.
         bases = self.control_bases() if units else {}
-        base = model_index.WIDTHS.get(int(positive[0][0].shape[-1]), "") if units and positive else ""
+        base = controls.FAMILY_BASES[family] if family else model_index.WIDTHS.get(int(positive[0][0].shape[-1]), "") if units and positive else ""
         for unit in units or []:
             made_for = bases.get(unit["model"], "")
             if base and made_for and made_for != base:
                 raise RuntimeError("The ControlNet model %s is made for %s, and the checkpoint is %s. Choose a ControlNet model for %s."
                                    % (os.path.basename(unit["model"]), made_for, base, base))
+            if family and not made_for:
+                raise RuntimeError("The ControlNet model %s is not one for %s." % (os.path.basename(unit["model"]), base))
             if unit["mode"] != "balanced":
                 raise RuntimeError("ComfyUI's ControlNet has no control mode: set the unit to balanced.")
             card = ImageOps.fit(unit["image"].convert("RGB"), (int(width), int(height)), Image.LANCZOS)
             if unit["preprocessor"] != controls.NO_PREPROCESSOR:
                 card = self._preprocessed(unit["preprocessor"], card, unit["resolution"], unit.get("settings")).resize(
                     (int(width), int(height)), Image.LANCZOS)
+            elif family and unit["type"] == "recolor":
+                card = card.convert("L").convert("RGB")  # its guide is grey, and the picture itself is mostly not
             hint = torch.from_numpy(np.asarray(card).astype(np.float32) / 255.0)[None]
-            net = self._control(unit["model"], controls.UNION_OF.get(unit["type"]) or "")
+            way = files[unit["model"]]["way"] if family else "net"
+            if unit.get("mask_image") is not None and way != "net" and base not in PATCH_MASKED:
+                raise RuntimeError("The ControlNet model %s acts on the whole picture: remove its mask." % os.path.basename(unit["model"]))
+            if way == "patch":
+                model = self._patched_by(model, vae, unit, files[unit["model"]], hint, int(width), int(height))
+                continue
+            if way == "lora":
+                if len(units) > 1:
+                    raise RuntimeError("A control LoRA of MOSS-Image follows one picture: remove the other ControlNets.")
+                model, positive, negative = self._by_control_lora(model, vae, unit, hint, request or {})
+                continue
+            net = self._control(unit["model"], unit["type"] if family else controls.UNION_OF.get(unit["type"]) or "")
             if unit.get("mask_image") is not None:
                 net = controls.masked_control(net, unit["mask_image"], int(width), int(height))
             positive, negative = nodes.ControlNetApplyAdvanced().apply_controlnet(
                 positive, negative, net, hint, float(unit["weight"]), float(unit["start"]), float(unit["end"]), vae=vae)[:2]
-        return positive, negative
+        return model, positive, negative
+
+    def _patched_by(self, model, vae, unit, about, hint, width, height):
+        """A clone of the model with a ControlNet on it that is a patch of its blocks."""
+        patch = self._control_patch(unit["model"], about["folder"])
+        weight, start, end = float(unit["weight"]), float(unit["start"]), float(unit["end"])
+        if about["base"] == "Anima":
+            from comfy_extras.nodes_model_patch import AnimaLLLiteApply
+            return AnimaLLLiteApply().apply_patch(model, patch, hint, weight, start, end)[0]
+        if about["base"] == "MiniMax H3 Image":
+            from comfy_extras.nodes_minimax_h3 import MiniMaxH3FunControlNetApply
+            return MiniMaxH3FunControlNetApply.execute(model, patch, vae, weight, start, end, control_video=hint).args[0]
+        from comfy_extras.nodes_model_patch import QwenImageDiffsynthControlnet
+        made = QwenImageDiffsynthControlnet().diffsynth_controlnet(model, patch, vae, hint, weight, start_percent=start, end_percent=end)[0]
+        if unit.get("mask_image") is not None and about["base"] in PATCH_MASKED and made is not model:
+            controls.masked_patch(made, unit["mask_image"], width, height)
+        return made
+
+    def _by_control_lora(self, model, vae, unit, hint, request):
+        """MOSS-Image with a control LoRA: the guide goes in as the picture to edit, seen by the text encoder too,
+        in the layout the LoRA was taught (ai-toolkit's); the weight is the LoRA's."""
+        from comfy_extras.nodes_moss_image import TextEncodeMOSSImageEdit
+
+        from . import lora_steps
+
+        if request.get("regions"):
+            raise RuntimeError("A control LoRA of MOSS-Image does not go with regions: remove one of them.")
+        steps = int(request.get("steps") or 25)
+        text, tags = split_loras(lora_steps.flat(str(request.get("prompt") or ""), steps))
+        clip = self._with_loras(None, self._models(self._checkpoint)[1], tags)[1]
+        model = self._with_loras(model, None, [(lora_name(unit["model"]), float(unit["weight"]))])[0]
+        return (model,) + tuple(TextEncodeMOSSImageEdit.execute(clip, words, "ai-toolkit", {"image_1": hint}, vae=vae).args[0]
+                                for words in (text, split_loras(lora_steps.flat(str(request.get("negative") or ""), steps))[0]))
 
     def _switched(self, switch, prompt, negative, steps=25):
         """What the second stage of a pass needs (request["switch"]): the second checkpoint's
@@ -6069,7 +6182,8 @@ class ComfyHost(Host):
             elif one["kind"] == "pose":
                 positive, negative = self._posed(positive, negative, vae, one, width, height)
         if request.get("_controls"):
-            positive, negative = self._controlled(positive, negative, vae, request["_controls"], width, height)
+            model, positive, negative = self._controlled(model, positive, negative, vae, request["_controls"], width, height,
+                                                         dict(request, prompt=words["prompt"], negative=words["negative"]))
         transparent = bool(request.get("transparent"))
         seamless = bool(request.get("seamless"))
         across = request.get("seamless") == "across"
@@ -6374,10 +6488,10 @@ class ComfyHost(Host):
                     else:
                         positive, negative = self._posed(positive, negative, vae, one, width, height)
             # The pose guides of the request, with all their own settings ("_controls" opened by
-            # the core). Models with no guides (Anima and the other DiT models) have none here.
+            # the core).
             guides = [unit for unit in params.get("_controls") or [] if unit.get("type") == "pose"]
             if guides:
-                positive, negative = self._controlled(positive, negative, vae, guides, width, height)
+                model, positive, negative = self._controlled(model, positive, negative, vae, guides, width, height, params)
             # A tiled finish (how["tiles"]): the model goes over the picture in tiles of its own size.
             tiles = tiled.Tiles(on_tile=self.live.box) if how.get("tiles") else None
             if tiles is not None:
