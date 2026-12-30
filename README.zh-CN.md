@@ -268,7 +268,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 ### ControlNet
 
-`添加ControlNet` 把参考图变成一个 ControlNet 单元：线稿、边缘、柔和边缘、涂鸦、深度、表面、区域、姿势、分块、色彩、局部重绘或二维码。编辑器并排显示原图和模型所见，以及预处理器、模型、权重、步数和蒙版。最多四个单元。
+`添加ControlNet` 把参考图变成一个 ControlNet 单元：线稿、边缘、软边、涂鸦、深度、表面、区域、姿势、分块、色彩、局部重绘或二维码。编辑器并排显示原图和模型所见，以及预处理器、模型、权重、步数和蒙版。最多四个单元。
 
 预处理器是 `comfyui_controlnet_aux` 中对应部分的副本（DWPose、Lineart、Anime lineart、Depth Anything V2、Tile）以及核心自带的 Canny。只有文件在 `Engine/preprocessors` 中时才会提供。Union 模型会用于它支持的每一种类型。
 
@@ -277,11 +277,11 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 | 模型 | 文件 | 跟随什么 |
 | --- | --- | --- |
 | Anima | `anima-lllite-…` (kohya-ss) | 线稿、边缘、涂鸦、深度、姿势，各有自己的文件；`any-test-like` 可读线稿和灰度图 |
-| Z-Image | `Z-Image-Turbo-Fun-Controlnet-Union-2.1…` (alibaba-pai) | 边缘、柔和边缘、涂鸦、深度、姿势、明暗 |
-| FLUX.1 | `FLUX.1-dev-ControlNet-Union-Pro-2.0…` (Shakker Labs), InstantX, XLabs | 边缘、柔和边缘、深度、姿势、明暗 |
-| Qwen-Image | `Qwen-Image-2512-Fun-Controlnet-Union…` (alibaba-pai), InstantX, DiffSynth | 边缘、柔和边缘、涂鸦、深度、姿势、明暗 |
-| Qwen-Image 2.1 | `Qwen-Image-2.1-Fun-Controlnet-Union…` (alibaba-pai) | 线稿、边缘、柔和边缘、涂鸦、深度、姿势、明暗 |
-| MiniMax H3 Image | `minimax_h3_fun_controlnet_union_2.0…` (alibaba-pai) | 边缘、柔和边缘、涂鸦、深度、姿势、明暗 |
+| Z-Image | `Z-Image-Turbo-Fun-Controlnet-Union-2.1…` (alibaba-pai) | 边缘、软边、涂鸦、深度、姿势、明暗 |
+| FLUX.1 | `FLUX.1-dev-ControlNet-Union-Pro-2.0…` (Shakker Labs), InstantX, XLabs | 边缘、软边、深度、姿势、明暗 |
+| Qwen-Image | `Qwen-Image-2512-Fun-Controlnet-Union…` (alibaba-pai), InstantX, DiffSynth | 边缘、软边、涂鸦、深度、姿势、明暗 |
+| Qwen-Image 2.1 | `Qwen-Image-2.1-Fun-Controlnet-Union…` (alibaba-pai) | 线稿、边缘、软边、涂鸦、深度、姿势、明暗 |
+| MiniMax H3 Image | `minimax_h3_fun_controlnet_union_2.0…` (alibaba-pai) | 边缘、软边、涂鸦、深度、姿势、明暗 |
 | MOSS-Image | `moss_image_sft_…_control_lora` | 边缘、深度或姿势：各有一个 LoRA，一次一个，不能配合分区、蒙版或步数范围 |
 
 Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klein、Chroma 和 Ming-Image 没有人发布过 ControlNet，页面会说明这一点。

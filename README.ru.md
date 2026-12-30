@@ -268,7 +268,7 @@ NyxDiffusion — отдельная программа в своём окне. �
 
 ### ControlNet
 
-`Добавить ControlNet` делает из референса блок ControlNet: линии, контуры, мягкие контуры, набросок, глубина, поверхности, области, поза, тайл, цвета, inpaint или QR-код. В редакторе рядом стоят картинка и то, что видит модель, а также препроцессор, модель, вес, шаги и маска. Не больше четырёх блоков.
+`Добавить ControlNet` делает из референса блок ControlNet: линии, края, мягкие края, набросок, глубина, поверхности, области, поза, тайл, цвета, inpaint или QR-код. В редакторе рядом стоят картинка и то, что видит модель, а также препроцессор, модель, вес, шаги и маска. Не больше четырёх блоков.
 
 Препроцессоры это копии из `comfyui_controlnet_aux` (DWPose, Lineart, Anime lineart, Depth Anything V2, Tile) и Canny ядра. Каждый предлагается, только если его файлы лежат в `Engine/preprocessors`. Union-модели предлагаются для всех видов, которые знают.
 
@@ -276,13 +276,13 @@ NyxDiffusion — отдельная программа в своём окне. �
 
 | Модели | Файлы | За чем следуют |
 | --- | --- | --- |
-| Anima | `anima-lllite-…` (kohya-ss) | линии, контуры, набросок, глубина, поза, для каждого свой файл; `any-test-like` понимает линии и серую картинку |
-| Z-Image | `Z-Image-Turbo-Fun-Controlnet-Union-2.1…` (alibaba-pai) | контуры, мягкие контуры, набросок, глубина, поза, свет и тень |
-| FLUX.1 | `FLUX.1-dev-ControlNet-Union-Pro-2.0…` (Shakker Labs), InstantX, XLabs | контуры, мягкие контуры, глубина, поза, свет и тень |
-| Qwen-Image | `Qwen-Image-2512-Fun-Controlnet-Union…` (alibaba-pai), InstantX, DiffSynth | контуры, мягкие контуры, набросок, глубина, поза, свет и тень |
-| Qwen-Image 2.1 | `Qwen-Image-2.1-Fun-Controlnet-Union…` (alibaba-pai) | линии, контуры, мягкие контуры, набросок, глубина, поза, свет и тень |
-| MiniMax H3 Image | `minimax_h3_fun_controlnet_union_2.0…` (alibaba-pai) | контуры, мягкие контуры, набросок, глубина, поза, свет и тень |
-| MOSS-Image | `moss_image_sft_…_control_lora` | контуры, глубина или поза: для каждого своя LoRA, по одной, без областей, маски и шагов |
+| Anima | `anima-lllite-…` (kohya-ss) | линии, края, набросок, глубина, поза, для каждого свой файл; `any-test-like` понимает линии и серую картинку |
+| Z-Image | `Z-Image-Turbo-Fun-Controlnet-Union-2.1…` (alibaba-pai) | края, мягкие края, набросок, глубина, поза, свет и тень |
+| FLUX.1 | `FLUX.1-dev-ControlNet-Union-Pro-2.0…` (Shakker Labs), InstantX, XLabs | края, мягкие края, глубина, поза, свет и тень |
+| Qwen-Image | `Qwen-Image-2512-Fun-Controlnet-Union…` (alibaba-pai), InstantX, DiffSynth | края, мягкие края, набросок, глубина, поза, свет и тень |
+| Qwen-Image 2.1 | `Qwen-Image-2.1-Fun-Controlnet-Union…` (alibaba-pai) | линии, края, мягкие края, набросок, глубина, поза, свет и тень |
+| MiniMax H3 Image | `minimax_h3_fun_controlnet_union_2.0…` (alibaba-pai) | края, мягкие края, набросок, глубина, поза, свет и тень |
+| MOSS-Image | `moss_image_sft_…_control_lora` | края, глубина или поза: для каждого своя LoRA, по одной, без областей, маски и шагов |
 
 Для Krea 2 поза задаётся через `Позу` среди референсов. Для FLUX.2 klein, FLUX.3 klein, Chroma и Ming-Image ControlNet никто не публиковал, и страница так и говорит.
 
