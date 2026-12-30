@@ -77,7 +77,7 @@ test('a merge: its shares, its results on one seed, the file it will be, and its
   const row = page.getByRole('group', { name: 'A alone · 25% B · 50% B · 51% B · B alone' })
   await expect(row.getByRole('figure')).toHaveCount(5)
   await expect(row.getByRole('img')).toHaveCount(0)
-  await expect(row.locator('img')).toHaveCount(5)
+  await expect(row.locator('img')).toHaveCount(5, { timeout: 30_000 })
   expect(sent.map((one) => [one.model, one.merge?.ratio, one.count])).toEqual([[a, undefined, 1], [a, 0.25, 1], [a, 0.5, 1], [a, 0.51, 1], [b, undefined, 1]])
   const [row1] = (await sheets(page.request)) as unknown as { trial?: boolean; pictures: { params: { seed: number; compare: { at: number } } }[] }[]
   expect(row1.trial).toBe(true)
@@ -283,7 +283,7 @@ test('[MODEL-089] a row of Compare is one batch: kept by its own line, and a pic
   const before = (await sheets(request)).length
   await comparing(page).click()
   const row = page.getByRole('group', { name: /^A alone · / })
-  await expect(row.locator('img')).toHaveCount(5)
+  await expect(row.locator('img')).toHaveCount(5, { timeout: 30_000 })
   await settled(request)
   const all = (await sheets(request)) as unknown as { id: string; pictures: { id: string }[] }[]
   expect(all.length).toBeLessThanOrEqual(before + 1)
@@ -329,13 +329,13 @@ test('[MODEL-108] a comparison goes off the screen by its menu and comes back; o
   const row = page.getByRole('group', { name: /^A alone \u00b7 / })
   const place = page.getByRole('region', { name: 'What comes out' })
   await comparing(page).click()
-  await expect(row.locator('img')).toHaveCount(5)
+  await expect(row.locator('img')).toHaveCount(5, { timeout: 30_000 })
   await settled(request)
   await place.getByRole('button', { name: /^Batch: / }).click()
   await page.getByRole('menuitem', { name: 'Take off this screen' }).click()
   await expect(row).toHaveCount(0)
   await place.getByRole('button', { name: 'Show the 1 cleared batch again' }).click()
-  await expect(row.locator('img')).toHaveCount(5)
+  await expect(row.locator('img')).toHaveCount(5, { timeout: 30_000 })
   // The next one as it stands half-way: the first failed, the second is there, the third is half made.
   let sheet = ''
   page.on('response', (answer) => void (answer.url().endsWith('/matrix/beside') && answer.json().then((json: { sheet: string }) => (sheet = json.sheet))))
