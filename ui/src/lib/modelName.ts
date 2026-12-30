@@ -10,6 +10,7 @@ const KNOWN: [RegExp, (found: RegExpMatchArray) => string][] = [
   [/krea[-_ ]?2.*turbo/i, () => 'Krea 2 Turbo'],
   [/moss[-_ ]?image.*turbo/i, () => 'MOSS-Image Turbo'],
   [/moss[-_ ]?image[-_ ]?(sft|base)/i, (found) => `MOSS-Image ${found[1].toLowerCase() === 'sft' ? 'SFT' : 'Base'}`],
+  [/^minimax[-_ ]?h3[-_ ]?image/i, () => 'MiniMax H3 Image'],
   [/ic[-_]?light.*fbc/i, () => 'IC-Light FBC'],
   [/ic[-_]?light.*fc/i, () => 'IC-Light FC'],
   [/promax/i, () => 'ControlNet Union ProMax'],

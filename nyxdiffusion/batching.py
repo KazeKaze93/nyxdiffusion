@@ -8,13 +8,13 @@ in proportion.
 
 What a pass of several cannot hold goes one picture at a time, as before, and why_not() says
 why: the words drawn for each picture, references (their pictures take the batch already),
-guides, regions, turbo (its engine is built for one picture), transparent pictures, and a sampler
-not tried in a batch. A batch shown half-way is carried on one picture at a time (comfy.state_of).
+guides, regions, turbo (its engine is built for one picture), transparent pictures, a model that
+takes one picture only, and a sampler not tried in a batch. A batch shown half-way is carried on one picture at a time (comfy.state_of).
 
 Plain Python, nothing of a host.
 """
 import re
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 MOST = 8
 # The samplers whose pictures in a batch are those of their seeds alone, tried in NyxDiffusion's
@@ -32,6 +32,8 @@ SAMPLERS = (
     "gradient_estimation", "gradient_estimation_cfg_pp", "er_sde", "seeds_2", "seeds_3", "sa_solver", "sa_solver_pece",
     "ddim", "uni_pc", "uni_pc_bh2", "euler_a2", "dpmpp_sde_cfg_pp", "dpmpp_3m_sde_cfg_pp", "dpmpp_sde_classic", "restart",
 )
+# The families (comfy.FAMILIES) whose model takes one picture in a pass, whatever the card holds.
+ALONE = ("h3image",)
 DRAWN = re.compile(r"\{sgd?:|\{[^{}|]*\|[^{}]*\}|__[^_\s][^\s]*?__")
 
 
@@ -45,12 +47,14 @@ def size(request):
     return max(1, min(MOST, wanted))
 
 
-def why_not(request, samplers=SAMPLERS):
-    # type: (Dict[str, Any], Sequence[str]) -> str
+def why_not(request, samplers=SAMPLERS, family=None):
+    # type: (Dict[str, Any], Sequence[str], Optional[str]) -> str
     """Why the pictures of this request are made one at a time though it asks for more at once;
-    "" when they can be made together."""
+    "" when they can be made together. `family`: that of the model they are made with."""
     if size(request) <= 1:
         return ""
+    if family in ALONE:
+        return "This model makes one picture at a time."
     words = "%s %s" % (request.get("prompt") or "", request.get("negative") or "")
     if DRAWN.search(words):
         return "Text drawn for each picture (styles, variants, wildcards) gives each picture its own prompt."

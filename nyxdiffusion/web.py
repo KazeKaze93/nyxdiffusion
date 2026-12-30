@@ -1535,12 +1535,17 @@ class Works(object):
             self.library.drop_variants(request["picture"], request.get("former") or [])
         job.done += 1
 
-    @staticmethod
-    def _at_once(job):
+    def _family_of(self, model):
+        # type: (Any) -> Optional[str]
+        """The family of a model loaded in parts, or of the one in use where none is named."""
+        return (self.host.model_defaults().get(model or self.host.model() or "") or {}).get("family")
+
+    def _at_once(self, job):
         # type: (Job) -> int
         """How many pictures of this job are made in one pass."""
         request = job.request
-        if job.kind not in ("sheet", "like") or request.get("cells") is not None or request.get("refs") or batching.why_not(request):
+        if job.kind not in ("sheet", "like") or request.get("cells") is not None or request.get("refs") \
+                or batching.why_not(request, family=self._family_of(request.get("model"))):
             return 1
         return batching.size(request)
 
@@ -2326,7 +2331,7 @@ class Works(object):
                      "loraBlocks": {"can": host.lora_blocks(), "presets": [{"value": value, "label": lora_blocks.label(value)} for value in lora_blocks.all_presets()]},
                      # The Merge station: whether this host merges, and the ranks of a LoRA taken out.
                      # Several pictures in one pass: whether this host can, how many at most, the samplers tried.
-                     "batch": {"can": host.batches(), "most": batching.MOST, "samplers": [name for name in batching.SAMPLERS if name in host.samplers()]},
+                     "batch": {"can": host.batches(), "most": batching.MOST, "alone": list(batching.ALONE), "samplers": [name for name in batching.SAMPLERS if name in host.samplers()]},
                      # GGUF models: whether this host loads them, and those found that wait for the loader.
                      "gguf": host.gguf_state(),
                      "merge": {"can": host.merges(), "ranks": list(merging.RANKS), "rank": merging.RANK, "loraWeights": list(merging.LORA_WEIGHT),

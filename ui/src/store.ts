@@ -849,6 +849,7 @@ export function batchBlock(state: Pick<State, 'request' | 'options' | 'turbo'>):
   if (!request || (request.batch ?? 1) <= 1) return ''
   if (/\{sgd?:|\{[^{}|]*\|[^{}]*\}|__[^_\s]\S*?__/i.test(`${request.prompt} ${request.negative}`))
     return t('Text drawn for each picture gives each picture its own prompt.')
+  if (options?.batch?.alone?.includes(familyOf(state))) return t('This model makes one picture at a time.')
   if (request.refs.length) return t('References work with one picture at a time.')
   if (request.controls?.length) return t('With ControlNet, pictures are made one at a time.')
   if (request.regions) return t('Regions work with one picture at a time.')

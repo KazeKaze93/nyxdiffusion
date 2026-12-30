@@ -2464,6 +2464,60 @@
   ]
  },
  {
+  "id": "h3-image",
+  "name": "MiniMax H3 Image",
+  "license": "MiniMax-H3-Image Community License",
+  "license_url": "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE",
+  "memory": 16,
+  "ram": 32,
+  "mirror": true,
+  "facts": {
+   "architecture": "MiniMax H3, DiT, 33B",
+   "sizes": [
+    "2048 × 2048",
+    "2720 × 1536",
+    "1536 × 2720"
+   ],
+   "loras": "MiniMax H3 Image",
+   "card": "https://huggingface.co/MiniMaxAI/MiniMax-H3-Image"
+  },
+  "files": [
+   {
+    "repo": "Comfy-Org/MiniMax-H3",
+    "rev": "7361244d1a5a44bb6d1b3e72b9b2fe3d7bba968e",
+    "path": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "folder": "text_encoders",
+    "size": 15687142551,
+    "sha256": "35a88d51044231fe332301d7a62aa81e3f2cba62febeb446e2c1e3e0ef76f2c6",
+    "also": [
+     27141342152,
+     51506295256
+    ]
+   },
+   {
+    "repo": "Comfy-Org/MiniMax-H3-Image",
+    "rev": "bacff39403ac8e4a4cb6e34d5a130455b3da3bf2",
+    "path": "vae/minimax_h3_image_vae_fp16.safetensors",
+    "folder": "vae",
+    "size": 1168505312,
+    "sha256": "d80e9c2e5cfc9844869961ff5a58c9a9e52182df6bfb30b26018dd7f348721af"
+   },
+   {
+    "repo": "Comfy-Org/MiniMax-H3-Image",
+    "rev": "bacff39403ac8e4a4cb6e34d5a130455b3da3bf2",
+    "path": "diffusion_models/minimax_h3_image_pruned_w4a8.safetensors",
+    "folder": "diffusion_models",
+    "size": 12549794530,
+    "sha256": "517cc19b85348386f4df7c806dce80d839d0899e7cdaa3e1dbb09de964381dbb",
+    "also": [
+     12537595250,
+     20979314802,
+     40234657162
+    ]
+   }
+  ]
+ },
+ {
   "id": "krea-look",
   "name": "Krea 2 Identity Edit V2",
   "license": "Krea 2 Identity Edit V2 License (non-commercial)",

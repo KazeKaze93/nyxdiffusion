@@ -696,7 +696,7 @@ export interface Options {
   /** Whether a sheet can be made with a transparent background: LayerDiffuse's files are on disk. */
   transparent?: boolean
   /** Several pictures in one pass: whether this host can, how many at most, the samplers that may. */
-  batch?: { can: boolean; most: number; samplers: string[] }
+  batch?: { can: boolean; most: number; samplers: string[]; /** Families that make one picture at a time. */ alone?: string[] }
   /** GGUF models: whether this host loads them, and the ones found that wait for the loader. */
   gguf?: { can: boolean; installed?: boolean; download?: string; waiting?: string[] }
   /** A LoRA on some blocks only: whether this host can, and the presets with their words. */
@@ -1566,7 +1566,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'flux1' | 'flux1-schnell' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'moss' | 'krea-look' | 'krea-pose'
+export type KitId = 'flux1' | 'flux1-schnell' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'moss' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'
