@@ -49,3 +49,15 @@ test('[VIDEO-168] a character takes the place of somebody in a video, and the se
   await expect(ways.getByRole('radio', { name: 'Replace the person' })).toBeChecked()
   await expect(form.getByLabel('Who in the video')).toHaveValue('man on the left')
 })
+
+test('[VIDEO-169] the station starts with a model that needs words alone, whatever comes first by name', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.video.form'))
+  const { video } = await (await request.get('/nyxdiffusion/options')).json()
+  expect(video.models[0].name).toBe('fake-scail.safetensors')
+  await open(page)
+  await goTo(page, 'Video')
+  const form = page.getByRole('complementary', { name: 'Video to make' })
+  await expect(form.getByRole('combobox', { name: 'Model' })).toContainText('fake-video')
+  await form.getByLabel('Prompt', { exact: true }).fill('circles drift')
+  await expect(form.getByRole('button', { name: /^Generate \d+ videos?$/ })).toBeEnabled()
+})
