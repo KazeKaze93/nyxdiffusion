@@ -6044,7 +6044,7 @@
   "The same character from each side, one variant per side, laid out side by side as one picture": "",
   "The same field as Prompt on the right.": "",
   "The same files are on ModelScope, a site of Alibaba in China. It will see your internet address, the name of this program, which files you take and when. Using the site counts as accepting its terms; they say that it is meant for mainland China, and that anywhere else it is at your own risk. Each file is checked against the published checksum; your tokens are not sent.": "",
-  "The same object from each side, as far away and at the same height. Sides you have no picture of stay empty.": "",
+  "The same object from each side, as far away and at the same height. Left and right are its own: seen from its left side it faces left. Sides you have no picture of stay empty.": "",
   "The same on all of them": "",
   "The same picture as DPM++ 2M SDE.": "",
   "The same picture has been done already": "",

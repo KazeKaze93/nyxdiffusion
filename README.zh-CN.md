@@ -479,7 +479,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 |---|---|---|---|
 | Hunyuan 3D 2.1 | `checkpoints` 中的 `hunyuan_3d_v2.1`，图像编码器和 VAE 在文件内 | | 只有形状；30 步；细节 192 到 512 |
 | TRELLIS.2 | `diffusion_models` 中的 `trellis_2_...` | `clip_vision` 中的 `dino_v3_vit_l`；`vae` 中的 `trellis_2_shape_vae...` 和 `trellis_2_texture_vae...` | 带贴图的形状（颜色、金属度与粗糙度、法线、阴影）；细节 1024 到 2048 |
-| Pixal3D | `diffusion_models` 中的 `pixal3d_...`；多视角用 `pixal3d_multiview_...`，由文件名识别 | `clip_vision` 中的 `dino_v3_l_naf...`；`vae` 中 TRELLIS.2 的形状和贴图 VAE；`geometry_estimation` 中的 `moge_2_vitl_normal...`，用来求相机角度（没有时用常用角度） | 带贴图的形状，贴近图片；多视角文件还可接收物体的左侧、背面和右侧，有几张用几张 |
+| Pixal3D | `diffusion_models` 中的 `pixal3d_...`；多视角用 `pixal3d_multiview_...`，由文件名识别 | `clip_vision` 中的 `dino_v3_l_naf...`；`vae` 中 TRELLIS.2 的形状和贴图 VAE；`geometry_estimation` 中的 `moge_2_vitl_normal...`，用来求相机角度（没有时用常用角度） | 带贴图的形状，贴近图片；多视角文件还可接收物体的左侧、背面和右侧，有几张用几张（左右以物体自身为准：从左侧看它面朝左） |
 | Direct3D-V3（1.1 或初版） | `diffusion_models` 中的 `direct3d_v3_..._512_...`、`..._1024_...` 和 `..._1536_...`，每个文件一级 | `clip_vision` 中的 `dino_v3_vit_h` | 本身不生成模型：再对照图片，把上面两者任一的形状做得更精细；`更精细的形状`：`少许`（512）、`更多`（1024）、`最多`（1536） |
 
 - 在工作中的图片上点 `生成 3D`，会带着这张图打开 3D。先去掉背景（磁盘上有 BiRefNet 时），再按模型的要求把物体放在中间。

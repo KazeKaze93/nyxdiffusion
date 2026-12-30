@@ -135,7 +135,7 @@ function MeshForm({ shapes, form, model, setForm, lastSeed, error, setError, onA
           </div>
         )}
         <p className="text-2xs text-muted-foreground">{family.views.length
-          ? t('The same object from each side, as far away and at the same height. Sides you have no picture of stay empty.')
+          ? t('The same object from each side, as far away and at the same height. Left and right are its own: seen from its left side it faces left. Sides you have no picture of stay empty.')
           : t('Works best with one object, seen whole, on a plain background.')}</p>
       </div>
       <Field label={t('Model')}>

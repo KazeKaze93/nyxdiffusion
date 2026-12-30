@@ -7093,11 +7093,11 @@
   "Left side": "Слева",
   "Right side": "Справа",
   "Front": "Спереди",
-  "The same object from each side, as far away and at the same height. Sides you have no picture of stay empty.": "Один и тот же предмет с каждой стороны, с одного расстояния и на одной высоте. Стороны без картинки оставьте пустыми.",
   "Made here: Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 and Pixal3D with colours too.": "Подходят: Hunyuan 3D 2.1 только для формы, TRELLIS.2 и Pixal3D ещё и с цветом.",
   "3D model with colours": "3D-модель с цветом",
   "Pixal3D: the shape and its colours, close to the picture, and the cut of its background.": "Pixal3D: форма и цвета, близкие к картинке, и вырезание фона.",
   "A picture of another side of the object is not in the library any more: choose it again.": "Картинки другой стороны предмета больше нет в библиотеке: выберите её заново.",
-  "Back side": "Сзади"
+  "Back side": "Сзади",
+  "The same object from each side, as far away and at the same height. Left and right are its own: seen from its left side it faces left. Sides you have no picture of stay empty.": "Один и тот же предмет с каждой стороны, с того же расстояния и на той же высоте. Лево и право считаются от него самого: на снимке его левой стороны он смотрит влево. Стороны, которых нет, оставьте пустыми."
  }
 }
