@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CircleStop, FolderClock, ImagePlus, Images, LayoutPanelTop, MessageSquareWarning, Moon, Puzzle, Search, Settings, Shapes, SlidersHorizontal, Sun } from 'lucide-react'
+import { CircleStop, FileSearch, FolderClock, ImagePlus, Images, LayoutPanelTop, MessageSquareWarning, Moon, Puzzle, Search, Settings, Settings2, Shapes, SlidersHorizontal, Sun, Wand2 } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 
 import { StationSign } from '@/components/AddonFolder'
@@ -14,6 +14,7 @@ import { reportProblem } from '@/lib/desktop'
 import { foundOf } from '@/lib/found'
 import { shown, type StationId, type ToolId } from '@/lib/layout'
 import { choosePictures, windowOpen } from '@/lib/openPictures'
+import { otherNames, type OtherName } from '@/lib/otherNames'
 import { openWatching } from '@/lib/watching'
 import { pageable } from '@/lib/pages'
 import { chooseTheme, currentBase } from '@/lib/theme'
@@ -30,6 +31,8 @@ interface Entry {
   /** Where it is, or what it does. */
   note: string
   icon: React.ReactNode
+  /** What other programs call it. */
+  also?: OtherName[]
   /** Why it cannot be done now, in words. */
   off?: string
   run: () => void
@@ -64,7 +67,7 @@ function entriesNow(): Entry[] {
   const report = reportProblem()
   const light = currentBase() === 'light'
   const sections = new Map(sectionGroups().flatMap(([, list]) => list))
-  return [
+  const entries: Entry[] = [
     ...stations.map((id): Entry => {
       const { label, hint, icon: Icon } = STATIONS[id]
       return { id: `station:${id}`, kind: 'station', label, note: hint, icon: <Icon />, off: id === 'fix' || id === 'letter' ? noPicture : undefined, run: () => goTo(id) }
@@ -77,7 +80,10 @@ function entriesNow(): Entry[] {
     ...(options?.fixAddons ?? []).map((tool): Entry => ({ id: tool.tool, kind: 'tool', label: tool.label, note: t('From {0}', tool.addon), icon: <Puzzle />, off: noPicture, run: () => (goTo('fix'), state.setFixTool(tool.tool)) })),
     ...(running ? [{ id: 'stop', kind: 'action', label: t('Stop what is being made'), note: jobLine(running), icon: <CircleStop />, run: () => void state.cancel(running.id) } satisfies Entry] : []),
     { id: 'results', kind: 'action', label: t('Show the results'), note: STATIONS.compose.label, icon: <Images />, run: state.showResults },
-    { id: 'open', kind: 'action', label: t('Open a picture…'), note: t('From the disk into the tray (Ctrl+O)'), icon: <ImagePlus />, run: choosePictures },
+    { id: 'form', kind: 'action', label: t('Generation settings'), note: t('Checkpoint, size, steps, CFG, sampler and the rest'), icon: <Settings2 />, run: () => (goTo('compose'), state.setOpenPanel('form', true)) },
+    { id: 'finish', kind: 'action', label: t('Hires fix settings'), note: t('Upscaler, scale, strength and ADetailer for the pictures of the tray'), icon: <Wand2 />, off: noPicture, run: () => (['video', 'audio', 'mesh'].includes(station) && goTo('compose'), state.setOpenPanel('finish', true)) },
+    { id: 'read', kind: 'action', label: t('Read a picture file…'), note: t('Its prompt and settings, to take whole or line by line'), icon: <FileSearch />, run: () => choosePictures((files) => void state.readFiles(files)) },
+    { id: 'open', kind: 'action', label: t('Open a picture…'), note: t('From the disk into the tray (Ctrl+O)'), icon: <ImagePlus />, run: () => choosePictures() },
     { id: 'watched', kind: 'action', label: t('Watched folder…'), note: t('Hires fix or a preset for new pictures as they arrive'), icon: <FolderClock />, run: () => openWatching() },
     { id: 'theme', kind: 'action', label: light ? t('Switch to the dark theme') : t('Switch to the light theme'), note: t('Appearance'), icon: light ? <Moon /> : <Sun />, run: () => chooseTheme(light ? 'dark' : 'light') },
     { id: 'comic', kind: 'action', label: t('Make a comic page…'), note: t('From the tray pictures'), icon: <LayoutPanelTop />, off: tray.some(pageable) ? undefined : t('No tray pictures to place on a page'), run: () => state.setComicOpen(true) },
@@ -93,6 +99,7 @@ function entriesNow(): Entry[] {
       run: () => state.showSettings(section, at),
     })),
   ]
+  return entries.map((entry) => ({ ...entry, also: otherNames(entry.id) }))
 }
 
 /** The window that finds a station, a tool, an action or a setting by a few letters of its name

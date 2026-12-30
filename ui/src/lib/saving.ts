@@ -109,7 +109,7 @@ export async function savePictures(pictures: Picture[], version?: string) {
   const whole = pictures.filter((picture) => !picture.early || version)
   if (!whole.length) return
   for (const picture of whole) {
-    saveFile(api.imageUrl(version ?? newestOf(picture), 'full'), nameOf(picture))
+    saveFile(api.toSave(api.imageUrl(version ?? newestOf(picture), 'full'), nameOf(picture)), nameOf(picture))
     // Asked for in the same moment, a browser keeps only the last.
     if (whole.length > 1) await new Promise((then) => window.setTimeout(then, 120))
   }

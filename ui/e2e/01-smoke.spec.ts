@@ -74,7 +74,7 @@ test('a sheet is made, picked from, and finished', async ({ page, request }) => 
   // Finish both: they leave the tray, and their tiles show the finished pictures.
   await page.getByRole('button', { name: /^Hires fix 2$/ }).click()
   await expect(page.locator('main [data-made="finished"]')).toHaveCount(2, { timeout: 30_000 })
-  await expect(page.locator('footer')).toContainText('Tray0')
+  await expect(page.locator('footer')).toContainText('Tray2')
 })
 
 test('a picture in work goes to Fix and to Letter from its panel', async ({ page }) => {

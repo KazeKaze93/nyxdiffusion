@@ -388,9 +388,9 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
   const made = showing === film.finished ? { ...film, params: { ...film.params, steps: film.finishedSteps, fast: false, sampling: undefined, skipped: undefined } } : film
   const { model, steps: stepsMade, fast, seed, lora } = paramsOf(made)
   const saves: { label: string; href: string; name: string; hint?: string }[] = [
-    { label: t('Save the file'), href: api.videoUrl(showing), name: `${file}.mp4` },
-    { label: t('Save as GIF'), href: api.gifUrl(showing), name: `${file}.gif`, hint: t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview') },
-    { label: t('Save as WebM'), href: api.webmUrl(showing), name: `${file}.webm`, hint: t('VP9 with Opus audio: smaller files for the web') },
+    { label: t('Save the file'), href: api.toSave(api.videoUrl(showing), `${file}.mp4`), name: `${file}.mp4` },
+    { label: t('Save as GIF'), href: api.toSave(api.gifUrl(showing), `${file}.gif`), name: `${file}.gif`, hint: t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview') },
+    { label: t('Save as WebM'), href: api.toSave(api.webmUrl(showing), `${file}.webm`), name: `${file}.webm`, hint: t('VP9 with Opus audio: smaller files for the web') },
     { label: t('Save as a wallpaper'), href: api.wallpaperUrl(showing), name: `${file.replace(/^film/, 'wallpaper')}.zip`, hint: t('A zip with the video folder, project file and preview. Unpack it into the Wallpaper Engine projects\\myprojects folder. The wallpaper appears with its title and preview.') },
   ]
   return (
