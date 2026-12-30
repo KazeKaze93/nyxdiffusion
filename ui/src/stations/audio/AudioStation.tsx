@@ -298,8 +298,9 @@ export function AudioStation() {
           ) : (
             <div className="flex flex-col gap-2 text-xs text-muted-foreground">
               <p>{t('There is no audio model here. Put one in the diffusion models or checkpoints folder, with its text encoder beside it.')}</p>
-              <p>{t('Made here: Stable Audio Open for sounds and ambience, ACE-Step 1.5 for songs.')}</p>
-              <KitInstall id="sound-effects" />
+              <p>{t('Made here: Stable Audio 3 and Open for sounds and music, ACE-Step 1.5, MiniMax Music 3 and YuE2 for songs.')}</p>
+              <KitInstall id="sound-stable" />
+              <KitInstall id="song-minimax" under />
               <NoModel purpose="text-to-audio" className="py-1" />
             </div>
           )
@@ -378,7 +379,7 @@ export function AudioStation() {
           label={family.lyrics ? t('Music style') : family.speaks.length ? t('What it sounds like, in English or Chinese') : t('What it sounds like')}
           hint={!family.lyrics ? t('The sound, where it is, what makes it.')
             : family.tune ? t('The kind of music, the instruments, the voice and the mood.')
-            : t('The kind of music, the instruments, the voice and the mood; the tempo, key and language too. The song may end before its length.')}
+            : t('The kind of music, the instruments, the voice and the mood; the tempo, key and language too.')}
         >
           <Textarea
             aria-label={family.lyrics ? t('Music style') : t('What it sounds like')}
@@ -390,7 +391,9 @@ export function AudioStation() {
           <TooLong text={form.prompt} most={sound.mostText} />
         </Field>
         {family.lyrics && (
-          <Field label={t('Words of the song')} hint={t('Parts in brackets: [verse], [chorus], [bridge]. Empty: an instrumental.')}>
+          <Field label={t('Words of the song')} hint={[family.alwaysSings ? t('Parts in brackets: [verse], [chorus], [bridge].')
+            : t('Parts in brackets: [verse], [chorus], [bridge]. Empty: an instrumental.'),
+            family.sings.length > 0 && t('Sings best in: {0}.', family.sings.map(languageName).join(', '))].filter(Boolean).join(' ')}>
             <Textarea
               aria-label={t('Words of the song')}
               value={form.lyrics}
@@ -398,11 +401,14 @@ export function AudioStation() {
               rows={7}
               placeholder={t('e.g. {0}', t('[verse]\nMorning light across the river\n\n[chorus]\nLet the day go easy now'))}
             />
+            {family.alwaysSings && <p className="text-2xs text-muted-foreground">{t('This model always sings: without words it makes up its own.')}</p>}
             <TooLong text={form.lyrics} most={sound.mostText} />
           </Field>
         )}
         <SliderField label={t('Duration')} value={seconds} min={shortest} max={longest} step={shortest >= 10 ? 5 : 1}
           format={(value) => t('{0} s', value.toFixed(0))} onChange={(value) => setForm({ seconds: value })} />
+        {/* Those that plan the song themselves end it where they see fit. */}
+        {family.lyrics && !family.tune && <p className="-mt-1 text-2xs text-muted-foreground">{t('The song may end before this length.')}</p>}
         {family.tune && (
           <>
             <SliderField label={t('Beats per minute')} value={form.bpm} min={40} max={240} step={1} format={(value) => String(value)}
