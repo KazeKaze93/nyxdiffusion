@@ -2305,10 +2305,10 @@
    {
     "repo": "Comfy-Org/Hunyuan-Video-1.5",
     "rev": "1405a2b738c29b890cf6d03fc038d8d3e92eeed7",
-    "path": "split_files/diffusion_models/hunyuanvideo1.5_480p_t2v_cfg_distilled_fp8_scaled.safetensors",
+    "path": "split_files/diffusion_models/hunyuanvideo1.5_480p_t2v_fp16.safetensors",
     "folder": "diffusion_models",
-    "size": 8330399746,
-    "sha256": "e1dbece6b36d4a3baf7a371e655c127db11233195c5dde44ce0c08831f92b7df"
+    "size": 16653368128,
+    "sha256": "6889f79cf053812e22afa8095cec77c4ad913b43f112dd10a425845f44e3234b"
    },
    {
     "repo": "Comfy-Org/Hunyuan-Video-1.5",
