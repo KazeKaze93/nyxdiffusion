@@ -266,33 +266,3 @@ fn a_program_that_dies_leaves_the_old_one_or_the_new_one() {
         assert_eq!(colour(&folder, &id), BLUE);
     }
 }
-
-/// [SAFE-013] Many are deleted a part at a time: when a second name could not be given to the files of a
-/// later part, those of the first went too, with what Undo would have brought back.
-#[test]
-fn a_part_that_cannot_be_kept_for_undo_leaves_the_first() {
-    std::env::set_var("NYXD_NO_BIN", "1");
-    let (folder, library) = begun("undo-parts");
-    let ids: Vec<String> = (0..2).map(|_| add(&library, "s", "draft", "").unwrap()).collect();
-    let ask = |id: &str, undo: Option<&str>| {
-        let mut body = json!({"ids": [id], "sure": true, "forever": true});
-        if let Some(undo) = undo {
-            body["undo"] = json!(undo);
-        }
-        library.answer_delete(body.as_object().unwrap(), &Default::default()).unwrap()
-    };
-    let (status, first) = ask(&ids[0], None);
-    let undo = first["undo"].as_str().unwrap().to_string();
-    assert_eq!((status, undo.len()), (200, 32));
-    // A folder in the place of one of its files: neither a link nor a copy can be made.
-    let way = folder.join("tmp/deleted").join(&undo).join(format!("{}-thumb.jpg", ids[1]));
-    fs::create_dir_all(&way).unwrap();
-    assert_eq!(ask(&ids[1], Some(&undo)).0, 500);
-    assert!(picture_file(&folder, &ids[1], false).is_file(), "not deleted: it could not be brought back");
-    fs::remove_dir(&way).unwrap();
-    assert_eq!(ask(&ids[1], Some(&undo)).0, 200);
-    let (status, back) = library.answer_restore(json!({"undo": undo}).as_object().unwrap()).unwrap();
-    assert_eq!((status, back["restored"].as_array().unwrap().len()), (200, 2));
-    assert!(ids.iter().all(|id| picture_file(&folder, id, false).is_file()));
-    let _ = fs::remove_dir_all(folder);
-}

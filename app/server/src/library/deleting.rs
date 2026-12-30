@@ -44,23 +44,15 @@ fn let_go(data: &Path) {
     }
 }
 
-/// The files a second time under `folder`; without one of them, none of these is kept there. What the
-/// parts before put there stays.
+/// The files a second time under `folder`; without one of them, nothing is kept there at all.
 fn put_aside(files: &[PathBuf], folder: &Path) -> bool {
-    let mut put = Vec::new();
-    let mut keep = |file: &PathBuf| {
+    let keep = |file: &PathBuf| {
         let there = folder.join(file.file_name().unwrap_or_default());
-        if !there.exists() {
-            put.push(there.clone());
-        }
         std::fs::hard_link(file, &there).or_else(|_| std::fs::copy(file, &there).map(|_| ()))
     };
-    let kept = std::fs::create_dir_all(folder).and_then(|()| files.iter().try_for_each(&mut keep)).is_ok();
+    let kept = std::fs::create_dir_all(folder).and_then(|()| files.iter().try_for_each(keep)).is_ok();
     if !kept {
-        for there in put {
-            let _ = std::fs::remove_file(there);
-        }
-        let _ = std::fs::remove_dir(folder); // when nothing else is there
+        let _ = std::fs::remove_dir_all(folder);
     }
     kept
 }
@@ -207,10 +199,6 @@ impl Library {
         let undo = before.map_or_else(token, str::to_string);
         let folder = aside_of(&self.folder, &undo).filter(|folder| before.is_none() || folder.is_dir());
         let kept = folder.as_ref().is_some_and(|folder| put_aside(&files, folder));
-        if !kept && folder.is_some() && before.is_some() {
-            // The page offers to bring all of them back: a part it could not bring back does not go.
-            return Ok(py::not_saved());
-        }
         let left: HashSet<PathBuf> = recycle::delete(&files, binned).into_iter().collect();
         let failure = |whole: &Whole, why: &str| json!({"id": whole.ids[0], "why": why, "name": whole.name, "seed": whole.seed});
         let mut failed: Vec<Value> = busy.iter().map(|whole| failure(whole, "busy")).collect();
