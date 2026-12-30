@@ -304,6 +304,56 @@ class WeightsTest(unittest.TestCase):
             print("all right")
         """)
 
+    def test_a_row_unpacked_while_reading(self):
+        """[MODEL-180] The biases of a published file are BF16 rows, which ComfyUI-GGUF unpacks as it reads and gives
+        as its own kind of tensor of no type: they were taken for packed bytes and the model did not load."""
+        self.run_with_the_core("""
+            import ctypes, os, tempfile, types
+            import comfy_aimdo.model_mmap
+            from unittest import mock
+
+            row, block = torch.randn(32).to(torch.bfloat16), torch.randint(0, 256, (64,), dtype=torch.uint8)
+            data = torch.cat([row.view(torch.uint8), block])
+            held = ctypes.create_string_buffer(bytes(data.tolist()), len(data))
+
+            class Map(object):  # the core's map of a file, over memory
+                def __init__(self, path):
+                    pass
+                def get(self):
+                    return ctypes.addressof(held)
+                def get_file_handle(self):
+                    return 0
+
+            def loader(path):
+                whole = block.clone().as_subclass(Bytes)
+                whole.tensor_type, whole.tensor_shape = "Q", torch.Size((8, 8))
+                raw = row.view(torch.uint8).clone().as_subclass(Bytes)
+                raw.tensor_type, raw.tensor_shape = "BF16", torch.Size((32,))
+                unpacked = raw.view(torch.bfloat16).float()  # of the pack's kind still
+                unpacked.tensor_type, unpacked.tensor_shape = None, torch.Size((32,))
+                assert type(unpacked) is Bytes
+                return {"bias": unpacked, "weight": whole}, {"metadata": {"a": "b"}}
+
+            def made(raw, tensor_type, tensor_shape):
+                raw = raw.as_subclass(Bytes)
+                raw.tensor_type, raw.tensor_shape = tensor_type, tensor_shape
+                return raw
+
+            entries = [types.SimpleNamespace(name="bias", data_offset=0, n_bytes=64), types.SimpleNamespace(name="weight", data_offset=64, n_bytes=64)]
+            Bytes.__new__ = lambda cls, raw, tensor_type, tensor_shape: made(raw, tensor_type, tensor_shape)
+            Bytes.__init__ = lambda self, *args, **kwargs: None
+            handle, path = tempfile.mkstemp()
+            os.write(handle, bytes(data.tolist()))
+            os.close(handle)
+            with mock.patch.object(comfy_aimdo.model_mmap, "ModelMMAP", Map):
+                tensors, said = gguf_weights.read(path, lambda path: types.SimpleNamespace(tensors=entries), loader, Bytes, {"BF16": torch.bfloat16})
+            assert type(tensors["bias"]) is torch.Tensor and torch.equal(tensors["bias"], row.float()), tensors["bias"]
+            assert tensors["weight"].tensor_type == "Q" and torch.equal(tensors["weight"].as_subclass(torch.Tensor), block)
+            assert said == {"a": "b"}
+            os.remove(path)
+            print("all right")
+        """)
+
     def test_the_other_layers_are_the_cores(self):
         self.run_with_the_core("""
             asked = []

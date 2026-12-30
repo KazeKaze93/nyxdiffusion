@@ -77,7 +77,7 @@ def read(path, reader, loader, tensor_class, torch_types):
     for name, tensor in found.items():
         start, size = where.get(name) or where[prefix + name]
         kind = getattr(tensor, "tensor_type", None)
-        if not size or not isinstance(tensor, tensor_class):  # one ComfyUI-GGUF unpacked while reading
+        if not size or kind is None or not isinstance(tensor, tensor_class):  # one ComfyUI-GGUF unpacked while reading: a row of BF16
             tensors[name] = tensor.as_subclass(torch.Tensor)
             continue
         shape = tuple(tensor.tensor_shape)
