@@ -26,7 +26,7 @@ from . import seeds
 # FLUX.3 klein, the usual file and the base: of three spots all were better with it, two of them only fitted so; Extend without a seam.
 # Chroma1-HD: of three spots all fitted only with it; Extend better, a seam still shows. Not 3 turns:
 # stripes and rubbish came where the spot met the edge of the picture.
-TURNS = {"anima": 2, "flux1": 3, "flux2klein": 3, "krea2": 3, "mossimage": 3, "qwenimage": 3, "flux3klein": 3, "flux3kleinbase": 3, "chroma": 2}
+TURNS = {"anima": 2, "flux1": 3, "flux2klein": 3, "krea2": 3, "mossimage": 3, "qwenimage": 3, "flux3klein": 3, "flux3kleinbase": 3, "chroma": 2, "ernie": 3}
 PULL = 5.0     # how far past the picture what is around is taken where the model expects something else
 STRIDE = 0.2   # the length of a turn, as a share of the noise left
 
