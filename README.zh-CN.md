@@ -66,7 +66,7 @@
 | **文字** | 对话气泡、说明文字、拟声词和整页漫画，不需要模型（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)）。 |
 | **视频** | 文生视频、图生视频、首尾帧、关键帧、会说话的图片、取自另一段视频的动作：MiniMax H3、Wan 2.1 和 2.2、Wan VACE、Wan Animate 2、SCAIL-2、HunyuanVideo 1.5、LTX-Video、带声音的 LTX-2.3 和 2.5。放大、插帧、循环、剪辑、导出到 Wallpaper Engine。 |
 | **音频** | 由文字生成声音和歌曲：Stable Audio 3 和 Open、ACE-Step 1.5、ACE Music V1 Flash、MiniMax Music 3、YuE2。用现成的声音或录音中的声音朗读：VoxCPM2、Qwen3-TTS、OmniVoice、Supertonic 3 等。 |
-| **3D** | 由一张图片生成物体模型：Hunyuan 3D 2.1 和 TRELLIS.2，保存为 `.glb`。 |
+| **3D** | 由一张图片生成物体模型：Hunyuan 3D 2.1、TRELLIS.2 和 Pixal3D，保存为 `.glb`。 |
 | **X/Y/Z plot** | 同一种子上最多三个轴：以表格显示、一起缩放、带标题存为一张 PNG。 |
 | **图库、配方、统计** | 所有图片可按提示词、样式、模型和日期查找；整套设置存成一个 `.nyxd.json` 文件；哪些样式和设置常被挑中，哪些从未被挑中。 |
 | **模型库** | 在 Civitai 和 Hugging Face 上查找模型，下载到对应文件夹并保持更新；向 Civitai 发草稿帖。 |
@@ -476,10 +476,11 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 |---|---|---|---|
 | Hunyuan 3D 2.1 | `checkpoints` 中的 `hunyuan_3d_v2.1`，图像编码器和 VAE 在文件内 | | 只有形状；30 步；细节 192 到 512 |
 | TRELLIS.2 | `diffusion_models` 中的 `trellis_2_...` | `clip_vision` 中的 `dino_v3_vit_l`；`vae` 中的 `trellis_2_shape_vae...` 和 `trellis_2_texture_vae...` | 带贴图的形状（颜色、金属度与粗糙度、法线、阴影）；细节 1024 到 2048 |
+| Pixal3D | `diffusion_models` 中的 `pixal3d_...`；多视角用 `pixal3d_multiview_...`，由文件名识别 | `clip_vision` 中的 `dino_v3_l_naf...`；`vae` 中 TRELLIS.2 的形状和贴图 VAE；`geometry_estimation` 中的 `moge_2_vitl_normal...`，用来求相机角度（没有时用常用角度） | 带贴图的形状，贴近图片；多视角文件还可接收物体的左侧、背面和右侧，有几张用几张 |
 | Direct3D-V3（1.1 或初版） | `diffusion_models` 中的 `direct3d_v3_..._512_...`、`..._1024_...` 和 `..._1536_...`，每个文件一级 | `clip_vision` 中的 `dino_v3_vit_h` | 本身不生成模型：再对照图片，把上面两者任一的形状做得更精细；`更精细的形状`：`少许`（512）、`更多`（1024）、`最多`（1536） |
 
 - 在工作中的图片上点 `生成 3D`，会带着这张图打开 3D。先去掉背景（磁盘上有 BiRefNet 时），再按模型的要求把物体放在中间。
-- 表单：模型、去背景、`使用图片的颜色`（TRELLIS.2；关闭时只有形状，更快）、细节、`更精细的形状`（磁盘上有 Direct3D-V3 时；默认关闭）、最多面数（模型会简化到这个数）、数量、种子。
+- 表单：模型、去背景、`使用图片的颜色`（TRELLIS.2 和 Pixal3D；关闭时只有形状，更快）、细节、`更精细的形状`（磁盘上有 Direct3D-V3 时；默认关闭）、最多面数（模型会简化到这个数）、数量、种子。
 - 模型以带缩略图的方块列出；查看器可用指针旋转、滚轮缩放、显示网格，`保存文件` 保存 `.glb`，Blender 和大多数 3D 软件都能打开。
 - 查看器中的 `光照` 是围绕模型的影棚灯光或 HDRI。`更多光照…` 列出 Poly Haven 的免费（CC0）HDRI，可按名称和场所类型搜索（户外、室内、影棚、天空、夜晚）；`下载` 以 1k（照明足够）或 2k（模型后面的场景更清晰）把一个 HDRI 放进数据文件夹的 `hdri/`，使用时查看器会显示 `由 Poly Haven 提供`。只有打开列表时才会访问 Poly Haven。
 - 在 16 GB 显卡上实测：Hunyuan 3D 2.1，约 200 000 个面，用时 40 到 50 秒；TRELLIS.2 带贴图，细节 1024 用时 120 秒（1536 用时 510 秒，几乎看不出差别）。Direct3D-V3 1.1（int8）细化：Hunyuan 到 `A little` 用时 49 秒，到 `The most` 用时 234 秒；TRELLIS.2 到 `More` 用时 179 秒。图片上画出的花纹不会变成浮雕；黏土渲染或法线贴图效果最好。
