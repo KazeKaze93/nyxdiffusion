@@ -50,7 +50,15 @@ class RequestTest(unittest.TestCase):
         for family in set(video.FAMILIES) - set(FAMILIES):
             made = video.clean(asked, family)
             self.assertFalse({"follow", "reference"} & set(made), family)
-        self.assertEqual((video.sampling_of(dict(made, family="wan_vace", fast=True), False)["cfg"], video.FAMILIES["wan_vace_small"]["fast"]), (1.0, None))
+        self.assertEqual(video.FAMILIES["wan_vace_small"]["fast"], None)
+
+    def test_the_guidance_and_the_shift_are_the_authors(self):
+        """[VIDEO-173] At the templates' 6 and 8 the films came out nearly black; the fast LoRA keeps its own."""
+        for family, fast, wanted in (("wan_vace", False, (5.0, 16.0)), ("wan_vace", True, (1.0, 8.0)), ("wan_vace_small", False, (5.0, 16.0))):
+            parts = video.sampling_of({"family": family, "fast": fast}, False)
+            self.assertEqual((parts["cfg"], parts["shift"]), wanted, (family, fast))
+        told = video.options(dict((family + ".safetensors", family) for family in FAMILIES), {}, {})["families"]
+        self.assertEqual([told[family]["referenceWeak"] for family in FAMILIES], [False, True])
 
     def test_the_length_is_that_of_the_film_followed(self):
         """[VIDEO-154] At the model's own rate, on its grid, never longer than the film: beyond its end the model makes things up."""
@@ -143,7 +151,7 @@ class FollowedTest(unittest.TestCase):
         stubs = {name: mock.MagicMock() for name in ("comfy", "comfy.model_management")}
         pictures = [Image.new("RGB", (32, 32), (int(round(at * 2.55)),) * 3) for at in range(len(seen))]
         with mock.patch.dict(sys.modules, stubs), mock.patch.object(video, "frames_at", lambda *_a: pictures), \
-                mock.patch.object(comfy, "_node_mappings", lambda: {"DWPreprocessor": Node}):
+                mock.patch.object(comfy, "_node_mappings", lambda: dict.fromkeys(comfy.ComfyHost.FOLLOW_NODES.values(), Node)):
             made = host._followed({"width": 32, "height": 32, "fps": 16, "frames": len(seen), "follow": way}, "film.mp4")
         return made, calls
 
@@ -155,6 +163,13 @@ class FollowedTest(unittest.TestCase):
         self.assertEqual(calls, [("yolox_l.onnx", 8), ("None", 1), ("None", 1), ("yolox_l.onnx", 2)])
         with self.assertRaisesRegex(RuntimeError, "Nobody was detected in the video to follow"):
             self.read([False] * 3)
+
+    def test_outlines_are_dark_on_white(self):
+        """[VIDEO-170] As the model learned them: light lines on black came back as a glowing drawing."""
+        (lines, _), _ = self.read([True] * 9, way="lines")
+        (depth, _), _ = self.read([True] * 9, way="depth")
+        self.assertEqual([round(float(one.mean()), 1) for one in lines], [0.2] * 9)
+        self.assertEqual([round(float(one.mean()), 1) for one in depth], [0.8] * 9)
 
     def test_a_control_film_goes_in_as_it_is(self):
         """[VIDEO-157] With no preprocessor asked, and an empty film is an error in words."""

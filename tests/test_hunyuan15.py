@@ -40,6 +40,8 @@ class ToldTest(unittest.TestCase):
                          (None, "HunyuanVideo 1.5 whose name says neither t2v nor i2v"))
         larger = header("hunyuanvideo1.5_1080p_sr_distilled", channels=98)
         self.assertEqual((video.family_of("x_t2v.safetensors", larger), video.not_yet("x_t2v.safetensors", larger)), (None, "HunyuanVideo 1.5 super-resolution"))
+        apart = header("", **{"double_blocks.0.img_attn_q.weight": {"shape": [2048, 2048]}})
+        self.assertEqual(video.not_yet("hy1.5_t2v_480p_lightx2v_4step.safetensors", apart), "HunyuanVideo 1.5 in the layout of LightX2V")
         self.assertEqual(video.hunyuan_kind("x_t2v.safetensors", {"vision_in.proj.0.weight": {"shape": [1152]}}), "")
         self.assertEqual(video.file_sampling("x_t2v.safetensors", None), {})
 
@@ -72,6 +74,7 @@ class EngineTest(unittest.TestCase):
         """[VIDEO-161] The list the page shows asks the file's name too."""
         files = {"mine_t2v.gguf": header(), "mine.gguf": header()}
         host = object.__new__(comfy.ComfyHost)
+        host._gguf = mock.Mock(installed=lambda: False)
         paths = mock.MagicMock()
         paths.get_filename_list = lambda kind: list(files) if kind == "diffusion_models" else []
         paths.get_full_path = lambda _kind, name: name

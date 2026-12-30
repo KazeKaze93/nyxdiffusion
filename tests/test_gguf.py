@@ -123,7 +123,7 @@ class StateTest(unittest.TestCase):
         host._gguf = gguf_models.Gguf("D:/engine/gguf")
         host._gguf_families = lambda: {"klein-Q8_0.gguf": "flux2klein"}
         self.assertEqual(host.gguf_state(), {"can": True, "installed": False, "download": gguf_models.DOWNLOAD,
-                                             "waiting": ["klein-Q8_0.gguf"]})
+                                             "waiting": ["klein-Q8_0.gguf"], "waiting_video": []})
         host._gguf = gguf_models.Gguf()  # the ComfyUI extension: ComfyUI-GGUF is ComfyUI's to install
         self.assertFalse(host.gguf_state()["can"])
 
@@ -133,6 +133,47 @@ class StateTest(unittest.TestCase):
 
         host._gguf = Ready()
         self.assertEqual(host.gguf_state(), {"can": True, "installed": True, "download": gguf_models.DOWNLOAD})
+
+
+class VideoTest(unittest.TestCase):
+    WAN = [("patch_embedding.weight", (5120, 16, 1, 2, 2)), ("head.modulation", (1, 2, 5120)), ("text_embedding.0.weight", (5120, 4096))]
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        gguf_file(os.path.join(self.root, "Wan2.1_VACE-Q4.gguf"), self.WAN + [("vace_patch_embedding.weight", (5120, 96, 1, 2, 2))])
+        for half in ("High", "Low"):
+            gguf_file(os.path.join(self.root, "Wan2.2-T2V-A14B-%sNoise-Q4.gguf" % half), self.WAN)
+        with open(os.path.join(self.root, "broken.gguf"), "wb") as out:
+            out.write(b"GGUF")
+        paths = types.ModuleType("folder_paths")
+        paths.get_full_path = lambda _kind, name: os.path.join(self.root, name)
+        for patch in (mock.patch.dict(sys.modules, folder_paths=paths), mock.patch.object(comfy, "_files", lambda _kind: []),
+                      mock.patch.object(gguf_models, "files", lambda: sorted(os.listdir(self.root))), mock.patch.object(gguf_models, "path_of", lambda name: os.path.join(self.root, name))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.host = object.__new__(comfy.ComfyHost)
+        self.host._gguf_families = dict
+
+
+
+    def test_video_models_are_found_as_ggufs_too(self):
+        """[VIDEO-171] With the loader they are models of Video, a pair among them; without it the page is told which wait for it."""
+        loaded = []
+        self.host._gguf = types.SimpleNamespace(installed=lambda: True, can_install=lambda: True, load=lambda name: loaded.append(name) or name)
+        found, later, pairs = self.host._video_files()
+        self.assertEqual(sorted(found.values()), ["wan22_t2v", "wan_vace"])
+        self.assertEqual((found["Wan2.1_VACE-Q4.gguf"], later), ("wan_vace", {}))
+        self.assertNotIn("waiting_video", self.host.gguf_state())
+        halves = comfy._Halves(list(pairs.values())[0], self.host._gguf)
+        with mock.patch.dict(sys.modules, {name: mock.MagicMock() for name in ("comfy", "comfy.model_management", "nodes", "torch")}):
+            sys.modules["comfy"].model_management.get_free_memory = lambda *_: 1 << 40
+            halves.half(0), halves.half(1), halves.half(0)
+        self.assertEqual(loaded, ["Wan2.2-T2V-A14B-HighNoise-Q4.gguf", "Wan2.2-T2V-A14B-LowNoise-Q4.gguf"])
+
+        self.host._gguf = types.SimpleNamespace(installed=lambda: False, can_install=lambda: True)
+        self.assertEqual(self.host.video_models(), {})
+        self.assertEqual(self.host.gguf_state()["waiting_video"], sorted(found, key=str.lower))
 
 
 class WayTest(unittest.TestCase):

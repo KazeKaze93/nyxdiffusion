@@ -78,19 +78,38 @@ class MasksTest(unittest.TestCase):
         extras.nodes_sam3.SAM3_VideoTrack.execute = track
         extras.nodes_scail.SCAIL2ColoredMask.execute = render
         host = object.__new__(comfy.ComfyHost)
+        host._gguf = mock.Mock(installed=lambda: False)
         with mock.patch.dict(sys.modules, {"nodes": nodes, "comfy_extras": extras, "comfy_extras.nodes_sam3": extras.nodes_sam3, "comfy_extras.nodes_scail": extras.nodes_scail}), \
-                mock.patch.object(comfy.ComfyHost, "_beside", lambda *_a: "sam3.1.safetensors"):
+                mock.patch.object(comfy.ComfyHost, "_beside", lambda *_a: "sam3.1.safetensors"), \
+                mock.patch.object(comfy.ComfyHost, "_whole_figures", staticmethod(lambda mask: mask + ", whole")):
             made = host._scail_masks(dict({"model": "m", "family": "scail2", "replace": True}, **request), torch.zeros(3, 8, 8, 3), torch.zeros(1, 8, 8, 3))
         return made, asked, rendered
 
     def test_who_is_looked_for(self):
         """[VIDEO-167] People first, then a drawn figure or an animal; the user's own words alone where there are any."""
         made, asked, rendered = self.masks({("picture", "character"): 1, ("film", "human"): 3})
-        self.assertEqual((made, asked), (["film mask", "picture mask"], [("picture", "human"), ("picture", "character"), ("film", "human")]))
+        self.assertEqual((made, asked), (("film mask", "picture mask, whole"), [("picture", "human"), ("picture", "character"), ("film", "human")]))
         # One character takes the place of one, the largest.
         self.assertEqual(rendered, [("film", "picture", "0", "area", True)])
-        _made, asked, rendered = self.masks({("picture", "human"): 2, ("film", "dog"): 4}, who="dog", replace=False)
+        made, asked, rendered = self.masks({("picture", "human"): 2, ("film", "dog"): 4}, who="dog", replace=False)
         self.assertEqual((asked[-1], rendered), (("film", "dog"), [("film", "picture", "0,1", "left_to_right", False)]))
+        self.assertEqual(made, ("film mask", "picture mask"))
+
+    def test_the_holes_of_a_figure_are_closed(self):
+        """[VIDEO-174] A dark cape SAM saw in specks came back with black spots; the space between legs and the other figure stay as they were."""
+        blue, red = torch.tensor([0.0, 0.0, 1.0]), torch.tensor([1.0, 0.0, 0.0])
+        mask = torch.zeros(1, 200, 300, 3)
+        mask[0, 20:180, 20:120] = blue
+        mask[0, 60:100, 40:90] = 0.0  # missed inside
+        mask[0, 120:160, 20:60][torch.arange(40) % 5 != 0] = 0.0  # missed at the edge, but for thin lines
+        mask[0, 115:180, 80:105] = 0.0  # between the legs, open below
+        mask[0, 20:180, 122:200] = red
+        made = comfy.ComfyHost._whole_figures(mask)
+        self.assertEqual((made.shape, made.dtype), (mask.shape, mask.dtype))
+        self.assertTrue(bool((made[0, 60:100, 40:90] == blue).all()) and bool((made[0, 125:155, 25:55] == blue).all()))
+        self.assertTrue(bool((made[0, 125:180, 90:95] == 0).all()))
+        self.assertTrue(bool((made[0, 20:180, 122:200] == red).all()) and bool((made[0, :, 210:] == 0).all()))
+        self.assertTrue(bool((comfy.ComfyHost._whole_figures(torch.zeros(1, 50, 50, 3)) == 0).all()))
 
     def test_nobody_is_said_in_words(self):
         """[VIDEO-167] In the picture, in the film, and by the user's words."""

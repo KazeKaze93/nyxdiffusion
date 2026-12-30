@@ -71,20 +71,21 @@ FAMILIES = {
                 "defaults": {"steps": 30, "fast_steps": 30, "seconds": 5.0, "width": 864, "height": 480}},
     # Wan VACE 2.1, 14B and 1.3B: from words, from a picture to start or end on, with a reference
     # picture of what is to be seen, or following another film (FOLLOWED). As ComfyUI's templates
-    # video_wan_vace_14B_v2v, _ref2v and video_wan_vace_flf2v: uni_pc/simple, 20 steps, CFG 6,
-    # shift 8, 16 frames a second; with a fast LoRA CFG 1. That LoRA is for the 14B alone.
+    # video_wan_vace_14B_v2v, _ref2v and video_wan_vace_flf2v: uni_pc/simple, 20 steps,
+    # 16 frames a second, but with the CFG and the shift of its authors: at the templates' 6 and 8 the
+    # films come out nearly black. That LoRA is for the 14B alone, and so, in truth, is the reference.
     "wan_vace": {"graph": "wan_vace", "tell": [("patch_embedding.weight", "head.modulation", "vace_patch_embedding.weight")],
                  "channels": {"patch_embedding.weight": 16}, "width": 5120, "side": 16, "follows": True, "reference": True,
                  "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
-                 "fast": ("lightx2v", "t2v", "14b"), "fast_not": ("wan2.2", "wan22"), "fast_sampling": {"cfg": 1.0},
+                 "fast": ("lightx2v", "t2v", "14b"), "fast_not": ("wan2.2", "wan22"), "fast_sampling": {"cfg": 1.0, "shift": 8.0},
                  "fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": True,
-                 "sampler": "uni_pc", "scheduler": "simple", "cfg": 6.0, "shift": 8.0, "negative": WAN_NEGATIVE,
+                 "sampler": "uni_pc", "scheduler": "simple", "cfg": 5.0, "shift": 16.0, "negative": WAN_NEGATIVE,
                  "defaults": {"steps": 20, "fast_steps": 6, "seconds": 5.0, "width": 864, "height": 480}},
     "wan_vace_small": {"graph": "wan_vace", "tell": [("patch_embedding.weight", "head.modulation", "vace_patch_embedding.weight")],
-                       "channels": {"patch_embedding.weight": 16}, "width": 1536, "side": 16, "follows": True, "reference": True,
+                       "channels": {"patch_embedding.weight": 16}, "width": 1536, "side": 16, "follows": True, "reference": True, "reference_weak": True,
                        "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
                        "fast": None, "fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": True,
-                       "sampler": "uni_pc", "scheduler": "simple", "cfg": 6.0, "shift": 8.0, "negative": WAN_NEGATIVE,
+                       "sampler": "uni_pc", "scheduler": "simple", "cfg": 5.0, "shift": 16.0, "negative": WAN_NEGATIVE,
                        "defaults": {"steps": 20, "fast_steps": 20, "seconds": 5.0, "width": 864, "height": 480}},
     # HunyuanVideo 1.5 (8.3B): from words, from a picture, and from a picture in 8 steps (step
     # distilled). The three have the same tensors; hunyuan_kind tells them, and file_sampling the
@@ -570,6 +571,8 @@ def _not_wan_yet(name, shape, header=None):
         # 32 channels of the film to enlarge, twice, and a mask; 65 for the models that make one.
         if patches[1] == 98:
             return "HunyuanVideo 1.5 super-resolution"
+        if shape("double_blocks.0.img_attn_q.weight") is not None:  # the queries, keys and values apart: the core reads them as one
+            return "HunyuanVideo 1.5 in the layout of LightX2V"
         return "" if hunyuan_kind(name, header) else "HunyuanVideo 1.5 whose name says neither t2v nor i2v"
     return ""
 
@@ -1105,7 +1108,7 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
                             "voiceNeeded": bool(parts.get("sound_driven")), "talkFps": parts.get("talk_fps") or parts["fps"],
                             "talkTwo": bool(parts.get("talk_two")) and family in set(talking) and family in set(two_talking),
                             "follow": [one for one in FOLLOWED if one in follow] if parts.get("follows") else [],
-                            "reference": bool(parts.get("reference")),
+                            "reference": bool(parts.get("reference")), "referenceWeak": bool(parts.get("reference_weak")),
                             "cache": bool(parts.get("cache")), "pictureNeeded": bool(parts.get("picture_needed")), "pair": bool(parts.get("pair")),
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
         if parts.get("sizes"):

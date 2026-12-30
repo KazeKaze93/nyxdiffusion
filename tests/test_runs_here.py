@@ -64,6 +64,8 @@ class RunsHere(unittest.TestCase):
             ("black-forest-labs/FLUX.1-dev", "FLUX.1"), ("black-forest-labs/FLUX.1-Kontext-dev", "FLUX.1 Kontext"), ("flux1-krea-dev", "FLUX.1"),
             ("black-forest-labs/FLUX.1-schnell", "FLUX.1 schnell"), ("flux1-dev-bnb-nf4-v2", "FLUX.1 NF4"), ("flux1-schnell-bnb-nf4", "FLUX.1 NF4"),
             ("black-forest-labs/FLUX.1-Fill-dev", "FLUX.1 Fill, Canny, Depth and Redux"), ("black-forest-labs/FLUX.1-Redux-dev", "FLUX.1 Fill, Canny, Depth and Redux"),
+            ("black-forest-labs/flux-3-image-klein-comfy", "FLUX.3 klein"), ("black-forest-labs/flux-3-image-klein-base", "FLUX.3 klein base"), ("flux3_image_klein_base_int8_convrot", "FLUX.3 klein base"),
+            ("unsloth/flux-3-image-klein-GGUF", "FLUX.3 klein"), ("black-forest-labs/flux-3-image-klein-pup", "FLUX.3"), ("black-forest-labs/FLUX.3-video", "FLUX.3"),
             ("Qwen/Qwen-Image", "Qwen-Image"), ("Qwen/Qwen-Image-Edit-2511", "Qwen-Image-Edit"), ("qwen_image_2.1_turbo", "Qwen-Image 2.1"),
             ("Qwen/Qwen-Image-2512", "Qwen-Image"), ("qwen_image_2512_fp8_e4m3fn", "Qwen-Image"), ("Qwen/Qwen-Image-Layered", "Qwen-Image-Layered"),
             ("Tongyi-MAI/Z-Image-Turbo", "Z-Image"), ("Comfy-Org/z_image_turbo", "Z-Image"), ("circlestone-labs/Anima", "Anima"), ("krea/Krea-2-Raw", "Krea 2"),

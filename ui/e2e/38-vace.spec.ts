@@ -85,3 +85,30 @@ test('[VIDEO-160] a way whose files are not here is not offered, and the form sa
   await way.click()
   await expect(page.getByRole('option')).toHaveText(['Outlines', 'The video as it is'])
 })
+
+test('[VIDEO-172] the Video station offers the loader its GGUF models wait for, and installs nothing by itself', async ({ page }) => {
+  let asked = 0
+  let gguf: Record<string, unknown> = { can: true, installed: false, download: '1 MB', waiting: ['klein-Q8_0.gguf'], waiting_video: ['wan2.1_vace_14B-Q6_K.gguf'] }
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...answer, gguf } })
+  })
+  await page.route('**/nyxdiffusion/gguf/install', (route) => {
+    asked++
+    return route.fulfill({ json: {} })
+  })
+  await page.setViewportSize({ width: 1000, height: 700 })
+  await open(page)
+  await goTo(page, 'Video')
+  const form = page.getByRole('complementary', { name: 'Video to make' })
+  await expect(form.getByText('wan2.1_vace_14B-Q6_K.gguf can be used once the GGUF loader is installed.')).toBeVisible()
+  await expect(form.getByText('klein-Q8_0.gguf')).toHaveCount(0)
+  expect(asked).toBe(0)
+  await form.getByRole('button', { name: 'Install it (1 MB)' }).click()
+  await expect.poll(() => asked).toBe(1)
+
+  gguf = { can: true, installed: true, download: '1 MB' }
+  await page.reload()
+  await expect(form.getByRole('combobox', { name: 'Model' })).toBeVisible()
+  await expect(form.getByText(/GGUF loader is installed/)).toHaveCount(0)
+})
