@@ -93,3 +93,21 @@ test('[MODEL-201] what is inside the file is said, and nothing is asked for it',
   await expect(part(page).getByRole('combobox', { name: 'Text encoder', exact: true })).toContainText('The one in the file')
   await expect(part(page).getByRole('alert')).toHaveCount(0)
 })
+
+test('[MODEL-204] parts chosen one right after the other are all kept, however slow the answer is', async ({ page }) => {
+  const kept = await stand(page, {})
+  await page.route('**/nyxdiffusion/models/note', async (route) => {
+    await new Promise((done) => setTimeout(done, 1500))
+    await route.fallback()
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  await settings(page)
+  await choose(page, part(page).getByRole('combobox', { name: 'Text encoder', exact: true }), 'clip_l.safetensors')
+  // What was chosen is seen at once, before it is kept.
+  await expect(part(page).getByRole('combobox', { name: 'Text encoder', exact: true })).toContainText('clip_l.safetensors', { timeout: 1000 })
+  await choose(page, part(page).getByRole('combobox', { name: 'VAE' }), 'ae.safetensors')
+  await expect.poll(() => kept.length).toBe(2)
+  expect(kept[1]).toMatchObject({ encoders: ['clip_l.safetensors'], vae: 'ae.safetensors' })
+  await expect(part(page).getByRole('combobox', { name: 'VAE' })).toContainText('ae.safetensors')
+})

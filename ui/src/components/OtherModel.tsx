@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import { Select } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { shortName } from '@/lib/loras'
@@ -26,14 +27,21 @@ const WHAT: Record<string, string> = {
 export function OtherModelPart() {
   const options = useStore((state) => state.options)
   const model = useStore(modelOf)
-  const busy = useStore((state) => state.keepOwnSettings)
+  const save = useStore((state) => state.keepOwnSettings)
+  // What was chosen and is not kept yet: shown at once, and the next choice goes on from it.
+  const [asked, setAsked] = useState<{ model: string; own: CheckpointDefaults } | null>(null)
+  const last = useRef<Promise<unknown>>(Promise.resolve())
   const about = options?.otherModels?.[model]
   if (!options || !about || about.what) return null
-  const own = options.checkpointDefaults?.[model]
+  const own = asked?.model === model ? asked.own : options.checkpointDefaults?.[model]
   const chosen = own?.encoders ?? []
   const found = about.encoders ?? []
   const inFile = (part: string) => !!about.inside?.includes(part)
-  const keep = (change: Pick<CheckpointDefaults, 'encoders' | 'vae'>) => void busy(model, { ...own, ...change }, t('Kept for {0}.', shortName(model)))
+  const keep = (change: Pick<CheckpointDefaults, 'encoders' | 'vae'>) => {
+    const next = { model, own: { ...own, ...change } }
+    setAsked(next)
+    last.current = last.current.then(() => save(model, next.own, t('Kept for {0}.', shortName(model)))).then(() => setAsked((now) => (now === next ? null : now)))
+  }
   const choose = (index: number, name: string) => {
     const next = [...chosen]
     if (name) next[index] = name
