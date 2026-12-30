@@ -2285,6 +2285,48 @@
   ]
  },
  {
+  "id": "video-control",
+  "name": "Wan VACE 2.1 1.3B",
+  "license": "Apache-2.0",
+  "memory": 8,
+  "facts": {
+   "architecture": "Wan 2.1, 1.3B, VACE",
+   "sizes": [
+    "864 × 480",
+    "480 × 864",
+    "640 × 640"
+   ],
+   "loras": "Wan 1.3B",
+   "card": "https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B"
+  },
+  "files": [
+   {
+    "repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+    "rev": "ddc3310a3aea914622253a6ef0f14b114ef62f3d",
+    "path": "split_files/diffusion_models/wan2.1_vace_1.3B_fp16.safetensors",
+    "folder": "diffusion_models",
+    "size": 4309519800,
+    "sha256": "640ccc0577e6a5d4bb15cd91b11b699ef914fc55f126c5a1c544e152130784f2"
+   },
+   {
+    "repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+    "rev": "ddc3310a3aea914622253a6ef0f14b114ef62f3d",
+    "path": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+    "folder": "text_encoders",
+    "size": 6735906897,
+    "sha256": "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68"
+   },
+   {
+    "repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+    "rev": "ddc3310a3aea914622253a6ef0f14b114ef62f3d",
+    "path": "split_files/vae/wan_2.1_vae.safetensors",
+    "folder": "vae",
+    "size": 253815318,
+    "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"
+   }
+  ]
+ },
+ {
   "id": "video-larger",
   "name": "RelayVSR x2",
   "license": "Apache-2.0",

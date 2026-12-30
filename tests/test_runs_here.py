@@ -74,7 +74,7 @@ class RunsHere(unittest.TestCase):
             ("cagliostrolab/animagine-xl-4.0", ""), ("stabilityai/stable-diffusion-xl-base-1.0", ""), ("someone/my-lora", ""), ("Tencent/hunyuan3d-2.1", "Hunyuan 3D 2.1"),
             ("tencent/Hunyuan3D-2", "Hunyuan 3D 2"), ("tencent/HunyuanVideo-1.5", "HunyuanVideo"), ("Lightricks/LTX-2", "LTX-2"), ("Lightricks/LTX-Video", "LTX-Video"),
             ("Lightricks/LTX-2.5", "LTX-2.5"), ("Lightricks/LTX-2.3", "LTX-2.3"), ("ltx-2.3-22b-dev-fp8", "LTX-2.3"), ("LTX2.3_comfy", "LTX-2.3"), ("Wan-AI/Wan2.2-T2V-A14B", "Wan 2.2 T2V"), ("Wan-AI/Wan2.2-TI2V-5B", "Wan 2.2 5B"),
-            ("Wan-AI/Wan2.2-Animate-14B", "Wan Animate"), ("Wan-AI/Wan2.1-VACE-14B", "Wan VACE"), ("wan2.2_fun_control_high_noise", "Wan Fun"), ("Wan-AI/Wan2.1-I2V-14B-480P", "Wan 2.1 I2V"),
+            ("Wan-AI/Wan2.2-Animate-14B", "Wan Animate"), ("Wan-AI/Wan2.1-VACE-14B", "Wan 2.1 VACE"), ("Wan-AI/Wan2.1-VACE-1.3B", "Wan 2.1 VACE 1.3B"), ("wan2.2_fun_vace_high_noise", "Wan 2.2 VACE"), ("wan2.2_fun_control_high_noise", "Wan Fun"), ("Wan-AI/Wan2.1-I2V-14B-480P", "Wan 2.1 I2V"),
             ("microsoft/TRELLIS.2-4B", "TRELLIS.2"), ("microsoft/TRELLIS-image-large", "TRELLIS"), ("lodestones/Chroma1-HD", "Chroma"), ("lodestones/Chroma1-Radiance", "Chroma1-Radiance"), ("lodestones/Zeta-Chroma", "Zeta-Chroma"), ("stabilityai/stable-diffusion-3.5-large", "Stable Diffusion 3"),
         ]:
             self.assertEqual(told(name), wanted, name)

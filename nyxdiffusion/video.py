@@ -21,6 +21,9 @@ A family:
   fps        the frames a second it makes; "grid" (step, plus): it takes step * k + plus frames
   first_frame, last_frame
              whether a film may start, and end, on a picture
+  width      how wide its patches are, where two sizes of a model are families of their own
+  follows    whether a film may follow another one, in one of the ways of FOLLOWED
+  reference  whether it takes a picture of what is to be seen in the film
   cache      whether a film may be made with a step cache (CACHE): the families it was measured on
   pair       the model is two files (Wan 2.2 14B): one for the noisy steps, one for the rest, told
              by half_of() and put together by paired(); its fast LoRA is two files the same way
@@ -60,11 +63,29 @@ FAMILIES = {
                    "defaults": {"steps": 20, "fast_steps": 8, "seconds": 5.0, "width": 1344, "height": 768}},
     # Wan 2.1 (1.3B and 14B) and the like that make a film from words alone: 16 channels in.
     "wan_t2v": {"graph": "wan", "tell": [("patch_embedding.weight", "head.modulation")], "channels": {"patch_embedding.weight": 16},
-                "without": ("casual_audio_encoder.encoder.final_linear.weight",),
+                "without": ("casual_audio_encoder.encoder.final_linear.weight", "vace_patch_embedding.weight"),
                 "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae"),
                 "fast": None, "fps": 16, "grid": (4, 1), "first_frame": False, "last_frame": False, "cache": True,
                 "sampler": "uni_pc", "scheduler": "simple", "cfg": 6.0, "shift": 8.0, "negative": WAN_NEGATIVE,
                 "defaults": {"steps": 30, "fast_steps": 30, "seconds": 5.0, "width": 864, "height": 480}},
+    # Wan VACE 2.1, 14B and 1.3B: from words, from a picture to start or end on, with a reference
+    # picture of what is to be seen, or following another film (FOLLOWED). As ComfyUI's templates
+    # video_wan_vace_14B_v2v, _ref2v and video_wan_vace_flf2v: uni_pc/simple, 20 steps,
+    # 16 frames a second, but with the CFG and the shift of its authors: at the templates' 6 and 8 the
+    # films come out nearly black. That LoRA is for the 14B alone, and so, in truth, is the reference.
+    "wan_vace": {"graph": "wan_vace", "tell": [("patch_embedding.weight", "head.modulation", "vace_patch_embedding.weight")],
+                 "channels": {"patch_embedding.weight": 16}, "width": 5120, "side": 16, "follows": True, "reference": True,
+                 "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
+                 "fast": ("lightx2v", "t2v", "14b"), "fast_not": ("wan2.2", "wan22"), "fast_sampling": {"cfg": 1.0, "shift": 8.0},
+                 "fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": True,
+                 "sampler": "uni_pc", "scheduler": "simple", "cfg": 5.0, "shift": 16.0, "negative": WAN_NEGATIVE,
+                 "defaults": {"steps": 20, "fast_steps": 6, "seconds": 5.0, "width": 864, "height": 480}},
+    "wan_vace_small": {"graph": "wan_vace", "tell": [("patch_embedding.weight", "head.modulation", "vace_patch_embedding.weight")],
+                       "channels": {"patch_embedding.weight": 16}, "width": 1536, "side": 16, "follows": True, "reference": True, "reference_weak": True,
+                       "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
+                       "fast": None, "fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": True,
+                       "sampler": "uni_pc", "scheduler": "simple", "cfg": 5.0, "shift": 16.0, "negative": WAN_NEGATIVE,
+                       "defaults": {"steps": 20, "fast_steps": 20, "seconds": 5.0, "width": 864, "height": 480}},
     # Wan 2.2 5B: words, or a picture to start on; 48 channels in, its own VAE.
     "wan22_5b": {"graph": "wan22", "tell": [("patch_embedding.weight", "head.modulation")], "channels": {"patch_embedding.weight": 48},
                  "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan2.2_vae", "wan_2.2_vae"),
@@ -187,10 +208,13 @@ LONGEST_ENLARGED = 3840  # the longest side of an enlarged film, in pixels
 SMOOTH_STEPS = (2, 3, 4)
 MOST_SMOOTHED = 1500
 MAX_TEXT = 4000
+# How a film follows another one (Wan VACE): what is read from each of its frames and given to the
+# model; "film" gives the frames as they are, for one that is a control film already.
+FOLLOWED = ("pose", "depth", "lines", "film")
 MOST_WEIGHT = 10         # of a LoRA, either way
 # What the LoRAs of each family are made for, as the index of the models says it.
 LORA_LINES = {"minimax_h3": "MiniMax H3", "wan22_5b": "Wan 2.2 5B", "ltxv": "LTX-Video", "ltx25": "LTX-2", "ltx23": "LTX-2", "ltx23_full": "LTX-2",
-              "wan_animate2": "Wan 14B", "wan_i2v": "Wan 14B", "wan_flf2v": "Wan 14B", "wan_s2v": "Wan 14B", "wan22_t2v": "Wan 14B", "wan22_i2v": "Wan 14B"}
+              "wan_vace": "Wan 14B", "wan_vace_small": "Wan 1.3B", "wan_animate2": "Wan 14B", "wan_i2v": "Wan 14B", "wan_flf2v": "Wan 14B", "wan_s2v": "Wan 14B", "wan22_t2v": "Wan 14B", "wan22_i2v": "Wan 14B"}
 # The sizes offered, as ComfyUI's templates name them: (label, width, height). Each is a
 # multiple of 32 on both sides, which every family here takes.
 SIZES = [
@@ -207,7 +231,6 @@ SIZES = [
 # theirs, and the name they are called by. Not made here yet; without this list each would pass
 # for the family whose tensors it has besides, and make noise or another film than asked.
 WAN_NOT_YET = [
-    ("vace_patch_embedding.weight", "Wan VACE"),
     ("control_adapter.conv.weight", "Wan Camera Control"),
     ("audio_proj.audio_proj_glob_1.layer.bias", "HuMo"),
     ("face_adapter.fuser_blocks.0.k_norm.weight", "Wan Animate"),
@@ -439,7 +462,7 @@ def half_family(name, header):
     shape, patches = _wan_shape(header)
     if not patches or patches[0] != WAN_14B or patches[1] not in (16, 36) or not_yet(name, header):
         return ""
-    if shape("img_emb.proj.0.weight") is not None or shape("casual_audio_encoder.encoder.final_linear.weight") is not None:
+    if any(shape(one) is not None for one in ("img_emb.proj.0.weight", "casual_audio_encoder.encoder.final_linear.weight", "vace_patch_embedding.weight")):
         return ""
     if patches[1] == 36:
         return "wan22_i2v"
@@ -474,6 +497,9 @@ def not_yet(name, header):
     for tensor, called in WAN_NOT_YET:
         if shape(tensor) is not None:
             return called
+    if shape("vace_patch_embedding.weight") is not None:
+        # Wan 2.2's VACE is a pair with the very tensors of the 2.1: only the names say it.
+        return "Wan 2.2 VACE" if half_of(name) or WAN22.search(name) else ""
     if shape("ref_conv.weight") is not None or (patches[1] in (48, 52) and patches[0] != WAN_5B):
         return "Wan Fun Control"
     if patches[0] != WAN_14B or shape("img_emb.proj.0.weight") is not None or shape("casual_audio_encoder.encoder.final_linear.weight") is not None:
@@ -552,7 +578,7 @@ def family_of_names(names, checkpoint=False):
             fits = True
             for one, count in (parts.get("channels") or {}).items():
                 shape = [(shapes.get(name) or {}).get("shape") or [] for name in found(one)]
-                fits = fits and any(len(side) > 1 and side[1] == count for side in shape)
+                fits = fits and any(len(side) > 1 and side[1] == count and parts.get("width", side[0]) == side[0] for side in shape)
             if fits:
                 return family
     return None
@@ -619,7 +645,8 @@ def clean(body, family, seed=None):
         # frame is the first picture, so a picture to start on is not taken beside it.
         "after": str(body.get("after") or "") if parts.get("first_frame") else "",
         # The film whose motion the character takes (Wan Animate), a film of the library by id.
-        "motion_from": str(body.get("motion_from") or "") if parts.get("motion") else "",
+        # Of a film that follows another (Wan VACE): that film.
+        "motion_from": str(body.get("motion_from") or "") if parts.get("motion") or parts.get("follows") else "",
         # The voice the picture speaks or sings (InfiniteTalk): a sound or a film of the library.
         "voice": str(body.get("voice") or "") if parts.get("talk") or parts.get("sound_driven") else "",
         # A second voice, spoken after the first by the person on the other half of the picture;
@@ -633,6 +660,10 @@ def clean(body, family, seed=None):
         if (request[key[:-5]] and isinstance(at, (list, tuple)) and len(at) == 2
                 and all(isinstance(one, (int, float)) and not isinstance(one, bool) and one == one for one in at)):
             request[key] = [round(max(0.0, min(1.0, float(one))), 3) for one in at]
+    if parts.get("follows") and request["motion_from"]:
+        request["follow"] = body["follow"] if body.get("follow") in FOLLOWED else FOLLOWED[0]
+    if parts.get("reference") and body.get("reference"):
+        request["reference"] = str(body["reference"])
     if parts.get("sound"):
         request["sound"] = body.get("sound") is not False
         for key in ("sound_words", "speech"):
@@ -650,7 +681,7 @@ def clean(body, family, seed=None):
     # is made as one stretch from each to the next, joined afterwards.
     between = body.get("between")
     request["between"] = ([str(one) for one in between if isinstance(one, str) and one][:MAX_BETWEEN]
-                          if isinstance(between, list) and (request["first"] or request["after"]) and request["last"] else [])
+                          if isinstance(between, list) and (request["first"] or request["after"]) and request["last"] and not request.get("follow") else [])
     return request
 
 
@@ -724,6 +755,43 @@ def fit_to_motion(request, frames, fps):
     request["fps"] = int(round(fps)) if abs(fps - round(fps)) < 1e-6 else fps
     request["frames"] = count
     request["seconds"] = round(count / fps, 2)
+
+
+def fit_to_followed(request, seconds):
+    # type: (Dict[str, Any], float) -> None
+    """A request that follows a film of `seconds` (Wan VACE): at the family's own rate, whatever that
+    of the film, as long as asked but no longer than the film, on the grid (4k + 1), at least 5 frames."""
+    fps = float(request["fps"])
+    wanted = int(round(min(float(request["seconds"]), float(seconds)) * fps + 1))
+    request["frames"] = max(5, ((max(1, wanted) - 1) // 4) * 4 + 1)
+    request["seconds"] = round(request["frames"] / fps, 2)
+
+
+def frames_at(path, fps, count, size):
+    # type: (str, float, int, Tuple[int, int]) -> List[Any]
+    """`count` pictures (PIL) of a film, `fps` of them a second whatever its own rate, each filled into
+    `size` and cut round the middle; fewer when the film ends before. Read one by one: a long or a large
+    film takes no memory."""
+    import av
+    from PIL import ImageOps
+
+    taken = []  # type: List[Any]
+    with av.open(path) as film:
+        start = None
+        before = None
+        for frame in film.decode(film.streams.video[0]):
+            at = frame.time or 0.0
+            start = at if start is None else start
+            # Each moment is seen in the last frame that began by then, as a player shows it.
+            while before is not None and len(taken) < count and len(taken) / float(fps) < at - start - 1e-6:
+                taken.append(ImageOps.fit(before.to_image().convert("RGB"), size, 3))
+            if len(taken) >= count:
+                return taken
+            before = frame
+        length = float(film.streams.video[0].duration * film.streams.video[0].time_base) if film.streams.video[0].duration else 0.0
+        while before is not None and len(taken) < count and len(taken) / float(fps) < max(length, (before.time or 0.0) - (start or 0.0) + 1e-3):
+            taken.append(ImageOps.fit(before.to_image().convert("RGB"), size, 3))
+    return taken
 
 
 def fit_to_voice(request, seconds):
@@ -844,6 +912,12 @@ def describe(request):
     smoothed = request.get("smoothed")
     if isinstance(smoothed, dict):
         settings.append(("Slow motion" if smoothed.get("slow") else "Smoothed", "x%s frames by %s" % (smoothed.get("times"), smoothed.get("model"))))
+    if request.get("follow"):
+        settings.append(("Follows", "%s of %s" % (request["follow"], request.get("motion_from"))))
+    if request.get("unseen"):
+        settings.append(("Frames with nobody seen", "%d of %d" % (request["unseen"], request.get("frames") or 0)))
+    if request.get("reference"):
+        settings.append(("Reference", request["reference"]))
     if request.get("voice"):
         settings.append(("Voice", request.get("voice")))
     if request.get("voice2"):
@@ -901,7 +975,7 @@ def sizes_of(listed):
     return [{"label": label, "width": width, "height": height} for label, width, height in listed]
 
 
-def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=(), later=None, lines=None, halves=None):
+def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=(), later=None, lines=None, halves=None, follow=()):
     # type: (Dict[str, str], Dict[str, str], Iterable[str], Iterable[str], Iterable[str], Iterable[str], Optional[Dict[str, str]], Optional[Dict[str, str]], Optional[Dict[str, Dict[str, str]]]) -> Dict[str, Any]
     """What the page needs for the Video station: the video models there are ({name: family}),
     each family's settings, the LoRA that makes it fast where there is one ({family: name}) and
@@ -909,7 +983,7 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
     `smoothers`: the models that put frames between frames; `two_talking`: the families in which
     two people can speak here; `later`: the models not made here yet, {name: what it is};
     `lines`: what the LoRAs of a model are made for, where its family alone does not say (line_of);
-    `halves`: lora_halves()."""
+    `halves`: lora_halves(); `follow`: the ways of FOLLOWED a film can follow another in here."""
     families = {}
     for family in sorted(set(models.values())):
         parts = FAMILIES[family]
@@ -919,6 +993,8 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
                             # Wan S2V makes nothing without a voice.
                             "voiceNeeded": bool(parts.get("sound_driven")), "talkFps": parts.get("talk_fps") or parts["fps"],
                             "talkTwo": bool(parts.get("talk_two")) and family in set(talking) and family in set(two_talking),
+                            "follow": [one for one in FOLLOWED if one in follow] if parts.get("follows") else [],
+                            "reference": bool(parts.get("reference")), "referenceWeak": bool(parts.get("reference_weak")),
                             "cache": bool(parts.get("cache")), "pictureNeeded": bool(parts.get("picture_needed")), "pair": bool(parts.get("pair")),
                             "defaults": dict(parts["defaults"]), "fast": fast.get(family, "")}
         if parts.get("sizes"):
