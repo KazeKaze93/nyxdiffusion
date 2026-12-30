@@ -1040,6 +1040,32 @@ test('[LETTER-043] a page is zoomed with Ctrl over a panel and by the wheel besi
   await expect.poll(size).toBeGreaterThan(fit * 1.2)
 })
 
+test('[LETTER-063] a page moved in its comic, and a comic renamed, leave the zoom of the page as it was', async ({ page }) => {
+  await twoPages(page, 'Looked at')
+  const sheet = page.locator('[data-letter-canvas]').locator('img[alt="The original image"], img[alt="The lettered image"]')
+  const size = async () => Math.round((await sheet.boundingBox())!.width)
+  const fit = await size()
+  await page.keyboard.press('v')
+  const box = (await sheet.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, -300)
+  await expect.poll(size).toBeGreaterThan(fit * 1.2)
+  await page.waitForTimeout(400) // the zoom comes to rest
+  const near = await size()
+  const open = strip(page).locator('[aria-current="page"]')
+  const [number] = /\d+/.exec((await open.getAttribute('aria-label')) ?? (await open.innerText()))!
+  await act(page, Number(number), number === '1' ? 'Move right' : 'Move left')
+  await expect(tile(page, number === '1' ? 2 : 1)).toHaveAttribute('aria-current', 'page')
+  await page.waitForTimeout(400)
+  expect(await size()).toBe(near)
+  await whole(page, 'Looked_at', 'Rename')
+  await menu(page).getByRole('textbox', { name: 'New name of Looked_at' }).fill('Seen near')
+  await page.keyboard.press('Enter')
+  await expect(strip(page).getByRole('button', { name: 'Comic: Seen_near' })).toBeVisible()
+  await page.waitForTimeout(400)
+  expect(await size()).toBe(near)
+})
+
 test('[LETTER-044] a new comic named and a picture put on its page at once: the picture stays there, none goes into another comic', async ({ page }) => {
   await comic(page, 'Slow start', 2)
   await comic(page, 'comic', 2)

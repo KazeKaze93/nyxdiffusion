@@ -5604,11 +5604,12 @@ async fn film_written(shared: &Shared, id: String, kind: film_save::Kind, token:
     made.map(|file| (file, record)).map_err(|why| answered(400, json!({"error": why})))
 }
 
-/// A file that was made to be sent once: from the disk, and deleted after it.
-async fn send_once(file: film_save::Gone, kind: film_save::Kind, name: &str) -> Response {
+/// A file that was made to be sent once: from the disk, and deleted after it. Without a name here it
+/// takes the one the page saves it under: a name in the answer goes before that.
+async fn send_once(file: film_save::Gone, kind: film_save::Kind, name: Option<&str>) -> Response {
     use http_body_util::BodyExt;
     let mut answer = send_file(file.0.clone(), kind.media(), "no-store", Request::new(Body::empty())).await;
-    if let Ok(named) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+    if let Ok(named) = HeaderValue::from_str(&name.map_or("attachment".to_string(), |name| format!("attachment; filename=\"{name}\""))) {
         answer.headers_mut().insert(header::CONTENT_DISPOSITION, named);
     }
     answer.map(|body| {
@@ -5623,7 +5624,7 @@ async fn library_film_as(shared: Shared, id: String, kind: film_save::Kind, requ
     match film_written(&shared, id, kind, library::token(), saved_as(&request)).await {
         Ok((file, record)) => {
             let seed = record.get("params").and_then(|params| params.get("seed")).filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
-            send_once(file, kind, &format!("film{seed}.{}", kind.ending())).await
+            send_once(file, kind, Some(&format!("film{seed}.{}", kind.ending()))).await
         }
         Err(response) => response,
     }
@@ -5664,7 +5665,7 @@ async fn videos_made(State(shared): State<Shared>, body: axum::body::Bytes) -> R
 /// GET /videos/made/{take}: the file made for that token, once.
 async fn videos_made_file(State(shared): State<Shared>, axum::extract::Path(token): axum::extract::Path<String>) -> Response {
     match shared.made_films.take(&token) {
-        Some((kind, file)) => send_once(file, kind, &format!("film.{}", kind.ending())).await,
+        Some((kind, file)) => send_once(file, kind, None).await,
         None => not_here(),
     }
 }
