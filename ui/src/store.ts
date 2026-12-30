@@ -820,6 +820,8 @@ export function goOnBlock(state: Pick<State, 'request' | 'options'>): string {
  * two are never read as two people; and from a share of the steps on, since the first steps lay out
  * the frame, and a batch that followed them there would be one picture many times. */
 const PICKED = { kind: 'character', weight: 1, turn: true, start: 0.2 } as const
+/** MiniMax H3 Image settles who is in the picture by its second step of six: read later, a picture is not followed at all (tried). */
+const FOLLOWED_FROM: Record<string, number> = { h3image: 0.1 }
 
 /** The references of a batch without those an earlier batch from the picked put in: the pictures
  * picked now take their place. */
@@ -1688,7 +1690,7 @@ ${one.name}`, one])) } }))
         for (const picture of picked.slice(-Math.min(most, 3 - kept.length))) {
           const { card, cards } = await api.referenceFrom(picture.id)
           set({ refCards: cards })
-          if (!refs.some((pick) => pick.id === card.id)) refs.push({ id: card.id, ...PICKED })
+          if (!refs.some((pick) => pick.id === card.id)) refs.push({ id: card.id, ...PICKED, start: FOLLOWED_FROM[familyOf({ request: made.request, options: get().options })] ?? PICKED.start })
         }
         await startedHere(api.sheet(sendable({ ...get(), request: made.request }, { ...made.request, refs, seed: -1 }), get().early, get().turbo), { from })
       } catch (error) {

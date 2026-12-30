@@ -240,13 +240,22 @@ class Gguf(object):
 
     def load(self, name, metadata=None):
         # type: (str, Optional[Dict[str, str]]) -> Any
-        """The model of a .gguf file, as ComfyUI-GGUF's loader gives it. `metadata`: what ComfyUI
-        must know of it and its file does not say (comfy.H3IMAGE_CONFIG)."""
+        """The model of a .gguf file: read by ComfyUI-GGUF, its weights moved by the core (gguf_weights).
+        `metadata`: what the core must know of it and its file does not say (comfy.H3IMAGE_CONFIG)."""
         loader = self.loader()
         if loader is None:
             raise RuntimeError("The model %s is a GGUF one: it needs the GGUF loader, installed from the form." % name)
         path = path_of(name)
         module = sys.modules.get(getattr(loader, "__module__", ""))
+        from . import gguf_weights
+
+        if path is not None and module is not None and gguf_weights.can():
+            return gguf_weights.load(path, module.__name__.rpartition(".")[0], lambda: self._load_the_old_way(loader, module, name, path, metadata), metadata)
+        return self._load_the_old_way(loader, module, name, path, metadata)
+
+    def _load_the_old_way(self, loader, module, name, path, metadata=None):
+        # type: (Any, Any, str, Optional[str], Optional[Dict[str, str]]) -> Any
+        """By ComfyUI-GGUF's own node, under ComfyUI's older patcher: a card the core's dynamic memory does not know."""
         folders = getattr(module, "folder_paths", None)
         read = getattr(module, "gguf_sd_loader", None)
         if metadata and read is not None:

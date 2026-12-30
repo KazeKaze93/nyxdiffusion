@@ -67,6 +67,14 @@ Each picture of the new batch follows one of the picked pictures, in turn, as a 
 
 No reference pictures.
 
+## MiniMax H3 Image
+
+Character and Face, no weight, read by its text encoder and by the model itself (MiniMaxH3ImageConditioning); up to three pictures, 11 to 17 s a picture at 1536 by 1024 on 16 GB. Tried on one photographed person who does not exist: the same face, hair and coat in a street, the face alone with other clothes on a stage. With two pictures in one prompt that did not say which is which, one was drawn over again and the other left out: say `Picture 1` and `Picture 2`.
+
+It settles who is in the picture in its first steps of six: read from 20% of the steps on, a picture was not followed at all, from 10% on it was, in another pose. So a new batch from the picked follows them from 10% on here.
+
+In Change the picture and up to two others are read the same way, at a short side of 1024 to 2048: a season changed around the same animal (8 s), and an animal of a second picture put into a person's arms (13 s).
+
 ## Qwen-Image 2.1
 
 The same as FLUX.2 Klein in Generate: Character and Face, no weight. Tried with `qwen_image_2.1_turbo` (int8), 8 steps, on 3 photographed and 3 drawn people who do not exist: all 48 pictures of Face were over the line of likeness, and all 48 of Character (CCIP 0.07 at most; AuraFace 0.58 to 0.94). It kept the color of the skin, which Klein made lighter, and took 8 to 27 s a picture on 16 GB. The clothes at the edge of the cut come with the face when the prompt names none.

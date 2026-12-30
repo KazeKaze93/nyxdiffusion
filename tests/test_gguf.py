@@ -2,14 +2,26 @@ import io
 import os
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
+import textwrap
+import types
 import unittest
 import zipfile
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxdiffusion import comfy, gguf_models, shared  # noqa: E402
+from nyxdiffusion import comfy, gguf_models, gguf_weights, shared  # noqa: E402
+
+try:
+    import torch
+except ImportError:  # pragma: no cover
+    torch = None
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CORE = os.path.join(REPO, "app", "core")
 
 
 def text(value):
@@ -121,6 +133,222 @@ class StateTest(unittest.TestCase):
 
         host._gguf = Ready()
         self.assertEqual(host.gguf_state(), {"can": True, "installed": True, "download": gguf_models.DOWNLOAD})
+
+
+class WayTest(unittest.TestCase):
+    """Which memory a GGUF model is loaded under."""
+
+    def setUp(self):
+        class Node(object):
+            def load_unet(self, name):
+                return ("the older patcher's " + name,)
+
+        Node.__module__ = "a_pack.nodes"
+        self.module = types.ModuleType("a_pack.nodes")
+        self.module.folder_paths = types.SimpleNamespace(get_full_path=lambda kind, name: "D:/models/" + name)
+        self.gguf = gguf_models.Gguf()
+        self.gguf._loader = Node
+        for one in (mock.patch.dict(sys.modules, {"a_pack.nodes": self.module}),
+                    mock.patch.object(gguf_models, "path_of", lambda name: "D:/models/" + name)):
+            one.start()
+            self.addCleanup(one.stop)
+
+    def test_the_cores_own_memory_where_it_runs(self):
+        """[MODEL-149] Under the older patcher each step unpacked every layer again and waited for each copy."""
+        asked = []
+        with mock.patch.object(gguf_weights, "can", lambda: True), \
+                mock.patch.object(gguf_weights, "load", lambda path, pack, again, said: asked.append((path, pack, again(), said)) or "the core's"):
+            self.assertEqual(self.gguf.load("klein.gguf"), "the core's")
+        # The core asks for the older way for what its dynamic memory does not do: it is at hand.
+        self.assertEqual(asked, [("D:/models/klein.gguf", "a_pack", "the older patcher's klein.gguf", None)])
+
+    def test_the_older_patcher_where_it_does_not(self):
+        with mock.patch.object(gguf_weights, "can", lambda: False):
+            self.assertEqual(self.gguf.load("klein.gguf"), "the older patcher's klein.gguf")
+
+    def test_what_the_file_does_not_say_goes_with_it(self):
+        """[MODEL-152] Some GGUF files of MiniMax H3 Image lack the steps it was distilled for: the core got no model of them."""
+        said, asked = {"config": "steps"}, []
+        with mock.patch.object(gguf_weights, "can", lambda: True), \
+                mock.patch.object(gguf_weights, "load", lambda path, pack, again, said: asked.append(said)):
+            self.gguf.load("h3.gguf", said)
+        self.assertEqual(asked, [said])
+        read = self.module.gguf_sd_loader = lambda path: ({"a": 1}, {"arch": "hyvid", "metadata": {"own": "kept"}})
+        self.gguf._loader.load_unet = lambda node, name: (self.module.gguf_sd_loader(name),)
+        with mock.patch.object(gguf_weights, "can", lambda: False):
+            self.assertEqual(self.gguf.load("h3.gguf", said), ({"a": 1}, {"arch": "hyvid", "metadata": {"own": "kept", "config": "steps"}}))
+        self.assertIs(self.module.gguf_sd_loader, read, "the next model is read as it is")
+
+
+HEAD = """
+import sys
+sys.argv = [sys.argv[0], "--cpu"]
+sys.path[:0] = [%r, %r]
+import comfy.options
+comfy.options.enable_args_parsing()  # or --cpu is not read
+import torch
+import comfy.memory_management as memory, comfy.model_patcher, comfy.ops
+import comfy_aimdo.torch
+from comfy.weight_adapter.lora import LoRAAdapter
+from nyxdiffusion import gguf_weights
+
+torch.manual_seed(0)
+cpu = torch.device("cpu")
+unpacked = []
+
+def unpack(raw, kind, shape, dtype=None):  # a byte a value, in place of GGUF's formulas
+    unpacked.append(kind)
+    return ((raw.float() - 128) / 64).reshape(shape)
+
+class Bytes(torch.Tensor):  # as ComfyUI-GGUF's tensor: packed bytes that know their type and shape
+    def detach(self):  # a Parameter is made of what this gives
+        made = super().detach()
+        made.tensor_type, made.tensor_shape = self.tensor_type, self.tensor_shape
+        return made
+
+def packed(shape):
+    made = torch.randint(0, 256, (shape[0] * shape[1],), dtype=torch.uint8).as_subclass(Bytes)
+    made.tensor_type, made.tensor_shape = "Q", torch.Size(shape)
+    return made
+
+def lora(shape, key, strength):
+    up, down = torch.randn(shape[0], 4), torch.randn(4, shape[1])
+    return [(strength, LoRAAdapter(set(), (up, down, 4.0, None, None, None)), 1.0, None, None)]
+"""
+
+
+@unittest.skipIf(torch is None or not os.path.isdir(os.path.join(CORE, "comfy")), "needs torch and the core")
+class WeightsTest(unittest.TestCase):
+    """gguf_weights on the core's own functions, on the processor: the place on the card is a tensor."""
+
+    def run_with_the_core(self, script):
+        ran = subprocess.run([sys.executable, "-c", HEAD % (CORE, REPO) + textwrap.dedent(script)],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=REPO, timeout=300)
+        errors = ran.stderr.decode("utf-8", "replace")
+        if "No module named" in errors:
+            self.skipTest(errors.strip().splitlines()[-1])
+        self.assertEqual(ran.returncode, 0, errors + ran.stdout.decode("utf-8", "replace"))
+        self.assertIn("all right", ran.stdout.decode())
+
+    def test_a_layer_is_unpacked_once_where_it_fits_and_alike_everywhere(self):
+        """[MODEL-150] The same numbers, LoRA and all, in the three cases: kept unpacked, kept packed, not kept."""
+        self.run_with_the_core("""
+            shape = (96, 64)
+            layer = torch.nn.Linear(64, 96)
+            layer.weight = torch.nn.Parameter(packed(shape).as_subclass(torch.Tensor), requires_grad=False)
+            layer.gguf = gguf_weights.Packed(unpack, "Q", torch.Size(shape), torch.bfloat16)
+            changes = {"weight": lora(shape, "weight", 0.7), "bias": [(0.5, ("diff", (torch.randn(96),)), 1.0, None, None)]}
+
+            def gathered():
+                like = [layer.weight, layer.bias]
+                buffer = torch.zeros(memory.vram_aligned_size(like), dtype=torch.uint8)
+                for part, one in zip(memory.interpret_gathered_like(like, buffer), like):
+                    part.copy_(one)
+                return buffer
+
+            def steps(room, count=3):
+                home = torch.zeros(max(room, 1), dtype=torch.uint8)
+                comfy_aimdo.torch.aimdo_to_tensor = lambda place, device: home[:place[2]]
+                layer._v, layer._v_signature = (None, 0, room), None
+                del unpacked[:]
+                made = []
+                for _ in range(count):
+                    signed = layer._v_signature is not None
+                    layer._prefetch = {"resident": signed, "signature": 1 if room else None, "xfer_dest": None if signed else gathered()}
+                    made.append(gguf_weights.resolve(layer, torch.bfloat16, cpu, torch.bfloat16, True))
+                return made, len(unpacked)
+
+            for with_lora in (False, True):
+                for name in ("weight", "bias"):
+                    patch = comfy.model_patcher.LowVramPatch(name, changes) if with_lora else None
+                    if patch is not None:
+                        patch.prepared_patches = changes[name]  # as the core leaves them when it has moved them
+                    setattr(layer, name + "_lowvram_function", patch)
+                small, large = memory.vram_aligned_size([layer.weight, layer.bias]), memory.vram_aligned_size(layer.gguf.places(layer.bias))
+                assert small < large
+                plain = unpack(layer.weight, "Q", shape).to(torch.bfloat16)
+                kept, once = steps(large)
+                tight, each = steps(small)
+                loose, always = steps(0)
+                assert (once, each, always) == (1, 3, 3), (once, each, always)
+                first = kept[0]
+                assert torch.equal(first[0], plain) == (not with_lora)
+                assert torch.equal(first[1], layer.bias.to(torch.bfloat16)) == (not with_lora)
+                for weight, bias in kept + tight + loose:
+                    assert weight.dtype == bias.dtype == torch.bfloat16 and tuple(weight.shape) == shape
+                    assert torch.equal(weight, first[0]) and torch.equal(bias, first[1])
+            print("all right")
+        """)
+
+    def test_what_stays_packed(self):
+        """[MODEL-151] The core reads the shape of a model's way in to count its channels: that one has to be the true one."""
+        self.run_with_the_core("""
+            model = torch.nn.Module()
+            model.img_in, model.inner = torch.nn.Linear(128, 1024, bias=False), torch.nn.Linear(1024, 1100, bias=True)
+            model.little, model.norm = torch.nn.Linear(16, 16, bias=False), torch.nn.LayerNorm(1024)
+            model.plain = torch.nn.Linear(1024, 1024, bias=False)
+            left = model.plain.weight
+            for one, shape in ((model.img_in, (1024, 128)), (model.inner, (1100, 1024)), (model.little, (16, 16))):
+                one.weight = torch.nn.Parameter(packed(shape), requires_grad=False)
+            true = unpack(model.img_in.weight.as_subclass(torch.Tensor), "Q", (1024, 128)).to(torch.bfloat16)
+            gguf_weights.settle_in(model, Bytes, unpack, torch.bfloat16)
+            assert torch.equal(model.img_in.weight, true) and model.img_in.weight.shape == (1024, 128)
+            assert model.little.weight.dtype == torch.bfloat16 and model.little.weight.shape == (16, 16)
+            assert [name for name, one in model.named_modules() if getattr(one, "gguf", None)] == ["inner"]
+            assert model.inner.weight.dtype == torch.uint8 and type(model.inner.weight.data) is torch.Tensor
+            assert model.inner.gguf.shape == (1100, 1024) and model.plain.weight is left
+            # A LoRA that changes the size of a layer: unpacked for good, as a file of another kind has it.
+            model.inner._v = model.inner._v_signature = 1
+            gguf_weights.unpack_for_good(model.inner)
+            assert model.inner.weight.shape == (1100, 1024) and model.inner.gguf is None and "_v" not in model.inner.__dict__
+            print("all right")
+        """)
+
+    def test_the_other_layers_are_the_cores(self):
+        self.run_with_the_core("""
+            asked = []
+            comfy.ops.resolve_cast_module_with_vbar = lambda s, *rest, return_weights=True: asked.append(rest) or "the core's"
+            gguf_weights.install()
+            once = comfy.ops.resolve_cast_module_with_vbar
+            gguf_weights.install()
+            assert comfy.ops.resolve_cast_module_with_vbar is once
+            gguf_weights.resolve = lambda s, dtype, device, bias_dtype, return_weights: ("ours", return_weights)
+            layer = torch.nn.Linear(4, 4)
+            assert once(layer, 1, 2, 3, 4, 5) == "the core's" and asked == [(1, 2, 3, 4, 5)]
+            layer.gguf = object()
+            assert once(layer, 1, 2, 3, 4, 5, return_weights=False) == ("ours", False)
+            layer.gguf = None  # unpacked for good
+            assert once(layer, 1, 2, 3, 4, 5) == "the core's"
+            print("all right")
+        """)
+
+    def test_room_for_unpacked_weights_only_when_all_of_them_fit(self):
+        self.run_with_the_core("""
+            import comfy.model_management
+
+            def load(room, given=()):
+                model = torch.nn.Module()
+                model.a, model.b, model.c = (torch.nn.Linear(1024, 1024, bias=False) for _ in range(3))
+                for one in (model.a, model.b):
+                    one.weight = torch.nn.Parameter(torch.zeros(1024 * 1024, dtype=torch.uint8), requires_grad=False)
+                    one.gguf = gguf_weights.Packed(unpack, "Q", torch.Size((1024, 1024)), torch.bfloat16)
+                taken = []
+                comfy.model_management.maximum_vram_for_weights = lambda device=None: room
+                comfy.model_patcher.ModelPatcherDynamic.load = lambda self, *args, **kwargs: None
+                patcher = object.__new__(gguf_weights.patcher_class())
+                patcher.model, patcher.patches, patcher.load_device = model, dict(given), cpu
+                patcher._vbar_get = lambda create=False: type("Room", (), {"alloc": staticmethod(lambda size: taken.append(size) or ("place", size))})
+                patcher.load()
+                patcher.load()  # the next picture: the places are there
+                return taken, model
+
+            whole = 2 * 1024 * 1024
+            taken, model = load(2 * whole)
+            assert len(taken) == 2 and min(taken) >= whole and not hasattr(model.c, "_v"), taken
+            taken, model = load(2 * whole - 1)
+            assert taken == [] and not hasattr(model.a, "_v")
+            print("all right")
+        """)
 
 
 if __name__ == "__main__":

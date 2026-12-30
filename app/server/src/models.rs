@@ -1269,6 +1269,15 @@ mod tests {
             assert_ne!(base(&[other]), "MOSS-Image", "{other}");
         }
         assert_eq!(said("ss_base_model_version", "moss_image"), "MOSS-Image");
+        // [MODEL-155] MiniMax H3 Image and the video model have the same layers: the whole file by its heads, a LoRA by what is said of it.
+        let h3 = |tensors: Value, said: &[&str]| super::h3_image(tensors.as_object().unwrap(), said);
+        let head = |side: u64| json!({"final_layer.video_out.weight": {"shape": [side, 7168]}});
+        assert!(h3(head(576), &[]) && !h3(head(96), &["MiniMax H3 Image"]));
+        assert!(!h3(json!({"final_layer.video_out.weight": {"shape": [576, 7168]}, "audio_patch_proj.weight": {"shape": [7168, 64]}}), &[]));
+        let narrow = json!({"diffusion_model.blocks.0.mlp.fc1.lora_A.weight": {"shape": [16, 5376]}});
+        assert!(h3(narrow.clone(), &["", "MiniMax-H3-Image"]) && !h3(narrow.clone(), &["", "MiniMax H3"]) && !h3(json!({"a.weight": {"shape": [16, 640]}}), &["h3_image"]));
+        assert_eq!(super::video_line(narrow.as_object().unwrap()), "MiniMax H3");
+        assert_eq!(said("ss_base_model_version", "minimax_h3_image"), "MiniMax H3 Image");
         assert_ne!(base(&["blocks.0.attn.to_gate_compress.weight"]), "Krea 2");
         assert_eq!(said("modelspec.architecture", "krea2/lora"), "Krea 2");
         assert_eq!(base(&["conditioner.embedders.1.model.ln_final.weight", "model.diffusion_model.out.0.weight"]), "SDXL");

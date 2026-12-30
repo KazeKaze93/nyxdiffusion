@@ -72,13 +72,14 @@ if __name__ == "__main__":
 class PassesTest(unittest.TestCase):
     """ComfyHost.generate() with the model pass stubbed: which pictures go into which pass."""
 
-    def host(self, fail_above=None, kept=None):
+    def host(self, fail_above=None, kept=None, family=None):
         from nyxdiffusion.comfy import ComfyHost
 
         host = object.__new__(ComfyHost)
+        host._checkpoint_for, host.family = lambda wanted: "model.safetensors", lambda name: family
         passes = []
 
-        def made(request, params, references, family, early=None, resume=None, batch=None):
+        def made(request, params, references, _family, early=None, resume=None, batch=None):
             seeds = [one["seed"] for one in batch] if batch else [params["seed"]]
             if fail_above is not None and len(seeds) > fail_above:
                 raise RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB")
@@ -96,6 +97,12 @@ class PassesTest(unittest.TestCase):
         host.generate(dict({"prompt": "a lighthouse", "negative": "", "sampler": "euler", "seed": 10}, **request), request.pop("count", 5),
                       lambda image, params, infotext: made.append((image, params["seed"], params.get("batch"), params.get("_early"))), lambda: False)
         return made
+
+    def test_a_model_of_one_picture_gets_one_a_pass(self):
+        """[GEN-130] MiniMax H3 Image takes no batch, whatever the form asks for."""
+        host, passes = self.host(family="h3image")
+        self.make(host, batch=4, count=3, width=1024, height=1024)
+        self.assertEqual(passes, [[10], [11], [12]])
 
     def test_pictures_go_in_passes_with_their_own_seeds(self):
         host, passes = self.host()

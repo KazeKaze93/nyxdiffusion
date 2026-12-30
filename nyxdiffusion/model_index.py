@@ -176,7 +176,7 @@ def h3_image(shapes, *said):
     """Whether a file is MiniMax H3 Image or a LoRA of it, by its {tensor name: shape} and what is `said` of it."""
     whole = [shape for name, shape in shapes.items() if name.endswith("final_layer.video_out.weight")]
     if whole:
-        return whole[0][:1] == (576,) and not any(name.endswith("audio_patch_proj.weight") for name in shapes)
+        return list(whole[0][:1]) == [576] and not any(name.endswith("audio_patch_proj.weight") for name in shapes)
     return video_line(shapes) == "MiniMax H3" and any(H3_SAID.search(str(one or "").lower()) for one in said)
 
 
