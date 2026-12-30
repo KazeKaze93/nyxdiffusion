@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Play, Settings2, Plus, Star, TriangleAlert, Upload } from 'lucide-react'
+import { Check, ChevronDown, Dices, ImagePlus, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pin, Play, Settings2, Plus, Star, TriangleAlert, Upload } from 'lucide-react'
 
 import { api } from '@/api'
 import { MoreOnScroll } from '@/components/ui/more'
@@ -25,6 +25,7 @@ import { onLabels } from '@/lib/sampling'
 import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, categoryOf, drawFrom, holdsToken, packWord, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
 import { focusTile, moveInTiles } from '@/lib/tileKeys'
+import { pinNames } from '@/lib/pins'
 import { cn } from '@/lib/utils'
 import { styleTags } from '@/lib/styleTags'
 import { described, styleWords } from '@/lib/styleWords'
@@ -1308,6 +1309,7 @@ export function ComposeStation() {
   const markOf = useCardMarks([...cards, ...(request?.regions?.cards?.flat() ?? [])])
 
   const noModel = useStore((state) => !!state.options && !state.options.models.length)
+  const pins = useStore((state) => state.pins)
   const tipo = useStore((state) => !!state.options?.tipo?.length)
   if (!request) return null
   const title = (card: CardRef) => composed?.used.find((entry) => same(entry, card))
@@ -1983,7 +1985,7 @@ export function ComposeStation() {
             <button
               type="button"
               aria-expanded={form}
-              aria-label={t('Generation settings: {0}{1}. Press to change them.', settings, samplingLabels ? ` · ${samplingLabels}` : '')}
+              aria-label={t('Generation settings: {0}{1}. Press to change them.', settings, `${samplingLabels ? ` · ${samplingLabels}` : ''}${pins.length ? ` · ${t('Pinned: {0}', pinNames(pins))}` : ''}`)}
               title={t('Checkpoint, size, steps, CFG, sampler and the rest')}
               onClick={(event) => {
                 // The sampling options' part of the sentence opens the form at them.
@@ -2010,6 +2012,12 @@ export function ComposeStation() {
                 )}
                 </span>
               </span>
+              {pins.length > 0 && (
+                <span title={t('Pinned: {0}', pinNames(pins))} className="flex shrink-0 items-center gap-0.5 tabular-nums text-chosen-text">
+                  <Pin className="size-3.5" aria-hidden />
+                  {pins.length}
+                </span>
+              )}
               <ChevronDown className="size-3.5 shrink-0" aria-hidden />
             </button>
           </div>

@@ -21,10 +21,11 @@ import { familyName, regionsBlock, regionsToSend } from './lib/regions'
 import { exampleRequest } from './lib/civitai'
 import { movedChip, unwritten, withoutRandom } from './lib/pieces'
 import { keeper, knownWords, ownNegative, ownWords } from './lib/requestWords'
-import { readLines, takeLines, type ReadKey } from './lib/fileRead'
+import { freeLines, readLines, takeLines, type ReadKey } from './lib/fileRead'
 import { isSentences, joinWords, says } from './lib/words'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
 import { partsOf, RECIPE_PARTS } from '@/lib/recipeParts'
+import { asPins, heldBack, leftWords, type Pin } from '@/lib/pins'
 import type { Held } from '@/lib/sizes'
 import type {
   Kit,
@@ -201,6 +202,9 @@ interface State {
   samplingOpen: boolean
   /** The shape held while a side of the size is changed (lib/sizes.ts), or null. */
   heldSize: Held | null
+  /** The fields of Generate that nothing but the user's own hand changes (lib/pins.ts). */
+  pins: Pin[]
+  togglePin: (pin: Pin) => void
   /** Whether the request form shows the fields the setup hides: for this page's life only. */
   formAll: boolean
   setFormAll: (all: boolean) => void
@@ -1211,6 +1215,12 @@ export const useStore = create<State>((write, get, store) => {
     if (now) set({ request: takenBack(now, was, kept.get(made) ?? made), notice: '', noticeUndo: null })
   }
 
+  /** The form `made` with what is pinned left as it is, and what a notice says of that. */
+  const pinned = (was: SheetRequest, made: SheetRequest, pins = get().pins) => {
+    const { request, left } = heldBack(was, made, pins, get().options)
+    return { request, left, said: leftWords(left) }
+  }
+
   /** A job was asked for: show it at once and start watching. */
   const started = (job: Job) => {
     set({ error: '', jobs: [...get().jobs.filter((entry) => entry.id !== job.id), job] })
@@ -1408,8 +1418,10 @@ ${one.name}`, one])) } }))
     useExample: (settings) => {
       const { request, options } = get()
       if (!request || !options) return
-      const { changes, notice } = exampleRequest(settings, options)
-      const next = { ...request, ...('negative' in changes ? {} : { negative: unwritten(request).negative }), ...changes, cards: [], refs: [], controls: [], regions: undefined, loras: [], pieces: undefined }
+      const { changes } = exampleRequest(settings, options)
+      const made = { ...request, ...('negative' in changes ? {} : { negative: unwritten(request).negative }), ...changes, cards: [], refs: [], controls: [], regions: undefined, loras: [], pieces: undefined }
+      const { request: next, left, said } = pinned(request, made)
+      const notice = [exampleRequest(settings, options, left).notice, said].filter(Boolean).join(' ')
       const run = undoing(request, next)
       set({
         station: 'compose',
@@ -1676,8 +1688,9 @@ ${one.name}`, one])) } }))
       const was = get().request
       const made = await formOf(id)
       if (!made || !was) return
-      const { request, missing } = made
-      const notice = missing.length ? t('Prompt and settings taken. No longer here: {0}.', missing.join(', ')) : t('Prompt and settings taken.')
+      const { request, said } = pinned(was, made.request)
+      const { missing } = made
+      const notice = [missing.length ? t('Prompt and settings taken. No longer here: {0}.', missing.join(', ')) : t('Prompt and settings taken.'), said].filter(Boolean).join(' ')
       set({ request, station: 'compose', error: '', notice, noticeUndo: { notice, run: undoing(was, request) } })
       get().takeTags()
     },
@@ -1945,6 +1958,14 @@ ${one.name}`, one])) } }))
 
     samplingOpen: false,
     heldSize: null,
+    pins: [],
+    togglePin: (pin) => {
+      const { pins, request, options } = get()
+      const on = !pins.includes(pin)
+      set({ pins: on ? [...pins, pin] : pins.filter((one) => one !== pin) })
+      // `Loaded now` may be another one later: what is pinned is this one.
+      if (on && pin === 'model' && request && !request.model && options?.model) set({ request: { ...request, model: options.model } })
+    },
     formAll: false,
     setFormAll: (formAll) => set({ formAll }),
     setSamplingOpen: (samplingOpen) => set({ samplingOpen }),
@@ -2034,7 +2055,8 @@ ${one.name}`, one])) } }))
           some = { ...some, loras: undefined, pieces: undefined }
         }
         // All of it takes the place of the form's request; a part of it goes over what is there.
-        const made: SheetRequest = { ...(all ? whole : { ...now.request!, ...some }), recipe: id }
+        const asked: SheetRequest = { ...(all ? whole : { ...now.request!, ...some }), recipe: id }
+        const { request: made, said } = now.request ? pinned(now.request, asked) : { request: asked, said: '' }
         // Hires fix and the plot are beside the request: Undo puts back those the recipe changed and nobody has since.
         const beside: Partial<Pick<State, 'finish' | 'axisX' | 'axisY' | 'axisZ'>> = {
           ...(finish && taken.includes('finish') ? { finish } : {}),
@@ -2045,7 +2067,7 @@ ${one.name}`, one])) } }))
           const back = (Object.keys(beside) as (keyof typeof beside)[]).filter((key) => get()[key] === beside[key]).map((key) => [key, now[key]])
           set({ ...Object.fromEntries(back), ...(held && now.request ? { request: takenBack(held, now.request, kept.get(made) ?? made) } : {}), notice: '', noticeUndo: null })
         }
-        const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), ...notes].join(' ')
+        const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), said, ...notes].filter(Boolean).join(' ')
         set({ request: made, ...beside, station: 'compose', error: '', notice, noticeUndo: now.request ? { notice, run } : null })
       } catch (error) {
         fail(error)
@@ -2175,8 +2197,9 @@ ${one.name}`, one])) } }))
       const { request: was, models } = get()
       const matrix = picture.params.matrix
       if (!was || !matrix?.set) return
-      const request = requestAt(get().request ?? was, matrix, (name) => newChip(name, models.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase())))
-      const notice = t('Applied: {0}.', placeWords(matrix))
+      const asked = requestAt(get().request ?? was, matrix, (name) => newChip(name, models.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase())))
+      const { request, said } = pinned(was, asked)
+      const notice = [t('Applied: {0}.', placeWords(matrix)), said].filter(Boolean).join(' ')
       set({ request, error: '', notice, noticeUndo: { notice, run: undoing(was, request) } })
     },
 
@@ -2244,7 +2267,7 @@ ${one.name}`, one])) } }))
         // The first model came while the page was open: the form takes the values it is made for.
         if (before && !before.model && options.model && request && !request.model) {
           const { steps, cfg, sampler, scheduler, width, height } = options.settings
-          set({ request: { ...request, steps, cfg, sampler, scheduler, width, height } })
+          set({ request: pinned(request, { ...request, steps, cfg, sampler, scheduler, width, height }).request })
           void get().loadReferences()
         }
         if (finish && options.finishBase && !finish.own?.includes('upscaler')) set({ finish: { ...finish, upscaler: options.finishBase.upscaler } })
@@ -2311,7 +2334,9 @@ ${one.name}`, one])) } }))
         const stopped = options.stoppedAddons ?? []
         if (stopped.length) set({ notice: t('The add-on “{0}” kept the program from starting and was switched off. Add-ons says why.', stopped.join(', ')) })
         else if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
-        set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
+        // A model that is gone is pinned no more: another one stands in its place.
+        const pins = asPins(kept?.pins).filter((pin) => pin !== 'model' || !missing.includes(String(kept?.model || kept?.loaded || '')))
+        set({ options, request, pins, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
         words.forget()
         if (starting) set({ error: '' })
         starting = 0
@@ -2594,8 +2619,15 @@ ${one.name}`, one])) } }))
       // The tags of LoRAs in the words taken become chips, as in a recipe.
       if (next.prompt !== request.prompt) next = await withChips(next)
       const was = request
+      // One line taken by itself is the user's own hand: a pin holds against all of them only.
+      const over = key === 'all' ? pinned(was, next) : null
+      if (over) next = over.request
+      const taken = freeLines(lines, over?.left ?? [])
       const run = undoing(was, next)
-      const notice = key === 'all' ? t('Took its settings from {0}: {1}.', name, lines.map((line) => line.said).join(', ')) : t('Copied its {0} from {1}.', lines[0].said, name)
+      const notice =
+        key === 'all'
+          ? [taken.length ? t('Took its settings from {0}: {1}.', name, taken.map((line) => line.said).join(', ')) : '', over!.said].filter(Boolean).join(' ')
+          : t('Copied its {0} from {1}.', lines[0].said, name)
       set({ request: next, error: '', notice, noticeUndo: { notice, run }, ...(key === 'all' ? { reading: null } : {}) })
       if ((next.model || '') !== (was.model || '')) void get().loadReferences()
     },
@@ -2885,9 +2917,13 @@ ${one.name}`, one])) } }))
       // A shift or a prediction the model picked does not take is left behind with the model before.
       if (options.sampledAs?.shifts[family?.family ?? ''] === undefined) delete after.shift
       if (family) delete after.prediction
+      // The model is picked by hand; what comes with it leaves the pinned fields alone.
+      const held = pinned(request, after, get().pins.filter((pin) => pin !== 'model'))
+      after = held.request
       const notices: string[] = []
       const changed = changesLine(request, after)
       if (changed) notices.push(t('{0} taken: {1}.', source, changed))
+      if (held.said) notices.push(held.said)
       // The model set as the second one is the model now: the second one is off.
       const second = request.switch?.model ?? request.mix?.model
       if (second && second === next) {
@@ -2975,11 +3011,11 @@ const keepNow = () => {
   if (keeping === undefined) return
   window.clearTimeout(keeping)
   keeping = undefined
-  const { request, options } = useStore.getState()
-  if (request && storedRestore()) keepSession(request, options?.model)
+  const { request, options, pins } = useStore.getState()
+  if (request && storedRestore()) keepSession(request, options?.model, pins)
 }
 useStore.subscribe((state, before) => {
-  if (!before.request || (state.request === before.request && state.options?.model === before.options?.model)) return
+  if (!before.request || (state.request === before.request && state.pins === before.pins && state.options?.model === before.options?.model)) return
   if (keeping === undefined) keeping = window.setTimeout(keepNow, KEEP_MS)
 })
 window.addEventListener('pagehide', keepNow)

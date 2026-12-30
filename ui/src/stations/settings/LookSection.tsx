@@ -312,7 +312,7 @@ function SessionChoice() {
           checked={on}
           onCheckedChange={(next) => {
             setOn(next)
-            chooseRestore(next, useStore.getState().request, useStore.getState().options?.model)
+            chooseRestore(next, useStore.getState().request, useStore.getState().options?.model, useStore.getState().pins)
           }}
         />
       }

@@ -5,7 +5,8 @@ import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { Button, QUIET_LINK } from '@/components/ui/button'
 import { CardMark, shortModel, useCardMarks } from '@/components/CardMark'
 import { Message } from '@/components/Shell'
-import { readLines, type ReadLine } from '@/lib/fileRead'
+import { freeLines, readLines, type ReadLine } from '@/lib/fileRead'
+import { heldBack, pinNames } from '@/lib/pins'
 import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
@@ -204,6 +205,7 @@ export function FileReading() {
   const reading = useStore((state) => state.reading)
   const request = useStore((state) => state.request)
   const options = useStore((state) => state.options)
+  const pins = useStore((state) => state.pins)
   const { readAt, closeReading, readDone, takeRead, addReadToLibrary, openPictures, addReference, putTags, putDescription } = useStore.getState()
   const file = reading?.files[reading.at]
   const read = reading?.reads[reading.at]
@@ -221,10 +223,11 @@ export function FileReading() {
   const h = found?.height || shape?.h
 
   // What Use its settings takes, and what stays.
-  const stays: string[] = []
+  const { left } = request ? heldBack(request, Object.assign({}, request, ...takes.map((line) => line.take)), pins, options) : { left: [] }
+  const stays: string[] = left.length ? [t('Pinned: {0}', pinNames(left))] : []
   if (found && found.settings.model && !found.host.model.here) stays.push(t('the loaded model stays'))
   if (found && found.format !== 'nyxdiffusion' && request?.cards.length) stays.push(t('your styles are cleared: their text is included'))
-  const what = [takes.map((line) => line.said).join(', '), ...stays].filter(Boolean).join(' · ')
+  const what = [freeLines(takes, left).map((line) => line.said).join(', '), ...stays].filter(Boolean).join(' · ')
 
   const onKey = (event: KeyboardEvent) => {
     if (total < 2 || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return

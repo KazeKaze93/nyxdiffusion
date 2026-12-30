@@ -114,6 +114,8 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The draft leaves the tray, and the result stands in its place under `Results`, marked `Hires fix`; click it to put it into the tray again.
 5. Point at a picture, in the tray or under `Results`, and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
 
+Settings you want to keep can be pinned: point at the model, size, steps, CFG, sampler, schedule type, seed or batch count in `Generation settings` and press the pin over it. A recipe, a picture's settings, a Civitai example or another model then leave it as it is, and the notice says which were left. You can still change it by hand. VAE, clip skip and the other settings of the model go with the pinned model.
+
 `Ctrl+K` from any place opens quick find: a few letters of a station, a tool of `Fix`, an action or a setting, and Enter goes there.
 
 The queue stands in the top bar of every station while anything is made or waits: what it is, which station asked for it and its own prompt. The cross takes out one waiting job, `Take out all waiting` all of them, and `Stop` ends the one being made. `Cancel` beside `Generate` is only for what was asked for there: it does not touch a film or a job of `Fix`.

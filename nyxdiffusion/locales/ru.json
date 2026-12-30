@@ -7082,6 +7082,11 @@
   "Show results": "Показать результаты",
   "The pictures of Merge are ready.": "Картинки «Слияния» готовы.",
   "The X/Y/Z plot is ready.": "X/Y/Z plot готов.",
-  "{0} {0|picture was|pictures were} deleted meanwhile and could not come back to the tray.": "{0} {0|картинка тем временем удалена и не вернулась|картинки тем временем удалены и не вернулись|картинок тем временем удалены и не вернулись} в лоток."
+  "{0} {0|picture was|pictures were} deleted meanwhile and could not come back to the tray.": "{0} {0|картинка тем временем удалена и не вернулась|картинки тем временем удалены и не вернулись|картинок тем временем удалены и не вернулись} в лоток.",
+  "Pinned, so left as they were: {0}.": "Закреплено и не изменено: {0}.",
+  "Pin: {0}": "Закрепить: {0}",
+  "Pinned: {0}": "Закреплено: {0}",
+  "Pinned: a recipe, the settings of a picture and another model leave it alone. Press to unpin.": "Закреплено: рецепт, настройки картинки и другая модель этого не меняют. Нажмите, чтобы открепить.",
+  "Pin it: a recipe, the settings of a picture and another model will leave it alone": "Закрепить: рецепт, настройки картинки и другая модель не будут этого менять"
  }
 }
