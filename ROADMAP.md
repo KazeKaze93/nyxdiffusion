@@ -17,6 +17,15 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - A documented local API and a command line
 - A request saved as a ComfyUI workflow
 
+## Other ways to see your work
+Mock-ups of all of these come first, then the ones that prove useful are built. The usual list of pictures stays.
+- A tree of a picture: its drafts, Hires fix and fixes as branches, to go on from any of them
+- A map of pictures: like beside like, a whole region picked at once
+- A canvas: pictures, references and notes laid freely
+- A track of steps: when the prompt, LoRAs and ControlNet act
+- How a picture was made, as a diagram to look at
+- A scene from above: figures, camera and light, turned into regions and a pose
+
 ## Choosing among drafts
 - A small local model that puts the likely ones first: the same for everyone at the start, then it learns from what you pick and reject. It stays on your computer, never deletes anything and can be switched off (*trial first*)
 
