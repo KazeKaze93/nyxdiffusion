@@ -1182,6 +1182,20 @@ export const useStore = create<State>((write, get, store) => {
     timer = window.setTimeout(() => void tick(), POLL_MS)
   }
 
+  /** Many pictures put into the tray or taken off it by one request; the ids of those it was done to. */
+  const markAll = async (ids: string[], picked: boolean): Promise<string[]> => {
+    // A mark made a moment ago goes first, or its answer would put the tray back to what it was.
+    await Promise.allSettled(marking.values())
+    try {
+      const { marked, sheets, tray } = await api.markAll(ids, { picked })
+      set({ sheets, tray, marks: get().marks + 1 })
+      return marked
+    } catch (error) {
+      fail(error)
+      return []
+    }
+  }
+
   /** A request that came with LoRA tags in its words (a recipe, a picture taken in): their trigger words are read first. */
   const withChips = async (request: SheetRequest): Promise<SheetRequest> => {
     if (!/<lora:/i.test(request.prompt)) return request
@@ -1632,14 +1646,15 @@ ${one.name}`, one])) } }))
       set({ clearedSheets: gone, error: '', notice, noticeUndo: { notice, run } })
     },
     clearTray: async (ids) => {
-      await Promise.all(ids.map((id) => get().mark(id, { picked: false })))
-      const left = new Set(get().tray.map((picture) => picture.id))
-      const gone = ids.filter((id) => !left.has(id))
+      const gone = await markAll(ids, false)
       if (!gone.length) return
       const notice = t('Taken off the tray: {0} {0|picture|pictures}.', gone.length)
       const run = () => {
         set({ notice: '', noticeUndo: null })
-        void Promise.all(gone.map((id) => get().mark(id, { picked: true })))
+        void markAll(gone, true).then((back) => {
+          const lost = gone.length - back.length
+          if (lost && !get().error) set({ notice: t('{0} {0|picture was|pictures were} deleted meanwhile and could not come back to the tray.', lost), noticeUndo: null })
+        })
       }
       set({ error: '', notice, noticeUndo: { notice, run } })
     },
