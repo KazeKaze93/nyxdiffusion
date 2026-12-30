@@ -898,9 +898,10 @@ export const api = {
   storage: () => get<StorageState>('/storage'),
   keepBatches: (batches: number) => post<{ keep: number }>('/storage/keep', { batches }),
   /** `files`: how many were shown before the user said yes. */
-  deleteStorage: (id: StoragePart['id'], files: number) => post<{ freed: number; left: number; first: string | null }>('/storage/delete', { id, files }),
+  /** `kept`: small copies left, for the picture they are of is damaged. */
+  deleteStorage: ({ id, files, stamp }: StoragePart) => post<{ freed: number; left: number; first: string | null; kept: number }>('/storage/delete', { id, files, stamp }),
   /** Parts that can be made again, together, each with the files that were shown; `changed`: left as they are, for another number is there now. */
-  clearStorage: (parts: Partial<Record<StoragePart['id'], number>>) => post<{ freed: number; left: number; first: string | null; changed: string[] }>('/storage/clear', { parts }),
+  clearStorage: (parts: Partial<Record<StoragePart['id'], number>>) => post<{ freed: number; left: number; first: string | null; kept: number; changed: string[] }>('/storage/clear', { parts }),
   openStorage: (id: StoragePart['id'] | 'diffusion_models') => post<Record<string, never>>('/storage/open', { id }),
   transfer: () => get<{ found: string[]; connected: string[] }>('/transfer'),
   transferLook: (folder: string) => post<TransferLook>('/transfer/look', { folder }),

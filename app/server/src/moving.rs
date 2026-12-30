@@ -358,6 +358,7 @@ pub struct Look {
 pub const WAITS_JOB: &str = "Wait until the work in progress ends.";
 pub const WAITS_WORK: &str = "A tool has unsaved work. Keep it first.";
 pub const WAITS_DOWNLOAD: &str = "A file is still downloading. Wait until it ends.";
+pub const WAITS_EXPORT: &str = "An export is still running. Wait until it ends.";
 
 /// Whether the library can go to the chosen folder, and what that takes. Leaves nothing behind.
 /// `code`: the program's own files, which an update writes over.
@@ -723,19 +724,36 @@ fn copy_one(wish: &Wish, file: &Entry, going: &Going, before: Before) -> Result<
     Ok(Entry { sha: hex(digest), ..file.clone() })
 }
 
+/// Whether a file of the half-made copy is still what the move put there. Somebody may have worked in
+/// that folder meanwhile, and the library may have gone on: a copy keeps the time of its original, so
+/// what is newer than the mark of the move was written by another, unless it is the original's twin.
+fn untouched(copy: &Path, original: &Path, file: &Entry, begun: i64) -> bool {
+    const APART: i64 = 2_000_000_000; // some disks keep the time to two seconds
+    let Ok(about) = std::fs::symlink_metadata(copy) else { return true };
+    let time = time_of(&about);
+    if (about.len() == file.size && time == file.time) || time < begun - APART {
+        return true;
+    }
+    let sum = |path: &Path| hash(path, &Going::default(), false).ok();
+    about.len() == file.size && sum(copy).is_some_and(|copied| sum(original) == Some(copied))
+}
+
 /// The move given up: the half-made copy is taken away, the library stays where it is. Only files
-/// the library has under the same names go, from a folder with the mark of this very move. When the
-/// library cannot be read, all of the copy stays.
+/// the library has under the same names go, from a folder with the mark of this very move, and none
+/// that was changed there. When the library cannot be read, all of the copy stays.
 pub fn stay(root: &Path) -> Result<(), String> {
     let _alone = Alone::with(root)?;
     let Some(wish) = wish(root) else { return Ok(()) };
     let own = |error: std::io::Error| format!("The folder of the program could not be written to: {error}");
     if is_copy_of(&wish.to, &wish.id) && !within(&wish.to, &wish.from) && !within(&wish.from, &wish.to) {
         let Ok((files, folders)) = listed(&wish.from) else { return give_up(root, &wish).map_err(own) };
+        let begun = std::fs::metadata(wish.to.join(COPY)).map_or(0, |about| time_of(&about));
         for file in &files {
             let copy = wish.to.join(&file.name);
             let _ = std::fs::remove_file(half(&copy));
-            let _ = std::fs::remove_file(copy);
+            if untouched(&copy, &wish.from.join(&file.name), file, begun) {
+                let _ = std::fs::remove_file(copy);
+            }
         }
         remove_folders(&wish.to, &folders);
         let _ = std::fs::remove_file(wish.to.join(ID));

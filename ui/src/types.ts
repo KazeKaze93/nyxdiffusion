@@ -1369,6 +1369,8 @@ export interface EngineAbout {
 export interface StoragePart {
   id: 'pictures' | 'films' | 'sounds' | 'meshes' | 'references' | 'previews' | 'fonts' | 'backups' | 'cache' | 'small' | 'temporary' | 'checkpoints' | 'loras' | 'embeddings' | 'tools'
   files: number
+  /** What the files are, given back with the yes to delete them. */
+  stamp: string
   bytes: number
   folder: string
   /** The folders that hold files of it. */

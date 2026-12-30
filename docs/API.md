@@ -454,11 +454,11 @@ How the page is laid out (`app/server/src/setups.rs`, held to `nyxdiffusion/setu
 | `POST /library/reread/write` *server* | `run` | Write what that look found, 200 pictures in one transaction at a time. 409 when it is not the last look |
 | `POST /library/reread/stop` *server* | | End the look, or the writing after the part it is at |
 | `POST /library/reread/back` *server* | `run`, or none for all | The former values back: `back`, the number of pictures |
-| `GET /storage` *server* | | What the data folder and the models take: `parts` (`id`, `files`, `bytes`, `folder`, `folders`, `shared`, `again`: the program makes it again by itself), `free`, `keep`, `choices` |
+| `GET /storage` *server* | | What the data folder and the models take: `parts` (`id`, `files`, `bytes`, `folder`, `folders`, `shared`, `stamp`: what the files are, `again`: the program makes it again by itself), `free`, `keep`, `choices` |
 | `POST /storage/keep` *server* | `batches` (0: all, otherwise 12 at least) | How many batches are kept: `keep` |
 | `POST /storage/open` *server* | `id` (a part) | Open its folder |
-| `POST /storage/delete` *server* | `id`, `files` (the number that was shown) | Delete everything of one part, into the bin where there is one: `freed`, `left`, `first`. 409 when the number is another by now |
-| `POST /storage/clear` *server* | `parts`: `{id: files}` | Clear parts that can be made again (`small`, `temporary`, `cache`; 400 for any other), each with the number of files that was shown: `freed`, `left`, `first`, `changed` (parts left alone, for they hold another number now). 409 while a job runs |
+| `POST /storage/delete` *server* | `id`, `files` and `stamp` (as `GET /storage` gave them) | Delete everything of one part, into the bin where there is one: `freed`, `left`, `first`, `kept` (small copies whose picture is damaged). 409 when the files are others by now, and while a job runs |
+| `POST /storage/clear` *server* | `parts`: `{id: files}` | Clear parts that can be made again (`small`, `temporary`, `cache`; 400 for any other), each with the number of files that was shown: `freed`, `left`, `first`, `kept`, `changed` (parts left alone, for they hold another number now). 409 while a job runs |
 | `GET /stats` *server* | | How often each card and each value of a setting was used, picked and rejected |
 
 ## Worker routes
