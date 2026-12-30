@@ -205,11 +205,13 @@ style_description: a few words each for mood and colors, light, medium and style
 background: the place, the light and the air, without the subjects.
 elements: one entry for each subject or thing of its own, from the most important on: how it looks, what it does, where it stands in the frame and how much of the frame it fills. Lettering is an entry of type text: its exact characters in "text", in the language of the request, the font, color and place in "desc". No lettering that was not asked for.
 Everything the request says stays, with its colors, numbers, names and style, and nothing is changed into something else. Add only what a picture needs and the request leaves open. Write the descriptions in English."""
-# The same for a spot that is painted anew: the encoder sees the piece it is cut out with.
-ASKED_SEEN = ASKED + """
-Here the picture exists already and is shown to you, with one spot of it painted over in flat grey. The request says what is to be in that spot. Write the caption of the finished picture as a whole: what is seen around the spot now, as it is, and in place of the grey what the request asks for, as a natural part of the scene, in its light and its style. The grey is never mentioned."""
+# The same for a spot that is painted anew: the encoder sees the piece it is cut out with. Of twelve such spots, three
+# pictures and two seeds, all came out with it and the box of the spot; by the words alone half were grey refusals, stray
+# lettering or a thing cut out and pasted in, and with the rest of the scene among the elements it was drawn twice.
+ASKED_SPOT = ASKED + """
+Here a picture exists already and is shown to you. The request names what is to be added to it. Write the caption of the picture as it will be then. What is seen now, the place, the people and the things, goes into background, as it is, with its light; medium, lighting and style are those of the picture. elements has one entry alone: the new thing, as a natural part of the scene, and how it stands to what is around it."""
 MOST = 1500  # tokens of a caption
-SEEN_FROM = 0.7  # the strength from which a spot is drawn anew more than touched up
+SPOT_FROM = 0.7  # the strength from which a spot is drawn anew more than touched up
 STYLE = ("aesthetics", "lighting", "medium", "art_style")
 
 
@@ -237,11 +239,25 @@ def read_caption(answer):
     return json.dumps(made, ensure_ascii=False, separators=(",", ":"))
 
 
-def write_caption(clip, words, seen=None):
+def in_spot(caption, box):
+    # type: (Optional[str], Sequence[int]) -> Optional[str]
+    """The caption of a picture with a spot painted anew: the new thing alone among its elements, and its lettering,
+    with the box of the spot (top, left, bottom, right in thousandths)."""
+    if caption is None:
+        return None
+    made = json.loads(caption)
+    parts = made["compositional_deconstruction"]
+    kept = [one for place, one in enumerate(parts["elements"]) if not place or one["type"] == "text"]
+    parts["elements"] = [dict({"type": one["type"], "bbox": [int(side) for side in box]}, **one) for one in kept]
+    return json.dumps(made, ensure_ascii=False, separators=(",", ":"))
+
+
+def write_caption(clip, words, spot=None):
     # type: (Any, str, Any) -> Optional[str]
     """The caption the text encoder writes of a prompt in plain words, the same for the same words; None when it
-    writes none (it declined, or the answer was cut). `seen`: a picture (1, height, width, 3) in 0..1 with a grey
-    spot, which the words are for."""
-    shown = {} if seen is None else {"images": [seen]}
-    tokens = clip.tokenize(words, system_prompt=ASKED if seen is None else ASKED_SEEN, min_length=1, **shown)
-    return read_caption(clip.decode(clip.generate(tokens, do_sample=False, max_length=MOST)).strip())
+    writes none (it declined, or the answer was cut). `spot`: (a picture as a tensor 1, height, width, 3 in 0..1,
+    the box of the spot in it that the words are for)."""
+    shown = {} if spot is None else {"images": [spot[0]]}
+    tokens = clip.tokenize(words, system_prompt=ASKED if spot is None else ASKED_SPOT, min_length=1, **shown)
+    made = read_caption(clip.decode(clip.generate(tokens, do_sample=False, max_length=MOST)).strip())
+    return made if spot is None else in_spot(made, spot[1])
