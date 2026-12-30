@@ -7108,6 +7108,23 @@
   "text to image": "картинка из текста, контролнет, лора",
   "text to speech, music": "озвучка, речь, музыка",
   "upscale, enlarge, face detail": "апскейл, апскейлер, увеличить, детализация лица, исправить лицо",
-  "Upscaler, scale, strength and ADetailer for the pictures of the tray": "Апскейлер, масштаб, сила и ADetailer для картинок «В работе»"
+  "Upscaler, scale, strength and ADetailer for the pictures of the tray": "Апскейлер, масштаб, сила и ADetailer для картинок «В работе»",
+  "{0} was saved from this video.": "{0}: это файл, сохранённый из этого видео.",
+  "a copy of the library’s file": "копия файла библиотеки",
+  "a plot of its batch": "сетка её батча",
+  "Add it as a new video": "Добавить как новое видео",
+  "long side {0}": "длинная сторона {0}",
+  "Not recognised as a file saved from here. One that was changed since, or saved before version 0.2.0, cannot be matched to its picture.": "Не узнаётся как файл, сохранённый отсюда. Если его с тех пор изменили или сохранили до версии 0.2.0, найти его картинку нельзя.",
+  "on a mock-up": "на мокапе",
+  "Open its picture": "Открыть исходную картинку",
+  "Open its video": "Открыть исходное видео",
+  "quality {0}": "качество {0}",
+  "Saved from here": "Сохранено отсюда",
+  "That is no checksum of a file.": "Это не контрольная сумма файла.",
+  "The picture itself was deleted from the library.": "Самой картинки в библиотеке больше нет: её удалили.",
+  "watermark “{0}”": "водяной знак «{0}»",
+  "with a watermark": "с водяным знаком",
+  "without its background": "без фона",
+  "without its settings": "без настроек генерации"
  }
 }

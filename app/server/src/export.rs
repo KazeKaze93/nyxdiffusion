@@ -109,6 +109,19 @@ pub struct Settings {
     pub names: String,
 }
 
+impl Settings {
+    /// What the list of saved files keeps of them (saved.rs).
+    pub fn told(&self) -> Value {
+        let mark = match &self.mark.kind {
+            MarkKind::None => Value::Null,
+            MarkKind::Text { text, .. } => json!({"text": text}),
+            MarkKind::Picture { name } => json!({"picture": name}),
+        };
+        let lossy = self.format == Format::Jpeg || (self.format == Format::Webp && !self.lossless);
+        json!({"kind": "export", "format": self.format.ending(), "quality": lossy.then_some(self.quality), "long_side": self.long_side, "words": self.words, "mark": mark})
+    }
+}
+
 fn whole_in(value: &Value, low: i64, high: i64) -> Option<i64> {
     value.as_i64().filter(|n| !value.is_boolean() && (low..=high).contains(n))
 }
@@ -920,7 +933,9 @@ pub enum Destination {
 
 /// An export run to its end on this thread: each picture made and written in turn, the run's
 /// state kept in `exports` as it goes; stopped between two pictures when cancelled.
-pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, material: &Material, into: &Destination) {
+/// The checksum of each file goes into the list of `data` (saved.rs), so that it leads back to its picture.
+pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, material: &Material, into: &Destination, data: &Path) {
+    let how = settings.told();
     let stop = exports.get(id).map(|run| run.stop).unwrap_or_default();
     let ending = settings.format.ending();
     let mut taken = HashSet::new();
@@ -984,6 +999,7 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
             forget();
             return fail("The export could not be written.");
         };
+        crate::saved::keep(data, &crate::saved::sha_of(&made.bytes), made.bytes.len() as u64, &item.id, &name, &how);
         names.push(name);
         let (done, count, kept) = (index + 1, left_out, names.clone());
         exports.update(id, |run| {
@@ -1060,7 +1076,7 @@ mod tests {
         let exports = Exports::default();
         let ended = |id: &str, items: &[Item]| {
             exports.start(id, items.len(), None);
-            run(&exports, id, items, &settings, &material, &Destination::Download(folder.join("tmp")));
+            run(&exports, id, items, &settings, &material, &Destination::Download(folder.join("tmp")), &folder);
             exports.get(id).unwrap()
         };
         let some = ended("some", &[of("bad.png"), of("good.png"), of("gone.png"), of("good.png")]);

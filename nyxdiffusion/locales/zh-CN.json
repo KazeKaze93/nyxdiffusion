@@ -7108,6 +7108,23 @@
   "text to image": "文生图",
   "text to speech, music": "语音合成, 音乐",
   "upscale, enlarge, face detail": "放大, 高清修复, 面部修复",
-  "Upscaler, scale, strength and ADetailer for the pictures of the tray": "工作区图片的放大算法、倍数、强度和 ADetailer"
+  "Upscaler, scale, strength and ADetailer for the pictures of the tray": "工作区图片的放大算法、倍数、强度和 ADetailer",
+  "{0} was saved from this video.": "{0} 是从这个视频保存的文件。",
+  "a copy of the library’s file": "图库文件的副本",
+  "a plot of its batch": "所在批次的网格图",
+  "Add it as a new video": "作为新视频添加",
+  "long side {0}": "长边 {0}",
+  "Not recognised as a file saved from here. One that was changed since, or saved before version 0.2.0, cannot be matched to its picture.": "无法识别为从这里保存的文件。保存后被改动过，或在 0.2.0 版之前保存的文件，无法找到对应的图片。",
+  "on a mock-up": "在样机上",
+  "Open its picture": "打开对应图片",
+  "Open its video": "打开对应视频",
+  "quality {0}": "质量 {0}",
+  "Saved from here": "从这里保存",
+  "That is no checksum of a file.": "这不是文件的校验和。",
+  "The picture itself was deleted from the library.": "对应图片已从图库中删除。",
+  "watermark “{0}”": "水印“{0}”",
+  "with a watermark": "带水印",
+  "without its background": "去除背景",
+  "without its settings": "不含生成设置"
  }
 }

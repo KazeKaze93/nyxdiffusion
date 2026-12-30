@@ -36,6 +36,7 @@ import type {
   CivitaiDownload,
   CivitaiPicture,
   FileRead,
+  SavedFrom,
   FinishHow,
   Guide,
   Job,
@@ -68,6 +69,7 @@ import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedResto
 import { type Seed } from '@/lib/seeds'
 import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
+import { savedFrom } from '@/lib/savedFrom'
 import { placeWords, requestAt, valuesOfAxis } from '@/lib/axes'
 import { play } from '@/lib/sounds'
 import { keptSoon } from '@/lib/keptSoon'
@@ -405,7 +407,7 @@ name`. */
   finishFolder: (folder: string, prompt: string) => Promise<string>
   /** The picture files of a drop, read one at a time for what they say of how they were made
    *; a read is the answer, a sentence when it failed, undefined while it is read. */
-  reading: { files: File[]; at: number; reads: (FileRead | string | undefined)[] } | null
+  reading: { files: File[]; at: number; reads: (FileRead | string | undefined)[]; from: (SavedFrom | null | undefined)[] } | null
   readFiles: (files: File[]) => Promise<void>
   readAt: (at: number) => void
   closeReading: () => void
@@ -2580,18 +2582,25 @@ ${one.name}`, one])) } }))
     reading: null,
     readFiles: async (files) => {
       if (!files.length) return
-      set({ reading: { files, at: 0, reads: files.map(() => undefined) } })
+      set({ reading: { files, at: 0, reads: files.map(() => undefined), from: files.map(() => undefined) } })
       // One request each, in turn; a newer drop stops the reading of this one.
       for (let at = 0; at < files.length; at += 1) {
         let read: FileRead | string
+        const asked = savedFrom(files[at])
         try {
           read = await api.readPicture(files[at], files[at].name)
         } catch (error) {
           read = error instanceof Error ? error.message : String(error)
         }
+        const from = await asked
         const now = get().reading
-        if (!now || now.files !== files) return
-        set({ reading: { ...now, reads: now.reads.map((entry, index) => (index === at ? read : entry)) } })
+        if (!now) return
+        // By the file, not its place: one put into the tray meanwhile has left the list.
+        const place = now.files.indexOf(files[at])
+        if (now.files !== files && !now.files.some((file) => files.includes(file))) return
+        if (place < 0) continue
+        const put = <T,>(list: T[], value: T) => list.map((entry, index) => (index === place ? value : entry))
+        set({ reading: { ...now, reads: put(now.reads, read), from: put(now.from, from) } })
       }
     },
     readAt: (at) => {
@@ -2605,7 +2614,7 @@ ${one.name}`, one])) } }))
       if (!reading || at < 0) return
       const without = <T,>(list: T[]) => list.filter((_, index) => index !== at)
       const files = without(reading.files)
-      set({ reading: files.length ? { files, at: Math.min(reading.at, files.length - 1), reads: without(reading.reads) } : null })
+      set({ reading: files.length ? { files, at: Math.min(reading.at, files.length - 1), reads: without(reading.reads), from: without(reading.from) } : null })
     },
 
     takeRead: async (key) => {
@@ -2654,7 +2663,7 @@ ${one.name}`, one])) } }))
       const added = files.length - left.length
       const notice = !added ? '' : (all ? t('Added {0} pictures to the library as one batch.', added) : t('Added {0} to the library. The prompt and settings are unchanged.', files[0].name)) + notKnown(unknown)
       // Those left out stay in the window, so that trying again does not add the others twice.
-      if (all && get().reading?.files === reading.files) set({ reading: left.length ? { files: left, at: 0, reads: left.map((file) => reading.reads[reading.files.indexOf(file)]) } : null })
+      if (all && get().reading?.files === reading.files) set({ reading: left.length ? { files: left, at: 0, reads: left.map((file) => reading.reads[reading.files.indexOf(file)]), from: left.map((file) => reading.from[reading.files.indexOf(file)]) } : null })
       else if (!left.length) get().readDone(files[0])
       set({ error: wrong, notice, noticeUndo: null })
       try {

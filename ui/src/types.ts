@@ -1428,6 +1428,18 @@ export interface Job {
 }
 
 /** The big view: the pictures it steps through, where it is, and the one held beside it. */
+/** What a file was saved from here of (GET, POST /saved/find). */
+export interface SavedFrom {
+  id: string
+  /** The name it was saved under. */
+  name: string
+  how: { kind: string; format?: 'png' | 'jpg' | 'webp'; quality?: number | null; long_side?: number | null; words?: boolean; mark?: { text?: string; picture?: string } | null }
+  /** Seconds since 1970; null for a copy of the library's own file. */
+  at: number | null
+  /** The version, or null when it is not in the library any more. */
+  record: (Picture & { video?: unknown }) | null
+}
+
 export interface Viewing {
   ids: string[]
   index: number

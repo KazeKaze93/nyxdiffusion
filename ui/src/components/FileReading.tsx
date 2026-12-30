@@ -7,10 +7,12 @@ import { CardMark, shortModel, useCardMarks } from '@/components/CardMark'
 import { Message } from '@/components/Shell'
 import { freeLines, readLines, type ReadLine } from '@/lib/fileRead'
 import { heldBack, pinNames } from '@/lib/pins'
+import { savedHow } from '@/lib/savedFrom'
+import { useTakeFilms } from '@/lib/takeFilms'
 import { cardTitle } from '@/lib/tokens'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { FileRead } from '@/types'
+import type { FileRead, SavedFrom } from '@/types'
 import { t } from '@/lib/i18n'
 
 /** A text button that takes one line. */
@@ -199,6 +201,32 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
   )
 }
 
+/** Which picture of the library this file was saved from, when it is known, and the way to it. */
+function Source({ from }: { from: SavedFrom | null }) {
+  const { closeReading, view, goTo } = useStore.getState()
+  if (!from)
+    return <p className="text-xs text-muted-foreground">{t('Not recognised as a file saved from here. One that was changed since, or saved before version 0.2.0, cannot be matched to its picture.')}</p>
+  const { record } = from
+  const open = () => {
+    closeReading()
+    if (record?.video) {
+      useTakeFilms.setState({ added: record })
+      goTo('video')
+    } else view({ ids: [from.id], index: 0, beside: null })
+  }
+  return (
+    <section aria-label={t('Saved from here')} className="flex flex-col items-start gap-1.5 border-t border-border pt-2 text-xs">
+      <p className="font-medium">{t('Saved from here')}</p>
+      <p className="break-words text-muted-foreground">{savedHow(from)}</p>
+      {record ? (
+        <Button variant="outline" size="sm" onClick={open}>{record.video ? t('Open its video') : t('Open its picture')}</Button>
+      ) : (
+        <p className="text-warning">{t('The picture itself was deleted from the library.')}</p>
+      )}
+    </section>
+  )
+}
+
 /** The window of a dropped picture: what it says of how it was made, and what of it to take.
  * Nothing is written until a button is pressed. */
 export function FileReading() {
@@ -286,6 +314,7 @@ export function FileReading() {
                 {file.name}
                 {w && h ? ` · ${w} × ${h}` : ''} · {sizeOf(file.size)}
               </p>
+              {reading.from[reading.at] !== undefined && <Source from={reading.from[reading.at] ?? null} />}
             </div>
             {/* Room at the bottom so the last line scrolls clear of a notice lying over it. */}
             <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 pb-16">
