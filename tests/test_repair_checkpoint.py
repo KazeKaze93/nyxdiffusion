@@ -1,0 +1,111 @@
+"""Another checkpoint than the picture's own for one repair (Inpaint)."""
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from nyxdiffusion.host import FakeHost
+from nyxdiffusion.library import describe
+from nyxdiffusion.web import Works
+
+STROKE = [{"points": [[40, 40], [120, 40]], "width": 30}]
+OWN = {"prompt": "a hill <lora:example_style:0.8>", "negative": "lowres", "model": "fake-a", "steps": 41, "cfg": 9.5, "sampler": "euler",
+       "scheduler": "karras", "vae": "old.vae", "clipSkip": 2, "seed": 5}
+
+
+class RepairCheckpointTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.asked, self.beside = [], []
+        test = self
+
+        class Host(FakeHost):
+            defaults = {"fake-b": {"family": "klein", "steps": 4, "cfg": 1.0, "sampler": "res_multistep", "scheduler": "simple"}}
+            ways = {"fake-a": ("control", ""), "fake-b": ("", "Not with this one.")}
+
+            def model_defaults(self):
+                return self.defaults
+
+            def fit_way(self, model):
+                return self.ways[model]
+
+            @contextmanager
+            def aside(self):
+                test.beside.append("in")
+                try:
+                    yield
+                finally:
+                    test.beside.append("out")
+
+            def repaint(self, image, mask, params, how):
+                test.asked.append((dict(params), dict(how), list(test.beside)))
+                return FakeHost.repaint(self, image, mask, params, how)
+
+        self.works = Works(Host(), self.root)
+        self.picture = self.works.library.add(Image.new("RGB", (256, 256), (90, 120, 160)), dict(OWN), "s1")["id"]
+
+    def repair(self, **body):
+        status, answer = self.works.answer_repaint(dict({"id": self.picture, "strokes": STROKE, "prompt": "a tree", "count": 1, "seed": 3}, **body))
+        self.assertEqual(status, 200, answer)
+        job = self.works.queue.get(answer["job"]["id"])
+        end = time.time() + 10
+        while job.state not in ("done", "error", "stopped") and time.time() < end:
+            time.sleep(0.02)
+        self.assertEqual(job.state, "done", job.error)
+        return job, self.works.library.get(job.pictures[0])["params"]
+
+    def test_the_repair_is_drawn_with_the_chosen_one_and_its_own_settings(self):
+        """[FIX-064] A picture of a checkpoint weak at hands could be repaired only by that same checkpoint."""
+        job, kept = self.repair(model="fake-b")
+        params, how, beside = self.asked[0]
+        self.assertEqual([params.get(key) for key in ("model", "steps", "cfg", "sampler", "scheduler")], ["fake-b", 4, 1.0, "res_multistep", "simple"])
+        self.assertEqual((params["negative"], how["prompt"]), ("lowres", "a tree"))
+        self.assertFalse(params.get("vae") or params.get("clipSkip"))
+        self.assertEqual((beside, self.beside), (["in"], ["in", "out"]))   # it does not become the one in use
+        # The version says what it was drawn with, and is still a picture of its own checkpoint.
+        self.assertEqual([kept["repaint"].get(key) for key in ("model", "steps", "cfg", "sampler", "scheduler")], ["fake-b", 4, 1.0, "res_multistep", "simple"])
+        self.assertEqual([kept.get(key) for key in ("model", "steps", "cfg", "sampler", "vae")], ["fake-a", 41, 9.5, "euler", "old.vae"])
+        self.assertIn("Model: fake-a", describe(kept, (256, 256)))
+        self.assertIn("Inpaint checkpoint: fake-b", describe(kept, (256, 256)))
+
+    def test_the_picture_s_own_is_as_before(self):
+        for body in ({}, {"model": ""}, {"model": None}, {"model": "fake-a"}):
+            _, kept = self.repair(**body)
+            params = self.asked[-1][0]
+            self.assertEqual([params.get(key) for key in ("model", "steps", "cfg", "vae")], ["fake-a", 41, 9.5, "old.vae"], body)
+            self.assertNotIn("model", kept["repaint"], body)
+            self.assertNotIn("Inpaint checkpoint", describe(kept, (256, 256)))
+        self.assertEqual(self.beside, [])
+
+    def test_one_that_is_not_here_is_refused_by_name(self):
+        status, answer = self.works.answer_repaint({"id": self.picture, "strokes": STROKE, "prompt": "a tree", "model": "folder/gone.safetensors"})
+        self.assertEqual(status, 400)
+        self.assertIn("gone", answer["error"])
+        self.assertEqual(self.asked, [])
+
+    def test_fitting_is_asked_of_the_chosen_one(self):
+        answer = self.works.answer_repaint({"id": self.picture, "strokes": STROKE, "prompt": "a tree", "inpaint": True, "model": "fake-b"})
+        self.assertEqual(answer, (400, {"error": "Not with this one."}))
+
+    def test_loras_of_the_picture_stay_out_of_another_kind_and_are_named(self):
+        job, kept = self.repair(model="fake-b", loras=True)
+        self.assertEqual(self.asked[-1][1]["prompt"], "a tree") if job.notes.get("loras_other") else self.assertIn("example_style", self.asked[-1][1]["prompt"])
+        kinds = {"fake-a": "SDXL", "fake-b": "klein"}
+        self.works._made_for = lambda name: kinds.get(name, "")
+        job, kept = self.repair(model="fake-b", loras=True)
+        self.assertEqual((self.asked[-1][1]["prompt"], job.notes.get("loras_other"), "loras" in kept["repaint"]), ("a tree", ["example_style"], False))
+        kinds["fake-b"] = "SDXL"
+        job, kept = self.repair(model="fake-b", loras=True)
+        self.assertEqual((self.asked[-1][1]["prompt"], job.notes.get("loras_other")), ("a tree, <lora:example_style:0.8>", None))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -961,6 +961,7 @@
  "The checkpoint {0} is mixed in.",
  "The checkpoint {0} is not here any more. Choose another one.",
  "The checkpoint {0} is not here.",
+ "The checkpoint {0} is not here: choose another for this repair.",
  "The checkpoint {0} is not here: the one that is loaded is used.",
  "The checkpoint {0} is not in ComfyUI's checkpoints folder.",
  "The checkpoint {0} of this half-way picture is not here any more: put it back to finish the picture.",

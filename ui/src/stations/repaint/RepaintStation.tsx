@@ -28,6 +28,7 @@ import { useCompare } from '@/lib/compare'
 import { useHistory } from '@/lib/history'
 import { MaskPalette } from './MaskPalette'
 import { fitWayOf } from '@/lib/loras'
+import { RepairCheckpoint, repairModel } from '@/components/RepairCheckpoint'
 import { modelName } from '@/lib/modelName'
 import { spotMask, touches } from '@/lib/spotMask'
 
@@ -70,7 +71,7 @@ function store(key: string, value: unknown) {
 }
 const HEX = /^#[0-9a-f]{6}$/
 const isColours = (value: unknown): value is string[] => Array.isArray(value) && value.every((entry) => typeof entry === 'string' && HEX.test(entry))
-type Switches = { feather: number; inpaint: boolean; loras: boolean }
+type Switches = { feather: number; inpaint: boolean; loras: boolean; /** The checkpoint of the repair; '' for the picture's own. */ model: string }
 /** The widest edge, in pixels, and the one the switch "Soft edges" of before stood for. */
 const MOST_FEATHER = 64
 const SOFT_EDGE = 24
@@ -78,7 +79,7 @@ const SOFT_EDGE = 24
 function storedSwitches(): Switches {
   const was = stored(SWITCHES_KEY, {}, (value): value is Record<string, unknown> => !!value && typeof value === 'object')
   const feather = typeof was.feather === 'number' && was.feather >= 0 ? Math.min(MOST_FEATHER, was.feather) : was.soft === true ? SOFT_EDGE : 0
-  return { feather, inpaint: was.inpaint === true, loras: was.loras !== false }
+  return { feather, inpaint: was.inpaint === true, loras: was.loras !== false, model: typeof was.model === 'string' ? was.model : '' }
 }
 
 /** The colour of the picture shown at a pixel, read from the picture itself, not from the screen. */
@@ -178,7 +179,10 @@ export function RepaintStation() {
   const [pointer, setPointer] = useState<[number, number] | null>(null) // where the brush is, in the picture's pixels
   const other = useRef<HTMLInputElement>(null)
   const inpaintModel = useStore((state) => state.options?.repaint.inpaintModel ?? '')
-  const fitWay = useStore((state) => fitWayOf(state.options, String(picture?.params.model ?? '')))
+  const own = String(picture?.params.model ?? '')
+  // The one chosen for the repair, where it is still here and is not the picture's own; a face goes on with the picture's.
+  const chosen = useStore((state) => (faceMode ? '' : repairModel(state.options, switches.model, own)))
+  const fitWay = useStore((state) => fitWayOf(state.options, chosen || own))
   const canFit = fitWay === 'control' || fitWay === 'turns'
   const drawing = useRef(false)
   const svg = useRef<SVGSVGElement>(null)
@@ -320,6 +324,7 @@ export function RepaintStation() {
       inpaint: switches.inpaint && canFit,
       take,
       loras: switches.loras && !take,
+      ...(chosen && !(take && takeStrength === 0) ? { model: chosen } : {}),
       ...(faceMode && donor ? { face: donor, faceBox } : {}),
       ...(whole ? { mask: whole } : {}),
     })
@@ -675,6 +680,7 @@ export function RepaintStation() {
           {!take && !faceMode && fitWay === 'missing' && <KitOffer id="control" />}
         </div>
         <div className="border-t border-divider" />
+        {!faceMode && <RepairCheckpoint own={own} value={chosen} onChange={(model) => setSwitch({ model })} disabled={take && takeStrength === 0} />}
         {take ? (
           <SliderField
             label={t('Denoising strength')}
@@ -735,7 +741,7 @@ export function RepaintStation() {
             <Switch className="mt-0.5" checked={switches.inpaint} onCheckedChange={(value) => setSwitch({ inpaint: value })} />
           </label>
         )}
-        {!take && picture && <PictureLoras picture={picture} checked={switches.loras} onChange={(loras) => setSwitch({ loras })} />}
+        {!take && picture && <PictureLoras picture={picture} model={chosen} checked={switches.loras} onChange={(loras) => setSwitch({ loras })} />}
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-1.5 border-t bg-card p-3">
           {running && job && (
             <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-[6px] border border-input pl-3 pr-1.5 text-sm tabular-nums">
@@ -780,7 +786,9 @@ export function RepaintStation() {
                   ? t('Say what should be in the painted spot.')
                   : strokes.some((stroke) => stroke.colour)
                     ? t('Describe only what is in the spot. Colour strokes turn into things at a denoising strength of about 0.9; lower, they stay patches of colour.')
-                    : t('Describe only what is in the spot, not the whole picture. The negative and the settings are those of the picture.')}
+                    : chosen
+                      ? t('Describe only what is in the spot, not the whole picture. The negative is that of the picture, the settings are those {0} is made for.', modelName(chosen))
+                      : t('Describe only what is in the spot, not the whole picture. The negative and the settings are those of the picture.')}
           </p>
         </div>
       </ToolPanel>

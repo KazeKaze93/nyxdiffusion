@@ -7287,6 +7287,14 @@
   "That library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed.": "该图库由更新版本的 NyxDiffusion 保存，当前版本无法读取。其中没有任何改动。",
   "The engine {0} does not know the letters of this text: choose another one.": "引擎 {0} 不认识这段文字的字符：请选择其他引擎。",
   "The speech engine gave no sound for this part: “{0}”.": "语音引擎没有为这一部分生成声音：“{0}”。",
-  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "只会听取视频的前 {0} 分钟：之后没有字幕。"
+  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "只会听取视频的前 {0} 分钟：之后没有字幕。",
+  "Another checkpoint can draw what the picture’s own is bad at, such as hands. The checkpoint chosen in Generate stays as it is": "其他大模型可以画好图片自身大模型画不好的部分，例如手。“生成”中选择的大模型不变",
+  "Checkpoint for this repair": "本次修复用的大模型",
+  "Describe only what is in the spot, not the whole picture. The negative is that of the picture, the settings are those {0} is made for.": "只描述涂抹处的内容，不要描述整张图片。负面提示词沿用图片本身的，设置采用适合 {0} 的。",
+  "Left out, made for another kind of model than the checkpoint of this repair: {0}.": "未使用，它们适用的模型类型与本次修复的大模型不同：{0}。",
+  "Left out: made for {0}, the checkpoint of this repair is {1}.": "不使用：它们适用于 {0}，而本次修复的大模型是 {1}。",
+  "The picture’s own": "图片自身的",
+  "The picture’s own: {0}": "图片自身的：{0}",
+  "The checkpoint {0} is not here: choose another for this repair.": "这里没有大模型 {0}：请为本次修复另选一个。"
  }
 }

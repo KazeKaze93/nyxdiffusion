@@ -7287,6 +7287,14 @@
   "That library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed.": "Ту библиотеку вела более новая NyxDiffusion, и эта версия не может её прочитать. В ней ничего не изменено.",
   "The engine {0} does not know the letters of this text: choose another one.": "Движок {0} не знает букв этого текста: выберите другой.",
   "The speech engine gave no sound for this part: “{0}”.": "Движок речи не дал звука для этой части: «{0}».",
-  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "Прослушиваются только первые {0} мин видео: дальше субтитров нет."
+  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "Прослушиваются только первые {0} мин видео: дальше субтитров нет.",
+  "Another checkpoint can draw what the picture’s own is bad at, such as hands. The checkpoint chosen in Generate stays as it is": "Другой чекпоинт может нарисовать то, что плохо даётся чекпоинту картинки, например руки. Чекпоинт, выбранный в «Генерации», не меняется",
+  "Checkpoint for this repair": "Чекпоинт для этой правки",
+  "Describe only what is in the spot, not the whole picture. The negative is that of the picture, the settings are those {0} is made for.": "Опишите только то, что в этом месте, а не всю картинку. Негатив берётся от картинки, настройки те, на которые рассчитан {0}.",
+  "Left out, made for another kind of model than the checkpoint of this repair: {0}.": "Не применены, сделаны для другого вида моделей, чем чекпоинт этой правки: {0}.",
+  "Left out: made for {0}, the checkpoint of this repair is {1}.": "Не применяются: сделаны для {0}, а чекпоинт этой правки {1}.",
+  "The picture’s own": "Свой у картинки",
+  "The picture’s own: {0}": "Свой у картинки: {0}",
+  "The checkpoint {0} is not here: choose another for this repair.": "Чекпоинта {0} здесь нет: выберите другой для этой правки."
  }
 }

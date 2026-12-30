@@ -409,6 +409,8 @@ export const api = {
     face_box?: Box
     /** A mask from /fix/mask, as it came. */
     mask?: string
+    /** Another checkpoint than the picture's own, for this repair alone. */
+    model?: string
   }) => post<{ job: Job }>('/fix/repaint', body),
   /** A mask of a thing on a picked picture: by clicks on it (SAM) or by what the host's detectors find. */
   mask: (body: { id: string; points?: { x: number; y: number; on: boolean }[]; find?: Finds }) =>
