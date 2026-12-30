@@ -3307,7 +3307,7 @@
   "A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next": "Новое видео рядом с этим, больше и чётче: {0} добавляет детали по кадрам, сохраняя их согласованность",
   "How many times larger": "Во сколько раз больше",
   "The video upscaler {0} needs its VAE, named seedvr2, in the vae folder.": "Апскейлеру видео {0} нужен его VAE с seedvr2 в имени, в папке vae.",
-  "There is no model to enlarge films with here: put SeedVR2 in the diffusion models folder, with its VAE.": "Здесь нет модели для увеличения видео. Поместите SeedVR2 и её VAE в папку диффузионных моделей.",
+  "There is no model to enlarge films with here: put SeedVR2 or RelayVSR in the diffusion models folder, with its VAE.": "Здесь нет модели для увеличения видео. Поместите SeedVR2 или RelayVSR в папку диффузионных моделей, а её VAE в папку vae.",
   "There is no model yet": "Модели пока нет",
   "Motion from": "Движения из",
   "Motion has unsaved painting": "В «Движении» есть несохранённая роспись",
@@ -7025,6 +7025,13 @@
   "Pictures of 2048 × 2048 in 6 steps, also from up to three reference images. The licence does not cover the EU, the UK, South Korea and the USA.": "Картинки 2048 × 2048 за 6 шагов, в том числе по референсам, до трёх сразу. Лицензия не действует в ЕС, Великобритании, Южной Корее и США.",
   "Same architecture as the video model in use, but another family: it will load, the result is not guaranteed.": "Та же архитектура, что у выбранной видеомодели, но другое семейство: загрузится, результат не гарантирован.",
   "This model makes one picture at a time.": "Эта модель делает по одной картинке за раз.",
-  "Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image and MiniMax H3 Image for now, not on {0}.": "Области кадра пока работают на SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image и MiniMax H3 Image, но не на {0}."
+  "Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image and MiniMax H3 Image for now, not on {0}.": "Области кадра пока работают на SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image и MiniMax H3 Image, но не на {0}.",
+  "Enlarge a video ×2": "Увеличить видео ×2",
+  "Enlarge a video ×4": "Увеличить видео ×4",
+  "For Video › Enlarge video: every frame twice as large and sharper, without flicker between frames.": "Для «Видео › Увеличить видео»: каждый кадр вдвое крупнее и чётче, без мерцания между кадрами.",
+  "For Video › Enlarge video: small videos four times as large.": "Для «Видео › Увеличить видео»: маленькие видео становятся вчетверо крупнее.",
+  "Model that enlarges the video": "Модель для увеличения видео",
+  "The only scale this model knows": "Эта модель увеличивает только во столько раз",
+  "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "Апскейлеру видео {0} нужен его декодер relayvsr_flash_vae_x{1}_fp32.safetensors в папке vae."
  }
 }

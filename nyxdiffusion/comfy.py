@@ -3154,8 +3154,9 @@ class ComfyHost(Host):
         return {"cover": cover, "lora": "", "loras": own.told(), "frames": int(frames.shape[0]), "sound": heard is not None}
 
     def video_upscalers(self):
-        # type: () -> Dict[str, str]
-        """The diffusion models that are SeedVR2 (by their tensors), as {name: "seedvr2"}."""
+        # type: () -> Dict[str, int]
+        """The diffusion models that enlarge films, by their tensors, as {name: the one factor it
+        knows}: 0 for SeedVR2, which takes any scale, 2 or 4 for RelayVSR."""
         try:
             import folder_paths
         except Exception:
@@ -3166,19 +3167,87 @@ class ComfyHost(Host):
                 header = tensors_of(folder_paths.get_full_path("diffusion_models", name) or "")
             except Exception:  # not a .safetensors file, or not one whose header can be read
                 continue
-            if video.is_upscaler(header):
-                found[name] = "seedvr2"
+            factor = video.upscaler_factor(header)
+            if factor or video.is_upscaler(header):
+                found[name] = factor
         return found
 
     def upscale_video(self, request, source, path, stopped):
         # type: (Dict[str, Any], str, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
-        """A film enlarged by SeedVR2 as ComfyUI's own blueprint "Upscale Video (SeedVR2)" does it:
+        """A film enlarged by RelayVSR (_relayed_video), or by SeedVR2 as ComfyUI's own blueprint "Upscale Video (SeedVR2)" does it:
         the frames resized (Lanczos), padded, encoded in tiles, sampled one step in chunks of time
         the free memory allows, decoded in tiles, cropped back; the film's sound kept."""
         def work():
-            return self._upscaled_video(request, source, path)
+            return (self._relayed_video if request.get("factor") else self._upscaled_video)(request, source, path)
 
         return self._on_queue(lambda: self._told_plainly(work), stopped)
+
+    def _upscaler_parts(self, name, decoder):
+        # type: (str, str) -> Tuple[Any, Any]
+        """(model, vae) of a video upscaler, kept for the next film."""
+        import nodes
+
+        with self._lock:
+            loaded = self._video
+        if loaded is None or loaded[0] != "upscale:" + name:
+            self._video = None
+            self._loaded = None
+            self._let_go_of_seconds()
+            self._sound = None
+            self._mesh = None
+            vae = nodes.VAELoader().load_vae(decoder)[0]
+            model = nodes.UNETLoader().load_unet(name, "default")[0]
+            loaded = ("upscale:" + name, model, None, vae, None)
+            with self._lock:
+                self._video = loaded
+        return loaded[1], loaded[3]
+
+    def _relayed_video(self, request, source, path):
+        """A film enlarged by RelayVSR as ComfyUI's template "Video Upscale: RelayVSR 2x" does it:
+        every 15th frame goes through the model in one step, and its decoder makes each frame from
+        the small one and the two made ones around it."""
+        import comfy.model_management
+        import comfy.utils
+        import folder_paths
+        import nodes
+        from comfy_api.latest import InputImpl
+        from comfy_extras import nodes_video, nodes_wan
+        from PIL import Image
+
+        def out(made):
+            return getattr(made, "result", made)
+
+        name, factor = request["model"], int(request["factor"])
+        width, height = int(request["width"]), int(request["height"])
+        film = InputImpl.VideoFromFile(source)
+        commit.enough(sum(commit.pictures(*size, film.get_frame_count()) for size in (film.get_dimensions(), (width, height))))
+        decoder = next((one for one in sorted(_files("vae"), key=str.lower)
+                        if video.is_relay_decoder(tensors_of(folder_paths.get_full_path("vae", one) or ""), factor)), None)
+        if decoder is None:
+            raise RuntimeError("The video upscaler %s needs its decoder, relayvsr_flash_vae_x%d_fp32.safetensors, in the vae folder." % (name, factor))
+        model, vae = self._upscaler_parts(name, decoder)
+        film = film.get_components()
+        images, sound, fps = film.images[..., :3], film.audio, float(film.frame_rate)
+        del film
+        if (images.shape[2], images.shape[1]) != (width // factor, height // factor):
+            images = comfy.utils.common_upscale(images.movedim(-1, 1), width // factor, height // factor, "lanczos", "disabled").movedim(1, -1).clamp_(0, 1)
+        positive, latent = out(nodes_wan.RelayVSRConditioning.execute(model, images))[:2]
+        latent = nodes.common_ksampler(model, int(request["seed"]), 1, 1.0, "euler", "simple", positive, positive, latent)[0]
+        comfy.model_management.throw_exception_if_processing_interrupted()
+
+        def drawn(done, total, *_given, **_named):
+            self._part = min(1.0, done / float(max(1, total)))
+
+        theirs = comfy.utils.PROGRESS_BAR_HOOK
+        comfy.utils.set_progress_bar_global_hook(drawn)  # the decoder counts its frames
+        try:
+            images = out(nodes_wan.VSRDecode.execute(vae, latent, images))[0]
+        finally:
+            comfy.utils.set_progress_bar_global_hook(theirs)
+            self._part = 0.0
+        out(nodes_video.CreateVideo.execute(images, fps, audio=sound))[0].save_to(path)
+        cover = Image.fromarray((images[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
+        return {"cover": cover, "frames": int(images.shape[0]), "sound": sound is not None}
 
     def _upscaled_video(self, request, source, path):
         import comfy.model_management
@@ -3196,23 +3265,10 @@ class ComfyHost(Host):
         given, enlarged = (commit.pictures(*size, film.get_frame_count()) for size in (film.get_dimensions(), (width, height)))
         # Resized beside the film itself; then the resized, the padded and what is being made of them.
         commit.enough(max(given + 2 * enlarged, 3 * enlarged))
-        with self._lock:
-            loaded = self._video
-        if loaded is None or loaded[0] != "upscale:" + name:
-            self._video = None
-            self._loaded = None
-            self._let_go_of_seconds()
-            self._sound = None
-            self._mesh = None
-            found = part_named(_files("vae"), ("seedvr2",))
-            if found is None:
-                raise RuntimeError("The video upscaler %s needs its VAE, named seedvr2, in the vae folder." % name)
-            vae = nodes.VAELoader().load_vae(found)[0]
-            model = nodes.UNETLoader().load_unet(name, "default")[0]
-            loaded = ("upscale:" + name, model, None, vae, None)
-            with self._lock:
-                self._video = loaded
-        model, vae = loaded[1], loaded[3]
+        found = part_named(_files("vae"), ("seedvr2",))
+        if found is None:
+            raise RuntimeError("The video upscaler %s needs its VAE, named seedvr2, in the vae folder." % name)
+        model, vae = self._upscaler_parts(name, found)
         film = film.get_components()
         count, sound, fps = int(film.images.shape[0]), film.audio, float(film.frame_rate)
         resized = comfy.utils.common_upscale(film.images.movedim(-1, 1), width, height, "lanczos", "disabled").movedim(1, -1)

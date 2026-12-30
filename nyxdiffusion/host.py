@@ -420,15 +420,16 @@ class Host(object):
         raise RuntimeError("Videos are made only in ComfyUI and NyxDiffusion's own app.")
 
     def video_upscalers(self):
-        # type: () -> Dict[str, str]
-        """The models that enlarge films keeping them steady from frame to frame (SeedVR2), as
-        {name: kind}; none on a host without ComfyUI's core."""
+        # type: () -> Dict[str, int]
+        """The models that enlarge films keeping them steady from frame to frame, as {name: factor}:
+        0 for one that takes any scale (SeedVR2), else the only one it knows (RelayVSR); none on a
+        host without ComfyUI's core."""
         return {}
 
     def upscale_video(self, request, source, path, stopped):
         # type: (Dict[str, Any], str, str, Callable[[], bool]) -> Optional[Dict[str, Any]]
-        """The film at `source` enlarged to request's width and height by its model, written to
-        `path` as an .mp4 with the film's own sound: {"cover", "frames", "sound"}; None when it
+        """The film at `source` enlarged to request's width and height by its model (request's
+        "factor": the only one it knows, or 0), written to `path` as an .mp4 with the film's own sound: {"cover", "frames", "sound"}; None when it
         was stopped."""
         raise RuntimeError("Videos are enlarged only in ComfyUI and NyxDiffusion's own app.")
 
@@ -917,7 +918,7 @@ class FakeHost(Host):
                    if video.FAMILIES[request["family"]].get("pair") else {})}
 
     def video_upscalers(self):
-        return {"fake-seedvr2.safetensors": "seedvr2"} if self.films else {}
+        return {"fake-seedvr2.safetensors": 0, "fake-relayvsr-x4.safetensors": 4} if self.films else {}
 
     def upscale_video(self, request, source, path, stopped):
         # The fake host's enlarging: each frame resized, the sound left out.

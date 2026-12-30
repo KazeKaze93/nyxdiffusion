@@ -480,6 +480,44 @@ class RequestTest(unittest.TestCase):
         self.assertFalse(video.is_upscaler(H3))
         self.assertFalse(video.is_upscaler([]))
 
+    def relay(self, width, **more):
+        return dict({"patch_embedding.weight": {"shape": [3072, 48, 1, 2, 2]}, "head.modulation": {"shape": [1, 2, 3072]},
+                     "lq_proj_in.conv1.weight": {"shape": [768, width, 1, 1]}}, **more)
+
+    def test_relayvsr_is_told_with_its_one_factor(self):
+        """[VIDEO-140] RelayVSR has the tensors of Wan 2.2 5B besides its own: it enlarges films by one factor and makes none."""
+        for width, factor in ((192, 2), (768, 4)):
+            header = self.relay(width)
+            self.assertEqual(video.upscaler_factor(header), factor)
+            self.assertEqual(video.upscaler_factor(dict(("model.diffusion_model." + name, about) for name, about in header.items())), factor)
+            self.assertIsNone(video.family_of_names(header))
+            self.assertEqual(video.not_yet("relayvsr_x2.safetensors", header), "")
+        plain = self.relay(192)
+        del plain["lq_proj_in.conv1.weight"]
+        self.assertEqual((video.upscaler_factor(plain), video.family_of_names(plain)), (0, "wan22_5b"))
+        self.assertEqual([video.upscaler_factor(one) for one in ({}, {"lq_proj_in.conv1.weight": {"shape": []}}, {"lq_proj_in.conv1.weight": "x"})], [0, 0, 0])
+
+    def test_relayvsr_decoder_is_told_by_its_metadata(self):
+        """[VIDEO-141] The decoders of x2 and x4 have the same tensors: the metadata says which it is, never the name."""
+        made = {"lr_encoder.layers.0.weight": {"shape": [64, 3, 3, 3]}, "__metadata__": {"config": '{"upscale_factor": 2}'}}
+        self.assertEqual([video.is_relay_decoder(made, factor) for factor in (2, 4)], [True, False])
+        for wrong in ({}, {"config": "{}"}, {"config": "no json"}, {"config": "[]"}, {"config": '{"upscale_factor": null}'}, None):
+            self.assertFalse(video.is_relay_decoder(dict(made, __metadata__=wrong), 2), wrong)
+        self.assertFalse(video.is_relay_decoder({"__metadata__": made["__metadata__"]}, 2))
+
+    def test_sizes_of_a_model_with_one_factor(self):
+        """[VIDEO-142] Never past the longest side: a larger film is made smaller first, by whole pixels of the small one."""
+        self.assertEqual(video.enlarged_by_own(768, 768, 2), (1536, 1536, 2.0))
+        self.assertEqual(video.enlarged_by_own(333, 201, 2), (666, 402, 2.0))
+        self.assertEqual(video.enlarged_by_own(960, 540, 4), (3840, 2160, 4.0))
+        self.assertEqual(video.enlarged_by_own(1920, 1088, 2), (3840, 2176, 2.0))
+        self.assertEqual(video.enlarged_by_own(1344, 768, 4), (3840, 2192, 2.857))
+        for size in ((5000, 10), (1, 1), (0, 0), (4097, 4095)):
+            for factor in (2, 4):
+                width, height, scale = video.enlarged_by_own(*size, factor)
+                self.assertTrue(0 < width <= 3840 and 0 < height <= 3840 and not width % factor and not height % factor, (size, width, height))
+                self.assertLessEqual(scale, factor)
+
     def test_defaults_of_the_family_and_of_the_fast_lora(self):
         usual = video.clean({"prompt": "x"}, "minimax_h3", seed=1)
         self.assertEqual((usual["width"], usual["height"], usual["seconds"], usual["steps"]), (1344, 768, 5.0, 20))
@@ -498,8 +536,9 @@ class RequestTest(unittest.TestCase):
         self.assertTrue(all(size["width"] % 32 == 0 and size["height"] % 32 == 0 for size in made["sizes"]))
         self.assertEqual(video.options({}, {})["models"], [])
         self.assertEqual(video.options({}, {})["upscalers"], [])
-        made = video.options({}, {}, {"b.safetensors": "seedvr2", "A.safetensors": "seedvr2"})
-        self.assertEqual((made["upscalers"], made["enlarge"]), (["A.safetensors", "b.safetensors"], [1.5, 2.0, 3.0, 4.0]))
+        made = video.options({}, {}, {"b.safetensors": 0, "A.safetensors": 0, "a-relay.safetensors": 2})
+        self.assertEqual((made["upscalers"], made["enlarge"]), (["A.safetensors", "b.safetensors", "a-relay.safetensors"], [1.5, 2.0, 3.0, 4.0]))
+        self.assertEqual(made["enlarge_own"], {"a-relay.safetensors": [2.0]})
         self.assertEqual((made["smoothers"], made["smooth"]), ([], [2, 3, 4]))
         made = video.options({}, {}, (), (), ["rife.safetensors", "Film.safetensors"])
         self.assertEqual(made["smoothers"], ["Film.safetensors", "rife.safetensors"])
@@ -1136,7 +1175,7 @@ class RoutesTest(unittest.TestCase):
     def test_a_film_enlarged(self):
         host = FakeHost()
         works = self.works(host)
-        self.assertEqual(works.video_options()["upscalers"], ["fake-seedvr2.safetensors"])
+        self.assertEqual(works.video_options()["upscalers"], ["fake-seedvr2.safetensors", "fake-relayvsr-x4.safetensors"])
         red = works.library.add(Image.new("RGB", (64, 64), (220, 0, 0)), {"prompt": "red"}, "pictures")["id"]
         status, answer = works.answer_video({"prompt": "a red square", "model": "fake-video.safetensors", "count": 1, "seed": 9,
                                              "seconds": 1, "width": 512, "height": 384, "first": red, "fast": True})
@@ -1167,6 +1206,12 @@ class RoutesTest(unittest.TestCase):
         job = self.wait(works, answer["job"]["id"])
         self.assertEqual((job.request["model"], job.request["seed"]), ("fake-seedvr2.safetensors", 9))
         self.assertEqual(works.library.get(job.pictures[0])["params"]["enlarged"]["scale"], 4.0)
+        # A model that knows one factor alone makes it so, whatever was asked.
+        status, answer = works.answer_video_upscale({"id": film["id"], "scale": 1.5, "model": "fake-relayvsr-x4.safetensors"})
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual((job.state, job.request["factor"], job.request["scale"]), ("done", 4, 4.0))
+        larger = works.library.get(job.pictures[0])
+        self.assertEqual((larger["width"], larger["height"], larger["params"]["enlarged"]["model"]), (256, 256, "fake-relayvsr-x4.safetensors"))
         host.films = False
         status, refused = works.answer_video_upscale({"id": film["id"]})
         self.assertEqual(status, 400)
