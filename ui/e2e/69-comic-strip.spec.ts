@@ -1051,15 +1051,15 @@ test('[LETTER-044] a new comic named and a picture put on its page at once: the 
   })
   await layout(page, 'Two columns').click()
   await strip(page).getByRole('button', { name: /^Comic: / }).click()
-  await page.getByRole('textbox', { name: 'Name of a new comic' }).fill('Quick')
+  await page.getByRole('textbox', { name: 'Name of a new comic' }).fill('Quick start')
   await page.keyboard.press('Enter')
   await page.locator('#cl-pictures-body').getByRole('button', { name: /^seed / }).first().click()
-  await expect(strip(page).getByRole('button', { name: 'Comic: Quick' })).toBeVisible()
+  await expect(strip(page).getByRole('button', { name: 'Comic: Quick_start' })).toBeVisible()
   await page.waitForTimeout(3000) // for what would come late to come
   await expect(filled(page)).toHaveCount(1)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
   await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
-  expect([await saved(page, 'Quick'), await saved(page, 'comic')]).toEqual([[1], before])
+  expect([await saved(page, 'Quick_start'), await saved(page, 'comic')]).toEqual([[1], before])
 })
 
 /** A change of a comic that the server has done, and whose answer the page does not live to hear. */
