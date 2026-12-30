@@ -216,5 +216,22 @@ class GuideTest(unittest.TestCase):
         self.assertEqual(self.guide.attend(1, 2, 3), {})
 
 
+class RawTest(unittest.TestCase):
+    """[MODEL-202] Krea 2 Raw as a set of its own: the encoder and the VAE of Turbo's set, its own steps and CFG by its name."""
+
+    def test_the_set_brings_only_the_model_beside_what_turbo_has(self):
+        import json
+
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "server", "src", "kits.json"), encoding="utf-8") as handle:
+            kits = dict((kit["id"], kit["files"]) for kit in json.load(handle))
+        shared = [one for one in kits["krea-raw"] if one in kits["krea"]]
+        self.assertEqual([one["folder"] for one in shared], ["text_encoders", "vae"])
+        own = [one["path"].split("/")[-1] for one in kits["krea-raw"] if one not in shared]
+        self.assertEqual(own, ["krea2_raw_int8_convrot.safetensors"])
+        for name, steps, cfg in ((own[0], 52, 4.5), ("Krea-2-Raw-bf16.safetensors", 52, 4.5), ("krea2_turbo_int8.safetensors", 8, 1.0), ("krea2_drawn.safetensors", 8, 1.0)):
+            made = comfy.made_for(name, "krea2")
+            self.assertEqual((made["steps"], made["cfg"]), (steps, cfg), name)
+
+
 if __name__ == "__main__":
     unittest.main()
