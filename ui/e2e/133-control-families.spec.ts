@@ -39,7 +39,7 @@ async function stand(page: Page, family: string, without: string[] = []) {
 async function add(page: Page) {
   await panel(page).getByRole('button', { name: 'Add a ControlNet' }).click()
   await page.getByRole('radio', { name: 'Reference images' }).click()
-  await page.getByRole('button', { name: 'family card: press to choose it' }).click()
+  await page.getByRole('button', { name: 'family card: press to choose it' }).first().click()
   await expect(page.getByText(/^ControlNet 1 · /)).toBeVisible()
 }
 
@@ -57,15 +57,16 @@ test('[CN-017] a family is offered its own ControlNet and its kinds alone, and t
   await kinds.click()
   await expect(page.getByRole('option')).toHaveText(['Pose', 'Edges']) // surfaces: only a file for SDXL knows them
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toContainText(NET)
+  await expect(page.locator('main').getByRole('combobox', { name: 'Model', exact: true })).toContainText(NET)
   await expect(page.getByRole('button', { name: 'Choose a mask' })).toBeVisible()
+  await panel(page).getByLabel('Prompt', { exact: true }).fill('a lamp')
   const sent = page.waitForRequest((one) => one.method() === 'POST' && one.url().endsWith('/nyxdiffusion/sheet'))
   await page.route('**/nyxdiffusion/sheet', (route) => route.fulfill({ status: 409, json: { error: 'Not now.' } }))
   await panel(page).getByRole('button', { name: /^Generate/ }).click()
   expect((await sent).postDataJSON().request.controls).toMatchObject([{ type: 'pose', model: NET }])
 
   // The file of another family stops the run and says for which it is.
-  await choose(page, page.getByRole('combobox', { name: 'Model', exact: true }), /^fake-union/)
+  await choose(page, page.locator('main').getByRole('combobox', { name: 'Model', exact: true }), /^fake-union/)
   await expect(page.getByText('This model is for SDXL, the checkpoint is Z-Image.')).toBeVisible()
   await expect(panel(page)).toContainText('ControlNet 1: its model is for SDXL, the checkpoint is Z-Image. Choose another ControlNet model.')
   expect(now.family).toBe('zimage')
