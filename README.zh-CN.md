@@ -14,7 +14,7 @@
 
 它是一个 Windows 桌面应用，带自己的引擎：一份固定版本的 ComfyUI 核心作为库运行，没有节点图，也不加载节点包。
 
-它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image、FLUX.1、Chroma、FLUX.2 klein、FLUX.3 klein、Qwen-Image、Qwen-Image 2.1、Krea 2、MiniMax H3 Image、MOSS-Image 和 Ming-Image。
+它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image、FLUX.1、Chroma、FLUX.2 klein、FLUX.3 klein、Qwen-Image、Qwen-Image 2.1、Krea 2、MiniMax H3 Image、MOSS-Image、ERNIE-Image 和 Ming-Image。
 
 ![三步完成：一批草稿，挑中几张，挑中的一张做高清修复，再加上文字](docs/images/hero.jpg)
 
@@ -85,11 +85,11 @@
 |---|---|
 | 系统 | Windows 10 或 11，64 位。Linux x64（glibc、WebKitGTK 4.1，Ubuntu 22.04 或更新）：安装包尚未在真实机器上测试，见[安装](#安装)。没有 macOS 应用 |
 | 显卡 | NVIDIA，GTX 16xx / RTX 20xx 或更新（CUDA 13 已不支持 GTX 10xx 及更早的显卡）。暂不支持 AMD 和 Intel 显卡。没有 NVIDIA 显卡时全部由处理器运行，速度较慢：在 12 核 Ryzen 9 9900X 上，一张 SD 1.5 图片（512 × 512，20 步）约 50 秒，一张 SDXL 图片（832 × 1216，25 步）约 6 分钟 |
-| 显存 | SD 1.5 约 4 GB，SDXL 约 8 GB；Anima、Z-Image、FLUX.1、Chroma、FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1 和 MOSS-Image 最好有 12 GB 或更多，Krea 2、Qwen-Image 和 MiniMax H3 Image 需要 16 GB（后两者还需要 32 GB 内存），用它们的 `.gguf` 文件可以更少 |
+| 显存 | SD 1.5 约 4 GB，SDXL 约 8 GB；Anima、Z-Image、FLUX.1、Chroma、FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1、MOSS-Image 和 ERNIE-Image 最好有 12 GB 或更多，Krea 2、Qwen-Image 和 MiniMax H3 Image 需要 16 GB（后两者还需要 32 GB 内存），用它们的 `.gguf` 文件可以更少 |
 | 驱动 | NVIDIA 580 分支或更新的驱动；仅用处理器时不需要 |
 | 内存 | 16 GB；较大的模型最好 32 GB。用处理器运行时，SDXL 最多占用 34 GB，SD 1.5 最多 10 GB：内存不足时请用 SD 1.5 |
 | 磁盘 | 程序旁约 5 GB：程序本身约 150 MB，它自己的 Python 约 4.5 GB。模型在原处读取，不会复制 |
-| 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image、FLUX.1（dev、schnell、Krea dev）、Chroma、FLUX.2 klein 4B 与 9B、FLUX.3 klein、Qwen-Image（第一版和 2512）、Qwen-Image 2.1、Krea 2、MiniMax H3 Image、MOSS-Image 和 Ming-Image，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
+| 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image、FLUX.1（dev、schnell、Krea dev）、Chroma、FLUX.2 klein 4B 与 9B、FLUX.3 klein、Qwen-Image（第一版和 2512）、Qwen-Image 2.1、Krea 2、MiniMax H3 Image、MOSS-Image、ERNIE-Image（Turbo 和 base）和 Ming-Image，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
 | Python | 不需要事先安装。应用第一次启动时会安装自己的 Python 3.12，所有包都是测试过的版本 |
 | Node.js | 不需要。页面以构建好的形式发布 |
 | 可选 | 模型的 `ultralytics` 文件夹中的检测模型（YOLO），用于高清修复中的细节修复。文字工具的检测模型，没有它们时只凭外观查找文字。磁盘上的 WD 打标器，用于从图片读取标签和检查分区 |
@@ -170,8 +170,8 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 - **批次**：`批次数` 和 `每批数量` 在按钮上方，与 A1111 相同：前者是运行几次，后者是每次几张，每张都与其种子单独生成时相同；显存不足时会减半重试。
 - **第二个模型**：混入第一个，或作为 refiner 接手最后几步。
-- **采样选项**，默认全部关闭：SAG、PAG、FreSca、APG、TCFG、Perp-Neg、Detail Daemon、NAG（CFG 1 的 FLUX.2 klein）、跳层引导（Anima、Z-Image、FLUX.1 dev、Chroma、FLUX.2 klein、Krea 2、MOSS-Image）；CFG Rescale、Dynamic Thresholding、AutomaticCFG、Skimmed CFG；Deep Shrink、HyperTile、FreeU；Cutoff；Skip late CFG、DeepCache、EasyCache、LazyCache 和 Spectrum。模型不支持的不会提供。
-- Clip skip、自选 VAE、Anima、Z-Image、FLUX.1、Chroma、FLUX.3 klein、Qwen-Image、Krea 2 与 MOSS-Image 的 Shift，FLUX.1 dev 与 Krea dev 的 Distilled CFG，以及文件中没有注明的 v-pred。
+- **采样选项**，默认全部关闭：SAG、PAG、FreSca、APG、TCFG、Perp-Neg、Detail Daemon、NAG（CFG 1 的 FLUX.2 klein）、跳层引导（Anima、Z-Image、FLUX.1 dev、Chroma、FLUX.2 klein、Krea 2、MOSS-Image、ERNIE-Image）；CFG Rescale、Dynamic Thresholding、AutomaticCFG、Skimmed CFG；Deep Shrink、HyperTile、FreeU；Cutoff；Skip late CFG、DeepCache、EasyCache、LazyCache 和 Spectrum。模型不支持的不会提供。
+- Clip skip、自选 VAE、Anima、Z-Image、FLUX.1、Chroma、FLUX.3 klein、Qwen-Image、Krea 2、MOSS-Image 与 ERNIE-Image 的 Shift，FLUX.1 dev 与 Krea dev 的 Distilled CFG，以及文件中没有注明的 v-pred。
 - 生成过程中，图块会显示每一步的画面。`跳过这张` 可放弃不满意的一张，本批其余图片继续生成。Hires fix 和 ADetailer 会标出正在处理的位置。将鼠标横向移过成品图片可回放其步骤，关闭应用前一直保留。两项都可在设置的 `实时预览` 中关闭。
 - `生成一半时显示图片` 在步数过半时显示图片，并在后台完成。`Turbo（TensorRT）` 为每组大模型、LoRA 和尺寸构建一次引擎，此后每步约快 45%。
 - `透明背景`（LayerDiffuse，仅 SDXL）需要模型的 `layer_model` 文件夹中有 `layer_xl_transparent_attn.safetensors` 和 `vae_transparent_decoder.safetensors`。
@@ -218,6 +218,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
   | Qwen-Image 2.1 | `qwen3vl_8b...` | `qwen_image_2.1_vae...` | 25 步，CFG 1，`euler`，`simple`；文件名含 `turbo` 时：8 步 |
   | Krea 2（Turbo、Raw） | `qwen3vl_4b...` | `qwen_image_vae...` | 8 步，CFG 1，`euler`，`simple`；文件名含 `raw` 时：52 步，CFG 4.5 |
   | MOSS-Image（SFT、Base） | `qwen3.5_9b...` | `flux2-vae...` | 25 步，CFG 2.5，`er_sde`，`simple`，并在前一半步数里从负面提示词的计算中略去第 22 块，与其模板一致；文件名含 `turbo` 或 `8step` 时：8 步，CFG 1，`euler`；含 `4step` 时：4 步 |
+  | ERNIE-Image（Turbo） | `ministral-3-3b...` | `flux2-vae...` | 8 步，CFG 1，`euler`，`simple`；base（文件名含 `ernie-image` 而不含 `turbo`）：20 步，CFG 4，作者建议 50 步 |
   | MiniMax H3 Image | `qwen3vl_32b_minimax...` | `minimax_h3_image_vae...` | 2048 × 2048，6 步，CFG 1，`euler`，`simple`，与其模板一致 |
   | Ming-Image（Design） | `ling_mini...` | `ming_image_vae...` | 12 步，CFG 1，`euler`，`simple`；按图片尺寸偏移流，与其模板一致 |
 
@@ -227,6 +228,12 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
   FLUX.1 dev 和 Krea dev 的内部结构一样，因此靠文件名认出 Krea：文件叫别的名字时，自己设好 Distilled CFG 和步数，再按“将表单设置保存为”存给它。CFG 为 1 时负面提示词不起作用，表单会说明。NF4（bitsandbytes）文件，以及 Fill、Canny、Depth 和 Redux 会被认出并说明，但不能运行。
 - **GGUF 模型。** 这些系列的模型也可以是 `diffusion_models` 中量化的 `.gguf` 文件（Q8_0、Q4_K 等），同样由文件头判断系列，文本编码器和 VAE 也相同。它由 city96 的 ComfyUI-GGUF 加载：表单会提供安装这个加载器（约 1 MB，装到 `Engine/gguf`），装好后 GGUF 模型就会出现在列表中。在 NVIDIA 显卡上，只要显存放得下，程序就把这种模型连同 LoRA 一起以解包后的形式保留在显存中，此时出图速度与 bf16 文件相近；放不下时，Q4_K 一类的文件每步耗时更长。如果模型有 int8 文件，它比任何 GGUF 都快。因此，在磁盘空间或内存不足，或没有 int8、fp8 文件时，才值得选用 GGUF。`视频` 页面同样可以使用其系列的 `.gguf` 文件，包括 Wan 2.2 14B 的两个文件。
+- **其他系列的模型。** 上表没有、但 ComfyUI 认得的图片模型（Stable Diffusion 3.5、Lumina Image 2.0、HiDream、HunyuanImage 2.1、OmniGen2、AuraFlow 等）也会列出，表单会说明这里没有试过。由哪个文本编码器读取提示词、需要哪个 VAE，都是向 ComfyUI 自己的代码询问的，再到你的文件夹里查找。找到了什么、缺少什么，都显示在模型下方，也可以在那里另选文件，文本编码器最多四个。所选文件与该模型的设置一起保存。其中两个在 16 GB 上以 1024 实际运行过：Lumina Image 2.0（30 步）约 18 秒，Stable Diffusion 3.5 Medium 约 11 秒，高清修复和 LoRA 可用，显存只剩 12 GB 时也能运行。不含该模型任何层的 LoRA 会被拒绝。
+
+  - 表单从稳妥的数值开始：1024 × 1024，30 步，CFG 4，`euler`，`simple`；文件名含 `turbo`、`schnell`、`lightning`、`distill`、`fast` 等时：8 步，CFG 1。请自行调整，再按“将表单设置保存为”。
+  - 它按提示词出图，支持 ComfyUI 能读取的 LoRA 格式，图片可用高清修复。ControlNet、分区提示词、参考图、采样选项、ADetailer 以及修复工具对它关闭。
+  - 不可能匹配的文本编码器或 VAE 会在加载前被拒绝，并给出文件名。
+  - 这类模型中不按文字出图的文件（视频、声音、3D、仅用于编辑或重绘、放大）会在列表下方注明用途。这些系列的 GGUF 文件不会列出。
 - **只用于编辑的模型**，放在 `diffusion_models`：它们按文字修改图片（Fix › Change 和 Light 的收尾），不会出现在作画的模型列表中。每个都按 ComfyUI 自带的对应工作流组装。
 
   | 模型 | 识别方式 | 旁边需要 | 运行参数 |
@@ -235,7 +242,9 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
   | FLUX.1 Kontext dev | FLUX.1 dev 的文件头加文件名中的 `kontext` | `text_encoders` 中的 `clip_l...` 和 `t5xxl...`，`vae` 中的 `ae` | 20 步，guidance 2.5（CFG 1），`euler`，`simple` |
   | IC-Light（`iclight_sd15_fc`；`iclight_sd15_fbc` 按背景照亮），只用于 Light 的完成 | 文件头 | `checkpoints` 中的一个 SD 1.5 大模型：图片本身的大模型若是 SD 1.5 就用它，否则用第一个 | 25 步，CFG 2，`dpmpp_2m_sde`，`karras`；先约 512×640，再放大 1.5 倍 |
 
-  Chroma 用自然的英文写提示词，也支持负面提示词，而且有负面提示词时效果更好：没有它，画面偏暗，文字也可能散乱。Chroma 系列中的 Chroma1-Radiance 和 Zeta-Chroma 会被识别，但不能运行。FLUX.1 的 LoRA 不适用于 Chroma，尽管其中大部分层对得上。
+  Chroma 用自然的英文写提示词，也支持负面提示词，而且有负面提示词时效果更好：没有它，画面偏暗，文字也可能散乱。Chroma 系列中的 Zeta-Chroma 会被识别，但不能运行；Chroma1-Radiance 在这里属于其他系列的模型（见上文），未试过。FLUX.1 的 LoRA 不适用于 Chroma，尽管其中大部分层对得上。
+
+  ERNIE-Image 用自然的英文或中文写提示词，也能写较长的文字。作者的流程会先用另一个 6.9 GB 的语言模型改写提示词，这里不这样做，所以请把想看到的内容都写进提示词。
 
   FLUX.3 klein 需要用自然的英文写出细节：描述太短，画面会很普通。FLUX.3 中只有 klein 能在这里出图；视频模型和提示词扩写模型（`pup`）会被识别，但不能运行。文件采用 FLUX Kommunity License，限制商业用途，在 Hugging Face 上接受许可后才能下载。为 base 制作的 LoRA 也能用在普通文件上。需要专用采样器的 LoRA（PDD）会被拒绝并说明原因。
 
@@ -272,7 +281,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 | Anima | 参考图的轮廓，配 Anima 的控制补丁 | Anima 的 IP-Adapter 配 SigLIP2 | 不提供 | 不提供 |
 | FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1 和 MiniMax H3 Image | 不提供 | 模型自己读取图片 | 模型自己读取面部 | 不提供 |
 | Krea 2 | DWPose 配 LoRA `krea2_turbo_openpose_controlnet` | LoRA `krea2_identity_edit_v2_r64` | 同一个 LoRA，给它面部 | 不提供 |
-| Z-Image、FLUX.1、Chroma、Qwen-Image 和 MOSS-Image | 不提供 | 不提供 | 不提供 | 不提供 |
+| Z-Image、FLUX.1、Chroma、Qwen-Image、MOSS-Image 和 ERNIE-Image | 不提供 | 不提供 | 不提供 | 不提供 |
 
 模型做不到的不会提供，页面会说明每张参考图是靠什么来跟随的。不会下载任何东西：模型必须已在磁盘上。需要哪些文件、放在哪里、每种组合试下来的效果，见 [docs/REFERENCES.md](docs/REFERENCES.md)（英文）。
 
@@ -297,7 +306,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 在 RTX 5080（16 GB）上以 1024 试过：Z-Image Turbo 9–17 秒，Anima 19–48 秒，FLUX.1 dev 20–33 秒，MOSS-Image 23–28 秒，Qwen-Image 2512（20 步）87–103 秒，Qwen-Image 2.1 15–33 秒。Z-Image 和 Qwen-Image 2.1 在显存只剩 12 GB 时也能出图。边缘也会保留引导图中的文字：在 MOSS-Image 和 Qwen-Image 上，招牌仍是原来的字，而深度则由提示词决定文字。InstantX 的 Qwen-Image 文件是为初版制作的，在 2512 上几乎不起作用。
 
-Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klein、Chroma、Ming-Image 和 MiniMax H3 Image 没有人发布过 ControlNet，页面会说明这一点。MiniMax H3 的 ControlNet 是为视频模型制作的。
+Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klein、Chroma、ERNIE-Image、Ming-Image 和 MiniMax H3 Image 没有人发布过 ControlNet，页面会说明这一点。MiniMax H3 的 ControlNet 是为视频模型制作的。
 
 参考图中的 `二维码` 可由链接生成二维码。用二维码 ControlNet（QR Code Monster）时，试过的图片在 SD 1.5 上权重 1.1 起、在 SDXL 上权重 1.6 到 2 可以扫描。图片会说明二维码能否读出以及内容；`生成方式` 中的 `重新检查` 会再查一次，修复之后也可以。二维码的白边要保持明亮。
 
@@ -637,12 +646,12 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 ## 限制
 
 - 这里不能编辑样式包。
-- 参考图：没有风格参考；单独参考面部仅限 FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1 和 Krea 2；Z-Image、FLUX.1、Chroma、Qwen-Image 和 MOSS-Image 除 ControlNet 外不支持；MiniMax H3 Image 不支持姿势，用它或 Chroma 扩展画面时接缝明显；Krea 2 使用姿势时不能同时使用区域和其他参考图；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
-- 不组装以下模型：FLUX.2 dev、FLUX.1 的 Fill、Canny、Depth 和 Redux、Lumina Image 2.0、Qwen-Image-Layered。它们不会被列出。
+- 参考图：没有风格参考；单独参考面部仅限 FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1 和 Krea 2；Z-Image、FLUX.1、Chroma、Qwen-Image 和 MOSS-Image 除 ControlNet 外不支持，ERNIE-Image 则完全不支持；MiniMax H3 Image 不支持姿势，用它或 Chroma 扩展画面时接缝明显；Krea 2 使用姿势时不能同时使用区域和其他参考图；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
+- 不组装以下模型：FLUX.1 的 Fill、Canny、Depth 和 Redux、Qwen-Image-Layered。它们不会被列出。FLUX.2 dev 作为其他系列的模型列出：需要自己选择文本编码器，而且没有实际运行过。
 - 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V、VACE（不能重绘视频的局部））、Wan 2.2 14B、5B 和 S2V、Wan Animate 2、SCAIL-2、HunyuanVideo 1.5、LTX-Video 0.9.x、LTX-2.3 以及 LTX-2.5 distilled；不支持 LTX-2（19B）、完整版 LTX-2.5（dev）、初代 HunyuanVideo、Wan Fun 和 AnimateDiff。视频放大仅支持 SeedVR2 和 RelayVSR。
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
-- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.1 dev、schnell 和 Krea dev（fp8，16 GB 上 1024 尺寸每张约 19、6 和 17 秒；schnell 的 Q8_0 GGUF 也能出图；bf16 文件未试过）、Chroma1-HD（fp8 mixed，16 GB 上 1024 尺寸：每张约 25 秒，第一张约 50 秒，显存只剩 12 GB 时也不更慢；用 Flash LoRA 跑 8 步约 10 秒；Q4_K_S GGUF 也能出图，约 50 秒；Base、现成的 Flash 文件和 bf16 未试过）、FLUX.2 klein 4B 与 9B、FLUX.3 klein 及其 base（int8，16 GB 上 1024 尺寸：每张约 5 秒和 17 秒，第一张约 25 秒，一次编辑约 10 秒，显存只剩 12 GB 时也不会更慢；Q4_K_M GGUF 也能出图；bf16 和 fp8 文件未试过）、Qwen-Image 和 Qwen-Image 2512（fp8，16 GB 上 1328 尺寸：20 步每张约 65 秒，2512 的 50 步约 4 分钟，配 Lightning LoRA 的 4 步约 15 至 20 秒；2512 的 Q4_K_S GGUF 也能出图；bf16 和蒸馏文件未试过）、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw（int8）：28 步约 35 秒，作者建议的 52 步约 70 秒，配合 Turbo LoRA 跑 8 步约 10 秒，显存只剩 12 GB 时也不更慢；用它重绘局部时请打开`与周围相融`；bf16 文件未试过）、MOSS-Image SFT（int8：16 GB 上 1024 尺寸每张约 13 秒，第一张含加载约 30 秒；Q8_0 GGUF 也能出图；Base int8 每张约 11 秒；Turbo 文件未试过）、MiniMax H3 Image（w4a8：16 GB 上 1024 尺寸每张约 5 秒，2048 尺寸 8 至 10 秒，第一张约 25 秒；Q2_K GGUF 在 1024 尺寸每张 10 秒，2048 尺寸 21 秒，显卡只剩 8 GB 可用时速度和像素都不变；其他文件未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
+- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.1 dev、schnell 和 Krea dev（fp8，16 GB 上 1024 尺寸每张约 19、6 和 17 秒；schnell 的 Q8_0 GGUF 也能出图；bf16 文件未试过）、Chroma1-HD（fp8 mixed，16 GB 上 1024 尺寸：每张约 25 秒，第一张约 50 秒，显存只剩 12 GB 时也不更慢；用 Flash LoRA 跑 8 步约 10 秒；Q4_K_S GGUF 也能出图，约 50 秒；Base、现成的 Flash 文件和 bf16 未试过）、FLUX.2 klein 4B 与 9B、FLUX.3 klein 及其 base（int8，16 GB 上 1024 尺寸：每张约 5 秒和 17 秒，第一张约 25 秒，一次编辑约 10 秒，显存只剩 12 GB 时也不会更慢；Q4_K_M GGUF 也能出图；bf16 和 fp8 文件未试过）、Qwen-Image 和 Qwen-Image 2512（fp8，16 GB 上 1328 尺寸：20 步每张约 65 秒，2512 的 50 步约 4 分钟，配 Lightning LoRA 的 4 步约 15 至 20 秒；2512 的 Q4_K_S GGUF 也能出图；bf16 和蒸馏文件未试过）、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw（int8）：28 步约 35 秒，作者建议的 52 步约 70 秒，配合 Turbo LoRA 跑 8 步约 10 秒，显存只剩 12 GB 时也不更慢；用它重绘局部时请打开`与周围相融`；bf16 文件未试过）、MOSS-Image SFT（int8：16 GB 上 1024 尺寸每张约 13 秒，第一张含加载约 30 秒；Q8_0 GGUF 也能出图；Base int8 每张约 11 秒；Turbo 文件未试过）、ERNIE-Image Turbo（fp8，16 GB 上 1024 尺寸：每张约 7 秒，第一张约 30 秒，显存只剩 12 GB 时也不更慢；bf16 约 10 秒；Q4_K_M GGUF 也能出图，约 13 秒）及其 base（bf16，20 步约 40 秒；fp8 文件未试过）、MiniMax H3 Image（w4a8：16 GB 上 1024 尺寸每张约 5 秒，2048 尺寸 8 至 10 秒，第一张约 25 秒；Q2_K GGUF 在 1024 尺寸每张 10 秒，2048 尺寸 21 秒，显卡只剩 8 GB 可用时速度和像素都不变；其他文件未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
 - Linux 安装包尚未在真实机器上测试：用显卡只在 WSL 2 的 Ubuntu 26.04 中试过。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
 
 ## 常见问题

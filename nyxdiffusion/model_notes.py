@@ -27,6 +27,8 @@ MOST_TRIGGERS = 50
 MOST_TRIGGER = 200
 MOST_NOTE = 2000
 MOST_NAME = 80
+MOST_ENCODERS = 4  # HiDream reads its prompt with four
+MOST_FILE = 500    # a file with the folders it is in: a name cut short is another file
 MOST_LINE = 40
 DEFAULT_LIMITS = {"steps": (1, 150), "cfg": (1.0, 30.0), "guidance": (0.1, 30.0), "width": (256, 2048), "height": (256, 2048),
                   "scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
@@ -62,6 +64,13 @@ def clean_defaults(given):
     for key in ("sampler", "scheduler", "upscaler"):
         if isinstance(given.get(key), str) and given[key].strip():
             made[key] = given[key].strip()[:MOST_NAME]
+    # The parts of a model only ComfyUI's core knows, where they were chosen by hand.
+    if isinstance(given.get("vae"), str) and given["vae"].strip():
+        made["vae"] = given["vae"].strip()[:MOST_FILE]
+    named = given.get("encoders") if isinstance(given.get("encoders"), list) else []
+    encoders = [name.strip()[:MOST_FILE] for name in named if isinstance(name, str) and name.strip()][:MOST_ENCODERS]
+    if encoders:
+        made["encoders"] = encoders
     # A family of checkpoints is any name: the user may write one of their own.
     line = given.get("line")
     if isinstance(line, str) and line.strip():

@@ -62,6 +62,12 @@ class CheckpointDefaultsTest(unittest.TestCase):
         made = model_notes.clean_defaults({"scale": 9, "denoise": 0.333, "upscaler": " Nearest ", "steps": 30})
         self.assertEqual(made, {"scale": 4.0, "denoise": 0.33, "upscaler": "Nearest", "steps": 30})
 
+    def test_the_parts_chosen_for_a_model_are_kept_whole(self):
+        """[MODEL-203] A name with its folders is not cut: a name cut short is another file."""
+        long = "/".join(["a folder with a long name"] * 5) + "/gemma.safetensors"
+        self.assertEqual(model_notes.clean_defaults({"encoders": [" %s " % long, "", 3, "b", "c", "d", "e"], "vae": long}), {"encoders": [long, "b", "c", "d"], "vae": long})
+        self.assertEqual(model_notes.clean_defaults({"encoders": "gemma", "vae": " "}), {})
+
     def test_the_page_gets_them_under_the_hosts_name_and_finishing_follows_them(self):
         status, _ = self.works.answer_model_note({"kind": "checkpoints", "file": "sd/mine.safetensors",
                                                   "defaults": {"steps": 28, "scale": 1.75, "denoise": 0.3, "upscaler": "Nearest"}})

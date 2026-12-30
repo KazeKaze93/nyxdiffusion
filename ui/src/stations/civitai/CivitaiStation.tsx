@@ -411,7 +411,7 @@ function Found({ item, tag, busy, favourite, other, hidden, selected, onSelect }
   onSelect: (id: string) => void
 }) {
   const family = familyOfBase(item.baseModel)
-  const how = RUNS.includes(item.type) ? unfit(family, item.kind !== 'diffusion_models') : ''
+  const how = RUNS.includes(item.type) ? unfit(family) : ''
   return (
     <ModelTile
       id={String(item.id)}

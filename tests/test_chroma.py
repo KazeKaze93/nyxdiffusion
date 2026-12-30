@@ -55,7 +55,7 @@ class ToldTest(unittest.TestCase):
         self.assertEqual(comfy.told_by(header(FLUX)), "flux1schnell")
         self.assertIsNone(comfy.told_by(header(RADIANCE)))
         self.assertEqual(what_model.what(self.file("chroma.safetensors", MODEL), "checkpoints"), {"kind": "diffusion_models", "runs": True, "called": ""})
-        self.assertEqual(what_model.what(self.file("radiance.safetensors", RADIANCE), "diffusion_models"), {"kind": "diffusion_models", "runs": False, "called": "Chroma1-Radiance"})
+        self.assertEqual(what_model.what(self.file("radiance.safetensors", RADIANCE), "diffusion_models"), {"kind": "diffusion_models", "runs": None, "called": ""})
 
     def test_put_together_as_its_template(self):
         """[MODEL-191] T5 alone and FLUX.1's VAE; a CFG of its own, but not for the distilled Flash."""

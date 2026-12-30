@@ -374,6 +374,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
   const upscalers = useStore((state) => state.options?.upscalers ?? [])
   const detail = useStore((state) => state.options?.detail ?? [])
   const base = useStore((state) => state.options?.finishBase)
+  const defaults = useStore((state) => state.options?.modelDefaults)
   // `Keep the pose` only where the host can follow a pose at all.
   const posable = useStore((state) => !!state.options?.controls?.types.pose)
   const finish = useStore((state) => state.finish)
@@ -436,6 +437,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
       ? t('{0} of the {1} picked {0|has|have} {2}: Hires fix goes without tiles there.', plain.length, going.length, reasons[0])
       : t('Hires fix of {0} of the {1} picked goes without tiles: {2}.', plain.length, going.length, reasons.join(', '))
   const lost = finish.tiles && !only ? going.filter((picture) => (picture.params.refs ?? []).some((pick) => pick.kind === 'character' || pick.kind === 'face')).length : 0
+  const untried = going.filter((picture) => defaults?.[picture.params.model ?? '']?.family === 'other').length
   const details = detailsOn(finish, detail)
   const sentence = finishingSentence({
     upscaler: finish.upscaler,
@@ -563,6 +565,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
                 </label>
                 <Switch id="finish-details" checked={finish.detail} onCheckedChange={(checked) => setFinish({ detail: checked })} />
               </Hinted>
+              {finish.detail && untried > 0 && <p className="-mt-1 text-2xs leading-snug text-warning">{t('{0} {0|picture is|pictures are} from a model not tried here: details are left out there.', untried)}</p>}
               <div className="grid grid-cols-[1fr_5rem_5rem] items-center gap-x-2 gap-y-1.5 text-sm">
                 <span className="text-xs text-muted-foreground">{t('Step')}</span>
                 <Hinted className="text-xs text-muted-foreground" hint={{ name: t('Confidence'), entry: fields?.confidence }}>

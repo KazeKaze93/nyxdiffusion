@@ -166,8 +166,8 @@ class GgufTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, {one.__name__: one for one in (pack, loader, tools, convert)}):
             gguf_models._teach(pack)
             gguf_models._teach(pack)
-        self.assertEqual(loader.IMG_ARCH_LIST, {"flux", "moss_image", "flux3"})
-        self.assertEqual((convert.arch_list[0], sorted(one.arch for one in convert.arch_list[1:])), ("flux's", ["flux3", "moss_image"]))
+        self.assertEqual(loader.IMG_ARCH_LIST, {"flux", "moss_image", "flux3", "ernie_image"})
+        self.assertEqual((convert.arch_list[0], sorted(one.arch for one in convert.arch_list[1:])), ("flux's", ["ernie_image", "flux3", "moss_image"]))
         for keys in convert.arch_list[1].keys_detect:
             self.assertTrue(all(key in SPLIT and key in FUSED for key in keys))
 
