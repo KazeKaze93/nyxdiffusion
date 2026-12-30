@@ -122,10 +122,11 @@ export function FrameSlot({ label, shape, value, crop, onChange, onCrop, onRemov
       ) : (
         <>
         <PicturePicker label={label} onPick={onChange}>
-          <button type="button" className="flex size-full flex-col items-center justify-center gap-1 p-2 text-center outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60">
+          <button type="button" title={shape.tall < 120 ? t('Click to choose or drop a picture') : undefined} className="flex size-full flex-col items-center justify-center gap-1 p-2 text-center outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60">
             <ImagePlus className="size-5 text-muted-foreground" aria-hidden />
             <span className="text-sm font-medium">{label}</span>
-            <span className="text-2xs text-muted-foreground">{note ?? t('Click to choose or drop a picture')}</span>
+            {/* A small frame has room for its name alone; what to do is said by the pointer. */}
+            {shape.tall >= 120 && <span className="text-2xs text-muted-foreground">{note ?? t('Click to choose or drop a picture')}</span>}
           </button>
         </PicturePicker>
         {onRemove && (
