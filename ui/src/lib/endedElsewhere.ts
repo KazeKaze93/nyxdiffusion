@@ -64,7 +64,7 @@ export function followEnded() {
       // Of one that failed half-way what is there is told too; the failure is said by itself (Shell's Message).
       if (job.state !== 'done' && job.state !== 'failed') continue
       const was = made.get(place)
-      made.set(place, { count: (was?.count ?? 0) + job.done, sheet: job.sheet, pictures: [...(was?.pictures ?? []), ...job.pictures] })
+      made.set(place, { count: (was?.count ?? 0) + job.done, sheet: job.sheet, pictures: [...(was?.pictures ?? []), ...(job.pictures ?? [])] })
     }
     // Seen already: nothing to tell.
     for (const place of made.keys()) if (stationOf(place) === state.station) made.delete(place)
