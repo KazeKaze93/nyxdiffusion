@@ -2,6 +2,8 @@
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
+**[Download](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)** · [Wiki](https://github.com/KazeKaze93/nyxdiffusion/wiki) · **[Roadmap](ROADMAP.md)** · [Discussions](https://github.com/KazeKaze93/nyxdiffusion/discussions)
+
 **An interface for image generation built around the path of a picture, not around a node graph.**
 
 Generate cheap drafts, pick the best, and spend the expensive passes only on those: Hires fix and detailers, fixing what the model got wrong, colour grading, lettering. The whole way of working can be kept as a recipe and handed to someone else.
