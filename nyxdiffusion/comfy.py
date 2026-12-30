@@ -2094,7 +2094,7 @@ class ComfyHost(Host):
         return self._layer_files() is not None
 
     def sample_settings(self):
-        return {"shifts": dict(SHIFTS), "prediction": True, "guided": list(GUIDED)}
+        return {"shifts": dict(SHIFTS), "prediction": True, "guided": list(GUIDED), "captioned": list(ideogram.CAPTIONED)}
 
     def faces(self):
         # The model's own attention reads the face (_like): SD and SDXL checkpoints, inside ComfyUI.
@@ -4731,6 +4731,7 @@ class ComfyHost(Host):
         guidance = params.get("guidance")
         self._guidance = float(guidance) if isinstance(guidance, (int, float)) and not isinstance(guidance, bool) and guidance >= 0 else None
         self._prediction = params.get("prediction") if params.get("prediction") in PREDICTIONS else ""
+        self._as_written = params.get("asWritten") is True
         merge = params.get("merge")
         self._merge = merge if isinstance(merge, dict) else None
 
@@ -5068,6 +5069,8 @@ class ComfyHost(Host):
             model = ideogram.Second(lambda: self._second_of(checkpoint)).apply(model)
         model = self._mixed(model, mix)
         bare = clip
+        if family in ideogram.CAPTIONED and not self._as_written:
+            prompt = self._captioned(checkpoint, bare, prompt, steps)
         model, (positive, negative_c) = self._worded(model, clip, prompt, negative, steps)
         guidance = self.guidance_of(checkpoint, self._guidance)
         if guidance is not None:
@@ -5081,6 +5084,35 @@ class ComfyHost(Host):
                 model = self._krea_look(model, split_loras(prompt)[1])
             positive, negative_c = self._reading(looks, bare, vae, split_loras(prompt)[0], split_loras(negative)[0], positive, negative_c, family)
         return model, vae, positive, negative_c
+
+    _captions = {}  # type: Dict[Tuple[str, str], str]  # (model, words): the caption written of them
+
+    _as_written = False  # the request's "asWritten": no caption is written of the prompt (_for_pass)
+
+    def caption_of(self, name, prompt):
+        # type: (str, str) -> Optional[str]
+        """The caption that was written of a prompt for this model, to keep with the picture; None when none was."""
+        words = split_loras(prompt)[0].strip()
+        made = self._captions.get((name, words))
+        return made if made != words else None
+
+    def _captioned(self, name, clip, prompt, steps):
+        # type: (str, Any, str, int) -> str
+        """The prompt with its plain words written out as a caption (ideogram.write_caption), its LoRA tags kept.
+        Words that are a caption, change over the steps or give none stay as they are, and so do all of them with
+        the request's "asWritten"."""
+        from . import prompt_syntax
+
+        words = split_loras(prompt)[0].strip()
+        if not words or ideogram.is_caption(words) or len(prompt_syntax.ranges(words, steps)) > 1:
+            return prompt
+        if (name, words) not in self._captions:
+            made = ideogram.write_caption(clip, prompt_syntax._plain(words))
+            if len(self._captions) > 200:
+                self._captions.clear()
+            self._captions[(name, words)] = made or words
+        tags = " ".join(re.findall(r"<[^<>]+>", prompt))
+        return " ".join(one for one in (self._captions[(name, words)], tags) if one)
 
     def _second_of(self, name):
         # type: (str) -> Any
@@ -6480,6 +6512,10 @@ class ComfyHost(Host):
                 params.pop("guidance", None)
                 if guidance is not None:
                     params["guidance"] = guidance  # what it was made with, the model's own said too
+                params.pop("caption", None)
+                caption = None if request.get("asWritten") else self.caption_of(made[1], str(request.get("prompt") or ""))
+                if caption:
+                    params["caption"] = caption  # what the model read in place of the prompt
                 step = size_step(self.family(made[1]))
                 if step > 8:  # what it was made at, when the size asked for fell between two cells
                     params["width"], params["height"] = int(params["width"]) // step * step, int(params["height"]) // step * step

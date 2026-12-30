@@ -275,7 +275,7 @@ class Host(object):
         {family: the shift ComfyUI gives it}, "prediction": whether an SD 1.x or SDXL checkpoint
         can be sampled as eps or v-pred whatever its file says, "guided": the families with a
         guidance of their own beside CFG}."""
-        return {"shifts": {}, "prediction": False, "guided": []}
+        return {"shifts": {}, "prediction": False, "guided": [], "captioned": []}
 
     def transparent(self):
         # type: () -> bool
@@ -809,7 +809,7 @@ class FakeHost(Host):
 
     def sample_settings(self):
         # Its models are checkpoints, as an SD or SDXL one.
-        return {"shifts": {}, "prediction": True, "guided": []}
+        return {"shifts": {}, "prediction": True, "guided": [], "captioned": []}
 
     def references(self, model=None):
         return [{"kind": "pose", "with": "fake"}, {"kind": "character", "with": "fake"}, {"kind": "style", "with": "fake"},

@@ -75,6 +75,55 @@ class CaptionTest(unittest.TestCase):
             self.assertEqual(seen, ["a fox", "a wolf"])
 
 
+GOOD = {"high_level_description": "A fox.", "compositional_deconstruction": {"background": "A wood.", "elements": [
+    {"type": "text", "desc": "white", "text": "ЛЕС", "bbox": [1, 2, 3, 4]}, {"type": "obj", "desc": "a fox"}, {"type": "other", "desc": "x"}, "junk"]}}
+
+
+class WritingTest(unittest.TestCase):
+    """[MODEL-220] A prompt in plain words is written out by the text encoder; what it cannot write stays as it was."""
+
+    def test_what_is_taken_of_an_answer(self):
+        import json
+
+        made = ideogram.read_caption("Here it is:\n```json\n%s\n``` {" % json.dumps(GOOD))
+        self.assertEqual(made, '{"high_level_description":"A fox.","compositional_deconstruction":{"background":"A wood.","elements":'
+                               '[{"type":"text","text":"ЛЕС","desc":"white"},{"type":"obj","desc":"a fox"}]}}')
+        self.assertTrue(ideogram.is_caption(made))
+        cut = json.dumps(GOOD)[:60]
+        for answer in ("", None, "I cannot help with that.", cut, "[]", '{"a": 1}', json.dumps(dict(GOOD, high_level_description="")),
+                       json.dumps(dict(GOOD, compositional_deconstruction={"elements": []})), json.dumps(dict(GOOD, compositional_deconstruction=[1]))):
+            self.assertIsNone(ideogram.read_caption(answer), answer)
+
+    def host(self, answers):
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        host._captions = {}
+        self.asked = []
+        self.enterContext(mock.patch.object(ideogram, "write_caption", lambda clip, words: self.asked.append(words) or answers.get(words)))
+        return host
+
+    def test_written_once_and_its_tags_kept(self):
+        host = self.host({"a fox": '{"a":1}'})
+        self.assertEqual(host._captioned("m", None, "a fox <lora:arc:0.8>", 20), '{"a":1} <lora:arc:0.8>')
+        self.assertEqual(host._captioned("m", None, "a fox", 20), '{"a":1}')
+        self.assertEqual(self.asked, ["a fox"])
+        self.assertEqual(host.caption_of("m", "a fox <lora:arc:0.8>"), '{"a":1}')
+        self.assertIsNone(host.caption_of("m", "another"))
+
+    def test_what_stays_as_it_is(self):
+        host = self.host({})
+        for prompt in ("", "<lora:arc:1>", '{"high_level_description":"x"}', "a [fox:wolf:0.5]"):
+            self.assertEqual(host._captioned("m", None, prompt, 20), prompt)
+        self.assertEqual(self.asked, [])
+        self.assertEqual(host._captioned("m", None, "refused", 20), "refused", "no caption: the words themselves")
+        self.assertIsNone(host.caption_of("m", "refused"))
+
+    def test_the_switch(self):
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        for given, on in ((True, True), (False, False), (None, False), ("yes", False)):
+            host._for_pass({"asWritten": given})
+            self.assertIs(host._as_written, on)
+
+
 class GuidanceTest(unittest.TestCase):
     def test_the_guidance_is_lowered_at_the_end_only(self):
         """[MODEL-217] 3 for 7 in the last share, never under 1, and put back after each step, an error too."""

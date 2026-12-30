@@ -43,13 +43,13 @@ class RequestTest(unittest.TestCase):
     def test_the_page_is_told_what_the_engine_takes(self):
         answer = self.works.answer_options()
         options = answer[1] if isinstance(answer, tuple) else answer
-        self.assertEqual(options["sampledAs"], {"shifts": {}, "prediction": True, "guided": []})
+        self.assertEqual(options["sampledAs"], {"shifts": {}, "prediction": True, "guided": [], "captioned": []})
         host = comfy.ComfyHost.__new__(comfy.ComfyHost)
-        self.assertEqual(host.sample_settings(), {"shifts": {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0, "qwenimage": 3.16, "flux1": 3.16, "flux1schnell": 1.0, "flux3klein": 16.0, "flux3kleinbase": 16.0, "chroma": 1.0, "ernie": 3.0}, "prediction": True, "guided": ["flux1"]})
+        self.assertEqual(host.sample_settings(), {"shifts": {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0, "qwenimage": 3.16, "flux1": 3.16, "flux1schnell": 1.0, "flux3klein": 16.0, "flux3kleinbase": 16.0, "chroma": 1.0, "ernie": 3.0}, "prediction": True, "guided": ["flux1"], "captioned": ["ideogram4"]})
         host.sample_settings()["shifts"]["anima"] = 9  # a copy: the engine's own is not changed
         self.assertEqual(comfy.SHIFTS["anima"], 3.0)
         from nyxdiffusion.host import Host
-        self.assertEqual(Host.sample_settings(host), {"shifts": {}, "prediction": False, "guided": []})
+        self.assertEqual(Host.sample_settings(host), {"shifts": {}, "prediction": False, "guided": [], "captioned": []})
 
     def test_a_recipe_keeps_them(self):
         made = recipes.clean({"kind": recipes.MARK, "name": "r", "request": {"prompt": "a", "shift": 4.5, "prediction": "vz"}})

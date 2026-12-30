@@ -56,7 +56,7 @@ export const BASES = ['Illustrious', 'NoobAI', 'SDXL 1.0', 'Pony']
 /** What Civitai filters by, for when its own list cannot be read. */
 export const KNOWN = {
   types: Object.keys(TYPE_WORDS),
-  bases: ['Anima', 'Chroma', 'Ernie', 'Ernie Turbo', 'Flux.1 D', 'Flux.1 S', 'Flux.1 Krea', 'Flux.1 Kontext', 'Flux.2 D', 'Flux.2 Klein 9B', 'Flux.2 Klein 4B', 'HiDream', 'Hunyuan Video', 'Illustrious', 'Krea 2', 'LTXV2', 'Lumina', 'MiniMax H3', 'MiniMax H3 Image', 'MOSS Image', 'NoobAI', 'Pony', 'Pony V7', 'Qwen', 'SD 1.5', 'SD 2.1', 'SDXL 1.0', 'SDXL Hyper', 'SDXL Lightning', 'Wan Video 2.2 I2V-A14B', 'Wan Video 2.2 T2V-A14B', 'ZImageBase', 'ZImageTurbo'],
+  bases: ['Anima', 'Chroma', 'Ernie', 'Ernie Turbo', 'Flux.1 D', 'Flux.1 S', 'Flux.1 Krea', 'Flux.1 Kontext', 'Flux.2 D', 'Flux.2 Klein 9B', 'Flux.2 Klein 4B', 'HiDream', 'Hunyuan Video', 'Ideogram 4.0', 'Ideogram 4.6', 'Illustrious', 'Krea 2', 'LTXV2', 'Lumina', 'MiniMax H3', 'MiniMax H3 Image', 'MOSS Image', 'NoobAI', 'Pony', 'Pony V7', 'Qwen', 'SD 1.5', 'SD 2.1', 'SDXL 1.0', 'SDXL Hyper', 'SDXL Lightning', 'Wan Video 2.2 I2V-A14B', 'Wan Video 2.2 T2V-A14B', 'ZImageBase', 'ZImageTurbo'],
 }
 const bare = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
 /** Of Civitai's bases, those of the loaded checkpoint's architecture. */

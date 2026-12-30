@@ -9,6 +9,8 @@ import os
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 FAMILY = "ideogram4"
+# The families whose text encoder writes a caption of a prompt in plain words.
+CAPTIONED = (FAMILY,)
 KEY = "sampler_calc_cond_batch_function"
 # The last share of the noise is drawn with less guidance, as its template: 3 where the whole has 7.
 LATE = (0.7, 3.0 / 7.0)
@@ -143,3 +145,42 @@ def is_caption(text):
         return isinstance(json.loads(text), dict)
     except ValueError:
         return False
+
+
+# What the text encoder, a model that can also write, is told to make of a prompt in plain words. The two models
+# were taught on such captions alone: a short prompt as it is often gives their own grey "blocked" picture, a
+# harmless one too.
+ASKED = """You turn a request for a picture into one JSON object, the caption an image model reads. Answer with the JSON alone, on one line:
+{"high_level_description":"...","compositional_deconstruction":{"background":"...","elements":[{"type":"obj","desc":"..."},{"type":"text","text":"...","desc":"..."}]}}
+high_level_description: one or two sentences with the medium or style (photograph, watercolor, anime drawing, poster), the subject and the mood.
+background: the place, the light and the air, without the subjects.
+elements: one entry for each subject or thing of its own, from the most important on: how it looks, what it does, where it stands in the frame. Lettering is an entry of type text: its exact characters in "text", in the language of the request, the font, color and place in "desc". No lettering that was not asked for.
+Everything the request says stays, with its colors, numbers, names and style, and nothing is changed into something else. Add only what a picture needs and the request leaves open. Write the descriptions in English."""
+MOST = 1500  # tokens of a caption
+
+
+def read_caption(answer):
+    # type: (str) -> Optional[str]
+    """The caption in what the text encoder answered, with its parts in the order the models know; None without one."""
+    start = str(answer or "").find("{")
+    try:
+        found = json.JSONDecoder().raw_decode(answer[start:])[0] if start >= 0 else None
+    except ValueError:
+        return None
+    parts = found.get("compositional_deconstruction") if isinstance(found, dict) else None
+    if not isinstance(parts, dict) or not isinstance(parts.get("elements"), list) or not found.get("high_level_description"):
+        return None
+    elements = [dict((key, one[key]) for key in ("type", "text", "desc") if isinstance(one.get(key), str))
+                for one in parts["elements"] if isinstance(one, dict) and one.get("type") in ("obj", "text")]
+    if not elements:
+        return None
+    return json.dumps({"high_level_description": str(found["high_level_description"]), "compositional_deconstruction": {
+        "background": str(parts.get("background") or ""), "elements": elements}}, ensure_ascii=False, separators=(",", ":"))
+
+
+def write_caption(clip, words):
+    # type: (Any, str) -> Optional[str]
+    """The caption the text encoder writes of a prompt in plain words, the same for the same words; None when it
+    writes none (it declined, or the answer was cut)."""
+    tokens = clip.tokenize(words, system_prompt=ASKED, min_length=1)
+    return read_caption(clip.decode(clip.generate(tokens, do_sample=False, max_length=MOST)).strip())

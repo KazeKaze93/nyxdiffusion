@@ -51,6 +51,9 @@ FIELDS = {
     "guidance": ("How closely FLUX.1 dev and Krea dev follow the prompt: the guidance they were distilled with, FluxGuidance in ComfyUI. Empty uses the model's own.",
                  "Leave CFG at 1 and change this instead: 2 to 3 for photos and softer light, 3.5 is usual, higher follows the words more closely and looks harder. "
                  "FLUX.1 schnell has none."),
+    "asWritten": ("Off, the text encoder of Ideogram 4 first writes your prompt out as the detailed caption the model was trained on. On, the model gets your words as they are.",
+                  "Leave it off for prompts in plain words or tags: the model draws a grey \"Image blocked\" picture for many short ones. The caption is kept with the picture. "
+                  "A prompt that is a JSON caption already is never changed."),
     "prediction": ("What the checkpoint was trained to predict, when its file does not say.",
                    "Leave it to the file. A v-pred checkpoint whose file does not say so draws grey or burnt pictures: set v-pred, "
                    "with zero terminal SNR if its page asks for it. Set on an ordinary checkpoint, it ruins the picture."),
