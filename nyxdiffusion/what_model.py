@@ -15,7 +15,7 @@ from .shared import tensors_of
 NOT_HERE = [
     ("FLUX.3", ("single_stream_modulations.txt.lin.weight", "emb_in.image.weight"), ()),
     ("FLUX.2 dev", ("double_stream_modulation_img.lin.weight",), ()),
-    ("Chroma", ("distilled_guidance_layer.",), ()),
+    ("Chroma1-Radiance", ("distilled_guidance_layer.", "nerf_blocks."), ()),
     ("Stable Diffusion 3", ("joint_blocks.0.context_block.attn.qkv.weight",), ()),
     ("AuraFlow", ("double_layers.0.attn.w1q.weight",), ()),
     ("HunyuanDiT", ("mlp_t5.0.weight",), ()),

@@ -45,7 +45,7 @@ FIELDS = {
             "it must match the model family (SDXL VAEs for SDXL, Pony, Illustrious, NoobAI)."),
     "cfg": ("How closely the picture follows the prompt.",
             "Low (3 to 5) is softer and more natural. High (7 to 10) follows the prompt more closely but may oversaturate colours. CFG++ needs about 1 to 2."),
-    "shift": ("How long a flow model (Anima, Z-Image, FLUX.1, FLUX.3 Klein, Qwen-Image, Krea 2, MOSS-Image) stays on the large shapes before the details; empty uses the model's own.",
+    "shift": ("How long a flow model (Anima, Z-Image, FLUX.1, FLUX.3 Klein, Chroma, Qwen-Image, Krea 2, MOSS-Image) stays on the large shapes before the details; empty uses the model's own.",
               "Higher spends more steps on composition and less on fine detail; lower the reverse. Most pictures need the model's own; "
               "try a little higher for large sizes."),
     "guidance": ("How closely FLUX.1 dev and Krea dev follow the prompt: the guidance they were distilled with, FluxGuidance in ComfyUI. Empty uses the model's own.",
@@ -147,7 +147,7 @@ SAMPLING = {
     "nag": ("Normalized attention guidance: the negative prompt works inside the attention, also at CFG 1.",
             "For models run at CFG 1 (FLUX.2 Klein), where the negative otherwise does nothing; costs a pass of the negative at each step. FLUX.2 Klein on ComfyUI only."),
     "slg": ("Skip-layer guidance: steers away from a pass with a few middle blocks skipped, in the early steps.",
-            "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces."),
+            "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Chroma, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces."),
     "deepcache": ("Between two whole passes of the model only its outer blocks are worked out; the deeper part is taken from the last whole pass. "
                   "The first three steps and the last two are whole.",
                   "About a third faster with a full pass every 2nd step, faster every 3rd. Character and style "
