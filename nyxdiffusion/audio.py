@@ -11,6 +11,10 @@ A family:
   tell       tensors whose presence tells the family, by the header of the file alone
              (ComfyUI's model detection looks at the same ones)
   checkpoint the model is a checkpoint (in the checkpoints folder, its VAE inside)
+  without    a tensor of another family that has these too
+  sings      the languages its authors name for the words, where they are few; others are not refused
+  side       (a tensor, how long its first side is), where that tells one size of a model from another
+  base       the family of its undistilled files, which their names tell
   whole      it comes as one file among the checkpoints too: the beginnings of the names of what
              is inside it then (its text encoders, its VAE), each of which has to be there
   encoders   for each text encoder it loads, parts of the names of its file, the likeliest first;
@@ -37,6 +41,8 @@ A family:
   tune       it is told the beats a minute, key, language and meter (else it plans them itself)
   instrumental
              the words that make a song of it without singing
+  always_sings
+             no words make it an instrumental: without them it sings some of its own
   seconds    the shortest and longest sound it makes
   sampler, scheduler, cfg, shift
              of ComfyUI's workflow; shift is ModelSamplingAuraFlow's
@@ -52,8 +58,20 @@ from . import seeds, speech_cpp
 from .speech_language import language_of, written
 
 FAMILIES = {
+    # Stable Audio 3: sounds and music from a description, 44.1 kHz stereo; Medium up to 380 s, the small
+    # ones (one for music, one for sounds, alike but for their names) up to 120 s. As ComfyUI's templates:
+    # lcm/simple, 8 steps without guidance, or 50 with CFG 7 for the Base files, which only their names
+    # tell (family_of). Told before Stable Audio Open, whose tensors it has too.
+    "stable_audio3": {"graph": "stable_audio3", "tell": [("to_global_embed.0.weight", "transformer.global_cond_embedder.0.weight")], "side": ("to_global_embed.0.weight", 1536),
+                      "checkpoint": True, "base": "stable_audio3_base", "encoders": [("t5gemma_b_b_ul2", "t5gemma")], "clip_type": "stable_audio",
+                      "lyrics": False, "seconds": (1.0, 380.0), "sampler": "lcm", "scheduler": "simple", "cfg": 1.0,
+                      "defaults": {"steps": 8, "seconds": 60.0}},
+    "stable_audio3_small": {"graph": "stable_audio3", "tell": [("to_global_embed.0.weight", "transformer.global_cond_embedder.0.weight")], "side": ("to_global_embed.0.weight", 1024),
+                            "checkpoint": True, "base": "stable_audio3_small_base", "encoders": [("t5gemma_b_b_ul2", "t5gemma")], "clip_type": "stable_audio",
+                            "lyrics": False, "seconds": (1.0, 120.0), "sampler": "lcm", "scheduler": "simple", "cfg": 1.0,
+                            "defaults": {"steps": 8, "seconds": 10.0}},
     # Stable Audio Open 1.0: sounds, ambience and short music from a description, up to 47 s.
-    "stable_audio": {"graph": "stable_audio", "tell": [("transformer.rotary_pos_emb.inv_freq", "to_global_embed.0.weight")],
+    "stable_audio": {"graph": "stable_audio", "tell": [("transformer.rotary_pos_emb.inv_freq", "to_global_embed.0.weight")], "without": "transformer.global_cond_embedder.0.weight",
                      "checkpoint": True, "encoders": [("t5-base", "t5_base")], "clip_type": "stable_audio",
                      "lyrics": False, "seconds": (1.0, 47.0), "sampler": "dpmpp_3m_sde_gpu", "scheduler": "exponential", "cfg": 4.98,
                      "defaults": {"steps": 50, "seconds": 10.0}},
@@ -72,6 +90,20 @@ FAMILIES = {
                         "checkpoint": True, "encoders": [], "lyrics": True, "tune": False, "instrumental": "",
                         "seconds": (10.0, 600.0), "sampler": "ab3", "scheduler": "simple", "cfg": 1.0,
                         "defaults": {"steps": 15, "seconds": 60.0}},
+    # MiniMax Music 3: a song from a description and its words, 44.1 kHz stereo. Its text
+    # encoder, a language model, writes the song first and may end it before the length asked. As
+    # ComfyUI's template: euler/simple, 30 steps, CFG 1.7 for both. Empty words make an instrumental.
+    "minimax_music3": {"graph": "minimax_music3", "tell": [("cond_layer_logits", "latent_conditioners.0.weight", "diffusion_transformer.transformer.project_in.weight")],
+                       "encoders": [("minimax_music3_text_encoder",)], "clip_type": "minimax", "vae": ("minimax_music3_dav",),
+                       "lyrics": True, "tune": False, "instrumental": "[Instrumental]", "seconds": (10.0, 300.0), "sampler": "euler", "scheduler": "simple", "cfg": 1.7,
+                       "defaults": {"steps": 30, "seconds": 60.0}},
+    # YuE2 (3B): a song from its style and words, 48 kHz stereo; it writes a score with melody and chords
+    # first, as its authors do by default, and may end the song before the length asked. One checkpoint
+    # with all inside; dpm_2/sgm_uniform, 32 steps, no guidance, as ComfyUI's template. Asked for an
+    # instrumental in five ways and seeds it sang each time, words of its own or a vocalise.
+    "yue2": {"graph": "yue2", "tell": [("vae2llm.weight", "llm2vae.weight", "latent_pos_embed.pe")], "checkpoint": True, "encoders": [],
+             "lyrics": True, "tune": False, "instrumental": "[Instrumental]", "always_sings": True, "sings": ["en", "zh"], "seconds": (10.0, 360.0), "sampler": "dpm_2", "scheduler": "sgm_uniform", "cfg": 1.0,
+             "defaults": {"steps": 32, "seconds": 60.0}},
     # VoxCPM2: a text said aloud, in a voice told in words or taken from a sample, 48 kHz, as long
     # as the text.
     "voxcpm2": {"tell": [], "speech": "voxcpm", "name": "VoxCPM2", "folder": "voxcpm", "hears": True, "told": True, "voices": [], "card": True,
@@ -99,6 +131,9 @@ FAMILIES = {
                     "voices": ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"], "card": False,
                     "lyrics": False, "seconds": (0.0, 0.0), "defaults": {"steps": 8, "seconds": 0.0}},
 }  # type: Dict[str, Dict[str, Any]]
+for _family in ("stable_audio3", "stable_audio3_small"):
+    FAMILIES[FAMILIES[_family]["base"]] = dict((key, value) for key, value in dict(
+        FAMILIES[_family], tell=[], cfg=7.0, defaults=dict(FAMILIES[_family]["defaults"], steps=50)).items() if key != "base")
 FAMILIES.update(speech_cpp.FAMILIES)
 MOST_APART = 2 ** 32 - 1  # the largest seed of those with an engine of their own ("apart")
 HEARING = "hearing"  # the name of the one that writes down what is said (speech_cpp.HEARING)
@@ -118,6 +153,14 @@ LANGUAGES = ["ar", "az", "bg", "bn", "ca", "cs", "da", "de", "el", "en", "es", "
              "th", "tl", "tr", "uk", "ur", "vi", "yue", "zh", "unknown"]
 
 
+def family_of(name, header, checkpoint=False):
+    # type: (str, Any, bool) -> Optional[str]
+    """family_of_names() for a file, whose name alone tells some: the Base of a family that has one."""
+    family = family_of_names(header, checkpoint)
+    base = FAMILIES[family].get("base") if family else None
+    return base if base and re.search(r"(^|[ _.-])base([ _.-]|$)", re.split(r"[\\/]", name)[-1].lower()) else family
+
+
 def family_of_names(names, checkpoint=False):
     # type: (Any, bool) -> Optional[str]
     """The audio family of a model by the names of its tensors (the header of its file), or None.
@@ -131,6 +174,11 @@ def family_of_names(names, checkpoint=False):
         if bool(parts.get("checkpoint")) != checkpoint and not whole:
             continue
         if whole and not all(any(name.startswith(one) for name in present) for one in whole):
+            continue
+        if parts.get("without") and any(name.endswith("." + parts["without"]) for name in present):
+            continue
+        one, wide = parts.get("side") or ("", 0)  # how wide it is, where its sizes are families of their own
+        if one and not any((about or {}).get("shape", [0])[0] == wide for name, about in (names.items() if isinstance(names, dict) else ()) if name.endswith("." + one)):
             continue
         for needed in parts["tell"]:
             if all(any(name == one or name.endswith("." + one) for name in present) for one in needed):
@@ -353,7 +401,7 @@ def options(models, hearing=False):
         families[family] = {"speech": bool(parts.get("speech")), "hears": bool(parts.get("hears")), "told": parts.get("told") or False,
                             "words": parts.get("words") or "", "traits": list(parts.get("traits") or []), "needs": bool(parts.get("speech")) and needs_sample(family),
                             "speaks": list(parts.get("languages") or []), "named": bool(parts.get("named")), "tongues": dict(parts.get("tongues") or {}),
-                            "voices": list(parts.get("voices") or []), "lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
+                            "voices": list(parts.get("voices") or []), "sings": list(parts.get("sings") or []), "alwaysSings": bool(parts.get("always_sings")), "lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT, "hearing": hearing,
             "mostSpeech": MAX_SPEECH, "mostText": MAX_TEXT}

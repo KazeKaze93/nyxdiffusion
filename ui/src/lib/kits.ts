@@ -39,6 +39,9 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'speech-moss': { title: t('Say a text aloud: 17 languages, a free licence'), about: t('The voice of a recording speaks 17 languages at 48 kHz, Russian among them; without a recording the model picks a voice. For cards with 16 GB and more.') },
   'speech-breeze': { title: t('Say a text aloud: a described or recorded voice'), about: t('English and Chinese, in a voice described in words or that of a recording. Not for commercial use.') },
   'speech-words': { title: t('Subtitles from speech'), about: t('Writes down what is said in a video or a sound, with the time of each word. 30 languages. For Video › Edit video and for voice samples.') },
+  'sound-stable': { title: t('Sounds and music by words'), about: t('Stable Audio 3, two small models: sounds, and music without a voice, up to 2 minutes, in a second or two. Companies earning over a million dollars a year need a licence of their own.') },
+  'song-minimax': { title: t('Songs: MiniMax Music 3'), about: t('Songs of up to 5 minutes from a description and their words. Companies earning over 20 million dollars a year need a licence of their own.') },
+  'song-yue': { title: t('Songs: YuE2'), about: t('Songs of up to 6 minutes in English and Chinese, composed as a score first. It always sings, music without a voice is not for it. Not for commercial use.') },
   'sound-effects': { title: t('Sounds by words'), about: t('Audio › Sounds and music: rain, steps, a door, up to 30 seconds. Told in English or Chinese.') },
   'video-words': { title: t('Video from words'), about: t('Wan 2.2 14B: 5-second videos without sound, with fast LoRAs for drafts.') },
   'video-picture': { title: t('Video from a picture'), about: t('Wan 2.2 14B: starts on your picture, ends on it, or goes from one to another. With fast LoRAs for drafts.') },
@@ -50,6 +53,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'video-control': { title: t('Video that follows a video'), about: t('Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or starts and ends on your pictures. To put a person from a picture into a video, take the 14B model.') },
   'video-larger': { title: t('Enlarge a video ×2'), about: t('For Video › Enlarge video: every frame twice as large and sharper, without flicker between frames.') },
   'video-larger-4': { title: t('Enlarge a video ×4'), about: t('For Video › Enlarge video: small videos four times as large.') },
+  'mesh-pixal': { title: t('3D model with colours'), about: t('Pixal3D: the shape and its colours, close to the picture, and the cut of its background.') },
   'mesh-picture': { title: t('3D model from a picture'), about: t('Hunyuan 3D 2.1: the shape of an object from one picture of it, without colours, and the cut of its background. The licence does not cover the EU, the UK and South Korea.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
   photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
@@ -77,7 +81,7 @@ export const SPEECH_KITS = ['speech', 'speech-supertonic', 'speech-omnivoice', '
 export const VIDEO_KITS = ['video-words', 'video-picture', 'video-ltx'] as const satisfies readonly KitId[]
 
 /** The model offered in the 3D station while there is none. */
-export const MESH_KITS = ['mesh-picture'] as const satisfies readonly KitId[]
+export const MESH_KITS = ['mesh-picture', 'mesh-pixal'] as const satisfies readonly KitId[]
 
 /** The models offered while there is none, in this order (Compose, Starters). */
 export const STARTERS = ['anime', 'photo', 'krea', 'edit', 'light'] as const satisfies readonly KitId[]

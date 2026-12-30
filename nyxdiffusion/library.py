@@ -1157,7 +1157,7 @@ def taken_by(record):
     if record.get("gone") or medium_of(record) not in ("film", "mesh") or record.get("kind", "draft") != "draft":
         return []
     params = record.get("params") or {}
-    return [params[key] for key in ("after", "voice", "voice2", "motion_from", "reference", "first", "last", "image") if isinstance(params.get(key), str)]
+    return [params[key] for key in ("after", "voice", "voice2", "motion_from", "reference", "first", "last", "image", "left", "back", "right") if isinstance(params.get(key), str)]
 
 
 def taken(record):
