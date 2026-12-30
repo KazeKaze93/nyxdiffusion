@@ -371,7 +371,7 @@ impl Rec {
 
     /// The pictures, films and sounds a film or a 3D model still there was made with.
     fn takes(&self) -> impl Iterator<Item = &String> {
-        const TAKEN: [&str; 8] = ["after", "voice", "voice2", "motion_from", "reference", "first", "last", "image"];
+        const TAKEN: [&str; 11] = ["after", "voice", "voice2", "motion_from", "reference", "first", "last", "image", "left", "back", "right"];
         let made = !self.gone && matches!(self.medium, "film" | "mesh") && self.is_draft();
         let params = self.params().filter(|_| made);
         TAKEN.into_iter().filter_map(move |key| match params?.get(key) {
