@@ -2,6 +2,7 @@
 together with the parts the core says, refused in words when a part is missing or does not fit."""
 import json
 import os
+import re
 import shutil
 import struct
 import sys
@@ -119,6 +120,13 @@ class HostTest(Folder):
             "lumina_2.safetensors": {"called": "Lumina2", "what": "", "encoders": ["gemma.safetensors"], "vae": "ae.safetensors", "inside": []},
             "hidream_e1.safetensors": {"called": "HiDream", "what": "a model that edits a picture"}})
         self.assertEqual(host.model_defaults()["lumina_2.safetensors"]["family"], comfy.OTHER)
+
+    def test_the_table_of_our_families_is_not_asked_for_it(self):
+        """The first real picture stopped at `KeyError: other`: the pass looked its schedule up in the table."""
+        self.assertEqual([comfy.own_schedule(family) for family in (comfy.OTHER, None, "", "zimage", "flux2klein")], ["", "", "", "", "flux2"])
+        with open(comfy.__file__, encoding="utf-8") as file:
+            asked = [line.strip() for line in file if re.search(r"(?<![.\w])FAMILIES\[family\]", line)]
+        self.assertEqual(len(asked), 3, asked)  # told of a file of ours, and the values of a family, OTHER answered before
 
     def test_put_together_with_what_was_found_or_chosen(self):
         self.file("diffusion_models/lumina_2.safetensors", LUMINA)

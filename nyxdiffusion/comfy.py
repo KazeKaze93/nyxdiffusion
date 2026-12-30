@@ -325,6 +325,12 @@ def parts_of(family, tensors):
     return parts
 
 
+def own_schedule(family):
+    # type: (Optional[str]) -> str
+    """The schedule a family brings along; a model only the core knows (OTHER) has the ones of the page."""
+    return FAMILIES.get(family or "", {}).get("sigmas") or ""
+
+
 def made_for(name, family):
     # type: (str, str) -> Dict[str, Any]
     """The values of a request a model of a family is made for, with what its name says of it."""
@@ -5305,7 +5311,7 @@ class ComfyHost(Host):
 
         if switch is not None and (family or request["scheduler"] in SIGMA_SCHEDULES):
             raise RuntimeError("Continuing with a second checkpoint works with A1111-family checkpoints and the usual schedules.")
-        if family and FAMILIES[family].get("sigmas") == "flux2":
+        if own_schedule(family) == "flux2":
             # FLUX.2 has a schedule of its own, set by the size of the picture: what the
             # Flux2Scheduler node gives. A pass over an existing picture runs its last steps.
             import comfy.samplers
