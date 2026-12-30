@@ -7130,6 +7130,11 @@
   "Take all but the drafts off": "Убрать всё, кроме черновиков",
   "Look for a new version at the start and once a day": "Искать новую версию при запуске и раз в день",
   "NyxDiffusion {0} is out.": "Вышел NyxDiffusion {0}.",
-  "Hires fix is ready: {0} {0|picture|pictures} in Results.": "Hires fix готов: {0} {0|картинка|картинки|картинок} в результатах."
+  "Hires fix is ready: {0} {0|picture|pictures} in Results.": "Hires fix готов: {0} {0|картинка|картинки|картинок} в результатах.",
+  "{0} of {0} are pinned: unpin one first": "Закреплено {0} из {0}, сначала открепите один",
+  "Pin to Generate": "Закрепить на «Генерации»",
+  "Pinned to Generate. Press to unpin.": "Закреплён на «Генерации». Нажмите, чтобы открепить.",
+  "Pinned recipes": "Закреплённые рецепты",
+  "Save the current settings as a recipe": "Сохранить текущие настройки работы как рецепт"
  }
 }

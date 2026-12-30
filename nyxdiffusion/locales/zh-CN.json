@@ -7130,6 +7130,11 @@
   "Take all but the drafts off": "移出草稿以外的全部图片",
   "Look for a new version at the start and once a day": "启动时和每天检查一次新版本",
   "NyxDiffusion {0} is out.": "NyxDiffusion {0} 已发布。",
-  "Hires fix is ready: {0} {0|picture|pictures} in Results.": "高清修复已完成：{0} 张图片，在结果中。"
+  "Hires fix is ready: {0} {0|picture|pictures} in Results.": "高清修复已完成：{0} 张图片，在结果中。",
+  "{0} of {0} are pinned: unpin one first": "已固定 {0}/{0} 个：请先取消固定一个",
+  "Pin to Generate": "固定到生成页",
+  "Pinned to Generate. Press to unpin.": "已固定到生成页。点击取消固定。",
+  "Pinned recipes": "固定的配方",
+  "Save the current settings as a recipe": "将当前设置保存为配方"
  }
 }
