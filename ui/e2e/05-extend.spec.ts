@@ -26,7 +26,7 @@ test('Extend: sides by shape, by typing and by dragging, and what is sent', asyn
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
   // Fix opens on this picture (the tray holds the pictures of the files before this one too).
   await page.addInitScript(
-    `window.localStorage.removeItem('nyxdiffusion.extend'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`,
+    `window.localStorage.removeItem('nyxdiffusion.extend'); sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`,
   )
   await openExtend(page)
 

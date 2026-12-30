@@ -20,7 +20,7 @@ test('Warp: lassoed, pinned, boned, posed, filmed and kept', async ({ page, requ
   await settled(request)
   const picture = (await sheets(request))[0].pictures[0]
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
   await page.addInitScript(() => {
     localStorage.removeItem('nyxdiffusion.warp.film')
     localStorage.removeItem('nyxdiffusion.warp.brush')
