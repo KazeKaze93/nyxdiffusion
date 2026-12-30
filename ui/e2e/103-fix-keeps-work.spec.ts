@@ -24,7 +24,7 @@ async function two(page: Page, request: APIRequestContext, seed: number, name: s
   await page.addInitScript((kept) => {
     if (sessionStorage.getItem('begun')) return
     sessionStorage.setItem('begun', '1')
-    localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept))
+    sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept))
   }, { station: 'fix', fixing: ids[0] })
   await page.setViewportSize({ width: 1600, height: 1000 })
   await open(page)

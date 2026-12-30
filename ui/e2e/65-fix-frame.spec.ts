@@ -27,7 +27,7 @@ async function opened(page: Page, request: import('@playwright/test').APIRequest
   await page.addInitScript((kept) => {
     if (!sessionStorage.getItem('begun')) {
       sessionStorage.setItem('begun', '1')
-      localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept))
+      sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept))
       localStorage.removeItem('nyxdiffusion.compare')
     }
   }, { station: 'fix', fixing: picture.id })

@@ -158,7 +158,7 @@ test('variants start at 1, step and type up to 64, and each tool keeps its own',
   await settled(request)
   const id = (await sheets(request))[0].pictures[0].id
   expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
-  await page.addInitScript(`if (!sessionStorage.getItem('opened')) { sessionStorage.setItem('opened', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' })) }`)
+  await page.addInitScript(`if (!sessionStorage.getItem('opened')) { sessionStorage.setItem('opened', '1'); sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' })) }`)
   await open(page)
   await expect(current(page)).toHaveText('Fix')
   const tool = (name: string) => page.getByRole('button', { name, exact: true }).first()
@@ -204,7 +204,7 @@ test('tags are offered in the prompt fields of the Fix tools, as in Compose', as
   await settled(request)
   const id = (await sheets(request))[0].pictures[0].id
   expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
-  await page.addInitScript(`localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
   await open(page)
   const offered = page.getByRole('listbox', { name: 'Tags to put in' })
   for (const name of ['Inpaint', 'img2img', 'Outpaint', 'Text']) {
