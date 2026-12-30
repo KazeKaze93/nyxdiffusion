@@ -67,7 +67,7 @@ import type {
 import { mergeWords } from '@/lib/merge'
 import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, toldOfStart, windowBegun, withoutExtras } from '@/lib/session'
 import { type Seed } from '@/lib/seeds'
-import { basesBlock } from '@/lib/controls'
+import { basesBlock, canControl } from '@/lib/controls'
 import { t } from '@/lib/i18n'
 import { savedFrom } from '@/lib/savedFrom'
 import { placeWords, requestAt, valuesOfAxis } from '@/lib/axes'
@@ -768,6 +768,12 @@ export const familyOf = (state: Pick<State, 'request' | 'options'>) => {
 export const baseOfState = (state: Pick<State, 'request' | 'options'> & { models?: State['models'] }) =>
   entryOfCheckpoint(state.request?.model || state.options?.model || '', state.models?.checkpoints ?? [])?.base ?? ''
 
+/** The base its ControlNets must be made for: that of the checkpoint, or of its family. */
+export const controlBaseOf = (state: Pick<State, 'request' | 'options'> & { models?: State['models'] }) => {
+  const family = familyOf(state)
+  return family ? (state.options?.controls?.families?.[family] ?? '') : baseOfState(state)
+}
+
 /** The most cards of one part (regions.MOST_CARDS). */
 export const MOST_PART_CARDS = 20
 
@@ -776,13 +782,13 @@ export const cardTargetOf = (state: Pick<State, 'cardTarget' | 'request'>) =>
   state.cardTarget >= 0 && state.cardTarget < (state.request?.regions?.prompts.length ?? 0) ? state.cardTarget : -1
 
 /** The request as it is sent, for the model of `state` (a batch made again brings its own):
- * a model of a family of its own takes no guides, and its regions
- * are not kept apart in the early steps. The words of its styles and LoRAs are in its texts already. */
+ * one with no ControlNet made for it here takes no guides, and the regions of a family
+ * of its own are not kept apart in the early steps. The words of its styles and LoRAs are in its texts already. */
 export const sendable = (state: Pick<State, 'request' | 'options'>, request: SheetRequest): SheetRequest => {
   const family = familyOf(state)
   const { loras: _loras, pieces: _pieces, ...rest } = request
   let sent: SheetRequest = rest
-  if (family && sent.controls?.length) sent = { ...sent, controls: [] }
+  if (family && sent.controls?.length && !canControl(family, state.options?.controls)) sent = { ...sent, controls: [] }
   if (sent.regions) sent = { ...sent, regions: regionsToSend(sent.regions, family) }
   return sent
 }
@@ -902,7 +908,7 @@ export const mixBlock = (state: Pick<State, 'request' | 'options'>) =>
 /** Why the request cannot be made as it is, in one line; '' when it can. */
 export function requestBlock(state: Pick<State, 'request' | 'options'> & { models?: State['models'] }): string {
   const request = state.request
-  const misfit = familyOf(state) ? '' : basesBlock(request?.controls, baseOfState(state), state.options?.controls)
+  const misfit = canControl(familyOf(state), state.options?.controls) ? basesBlock(request?.controls, controlBaseOf(state), state.options?.controls) : ''
   if (misfit) return misfit
   const regions = regionsBlock(request, familyOf(state))
   if (regions) return regions

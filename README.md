@@ -279,7 +279,22 @@ What the model cannot do is not offered, and the page says with what each refere
 
 `Add a ControlNet` turns a reference image into a ControlNet unit: lines, edges, soft edges, scribble, depth, surfaces, areas, pose, tile, colours, inpaint or a QR code. The editor shows the picture and what the model sees side by side, with the preprocessor, the model, the weight, the steps and a mask. Four units at most.
 
-The preprocessors are NyxDiffusion's copies of those of `comfyui_controlnet_aux` (DWPose, Lineart, Anime lineart, Depth Anything V2, Tile) and the core's Canny. One is offered only when its files are in `Engine/preprocessors`. Union models are offered for every type they know. Anima, Z-Image and FLUX.2 take no ControlNet here.
+The preprocessors are NyxDiffusion's copies of those of `comfyui_controlnet_aux` (DWPose, Lineart, Anime lineart, Depth Anything V2, Tile) and the core's Canny. One is offered only when its files are in `Engine/preprocessors`. Union models are offered for every type they know.
+
+SD and SDXL aside, a ControlNet fits one family of models only. The program tells whose it is by the file itself, whatever its name, offers it with that family alone and refuses it with another. `Settings` › `Optional models` › `ControlNet` has a set for each; other files go into `controlnet` or `model_patches`, a LoRA into `loras`.
+
+| Models | Files | What they follow |
+| --- | --- | --- |
+| Anima | `anima-lllite-…` (kohya-ss) | lines, edges, scribble, depth, pose, each a file of its own; `any-test-like` reads lines and grey |
+| Z-Image | `Z-Image-Turbo-Fun-Controlnet-Union-2.1…` (alibaba-pai) | edges, soft edges, scribble, depth, pose, light and dark |
+| FLUX.1 | `FLUX.1-dev-ControlNet-Union-Pro-2.0…` (Shakker Labs), InstantX, XLabs | edges, soft edges, depth, pose, light and dark |
+| Qwen-Image | `Qwen-Image-2512-Fun-Controlnet-Union…` (alibaba-pai), InstantX, DiffSynth | edges, soft edges, scribble, depth, pose, light and dark |
+| Qwen-Image 2.1 | `Qwen-Image-2.1-Fun-Controlnet-Union…` (alibaba-pai) | lines, edges, soft edges, scribble, depth, pose, light and dark |
+| MOSS-Image | `moss_image_sft_…_control_lora` | edges, depth or pose: a LoRA for each, one at a time, without regions, a mask or steps |
+
+Tried on an RTX 5080 (16 GB) at 1024: Z-Image Turbo 9 to 17 s, Anima 19 to 48 s, FLUX.1 dev 20 to 33 s, MOSS-Image 23 to 28 s, Qwen-Image 2512 in 20 steps 87 to 103 s, Qwen-Image 2.1 15 to 33 s. Z-Image and Qwen-Image 2.1 also drew with only 12 GB of the card free. Edges hold the letters of the guide too: a sign keeps its old words on MOSS-Image and Qwen-Image, while depth leaves the words to the prompt. InstantX's file for Qwen-Image was made for the first one and hardly holds 2512.
+
+For Krea 2 a pose goes through `Pose` among the reference images. For FLUX.2 Klein, FLUX.3 Klein, Chroma, Ming-Image and MiniMax H3 Image none was published, and the page says so. The one for MiniMax H3 is made for the video model.
 
 `A QR code` among the reference images makes a code from a link. With a QR ControlNet (QR Code Monster) the pictures tried could be scanned from a weight of 1.1 on SD 1.5 and of 1.6 to 2 on SDXL. The picture says whether its code reads, and what; `Check again` in `How it was made` asks once more, also after Fix. Leave its white border light.
 
@@ -619,7 +634,7 @@ The library can be moved to another folder or disk in Settings, `Storage`, with 
 ## Limits
 
 - Style packs are not edited here.
-- Reference pictures: no style; the face alone only with FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1, MiniMax H3 Image and Krea 2; nothing with Z-Image, FLUX.1, Chroma, Qwen-Image and MOSS-Image, and no ControlNet for Qwen-Image; no pose with MiniMax H3 Image, whose Extend also leaves a seam that shows, as Chroma's does; with Krea 2 a pose goes without regions and without other references; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
+- Reference pictures: no style; the face alone only with FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1, MiniMax H3 Image and Krea 2; nothing with Z-Image, FLUX.1, Chroma, Qwen-Image and MOSS-Image but ControlNet; no pose with MiniMax H3 Image, whose Extend also leaves a seam that shows, as Chroma's does; with Krea 2 a pose goes without regions and without other references; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
 - Not put together: FLUX.2 dev, FLUX.1's Fill, Canny, Depth and Redux, Lumina Image 2.0, Qwen-Image-Layered. They are not listed.
 - Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V, VACE without repainting a part of a video), Wan 2.2 14B, 5B and S2V, Wan Animate 2, SCAIL-2, HunyuanVideo 1.5, LTX-Video 0.9.x, LTX-2.3 and LTX-2.5 distilled only; not LTX-2 (19B), the full LTX-2.5 (dev), the first HunyuanVideo, Wan Fun or AnimateDiff. Videos are enlarged by SeedVR2 and RelayVSR alone.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.

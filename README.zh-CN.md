@@ -279,9 +279,24 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 ### ControlNet
 
-`添加ControlNet` 把参考图变成一个 ControlNet 单元：线稿、边缘、柔和边缘、涂鸦、深度、表面、区域、姿势、分块、色彩、局部重绘或二维码。编辑器并排显示原图和模型所见，以及预处理器、模型、权重、步数和蒙版。最多四个单元。
+`添加ControlNet` 把参考图变成一个 ControlNet 单元：线稿、边缘、软边、涂鸦、深度、表面、区域、姿势、分块、色彩、局部重绘或二维码。编辑器并排显示原图和模型所见，以及预处理器、模型、权重、步数和蒙版。最多四个单元。
 
-预处理器是 `comfyui_controlnet_aux` 中对应部分的副本（DWPose、Lineart、Anime lineart、Depth Anything V2、Tile）以及核心自带的 Canny。只有文件在 `Engine/preprocessors` 中时才会提供。Union 模型会用于它支持的每一种类型。Anima、Z-Image 和 FLUX.2 在这里不能使用 ControlNet。
+预处理器是 `comfyui_controlnet_aux` 中对应部分的副本（DWPose、Lineart、Anime lineart、Depth Anything V2、Tile）以及核心自带的 Canny。只有文件在 `Engine/preprocessors` 中时才会提供。Union 模型会用于它支持的每一种类型。
+
+除 SD 和 SDXL 外，每个 ControlNet 只适合一个模型系列。程序根据文件本身判断它属于哪个系列（与文件名无关），只在该系列中提供，用于其他系列时会拒绝。`设置` › `可选模型` › `ControlNet` 中每个系列都有一套；其他文件放入 `controlnet` 或 `model_patches`，LoRA 放入 `loras`。
+
+| 模型 | 文件 | 跟随什么 |
+| --- | --- | --- |
+| Anima | `anima-lllite-…` (kohya-ss) | 线稿、边缘、涂鸦、深度、姿势，各有自己的文件；`any-test-like` 可读线稿和灰度图 |
+| Z-Image | `Z-Image-Turbo-Fun-Controlnet-Union-2.1…` (alibaba-pai) | 边缘、软边、涂鸦、深度、姿势、明暗 |
+| FLUX.1 | `FLUX.1-dev-ControlNet-Union-Pro-2.0…` (Shakker Labs), InstantX, XLabs | 边缘、软边、深度、姿势、明暗 |
+| Qwen-Image | `Qwen-Image-2512-Fun-Controlnet-Union…` (alibaba-pai), InstantX, DiffSynth | 边缘、软边、涂鸦、深度、姿势、明暗 |
+| Qwen-Image 2.1 | `Qwen-Image-2.1-Fun-Controlnet-Union…` (alibaba-pai) | 线稿、边缘、软边、涂鸦、深度、姿势、明暗 |
+| MOSS-Image | `moss_image_sft_…_control_lora` | 边缘、深度或姿势：各有一个 LoRA，一次一个，不能配合分区、蒙版或步数范围 |
+
+在 RTX 5080（16 GB）上以 1024 试过：Z-Image Turbo 9–17 秒，Anima 19–48 秒，FLUX.1 dev 20–33 秒，MOSS-Image 23–28 秒，Qwen-Image 2512（20 步）87–103 秒，Qwen-Image 2.1 15–33 秒。Z-Image 和 Qwen-Image 2.1 在显存只剩 12 GB 时也能出图。边缘也会保留引导图中的文字：在 MOSS-Image 和 Qwen-Image 上，招牌仍是原来的字，而深度则由提示词决定文字。InstantX 的 Qwen-Image 文件是为初版制作的，在 2512 上几乎不起作用。
+
+Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klein、Chroma、Ming-Image 和 MiniMax H3 Image 没有人发布过 ControlNet，页面会说明这一点。MiniMax H3 的 ControlNet 是为视频模型制作的。
 
 参考图中的 `二维码` 可由链接生成二维码。用二维码 ControlNet（QR Code Monster）时，试过的图片在 SD 1.5 上权重 1.1 起、在 SDXL 上权重 1.6 到 2 可以扫描。图片会说明二维码能否读出以及内容；`生成方式` 中的 `重新检查` 会再查一次，修复之后也可以。二维码的白边要保持明亮。
 
@@ -621,7 +636,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 ## 限制
 
 - 这里不能编辑样式包。
-- 参考图：没有风格参考；单独参考面部仅限 FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1、MiniMax H3 Image 和 Krea 2；Z-Image、FLUX.1、Chroma、Qwen-Image 和 MOSS-Image 不支持，Qwen-Image 也没有 ControlNet；MiniMax H3 Image 不支持姿势，用它或 Chroma 扩展画面时接缝明显；Krea 2 使用姿势时不能同时使用区域和其他参考图；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
+- 参考图：没有风格参考；单独参考面部仅限 FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1、MiniMax H3 Image 和 Krea 2；Z-Image、FLUX.1、Chroma、Qwen-Image 和 MOSS-Image 除 ControlNet 外不支持；MiniMax H3 Image 不支持姿势，用它或 Chroma 扩展画面时接缝明显；Krea 2 使用姿势时不能同时使用区域和其他参考图；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
 - 不组装以下模型：FLUX.2 dev、FLUX.1 的 Fill、Canny、Depth 和 Redux、Lumina Image 2.0、Qwen-Image-Layered。它们不会被列出。
 - 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V、VACE（不能重绘视频的局部））、Wan 2.2 14B、5B 和 S2V、Wan Animate 2、SCAIL-2、HunyuanVideo 1.5、LTX-Video 0.9.x、LTX-2.3 以及 LTX-2.5 distilled；不支持 LTX-2（19B）、完整版 LTX-2.5（dev）、初代 HunyuanVideo、Wan Fun 和 AnimateDiff。视频放大仅支持 SeedVR2 和 RelayVSR。
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
