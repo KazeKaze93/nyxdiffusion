@@ -42,7 +42,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 9.0;
+const CACHE_VERSION: f64 = 10.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -257,6 +257,8 @@ fn base_by_tensors(names: &[String]) -> &'static str {
             (r"shared_block_modulation|(^|[._])layers[._]\d+[._]proj[._](ffn_up_gate|ffn_down|qkv|q|k|v|o)[._]", "MOSS-Image"),
             // HunyuanVideo's LoRAs: FLUX.1's blocks, one more of each, their layers called otherwise.
             (r"(^|[._])double_blocks[._]19[._]|(^|[._])single_transformer_blocks[._]3[89][._]attn[._]to_[qkv][._]|(^|[._])(double|single)_blocks[._]\d+[._](((img|txt)_mod|modulation)[._]linear|(img|txt)_mlp[._]fc[12])[._]", "Video"),
+            // FLUX.3, a whole model or a LoRA: before FLUX.2 and FLUX.1, whose blocks diffusers calls the same.
+            (r"(^|[._])(content_mode_blocks|txt_mode_blocks|mode_blocks[._]image(_cond)?)[._]|(^|[._])(early|single)_stream_modulations[._]|(^|[._])single_blocks[._]\d+[._]((q|k|v)_proj|qkv|attn_out|mlp_(in|out))[._]|(^|[._])single_transformer_blocks[._]\d+[._]ff[._]linear_(in|out)[._]", "FLUX.3"),
             // FLUX.2 and FLUX.1, a whole model or a LoRA (kohya, diffusers, ai-toolkit, XLabs). FLUX.1 has a modulation in
             // each block and 19 double blocks, FLUX.2 has 8 at most; where the names say neither, flux_line tells.
             (r"double_stream_modulation_img|(^|[._])single_transformer_blocks[._]\d+[._]attn[._]to_qkv_mlp_proj[._]|(^|[._])transformer_blocks[._]\d+[._]ff(_context)?[._]linear_(in|out)[._]", "FLUX.2"),
@@ -396,6 +398,7 @@ fn base_of(meta: &Map<String, Value>) -> &'static str {
             (r"qwen.?image.?2([._-]?1)?($|[^0-9])", "Qwen-Image 2.1"),
             (r"qwen.?image", "Qwen-Image"),
             (r"chroma", "Chroma"),
+            (r"flux.?3", "FLUX.3"),
             (r"flux.?2", "FLUX.2"),
             (r"flux", "FLUX.1"),
             (r"z.?image", "Z-Image"),
@@ -1274,6 +1277,11 @@ mod tests {
             ("transformer.single_transformer_blocks.3.proj_mlp.lora_B.weight", "FLUX.1"),
             ("diffusion_model.double_blocks.18.txt_mlp.0.lora_A.weight", "FLUX.1"),
             ("double_blocks.0.processor.qkv_lora1.down.weight", "FLUX.1"),
+            // [MODEL-174] FLUX.3, by its own names, those of diffusers and of kohya.
+            ("diffusion_model.content_mode_blocks.image.0.q_proj.lora_A.weight", "FLUX.3"),
+            ("transformer.mode_blocks.image_cond.0.attn.to_k.lora_A.weight", "FLUX.3"),
+            ("transformer.single_transformer_blocks.3.ff.linear_in.lora_A.weight", "FLUX.3"),
+            ("lora_unet_single_blocks_7_mlp_in.lora_down.weight", "FLUX.3"),
             ("transformer.single_transformer_blocks.3.attn.to_qkv_mlp_proj.lora_A.weight", "FLUX.2"),
             ("transformer.transformer_blocks.0.ff.linear_in.lora_A.weight", "FLUX.2"),
             ("distilled_guidance_layer.layers.0.in_layer.weight", "Chroma"),

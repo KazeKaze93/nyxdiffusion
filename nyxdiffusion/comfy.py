@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import around, audio, batching, commit, flux1, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
+from . import around, audio, batching, commit, flux1, flux3, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -69,6 +69,7 @@ POSE_FILES = {"bbox_detector": "yolox_l.onnx", "pose_estimator": "dw-ll_ucoco_38
 #   defaults   the values of a request such a model is made for, in place of those of SDXL
 #   named      values that differ for the files with a word in their name (a distilled model,
 #              a base one): the two cannot be told apart by what is in the file
+#   shift      the shift of its flow where its authors have another than ComfyUI (sampled_as)
 #   sigmas     a schedule of the family's own in place of the request's scheduler (_sample)
 #   by_width   (end of a tensor's name, {its second side: parts}): parts that differ for a file
 #              whose tensor is that wide (another size of the model, another text encoder)
@@ -110,6 +111,17 @@ FAMILIES = {
                    "defaults": {"steps": 4, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
                    "named": [("base", {"steps": 20, "cfg": 5.0})], "sigmas": "flux2",
                    "by_width": ("txt_in.weight", {12288: {"encoder": ("qwen_3_8b",)}})},
+    # FLUX.3 klein: a row of 28 blocks after five apart for the picture, the references and the words, read by
+    # Qwen3-VL 4B, FLUX.2's VAE. The distilled one also takes the time each step goes to (ref_time_in), which
+    # tells the two. Numbers of the authors' templates, whose flow is shifted by 16 at every size, where
+    # ComfyUI's own is 6.93.
+    "flux3klein": {"tell": [("content_mode_blocks.image.0.attn_out.weight", None), ("txt_in.weight", (1, 20480)), ("ref_time_in.in_layer.weight", None)],
+                   "encoder": ("qwen3vl_4b",), "clip_type": "flux3", "vae": ("flux2-vae", "flux2_vae"), "shift": 16.0,
+                   "defaults": {"steps": 16, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
+    "flux3kleinbase": {"tell": [("content_mode_blocks.image.0.attn_out.weight", None), ("txt_in.weight", (1, 20480))],
+                       "lacks": ("ref_time_in.in_layer.weight",),
+                       "encoder": ("qwen3vl_4b",), "clip_type": "flux3", "vae": ("flux2-vae", "flux2_vae"), "shift": 16.0,
+                       "defaults": {"steps": 50, "cfg": 4.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
     # Qwen-Image 2.1: its text goes in through a norm of its own (txt_in.text_norm), its latent
     # has 64 channels; read by the whole Qwen3-VL 8B, which also sees the reference pictures of
     # an edit (TextEncodeQwenImage21). Turbo by name, as its template.
@@ -442,10 +454,10 @@ def lora_name(file_name):
 
 
 # The families whose joint attention parts of the frame are put on (_joint_regional).
-REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2", "mossimage", "flux1", "flux1schnell", "h3image", "qwenimage")
+REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2", "mossimage", "flux1", "flux1schnell", "h3image", "qwenimage", "flux3klein", "flux3kleinbase")
 # The families of models that change a picture as words say, the picture read as their reference
-# (ComfyUI's ReferenceLatent): FLUX.2 Klein; Qwen-Image 2.1 and MiniMax H3 Image, whose text encoder sees them too.
-EDIT_FAMILIES = ("flux2klein", "qwenimage21", "h3image")
+# (ComfyUI's ReferenceLatent): FLUX.2 Klein and FLUX.3 Klein; Qwen-Image 2.1 and MiniMax H3 Image, whose text encoder sees them too.
+EDIT_FAMILIES = ("flux2klein", "flux3klein", "flux3kleinbase", "qwenimage21", "h3image")
 # The families that read a reference picture beside the words, not by an adapter in the model's
 # attention: those, and Krea 2, which was not taught to and does it by a LoRA (KREA_LOOK).
 READING_FAMILIES = EDIT_FAMILIES + ("krea2",)
@@ -467,9 +479,9 @@ KREA_SEEN = {"look": 768, "pose": 384}
 # it they may take them for pictures to change. The page shows it under the reference.
 LOOK_WORDS = {1: "The person is the one in the reference image.", 2: "The person is the one in the reference images."}
 # The flow families a request's "shift" goes to, with the shift ComfyUI gives them (its
-# supported_models' sampling_settings). FLUX.2 has a schedule of its own by size instead.
+# supported_models' sampling_settings) or, for a family with a "shift", its authors do. FLUX.2 has a schedule of its own by size instead.
 SHIFTS = {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0,  # Krea 2, FLUX.1 dev and Qwen-Image: e to the 1.15 of their flow
-          "qwenimage": 3.16, "flux1": 3.16, "flux1schnell": 1.0}
+          "qwenimage": 3.16, "flux1": 3.16, "flux1schnell": 1.0, "flux3klein": 16.0, "flux3kleinbase": 16.0}
 # A request's "prediction", for an SD 1.x or SDXL checkpoint: ModelSamplingDiscrete's sampling
 # and zero terminal SNR.
 PREDICTIONS = {"eps": ("eps", False), "v": ("v_prediction", False), "vz": ("v_prediction", True)}
@@ -1126,9 +1138,16 @@ def _schedule_node(name):
 def sampled_as(model, family, shift, prediction):
     # type: (Any, Optional[str], float, str) -> Any
     """The model sampled as the pass asks, beside its CFG: a shift for a family of SHIFTS
-    (ModelSamplingAuraFlow, as ComfyUI's workflows for them), a prediction for an SD 1.x or SDXL
+    (ModelSamplingAuraFlow, as ComfyUI's workflows for them; ModelSamplingFlux for a family with a "shift" of
+    its own, which it is given when none is asked for), a prediction for an SD 1.x or SDXL
     checkpoint (ModelSamplingDiscrete). What a model does not take is left as the file has it."""
-    if shift and family in SHIFTS:
+    own = FAMILIES.get(family or "", {}).get("shift")
+    if own:
+        from comfy_extras import nodes_model_advanced
+
+        flow = math.log(float(shift or own))
+        model = nodes_model_advanced.ModelSamplingFlux().patch(model, flow, flow, 1024, 1024)[0]
+    elif shift and family in SHIFTS:
         from comfy_extras import nodes_model_advanced
 
         model = nodes_model_advanced.ModelSamplingAuraFlow().patch_aura(model, float(shift))[0]
@@ -4366,7 +4385,9 @@ class ComfyHost(Host):
         tool = flux1.control_lora(file_name, state)
         if tool:
             raise RuntimeError("The LoRA %s is %s: it works from a second picture, which NyxDiffusion cannot give it yet. Remove it from the prompt." % (lora_name(file_name), tool))
-        state = comfy.lora_convert.convert_lora(flux1.usual_names(state))
+        if flux3.needs_a_sampler(state):
+            raise RuntimeError("The LoRA %s needs a sampler of its own, which NyxDiffusion does not have: with any other it draws noise. Remove it from the prompt." % lora_name(file_name))
+        state = comfy.lora_convert.convert_lora(flux3.usual_names(flux1.usual_names(state)))
         key_map = comfy.lora.model_lora_keys_unet(model.model, {}) if model is not None else {}
         if clip is not None:
             key_map = comfy.lora.model_lora_keys_clip(clip.cond_stage_model, key_map)
@@ -4587,7 +4608,7 @@ class ComfyHost(Host):
 
         name = self._checkpoint_for(request.get("model"))
         if self.family(name) and self.family(name) not in REGION_FAMILIES:
-            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, MiniMax H3 Image and Qwen-Image for now, not on %s." % name)
+            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, MiniMax H3 Image and Qwen-Image for now, not on %s." % name)
         _, clip, _ = self._models(name)
         from . import lora_steps
 
@@ -4680,7 +4701,7 @@ class ComfyHost(Host):
             unet_parts, clip_parts = [], []
             for path, weight in region:
                 if path not in loaded:
-                    state = comfy.lora_convert.convert_lora(flux1.usual_names(comfy.utils.load_torch_file(path, safe_load=True)))
+                    state = comfy.lora_convert.convert_lora(flux3.usual_names(flux1.usual_names(comfy.utils.load_torch_file(path, safe_load=True))))
                     loaded[path] = (lora_halves.parts(state, unet_keys), lora_halves.parts(state, clip_keys))
                 unet_halves, clip_halves = loaded[path]
                 found = masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, unet_keys, log_missing=False), weight,
@@ -4772,12 +4793,16 @@ class ComfyHost(Host):
         if any(not str(text).strip() for text in given["prompts"]):
             raise RuntimeError("A region has no prompt.")
         owners = {}
+        flux_3 = str(family).startswith("flux3klein")
+        apart = []  # FLUX.3's joined words with the length of each part
 
         def over_steps(kind, base, texts):
             made = []
             others = [conditioning(text) if str(text).strip() else None for text in texts]
             for entry in prompt_syntax.crossed(base, others):
                 whole, extra, mine = joined(*entry)
+                if flux_3:
+                    apart.append((whole, [mine.count(one) for one in range(regions.BASE, len(texts))]))
                 # Texts of one length share a set: what is seen goes by the places alone.
                 number = kind if owners.setdefault(kind, mine) == mine else \
                     next((one for one, found in owners.items() if one > 1 and found == mine), max(1, *owners) + 1)
@@ -4799,9 +4824,11 @@ class ComfyHost(Host):
         # where FLUX.2 and Z-Image take it well. It is not used with Anima, as `bound` is not.
         strength = 0.0 if family == "anima" else given["strength"]
         made = regions.JointRegions(regions.masks(given, columns, rows),
-                                    owners, picture_tokens=tokens, strength=strength, picture_first=family == "mossimage")
+                                    owners, picture_tokens=tokens, strength=strength, picture_first=flux_3 or family == "mossimage")
         patched = model.clone()
         made.apply(patched)
+        if flux_3:
+            flux3.ApartWords(apart).apply(patched)
         if len(owners) > 2:
             regions.follow_sets(patched, made)
         return patched, positive, negative
