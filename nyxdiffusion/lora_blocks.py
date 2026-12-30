@@ -12,6 +12,9 @@ BASE is the text encoder. In a short list, a block it leaves out (one with no at
 most LoRAs do not touch) takes the weight of the nearest one of its side before it. The weight
 of a block multiplies the tag's weight.
 
+VALUE may also say which Anima the LoRA was made for, 2B or 2.9B, where its file does not
+(nyxdiffusion.anima_blocks): it then works on all of the model.
+
 The presets of this file: ALL, NONE, INALL and OUTALL (as the extension has them), and two of
 NyxDiffusion's own, NOSTYLE ("without its style": the blocks that read the picture and its
 middle, not those that draw it again) and STYLE ("its style only": the blocks that draw it
@@ -21,6 +24,8 @@ Plain Python, nothing of a host.
 """
 import re
 from typing import Dict, Iterable, List, Optional, Tuple
+
+from .anima_blocks import CHOICES
 
 KINDS = ("sd15", "sdxl")
 MOST = 2.0   # a block's weight, either way
@@ -45,7 +50,7 @@ PRESETS = {
     "STYLE": (1, 0, 0, 1),
 }
 # The words of the page for NyxDiffusion's presets; the others are named as written.
-WORDS = {"NOSTYLE": "Without its style", "STYLE": "Its style only", "ALL": "All of it"}
+WORDS = {"NOSTYLE": "Without its style", "STYLE": "Its style only", "ALL": "All of it", "2B": "Made for Anima 2B", "2.9B": "Made for Anima 2.9B"}
 PART = re.compile(r"^\s*lbw\s*=\s*(.*?)\s*$", re.IGNORECASE)
 TAG = re.compile(r"<lora:([^:>]+)((?::[^:>]*)*)>", re.IGNORECASE)
 
@@ -80,7 +85,7 @@ def clean(value):
     """A block value as written, checked: a preset's name in capitals, or the list of weights
     with spaces taken out. ValueError with the reason when it cannot be read."""
     text = re.sub(r"\s+", "", str(value or ""))
-    if text.upper() in PRESETS:
+    if text.upper() in PRESETS or text.upper() in CHOICES:
         return text.upper()
     parts = text.split(",")
     if len(parts) not in (12, 17, 20, 26):

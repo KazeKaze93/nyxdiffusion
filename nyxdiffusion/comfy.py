@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import around, audio, batching, commit, controls, flux1, flux3, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, tiled, video
+from . import anima_blocks, around, audio, batching, commit, controls, flux1, flux3, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -1660,7 +1660,11 @@ class ComfyHost(Host):
         return dict(told, **dict(self._whole(), **self._in_parts()))
 
     def model_defaults(self):
-        return dict((name, dict(made_for(name, family), family=family)) for name, family in self._families().items())
+        told = dict((name, dict(made_for(name, family), family=family)) for name, family in self._families().items())
+        for name, about in told.items():
+            if about["family"] == "anima":
+                about["blocks"] = self._anima_depth(name, ("diffusion_models", "checkpoints"))
+        return told
 
     def edit_models(self):
         drawing = [name for name, family in self._families().items() if family in EDIT_FAMILIES]
@@ -2309,12 +2313,12 @@ class ComfyHost(Host):
             pass
         return None
 
-    def _anima_depth(self, name):
-        # type: (Any) -> int
-        """How many blocks the Anima model `name` has."""
+    def _anima_depth(self, name, kinds=("diffusion_models",)):
+        # type: (Any, Tuple[str, ...]) -> int
+        """How many blocks the Anima model `name` of those folders has; 0 when it cannot be read."""
         try:
             import folder_paths
-            return depth_of(tensors_of(folder_paths.get_full_path("diffusion_models", name) or ""))
+            return depth_of(tensors_of(next(filter(None, (folder_paths.get_full_path(kind, name) for kind in kinds)), "")))
         except Exception:
             return 0
 
@@ -4939,21 +4943,22 @@ class ComfyHost(Host):
             file_name = lora_names.file_of(name, files)
             if file_name is None:
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
-            value = (blocks or {}).get(name.lower())
-            if value:
+            value = (blocks or {}).get(name.lower()) or ""
+            if value and value not in anima_blocks.CHOICES:
                 model, clip = ComfyHost._lora_on_blocks(model, clip, file_name, weight, value, name)
             elif weight:
-                for part in ComfyHost._lora_parts(file_name, model, clip):
+                for part in ComfyHost._lora_parts(file_name, model, clip, value):
                     model, clip = comfy.sd.load_lora_for_models(model, clip, part, weight, weight)
         return model, clip
 
     @staticmethod
-    def _lora_parts(file_name, model, clip):
+    def _lora_parts(file_name, model, clip, choice=""):
         """A LoRA of the loras folder as ComfyUI reads it, in parts that each change a layer of
         the model once (nyxdiffusion.lora_halves): one part for nearly every file, more for a
         file that names a layer under two names, so both halves are put on. Read each time, not
         kept: the file is mapped, not copied, so reading is quick, and a file kept open could
-        not be replaced on Windows."""
+        not be replaced on Windows. One made for Anima 2B gets the numbers its blocks have in a
+        2.9B model (nyxdiffusion.anima_blocks), `choice` being which of them the words say it is for."""
         import comfy.lora
         import comfy.lora_convert
         import comfy.utils
@@ -4974,6 +4979,12 @@ class ComfyHost(Host):
             state = others.lora_names_for(state, key_map)
             if not others.changes_something(state, key_map):
                 raise RuntimeError("The LoRA %s has no layer of this model: it would change nothing. Remove it from the prompt." % lora_name(file_name))
+        built = getattr(getattr(getattr(model, "model", None), "model_config", None), "unet_config", None) or {}
+        if built.get("image_model") == "anima":
+            placed = anima_blocks.placed(state, built.get("num_blocks") or 0, model_index.read_safetensors_shapes(path)[0], lora_name(file_name), choice)
+            if placed is not state:
+                logging.info("[NyxDiffusion] The LoRA %s was made for Anima 2B: put on the same blocks of this 2.9B model.", file_name)
+            state = placed
         found = lora_halves.parts(state, key_map)
         if len(found) > 1:
             logging.info("[NyxDiffusion] The LoRA %s changes some layers under two names: both are put on, added up (%d parts).", file_name, len(found))
@@ -5135,7 +5146,7 @@ class ComfyHost(Host):
         later = dict((name.lower(), schedule) for name, schedule in over)
         model, clip = self._with_loras(model, clip, [tag for tag in tags if tag[0].lower() not in later], blocks)
         if over:
-            model, clip = self._over_steps(model, clip, over)
+            model, clip = self._over_steps(model, clip, over, blocks)
         from . import prompt_syntax
 
         steps = int(steps or 25)
@@ -5144,7 +5155,7 @@ class ComfyHost(Host):
         return model, (prompt_syntax.encode(clip, text, steps, self._cutoff), prompt_syntax.encode(clip, negative, steps))
 
     @staticmethod
-    def _over_steps(model, clip, over):
+    def _over_steps(model, clip, over, blocks=None):
         """The LoRAs whose weight changes over the steps: on the text encoder alone at their
         highest weight (ComfyUI's LoraLoader), and on a clone of the model as differences added
         at each step's weight (nyxdiffusion.lora_steps.OverSteps)."""
@@ -5164,7 +5175,7 @@ class ComfyHost(Host):
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
             highest = max(weight for _, weight in schedule)
             parts = []
-            for part in ComfyHost._lora_parts(file_name, patched, clip):
+            for part in ComfyHost._lora_parts(file_name, patched, clip, (blocks or {}).get(name.lower()) or ""):
                 if highest:
                     clip = comfy.sd.load_lora_for_models(None, clip, part, 0.0, highest)[1]
                 parts.append(masked_lora.deltas(comfy.lora.load_lora(part, keys, log_missing=False), 1.0,

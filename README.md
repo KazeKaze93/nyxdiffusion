@@ -253,6 +253,7 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
 Where a pass differs from ComfyUI's own nodes:
 
 - `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded.
+- A LoRA made for Anima 2B is put on the matching blocks of an Anima 2.9B model, wherever a prompt's LoRAs act; the file is not changed. Which of the two it was made for is told from its file. Where that does not say, it is used as one for 2.9B, and `Made for` in the LoRA's settings (`<lora:name:1:lbw=2B>` in the prompt) says otherwise. Weights by block and `Merge` work with SD 1.5 and SDXL only.
 - A pass over an existing picture (Hires fix, the tools of Fix) runs the share of the steps that its strength is, as on the A1111 family: 25 steps at strength 0.4 are 10 steps.
 - The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes.
 

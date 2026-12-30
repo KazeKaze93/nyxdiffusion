@@ -7291,6 +7291,10 @@
   "That library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed.": "该图库由更新版本的 NyxDiffusion 保存，当前版本无法读取。其中没有任何改动。",
   "The engine {0} does not know the letters of this text: choose another one.": "引擎 {0} 不认识这段文字的字符：请选择其他引擎。",
   "The speech engine gave no sound for this part: “{0}”.": "语音引擎没有为这一部分生成声音：“{0}”。",
-  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "只会听取视频的前 {0} 分钟：之后没有字幕。"
+  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "只会听取视频的前 {0} 分钟：之后没有字幕。",
+  "Made for Anima 2B: NyxDiffusion puts it on the matching blocks of this 2.9B model.": "为 Anima 2B 制作：NyxDiffusion 会把它放到这个 2.9B 模型的对应块上。",
+  "Its file does not say whether it was made for Anima 2B or 2.9B, so it is used as one for 2.9B. If pictures come out washed out, choose 2B in its settings.": "文件没有说明它是为 Anima 2B 还是 2.9B 制作的，因此按 2.9B 使用。如果图片发灰，请在它的设置中选择 2B。",
+  "Made for Anima {0}. This model has another number of blocks, so it works only in part.": "为 Anima {0} 制作。这个模型的块数不同，因此它只能部分起作用。",
+  "Made for": "适用于"
  }
 }

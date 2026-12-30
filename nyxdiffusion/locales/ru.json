@@ -7291,6 +7291,10 @@
   "That library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed.": "Ту библиотеку вела более новая NyxDiffusion, и эта версия не может её прочитать. В ней ничего не изменено.",
   "The engine {0} does not know the letters of this text: choose another one.": "Движок {0} не знает букв этого текста: выберите другой.",
   "The speech engine gave no sound for this part: “{0}”.": "Движок речи не дал звука для этой части: «{0}».",
-  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "Прослушиваются только первые {0} мин видео: дальше субтитров нет."
+  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "Прослушиваются только первые {0} мин видео: дальше субтитров нет.",
+  "Made for Anima 2B: NyxDiffusion puts it on the matching blocks of this 2.9B model.": "Сделана для Anima 2B: NyxDiffusion ставит её на те же блоки этой модели 2.9B.",
+  "Its file does not say whether it was made for Anima 2B or 2.9B, so it is used as one for 2.9B. If pictures come out washed out, choose 2B in its settings.": "В файле не сказано, для Anima 2B она или для 2.9B, поэтому работает как для 2.9B. Если картинки выходят блёклыми, выберите 2B в её настройках.",
+  "Made for Anima {0}. This model has another number of blocks, so it works only in part.": "Сделана для Anima {0}. В этой модели другое число блоков, поэтому она работает лишь частично.",
+  "Made for": "Для какой модели"
  }
 }
