@@ -2590,6 +2590,57 @@
   ]
  },
  {
+  "id": "flux3-klein",
+  "name": "FLUX.3 klein",
+  "license": "FLUX Kommunity",
+  "license_url": "https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/blob/main/LICENSE.md",
+  "memory": 12,
+  "gated": true,
+  "facts": {
+   "architecture": "FLUX.3 klein, DiT, distilled",
+   "sizes": [
+    "1024 × 1024",
+    "1216 × 832",
+    "832 × 1216"
+   ],
+   "loras": "FLUX.3",
+   "card": "https://huggingface.co/black-forest-labs/flux-3-image-klein"
+  },
+  "files": [
+   {
+    "repo": "black-forest-labs/flux-3-image-klein-comfy",
+    "rev": "09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51",
+    "path": "diffusion_models/flux3-image-klein-int8-convrot.safetensors",
+    "folder": "diffusion_models",
+    "size": 5827874779,
+    "sha256": "847d8933548afd93df4af2cac2498e70891bf28d9dae06d695f536992e168fe2"
+   },
+   {
+    "repo": "black-forest-labs/flux-3-image-klein-comfy",
+    "rev": "09192d1abae1e57e1a2fcbc5b701cd1d9e2abd51",
+    "path": "text_encoders/qwen3vl_4b_int8_convrot.safetensors",
+    "folder": "text_encoders",
+    "size": 4858559240,
+    "sha256": "32de113cbf8282b02cbff0794b637b9d6676da09314a1db5a30bcea9bf4ee01c",
+    "also": [
+     5242467968,
+     8875719408
+    ]
+   },
+   {
+    "repo": "Comfy-Org/flux2-klein-4B",
+    "rev": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
+    "path": "split_files/vae/flux2-vae.safetensors",
+    "folder": "vae",
+    "size": 336211292,
+    "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+    "also": [
+     336213556
+    ]
+   }
+  ]
+ },
+ {
   "id": "qwen-image",
   "name": "Qwen-Image 2512",
   "license": "Apache-2.0",

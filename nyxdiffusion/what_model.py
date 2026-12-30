@@ -13,7 +13,7 @@ from .shared import tensors_of
 
 # (what it is called, tensors it has, tensors it has not), the more certain first.
 NOT_HERE = [
-    ("FLUX.3", ("content_mode_blocks.image.0.attn_out.weight", "single_stream_modulations.txt.lin.weight"), ()),
+    ("FLUX.3", ("single_stream_modulations.txt.lin.weight", "emb_in.image.weight"), ()),
     ("FLUX.2 dev", ("double_stream_modulation_img.lin.weight",), ()),
     ("Chroma", ("distilled_guidance_layer.",), ()),
     ("Stable Diffusion 3", ("joint_blocks.0.context_block.attn.qkv.weight",), ()),
