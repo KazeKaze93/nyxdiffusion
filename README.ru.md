@@ -2,6 +2,8 @@
 
 [English](README.md) · **Русский** · [简体中文](README.zh-CN.md)
 
+**[Скачать](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)** · [Вики](https://github.com/KazeKaze93/nyxdiffusion/wiki) · **[Роадмап](ROADMAP.md)** · [Обсуждения](https://github.com/KazeKaze93/nyxdiffusion/discussions)
+
 > Перевод [README.md](README.md). Если что-то расходится, верен английский текст.
 
 **Интерфейс для генерации картинок, построенный вокруг пути картинки, а не вокруг графа нод.**
