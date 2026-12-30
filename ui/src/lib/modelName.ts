@@ -6,6 +6,7 @@ const KNOWN: [RegExp, (found: RegExpMatchArray) => string][] = [
   // Only the models as they were published: what others made of them goes by its own name.
   [/^flux[-_. ]?1?[-_. ](?:(krea)[-_. ]?(?:dev)?|(dev|schnell))(?=$|[-_. ](?:fp8|fp16|bf16|q\d|f16))/i, (found) => `FLUX.1 ${found[1] ? 'Krea dev' : found[2].toLowerCase()}`],
   [/qwen.*image.*edit[-_ ]?(\d{4})?/i, (found) => `Qwen-Image-Edit${found[1] ? ` ${found[1]}` : ''}`],
+  [/^qwen[-_ ]?image(?:[-_ ]?(2512))?(?=$|[-_. ](?:fp8|fp16|bf16|nvfp4|q\d|f16))/i, (found) => `Qwen-Image${found[1] ? ' 2512' : ''}`],
   [/krea[-_ ]?2.*raw/i, () => 'Krea 2 Raw'],
   [/krea[-_ ]?2.*turbo/i, () => 'Krea 2 Turbo'],
   [/moss[-_ ]?image.*turbo/i, () => 'MOSS-Image Turbo'],
