@@ -718,7 +718,7 @@ export function RepaintStation() {
             <span className="flex min-w-0 flex-col">
               <span className="text-sm">{t('Fit what is around')}</span>
               <span className="break-words text-xs leading-snug text-muted-foreground" title={fitWay === 'control' ? inpaintModel : undefined}>
-                {fitWay === 'control' ? t('{0}: a new thing is drawn whole and sits on the surface.', modelName(inpaintModel)) : t('A new thing takes the light and the lines around it. It takes two to three times as long.')}</span>
+                {fitWay === 'control' ? t('{0}: a new thing is drawn whole and sits on the surface.', modelName(inpaintModel)) : t('A new thing takes the light and the lines around it. It takes two to four times as long.')}</span>
             </span>
             <Switch className="mt-0.5" checked={switches.inpaint} onCheckedChange={(value) => setSwitch({ inpaint: value })} />
           </label>

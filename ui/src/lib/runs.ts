@@ -31,6 +31,9 @@ export const familyBy = (names: (string | null | undefined)[]): Family | null =>
 /** The family of a base model as Civitai writes it. */
 export const familyOfBase = (base: string | null | undefined): Family | null => FAMILIES.find((one) => !!base && one.civitai.includes(base)) ?? null
 
+/** The names Civitai has for a base model of the index (`Qwen-Image` is `Qwen` there). */
+export const civitaiNames = (base: string): string[] => FAMILIES.find((one) => one.name === base)?.civitai ?? []
+
 /** `no`: not put together here. `maybe`: only where every part of it is in the one file. '' : it runs, or nothing is known. */
 export const unfit = (family: Family | null, whole: boolean): 'no' | 'maybe' | '' => (!family || family.family ? '' : family.whole && whole ? 'maybe' : 'no')
 

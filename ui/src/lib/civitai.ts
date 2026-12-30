@@ -1,6 +1,7 @@
 import type { CivitaiItem, CivitaiPicture, FileKind, ModelEntry, Options, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
 import { FIT_WORDS, sameLine } from '@/lib/loras'
+import { civitaiNames } from '@/lib/runs'
 
 /* The Civitai station's own reckoning: the filters as Civitai takes them, the
  * tags of a result from the models index, and an example's settings as a request. */
@@ -62,7 +63,8 @@ const bare = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
 export function fitting(base: string, names: string[]): string[] {
   if (base === 'SDXL') return [...BASES, ...names.filter((name) => /^SDXL/.test(name) && !BASES.includes(name))]
   const own = bare(base)
-  return own.length < 4 ? [] : names.filter((name) => bare(name).startsWith(own))
+  const called = civitaiNames(base)
+  return own.length < 4 ? [] : names.filter((name) => bare(name).startsWith(own) || called.includes(name))
 }
 export const FORMATS = [
   { value: 'SafeTensor', label: 'safetensors' },
