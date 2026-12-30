@@ -187,8 +187,6 @@
  "An edit is at most 10 minutes long.",
  "An Euler with more accuracy at the same cost.",
  "An experimental spacing. Not compared here.",
- "An export is still running. Installing stops it: the files it has saved stay, the others are not made.",
- "An export is still running. Quitting stops it: the files it has saved stay, the others are not made.",
  "An export is still running. Wait until it ends.",
  "An inset or an x-ray view.",
  "An older fast solver; rough at usual step counts.",
