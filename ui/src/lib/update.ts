@@ -33,6 +33,7 @@ export type UpdateView = {
   installing: boolean
   /** Whether a file is being downloaded, which an install stops. */
   downloading?: boolean
+  exporting?: boolean
   done: number
   total: number | null
 }

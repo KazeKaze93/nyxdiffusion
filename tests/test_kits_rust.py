@@ -265,7 +265,7 @@ class KitsTest(CivitaiRig):
         port = self.serve({})
         tools = next(part for part in self.ask("GET", "/storage", port=port)[1]["parts"] if part["id"] == "tools")
         self.assertEqual((tools["files"], tools["bytes"]), (1, len(SMALL)))
-        self.assertEqual(self.ask("POST", "/storage/delete", {"id": "tools", "files": tools["files"]}, port=port)[0], 200)
+        self.assertEqual(self.ask("POST", "/storage/delete", {"id": "tools", "files": tools["files"], "stamp": tools["stamp"]}, port=port)[0], 200)
         self.assertEqual((os.path.isfile(theirs), os.path.exists(small["path"])), (True, False))
 
     def test_kits_016_a_broken_file_of_another_program_stays_and_a_whole_one_comes_to_the_main_folder(self):

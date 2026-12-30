@@ -367,6 +367,17 @@ fn files_made(made: &Made, texts: &[(&str, &str)]) -> (Vec<u8>, Vec<u8>) {
     (png, pictures::jpeg(&thumb, THUMB_QUALITY))
 }
 
+/// Whether the film, the sound or the 3D model itself is gone, whatever is left of its cover.
+fn main_gone(folder: &Path, id: &str, medium: &str) -> bool {
+    let ending = match medium {
+        "film" => "mp4",
+        "sound" => "flac",
+        "mesh" => "glb",
+        _ => return false,
+    };
+    !folder.join("images").join(format!("{id}.{ending}")).is_file()
+}
+
 /// Whether a picture's small copy can be made from it: a whole PNG, by its first and last bytes.
 pub fn can_remake(picture: &Path) -> bool {
     use std::io::{Read, Seek, SeekFrom};
@@ -863,8 +874,8 @@ impl Library {
         self.with(|state| {
             let rows: Vec<(String, i64, Map<String, Value>)> = known
                 .iter()
-                .filter(|id| !picture_file(&self.folder, id, false).is_file())
                 .filter_map(|id| state.live(id).map(|rec| (id, rec)))
+                .filter(|(id, rec)| !picture_file(&self.folder, id, false).is_file() || main_gone(&self.folder, id, rec.medium))
                 .map(|(id, rec)| {
                     let mut record = whole(rec);
                     let early = record.shift_remove("early").unwrap_or(Value::Null);
