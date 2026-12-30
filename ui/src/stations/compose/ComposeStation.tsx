@@ -34,6 +34,7 @@ import { baseOfState, cardTargetOf, requestBlock, useStore } from '@/store'
 import type { Card, CardGroup, CardRef, Composed, ModelKind, Pack } from '@/types'
 
 import { CardMark, HoverPicture, useCardMarks } from '@/components/CardMark'
+import { PinnedRecipes } from './PinnedRecipes'
 import { CardMenu, MakeChip, MakeDialog, runPlace, useCardRun, type MakeAsk } from './CardPictures'
 import { addPacks, deleteOwn, OWN_PACK, StyleDialog, type StyleAsk } from './OwnStyle'
 import { CategoryMenu, PickStyles, type CategoryAsk } from './CategoryMenu'
@@ -1787,6 +1788,7 @@ export function ComposeStation() {
             </span>
             <FoldPanel side="right" label={t('Fold the prompt and settings away')} onFold={() => fold('right', true)} />
           </div>
+          <PinnedRecipes />
           {(() => {
             // The blocks in the setup's order (lib/layout.ts). A hidden block keeps what it holds,
             // and the request is made with it: said at the end of the column, with a way to show them.

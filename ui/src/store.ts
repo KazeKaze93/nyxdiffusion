@@ -222,10 +222,12 @@ interface State {
   settingsAt: string
   showSettings: (section: string, at?: string) => void
   recipes: Recipe[]
+  /** Whether the list was read since the page was loaded. */
+  recipesRead: boolean
   loadRecipes: () => Promise<void>
   /** Keep the way of working the page has now as a recipe. */
-  /** Kept with the `parts` chosen; with `id`, in place of that recipe. */
-  saveRecipe: (name: string, note: string, parts: RecipePart[], id?: string) => Promise<boolean>
+  /** Kept with the `parts` chosen; with `id`, in place of that recipe. Gives its id, '' when it was not kept. */
+  saveRecipe: (name: string, note: string, parts: RecipePart[], id?: string) => Promise<string>
   copyRecipe: (recipe: Recipe) => Promise<void>
   /** A checkpoint a recipe names, changed to one that is here. */
   recipeModel: (id: string, from: string, to: string) => Promise<void>
@@ -1981,10 +1983,11 @@ ${one.name}`, one])) } }))
     settingsAt: '',
     showSettings: (section, at = '') => set({ settingsAsk: section, settingsAt: at, station: 'settings', error: '', notice: '' }),
     recipes: [],
+    recipesRead: false,
 
     loadRecipes: async () => {
       try {
-        set({ recipes: (await api.recipes()).recipes })
+        set({ recipes: (await api.recipes()).recipes, recipesRead: true })
       } catch (error) {
         fail(error)
       }
@@ -1992,16 +1995,16 @@ ${one.name}`, one])) } }))
 
     saveRecipe: async (name, note, parts, id) => {
       const { request, finish, axisX, axisY, axisZ } = get()
-      if (!request) return false
+      if (!request) return ''
       try {
         // Its styles left out: the words without them. Its words left out: the styles write theirs anew.
         const held = !parts.includes('styles') ? unwritten(request) : !parts.includes('prompt') ? { ...request, cards: request.cards.map(({ source, name }) => ({ source, name })) } : request
         const { recipe, recipes } = await api.saveRecipe({ name, note, request: sendable(get(), held), finish, axes: parts.includes('axes') ? { x: axisX, y: axisY, z: axisZ } : null, parts, id })
-        set({ recipes, error: '', notice: t('Saved the recipe “{0}”.', recipe.name) })
-        return true
+        set({ recipes, recipesRead: true, error: '', notice: t('Saved the recipe “{0}”.', recipe.name) })
+        return recipe.id
       } catch (error) {
         fail(error)
-        return false
+        return ''
       }
     },
 
