@@ -104,7 +104,7 @@ class NotesTest(ModelFolders):
         self.assertNotIn("loras/broken", json.loads(self.notes_file(self.server_folder).decode("utf-8"))["notes"])
 
     def test_model_205_another_model_of_the_name_gets_no_note_of_the_first(self):
-        """[MODEL-205] By the size where there is no hash; the engine and the server alike."""
+        """[MODEL-225] By the size where there is no hash; the engine and the server alike."""
         path = os.path.join(self.folders["loras"][0], "style.safetensors")
         self.ask(self.lora(weight=0.6, triggers=["old look"]))
         with open(path, "rb") as handle:
