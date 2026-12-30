@@ -26,6 +26,8 @@ NOT_HERE = [
     ("Lumina 2", ("cap_embedder.1.weight", "noise_refiner.0.attention.k_norm.weight"), ()),
     ("Qwen-Image-Layered", ("txt_norm.weight", "img_in.weight", "time_text_embed.addition_t_embedding.weight"), ()),
 ]
+# Those of them ComfyUI's core draws with and this program was not tried with: neither "runs" nor "does not run".
+CORE_DRAWS = ("Chroma1-Radiance", "Stable Diffusion 3", "AuraFlow", "HunyuanDiT", "HiDream", "OmniGen2", "Lumina 2")
 # Text encoders and VAEs by themselves: only the plainest signs of each.
 ENCODERS = ("encoder.block.0.layer.0.SelfAttention.k.weight", "model.layers.0.self_attn.q_proj.weight", "text_model.encoder.layers.0.self_attn.k_proj.weight")
 # The parts that make a checkpoint of a diffusion model.
@@ -38,6 +40,20 @@ def _ends(names, end):
     if end.endswith("."):
         return any(end in name for name in names)
     return any(name == end or name.endswith("." + end) for name in names)
+
+
+def known(name, header):
+    # type: (str, Dict[str, Any]) -> bool
+    """Whether a file is one this program has a word of its own for: a LoRA, a model of a family of any station, one
+    it says it does not run, an UNet of SD. What is left is asked of ComfyUI's core (nyxdiffusion.others)."""
+    names, file = [one for one in header if one != "__metadata__"], os.path.basename(name)
+    if name.lower().endswith(".gguf") or any(end in one for one in names[:50] for end in (".lora_down.", ".lora_up.", ".lora_A.", ".lora_B.")):
+        return True
+    if _ends(names, "input_blocks.0.0.weight") or flux1.in_bits(header) or flux1.tool(file, header) or comfy.told_by(header) or comfy.edit_only_of(file, header):
+        return True
+    if video.is_upscaler(header) or video.upscaler_factor(header) or video.not_yet(file, header) or video.half_family(file, header) or video.hunyuan_kind(file, header):
+        return True
+    return any(family.family_of_names(header, checkpoint=True) or family.family_of_names(header) for family in (video, audio, mesh))
 
 
 def what(path, kind=""):
@@ -85,7 +101,7 @@ def what(path, kind=""):
         return found("checkpoints", True if _ends(names, "input_blocks.0.0.weight") else None)
     for called, has, lacks in NOT_HERE:
         if all(_ends(names, one) for one in has) and not any(_ends(names, one) for one in lacks):
-            return found("diffusion_models", False, called)
+            return found("diffusion_models", None if called in CORE_DRAWS else False, "" if called in CORE_DRAWS else called)
     if kind in ("checkpoints", "diffusion_models") and not any("diffusion_model" in name for name in names):
         if any(one in header for one in ENCODERS):
             return found("text_encoders")

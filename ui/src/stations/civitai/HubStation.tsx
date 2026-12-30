@@ -360,7 +360,7 @@ function Means({ item, about }: { item: HubItem; about: HubModel | null }): Reac
   if (item.gated && !about.token) return t('Needs access')
   const big = main.find((group) => heavy(group.kind))
   const family = familyBy([big?.name, item.id, item.baseModel])
-  const how = main.length ? unfit(family, big?.kind === 'checkpoints' || (!big && main[0].kind === 'loras')) : ''
+  const how = main.length ? unfit(family) : ''
   if (family && how) return <span className="text-warning" title={unfitWhy(family, how)}>{UNFIT_WORDS[how]}</span>
   if (big) {
     const file = advised(big, about.memory)
@@ -438,7 +438,7 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
   }
   // The model is here already and something it needs is not: that is taken by itself.
   const familyOf = (group: FileGroup) => (heavy(group.kind) || group.kind === 'loras' ? familyBy([group.name, model.id, model.baseModel]) : null)
-  const unfitOf = (group: FileGroup) => unfit(familyOf(group), group.kind !== 'diffusion_models')
+  const unfitOf = (group: FileGroup) => unfit(familyOf(group))
   const stranger = main.map((group) => ({ family: familyOf(group), how: unfitOf(group) })).find((one) => one.how)
   // What a model in parts needs and this repository does not have.
   const inParts = main.find((group) => group.kind === 'diffusion_models')

@@ -69,7 +69,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
   const files = [...(current?.files ?? [])].sort((a, b) => Number(b.primary) - Number(a.primary))
   const description = current?.description || model.description
   const family = RUNS.includes(model.type) ? familyOfBase(current?.baseModel) : null
-  const how = unfit(family, current?.kind !== 'diffusion_models')
+  const how = unfit(family)
   const parts = current?.kind === 'checkpoints' || current?.kind === 'diffusion_models' ? partWords(family) : ''
 
   return (

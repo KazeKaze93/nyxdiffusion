@@ -312,10 +312,10 @@ test('[MODEL-084] Hugging Face: a family that runs names the parts the repositor
   await expect(side.getByText(/not run here/)).toHaveCount(0)
 })
 
-test('[MODEL-084] Hugging Face: a file with every part inside, of a family not put together from parts, may run', async ({ page }) => {
-  const whole = await hub(page, 'someone/Lumina-2-aio', [['lumina-2-aio.safetensors', 6, 'checkpoints']])
-  await expect(whole.getByText('May not run here', { exact: true })).toBeVisible()
-  await expect(whole.getByRole('note')).toContainText('Only a single file with its text encoder and VAE inside may work.')
+test('[MODEL-084] Hugging Face: a family only ComfyUI knows is named as not tried, and what it needs is said', async ({ page }) => {
+  const side = await hub(page, 'someone/Lumina-2', [['lumina-2.safetensors', 6, 'diffusion_models']])
+  await expect(side.getByText('Not tried here', { exact: true })).toBeVisible()
+  await expect(side.getByRole('note')).toContainText('NyxDiffusion was not tried with Lumina models. ComfyUI knows them')
 })
 
 for (const [name, kind, why] of [['flux1-dev-fp8', 'checkpoints', ''], ['flux1-fill-dev', 'diffusion_models', 'FLUX.1 Fill, Canny, Depth and Redux'], ['flux1-dev-bnb-nf4-v2', 'checkpoints', 'FLUX.1 NF4']])
