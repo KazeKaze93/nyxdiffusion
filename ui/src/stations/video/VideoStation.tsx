@@ -967,7 +967,7 @@ export function VideoStation() {
           <NoModel purpose="text-to-video" className="py-1" />
           <LaterModels later={video?.later} />
           {VIDEO_KITS.map((id, index) => <KitInstall key={id} id={id} under={index > 0} className="border-t pt-3" />)}
-          <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.5 with its sound.')}</p>
+          <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.')}</p>
           <p>{t('Without a model, Motion in Fix makes a looping video from a still picture. Its videos appear here.')}</p>
           {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         </aside>

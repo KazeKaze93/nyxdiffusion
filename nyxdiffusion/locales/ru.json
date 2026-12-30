@@ -2964,7 +2964,6 @@
   "From the picture": "По картинке",
   "Loading the 3D model…": "Загрузка 3D-модели…",
   "Made from this picture": "Сделана по этой картинке",
-  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.5 with its sound.": "Поддерживаются MiniMax H3 со звуком, Wan 2.1, Wan 2.2, LTX-Video и LTX-2.5 со звуком.",
   "Make 3D": "Сделать 3D",
   "Make a 3D model of this picture": "Сделать 3D-модель по этой картинке",
   "Normal": "Обычная",
@@ -7032,6 +7031,9 @@
   "For Video › Enlarge video: small videos four times as large.": "Для «Видео › Увеличить видео»: маленькие видео становятся вчетверо крупнее.",
   "Model that enlarges the video": "Модель для увеличения видео",
   "The only scale this model knows": "Эта модель увеличивает только во столько раз",
-  "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "Апскейлеру видео {0} нужен его декодер relayvsr_flash_vae_x{1}_fp32.safetensors в папке vae."
+  "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "Апскейлеру видео {0} нужен его декодер relayvsr_flash_vae_x{1}_fp32.safetensors в папке vae.",
+  "Video with sound: LTX-2.3": "Видео со звуком: LTX-2.3",
+  "LTX-2.3: videos of up to 15 seconds with sound and speech, from words or from a picture. Open to download without an account.": "LTX-2.3: видео до 15 секунд со звуком и речью, по словам или из картинки. Скачивается без учётной записи.",
+  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "Здесь работают: MiniMax H3 со звуком, Wan 2.1, Wan 2.2, LTX-Video, а также LTX-2.3 и LTX-2.5 со звуком."
  }
 }

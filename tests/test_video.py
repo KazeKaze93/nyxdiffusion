@@ -195,6 +195,22 @@ class FamiliesTest(unittest.TestCase):
         del header["model.diffusion_model.keyframes_abs_pos_embedding"]
         self.assertIsNone(video.family_of_names(header))
 
+    def test_ltx23_is_told_from_the_ltx_before_and_after_it(self):
+        """[VIDEO-149] The model alone, and the checkpoint Lightricks give with all inside; both kinds of file by any name."""
+        header = dict(("model.diffusion_model." + name, {"shape": shape}) for name, shape in (
+            ("patchify_proj.weight", [4096, 128]), ("audio_patchify_proj.weight", [2048, 128]), ("adaln_single.linear.weight", [36864, 4096]),
+            ("prompt_adaln_single.linear.weight", [8192, 4096])))
+        self.assertEqual((video.family_of_names(header), video.family_of_names(header, checkpoint=True)), ("ltx23", None))
+        plain = dict((name.replace("model.diffusion_model.", ""), about) for name, about in header.items())  # a GGUF
+        self.assertEqual(video.family_of_names(plain), "ltx23")
+        whole = dict(header, **{"text_embedding_projection.video_aggregate_embed.weight": {"shape": [4096, 188160]}, "vae.decoder.conv_in.conv.weight": {"shape": [1024, 128, 3, 3, 3]}})
+        self.assertEqual(video.family_of_names(whole, checkpoint=True), "ltx23_full")
+        for name in ("ltx-2.3-22b-dev-fp8.safetensors", "mine.safetensors"):
+            self.assertEqual((video.not_yet(name, header), video.not_yet(name, whole)), ("", ""), name)
+        self.assertEqual(video.family_of_names(dict(header, **{"model.diffusion_model.keyframes_abs_pos_embedding": {"shape": [1, 4096]}})), "ltx25")
+        self.assertEqual([video.is_ltx_dev(name) for name in ("ltx-2.3-22b-dev-fp8.safetensors", "ltx-2.3-22b-distilled-1.1.safetensors", "dev_distilled.gguf", "device.gguf")],
+                         [True, False, False, False])
+
     def test_a_model_not_made_with_yet_is_named_and_refused(self):
         """[VIDEO-034] The page is told what it is, and asking for it says why."""
         root = tempfile.mkdtemp()
@@ -2328,6 +2344,39 @@ class ComfyLtxTest(unittest.TestCase):
         self.assertEqual([one[-2:] for one in log if one[0] == "guide"], [(0, 0.7), (-1, 0.7)])
         self.assertEqual([one for one in log if one[0] == "sample"], [("sample", 7, ("euler_ancestral", 0.0), self.SMALL)])
         self.assertEqual(([one[0] for one in log].count("crop"), [one for one in log if one[0] == "larger"]), (1, []))
+
+    def ltx23(self, name):
+        """A model of LTX-2.3 beside what it needs, and a film of it."""
+        self.put("diffusion_models", name, dict(("model.diffusion_model." + one, {"shape": [1]}) for one in (
+            "audio_patchify_proj.weight", "adaln_single.linear.weight", "prompt_adaln_single.linear.weight")))
+        for where, one in (("text_encoders", "gemma_3_12B_it_fp4_mixed.safetensors"), ("text_encoders", "ltx-2.3_text_projection_bf16.safetensors"), ("vae", "LTX23_video_vae_bf16.safetensors"),
+                           ("vae", "LTX23_audio_vae_bf16.safetensors"), ("latent_upscale_models", "ltx-2.3-spatial-upscaler-x2-1.1.safetensors")):
+            self.put(where, one, {})
+        sys.modules["nodes"].DualCLIPLoader = lambda: __import__("types").SimpleNamespace(load_clip=lambda *names: (names,))
+        return self.host.video_models()[name]
+
+    def test_ltx23_takes_plain_euler_and_its_own_files(self):
+        """[VIDEO-150] As its template: the sigmas of LTX-2.5 with no noise put back in between."""
+        name = "ltx-2.3-22b-distilled-1.1_transformer_only_int8_convrot.safetensors"
+        self.assertEqual(self.ltx23(name), "ltx23")
+        self.assertEqual(self.host.video_missing(name), "")
+        request = dict(video.clean({"prompt": "x", "model": name, "seconds": 5, "seed": 7}, "ltx23"))
+        self.host._ltx_video(request, None, None, os.path.join(self.root, "out.mp4"))
+        self.assertEqual([one for one in self.log if one[0] in ("sample", "upscaler", "hear")],
+                         [("sample", 7, ("euler_ancestral", 0.0), self.SMALL), ("upscaler", "ltx-2.3-spatial-upscaler-x2-1.1.safetensors"),
+                          ("sample", 8, ("euler_ancestral", 0.0), self.LARGE), ("hear", "LTX23_audio_vae_bf16.safetensors")])
+
+    def test_the_full_ltx23_needs_the_distilled_lora(self):
+        """[VIDEO-151] Without it the few steps draw mud: what is missing is named; with it the LoRA goes on at half strength."""
+        name = "ltx-2.3-22b-dev_transformer_only_int8_convrot.safetensors"
+        self.assertEqual(self.ltx23(name), "ltx23")
+        self.assertIn("a LoRA that lets it work in few steps, named ltx-2.3-22b-distilled or ltx_2.3_22b_distilled, in the loras folder", self.host.video_missing(name))
+        self.put("loras", "ltx_2.3_22b_distilled_1.1_lora_dynamic.safetensors", {})
+        self.assertEqual(self.host.video_missing(name), "")
+        put = []
+        sys.modules["nodes"].LoraLoaderModelOnly = lambda: __import__("types").SimpleNamespace(load_lora_model_only=lambda model, one, weight: put.append((model.name, one, weight)) or (model,))
+        self.host._video_models(name, "ltx23")
+        self.assertEqual(put, [(name, "ltx_2.3_22b_distilled_1.1_lora_dynamic.safetensors", 0.5)])
 
     def test_a_stopped_film_leaves_no_progress_behind(self):
         """[VIDEO-055] In the first pass, and in the second."""
