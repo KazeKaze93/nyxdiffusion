@@ -2317,7 +2317,7 @@
   "id": "video-larger-4",
   "name": "RelayVSR x4",
   "license": "Apache-2.0",
-  "memory": 12,
+  "memory": 16,
   "mirror": true,
   "facts": {
    "architecture": "RelayVSR, Wan 2.2 5B",
@@ -2586,6 +2586,54 @@
     "folder": "checkpoints",
     "size": 17236328572,
     "sha256": "ead426278b49030e9da5df862994f25ce94ab2ee4df38b556ddddb3db093bf72"
+   }
+  ]
+ },
+ {
+  "id": "qwen-image",
+  "name": "Qwen-Image 2512",
+  "license": "Apache-2.0",
+  "memory": 16,
+  "ram": 32,
+  "mirror": true,
+  "facts": {
+   "architecture": "Qwen-Image, DiT, 20B",
+   "sizes": [
+    "1328 × 1328",
+    "1664 × 928",
+    "928 × 1664"
+   ],
+   "loras": "Qwen-Image",
+   "card": "https://huggingface.co/Qwen/Qwen-Image-2512"
+  },
+  "files": [
+   {
+    "repo": "Comfy-Org/Qwen-Image",
+    "rev": "1f12b17be14c89b026c51a91d67c32f84bb047bc",
+    "path": "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+    "folder": "text_encoders",
+    "size": 9384670680,
+    "sha256": "cb5636d852a0ea6a9075ab1bef496c0db7aef13c02350571e388aea959c5c0b4",
+    "also": [
+     6114433446,
+     16584415576
+    ]
+   },
+   {
+    "repo": "Comfy-Org/Qwen-Image",
+    "rev": "1f12b17be14c89b026c51a91d67c32f84bb047bc",
+    "path": "split_files/vae/qwen_image_vae.safetensors",
+    "folder": "vae",
+    "size": 253806246,
+    "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"
+   },
+   {
+    "repo": "Comfy-Org/Qwen-Image",
+    "rev": "1f12b17be14c89b026c51a91d67c32f84bb047bc",
+    "path": "split_files/diffusion_models/qwen_image_2512_fp8_e4m3fn.safetensors",
+    "folder": "diffusion_models",
+    "size": 20430679144,
+    "sha256": "5dc80554d5d83390046a2f4a94ece06afb7700bf7b0aaf8bde9769793875876b"
    }
   ]
  },

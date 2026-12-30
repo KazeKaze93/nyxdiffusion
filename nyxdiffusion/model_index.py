@@ -28,7 +28,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 8   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model
+CACHE_VERSION = 9   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart
 
 
 def read_safetensors_shapes(path):
@@ -103,7 +103,7 @@ BY_TENSORS = [
     (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v|o|k_img|v_img)\.", "Video"),
     # A LoRA of MiniMax H3, and one of LTX with sound.
     (r"(^|[._])blocks[._]\d+[._]attn[._]qkv_proj[._]|(^|[._])transformer_blocks[._]\d+[._](audio_attn\d|audio_to_video_attn|video_to_audio_attn)[._]", "Video"),
-    (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
+    (r"txt_in\.text_norm|img_mlp[._]gate_(up|layer)", "Qwen-Image 2.1"),
     # Krea 2, a whole model or a LoRA, by its own names or those of diffusers (text_fusion, attn.to_gate).
     (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
     # MOSS-Image, a whole model or a LoRA: its q, k, v and o stand under "proj".
@@ -180,6 +180,40 @@ def h3_image(shapes, *said):
     return video_line(shapes) == "MiniMax H3" and any(H3_SAID.search(str(one or "").lower()) for one in said)
 
 
+# Qwen-Image and Qwen-Image-Edit are one architecture: which of them a file is of is only said (the
+# metadata, Civitai's base model, the name), but for Edit 2511 and Layered, which have a tensor of their own.
+# A LoRA is told by a layer only they have, or by blocks 3072 wide past the 19 that FLUX.1 has under these names.
+QWEN_LAYERS = re.compile(r"(^|[._])(img|txt)_(mlp[._]net|mod[._]1)[._]")
+QWEN_ATTENTION = re.compile(r"(?:^|\.|unet_|transformer_|lycoris_|diffusion_model_)transformer_blocks[._](\d+)[._]attn[._](?:to|add)_")
+QWEN_WIDE = 3072
+QWEN_SAID = re.compile(r"qwen")
+QWEN_21 = re.compile(r"qwen.?(image)?.?2([._-]?1)?($|[^0-9])")
+QWEN_EDIT = re.compile(r"(^|[^a-z]|image|qwen)edit|2509|2511")
+
+
+def qwen_line(shapes, *said):
+    # type: (Mapping[str, Any], *Any) -> str
+    """"Qwen-Image", "Qwen-Image-Edit" or "Qwen-Image-Layered" for a model or a LoRA of those, by its
+    {tensor name: shape} and what is `said` of it; "" for any other file."""
+    words = [str(one or "").lower() for one in said]
+    told = any(QWEN_SAID.search(one) for one in words) and not any(QWEN_21.search(one) for one in words)
+    single = any("single_transformer_blocks" in name for name in shapes)
+    fits = False
+    for name, shape in shapes.items():
+        wide = QWEN_WIDE in shape or ".lokr_" in name or ".hada_" in name
+        found = QWEN_ATTENTION.search(name)
+        if wide and (QWEN_LAYERS.search(name) or found and not single and (told or int(found.group(1)) > 19 and QWEN_WIDE in shape)):
+            fits = True
+            break
+    if not fits:
+        return ""
+    if any(name.endswith("time_text_embed.addition_t_embedding.weight") for name in shapes) or any("layered" in one for one in words):
+        return "Qwen-Image-Layered"
+    if any(name.endswith("__index_timestep_zero__") for name in shapes) or any(QWEN_EDIT.search(one) for one in words):
+        return "Qwen-Image-Edit"
+    return "Qwen-Image"
+
+
 def video_line(shapes):
     # type: (Mapping[str, Any]) -> str
     """The video model a LoRA, or a model, is of, by {tensor name: shape} of its header; "" where they do not say."""
@@ -220,6 +254,8 @@ BASES = [
     (r"krea.?2", "Krea 2"),
     (r"moss.?image", "MOSS-Image"),
     (r"h3.?image", "MiniMax H3 Image"),
+    (r"qwen.?image.?2([._-]?1)?($|[^0-9])", "Qwen-Image 2.1"),
+    (r"qwen.?image", "Qwen-Image"),
     (r"chroma", "Chroma"),
     (r"flux.?2", "FLUX.2"),
     (r"flux", "FLUX.1"),
@@ -324,7 +360,7 @@ def describe_file(kind, root, path):
     side = _sidecar(stem)
     meta, shapes = read_safetensors_shapes(path)
     film = video_line(shapes) if kind == "loras" else ""
-    base = base_of(meta) or (H3_IMAGE if h3_image(shapes, meta.get("base_model"), side.get("baseModel"), os.path.basename(stem)) else "") or base_by_tensors(list(shapes)) or flux_line(shapes) or ("Video" if film or re.search(VIDEO, str(side.get("baseModel") or "").lower()) else "")
+    base = qwen_line(shapes, meta.get("modelspec.architecture"), meta.get("ss_base_model_version"), meta.get("base_model"), side.get("baseModel"), os.path.basename(stem)) or base_of(meta) or (H3_IMAGE if h3_image(shapes, meta.get("base_model"), side.get("baseModel"), os.path.basename(stem)) else "") or base_by_tensors(list(shapes)) or flux_line(shapes) or ("Video" if film or re.search(VIDEO, str(side.get("baseModel") or "").lower()) else "")
     stat = os.stat(path)
     version = side.get("modelVersionId")
     weight = _number(side.get("preferred weight"))
