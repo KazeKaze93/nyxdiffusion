@@ -14,6 +14,8 @@ It is meant for any model family the engine can put together, not for one kind o
 
 **[Watch it at work, 43 seconds on YouTube](https://youtu.be/SPy4vr-IcD0)**: 36 drafts, three picked for Hires fix, one finished with inpaint, with the real times on screen.
 
+> **This page describes the coming 0.2.0.** The version to download is [0.1.1](https://github.com/KazeKaze93/nyxdiffusion/releases/latest), and it has fewer models: [its own README](https://github.com/KazeKaze93/nyxdiffusion/blob/v0.1.1/README.md) says which.
+>
 > **Status: in development.** Every station works in the app and is described below as it is today. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits). What is planned next is in the [roadmap](ROADMAP.md).
 
 ## Contents
