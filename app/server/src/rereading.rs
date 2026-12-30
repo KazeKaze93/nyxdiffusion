@@ -109,8 +109,13 @@ fn size_of_the_file(text: &str, size: (u32, u32)) -> bool {
     parts.iter().all(|(name, _)| OURS.contains(name)) && parts.contains(&("Size", format!("{}x{}", size.0, size.1).as_str()))
 }
 
-/// The words of a PNG of the library, read without its picture: they stand before it.
+/// The words of a PNG of the library.
 fn words_in(path: &Path) -> Option<png_read::Texts> {
+    head_of(path).map(|(texts, _)| texts)
+}
+
+/// The words of a PNG and its size, read without its picture: they stand before it.
+pub fn head_of(path: &Path) -> Option<(png_read::Texts, (u32, u32))> {
     use std::io::Read;
     let mut file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
     let mut data = vec![0u8; 8];
@@ -120,7 +125,8 @@ fn words_in(path: &Path) -> Option<png_read::Texts> {
         file.read_exact(&mut head).ok()?;
         data.extend_from_slice(&head);
         if &head[4..] == b"IDAT" {
-            return png_read::texts_of(&data).map(|(texts, _)| texts);
+            let side = |at: usize| data.get(at..at + 4).map(|side| u32::from_be_bytes([side[0], side[1], side[2], side[3]]));
+            return Some((png_read::texts_of(&data)?.0, (side(16)?, side(20)?)));
         }
         let length = u64::from(u32::from_be_bytes([head[0], head[1], head[2], head[3]])) + 4;
         if length > importing::MAX_IMPORT as u64 || file.by_ref().take(length).read_to_end(&mut data).ok()? as u64 != length {

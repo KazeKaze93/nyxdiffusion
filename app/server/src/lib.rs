@@ -78,6 +78,7 @@ pub mod page;
 pub mod page_settings;
 pub mod importing;
 pub mod rereading;
+pub mod restored;
 pub mod picture_read;
 pub mod character_sheet;
 pub mod collage;
@@ -272,6 +273,7 @@ struct Shared {
     watching: Arc<watching::Watching>,
     exports: Arc<export::Exports>,
     rereading: Arc<rereading::Rereading>,
+    returning: Arc<restored::Returning>,
     takes: Arc<film_import::Takes>,
     made_films: Arc<film_save::Made>,
 }
@@ -306,7 +308,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports, rereading: Default::default(), shelf: Default::default(), takes: Default::default(), made_films: Default::default() };
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports, rereading: Default::default(), returning: Default::default(), shelf: Default::default(), takes: Default::default(), made_films: Default::default() };
     let line = shared.line.clone();
     shared.library.ask_in_use(Box::new(move || line.in_use()));
     library::clear_aside(&data_folder);
@@ -380,6 +382,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/library/reread/write"), axum::routing::post(reread_write))
         .route(&format!("{PREFIX}/library/reread/stop"), axum::routing::post(reread_stop))
         .route(&format!("{PREFIX}/library/reread/back"), axum::routing::post(reread_back))
+        .route(&format!("{PREFIX}/library/restored"), get(restored_told))
+        .route(&format!("{PREFIX}/library/restored/seen"), axum::routing::post(restored_seen))
+        .route(&format!("{PREFIX}/library/restored/return"), axum::routing::post(restored_return))
+        .route(&format!("{PREFIX}/library/restored/stop"), axum::routing::post(restored_stop))
         .route(&format!("{PREFIX}/stats"), get(library_stats))
         .route(&format!("{PREFIX}/storage"), get(storage_list))
         .route(&format!("{PREFIX}/storage/keep"), axum::routing::post(storage_keep))
@@ -3506,6 +3512,51 @@ async fn reread_back(State(shared): State<Shared>, body: axum::body::Bytes) -> R
         Ok(back) => answered(200, json!({"back": back})),
         Err(response) => response,
     }
+}
+
+/// GET /library/restored: whether the library was put back from a copy, and what it does not know since.
+async fn restored_told(State(shared): State<Shared>) -> Response {
+    let (returning, data) = (shared.returning.clone(), shared.config.data.clone());
+    match ask_library(&shared, move |library, _| returning.told(library, &data)).await {
+        Ok(told) => answered(200, told),
+        Err(response) => response,
+    }
+}
+
+/// POST /library/restored/seen: the page need not say it again.
+async fn restored_seen(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
+    let (status, answer) = on_files(move || restored::answer_seen(&shared.config.data)).await;
+    answered(status, answer)
+}
+
+async fn restored_stop(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
+    shared.returning.stop();
+    restored_told(State(shared)).await
+}
+
+/// POST /library/restored/return: the pictures the base does not know, back in the library.
+async fn restored_return(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    if shared.returning.begin() {
+        let world = shared.clone();
+        tokio::task::spawn_blocking(move || {
+            let (library, packs) = (&world.library, world.packs());
+            let reader = restored::Reader {
+                data: &world.config.data,
+                clean: &|given| request::clean_here(given, &facts, &library.cards, &packs),
+                named: &|key, name| picture_read::here_name(&facts, &world.config.data, key, Some(name)),
+                ffmpeg: film::find(&world.config.code),
+            };
+            world.returning.run(library, &reader);
+        });
+    }
+    restored_told(State(shared)).await
 }
 
 /// POST /sounds/import?name=: a sound from outside (the file as the body) kept as a sound of the
