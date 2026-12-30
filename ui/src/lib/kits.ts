@@ -21,7 +21,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'speech-omnivoice': { title: t('Say a text aloud: any language'), about: t('Over 600 languages, very fast. The voice of a recording, or one picked by age, sex and pitch. Not for commercial use.') },
   'speech-qwen': { title: t('Say a text aloud: directed voices'), about: t('Nine ready voices, 10 languages. Told in words how to speak: in a whisper, slowly, angrily.') },
   'speech-qwen-sample': { title: t('Say a text aloud: voice of a recording'), about: t('10 languages, in the voice of a recording of a few seconds.') },
-  'speech-kitten': { title: t('Say a text aloud: 68 ready voices'), about: t('16 languages, English and Russian among them, each with voices of its own. A second for a paragraph on a video card.') },
+  'speech-kitten': { title: t('Say a text aloud: 68 ready voices'), about: t('15 languages, English and Russian among them, each with voices of its own. A second for a paragraph on a video card.') },
   'speech-gigaedge': { title: t('Say a text aloud: Russian'), about: t('Two voices, a woman’s and a man’s. The smallest one for Russian: reads numbers and dates itself.') },
   'speech-kokoro': { title: t('Say a text aloud: audiobooks in English'), about: t('27 English voices and a few in Spanish, French, Hindi, Italian, Portuguese and Chinese. No Russian.') },
   'speech-pocket': { title: t('Say a text aloud: English, very small'), about: t('17 ready voices, or the voice of a recording. English only.') },

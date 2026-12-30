@@ -89,7 +89,7 @@ export function Described({ text }: { text: string }) {
       </div>
       {long && (
         <button type="button" aria-expanded={more} className="text-xs text-muted-foreground hover:text-foreground hover:underline" onClick={() => setMore(!more)}>
-          {more ? t('Less') : t('More')}
+          {more ? t('Show less') : t('More')}
         </button>
       )}
     </div>

@@ -49,7 +49,7 @@ function Halftone() {
           value={shape === 'line' ? 'line' : 'dot'}
           options={[
             ['dot', t('Dots')],
-            ['line', t('Lines')],
+            ['line', t('Halftone lines')],
           ]}
           onChange={(value) => change({ shape: value })}
           label={t('Shape of the halftone')}

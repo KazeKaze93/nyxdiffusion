@@ -216,6 +216,8 @@ export interface ToDelete {
   picked: number
   busy: number
   forever: boolean
+  /** No copy for Undo can be laid aside either. */
+  lost: boolean
   /** The version that can go alone. */
   version: string | null
   /** The file it was brought in from, '' for one made here, and its seed. */
@@ -681,10 +683,10 @@ export const api = {
   /** The ids of all a search finds, the newest version of each picked one. */
   libraryIds: (query: LibraryQuery) => post<{ ids: string[]; total: number; /** The pictures themselves, in the same order. */ drafts: string[]; /** Places of the imported. */ imported: number[] }>('/library/search', { ...query, ids: true }),
   /** One video, sound or 3D model deleted. `ask`: what the user should know before; asked again with `sure`. */
-  deleteMade: (id: string, sure: boolean, forever: boolean) => post<Deleted>('/library/delete', { id, sure, forever }),
+  deleteMade: (id: string, sure: boolean, forever: boolean, lost: boolean) => post<Deleted>('/library/delete', { id, sure, forever, lost }),
   /** Pictures deleted, each with its versions, or `alone` the version named. `look`: only asked about. `forever`: for
    * good, where the bin does not take them. `undo`: of the part before, so that all have one Undo. */
-  deletePictures: (what: { ids: string[]; alone?: boolean; look?: boolean; sure?: boolean; forever?: boolean; undo?: string }) => post<Deleted>('/library/delete', what),
+  deletePictures: (what: { ids: string[]; alone?: boolean; look?: boolean; sure?: boolean; forever?: boolean; lost?: boolean; undo?: string }) => post<Deleted>('/library/delete', what),
   restoreMade: (undo: string) => post<{ restored: string[] }>('/library/restore', { undo }),
   /** The data of imported pictures read anew: a look at these, or at all; then what it found written. */
   reread: (ids?: string[]) => post<Rereading>('/library/reread', ids ? { ids } : {}),

@@ -321,7 +321,7 @@ export function FileReading() {
               {read === undefined ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" aria-hidden />
-                  {t('Reading')}{' '}{file.name}…
+                  {t('Reading {0}…', file.name)}
                 </p>
               ) : typeof read === 'string' ? (
                 <p className="text-sm text-destructive">{read}</p>

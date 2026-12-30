@@ -208,7 +208,7 @@ function TitleCard({ title, index, total, onChange, onRemove }: {
         <ToggleGroup value={title.place} onValueChange={(place) => onChange({ place })}
           items={[{ value: 'top', label: t('Top') }, { value: 'middle', label: t('Middle') }, { value: 'bottom', label: t('Bottom') }]} />
         <ToggleGroup value={title.size} onValueChange={(size) => onChange({ size })}
-          items={[{ value: 'small', label: t('Small') }, { value: 'medium', label: t('Medium') }, { value: 'large', label: t('Large') }]} />
+          items={[{ value: 'small', label: t('Small') }, { value: 'medium', label: t('Medium') }, { value: 'large', label: t('Big') }]} />
       </div>
     </li>
   )
