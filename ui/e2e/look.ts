@@ -115,7 +115,10 @@ export const outOfReach = (page: Page) =>
  * cut short with no tip that says them whole. Words over pictures are left out: their ground is
  * not a colour. */
 export const unclear = (page: Page) =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
+    // A notice still coming in is pale for a moment: what moves and ends is waited for.
+    const moving = document.getAnimations().filter((one) => Number.isFinite(Number(one.effect?.getComputedTiming().endTime)))
+    await Promise.all(moving.map((one) => one.finished.catch(() => undefined)))
     const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
     const rgba = (colour: string) => {
       canvas.clearRect(0, 0, 1, 1)
