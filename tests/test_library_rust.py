@@ -7,11 +7,13 @@ pack, odd text), starts nyxd-serve on a copy of it, and puts the same questions 
 answers must be the same JSON. Marks are made on both copies alike. Needs cargo: nyxd-serve is
 built if it is not up to date.
 """
+import contextlib
 import io
 import json
 import os
 import shutil
 import socket
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -472,6 +474,29 @@ class SameAnswersTest(Both):
         self.same((200, works.answer_library()[1]), "GET", "/library")
         self.same(self.stats(), "GET", "/stats")
         self.same(works.answer_library_search({"mark": "rejected"}), "POST", "/library/search", {"mark": "rejected"})
+
+    def test_many_marked_by_one_request(self):
+        """[LIB-047] The tray was emptied picture by picture, and nothing else answered meanwhile."""
+        ids = build_rich(self.engine_folder)
+        self.start()
+        gone = next(record["id"] for record in self.works.library.records() if record.get("gone"))
+        tray = [one["id"] for one in self.ask_for("/library")["tray"]]
+        self.assertGreater(len(tray), 2)
+        off = self.ask_for("/mark", {"ids": tray + [tray[0], gone, "nope", None, 7], "picked": False})
+        self.assertEqual((off["marked"], off["tray"]), (tray, []))
+        self.assertEqual(self.ask_for("/library")["tray"], [])
+        # On the disk too, for the engine beside it.
+        with contextlib.closing(sqlite3.connect(os.path.join(self.server_folder, "library.db"))) as db:
+            self.assertEqual(db.execute("SELECT id FROM records WHERE picked = 1 AND id IN (%s)" % ",".join("?" * len(tray)), tray).fetchall(), [])
+        back = self.ask_for("/mark", {"ids": tray, "picked": True})
+        self.assertEqual([one["id"] for one in back["tray"]], tray)
+        self.assertEqual(back["sheets"], self.ask_for("/library")["sheets"])
+        # Each as if it was marked alone.
+        draft = ids["drafts"][-1]
+        after = self.ask_for("/mark", {"ids": [draft], "rejected": True})
+        one = next(one for sheet in after["sheets"] for one in sheet["pictures"] if one["id"] == draft)
+        self.assertEqual((one["picked"], one["rejected"]), (False, True))
+        self.assertEqual(self.ask_for("/mark", {"ids": [], "picked": True})["marked"], [])
 
     def test_an_older_version_on_top_again(self):
         """[FIX-037] The version chosen is the newest one again, as a copy of it: nothing is deleted."""

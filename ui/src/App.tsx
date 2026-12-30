@@ -50,6 +50,7 @@ import { RepaintStation } from './stations/repaint/RepaintStation'
 import { TextStation } from './stations/text/TextStation'
 import { reportToApp } from './lib/layer'
 import { stationArrives } from './lib/motion'
+import { followEnded } from './lib/endedElsewhere'
 import { followSounds } from './lib/soundEvents'
 import { choosePictures, windowOpen } from './lib/openPictures'
 import { sayLibraryMoved } from './lib/libraryPlace'
@@ -89,6 +90,7 @@ export default function App() {
     void useStore.getState().start()
     reportToApp()
     followSounds()
+    followEnded()
     readWatching()
     sayLibraryMoved()
     const [saves, tour, news, update] = [followSaves(), followTour(), sayWhatIsNew(), followUpdate()]
