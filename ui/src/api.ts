@@ -360,6 +360,8 @@ export const api = {
   cancel: (job: string) => post<{ job: Job }>('/jobs/cancel', { job }),
   /** Those of them that still wait are taken out; the answer names them. */
   dropWaiting: (waiting: string[]) => post<{ jobs: Job[] }>('/jobs/cancel', { waiting }),
+  /** The same mark for many at once: `marked` are those still here. */
+  markAll: (ids: string[], changes: Partial<Pick<Picture, 'picked' | 'rejected'>>) => post<{ marked: string[]; sheets: Sheet[]; tray: Picture[] }>('/mark', { ids, ...changes }),
   mark: (id: string, changes: Partial<Pick<Picture, 'picked' | 'rejected' | 'station'>>) =>
     post<{ picture?: Picture; cleared?: boolean; sheets?: Sheet[]; tray: Picture[] }>('/mark', { id, ...changes }),
   /** What a picture file says of how it was made; nothing is written. */

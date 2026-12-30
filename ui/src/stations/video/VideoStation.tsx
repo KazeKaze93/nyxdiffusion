@@ -68,12 +68,18 @@ interface Form {
   voice2: string
   /** The half of the picture the first speaker is on. */
   firstSide: 'left' | 'right'
+  /** A size that came with a video's settings and is none of those offered: offered for that model alone. */
+  own?: { model: string; size: string }
 }
 
 const sizeKey = (width: number, height: number) => `${width}x${height}`
 
 /** The sizes offered for a model: its family's own, or those of all. */
-const sizesFor = (video: VideoOptions, name: string) => video.families[video.models.find((one) => one.name === name)?.family ?? '']?.sizes ?? video.sizes
+const sizesFor = (video: VideoOptions, name: string, own?: Form['own']) => {
+  const offered = video.families[video.models.find((one) => one.name === name)?.family ?? '']?.sizes ?? video.sizes
+  const [width, height] = (own?.model === name ? own.size : '').split('x').map(Number)
+  return width && height && !offered.some((one) => one.width === width && one.height === height) ? [...offered, { label: '', width, height }] : offered
+}
 
 /** The model to start with: one that makes a video from words alone, before those that need a picture, a voice or a film. */
 function firstModel(video: VideoOptions) {
@@ -115,7 +121,7 @@ function startForm(video: VideoOptions): Form {
     const merged = { ...usual, ...kept, between: [], motion: '', reference: '', voice: '', voice2: '', ...left.form }
     if (merged.firstSide !== 'right') merged.firstSide = 'left'
     if (!video.models.some((one) => one.name === merged.model)) merged.model = usual.model
-    const sizes = sizesFor(video, merged.model)
+    const sizes = sizesFor(video, merged.model, merged.own)
     if (!sizes.some((one) => sizeKey(one.width, one.height) === merged.size)) {
       const own = video.families[video.models.find((one) => one.name === merged.model)?.family ?? '']?.defaults
       merged.size = own ? sizeKey(own.width, own.height) : usual.size
@@ -967,8 +973,9 @@ export function VideoStation() {
       ...lorasGone(made.prompt ?? '').map((name) => t('LoRA {0}', name)),
     ].filter((one): one is string => !!one)
     const threshold = made.sampling?.easycache?.reuse_threshold
+    const size = sizeKey(film.params.width ?? film.width, film.params.height ?? film.height)
     setForm({
-      ...(known ? { model: made.model } : {}), prompt: made.prompt ?? '', size: sizeKey(film.params.width ?? film.width, film.params.height ?? film.height),
+      ...(known ? { model: made.model } : {}), prompt: made.prompt ?? '', size, own: known ? { model: String(made.model), size } : undefined,
       seconds: made.seconds ?? form.seconds, seed: made.seed ?? -1, fast: !!made.fast, cache: threshold !== undefined, ...(threshold !== undefined ? { threshold } : {}),
       sound: made.sound !== false, soundWords: made.sound_words ?? '', speech: made.speech ?? '', between: [],
       motion: here(made.motion_from), ...(made.replace !== undefined ? { replace: made.replace, who: made.who ?? '' } : {}), ...(made.follow ? { follow: made.follow } : {}), reference: here(made.reference), voice: here(made.voice), voice2: here(made.voice2), firstSide: made.first_side === 'right' ? 'right' : 'left',
@@ -1020,7 +1027,7 @@ export function VideoStation() {
   const model = video.models.find((one) => one.name === form.model) ?? firstModel(video)
   const family = video.families[model.family]
   // A size of another model's becomes the nearest of the same shape here, and is back with that model.
-  const sizes = family.sizes ?? video.sizes
+  const sizes = sizesFor(video, model.name, form.own)
   const [askedWidth, askedHeight] = form.size.split('x').map(Number)
   const size = sizes.find((one) => sizeKey(one.width, one.height) === form.size) ?? sizeLike(sizes, askedWidth, askedHeight, { width: askedWidth, height: askedHeight })
   // Keyframes: only between a first and a last picture, on a model that ends on one.
