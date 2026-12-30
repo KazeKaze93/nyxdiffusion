@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/controls'
 import { FolderField } from '@/components/ui/folder'
 import { t } from '@/lib/i18n'
+import { heldBack, leftWords } from '@/lib/pins'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { TransferLook, TransferPart } from '@/types'
@@ -177,8 +178,10 @@ export function TransferSection() {
                 const { request, setRequest } = useStore.getState()
                 if (!request) return
                 const was = Object.fromEntries(Object.keys(theirs.given).map((key) => [key, request[key as keyof typeof request]]))
-                setRequest(theirs.given)
-                const notice = t('The settings of the WebUI are in Generate.')
+                const { pins, options } = useStore.getState()
+                const { request: made, left } = heldBack(request, { ...request, ...theirs.given }, pins, options)
+                setRequest(made)
+                const notice = [t('The settings of the WebUI are in Generate.'), leftWords(left)].filter(Boolean).join(' ')
                 useStore.setState({ notice, noticeUndo: { notice, run: () => useStore.getState().setRequest(was) } })
               }}
             >

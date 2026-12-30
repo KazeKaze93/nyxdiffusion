@@ -9,6 +9,7 @@ import { BatchMenu } from '@/components/BatchMenu'
 import { goingWords, oldestTrial, PinButton, Tile } from '@/components/Sheet'
 import { axisNamed, headingOf, lasting, paceOf, plotName } from '@/lib/axes'
 import { t } from '@/lib/i18n'
+import { keepSaved } from '@/lib/savedFrom'
 import { cn } from '@/lib/utils'
 import { useStore, type MatrixAsked } from '@/store'
 import type { CardRef, Sheet } from '@/types'
@@ -98,8 +99,10 @@ export function PlotBlock({ sheet, shape, preview, room, size, tools, seen, onSe
     setSaving(true)
     try {
       const link = document.createElement('a')
-      link.href = URL.createObjectURL(await plotPicture(sheet, matrix))
+      const made = await plotPicture(sheet, matrix)
+      link.href = URL.createObjectURL(made)
       link.download = `xyz-${String(first.params.seed ?? '')}-${sheet.id.slice(0, 8)}.png`
+      void keepSaved(made, first.id, link.download, 'grid')
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 10000)
     } catch (error) {

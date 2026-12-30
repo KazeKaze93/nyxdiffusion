@@ -48,11 +48,14 @@ test('[UI-040] the button of the tray opens pictures from the disk: Fix opens on
     { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('no picture') },
     { name: 'blue.png', mimeType: 'image/png', buffer: blue },
   ])
-  // The broken one is said, the others are here.
-  await expect(items(page)).toHaveCount(2)
+  // The broken one is said, the others are here, to be looked through: none is in the tray yet.
+  await expect(notice(page)).toContainText('Opened 2 pictures: they are one batch in Results. Pick the ones to work on.')
+  await expect(items(page)).toHaveCount(0)
   await expect(page.getByRole('alert').filter({ hasText: 'broken.png' })).toBeVisible()
-  await expect(notice(page)).toContainText('Opened 2 pictures: they are in the tray.')
-  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await notice(page).getByRole('button', { name: 'Pick all' }).click()
+  await expect(items(page)).toHaveCount(2)
+  await page.getByRole('button', { name: 'Clear the tray' }).click()
+  await page.getByRole('menuitem', { name: /^Take the drafts off/ }).click()
   await expect(items(page)).toHaveCount(0)
 
   // Ctrl+O by the place of the key; one picture is named.

@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { MockupTemplate } from '@/types'
 import { t } from '@/lib/i18n'
+import { keepSaved } from '@/lib/savedFrom'
 
 /** The picture put on a mock-up template (a poster on a wall, a phone, a book) with the
  *  template's perspective and light, shown and saved as a PNG. Templates of add-ons that are on
@@ -65,6 +66,7 @@ export function Mockup({ id, row, onDone }: { id: string; row: string; onDone?: 
     const link = document.createElement('a')
     link.href = made.url
     link.download = `${id}-${made.template.replace(/[^a-z0-9-]+/gi, '-')}.png`
+    void keepSaved(made.blob, id, link.download, 'mockup')
     link.click()
   }
   const name = templates.find((one) => one.id === chosen)?.name ?? ''
