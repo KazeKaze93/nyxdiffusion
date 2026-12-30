@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch  # noqa: E402
 
-from nyxdiffusion import comfy, flux3, gguf_models, model_index, regions, what_model  # noqa: E402
+from nyxdiffusion import around, comfy, flux3, gguf_models, model_index, regions, what_model  # noqa: E402
 
 WIDE = 3072
 BASE = {"content_mode_blocks.image.0.attn_out.weight": [WIDE, WIDE], "single_stream_modulations.txt.lin.weight": [3 * WIDE, WIDE],
@@ -159,6 +159,19 @@ class Patcher(object):
 
     def add_object_patch(self, name, made):
         self.patches[name] = made
+
+
+class ToolsTest(unittest.TestCase):
+    def test_a_reference_makes_a_new_picture(self):
+        """[MODEL-187] A short prompt changed the reference itself, its place and pose kept: that the picture is new is said first."""
+        for family in ("flux3klein", "flux3kleinbase"):
+            self.assertEqual(comfy.with_look_words(" on a bicycle ", 1, family), "Create a new picture with the person from the first image. on a bicycle")
+            self.assertEqual(comfy.with_look_words("on a bicycle", 3, family), "Create a new picture with the person from the reference images. on a bicycle")
+        self.assertEqual(comfy.with_look_words("on a bicycle ", 1, "flux2klein"), "on a bicycle The person is the one in the reference image.")
+
+    def test_a_spot_can_fit_what_is_around(self):
+        """[MODEL-188] Both files fitted by turns where the plain pass left seams."""
+        self.assertEqual([around.TURNS.get(family) for family in ("flux3klein", "flux3kleinbase")], [3, 3])
 
 
 class RegionsTest(unittest.TestCase):

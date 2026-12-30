@@ -319,7 +319,7 @@ export function ChosenReferences() {
                 {pick.kind === 'pose' && poseGuides
                   ? t('The pose of the body is followed, with the usual settings. To choose the preprocessor, the model or the steps, add a ControlNet of kind Pose instead.')
                   : WORDS[pick.kind].hint}
-                {pick.kind === 'character' && way && !ways.some((entry) => entry.kind === 'face') && ` ${t('To follow the face alone, use a FLUX.2 Klein, Qwen-Image 2.1 or Krea 2 model.')}`}
+                {pick.kind === 'character' && way && !ways.some((entry) => entry.kind === 'face') && ` ${t('To follow the face alone, use a FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1 or Krea 2 model.')}`}
                 {!!pick.start && ` ${t('Followed from {0}% of the steps on: the frame is laid out without it.', Math.round(pick.start * 100))}`}
                 {pick.turn && ` ${t('Takes turns: each picture of the batch follows one such reference.')}`}
                 {klein && (pick.kind === 'character' || pick.kind === 'face') && ` ${t('Dark skin of a drawn character can come out lighter: name its color in the prompt.')}`}

@@ -478,6 +478,17 @@ KREA_SEEN = {"look": 768, "pose": 384}
 # What the models of EDIT_FAMILIES are told of the pictures they read beside a drawing: without
 # it they may take them for pictures to change. The page shows it under the reference.
 LOOK_WORDS = {1: "The person is the one in the reference image.", 2: "The person is the one in the reference images."}
+# FLUX.3 klein takes a short prompt for a change to the reference and keeps its place and pose, unless it is told first that the picture is a new one.
+NEW_WORDS = {1: "Create a new picture with the person from the first image.", 2: "Create a new picture with the person from the reference images."}
+NEW_FAMILIES = ("flux3klein", "flux3kleinbase")
+
+
+def with_look_words(prompt, count, family):
+    """The prompt with the sentence that says who the references are, where the family reads it best."""
+    count = min(2, count)
+    return "%s %s" % ((NEW_WORDS[count], prompt.strip()) if family in NEW_FAMILIES else (prompt.rstrip(), LOOK_WORDS[count]))
+
+
 # The flow families a request's "shift" goes to, with the shift ComfyUI gives them (its
 # supported_models' sampling_settings) or, for a family with a "shift", its authors do. FLUX.2 has a schedule of its own by size instead.
 SHIFTS = {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0,  # Krea 2, FLUX.1 dev and Qwen-Image: e to the 1.15 of their flow
@@ -2212,7 +2223,7 @@ class ComfyHost(Host):
             return ways
         if family in EDIT_FAMILIES:
             # Read whole, beside the drawing: there is no share of the steps to weigh.
-            told = {"with": "the model's own reading of reference pictures", "weight": False, "words": LOOK_WORDS[1]}
+            told = {"with": "the model's own reading of reference pictures", "weight": False, "words": (NEW_WORDS if family in NEW_FAMILIES else LOOK_WORDS)[1]}
             return [dict(told, kind=kind) for kind in LOOKS]
         if family == "krea2":
             ways = []
@@ -4518,7 +4529,7 @@ class ComfyHost(Host):
         family = self.family(checkpoint)
         looks = (looks or []) if family in READING_FAMILIES else []
         if looks:
-            prompt = "%s %s" % (prompt.rstrip(), LOOK_WORDS[min(2, len(looks))])
+            prompt = with_look_words(prompt, len(looks), family)
         model, clip, vae = self._models(checkpoint)
         model = sampled_as(model, self.family(checkpoint), self._shift, self._prediction)
         if family in sampling.SKIPPED_NEGATIVE:
