@@ -4172,7 +4172,7 @@ class Works(object):
                     params["lora"] = made["lora"]
                 if made.get("loras"):
                     params["loras_on"] = made["loras"]
-                for key in ("skipped", "files", "unseen"):
+                for key in ("skipped", "files", "unseen", "helper_lora"):
                     if key in made:
                         params[key] = made[key]
                 about = {"frames": made["frames"], "fps": params["fps"], "seconds": video.seconds_of(made["frames"], params["fps"]),

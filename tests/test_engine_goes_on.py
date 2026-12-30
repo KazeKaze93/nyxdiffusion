@@ -311,9 +311,9 @@ class PassTest(unittest.TestCase):
             loader = types.SimpleNamespace(load_lora_model_only=lambda model, name, strength: (model + "+loras/" + name,))
             given["nodes"].LoraLoaderModelOnly = lambda: loader
             with mock.patch.dict(sys.modules, given):
-                self.assertEqual(host._fast("model", "wan"), ("model+%s/fast.safetensors" % kind, "fast.safetensors"))
+                self.assertEqual(host._fast("model", "wan_s2v"), ("model+%s/fast.safetensors" % kind, "fast.safetensors"))
         host._video_fast = lambda family: ((), "")
-        self.assertEqual(host._fast("model", "wan"), ("model", ""))
+        self.assertEqual(host._fast("model", "wan_s2v"), ("model", ""))
 
     def test_the_second_checkpoint_reads_the_words_as_the_first_does(self):
         """[GEN-033] Clip skip, and the LoRAs on their blocks."""
