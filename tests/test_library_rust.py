@@ -309,7 +309,8 @@ class SameAnswersTest(Both):
         with library._lock:
             library._records[films["film gone"]]["gone"] = True
             library._touch(films["film gone"])
-            library._save()
+            with library._lock:
+                library._save()
         for number in range(KEEP_SHEETS - 1):
             library.add(picture(), {"prompt": "x"}, "batch %d" % number)
             library.add(picture(), {"prompt": "x", "matrix": {"x": 0, "y": 0, "xs": ["1"], "ys": []}}, "plot %d" % number)

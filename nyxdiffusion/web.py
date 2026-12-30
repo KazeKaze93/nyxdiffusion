@@ -1477,6 +1477,7 @@ class Works(object):
             if finish is not None:
                 saved["finish"] = dict(finish)
             try:
+                self._settings_guard.sure()
                 temp = self._settings_file + ".tmp"
                 with io.open(temp, "w", encoding="utf-8") as handle:
                     handle.write(json.dumps(saved, ensure_ascii=False, indent=2))
