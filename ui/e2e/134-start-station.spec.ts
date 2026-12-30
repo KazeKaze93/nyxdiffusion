@@ -22,7 +22,7 @@ async function restarted(page: Page) {
 test.beforeEach(({ page }) => usual(page))
 test.afterEach(async ({ request }) => void (await request.post('/nyxdiffusion/setup', { data: { setup: null } })))
 
-test('[UI-121] a start opens on Generate, whatever was open last', async ({ page }) => {
+test('[UI-123] a start opens on Generate, whatever was open last', async ({ page }) => {
   await open(page)
   await goTo(page, 'Settings')
   await expect(current(page)).toHaveText('Settings')
@@ -32,7 +32,7 @@ test('[UI-121] a start opens on Generate, whatever was open last', async ({ page
   await expect(current(await restarted(second))).toHaveText('Generate')
 })
 
-test('[UI-122] loaded anew in one run the page stays where it was, Settings and a chosen start too', async ({ page }) => {
+test('[UI-124] loaded anew in one run the page stays where it was, Settings and a chosen start too', async ({ page }) => {
   await setStart(page, 'stats')
   await open(page)
   await expect(current(page)).toHaveText('Statistics')
@@ -47,7 +47,7 @@ test('[UI-122] loaded anew in one run the page stays where it was, Settings and 
   await expect(current(page)).toHaveText('Settings')
 })
 
-test('[UI-123] the last one open comes back, never Settings: then the one before it', async ({ page }) => {
+test('[UI-125] the last one open comes back, never Settings: then the one before it', async ({ page }) => {
   await setStart(page, 'last')
   await open(page)
   await goTo(page, 'Library')
@@ -60,7 +60,7 @@ test('[UI-123] the last one open comes back, never Settings: then the one before
   await expect(current(next)).toHaveText('Library')
 })
 
-test('[UI-124] Fix comes back with its picture under the last one open alone', async ({ page, request }) => {
+test('[UI-126] Fix comes back with its picture under the last one open alone', async ({ page, request }) => {
   await makeSheet(request, 'a start in fix', 1)
   const id = (await sheets(request))[0].pictures[0].id
   expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
@@ -74,7 +74,7 @@ test('[UI-124] Fix comes back with its picture under the last one open alone', a
   await expect(current(next)).toHaveText('Generate')
 })
 
-test('[UI-125] a chosen station that is hidden or not there gives Generate', async ({ page }) => {
+test('[UI-127] a chosen station that is hidden or not there gives Generate', async ({ page }) => {
   await setStart(page, 'stats', ['stats'])
   await open(page)
   await expect(current(page)).toHaveText('Generate')
@@ -88,7 +88,7 @@ test('[UI-125] a chosen station that is hidden or not there gives Generate', asy
   await expect(current(await restarted(next))).toHaveText('Generate')
 })
 
-test('[UI-126] the choice is found by its words, in Settings and by Ctrl+K, and holds', async ({ page }) => {
+test('[UI-128] the choice is found by its words, in Settings and by Ctrl+K, and holds', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 700 })
   await open(page)
   await goTo(page, 'Settings')

@@ -9,6 +9,7 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - Run workflows made of core nodes in NyxDiffusion's own engine (*trial first*)
 - Turn such a workflow into a simple tool: its author chooses which inputs are shown and shares it as one file
 - Run a workflow again in your own ComfyUI with a new seed or prompt
+- Your own workflow as a button, such as your upscale or your face pass: the picture goes to your ComfyUI, and the result comes back as a new version
 
 ## Your own way of working
 - Pinned recipes on Generate: your whole setup, with its model, LoRAs and settings, by one press
@@ -51,8 +52,7 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 - Night shift: the queue works until the hour you set and gives the card up while you play (*trial first*)
 
 ## Models
-- Pictures: Chroma
-- Then Ideogram 4, ERNIE-Image and FLUX.2 dev
+- Pictures: Ideogram 4, ERNIE-Image and FLUX.2 dev
 - Video: LTX-2.3 and SCAIL-2, besides those under "Video and sound"
 - Sound: Stable Audio 3, MiniMax Music 3, YuE2
 - 3D: Pixal3D
