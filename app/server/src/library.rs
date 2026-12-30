@@ -765,8 +765,12 @@ impl Library {
         })
     }
 
-    /// POST /mark: pick or reject a picture, or move it to a station (Library.mark).
+    /// POST /mark: pick or reject a picture, or move it to a station (Library.mark); with `ids`,
+    /// many of them in one write.
     pub fn answer_mark(&self, body: &Map<String, Value>) -> Result<(u16, Value), Trouble> {
+        if let Some(Value::Array(ids)) = body.get("ids") {
+            return self.answer_mark_many(ids, body);
+        }
         let id = text_or_empty(body.get("id"));
         let _held = Held::take(self.folder.join("library.db.lock"));
         let pinned = crate::storage::pinned(&self.folder);
@@ -777,42 +781,13 @@ impl Library {
                 }
                 return Ok((404, json!({"error": "That picture is not in the library."})));
             };
-            let mut record = whole(rec);
-            for key in ["picked", "rejected"] {
-                if let Some(Value::Bool(one)) = body.get(key) {
-                    record.insert(key.into(), Value::Bool(*one));
-                    // The user's own word stands over what Hires fix kept of the choice.
-                    record.remove("chosen");
-                }
-            }
-            if let Some(Value::String(station)) = body.get("station") {
-                if STATIONS.contains(&station.as_str()) {
-                    record.insert("station".into(), Value::String(station.clone()));
-                }
-            }
-            if body.get("picked") == Some(&Value::Bool(true)) {
-                record.insert("rejected".into(), Value::Bool(false));
-            }
-            if body.get("rejected") == Some(&Value::Bool(true)) {
-                record.insert("picked".into(), Value::Bool(false));
-            }
-            let text = serde_json::to_string(&record).map_err(|error| Trouble::Database(error.to_string()))?;
+            let record = with_mark(rec, body);
             let seq = rec.seq;
             let db = state.db.as_mut().expect("open while a question is answered");
             let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             transaction.execute("UPDATE counter SET rev = rev + 1", [])?;
             let rev: i64 = transaction.query_row("SELECT rev FROM counter", [], |row| row.get(0))?;
-            transaction.execute(
-                "UPDATE records SET picked = ?1, rejected = ?2, station = ?3, body = ?4, rev = ?5 WHERE id = ?6",
-                params![
-                    truthy(record.get("picked")),
-                    truthy(record.get("rejected")),
-                    if truthy(record.get("station")) { py_str(&record["station"]) } else { "pick".to_string() },
-                    text,
-                    rev,
-                    id
-                ],
-            )?;
+            write_mark(&transaction, &id, &record, rev)?;
             transaction.commit()?;
             // Nobody else wrote meanwhile (the lock is held): what is in memory is up to `rev`.
             // Else (the lock was waited out) the next question reads what came between.
@@ -821,6 +796,42 @@ impl Library {
             }
             state.put(id.clone(), Rec::of(seq, record.clone()));
             Ok((200, json!({"picture": record, "sheets": sheets(state, &self.folder, KEEP_SHEETS, "picture", &pinned), "tray": tray(state)})))
+        })
+    }
+
+    /// The same mark for many pictures, all of them or, when it cannot be written, none. Those
+    /// that are not here any more are left out: `marked` names the others.
+    fn answer_mark_many(&self, ids: &[Value], body: &Map<String, Value>) -> Result<(u16, Value), Trouble> {
+        let _held = Held::take(self.folder.join("library.db.lock"));
+        let pinned = crate::storage::pinned(&self.folder);
+        self.with(|state| {
+            let mut seen = HashSet::new();
+            let changed: Vec<(String, i64, Map<String, Value>)> = ids
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|id| seen.insert(*id))
+                .filter_map(|id| state.live(id).map(|rec| (id.to_string(), rec.seq, with_mark(rec, body))))
+                .collect();
+            if !changed.is_empty() {
+                let db = state.db.as_mut().expect("open while a question is answered");
+                let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                transaction.execute("UPDATE counter SET rev = rev + 1", [])?;
+                let rev: i64 = transaction.query_row("SELECT rev FROM counter", [], |row| row.get(0))?;
+                for (id, _, record) in &changed {
+                    write_mark(&transaction, id, record, rev)?;
+                }
+                transaction.commit()?;
+                // As for one: written by nobody else meanwhile, what is in memory is up to `rev`.
+                if rev == state.rev + 1 {
+                    state.rev = rev;
+                }
+            }
+            let mut marked = Vec::with_capacity(changed.len());
+            for (id, seq, record) in changed {
+                state.put(id.clone(), Rec::of(seq, record));
+                marked.push(id);
+            }
+            Ok((200, json!({"marked": marked, "sheets": sheets(state, &self.folder, KEEP_SHEETS, "picture", &pinned), "tray": tray(state)})))
         })
     }
 
@@ -875,6 +886,40 @@ impl Library {
         answer["disk"] = disk(&self.folder, code, gone);
         Ok(answer)
     }
+}
+
+// ------------------------------------------------------------------ marks
+
+/// The record with what `body` marks it: picked, rejected, moved to a station.
+fn with_mark(rec: &Rec, body: &Map<String, Value>) -> Map<String, Value> {
+    let mut record = whole(rec);
+    for key in ["picked", "rejected"] {
+        if let Some(Value::Bool(one)) = body.get(key) {
+            record.insert(key.into(), Value::Bool(*one));
+            // The user's own word stands over what Hires fix kept of the choice.
+            record.remove("chosen");
+        }
+    }
+    if let Some(Value::String(station)) = body.get("station") {
+        if STATIONS.contains(&station.as_str()) {
+            record.insert("station".into(), Value::String(station.clone()));
+        }
+    }
+    if body.get("picked") == Some(&Value::Bool(true)) {
+        record.insert("rejected".into(), Value::Bool(false));
+    }
+    if body.get("rejected") == Some(&Value::Bool(true)) {
+        record.insert("picked".into(), Value::Bool(false));
+    }
+    record
+}
+
+fn write_mark(db: &rusqlite::Transaction, id: &str, record: &Map<String, Value>, rev: i64) -> Result<(), Trouble> {
+    let text = serde_json::to_string(record).map_err(|error| Trouble::Database(error.to_string()))?;
+    let station = if truthy(record.get("station")) { py_str(&record["station"]) } else { "pick".to_string() };
+    db.prepare_cached("UPDATE records SET picked = ?1, rejected = ?2, station = ?3, body = ?4, rev = ?5 WHERE id = ?6")?
+        .execute(params![truthy(record.get("picked")), truthy(record.get("rejected")), station, text, rev, id])?;
+    Ok(())
 }
 
 // ------------------------------------------------------------------ sheets, tray, versions
