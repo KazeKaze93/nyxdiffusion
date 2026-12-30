@@ -450,7 +450,6 @@
  "Halftone cell size, in pixels of the full picture.",
  "Halftone is in black or in print colours.",
  "Halftone is made of dots or of lines.",
- "Here the picture exists already and is shown to you, with one spot of it painted over in flat grey. The request says what is to be in that spot. Write the caption of the finished picture as a whole: what is seen around the spot now, as it is, and in place of the grey what the request asks for, as a natural part of the scene, in its light and its style. The grey is never mentioned.",
  "Hide banding, give a filmic texture.",
  "Higher CFG without oversaturated colours.",
  "Higher for a noisy or textured picture.",

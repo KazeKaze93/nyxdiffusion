@@ -216,7 +216,8 @@ Everything the request says stays, with its colors, numbers, names and style, an
 # pictures and two seeds, all came out with it and the box of the spot; by the words alone half were grey refusals, stray
 # lettering or a thing cut out and pasted in, and with the rest of the scene among the elements it was drawn twice.
 ASKED_SPOT = ASKED + """
-Here a picture exists already and is shown to you. The request names what is to be added to it. Write the caption of the picture as it will be then. What is seen now, the place, the people and the things, goes into background, as it is, with its light; medium, lighting and style are those of the picture. elements has one entry alone: the new thing, as a natural part of the scene, and how it stands to what is around it."""
+Here a picture exists already and is shown to you. The request names what is to be added to it. Write the caption of the picture as it will be then.
+What is seen now, the place, the people and the things, goes into background, as it is, with its light; medium, lighting and style are those of the picture. elements has one entry alone: the new thing, as a natural part of the scene, and how it stands to what is around it."""
 MOST = 1500  # tokens of a caption
 CHANGE = ("high_level_instruction", "content_change_instructions", "content_that_stay_the_same", "style_change_instructions", "style_that_stay_the_same")
 SPOT_FROM = 0.7  # the strength from which a spot is drawn anew more than touched up
