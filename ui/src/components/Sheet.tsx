@@ -1193,6 +1193,7 @@ function naming(sheet: SheetData): { what: string; more: string } {
   const compare = first?.params.compare
   if (compare) return { what: compare.labels.join(' · '), more: t('Compare · seed {0}', String(first.params.seed ?? '')) }
   if (first?.parent) return { what: t('Like seed {0}', String(first.params.seed ?? '')), more: '' }
+  if (first?.found) return { what: t('Brought back from the disk'), more: '' }
   if (first?.params.imported !== undefined) return { what: t('Taken in: {0}', first.params.imported || t('a picture')), more: '' }
   // The words as written, apart from what the cards added, when the picture keeps them apart.
   const own = first?.params.own?.prompt ?? first?.params.prompt ?? ''

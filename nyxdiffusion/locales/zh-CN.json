@@ -7228,6 +7228,23 @@
   "{0} small {0|copy|copies} stayed: the {0|picture|pictures} behind {0|it|them} {0|is|are} damaged.": "{0} 个缩略图被保留：它们对应的图片已损坏。",
   "An export is still running. Installing stops it: the files it has saved stay, the others are not made.": "仍有导出在进行。安装会中断导出：已保存的文件会保留，其余的不会生成。",
   "An export is still running. Quitting stops it: the files it has saved stay, the others are not made.": "仍有导出在进行。退出会中断导出：已保存的文件会保留，其余的不会生成。",
-  "An export is still running. Wait until it ends.": "仍有导出在进行，请等待其结束。"
+  "An export is still running. Wait until it ends.": "仍有导出在进行，请等待其结束。",
+  "The library could not be written. The pictures brought back so far are in it, the rest are still on the disk: try again.": "无法写入图库。已恢复的图片在图库中，其余的仍在磁盘上：请重试。",
+  "{0} could not be read and {0|stays|stay} on the disk.": "{0} 个无法读取，仍留在磁盘上。",
+  "{0} {0|picture is|pictures are} back in the library.": "{0} 张图片已回到图库。",
+  "Open Library": "打开图库",
+  "{0} {0|picture, video, sound or 3D model|pictures, videos, sounds and 3D models} it does not have {0|was|were} found on the disk.": "在磁盘上找到 {0} 个图库中没有的图片、视频、声音和 3D 模型。",
+  "{0} {0|picture|pictures} it does not have {0|was|were} found on the disk.": "在磁盘上找到 {0} 张图库中没有的图片。",
+  "They come back as pictures you added: which were picked, their batches and versions are not written in the files. Nothing is deleted.": "它们会作为您添加的图片回到图库：哪些被选中、所属批次和版本没有写在文件里。不会删除任何内容。",
+  "Brought back {0} of {1}": "已恢复 {0} / {1}",
+  "Bring them back": "恢复到图库",
+  "The library was put back": "图库已恢复",
+  "The file of the library was damaged or gone: the copy of {0} is in its place.": "图库文件损坏或丢失：已用 {0} 的副本代替。",
+  "The file of the library was damaged or gone, and there was no copy of it: a new one was begun.": "图库文件损坏或丢失，且没有副本：已新建一个。",
+  "What you picked or changed after that is not in it.": "此后您选中或更改的内容不在其中。",
+  "Brought back from the disk": "从磁盘恢复",
+  "Not in the library": "不在图库中",
+  "{0} {0|picture, video, sound or 3D model|pictures, videos, sounds and 3D models}": "{0} 个图片、视频、声音和 3D 模型",
+  "Found on the disk after the library was put back from a copy.": "从副本恢复图库后在磁盘上找到。"
  }
 }

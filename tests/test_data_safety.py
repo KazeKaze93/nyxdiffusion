@@ -3,6 +3,7 @@ the user's. The engine's side (nyxdiffusion/library.py, shared.py); the server's
 import concurrent.futures
 import contextlib
 import io
+import json
 import os
 import shutil
 import sqlite3
@@ -323,6 +324,54 @@ class RestoringTest(Base):
         shutil.copyfile(self.daily, os.path.join(odd, "backups", os.path.basename(self.daily)))
         shutil.copyfile(self.file(self.id), self.file(self.id, folder=odd))
         self.comes_back(odd)
+
+
+    def noted(self, folder=None):
+        with io.open(os.path.join(folder or self.folder, "restored.json"), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def test_a_base_put_back_is_noted_with_the_day_of_the_copy(self):
+        """[SAFE-023] Nothing said that the pictures made after the copy have no record."""
+        self.comes_back()
+        self.close()
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "restored.json")), "an ordinary start says nothing")
+        os.rename(self.daily, os.path.join(os.path.dirname(self.daily), "library-20261229.db"))
+        os.remove(self.base)
+        self.comes_back()
+        note = self.noted()
+        self.assertEqual((note["day"], note["seen"]), ("2026-12-29", False))
+        self.assertLess(abs(note["at"] - time.time()), 60)
+
+    def test_without_a_copy_it_is_noted_only_where_there_are_pictures(self):
+        """[SAFE-023] A first start has nothing to say."""
+        os.remove(self.daily)
+        os.remove(self.base)
+        self.assertEqual(self.open().records(), [])
+        self.assertEqual(self.noted()["day"], "")
+        first = os.path.join(self.folder, "first")
+        self.open(first)
+        self.assertFalse(os.path.exists(os.path.join(first, "restored.json")))
+
+    def test_a_note_that_cannot_be_written_keeps_nobody_from_the_library(self):
+        """[SAFE-023]"""
+        os.makedirs(os.path.join(self.folder, "restored.json.tmp"))
+        os.remove(self.base)
+        self.comes_back()
+
+    def test_drafts_of_a_base_put_back_are_not_pruned(self):
+        """[SAFE-021] What was picked after the copy is not picked in it: the next batches threw it away.
+        A picture without a record is touched by nothing [SAFE-020]."""
+        unknown = "ab" * 16
+        for end in (".png", "-thumb.jpg", ".mp4", ".early"):
+            shutil.copyfile(self.file(self.id), self.file(unknown, end))
+        os.remove(self.base)
+        library = self.open()
+        new = [library.add(picture(), {}, "n%d" % n)["id"] for n in range(KEEP_SHEETS + 1)]
+        self.assertIsNotNone(library.get(self.id))
+        self.assertTrue(os.path.isfile(self.file(self.id)))
+        self.assertIsNone(library.get(new[0]), "those made since go as ever")
+        for end in (".png", "-thumb.jpg", ".mp4", ".early"):
+            self.assertTrue(os.path.isfile(self.file(unknown, end)))
 
 
 class HalfWayTest(Base):

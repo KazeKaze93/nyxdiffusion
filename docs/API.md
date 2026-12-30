@@ -453,6 +453,10 @@ How the page is laid out (`app/server/src/setups.rs`, held to `nyxdiffusion/setu
 | `POST /library/reread/write` *server* | `run` | Write what that look found, 200 pictures in one transaction at a time. 409 when it is not the last look |
 | `POST /library/reread/stop` *server* | | End the look, or the writing after the part it is at |
 | `POST /library/reread/back` *server* | `run`, or none for all | The former values back: `back`, the number of pictures |
+| `GET /library/restored` *server* | | Whether the library was put back from a daily copy: `day` (of the copy; `""` when there was none and a new library was begun, null when it was never put back), `seen`, `found` (pictures on the disk it does not have) and `others` (how many of those are videos, sounds or 3D models). And how bringing them back stands: `state` (`returning`, `done`, `failed`), `done`, `total`, `back`, `unread` (their files cannot be read: they stay on the disk), `error` |
+| `POST /library/restored/seen` *server* | | The page need not say it again |
+| `POST /library/restored/return` *server* | | Take them into the library under the ids they have, from what their files say, as pictures that were added; nothing is deleted. Asked again while it goes on, it tells how it stands |
+| `POST /library/restored/stop` *server* | | End that: what was read so far is in the library, the rest can be asked for again |
 | `GET /storage` *server* | | What the data folder and the models take: `parts` (`id`, `files`, `bytes`, `folder`, `folders`, `shared`, `stamp`: what the files are, `again`: the program makes it again by itself), `free`, `keep`, `choices` |
 | `POST /storage/keep` *server* | `batches` (0: all, otherwise 12 at least) | How many batches are kept: `keep` |
 | `POST /storage/open` *server* | `id` (a part) | Open its folder |
