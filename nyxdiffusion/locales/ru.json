@@ -7156,6 +7156,9 @@
   "Change the language": "Сменить язык",
   "{0}. The page opens anew in the other language, and what is unsaved is lost.": "{0}. Страница откроется заново на другом языке, и несохранённое пропадёт.",
   "It was among the videos before it could be cancelled: {0}.": "Видео добавилось раньше, чем сработала отмена: {0}.",
-  "Wildcard lists do not go along: {0}. Where there is no list of that name, the words stay as they are written.": "Списки вайлдкардов с рецептом не уходят: {0}. Если у получателя нет списка с таким именем, слова останутся как написаны."
+  "Wildcard lists do not go along: {0}. Where there is no list of that name, the words stay as they are written.": "Списки вайлдкардов с рецептом не уходят: {0}. Если у получателя нет списка с таким именем, слова останутся как написаны.",
+  "Files being made": "Файлы готовятся",
+  "The file could not be made.": "Не удалось сделать файл.",
+  "Save it as a GIF or a WebM.": "Сохраните как GIF или WebM."
  }
 }

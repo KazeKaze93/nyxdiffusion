@@ -8,6 +8,7 @@ import { applyTemplate, layoutRects, mergePanel, onPaper, readingOrder, settledV
 import { firstLook, LOOKS } from './regionKinds'
 import type { BubbleTemplate, ComicPageEntry, Flags, HostImage, LayoutNode, OpenedPage, Options, PageDoc, PageImage, PanelFill, PanelInfo, Pin, PrintSize, Region, RegionKind, RegionLook, RenderInfo, SectionId, Settings, Shape, Slot, Source, Texts, Stamp, Tool } from './types'
 import { fromServer, t } from '@/lib/i18n'
+import { useHeldView } from '@/lib/canvasView'
 import { keptSoon } from '@/lib/keptSoon'
 import { isGone, Refused } from '@/lib/refused'
 import { useStore as useWorks } from '@/store'
@@ -795,8 +796,15 @@ export const useStore = create<State>((set, get) => {
     return true
   }
 
+  /** The page stays open under another name or number: its place on the canvas stays too. */
+  const sameView = (from: string) => {
+    const [was, now] = [`page:${from}`, `page:${pageKey(get().page)}`]
+    if (was !== now && useHeldView.getState().of === was) useHeldView.setState({ of: now })
+  }
+
   /** A comic has another name: the open page, the steps of Undo and what is known of its pages go with it. */
   const renamed = (from: string, to: string) => {
+    const open = pageKey(get().page)
     for (const entry of [...past, ...future]) {
       if (entry.page) entry.page = pageOf(entry.page, from, to)
       if (entry.savedAs?.project === from) entry.savedAs = { ...entry.savedAs, project: to }
@@ -813,6 +821,7 @@ export const useStore = create<State>((set, get) => {
         }),
       ),
     }))
+    sameView(open)
   }
 
   /** `work`: ask the server for a change of a comic and put the answer on the page. */
@@ -1081,7 +1090,9 @@ export const useStore = create<State>((set, get) => {
         set({ error: t('A comic holds up to {0} pages.', MOST_PAGES) })
         return false
       }
+      const open = pageKey(get().page)
       set((state) => ({ page: { ...state.page, project, number } }))
+      sameView(open)
     }
     if (!(await get().exportPage())) return false
     if (was && !savedAs) {
@@ -1185,6 +1196,7 @@ export const useStore = create<State>((set, get) => {
           return next ? { ...at, number: next } : at
         }
         for (const entry of [...past, ...future]) if (entry.savedAs) entry.savedAs = follow(entry.savedAs)
+        const open = pageKey(get().page)
         set((state) => {
           const signs: Record<string, string> = {}
           for (const [key, sign] of Object.entries(state.signs)) {
@@ -1194,6 +1206,7 @@ export const useStore = create<State>((set, get) => {
           const savedAs = follow(state.savedAs)
           return { savedAs, signs, page: savedAs ? { ...state.page, number: savedAs.number } : state.page }
         })
+        sameView(open)
         return answer
       })
       await get().loadComics()
@@ -2395,7 +2408,9 @@ export const useStore = create<State>((set, get) => {
         // a picture put on it meanwhile stays on it. Else the comic opens at its first page.
         if (!state.savedAs && (!first || pageChanged(state))) {
           const place = await nextPlace(name)
+          const open = pageKey(state.page)
           set((now) => ({ page: { ...now.page, ...place } }))
+          sameView(open)
           await tidied(left)
           return
         }

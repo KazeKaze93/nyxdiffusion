@@ -802,6 +802,9 @@ export const api = {
   },
   /** The edit's music over the time of its film: how loud it is and what its effect does, in equal steps. */
   editMusic: (edit: FilmEdit) => post<MusicSeen>('/video/edit/music', { edit }),
+  /** The film written as a GIF or a WebM, to be fetched at `madeFilmUrl`; `take`: a token, as with `addFilm`. */
+  makeFilmFile: (body: { id: string; as: 'gif' | 'webm'; take: string; save: string }, signal: AbortSignal) => post<Record<string, never>>('/videos/made', body, { signal }),
+  madeFilmUrl: (take: string) => `${BASE}/videos/made/${take}`,
   /** The edit at its size, kept as a new film of the library. */
   editFilm: (edit: FilmEdit) => post<{ film: Picture }>('/video/edit', { edit }),
   makeVideo: (body: VideoAsked) => post<{ job: Job; sheet: string }>('/video', body),

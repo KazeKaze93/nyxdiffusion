@@ -353,7 +353,17 @@ pub fn take_in(ffmpeg: &Path, given: &Path, out: &Path, most: Option<f64>, take:
 
 /// ffmpeg run to its end or until it is stopped: the frames it wrote.
 fn written(ffmpeg: &Path, given: &Path, seen: &Seen, most: Option<f64>, long: Option<f64>, out: &Path, take: &Take) -> Result<u64, String> {
-    let mut child = film::started(film::quiet(&mut Command::new(ffmpeg)).args(arguments(given, seen, most, out)).stdin(Stdio::null())).map_err(|error| format!("ffmpeg could not start: {error}"))?;
+    let (frames, whole) = run(ffmpeg, arguments(given, seen, most, out), long, take, (0.0, 1.0))?;
+    if !whole || !out.is_file() {
+        return Err(NOT_FILM.into());
+    }
+    Ok(frames)
+}
+
+/// ffmpeg with `-progress pipe:1` run to its end or until `take` is stopped: the frames it wrote and
+/// whether it ended well. `share`: the part of the whole work this run is, from and to.
+pub(crate) fn run(ffmpeg: &Path, args: Vec<String>, long: Option<f64>, take: &Take, share: (f64, f64)) -> Result<(u64, bool), String> {
+    let mut child = film::started(film::quiet(&mut Command::new(ffmpeg)).args(args).stdin(Stdio::null())).map_err(|error| format!("ffmpeg could not start: {error}"))?;
     let mut wrong = child.stderr.take().ok_or("ffmpeg gave no word.")?;
     // Read aside: a damaged film has much said of it, and a full pipe would stop ffmpeg.
     let said = std::thread::spawn(move || {
@@ -380,7 +390,8 @@ fn written(ffmpeg: &Path, given: &Path, seen: &Seen, most: Option<f64>, long: Op
             frames = count;
         }
         if let (Some(at), Some(long)) = (line.strip_prefix("out_time_us=").and_then(|at| at.trim().parse::<f64>().ok()), long.filter(|long| *long > 0.0)) {
-            take.written.store((at / 1e6 / long * 1000.0).clamp(0.0, 1000.0) as u64, Ordering::Relaxed);
+            let done = share.0 + (at / 1e6 / long).clamp(0.0, 1.0) * (share.1 - share.0);
+            take.written.store((done * 1000.0) as u64, Ordering::Relaxed);
         }
     }
     let done = child.wait().map_err(|error| error.to_string())?;
@@ -391,10 +402,7 @@ fn written(ffmpeg: &Path, given: &Path, seen: &Seen, most: Option<f64>, long: Op
     if said.contains("No space left on device") {
         return Err(DISK_FULL.into());
     }
-    if !done.success() || !out.is_file() {
-        return Err(NOT_FILM.into());
-    }
-    Ok(frames)
+    Ok((frames, done.success()))
 }
 
 /// Why a part of the file could not be put on the disk, in words.

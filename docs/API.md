@@ -171,6 +171,7 @@ A `request` has `prompt`, `negative`, `width`, `height`, `steps`, `cfg`, `sample
 | `GET /library/{id}/video` *server* | | The `.mp4` of a film, answered in ranges for a player |
 | `GET /library/{id}/webm` *server* | | The film as a WebM (VP9 pictures, Opus sound) to download, named by its seed |
 | `GET /library/{id}/gif` *server* | | The film as a looping GIF to download (480 px on its long side at most, 15 frames a second), named by its seed |
+| `POST /videos/made` *server* | `id`: a film; `as` (`gif`, `webm`), `take`: a token of the page's, `save`: the name it is saved under | The same file made and left for one `GET /videos/made/{take}`. How far it is, `written`, is asked by `GET /videos/import?take=`, and `POST /videos/import/stop` stops it |
 | `GET /library/{id}/wallpaper` *server* | | The film as a Wallpaper Engine video wallpaper: a `.zip` holding one folder with the film, its `project.json` and a looping preview, to unpack into Wallpaper Engine's `projects/myprojects` |
 | `GET /library/{id}/scene-wallpaper` *server* | | A picture (a film's cover too) as a Wallpaper Engine scene wallpaper: a `.zip` of one folder, the picture cut into layers by its depth map with camera parallax on. The depth map is worked out first by the engine's depth reader; 400 when there is none |
 

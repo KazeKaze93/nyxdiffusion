@@ -21,7 +21,8 @@ import { VIDEO_KITS } from '@/lib/kits'
 import { shortModel } from '@/components/CardMark'
 import { GgufNote, JobBar } from '@/components/Sheet'
 import { jobLine, roughly } from '@/components/Shell'
-import { AddFilm, FilmsComing } from '@/components/AddFilm'
+import { AddFilm, FilmsComing, FilmsSaving } from '@/components/AddFilm'
+import { saveFilm } from '@/lib/saveFilms'
 import { useTakeFilms } from '@/lib/takeFilms'
 import { MadeActions, MadeWords } from '@/components/MadeWith'
 import { filmFile, filmLabel, filmParameters, filmTitle, goneOf, madeByModel, paramsOf, saidTaken } from '@/lib/made'
@@ -387,10 +388,10 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
   // The version made in full has the steps of its own and no fast LoRA or EasyCache.
   const made = showing === film.finished ? { ...film, params: { ...film.params, steps: film.finishedSteps, fast: false, sampling: undefined, skipped: undefined } } : film
   const { model, steps: stepsMade, fast, seed, lora } = paramsOf(made)
-  const saves: { label: string; href: string; name: string; hint?: string }[] = [
+  const saves: { label: string; href: string; name: string; hint?: string; as?: 'gif' | 'webm' }[] = [
     { label: t('Save the file'), href: api.toSave(api.videoUrl(showing), `${file}.mp4`), name: `${file}.mp4` },
-    { label: t('Save as GIF'), href: api.toSave(api.gifUrl(showing), `${file}.gif`), name: `${file}.gif`, hint: t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview') },
-    { label: t('Save as WebM'), href: api.toSave(api.webmUrl(showing), `${file}.webm`), name: `${file}.webm`, hint: t('VP9 with Opus audio: smaller files for the web') },
+    { label: t('Save as GIF'), href: api.toSave(api.gifUrl(showing), `${file}.gif`), name: `${file}.gif`, as: 'gif', hint: t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview') },
+    { label: t('Save as WebM'), href: api.toSave(api.webmUrl(showing), `${file}.webm`), name: `${file}.webm`, as: 'webm', hint: t('VP9 with Opus audio: smaller files for the web') },
     { label: t('Save as a wallpaper'), href: api.wallpaperUrl(showing), name: `${file.replace(/^film/, 'wallpaper')}.zip`, hint: t('A zip with the video folder, project file and preview. Unpack it into the Wallpaper Engine projects\\myprojects folder. The wallpaper appears with its title and preview.') },
   ]
   return (
@@ -541,11 +542,16 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
       )}
       {!film.params.motion && !film.params.loop && !film.params.warp_loop && <LoopMaker onLoop={(settings) => onLoop(showing, settings)} />}
       <div className="flex flex-col border-t pt-2">
-        {saves.map(({ label, href, name, hint }) => (
-          <a key={label} href={href} download={name} title={hint} className={ROW}>
+        {saves.map(({ label, href, name, hint, as }) => (
+          <a key={label} href={href} download={name} title={hint} className={ROW} onClick={(event) => {
+            if (!as) return
+            event.preventDefault()
+            void saveFilm(showing, as, name)
+          }}>
             <Download aria-hidden />{label}
           </a>
         ))}
+        <FilmsSaving />
         <SceneWallpaper id={showing} file={file.replace(/^film-?/, '')} />
       </div>
       <div className="border-t pt-2">

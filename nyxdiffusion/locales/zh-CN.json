@@ -7156,6 +7156,9 @@
   "Change the language": "更改语言",
   "{0}. The page opens anew in the other language, and what is unsaved is lost.": "{0}。页面会以另一种语言重新打开，未保存的内容会丢失。",
   "It was among the videos before it could be cancelled: {0}.": "取消生效前视频已经添加：{0}。",
-  "Wildcard lists do not go along: {0}. Where there is no list of that name, the words stay as they are written.": "通配符列表不会随配方一起带走：{0}。对方没有同名列表时，文字会保持原样。"
+  "Wildcard lists do not go along: {0}. Where there is no list of that name, the words stay as they are written.": "通配符列表不会随配方一起带走：{0}。对方没有同名列表时，文字会保持原样。",
+  "Files being made": "正在制作的文件",
+  "The file could not be made.": "无法制作文件。",
+  "Save it as a GIF or a WebM.": "请存为 GIF 或 WebM。"
  }
 }

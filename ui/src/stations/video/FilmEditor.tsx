@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Captions, GripVertical, Plus, X } from 'lucide-react'
 import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
-import { AddFilm, FilmsComing } from '@/components/AddFilm'
+import { AddFilm, FilmsComing, FilmsSaving } from '@/components/AddFilm'
 import { Button } from '@/components/ui/button'
 import { Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { FIELD } from '@/components/Sheet'
+import { saveFilm } from '@/lib/saveFilms'
 import { cn } from '@/lib/utils'
 import { reordered } from '@/lib/order'
 import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
@@ -532,11 +533,17 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
                   [api.gifUrl(made.id), 'gif', t('Save as GIF'), t('A looping GIF without sound, 480 pixels at most on its long side')],
                 ].map(([href, ending, label, hint]) => (
                   <a key={ending} href={api.toSave(href, `film-edit.${ending}`)} download={`film-edit.${ending}`} title={hint}
+                    onClick={(event) => {
+                      if (ending !== 'gif' && ending !== 'webm') return
+                      event.preventDefault()
+                      void saveFilm(made.id, ending, `film-edit.${ending}`)
+                    }}
                     className="inline-flex h-7 items-center rounded-md border px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                     {label}
                   </a>
                 ))}
               </div>
+              <FilmsSaving />
             </section>
           )}
         </div>
