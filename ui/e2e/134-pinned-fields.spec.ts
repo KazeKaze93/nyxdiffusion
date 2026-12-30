@@ -4,6 +4,17 @@ import { choose, goTo, makeSheet, notice, open, results, settled, sheets } from 
 
 // Fields of Generate that are pinned: nothing but the user's own hand changes them.
 
+// The server keeps the settings of the last batch: they are given back to the tests that come after.
+let before: Record<string, unknown> = {}
+test.beforeAll(async ({ request }) => {
+  await settled(request)
+  before = (await (await request.get('/nyxdiffusion/options')).json()).settings
+})
+test.afterAll(async ({ request }) => {
+  await request.post('/nyxdiffusion/sheet', { data: { request: { ...before, prompt: before.prompt || 'a lighthouse', count: 1, cards: [], refs: [], controls: [], regions: null } } })
+  await settled(request)
+})
+
 const form = (page: Page) => page.getByRole('region', { name: 'Generation settings' })
 const line = (page: Page) => page.getByRole('button', { name: /^Generation settings: / })
 const pin = (page: Page, name: string) => form(page).getByRole('button', { name: `Pin: ${name}`, exact: true })
@@ -149,8 +160,13 @@ test('[GEN-144] a pin is reached by the keyboard, moves nothing and is seen only
   }
   const before = await box()
   await expect(pin(page, 'Steps')).toHaveCSS('opacity', '0')
-  await pin(page, 'Steps').focus()
-  await page.keyboard.press('Space')
+  // Tab goes from field to field; the pin is set from inside the field, in a Russian layout too.
+  await field(page, 'Steps').focus()
+  await page.keyboard.press('Tab')
+  await expect(pin(page, 'Steps')).not.toBeFocused()
+  await expect(field(page, 'CFG')).toBeFocused()
+  await field(page, 'Steps').focus()
+  await field(page, 'Steps').dispatchEvent('keydown', { code: 'KeyP', key: 'з', altKey: true, bubbles: true, cancelable: true })
   await expect(pin(page, 'Steps')).toHaveAttribute('aria-pressed', 'true')
   await field(page, 'Width').focus()
   await expect(pin(page, 'Steps')).toHaveCSS('opacity', '1')
