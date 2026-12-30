@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxdiffusion import comfy, model_index, regions, sampling, what_model  # noqa: E402
+from nyxdiffusion import around, comfy, model_index, regions, sampling, what_model  # noqa: E402
 
 try:
     import torch
@@ -67,6 +67,10 @@ class ToldTest(unittest.TestCase):
                 host._check_file("odd.safetensors")
             for name in ("known.safetensors", "plain.safetensors", "bad.safetensors", "gone.safetensors"):
                 host._check_file(name)
+
+    def test_no_extra_steps_around_a_spot(self):
+        """[MODEL-213] Tried on three pictures with 2 and 3 turns: better on none, so it is not offered."""
+        self.assertNotIn("ernie", around.TURNS)
 
     def test_put_together_as_its_templates(self):
         """[MODEL-205] The first model by its name; Turbo, and what does not say, in 8 steps without CFG. The prompt enhancer is no encoder of it."""
