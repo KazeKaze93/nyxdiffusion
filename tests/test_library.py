@@ -85,7 +85,8 @@ class VersionsTest(unittest.TestCase):
         # Taken back on another host, say: its record is gone from the index.
         with self.library._lock:
             self.library._drop([adjusted])
-            self.library._save()
+            with self.library._lock:
+                self.library._save()
         _draft, versions = self.listed(draft)
         self.assertEqual([entry[0] for entry in versions], [draft, finished, anatomy, lettered])
         self.assertEqual(versions[-1][4], anatomy)
@@ -100,7 +101,8 @@ class VersionsTest(unittest.TestCase):
         with self.library._lock:
             for record in self.library._records.values():
                 record.pop("from", None)
-            self.library._save()
+            with self.library._lock:
+                self.library._save()
         _draft, versions = self.listed(draft)
         self.assertEqual([(entry[0], entry[4]) for entry in versions], [(draft, ""), (first, draft), (second, first), (graded, first)])
 

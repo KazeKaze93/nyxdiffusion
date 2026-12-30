@@ -1683,6 +1683,7 @@ class Looks(object):
 
     def _write(self, looks):
         # type: (List[Dict[str, Any]]) -> None
+        self._lock.sure()
         folder = os.path.dirname(self.path)
         if folder:
             os.makedirs(folder, exist_ok=True)
