@@ -38,16 +38,22 @@ def numbers(steps):
     return (0.5, 1.75) if steps <= 14 else (0.0, 1.5) if steps >= 40 else (0.0, 1.75)
 
 
-def sigmas(asked, run, width, height, discard):
+def sigmas_46(asked, run, width, height, discard):
     # type: (int, int, int, int, bool) -> Any
+    """The same for Ideogram 4.6, whose makers give one way for all steps."""
+    return sigmas(asked, run, width, height, discard, (1.25, 2.25), 0.25)
+
+
+def sigmas(asked, run, width, height, discard, given=None, share=0.5):
+    # type: (int, int, int, int, bool, Optional[Tuple[float, float]], float) -> Any
     """The sigmas of a pass: the Ideogram4Scheduler node's for `asked` steps at the size drawn, the last `run` of
     them where a pass over an existing picture runs fewer; with Discard penultimate sigma as flux2_sigmas."""
     import torch
     from comfy_extras.nodes_ideogram4 import ideogram4_sigmas
 
     more = 1 if discard else 0
-    mean, spread = numbers(int(asked))
-    made = ideogram4_sigmas(max(1, int(asked)) + more, int(width), int(height), mean, spread, 0.5)
+    mean, spread = given or numbers(int(asked))
+    made = ideogram4_sigmas(max(1, int(asked)) + more, int(width), int(height), mean, spread, share)
     if run + more < len(made) - 1:
         made = made[-(run + more + 1):]
     if discard and len(made) > 2:

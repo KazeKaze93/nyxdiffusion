@@ -188,11 +188,14 @@ FAMILIES = {
               "named": [(word, {"steps": 20, "cfg": 4.0}) for word in ("ernie-image", "ernie_image", "ernie image")] + [("turbo", {"steps": 8, "cfg": 1.0})]},
     # Ideogram 4: one row of 34 blocks, the words first, read by Qwen3-VL 8B at 13 of its layers, FLUX.2's VAE. Its
     # guidance needs a second model that draws without words, and its schedule is its own (nyxdiffusion.ideogram).
-    # Ideogram 4.6 has a tensor for references more, another schedule and one model: left to the core.
     "ideogram4": {"tell": [("embed_image_indicator.weight", None), ("final_layer.linear.weight", None), ("llm_cond_proj.weight", (1, 53248))],
                   "lacks": ("ref_latent_proj.weight",),
                   "encoder": ("qwen3vl_8b",), "clip_type": "ideogram4", "vae": ("flux2-vae", "flux2_vae"), "sigmas": "ideogram4",
                   "defaults": {"steps": 20, "cfg": 7.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
+    # Ideogram 4.6: the same row, one model without CFG, made to change pictures as well (references as latents).
+    "ideogram46": {"tell": [("embed_image_indicator.weight", None), ("final_layer.linear.weight", None), ("ref_latent_proj.weight", None)],
+                   "encoder": ("qwen3vl_8b",), "clip_type": "ideogram4", "vae": ("flux2-vae", "flux2_vae"), "sigmas": "ideogram46",
+                   "defaults": {"steps": 12, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
     # MiniMax H3 Image: the video model's layers without its sound, and six output heads, one for each of
     # its 6 steps (24 channels x 4 x 6 = 576), where p-h3-image, another model on the same layers, has one.
     # The video model's own text encoder, a VAE of its own; as its template: 6 steps, CFG 1. It is made for
@@ -495,10 +498,10 @@ def lora_name(file_name):
 
 # The families whose joint attention parts of the frame are put on (_joint_regional).
 REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2", "mossimage", "flux1", "flux1schnell", "h3image", "qwenimage", "flux3klein", "flux3kleinbase",
-                   "chroma", "ernie", "ideogram4")
+                   "chroma", "ernie", "ideogram4", "ideogram46")
 # The families of models that change a picture as words say, the picture read as their reference
-# (ComfyUI's ReferenceLatent): FLUX.2 Klein and FLUX.3 Klein; Qwen-Image 2.1 and MiniMax H3 Image, whose text encoder sees them too.
-EDIT_FAMILIES = ("flux2klein", "flux3klein", "flux3kleinbase", "qwenimage21", "h3image")
+# (ComfyUI's ReferenceLatent): FLUX.2 Klein, FLUX.3 Klein and Ideogram 4.6; Qwen-Image 2.1 and MiniMax H3 Image, whose text encoder sees them too.
+EDIT_FAMILIES = ("flux2klein", "flux3klein", "flux3kleinbase", "qwenimage21", "h3image", "ideogram46")
 # The families that read a reference picture beside the words, not by an adapter in the model's
 # attention: those, and Krea 2, which was not taught to and does it by a LoRA (KREA_LOOK).
 READING_FAMILIES = EDIT_FAMILIES + ("krea2",)
@@ -676,12 +679,13 @@ def drawing_family(name, path):
     return None if family in ("flux1", "qwenimage") and edit_only_of(name, tensors_of(path)) else family
 
 
-def edit_size(width, height):
-    # type: (int, int) -> Tuple[int, int]
+def edit_size(width, height, step=16):
+    # type: (int, int, int) -> Tuple[int, int]
     """The size an edit model works on a picture at: its shape, about EDIT_AREA pixels, each
-    side a multiple of 16 (FLUX.2 cuts the picture into tokens of 16 pixels), at least 256."""
+    side a multiple of `step` (FLUX.2 cuts the picture into tokens of 16 pixels, Ideogram 4.6 reads
+    a reference by 32), at least 256."""
     scale = math.sqrt(EDIT_AREA / float(max(1, width * height)))
-    return max(256, int(round(width * scale / 16.0)) * 16), max(256, int(round(height * scale / 16.0)) * 16)
+    return max(256, int(round(width * scale / float(step))) * step), max(256, int(round(height * scale / float(step))) * step)
 
 
 def edit_pixels(picture, width, height):
@@ -1738,7 +1742,8 @@ class ComfyHost(Host):
         if only:
             return self._edited_only(image, words, how, name, EDIT_ONLY[only], others)
         values = made_for(name, self.family(name))
-        width, height = edit_size(image.width, image.height)
+        step = 32 if self.family(name) == "ideogram46" else 16
+        width, height = edit_size(image.width, image.height, step)
         settings = self._settings(values["sampler"], values["scheduler"], values["steps"], values["cfg"])
         drawing = self._checkpoint
 
@@ -1752,7 +1757,7 @@ class ComfyHost(Host):
             if self.family(name) == "h3image":
                 return self._picture(*self._h3image_edit(name, words, [image] + others, settings, int(how["seed"])))
             model, vae, positive, negative = self._conditioning(name, words, "", settings["steps"])
-            read = [vae.encode(edit_pixels(one, *edit_size(one.width, one.height) if place else (width, height)))
+            read = [vae.encode(edit_pixels(one, *edit_size(one.width, one.height, step) if place else (width, height)))
                     for place, one in enumerate([image] + others)]
             positive, negative = [node_helpers.conditioning_set_values(one, {"reference_latents": read}, append=True)
                                   for one in (positive, negative)]
@@ -5036,7 +5041,8 @@ class ComfyHost(Host):
             read = {"reference_latents": [vae.encode(one) for one in pixels], "reference_latents_method": "index"}
             seen = tuple(node_helpers.conditioning_set_values(self._krea_seen(clip, words, pixels, "look"), read) for words in (prompt, negative))
         else:
-            read = [vae.encode(edit_pixels(one["image"], *edit_size(*one["image"].size))) for one in looks]
+            step = 32 if family == "ideogram46" else 16
+            read = [vae.encode(edit_pixels(one["image"], *edit_size(*one["image"].size, step=step))) for one in looks]
             seen = tuple(node_helpers.conditioning_set_values(one, {"reference_latents": read}, append=True) for one in (positive, negative_c))
         start = min(float(one.get("start") or 0.0) for one in looks)
         if not start:
@@ -5525,7 +5531,7 @@ class ComfyHost(Host):
             import comfy.samplers
 
             ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
-            sigmas = (flux2_sigmas if own_schedule(family) == "flux2" else ideogram.sigmas)(int(request["steps"]), steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
+            sigmas = {"flux2": flux2_sigmas, "ideogram4": ideogram.sigmas, "ideogram46": ideogram.sigmas_46}[own_schedule(family)](int(request["steps"]), steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
             return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
                                                    sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                                    callback=callback, disable_pbar=quiet, seed=int(seed)))
