@@ -209,11 +209,11 @@ function TurboField() {
 
 /** GGUF models found that wait for their loader: said under the model, with the loader installed
  * when asked for (NyxDiffusion's own engine; in ComfyUI it is ComfyUI-GGUF). */
-function GgufNote() {
+export function GgufNote({ video }: { video?: boolean }) {
   const gguf = useStore((state) => state.options?.gguf)
   const installing = useStore((state) => state.jobs.some((job) => job.kind === 'gguf_install' && /^(waiting|running|paused)$/.test(job.state)))
   const [error, setError] = useState('')
-  const waiting = gguf?.waiting ?? []
+  const waiting = (video ? gguf?.waiting_video : gguf?.waiting) ?? []
   if (!gguf || gguf.installed || !waiting.length) return null
   const install = () => {
     setError('')

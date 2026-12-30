@@ -698,7 +698,7 @@ export interface Options {
   /** Several pictures in one pass: whether this host can, how many at most, the samplers that may. */
   batch?: { can: boolean; most: number; samplers: string[]; /** Families that make one picture at a time. */ alone?: string[] }
   /** GGUF models: whether this host loads them, and the ones found that wait for the loader. */
-  gguf?: { can: boolean; installed?: boolean; download?: string; waiting?: string[] }
+  gguf?: { can: boolean; installed?: boolean; download?: string; waiting?: string[]; waiting_video?: string[] }
   /** A LoRA on some blocks only: whether this host can, and the presets with their words. */
   loraBlocks?: { can: boolean; presets: { value: string; label: string }[] }
   /** The Merge station: whether this host merges, the ranks of a LoRA taken out, the folder written to. */

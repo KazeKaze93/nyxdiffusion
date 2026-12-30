@@ -19,7 +19,7 @@ import { useDeleteMade, useMade } from '@/lib/deleteMade'
 import { t } from '@/lib/i18n'
 import { VIDEO_KITS } from '@/lib/kits'
 import { shortModel } from '@/components/CardMark'
-import { JobBar } from '@/components/Sheet'
+import { GgufNote, JobBar } from '@/components/Sheet'
 import { jobLine, roughly } from '@/components/Shell'
 import { AddFilm, FilmsComing } from '@/components/AddFilm'
 import { useTakeFilms } from '@/lib/takeFilms'
@@ -989,6 +989,7 @@ export function VideoStation() {
           <p>{t('There is no video model here. Put one in the diffusion models folder, with its text encoder and VAE beside it.')}</p>
           <NoModel purpose="text-to-video" className="py-1" />
           <LaterModels later={video?.later} />
+          <GgufNote video />
           {VIDEO_KITS.map((id, index) => <KitInstall key={id} id={id} under={index > 0} className="border-t pt-3" />)}
           <p>{t('Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.')}</p>
           <p>{t('Without a model, Motion in Fix makes a looping video from a still picture. Its videos appear here.')}</p>
@@ -1172,6 +1173,7 @@ export function VideoStation() {
         <Field label={t('Model')}>
           <Select label={t('Model')} value={model.name} options={video.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
           <LaterModels later={video.later} />
+          <GgufNote video />
         </Field>
         <Field label={t('Resolution')}>
           <Select label={t('Resolution')} value={sizeKey(size.width, size.height)} options={sizes.map((one) => sizeKey(one.width, one.height))}
