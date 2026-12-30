@@ -264,7 +264,7 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
   await look.getByRole('button', { name: 'Make the draft' }).click()
   await look.getByRole('button', { name: 'Set the key' }).click()
   await expect(page.getByRole('tab', { name: 'Civitai' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('dialog', { name: 'Civitai key' }).getByLabel('Key', { exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Civitai key' }).getByLabel('API key', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
 
   // Not on Fix.
@@ -683,10 +683,10 @@ test('[MODEL-022] the key: one word opens the steps; it is checked before it is 
   const dialog = page.getByRole('dialog', { name: 'Civitai key' })
   await expect(dialog.getByRole('link', { name: 'Open the page of keys' })).toHaveAttribute('href', 'https://civitai.com/user/account')
   await expect(dialog.getByRole('button', { name: 'Check and save' })).toBeDisabled()
-  await dialog.getByLabel('Key', { exact: true }).fill('bad')
+  await dialog.getByLabel('API key', { exact: true }).fill('bad')
   await dialog.getByRole('button', { name: 'Check and save' }).click()
   await expect(dialog.getByRole('alert')).toContainText('did not accept this key')
-  await dialog.getByLabel('Key', { exact: true }).fill('good-6789')
+  await dialog.getByLabel('API key', { exact: true }).fill('good-6789')
   await dialog.getByRole('button', { name: 'Check and save' }).click()
   await expect(dialog.getByRole('status')).toContainText('It works. Account: maker.')
   await expect(page.getByRole('button', { name: 'Key is set' })).toBeVisible()

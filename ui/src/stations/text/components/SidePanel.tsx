@@ -174,7 +174,7 @@ function Lines() {
                   {item.recipe.shape && (
                     <Tooltip content={t('Put the place for the new text back where the letters gave it')}>
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void resetShape(item.key)}>
-                        <RotateCcw className="size-3" /> {' '}{t('Shape')}</Button>
+                        <RotateCcw className="size-3" /> {' '}{t('Reset shape')}</Button>
                     </Tooltip>
                   )}
                   {item.recipe.paint && (
@@ -199,7 +199,7 @@ function Lines() {
                   {item.recipe.join && (
                     <Tooltip content={t('Take the block apart into its lines again')}>
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void splitItem(item.key)}>
-                        <Split className="size-3" /> {' '}{t('Split')}{' '}{item.recipe.join.length}
+                        <Split className="size-3" /> {' '}{t('Split into {0} {0|line|lines}', item.recipe.join.length)}
                       </Button>
                     </Tooltip>
                   )}
