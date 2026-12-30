@@ -9,6 +9,16 @@ import { choose, goTo, open, settled } from './helpers'
 test.describe.configure({ mode: 'serial' })
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
+// The server starts the form with what was asked for last: the files after this one get theirs back.
+let before: Record<string, unknown> = {}
+test.beforeAll(async ({ request }) => {
+  before = (await (await request.get('/nyxdiffusion/options')).json()).settings
+})
+test.afterAll(async ({ request }) => {
+  await request.post('/nyxdiffusion/sheet', { data: { request: { ...before, prompt: before.prompt || 'a lighthouse', count: 1, cards: [], refs: [], controls: [], regions: null } } })
+  await settled(request)
+})
+
 const GB = 1024 ** 3
 const panel = (page: Page) => page.locator('aside:not([aria-label="The chosen model"])').first()
 const form = (page: Page) => page.getByRole('region', { name: 'Generation settings' })
