@@ -97,10 +97,11 @@ test('[MESH-006] 3D without a model: the set to install, and the 3D models made 
 })
 
 test('[AUDIO-025] a sound goes under a video without an audio model', async ({ page, request }) => {
-  const { audio, video } = await (await request.get('/nyxdiffusion/options')).json()
+  const { audio } = await (await request.get('/nyxdiffusion/options')).json()
   const plain = audio.models.find((one: { family: string }) => one.family === 'stable_audio') ?? audio.models[0]
   await request.post('/nyxdiffusion/audio', { data: { model: plain.name, prompt: 'waves on stones', seconds: 2, count: 1, seed: 5 } })
-  await request.post('/nyxdiffusion/video', { data: { model: video.models[0].name, prompt: 'a bay', seconds: 1, count: 1, seed: 6 } })
+  // By name: the first of the list may be one that wants a picture or another film as well.
+  expect((await request.post('/nyxdiffusion/video', { data: { model: 'fake-video.safetensors', prompt: 'a bay', seconds: 1, count: 1, seed: 6 } })).ok()).toBe(true)
   await settled(request)
   await without(page, 'audio')
   await open(page)
@@ -203,10 +204,8 @@ test('[VIDEO-083] a picture deleted after it was shown is named as gone, though 
 })
 
 test('[VIDEO-084] a video deleted after it was shown leaves the timeline of the editor', async ({ page, request }) => {
-  const { video } = await (await request.get('/nyxdiffusion/options')).json()
-  const able = video.models.find((one: { family: string }) => video.families[one.family].firstFrame)
   for (const prompt of ['the one that stays', 'the one that goes']) {
-    expect((await request.post('/nyxdiffusion/video', { data: { model: able.name, prompt, seconds: 2, count: 1, seed: 5 } })).ok()).toBe(true)
+    expect((await request.post('/nyxdiffusion/video', { data: { model: 'fake-video.safetensors', prompt, seconds: 2, count: 1, seed: 5 } })).ok()).toBe(true)
     await settled(request)
   }
   const made = (await (await request.get('/nyxdiffusion/videos')).json()).sheets as { pictures: { id: string; params: { prompt: string } }[] }[]
