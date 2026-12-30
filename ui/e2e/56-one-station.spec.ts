@@ -97,10 +97,10 @@ test('an editor lies over the middle; a tab closes it', async ({ page }) => {
 
 test('a page or a setup from before opens on the results where it said Pick', async ({ page, request }) => {
   await makeSheet(request, 'a jar', 1)
-  await page.addInitScript("localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'pick' }))")
+  await page.addInitScript("sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'pick' }))")
   await open(page)
   await onResults(page)
-  await page.addInitScript("localStorage.setItem('nyxdiffusion.middle', 'styles'); localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'library' }))")
+  await page.addInitScript("localStorage.setItem('nyxdiffusion.middle', 'styles'); sessionStorage.removeItem('nyxdiffusion.begun'); localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'library' }))")
   await page.route('**/nyxdiffusion/options', async (route) => {
     const answer = await route.fetch()
     const json = await answer.json()

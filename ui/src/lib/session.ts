@@ -21,14 +21,23 @@ export const storedRestore = () => {
 
 const BEGUN_KEY = 'nyxdiffusion.begun'
 
-/** True once for a window: at its first page, not when the page is loaded anew in it (the engine started again). */
+/** A start of the program: true at the first page of a window, not when the page is loaded anew in it
+ * (F5, the engine started again). The browser keeps `sessionStorage` as long as the window lives, and the
+ * program's window lives as long as the program does. The same answer until the page is left. */
+let first: boolean | undefined
 export const firstOfWindow = () => {
   try {
-    if (window.sessionStorage.getItem(BEGUN_KEY)) return false
-    window.sessionStorage.setItem(BEGUN_KEY, '1')
-    return true
+    return (first ??= !window.sessionStorage.getItem(BEGUN_KEY))
   } catch {
-    return false
+    return (first ??= false)
+  }
+}
+/** The page has opened: from now on it is only loaded anew in this window. */
+export const windowBegun = () => {
+  try {
+    window.sessionStorage.setItem(BEGUN_KEY, '1')
+  } catch {
+    // A browser that keeps nothing has no last place either.
   }
 }
 

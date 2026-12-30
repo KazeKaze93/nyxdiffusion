@@ -189,7 +189,7 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   await page.getByRole('switch', { name: /Board kit/ }).click()
   await expect(rail(page).getByRole('button', { name: 'Board' })).toHaveCount(0)
   expect((await request.get('/nyxdiffusion/addons/board-kit/station/board/index.html')).status()).toBe(404)
-  await page.evaluate(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'station:board-kit:board' }))`)
+  await page.evaluate(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'station:board-kit:board' }))`)
   await page.reload()
   await expect(page.getByText('This station’s add-on is switched off.')).toBeVisible()
   await expect(page.getByText('Switch on Board kit in Add-ons to open this station again.')).toBeVisible()

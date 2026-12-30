@@ -55,7 +55,7 @@ test('a tool of Fix from an add-on: trusted, in the palette, run on a spot, kept
   await page.getByRole('button', { name: 'Trust and install' }).click()
   await expect(notice(page)).toContainText('Added “Ink kit”')
 
-  await page.evaluate(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  await page.evaluate(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
   await page.reload()
   await expect(current(page)).toHaveText('Fix')
   await expect(palette(page)).toContainText('From add-ons')
