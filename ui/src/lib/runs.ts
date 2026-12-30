@@ -11,7 +11,7 @@ interface Family {
   family?: string
   civitai: string[]
   hub: string
-  needs?: Partial<Record<'text_encoders' | 'vae' | 'clip_vision', string[]>>
+  needs?: Partial<Record<'text_encoders' | 'vae' | 'clip_vision' | 'checkpoints', string[]>>
   /** Not put together, but one file with every part inside may run. */
   whole?: boolean
 }
@@ -45,7 +45,7 @@ export const unfitWhy = (family: Family, how: 'no' | 'maybe') =>
 
 /** The parts a family needs beside its model, in words: `Text encoder qwen_3_4b, VAE ae`. */
 export const partWords = (family: Family | null, without: string[] = []) => {
-  const words = { text_encoders: t('Text encoder'), vae: 'VAE', clip_vision: 'CLIP Vision' }
+  const words = { text_encoders: t('Text encoder'), vae: 'VAE', clip_vision: 'CLIP Vision', checkpoints: t('Checkpoint') }
   return (Object.keys(words) as (keyof typeof words)[])
     .filter((kind) => family?.needs?.[kind] && !without.includes(kind))
     .map((kind) => `${words[kind]} ${family!.needs![kind]!.join(' + ')}`)
