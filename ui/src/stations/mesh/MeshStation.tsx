@@ -28,6 +28,9 @@ import { MeshViewer } from './MeshViewer'
 const FORM_KEY = 'nyxdiffusion.mesh.form'
 const FACES = [50000, 100000, 200000, 500000, 0]
 
+/** The sides of the object a model may be shown beside its front, seen as one walks round it to the left. */
+const SIDES = { left: t('Left side'), back: t('Back side'), right: t('Right side') }
+
 interface Form {
   model: string
   detail: number
@@ -100,6 +103,7 @@ function MeshForm({ shapes, form, model, setForm, lastSeed, error, setError, onA
 }) {
   const chosen = useStore((state) => state.meshFrom)
   const { setMeshFrom, watchJobs } = useStore.getState()
+  const [views, setViews] = useWork<Partial<Record<keyof typeof SIDES, string>>>('mesh:views', '', {})
   const [count, setCount] = useVariants('mesh', shapes.most)
   const family = shapes.families[model.family]
   const detail = family.details.includes(form.detail) ? form.detail : family.defaults.detail
@@ -109,7 +113,7 @@ function MeshForm({ shapes, form, model, setForm, lastSeed, error, setError, onA
     try {
       await api.makeMesh({ model: model.name, image: chosen, detail, faces: form.faces, cut: form.cut && shapes.cut,
         texture: family.texture && form.texture, refine: shapes.refines.includes(form.refine) ? form.refine : 0,
-        count, seed: form.seed })
+        count, seed: form.seed, ...Object.fromEntries(family.views.filter((side) => views[side]).map((side) => [side, views[side]])) })
       onAsked()
       watchJobs()
     } catch (failed) {
@@ -120,9 +124,19 @@ function MeshForm({ shapes, form, model, setForm, lastSeed, error, setError, onA
     <>
       <div className="flex flex-col gap-1.5">
         <div className="flex justify-center">
-          <FrameSlot label={t('From the picture')} shape={{ width: 1, height: 1, tall: 220 }} value={chosen ?? ''} whole onChange={(id) => setMeshFrom(id || null)} />
+          <FrameSlot label={family.views.length ? t('Front') : t('From the picture')} shape={{ width: 1, height: 1, tall: 220 }} value={chosen ?? ''} whole onChange={(id) => setMeshFrom(id || null)} />
         </div>
-        <p className="text-2xs text-muted-foreground">{t('Works best with one object, seen whole, on a plain background.')}</p>
+        {family.views.length > 0 && (
+          <div className="grid grid-cols-3 gap-1">
+            {family.views.map((side) => (
+              <FrameSlot key={side} label={SIDES[side]} shape={{ width: 1, height: 1, tall: 90 }} value={views[side] ?? ''} whole
+                onChange={(id) => setViews({ ...views, [side]: id })} />
+            ))}
+          </div>
+        )}
+        <p className="text-2xs text-muted-foreground">{family.views.length
+          ? t('The same object from each side, as far away and at the same height. Sides you have no picture of stay empty.')
+          : t('Works best with one object, seen whole, on a plain background.')}</p>
       </div>
       <Field label={t('Model')}>
         <Select label={t('Model')} value={model.name} options={shapes.models.map((one) => one.name)} onValueChange={(name) => setForm({ model: name })} />
@@ -237,7 +251,7 @@ export function MeshStation() {
           <div className="flex flex-col gap-2 text-xs text-muted-foreground">
             {error && <p role="alert" className="text-destructive">{error}</p>}
             <p>{t('There is no model for 3D here. One is made of a checkpoint or of a diffusion model with its parts.')}</p>
-            <p>{t('Made here: Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 with colours too.')}</p>
+            <p>{t('Made here: Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 and Pixal3D with colours too.')}</p>
             {MESH_KITS.map((id, index) => <KitInstall key={id} id={id} under={index > 0} />)}
             <NoModel purpose="image-to-3d" className="py-1" />
           </div>

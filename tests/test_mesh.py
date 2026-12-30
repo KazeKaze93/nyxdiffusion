@@ -43,7 +43,23 @@ class FamiliesTest(unittest.TestCase):
         trellis = ["img2shape.t_embedder.mlp.0.weight", "shape2txt.t_embedder.mlp.0.weight", "structure_model.blocks.0.attn.weight"]
         self.assertEqual(mesh.family_of_names(trellis), "trellis2")
         self.assertIsNone(mesh.family_of_names(trellis, checkpoint=True))
-        self.assertIsNone(mesh.family_of_names(trellis + ["img2shape.blocks.0.cross_attn.proj_linear.weight"]))
+        self.assertEqual(mesh.family_of_names(trellis + ["img2shape.blocks.0.cross_attn.proj_linear.weight"]), "pixal3d")
+
+    def test_pixal3d_for_several_views_is_told_by_its_name(self):
+        """[MESH-010] Both files have the same tensors: one asks for a picture, the other for the sides of the object too."""
+        pixal = ["model.img2shape.t_embedder.mlp.0.weight", "model.shape2txt.t_embedder.mlp.0.weight", "model.img2shape.blocks.0.cross_attn.proj_linear.weight"]
+        for name, family in (("pixal3d_int8_convrot.safetensors", "pixal3d"), ("3d/pixal3d_multiview_int8_convrot.safetensors", "pixal3d_views"),
+                             ("Pixal3D-Multi-View.safetensors", "pixal3d_views"), ("multiview/pixal3d.safetensors", "pixal3d")):
+            self.assertEqual((mesh.family_of(name, pixal), mesh.family_of(name, pixal, checkpoint=True)), (family, None), name)
+        self.assertEqual(mesh.family_of("trellis_multiview.safetensors", pixal[:2]), "trellis2")
+        # The sides are for the model that takes them; those not given are not in the request.
+        body = {"image": "a", "left": "b", "right": "", "back": None}
+        self.assertEqual([mesh.clean(body, "pixal3d_views").get(side) for side in mesh.VIEWS], ["b", None, None])
+        self.assertFalse(set(mesh.VIEWS) & set(mesh.clean(body, "pixal3d")))
+        self.assertIn("Left side: b", mesh.describe(mesh.clean(body, "pixal3d_views")))
+        self.assertIn("Camera angle: 31.5", mesh.describe(dict(mesh.clean(body, "pixal3d"), angle=31.5)))
+        shown = mesh.options({"a": "pixal3d", "b": "pixal3d_views"}, True)["families"]
+        self.assertEqual((shown["pixal3d"]["views"], shown["pixal3d_views"]["views"]), ([], ["left", "back", "right"]))
 
 
 class RefineTest(unittest.TestCase):
@@ -166,7 +182,7 @@ class RoutesTest(unittest.TestCase):
     def test_a_picture_is_made_into_meshes(self):
         works = Works(FakeHost(), os.path.join(self.root, "data"))
         shown = works.answer_options()[1]["mesh"]
-        self.assertEqual(shown["models"], [{"name": "fake-3d.safetensors", "family": "hunyuan3d21"}])
+        self.assertEqual([one["family"] for one in shown["models"]], ["hunyuan3d21", "pixal3d_views"])
         self.assertEqual((shown["families"]["hunyuan3d21"]["details"], shown["families"]["hunyuan3d21"]["texture"]), ([192, 256, 384, 512], False))
         picture = works.library.add(Image.new("RGB", (64, 64), (200, 30, 30)), {"prompt": "a red teapot"}, "pictures")
         self.assertEqual(works.answer_mesh({"model": "nothing", "image": picture["id"]})[0], 400)
@@ -204,6 +220,26 @@ class RoutesTest(unittest.TestCase):
             job = self.wait(works, answer["job"]["id"])
             self.assertEqual(job.state, "done", job.error)
             self.assertEqual(works.library.get(job.pictures[0])["params"]["image"], picture["id"])
+
+    def test_the_other_sides_of_the_object_reach_the_model(self):
+        """[MESH-011] Each side is made ready as the front is; one gone from the library is named, not left out."""
+        works = Works(FakeHost(), os.path.join(self.root, "data"))
+        front, left = [works.library.add(Image.new("RGB", size), {"prompt": "a jester"}, "pictures")["id"] for size in ((64, 64), (40, 90))]
+        body = {"model": "fake-pixal3d-multiview.safetensors", "image": front, "left": left, "cut": False}
+        status, answer = works.answer_mesh(body)
+        self.assertEqual(status, 200, answer)
+        job = self.wait(works, answer["job"]["id"])
+        self.assertEqual(job.state, "done", job.error)
+        self.assertEqual(works.host.mesh_views, {"left": (1024, 1024)})
+        params = works.library.get(job.pictures[0])["params"]
+        self.assertEqual((params["image"], params["left"], "back" in params), (front, left, False))
+        status, answer = works.answer_mesh(dict(body, back="gone"))
+        self.assertEqual((status, "another side" in answer["error"]), (400, True))
+        # A model of one picture is not given them.
+        status, answer = works.answer_mesh(dict(body, model="fake-3d.safetensors", back="gone"))
+        self.assertEqual(status, 200)
+        self.wait(works, answer["job"]["id"])
+        self.assertEqual(works.host.mesh_views, {})
 
     def test_a_host_without_3d_models_says_so(self):
         host = FakeHost()
