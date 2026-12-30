@@ -4,9 +4,11 @@
 
 **[Download](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)** · [Wiki](https://github.com/KazeKaze93/nyxdiffusion/wiki) · **[Roadmap](ROADMAP.md)** · [Discussions](https://github.com/KazeKaze93/nyxdiffusion/discussions)
 
-**An interface for image generation built around the path of a picture, not around a node graph.**
+**A free, open source desktop app that makes pictures on your own computer, and also video, sound and 3D models.**
 
-Generate cheap drafts, pick the best, and spend the expensive passes only on those: Hires fix and detailers, fixing what the model got wrong, colour grading, lettering. The whole way of working can be kept as a recipe and handed to someone else.
+Generate a batch of quick drafts, pick the best, and enlarge, retouch or letter only those. There is no node graph and no Python to install, and the models you have for ComfyUI, Forge or A1111 stay where they are.
+
+Start here: [your first picture](https://github.com/KazeKaze93/nyxdiffusion/wiki/First-picture) · [coming from A1111, Forge or reForge](https://github.com/KazeKaze93/nyxdiffusion/wiki/Coming-from-A1111-Forge-reForge) · [coming from ComfyUI](https://github.com/KazeKaze93/nyxdiffusion/wiki/Coming-from-ComfyUI)
 
 It is a desktop app for Windows with an engine of its own: a pinned copy of ComfyUI's core run as a library, with no node graph and no node packs.
 
@@ -70,7 +72,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Audio** | Sounds and songs from text: Stable Audio Open, ACE-Step 1.5, ACE Music V1 Flash. Speech in a ready voice or in the voice of a recording, by VoxCPM2, Qwen3-TTS, OmniVoice, Supertonic 3 and more. |
 | **3D** | A model of an object from one picture: Hunyuan 3D 2.1 and TRELLIS.2, saved as `.glb`. |
 | **X/Y/Z plot** | Up to three axes on one seed, shown as a table, zoomed together, saved as one PNG with its headings. |
-| **Library, recipes, statistics** | Every picture kept, found by prompt, styles, model and date; a whole setup as one `.nyxd.json` file; which styles and settings get picked and which never do. |
+| **Library, recipes, statistics** | Every picture you picked is kept, and found by prompt, styles, model and date; a whole setup as one `.nyxd.json` file; which styles and settings get picked and which never do. |
 | **Catalog** | Models found on Civitai and Hugging Face, downloaded into the right folder and kept up to date; draft posts to Civitai. |
 | **Merge** | Checkpoints merged by blocks, LoRAs baked in, a LoRA extracted; compared on one seed before anything is saved. |
 | **Add-ons, themes, languages** | Style packs, LUTs, fonts, tools, stations, layouts, themes and translations made by others, from a `.zip`, without a restart. |
@@ -92,7 +94,7 @@ It is meant for any model family the engine can put together, not for one kind o
 
 ## Install
 
-NyxDiffusion is a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.50.0) and runs it as a library in a process of its own: no node graph, no node packs, the same pixels as ComfyUI gives for the same seed. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. The installer is on the [releases page](https://github.com/KazeKaze93/nyxdiffusion/releases/latest). It is not signed for Windows, so SmartScreen may warn at the first start: `More info`, then `Run anyway`.
+NyxDiffusion is a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.50.0) and runs it as a library in a process of its own: no node graph, no node packs. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. The installer is on the [releases page](https://github.com/KazeKaze93/nyxdiffusion/releases/latest). It is not signed for Windows, so SmartScreen may warn at the first start. [Check the file](https://github.com/KazeKaze93/nyxdiffusion/wiki/Install-on-Windows) against `SHA256SUMS` on the same page; if it matches, `More info`, then `Run anyway`.
 
 On the first start it shows one screen, a picture beside a short form (the night picture with the dark look, the same scene in the morning with the light one), each choice filled in with what it finds on the machine:
 
@@ -111,10 +113,14 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 ## Quick start
 
 1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up. It opens on Generate; `Opens on` in Settings › Appearance chooses another station or the last one open.
-2. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`. On another station, one notice says when all of it is ready and leads there; `Hires fix` has its own.
-3. Click the ones worth keeping. They go to the tray at the bottom and stay there, also after a restart.
-4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The result stands in the draft's place, in the tray and under `Results`, marked `Hires fix`, until you take it off; pressing `Hires fix` again leaves it alone.
-5. Point at a picture, in the tray or under `Results`, and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
+2. No model yet? Press `Choose a model` on `Generate`. DreamShaper 8 is the smallest (2 GB) and runs on nearly any card; the others draw better and need more video memory. If you have models, the first screen asked for their folder.
+3. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`. On another station, one notice says when all of it is ready and leads there; `Hires fix` has its own.
+4. Click the ones worth keeping. They go to the tray at the bottom and stay there, also after a restart. Drafts you did not pick are deleted in time, see [Results](#results).
+5. To save one, point at it and press `Download`: a PNG with its prompt and settings lands in your Downloads folder. `Export…` in the large view (a double click) can leave those out.
+6. To make them larger, press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The result stands in the draft's place, in the tray and under `Results`, marked `Hires fix`, until you take it off; pressing `Hires fix` again leaves it alone.
+7. Point at a picture, in the tray or under `Results`, and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
+
+With no model at all, `Generate` offers five to start with, for anime, for photos, for detail and lettering, for editing by words and for weaker video cards; one button downloads one and fills in its settings. Several can be ticked and downloaded together: a file they share comes once, the whole size and the free space are shown first, and a download that was stopped, or cut by closing the program, goes on from where it was. `About the model` tells the architecture, the size it works at, the video memory, the LoRAs that fit and how to write a prompt for it. The same list is in the Catalog, under `Where to start`.
 
 Settings you want to keep can be pinned: point at the model, size, steps, CFG, sampler, schedule type, seed or batch count in `Generation settings` and press the pin over it, or `Alt+P` in the field. A recipe, a picture's settings, a Civitai example or another model then leave it as it is, and the notice says which were left. You can still change it by hand. VAE, clip skip and the other settings of the model go with the pinned model.
 
@@ -356,8 +362,6 @@ Send a picked picture to `Fix` from the tray. The tools stand at the left in fou
 | **Motion** | A looping video from the still, with no video model: a camera move by depth, painted flow, particles, light, blinking eyes. |
 | **Puppet warp** | Pins that bend a part of the picture, for a pose or a loop. |
 | **LivePortrait** | The face follows the face of a video. |
-
-With no model at all, `Generate` offers five to start with, for anime, for photos, for detail and lettering, for editing by words and for weaker video cards; one button downloads one and fills in its settings. Several can be ticked and downloaded together: a file they share comes once, the whole size and the free space are shown first, and a download that was stopped, or cut by closing the program, goes on from where it was. `About the model` tells the architecture, the size it works at, the video memory, the LoRAs that fit and how to write a prompt for it. The same list is in the Catalog, under `Where to start`.
 
 A tool whose model is missing offers to install it: the size, the licence, the files checked, no restart. Every such set is also in `Settings` › `Optional models`.
 
@@ -617,7 +621,7 @@ The library can be moved to another folder or disk in Settings, `Storage`, with 
 - Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V, VACE without repainting a part of a video), Wan 2.2 14B, 5B and S2V, Wan Animate 2, SCAIL-2, HunyuanVideo 1.5, LTX-Video 0.9.x, LTX-2.3 and LTX-2.5 distilled only; not LTX-2 (19B), the full LTX-2.5 (dev), the first HunyuanVideo, Wan Fun or AnimateDiff. Videos are enlarged by SeedVR2 and RelayVSR alone.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view.
-- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.1 dev, schnell and Krea dev (fp8 at 1024 on 16 GB: about 19 s, 6 s and 17 s a picture; a Q8_0 GGUF of schnell draws too; bf16 files were not tried), Chroma1-HD (fp8 mixed at 1024 on 16 GB: about 25 s a picture, the first about 50 s, no longer when only 12 GB of the card are free; 8 steps with the Flash LoRA about 10 s; a Q4_K_S GGUF draws too, in about 50 s; Base, the Flash file and bf16 were not tried), FLUX.2 klein 4B and 9B, FLUX.3 klein and its base (int8 at 1024 on 16 GB: about 5 s and 17 s a picture, the first about 25 s, an edit about 10 s, no longer when only 12 GB of the card are free; a Q4_K_M GGUF draws too; bf16 and fp8 files were not tried), Qwen-Image and Qwen-Image 2512 (fp8 at 1328 on 16 GB: 20 steps about 65 s a picture, the 50 steps of 2512 about 4 min, 4 steps with a Lightning LoRA about 15 to 20 s; a Q4_K_S GGUF of 2512 draws too; bf16 and distilled files were not tried), Qwen-Image 2.1 (int8: about 10 s a picture at 1024, an edit with a second picture about 12 s on 16 GB), Krea 2 Turbo (int8: about 7 s a picture at 1024 on 16 GB; a Q4_K_M GGUF draws too; Raw was not tried), MOSS-Image SFT (int8: about 13 s a picture at 1024 on 16 GB, 30 s for the first with the loading; a Q8_0 GGUF draws too; Base int8: about 11 s; the Turbo files were not tried), MiniMax H3 Image (w4a8 on 16 GB: about 5 s a picture at 1024 and 8 to 10 s at 2048, the first about 25 s; a Q2_K GGUF takes 10 s at 1024 and 21 s at 2048, no longer and with the same pixels when only 8 GB of the card are free; its other files were not tried); for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
+- Tried with SDXL checkpoints of the NoobAI line (eps and v-pred), an SD 1.5 checkpoint, two Anima models, Z-Image Turbo, FLUX.1 dev, schnell and Krea dev (fp8 at 1024 on 16 GB: about 19 s, 6 s and 17 s a picture; a Q8_0 GGUF of schnell draws too; bf16 files were not tried), Chroma1-HD (fp8 mixed at 1024 on 16 GB: about 25 s a picture, the first about 50 s, no longer when only 12 GB of the card are free; 8 steps with the Flash LoRA about 10 s; a Q4_K_S GGUF draws too, in about 50 s; Base, the Flash file and bf16 were not tried), FLUX.2 klein 4B and 9B, FLUX.3 klein and its base (int8 at 1024 on 16 GB: about 5 s and 17 s a picture, the first about 25 s, an edit about 10 s, no longer when only 12 GB of the card are free; a Q4_K_M GGUF draws too; bf16 and fp8 files were not tried), Qwen-Image and Qwen-Image 2512 (fp8 at 1328 on 16 GB: 20 steps about 65 s a picture, the 50 steps of 2512 about 4 min, 4 steps with a Lightning LoRA about 15 to 20 s; a Q4_K_S GGUF of 2512 draws too; bf16 and distilled files were not tried), Qwen-Image 2.1 (int8: about 10 s a picture at 1024, an edit with a second picture about 12 s on 16 GB), Krea 2 Turbo (int8: about 7 s a picture at 1024 on 16 GB; a Q4_K_M GGUF draws too; Raw, int8: 28 steps about 35 s, the 52 of its makers about 70 s, 8 with the Turbo LoRA about 10 s, no longer when only 12 GB of the card are free; repainting with it wants `Fit what is around`; bf16 files were not tried), MOSS-Image SFT (int8: about 13 s a picture at 1024 on 16 GB, 30 s for the first with the loading; a Q8_0 GGUF draws too; Base int8: about 11 s; the Turbo files were not tried), MiniMax H3 Image (w4a8 on 16 GB: about 5 s a picture at 1024 and 8 to 10 s at 2048, the first about 25 s; a Q2_K GGUF takes 10 s at 1024 and 21 s at 2048, no longer and with the same pixels when only 8 GB of the card are free; its other files were not tried); for editing Qwen-Image-Edit 2511 and FLUX.1 Kontext dev; for light IC-Light fc on DreamShaper 8. The app is tried on Windows with an NVIDIA card only.
 - The Linux packages are untested on a real machine: with a graphics card they were tried only in Ubuntu 26.04 under WSL 2. There is no macOS app.
 
 ## Troubleshooting
