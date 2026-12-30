@@ -42,7 +42,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 8.0;
+const CACHE_VERSION: f64 = 9.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -250,7 +250,7 @@ fn base_by_tensors(names: &[String]) -> &'static str {
             (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v|o|k_img|v_img)\.", "Video"),
             // A LoRA of MiniMax H3, and one of LTX with sound.
             (r"(^|[._])blocks[._]\d+[._]attn[._]qkv_proj[._]|(^|[._])transformer_blocks[._]\d+[._](audio_attn\d|audio_to_video_attn|video_to_audio_attn)[._]", "Video"),
-            (r"txt_in\.text_norm|img_mlp\.gate_up", "Qwen-Image 2.1"),
+            (r"txt_in\.text_norm|img_mlp[._]gate_(up|layer)", "Qwen-Image 2.1"),
             // Krea 2, a whole model or a LoRA, by its own names or those of diffusers (text_fusion, attn.to_gate).
             (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
             // MOSS-Image, a whole model or a LoRA: its q, k, v and o stand under "proj".
@@ -326,6 +326,42 @@ fn video_line(tensors: &Map<String, Value>) -> &'static str {
     ""
 }
 
+/// "Qwen-Image", "Qwen-Image-Edit" or "Qwen-Image-Layered" for a model or a LoRA of those, by its layers and
+/// what is `said` of it; "" for any other file (qwen_line, where the marks are explained).
+fn qwen_line(tensors: &Map<String, Value>, said: &[&str]) -> &'static str {
+    static TESTS: OnceLock<[Regex; 4]> = OnceLock::new();
+    let [layers, attention, line_21, edit] = TESTS.get_or_init(|| {
+        [
+            r"(^|[._])(img|txt)_(mlp[._]net|mod[._]1)[._]",
+            r"(?:^|\.|unet_|transformer_|lycoris_|diffusion_model_)transformer_blocks[._](\d+)[._]attn[._](?:to|add)_",
+            r"qwen.?(image)?.?2([._-]?1)?($|[^0-9])",
+            r"(^|[^a-z]|image|qwen)edit|2509|2511",
+        ]
+        .map(|pattern| Regex::new(pattern).unwrap())
+    });
+    let words: Vec<String> = said.iter().map(|one| one.to_lowercase()).collect();
+    let told = words.iter().any(|one| one.contains("qwen")) && !words.iter().any(|one| line_21.is_match(one));
+    let single = tensors.keys().any(|name| name.contains("single_transformer_blocks"));
+    let fits = tensors.iter().any(|(name, about)| {
+        let wide = about["shape"].as_array().is_some_and(|sides| sides.iter().any(|side| side.as_u64() == Some(3072)));
+        if !wide && !name.contains(".lokr_") && !name.contains(".hada_") {
+            return false;
+        }
+        let deep = |found: regex::Captures| found[1].parse::<u32>().is_ok_and(|block| block > 19);
+        layers.is_match(name) || (!single && attention.captures(name).is_some_and(|found| told || (wide && deep(found))))
+    });
+    let has = |end: &str| tensors.keys().any(|name| name.ends_with(end));
+    if !fits {
+        ""
+    } else if has("time_text_embed.addition_t_embedding.weight") || words.iter().any(|one| one.contains("layered")) {
+        "Qwen-Image-Layered"
+    } else if has("__index_timestep_zero__") || words.iter().any(|one| edit.is_match(one)) {
+        "Qwen-Image-Edit"
+    } else {
+        "Qwen-Image"
+    }
+}
+
 /// MiniMax H3 Image has the layers of MiniMax H3, the video model, and so have the LoRAs of both: only
 /// what is said of a LoRA tells whose it is.
 const H3_IMAGE: &str = "MiniMax H3 Image";
@@ -357,6 +393,8 @@ fn base_of(meta: &Map<String, Value>) -> &'static str {
             (r"krea.?2", "Krea 2"),
             (r"moss.?image", "MOSS-Image"),
             (r"h3.?image", H3_IMAGE),
+            (r"qwen.?image.?2([._-]?1)?($|[^0-9])", "Qwen-Image 2.1"),
+            (r"qwen.?image", "Qwen-Image"),
             (r"chroma", "Chroma"),
             (r"flux.?2", "FLUX.2"),
             (r"flux", "FLUX.1"),
@@ -489,7 +527,8 @@ fn describe(kind: &str, root: &Path, path: &Path) -> Value {
         other => is_digits(&if truthy(Some(other)) { py::py_str(other) } else { String::new() }),
     };
     let civitai_base = side.get("baseModel").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
-    let base = match base_of(&meta) {
+    let qwen = qwen_line(&tensors, &[&text_of(&meta, "modelspec.architecture"), &text_of(&meta, "ss_base_model_version"), &text_of(&meta, "base_model"), &civitai_base, &name]);
+    let base = match if qwen.is_empty() { base_of(&meta) } else { qwen } {
         "" if h3_image(&tensors, &[&text_of(&meta, "base_model"), &civitai_base, &name]) => H3_IMAGE,
         "" => match base_by_tensors(&tensors.keys().cloned().collect::<Vec<_>>()) {
             "" => flux_line(&tensors),
@@ -1278,6 +1317,28 @@ mod tests {
         assert!(h3(narrow.clone(), &["", "MiniMax-H3-Image"]) && !h3(narrow.clone(), &["", "MiniMax H3"]) && !h3(json!({"a.weight": {"shape": [16, 640]}}), &["h3_image"]));
         assert_eq!(super::video_line(narrow.as_object().unwrap()), "MiniMax H3");
         assert_eq!(said("ss_base_model_version", "minimax_h3_image"), "MiniMax H3 Image");
+        for (version, wanted) in [("qwen_image", "Qwen-Image"), ("qwen_image_2512", "Qwen-Image"), ("qwen_image_2", "Qwen-Image 2.1"), ("qwen-image-2.1", "Qwen-Image 2.1")] {
+            assert_eq!(said("ss_base_model_version", version), wanted, "{version}");
+        }
+        // [MODEL-163] [MODEL-164] [MODEL-165] Qwen-Image by a layer of its own or a block past FLUX.1's; Edit and Layered by what is said.
+        let qwen = |name: &str, shape: Value, said: &str| super::qwen_line(json!({name: {"shape": shape}}).as_object().unwrap(), &["", said]);
+        for (name, shape, said, wanted) in [
+            ("transformer_blocks.0.img_mlp.net.2.lora_down.weight", json!([16, 3072]), "", "Qwen-Image"),
+            ("base_model.model.transformer_blocks.20.attn.to_q.lora_A.weight", json!([16, 3072]), "", "Qwen-Image"),
+            ("lora_unet_transformer_blocks_40_attn_to_q.lora_down.weight", json!([16, 3072]), "", "Qwen-Image"),
+            ("lycoris_transformer_blocks_0_img_mlp_net_2.lokr_w1", json!([16, 16]), "", "Qwen-Image"),
+            ("transformer_blocks.18.attn.to_q.lora_A.weight", json!([16, 3072]), "", ""),
+            ("transformer_blocks.30.attn.to_q.lora_A.weight", json!([16, 2432]), "", ""),
+            ("transformer.single_transformer_blocks.30.attn.to_q.lora_A.weight", json!([16, 3072]), "", ""),
+            ("transformer_blocks.3.attn.to_q.lora_A.weight", json!([16, 3072]), "Qwen", "Qwen-Image"),
+            ("transformer_blocks.3.attn.to_q.lora_A.weight", json!([16, 3072]), "Qwen 2.1", ""),
+            ("transformer_blocks.40.attn.to_q.lora_A.weight", json!([16, 3072]), "Qwen-Image-Edit-2511", "Qwen-Image-Edit"),
+            ("transformer_blocks.40.attn.to_q.lora_A.weight", json!([16, 3072]), "qwen_2509_scene", "Qwen-Image-Edit"),
+            ("transformer_blocks.40.attn.to_q.lora_A.weight", json!([16, 3072]), "qwen_meditation", "Qwen-Image"),
+            ("transformer_blocks.40.attn.to_q.lora_A.weight", json!([16, 3072]), "qwen_layered_x", "Qwen-Image-Layered"),
+        ] {
+            assert_eq!(qwen(name, shape, said), wanted, "{name} {said}");
+        }
         assert_ne!(base(&["blocks.0.attn.to_gate_compress.weight"]), "Krea 2");
         assert_eq!(said("modelspec.architecture", "krea2/lora"), "Krea 2");
         assert_eq!(base(&["conditioner.embedders.1.model.ln_final.weight", "model.diffusion_model.out.0.weight"]), "SDXL");
