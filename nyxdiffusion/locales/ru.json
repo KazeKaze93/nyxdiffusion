@@ -3307,7 +3307,6 @@
   "A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next": "Новое видео рядом с этим, больше и чётче: {0} добавляет детали по кадрам, сохраняя их согласованность",
   "How many times larger": "Во сколько раз больше",
   "The video upscaler {0} needs its VAE, named seedvr2, in the vae folder.": "Апскейлеру видео {0} нужен его VAE с seedvr2 в имени, в папке vae.",
-  "There is no model to enlarge films with here: put SeedVR2 in the diffusion models folder, with its VAE.": "Здесь нет модели для увеличения видео. Поместите SeedVR2 и её VAE в папку диффузионных моделей.",
   "There is no model yet": "Модели пока нет",
   "Motion from": "Движения из",
   "Motion has unsaved painting": "В «Движении» есть несохранённая роспись",
@@ -7032,6 +7031,14 @@
   "Describe the picture in plain English and in detail: a few words give a plain picture. Lettering goes in quotation marks. A negative prompt does nothing.": "Опиши картинку на английском обычными словами и подробно: по паре слов она выйдет простой. Надписи пиши в кавычках. Негативный промпт не действует.",
   "Draws and also edits: give it a picture and say what to change. Lifelike or drawn, with English lettering. The licence limits commercial use.": "Рисует и правит: дай ей картинку и скажи, что изменить. Фото или рисунок, с надписями на английском. Лицензия ограничивает коммерческое использование.",
   "FLUX.3 klein: pictures from words, and changes to them": "FLUX.3 klein: картинки по описанию и их правка",
-  "The LoRA {0} needs a sampler of its own, which NyxDiffusion does not have: with any other it draws noise. Remove it from the prompt.": "LoRA {0} нужен свой сэмплер, которого в NyxDiffusion нет: с любым другим получается шум. Уберите её из промпта."
+  "The LoRA {0} needs a sampler of its own, which NyxDiffusion does not have: with any other it draws noise. Remove it from the prompt.": "LoRA {0} нужен свой сэмплер, которого в NyxDiffusion нет: с любым другим получается шум. Уберите её из промпта.",
+  "There is no model to enlarge films with here: put SeedVR2 or RelayVSR in the diffusion models folder, with its VAE.": "Здесь нет модели для увеличения видео. Поместите SeedVR2 или RelayVSR в папку диффузионных моделей, а её VAE в папку vae.",
+  "Enlarge a video ×2": "Увеличить видео ×2",
+  "Enlarge a video ×4": "Увеличить видео ×4",
+  "For Video › Enlarge video: every frame twice as large and sharper, without flicker between frames.": "Для «Видео › Увеличить видео»: каждый кадр вдвое крупнее и чётче, без мерцания между кадрами.",
+  "For Video › Enlarge video: small videos four times as large.": "Для «Видео › Увеличить видео»: маленькие видео становятся вчетверо крупнее.",
+  "Model that enlarges the video": "Модель для увеличения видео",
+  "The only scale this model knows": "Эта модель увеличивает только во столько раз",
+  "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "Апскейлеру видео {0} нужен его декодер relayvsr_flash_vae_x{1}_fp32.safetensors в папке vae."
  }
 }

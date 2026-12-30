@@ -18,6 +18,7 @@ import { useStationChoice } from '@/components/ModelPart'
 import { useDeleteMade, useMade } from '@/lib/deleteMade'
 import { t } from '@/lib/i18n'
 import { VIDEO_KITS } from '@/lib/kits'
+import { shortModel } from '@/components/CardMark'
 import { JobBar } from '@/components/Sheet'
 import { jobLine, roughly } from '@/components/Shell'
 import { AddFilm, FilmsComing } from '@/components/AddFilm'
@@ -191,7 +192,7 @@ function FilmTile({ film, chosen, onOpen, onLarge, onKeyDown }: { film: Picture;
       <span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-[hsl(var(--canvas)/0.7)] px-2 py-1 text-left text-2xs text-foreground">
         <span className="flex-1 truncate">
           {[filmLabel(film), about && t('{0} s', about.seconds.toFixed(1))].filter(Boolean).join(' · ')}
-          {film.params.enlarged ? ` · ×${film.params.enlarged.scale}` : ''}
+          {film.params.enlarged ? ` · ×${Number(film.params.enlarged.scale.toFixed(2))}` : ''}
           {film.params.smoothed ? ` · ${film.params.smoothed.slow ? t('slowed ×{0}', film.params.smoothed.times) : t('smoother ×{0}', film.params.smoothed.times)}` : ''}
           {film.finished ? t(' · finished') : film.params.fast ? t(' · draft') : ''}
         </span>
@@ -268,6 +269,26 @@ function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<voi
 /** A row of the panel: what can be done with the film, or a file of it to save. */
 const ROW = 'flex min-h-8 w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground'
 
+const ENLARGING = 'nyxd.enlarge-video'
+
+/** The model and the scale a film was last enlarged with, kept in this browser. */
+function keptEnlarging(): { upscaler: string; scale: number } {
+  try {
+    const kept = JSON.parse(localStorage.getItem(ENLARGING) ?? '{}')
+    return { upscaler: String(kept.upscaler ?? ''), scale: Number(kept.scale) || 2 }
+  } catch {
+    return { upscaler: '', scale: 2 }
+  }
+}
+
+function keepEnlarging(kept: { upscaler: string; scale: number }) {
+  try {
+    localStorage.setItem(ENLARGING, JSON.stringify(kept))
+  } catch {
+    // Nothing kept: the next film starts at ×2.
+  }
+}
+
 /** The film chosen, at the right of the videos: played with its sound, and all that can be done with it. */
 function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onFinish, onFrame, onSound, onLoop, onCarry, onUse, whyNotUse, chain, onChain, onEnlarge, onSmooth }: {
   film: Picture
@@ -279,8 +300,8 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
   onDelete: () => void
   onLarge: (large: boolean) => void
   onClose: () => void
-  /** Enlarge the film shown by a video upscaler, `scale` times. */
-  onEnlarge: (id: string, scale: number) => void
+  /** Enlarge the film shown by this video upscaler, `scale` times. */
+  onEnlarge: (id: string, scale: number, upscaler: string) => void
   onSmooth: (id: string, times: number, slow: boolean) => void
   /** Carry the film shown on from its end; undefined when the model cannot start on a picture. */
   onCarry?: (id: string) => void
@@ -301,8 +322,17 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
   const [sounds, setSounds] = useState<Picture[]>([])
   const [sound, setSound] = useState('')
   const upscalers = useStore((state) => state.options?.video?.upscalers ?? [])
-  const steps = useStore((state) => state.options?.video?.enlarge ?? [])
-  const [scale, setScale] = useState(2)
+  const anyScale = useStore((state) => state.options?.video?.enlarge ?? [])
+  const ownScale = useStore((state) => state.options?.video?.enlarge_own)
+  const [enlarging, setEnlarging] = useState(keptEnlarging)
+  const upscaler = upscalers.includes(enlarging.upscaler) ? enlarging.upscaler : upscalers[0]
+  const steps = ownScale?.[upscaler] ?? anyScale
+  const scale = steps.includes(enlarging.scale) ? enlarging.scale : steps.includes(2) ? 2 : steps[0]
+  const enlargeBy = (change: Partial<typeof enlarging>) => {
+    const next = { ...enlarging, ...change }
+    setEnlarging(next)
+    keepEnlarging(next)
+  }
   const smoothers = useStore((state) => state.options?.video?.smoothers ?? [])
   const smoothSteps = useStore((state) => state.options?.video?.smooth ?? [])
   const [times, setTimes] = useState(2)
@@ -425,13 +455,21 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
           </button>
         )}
         {upscalers.length > 0 && steps.length > 0 && (
-          <div className="flex items-center gap-1">
-            <button type="button" className={ROW} onClick={() => onEnlarge(showing, scale)}
-              title={t('A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next', upscalers[0])}>
-              <Expand aria-hidden />{t('Enlarge video')}
-            </button>
-            <Select label={t('How many times larger')} value={String(scale)} options={steps.map(String)}
-              renderOption={(value) => `×${value}`} className="h-7 w-16 shrink-0 text-xs" onValueChange={(value) => setScale(Number(value))} />
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-1">
+              <button type="button" className={ROW} onClick={() => onEnlarge(showing, scale, upscaler)}
+                title={t('A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next', upscaler)}>
+                <Expand aria-hidden />{t('Enlarge video')}
+              </button>
+              {steps.length > 1
+                ? <Select label={t('How many times larger')} value={String(scale)} options={steps.map(String)}
+                    renderOption={(value) => `×${value}`} className="h-7 w-16 shrink-0 text-xs" onValueChange={(value) => enlargeBy({ scale: Number(value) })} />
+                : <span title={t('The only scale this model knows')} className="w-16 shrink-0 px-2 text-xs tabular-nums text-muted-foreground">×{scale}</span>}
+            </div>
+            {upscalers.length > 1 && (
+              <Select label={t('Model that enlarges the video')} value={upscaler} options={upscalers} renderOption={shortModel}
+                className="mb-1 h-7 text-xs" onValueChange={(value) => enlargeBy({ upscaler: value })} />
+            )}
           </div>
         )}
         {smoothers.length > 0 && smoothSteps.length > 0 && (
@@ -850,9 +888,9 @@ export function VideoStation() {
   useStationChoice('video', (video?.models ?? []).map((one) => one.name), (name) => setForm({ model: name }))
   const chosenModel = form && video?.models.length ? video.models.find((one) => one.name === form.model) ?? video.models[0] : undefined
   const canCarry = !!(chosenModel && video?.families[chosenModel.family]?.firstFrame)
-  const enlarge = async (id: string, scale: number) => {
+  const enlarge = async (id: string, scale: number, upscaler: string) => {
     try {
-      await api.enlargeVideo(id, scale)
+      await api.enlargeVideo(id, scale, upscaler)
       watchJobs()
     } catch (failed) {
       setError((failed as Error).message)
@@ -915,7 +953,7 @@ export function VideoStation() {
     <ChosenFilm key={inPanel.id} film={inPanel} asked={!!open} plays={!!open && moved !== inPanel.id} onDelete={() => deleting.remove(inPanel, filmTitle(inPanel))} large={large} onLarge={setLarge} onClose={() => setOpen(null)} onFinish={(id) => void finish(id)} onFrame={(id, at) => void frame(id, at)}
       onSound={(id, sound) => void putSound(id, sound)} onLoop={makeLoop}
       onCarry={canCarry ? setAfter : undefined} onUse={(film) => void use(film)} whyNotUse={form ? '' : t('There is no video model here to use them with.')}
-      chain={chainOf(inPanel.id, inPanel, allFilms).length} onChain={(id) => void joinChain(id)} onEnlarge={(id, scale) => void enlarge(id, scale)}
+      chain={chainOf(inPanel.id, inPanel, allFilms).length} onChain={(id) => void joinChain(id)} onEnlarge={(id, scale, upscaler) => void enlarge(id, scale, upscaler)}
       onSmooth={(id, times, slow) => void smooth(id, times, slow)} />
   )
 

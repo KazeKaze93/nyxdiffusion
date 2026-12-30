@@ -123,7 +123,7 @@ class LoraTest(unittest.TestCase):
             self.assertIs(flux3.usual_names(given), given, name)
 
     def test_what_diffusers_keeps_another_way_is_turned(self):
-        """[MODEL-180] The last layer's two halves change places; q, k and v changed as one layer are taken apart."""
+        """[MODEL-189] The last layer's two halves change places; q, k and v changed as one layer are taken apart."""
         made = flux3.usual_names({"transformer.mode_blocks.image.0.attn.to_q.lora_A.weight": 1, "transformer.norm_out.linear.lora_A.weight": torch.tensor([[7.0]]),
                                   "transformer.norm_out.linear.lora_B.weight": torch.tensor([[1.0], [2.0]])})
         end = "diffusion_model.final_layer.image.adaLN_modulation.1.lora_%s.weight"

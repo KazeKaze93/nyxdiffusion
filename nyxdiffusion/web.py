@@ -4393,8 +4393,8 @@ class Works(object):
         return 200, {"film": added}
 
     def answer_video_upscale(self, body):
-        """A film enlarged by a video upscaler (SeedVR2), steady from frame to frame: body is
-        {"id", "scale", "model"}. Kept as a new film on the same sheet, with its sound."""
+        """A film enlarged by a video upscaler (SeedVR2, or RelayVSR at the one scale its
+        file knows), steady from frame to frame: body is {"id", "scale", "model"}. Kept as a new film on the same sheet, with its sound."""
         body = body or {}
         film_id = str(body.get("id") or "")
         record = self.library.get(film_id)
@@ -4402,14 +4402,15 @@ class Works(object):
             return 404, {"error": "That video is not in the library."}
         models = self.host.video_upscalers()
         if not models:
-            return 400, {"error": "There is no model to enlarge films with here: put SeedVR2 in the diffusion models folder, with its VAE."}
+            return 400, {"error": "There is no model to enlarge films with here: put SeedVR2 or RelayVSR in the diffusion models folder, with its VAE."}
         name = str(body.get("model") or "")
         if name not in models:
-            name = sorted(models, key=str.lower)[0]
+            name = video.in_order(models)[0]
         about = record.get("video") or {}
-        width, height, scale = video.enlarged_size(int(record.get("width") or 0), int(record.get("height") or 0), body.get("scale"))
+        size, factor = (int(record.get("width") or 0), int(record.get("height") or 0)), models[name]
+        width, height, scale = video.enlarged_by_own(*size, factor) if factor else video.enlarged_size(*size, body.get("scale"))
         params = record.get("params") or {}
-        request = {"film": film_id, "model": name, "scale": scale, "width": width, "height": height,
+        request = {"film": film_id, "model": name, "factor": factor, "scale": scale, "width": width, "height": height,
                    "fps": about.get("fps") or params.get("fps") or 24, "seed": int(params.get("seed") or 0),
                    "sheet": record.get("sheet") or uuid.uuid4().hex, "label": "Enlarging a film"}
         return 200, {"job": self.queue.submit("video_upscale", request, 1), "sheet": request["sheet"]}

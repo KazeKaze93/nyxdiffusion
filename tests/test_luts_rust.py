@@ -191,6 +191,9 @@ class Both(unittest.TestCase):
         return self.same(self.works.answer_luts(), "GET", "/adjust/luts")
 
     def delete(self, body, raw=None):
+        # Both write down the second it was deleted in: neither is asked at the end of one.
+        if time.time() % 1 > 0.6:
+            time.sleep(1.01 - time.time() % 1)
         return self.same(self.works.answer_lut_delete(body if raw is None else {}), "POST", "/adjust/luts/delete", body, raw)
 
     def restore(self, body, raw=None):

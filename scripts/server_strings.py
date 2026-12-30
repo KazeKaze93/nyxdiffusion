@@ -34,6 +34,8 @@ DATA = {
     "LoRAs baked in:",
     "The person is the one in the reference image.",
     "The person is the one in the reference images.",
+    "Create a new picture with the person from the first image.",
+    "Create a new picture with the person from the reference images.",
     "Mask erosion (-) / dilation (+)",
     "Mask only the top k (0 to disable)",
     "Method to filter top k masks by (confidence or area)",

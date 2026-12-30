@@ -34,6 +34,7 @@ A family:
              and the size
 """
 import json
+import math
 import os
 import random
 import re
@@ -199,8 +200,9 @@ WAN_NOT_YET = [
     ("patch_embedding_mask.weight", "SCAIL 2"),
     ("patch_embedding_pose.weight", "SCAIL"),
     ("patch_embedding_global.weight", "WanDancer"),
-    ("lq_proj_in.conv1.weight", "RelayVSR"),
 ]
+# RelayVSR is a Wan 2.2 5B too by the rest of its tensors, and enlarges films (upscaler_factor).
+RELAY = "lq_proj_in.conv1.weight"
 # Wan 2.2 14B is two files, one for the noisy steps and one for the rest. Their headers are those
 # of a Wan 2.1 14B file, tensor for tensor: only the name of the file says which it is.
 HALF = re.compile(r"(?<![a-z])(high|low)([ _.-]*noise)", re.IGNORECASE)
@@ -505,7 +507,7 @@ def family_of_names(names, checkpoint=False):
     only the families whose models are checkpoints; else only the others."""
     shapes = names if isinstance(names, dict) else {}
     present = set(names)
-    if any(name == one or name.endswith("." + one) for name in present for one, _called in WAN_NOT_YET):
+    if any(name == one or name.endswith("." + one) for name in present for one in [RELAY] + [one for one, _called in WAN_NOT_YET]):
         return None
     # A file may say what it is in its metadata (ComfyUI reads {"config": {"transformer": {"model_type"}}}).
     told = ""
@@ -724,6 +726,38 @@ def is_upscaler(names):
     return any(name.endswith(ends) for name in names)
 
 
+def upscaler_factor(header):
+    # type: (Dict[str, Any]) -> int
+    """How many times larger RelayVSR makes a film: each of its models knows one factor, told by the
+    width of the part that takes in the small frames. 0 for any other model."""
+    for name, about in header.items():
+        if (name == RELAY or name.endswith("." + RELAY)) and isinstance(about, dict):
+            shape = about.get("shape") or []
+            return math.isqrt(int(shape[1]) // 3) // 4 if len(shape) > 1 else 0
+    return 0
+
+
+def is_relay_decoder(header, factor):
+    # type: (Dict[str, Any], int) -> bool
+    """Whether a file is the decoder of RelayVSR for this factor. Those of ×2 and ×4 have the same
+    tensors; only the metadata says which it is."""
+    if not any(name.endswith("lr_encoder.layers.0.weight") for name in header):
+        return False
+    try:
+        return int(json.loads((header.get("__metadata__") or {}).get("config") or "{}")["upscale_factor"]) == factor
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def enlarged_by_own(width, height, factor):
+    # type: (int, int, int) -> Tuple[int, int, float]
+    """(width, height, scale) of a film enlarged by a model that knows one factor alone. A film that
+    would pass LONGEST_ENLARGED is made smaller first, so both sides stay a multiple of the factor."""
+    scale = min(float(factor), LONGEST_ENLARGED / float(max(1, width, height)))
+    given = [max(1, int(side * scale / factor + 1e-6)) for side in (width, height)]
+    return given[0] * factor, given[1] * factor, round(scale, 3)
+
+
 def enlarged_size(width, height, scale):
     # type: (int, int, float) -> Tuple[int, int, float]
     """(width, height, scale) of a film enlarged `scale` times: the scale brought into ENLARGE and
@@ -733,6 +767,20 @@ def enlarged_size(width, height, scale):
     scale = max(ENLARGE[0], min(ENLARGE[1], float(scale)))
     scale = min(scale, LONGEST_ENLARGED / float(max(1, width, height)))
     return max(2, int(round(width * scale / 2.0)) * 2), max(2, int(round(height * scale / 2.0)) * 2), round(scale, 3)
+
+
+def factors_of(upscalers):
+    # type: (Iterable[str]) -> Dict[str, int]
+    """{name: the one factor it knows, 0 for any} of the models that enlarge films."""
+    return dict(upscalers) if isinstance(upscalers, dict) else dict.fromkeys(upscalers, 0)
+
+
+def in_order(upscalers):
+    # type: (Iterable[str]) -> List[str]
+    """The models that enlarge films by name, those that take any scale first: the first is used
+    where none is asked for."""
+    factors = factors_of(upscalers)
+    return sorted(factors, key=lambda name: (bool(factors[name]), name.lower()))
 
 
 def smoothed_times(times, frames):
@@ -863,7 +911,8 @@ def options(models, fast, upscalers=(), talking=(), smoothers=(), two_talking=()
             "loraHalves": halves or {},
             "families": families, "sizes": sizes_of(SIZES),
             "seconds": list(SECONDS), "most": MAX_COUNT, "between": MAX_BETWEEN,
-            "upscalers": sorted(upscalers, key=str.lower), "enlarge": list(ENLARGE_STEPS),
+            "upscalers": in_order(upscalers), "enlarge": list(ENLARGE_STEPS),
+            "enlarge_own": dict((name, [float(factor)]) for name, factor in factors_of(upscalers).items() if factor),
             "smoothers": sorted(smoothers, key=str.lower), "smooth": list(SMOOTH_STEPS), "cache": list(CACHE_THRESHOLDS)}
 
 

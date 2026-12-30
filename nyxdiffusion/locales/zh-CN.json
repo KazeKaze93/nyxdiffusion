@@ -3307,7 +3307,6 @@
   "A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next": "在这段视频旁生成一段更大更清晰的新视频：{0} 逐帧补充细节，并保持帧与帧之间稳定",
   "How many times larger": "放大倍数",
   "The video upscaler {0} needs its VAE, named seedvr2, in the vae folder.": "视频放大算法 {0} 需要其 VAE（名称含 seedvr2），放在 vae 文件夹中。",
-  "There is no model to enlarge films with here: put SeedVR2 in the diffusion models folder, with its VAE.": "这里没有用于放大视频的模型：请把 SeedVR2 放入扩散模型文件夹，并放好它的 VAE。",
   "There is no model yet": "还没有模型",
   "Motion from": "动作来自",
   "Motion has unsaved painting": "动效中有未保存的绘制",
@@ -7032,6 +7031,14 @@
   "Describe the picture in plain English and in detail: a few words give a plain picture. Lettering goes in quotation marks. A negative prompt does nothing.": "请用自然的英文详细描述画面：描述太短，画面会很普通。要写的文字放在引号里。负面提示词不起作用。",
   "Draws and also edits: give it a picture and say what to change. Lifelike or drawn, with English lettering. The licence limits commercial use.": "既能生成也能编辑：给它一张图片并说明要改什么。写实或绘画风格，可写英文文字。许可证限制商业用途。",
   "FLUX.3 klein: pictures from words, and changes to them": "FLUX.3 klein：文字生成图片并编辑图片",
-  "The LoRA {0} needs a sampler of its own, which NyxDiffusion does not have: with any other it draws noise. Remove it from the prompt.": "LoRA {0} 需要专用的采样器，NyxDiffusion 没有：用其他采样器只会得到噪点。请把它从提示词中去掉。"
+  "The LoRA {0} needs a sampler of its own, which NyxDiffusion does not have: with any other it draws noise. Remove it from the prompt.": "LoRA {0} 需要专用的采样器，NyxDiffusion 没有：用其他采样器只会得到噪点。请把它从提示词中去掉。",
+  "There is no model to enlarge films with here: put SeedVR2 or RelayVSR in the diffusion models folder, with its VAE.": "这里没有用于放大视频的模型：请把 SeedVR2 或 RelayVSR 放入扩散模型文件夹，并放好它的 VAE。",
+  "Enlarge a video ×2": "视频放大 ×2",
+  "Enlarge a video ×4": "视频放大 ×4",
+  "For Video › Enlarge video: every frame twice as large and sharper, without flicker between frames.": "用于“视频 › 放大视频”：每一帧放大到两倍并更清晰，帧间不闪烁。",
+  "For Video › Enlarge video: small videos four times as large.": "用于“视频 › 放大视频”：把小尺寸视频放大到四倍。",
+  "Model that enlarges the video": "用于放大视频的模型",
+  "The only scale this model knows": "该模型只支持这一倍数",
+  "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "视频放大算法 {0} 需要其解码器 relayvsr_flash_vae_x{1}_fp32.safetensors，放在 vae 文件夹中。"
  }
 }
