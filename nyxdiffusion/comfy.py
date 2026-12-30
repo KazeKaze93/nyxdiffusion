@@ -6286,7 +6286,7 @@ class ComfyHost(Host):
         if about is None or name in text:
             return
         encoders, _, vae = self._parts_beside(name, about)
-        raise RuntimeError("%s could not draw with the text encoder %s and the VAE %s: one of them does not fit it. Choose another under the model. ComfyUI said: %s"
+        raise RuntimeError("The model %s could not draw with the text encoder %s and the VAE %s: one of them does not fit it. Choose another under the model. ComfyUI said: %s"
                             % (name, " + ".join(encoders) or "of the file", vae or "of the file", text.strip().split("\n")[0][:300])) from error
 
     def can_stop_early(self):
