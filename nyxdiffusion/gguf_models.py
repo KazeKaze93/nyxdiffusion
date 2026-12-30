@@ -165,6 +165,15 @@ class _Told(object):
         return self._path if name == self._name else self._folders.get_full_path(kind, name)
 
 
+def _telling(read, metadata):
+    """The pack's reader of a file, giving this metadata beside what the file says."""
+    def reading(*args, **kwargs):
+        state, extra = read(*args, **kwargs)
+        return state, dict(extra, metadata=dict(extra.get("metadata") or {}, **metadata))
+
+    return reading
+
+
 class Gguf(object):
     """The GGUF loader: ComfyUI's own copy of ComfyUI-GGUF, else the one installed into
     `folder` (the engine sets it; the ComfyUI extension never does: there ComfyUI's own is
@@ -229,9 +238,10 @@ class Gguf(object):
         except Exception:
             return False
 
-    def load(self, name):
-        # type: (str) -> Any
-        """The model of a .gguf file: read by ComfyUI-GGUF, its weights moved by the core (gguf_weights)."""
+    def load(self, name, metadata=None):
+        # type: (str, Optional[Dict[str, str]]) -> Any
+        """The model of a .gguf file: read by ComfyUI-GGUF, its weights moved by the core (gguf_weights).
+        `metadata`: what the core must know of it and its file does not say (comfy.H3IMAGE_CONFIG)."""
         loader = self.loader()
         if loader is None:
             raise RuntimeError("The model %s is a GGUF one: it needs the GGUF loader, installed from the form." % name)
@@ -240,22 +250,34 @@ class Gguf(object):
         from . import gguf_weights
 
         if path is not None and module is not None and gguf_weights.can():
-            return gguf_weights.load(path, module.__name__.rpartition(".")[0], lambda: self._load_the_old_way(loader, module, name, path))
-        return self._load_the_old_way(loader, module, name, path)
+            return gguf_weights.load(path, module.__name__.rpartition(".")[0], lambda: self._load_the_old_way(loader, module, name, path, metadata), metadata)
+        return self._load_the_old_way(loader, module, name, path, metadata)
 
-    def _load_the_old_way(self, loader, module, name, path):
-        # type: (Any, Any, str, Optional[str]) -> Any
+    def _load_the_old_way(self, loader, module, name, path, metadata=None):
+        # type: (Any, Any, str, Optional[str], Optional[Dict[str, str]]) -> Any
         """By ComfyUI-GGUF's own node, under ComfyUI's older patcher: a card the core's dynamic memory does not know."""
         folders = getattr(module, "folder_paths", None)
+        read = getattr(module, "gguf_sd_loader", None)
+        if metadata and read is not None:
+            with self._lock:
+                module.gguf_sd_loader = _telling(read, metadata)
+                try:
+                    return self._load_from(loader, module, folders, name, path)
+                finally:
+                    module.gguf_sd_loader = read
+        with self._lock:
+            return self._load_from(loader, module, folders, name, path)
+
+    @staticmethod
+    def _load_from(loader, module, folders, name, path):
         if folders is None or path is None or folders.get_full_path("unet", name):
             return loader().load_unet(name)[0]
         # In a checkpoint folder: the pack asks for a file of the "unet" folders alone, so it is told this one.
-        with self._lock:
-            module.folder_paths = _Told(folders, name, path)
-            try:
-                return loader().load_unet(name)[0]
-            finally:
-                module.folder_paths = folders
+        module.folder_paths = _Told(folders, name, path)
+        try:
+            return loader().load_unet(name)[0]
+        finally:
+            module.folder_paths = folders
 
     def install(self, say, stopped):
         # type: (Callable[[str], None], Callable[[], bool]) -> None

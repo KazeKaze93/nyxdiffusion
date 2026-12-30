@@ -143,7 +143,19 @@ FAMILIES = {
     # FLUX.1 schnell and what is made from it: no guidance to give, 1 to 4 steps.
     "flux1schnell": dict(FLUX1_PARTS, tell=FLUX1_TELL, lacks=FLUX1_LACKS + ("guidance_in.in_layer.weight",),
                          defaults={"steps": 4, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}),
+    # MiniMax H3 Image: the video model's layers without its sound, and six output heads, one for each of
+    # its 6 steps (24 channels x 4 x 6 = 576), where p-h3-image, another model on the same layers, has one.
+    # The video model's own text encoder, a VAE of its own; as its template: 6 steps, CFG 1. It is made for
+    # large pictures: at 1024 a drawn figure may fall apart that is whole at 2048 (tried).
+    "h3image": {"tell": [("video_patch_proj.weight", (1, 96)), ("condition_proj.weight", None), ("final_layer.video_out.weight", (0, 576))],
+                "lacks": ("audio_patch_proj.weight",),
+                "encoder": ("qwen3vl_32b_minimax", "qwen3vl_32b"), "clip_type": "minimax", "vae": ("minimax_h3_image_vae",),
+                "defaults": {"steps": 6, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 2048, "height": 2048}},
 }  # type: Dict[str, Dict[str, Any]]
+# The steps MiniMax H3 Image was distilled for, which ComfyUI reads from the file's own metadata ("config").
+# Some GGUF files of it were written without them (unsloth's); it is one model, so they get the published ones.
+H3IMAGE_CONFIG = json.dumps({"transformer": {"pdd_steps": 6, "pdd_sigmas": [
+    1.0, 0.9675236940383911, 0.8875485062599182, 0.75, 0.5327739119529724, 0.23200887441635132, 0.0]}})
 # What follows a pose with an Anima model: a control patch (LLLite) that takes any guide.
 ANIMA_CONTROL = ("lllite", "any")
 # The parts made for Anima are made for the model as it was published: 28 blocks. A model with
@@ -260,6 +272,8 @@ def parts_of(family, tensors):
     """The parts a model of a family is put together with, by the header of its file: the
     family's, or those of its by_width for a file whose tensor is that wide."""
     parts = FAMILIES[family]
+    if family == "h3image" and "pdd_sigmas" not in str((tensors.get("__metadata__") or {}).get("config") or ""):
+        return dict(parts, metadata={"config": H3IMAGE_CONFIG})
     by = parts.get("by_width")
     if by:
         for name, about in tensors.items():
@@ -415,10 +429,10 @@ def lora_name(file_name):
 
 
 # The families whose joint attention parts of the frame are put on (_joint_regional).
-REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2", "mossimage", "flux1", "flux1schnell")
+REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2", "mossimage", "flux1", "flux1schnell", "h3image")
 # The families of models that change a picture as words say, the picture read as their reference
-# (ComfyUI's ReferenceLatent): FLUX.2 Klein; Qwen-Image 2.1, whose text encoder sees them too.
-EDIT_FAMILIES = ("flux2klein", "qwenimage21")
+# (ComfyUI's ReferenceLatent): FLUX.2 Klein; Qwen-Image 2.1 and MiniMax H3 Image, whose text encoder sees them too.
+EDIT_FAMILIES = ("flux2klein", "qwenimage21", "h3image")
 # The families that read a reference picture beside the words, not by an adapter in the model's
 # attention: those, and Krea 2, which was not taught to and does it by a LoRA (KREA_LOOK).
 READING_FAMILIES = EDIT_FAMILIES + ("krea2",)
@@ -619,10 +633,26 @@ def krea_beside(given):
     return dict(given, img_ids=ids)
 
 
+def zeroed(conditioning):
+    """A conditioning of nothing, as ComfyUI's ConditioningZeroOut: for a model that reads no negative."""
+    import nodes
+
+    return nodes.ConditioningZeroOut().zero_out(conditioning)[0]
+
+
+def h3image_seen(clip, vae, text, pictures):
+    """(conditioning, empty latent) of the words with the pictures they speak of, as MiniMax H3 Image
+    reads them (the core's MiniMaxH3ImageConditioning): by its text encoder and as references."""
+    from comfy_extras import nodes_minimax_h3
+
+    images = dict(("image_%d" % (place + 1), one) for place, one in enumerate(pictures))
+    return tuple(_v3(nodes_minimax_h3.MiniMaxH3ImageConditioning, clip, text, 0, 0, vae, images)[:2])
+
+
 def size_step(family):
     # type: (Optional[str]) -> int
     """The pixels of one cell of a family's latent: a side between two would be cut."""
-    return 16 if family in WIDE_CELLS else 8
+    return 32 if family == "h3image" else 16 if family in WIDE_CELLS else 8  # MiniMax H3 Image: a cell is 16, a token two of them
 
 
 # Schedules ComfyUI has as nodes that give the sigmas, not as names KSampler takes:
@@ -1536,6 +1566,8 @@ class ComfyHost(Host):
 
             if self.family(name) == "qwenimage21":
                 return self._picture(*self._qwen21_edit(name, words, [image] + others, settings, int(how["seed"])))
+            if self.family(name) == "h3image":
+                return self._picture(*self._h3image_edit(name, words, [image] + others, settings, int(how["seed"])))
             model, vae, positive, negative = self._conditioning(name, words, "", settings["steps"])
             read = [vae.encode(edit_pixels(one, *edit_size(one.width, one.height) if place else (width, height)))
                     for place, one in enumerate([image] + others)]
@@ -1563,6 +1595,17 @@ class ComfyHost(Host):
         images = dict(("image_%d" % (place + 1), edit_pixels(one, one.width, one.height)) for place, one in enumerate(pictures))
         positive, negative, latent = _v3(nodes_qwen.TextEncodeQwenImage21, clip, split_loras(words)[0], "", vae, 1024, images)[:3]
         return vae, self._sample(model, positive, negative, latent, settings, seed)
+
+    def _h3image_edit(self, name, words, pictures, settings, seed):
+        """(vae, samples) of a MiniMax H3 Image edit, as the core's template does it: each picture (the
+        one edited first) read by the text encoder and by the model, its short side brought between 1024
+        and 2048 (MiniMaxH3ImageConditioning); the start empty, at the first picture's size so brought."""
+        model, clip, vae = self._models(name)
+        text, tags = split_loras(words)
+        model, clip = self._with_loras(model, clip, tags)
+        read = [edit_pixels(one, one.width, one.height) for one in pictures]
+        positive, latent = h3image_seen(clip, vae, text, read)
+        return vae, self._sample(model, positive, zeroed(positive), latent, settings, seed)
 
     def _sd15_checkpoints(self):
         # type: () -> List[str]
@@ -2376,7 +2419,8 @@ class ComfyHost(Host):
             return (), ""
         for kind in ("loras", "diffusion_models"):
             fit = [name for name in sorted(_files(kind), key=str.lower)
-                   if name.lower().endswith(".safetensors") and all(word in os.path.basename(name).lower() for word in words)]
+                   if name.lower().endswith(".safetensors") and all(word in os.path.basename(name).lower() for word in words)
+                   and not any(word in os.path.basename(name).lower() for word in parts.get("fast_not", ()))]
             if parts.get("pair"):
                 # Whole models with the LoRA in them have the same words in their names.
                 pairs = video.paired(name for name in fit if video.half_of(name) and (kind == "loras" or self._is_lora(kind, name)))[0]
@@ -4234,7 +4278,14 @@ class ComfyHost(Host):
 
             model = comfy.sd.load_diffusion_model(path)
         elif name.lower().endswith(".gguf") and gguf is not None:
-            model = gguf.load(name)
+            model = gguf.load(name, parts.get("metadata"))
+        elif parts.get("metadata"):
+            import comfy.sd
+            import comfy.utils
+            import folder_paths
+
+            state, said_there = comfy.utils.load_torch_file(folder_paths.get_full_path_or_raise("diffusion_models", name), return_metadata=True)
+            model = comfy.sd.load_diffusion_model_state_dict(state, metadata=dict(said_there or {}, **parts["metadata"]))
         else:
             model = nodes.UNETLoader().load_unet(name, "default")[0]
         if len(encoders) > 1:
@@ -4395,6 +4446,8 @@ class ComfyHost(Host):
 
             images = dict(("image_%d" % (place + 1), edit_pixels(one["image"], *one["image"].size)) for place, one in enumerate(looks))
             seen = _v3(nodes_qwen.TextEncodeQwenImage21, clip, prompt, negative, vae, 1024, images)[:2]
+        elif family == "h3image":
+            seen = h3image_seen(clip, vae, prompt, [edit_pixels(one["image"], *one["image"].size) for one in looks])[0], negative_c
         elif family == "krea2":
             pixels = [edit_pixels(one["image"], *edit_size(*one["image"].size)) for one in looks]
             read = {"reference_latents": [vae.encode(one) for one in pixels], "reference_latents_method": "index"}
@@ -4437,7 +4490,7 @@ class ComfyHost(Host):
 
             positive, negative_c = [node_helpers.conditioning_set_values(one, {"guidance": guidance}) for one in (positive, negative_c)]
         if looks:
-            if family in ("qwenimage21", "krea2"):  # its encoder reads the pictures with the words, under the same LoRAs
+            if family in ("qwenimage21", "krea2", "h3image"):  # its encoder reads the pictures with the words, under the same LoRAs
                 bare = self._with_loras(None, clip, split_loras(prompt)[1])[1]
             if family == "krea2":
                 model = self._krea_look(model, split_loras(prompt)[1])
@@ -4513,7 +4566,7 @@ class ComfyHost(Host):
 
         name = self._checkpoint_for(request.get("model"))
         if self.family(name) and self.family(name) not in REGION_FAMILIES:
-            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2 and MOSS-Image for now, not on %s." % name)
+            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image and MiniMax H3 Image for now, not on %s." % name)
         _, clip, _ = self._models(name)
         from . import lora_steps
 
@@ -4659,6 +4712,18 @@ class ComfyHost(Host):
                         tensor.to(device=device, dtype=dtype), ids.unsqueeze(0).to(device),
                         t5xxl_weights=None if weights is None else weights.unsqueeze(0).unsqueeze(-1).to(device=device, dtype=dtype))
                 tensor = adapted[id(whole)] = out[:, :ids.shape[-1]].cpu()
+            if family == "h3image":
+                # Its words go through a small transformer of their own first: each part alone here, so
+                # that one region's words do not read another's. The model takes them as they are then.
+                extra.pop("minimax_token_tags", None)  # which of them are a picture's: none is
+                if id(whole) not in adapted:
+                    import comfy.model_management
+
+                    comfy.model_management.load_models_gpu([model])
+                    with torch.no_grad():
+                        adapted[id(whole)] = diffusion.preprocess_text_embeds(
+                            tensor.to(device=model.load_device, dtype=model.model.get_dtype_inference())).cpu()
+                tensor = adapted[id(whole)]
             return tensor, extra
 
         def joined(tensor, extra, others):
@@ -4701,8 +4766,9 @@ class ComfyHost(Host):
 
         positive = over_steps(0, positive, given["prompts"])
         negative = over_steps(1, negative, given["negatives"])
-        # The picture is cut into tokens of 16 × 16 pixels in all of them; Z-Image pads their count.
-        rows, columns = int(math.ceil(height / 16.0)), int(math.ceil(width / 16.0))
+        # The picture is cut into tokens of 16 × 16 pixels in all of them but MiniMax H3 Image; Z-Image pads their count.
+        side = 32.0 if family == "h3image" else 16.0
+        rows, columns = int(math.ceil(height / side)), int(math.ceil(width / side))
         tokens = rows * columns
         if family == "zimage":
             multiple = getattr(diffusion, "pad_tokens_multiple", None) or 1
@@ -5640,7 +5706,7 @@ class ComfyHost(Host):
         early = EARLY_SHARE if request.get("early") else None
         # Several pictures at once where the request allows it (nyxdiffusion.batching); a pass
         # the card has no memory for is made again with half as many.
-        at_once = 1 if batching.why_not(request) else batching.size(request)
+        at_once = 1 if batching.why_not(request, family=self.family(self._checkpoint_for(request.get("model")))) else batching.size(request)
         todo = list(range(count))
         while todo:
             if stopped():

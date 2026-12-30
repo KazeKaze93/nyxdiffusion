@@ -3,7 +3,7 @@ import { Check } from 'lucide-react'
 
 import { Select, SliderField } from '@/components/ui/controls'
 import { useLoraPlace } from '@/lib/loraPlace'
-import { FIT_WORDS, firstWeight, fitOf, otherBase, overSteps, scheduleProblem, triggersOf, weightText } from '@/lib/loras'
+import { FIT_WORDS, firstWeight, fitOf, fitWords, otherBase, overSteps, scheduleProblem, triggersOf, weightText } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { GOING_ON, useStore } from '@/store'
 import type { LoraChip, ModelEntry } from '@/types'
@@ -89,8 +89,10 @@ function useChipProblem(chip: LoraChip, entry: ModelEntry | undefined) {
   const wrong = film?.problem(chip)
   if (wrong) return wrong
   const other = entry ? otherBase(entry, against) : ''
+  const fit = entry ? fitOf(entry, against) : ''
+  if (other && film && fit === 'architecture') return `${other}. ${fitWords(fit, true)}`
   if (other && film) return t('It is {0}, not for the video model in use: it does nothing there.', other)
-  return other && entry ? `${t('It is {0}, not for the checkpoint in use.', other)} ${FIT_WORDS[fitOf(entry, against) || 'no']}` : ''
+  return other && entry ? `${t('It is {0}, not for the checkpoint in use.', other)} ${FIT_WORDS[fit || 'no']}` : ''
 }
 
 /** What can be changed of a LoRA of the request. */

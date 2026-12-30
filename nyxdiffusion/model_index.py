@@ -28,7 +28,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 7   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told
+CACHE_VERSION = 8   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model
 
 
 def read_safetensors_shapes(path):
@@ -136,6 +136,7 @@ def base_by_tensors(names):
 # None for any width. Wan 2.1 and Wan 2.2 of 14B are one: their layers are the same.
 VIDEO_LINES = [
     (r"(^|[._])blocks[._]\d+[._]attn[._]qkv_proj[._]", {None: "MiniMax H3"}),
+    (r"(^|[._])blocks[._]\d+[._](attn[._]out_proj|mlp[._]fc[12])[._]", {7168: "MiniMax H3", 5376: "MiniMax H3", 14336: "MiniMax H3"}),
     (r"(^|[._])transformer_blocks[._]\d+[._](audio_attn\d|audio_to_video_attn|video_to_audio_attn)[._]", {None: "LTX-2"}),
     (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v)[._]", {5120: "Wan 14B", 3072: "Wan 2.2 5B", 1536: "Wan 1.3B"}),
     (r"^(diffusion_model|transformer)\.transformer_blocks\.\d+\.attn1\.to_(q|k|v)\.", {4096: "LTX-2", 2048: "LTX-Video"}),
@@ -161,6 +162,22 @@ def flux_line(shapes):
             if test.search(name) and len(shape) == 2:
                 return "FLUX.1" if int(shape[side]) == length else "FLUX.2"
     return ""
+
+
+# MiniMax H3 Image has the layers of MiniMax H3, the video model, and so have the LoRAs of both: only what
+# is said of a LoRA (its metadata, Civitai's base model, its name) tells whose it is. The model itself has
+# no sound, and six output heads (comfy.FAMILIES).
+H3_IMAGE = "MiniMax H3 Image"
+H3_SAID = re.compile(r"h3.?image")
+
+
+def h3_image(shapes, *said):
+    # type: (Mapping[str, Any], *Any) -> bool
+    """Whether a file is MiniMax H3 Image or a LoRA of it, by its {tensor name: shape} and what is `said` of it."""
+    whole = [shape for name, shape in shapes.items() if name.endswith("final_layer.video_out.weight")]
+    if whole:
+        return list(whole[0][:1]) == [576] and not any(name.endswith("audio_patch_proj.weight") for name in shapes)
+    return video_line(shapes) == "MiniMax H3" and any(H3_SAID.search(str(one or "").lower()) for one in said)
 
 
 def video_line(shapes):
@@ -202,6 +219,7 @@ BASES = [
     (VIDEO, "Video"),
     (r"krea.?2", "Krea 2"),
     (r"moss.?image", "MOSS-Image"),
+    (r"h3.?image", "MiniMax H3 Image"),
     (r"chroma", "Chroma"),
     (r"flux.?2", "FLUX.2"),
     (r"flux", "FLUX.1"),
@@ -306,7 +324,7 @@ def describe_file(kind, root, path):
     side = _sidecar(stem)
     meta, shapes = read_safetensors_shapes(path)
     film = video_line(shapes) if kind == "loras" else ""
-    base = base_of(meta) or base_by_tensors(list(shapes)) or flux_line(shapes) or ("Video" if film or re.search(VIDEO, str(side.get("baseModel") or "").lower()) else "")
+    base = base_of(meta) or (H3_IMAGE if h3_image(shapes, meta.get("base_model"), side.get("baseModel"), os.path.basename(stem)) else "") or base_by_tensors(list(shapes)) or flux_line(shapes) or ("Video" if film or re.search(VIDEO, str(side.get("baseModel") or "").lower()) else "")
     stat = os.stat(path)
     version = side.get("modelVersionId")
     weight = _number(side.get("preferred weight"))

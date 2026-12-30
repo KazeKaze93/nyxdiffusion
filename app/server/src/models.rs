@@ -42,7 +42,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 7.0;
+const CACHE_VERSION: f64 = 8.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -297,8 +297,9 @@ fn flux_line(tensors: &Map<String, Value>) -> &'static str {
 
 /// The video models a LoRA is made for, by a layer's name and how wide it is: the lines by width,
 /// that of 0 for any (VIDEO_LINES).
-const VIDEO_LINES: [(&str, &[(u64, &str)]); 4] = [
+const VIDEO_LINES: [(&str, &[(u64, &str)]); 5] = [
     (r"(^|[._])blocks[._]\d+[._]attn[._]qkv_proj[._]", &[(0, "MiniMax H3")]),
+    (r"(^|[._])blocks[._]\d+[._](attn[._]out_proj|mlp[._]fc[12])[._]", &[(7168, "MiniMax H3"), (5376, "MiniMax H3"), (14336, "MiniMax H3")]),
     (r"(^|[._])transformer_blocks[._]\d+[._](audio_attn\d|audio_to_video_attn|video_to_audio_attn)[._]", &[(0, "LTX-2")]),
     (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v)[._]", &[(5120, "Wan 14B"), (3072, "Wan 2.2 5B"), (1536, "Wan 1.3B")]),
     (r"^(diffusion_model|transformer)\.transformer_blocks\.\d+\.attn1\.to_(q|k|v)\.", &[(4096, "LTX-2"), (2048, "LTX-Video")]),
@@ -325,6 +326,20 @@ fn video_line(tensors: &Map<String, Value>) -> &'static str {
     ""
 }
 
+/// MiniMax H3 Image has the layers of MiniMax H3, the video model, and so have the LoRAs of both: only
+/// what is said of a LoRA tells whose it is.
+const H3_IMAGE: &str = "MiniMax H3 Image";
+
+/// Whether a file is MiniMax H3 Image (no sound, six output heads) or a LoRA of it by what is `said` of it (h3_image).
+fn h3_image(tensors: &Map<String, Value>, said: &[&str]) -> bool {
+    static SAID: OnceLock<Regex> = OnceLock::new();
+    if let Some((_, about)) = tensors.iter().find(|(name, _)| name.ends_with("final_layer.video_out.weight")) {
+        return about["shape"][0].as_u64() == Some(576) && !tensors.keys().any(|name| name.ends_with("audio_patch_proj.weight"));
+    }
+    let test = SAID.get_or_init(|| Regex::new(r"h3.?image").unwrap());
+    video_line(tensors) == "MiniMax H3" && said.iter().any(|one| test.is_match(&one.to_lowercase()))
+}
+
 fn text_of(meta: &Map<String, Value>, key: &str) -> String {
     meta.get(key).map(|value| if truthy(Some(value)) { py::py_str(value) } else { String::new() }).unwrap_or_default()
 }
@@ -341,6 +356,7 @@ fn base_of(meta: &Map<String, Value>) -> &'static str {
             (VIDEO, "Video"),
             (r"krea.?2", "Krea 2"),
             (r"moss.?image", "MOSS-Image"),
+            (r"h3.?image", H3_IMAGE),
             (r"chroma", "Chroma"),
             (r"flux.?2", "FLUX.2"),
             (r"flux", "FLUX.1"),
@@ -472,14 +488,15 @@ fn describe(kind: &str, root: &Path, path: &Path) -> Value {
         Value::Number(number) => number.is_i64() || number.is_u64(),
         other => is_digits(&if truthy(Some(other)) { py::py_str(other) } else { String::new() }),
     };
+    let civitai_base = side.get("baseModel").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
     let base = match base_of(&meta) {
+        "" if h3_image(&tensors, &[&text_of(&meta, "base_model"), &civitai_base, &name]) => H3_IMAGE,
         "" => match base_by_tensors(&tensors.keys().cloned().collect::<Vec<_>>()) {
             "" => flux_line(&tensors),
             found => found,
         },
         found => found,
     };
-    let civitai_base = side.get("baseModel").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
     static ON_CIVITAI: OnceLock<Regex> = OnceLock::new();
     let base = if base.is_empty() && (!film.is_empty() || ON_CIVITAI.get_or_init(|| Regex::new(VIDEO).unwrap()).is_match(&civitai_base.to_lowercase())) { "Video" } else { base };
     let title = [text_of(&meta, "modelspec.title"), text_of(&meta, "ss_output_name")].into_iter().find(|text| !text.is_empty()).unwrap_or_default();
@@ -1252,6 +1269,15 @@ mod tests {
             assert_ne!(base(&[other]), "MOSS-Image", "{other}");
         }
         assert_eq!(said("ss_base_model_version", "moss_image"), "MOSS-Image");
+        // [MODEL-155] MiniMax H3 Image and the video model have the same layers: the whole file by its heads, a LoRA by what is said of it.
+        let h3 = |tensors: Value, said: &[&str]| super::h3_image(tensors.as_object().unwrap(), said);
+        let head = |side: u64| json!({"final_layer.video_out.weight": {"shape": [side, 7168]}});
+        assert!(h3(head(576), &[]) && !h3(head(96), &["MiniMax H3 Image"]));
+        assert!(!h3(json!({"final_layer.video_out.weight": {"shape": [576, 7168]}, "audio_patch_proj.weight": {"shape": [7168, 64]}}), &[]));
+        let narrow = json!({"diffusion_model.blocks.0.mlp.fc1.lora_A.weight": {"shape": [16, 5376]}});
+        assert!(h3(narrow.clone(), &["", "MiniMax-H3-Image"]) && !h3(narrow.clone(), &["", "MiniMax H3"]) && !h3(json!({"a.weight": {"shape": [16, 640]}}), &["h3_image"]));
+        assert_eq!(super::video_line(narrow.as_object().unwrap()), "MiniMax H3");
+        assert_eq!(said("ss_base_model_version", "minimax_h3_image"), "MiniMax H3 Image");
         assert_ne!(base(&["blocks.0.attn.to_gate_compress.weight"]), "Krea 2");
         assert_eq!(said("modelspec.architecture", "krea2/lora"), "Krea 2");
         assert_eq!(base(&["conditioner.embedders.1.model.ln_final.weight", "model.diffusion_model.out.0.weight"]), "SDXL");

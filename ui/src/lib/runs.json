@@ -37,7 +37,7 @@
   {"name": "LTX-2.5", "family": "ltx25", "civitai": ["LTXV 2.5"], "hub": "ltx.*2-5", "needs": {"text_encoders": ["gemma4-12b-with-proj-ltx"], "vae": ["ltx-2.5-video-vae-bf16", "ltx-2.5-audio-vae"]}},
   {"name": "LTX-2", "civitai": ["LTXV2", "LTXV 2.3"], "hub": "ltx(-?video)?-?v?-?2(?!\\d)"},
   {"name": "LTX-Video", "family": "ltxv", "civitai": ["LTXV"], "hub": "ltx-?v(ideo)?(?![a-z])", "needs": {"text_encoders": ["t5xxl"]}},
-  {"name": "MiniMax H3 Image", "civitai": ["MiniMax H3 Image"], "hub": "minimax-?h3-image"},
+  {"name": "MiniMax H3 Image", "family": "h3image", "civitai": ["MiniMax H3 Image"], "hub": "minimax-?h3-image", "needs": {"text_encoders": ["qwen3vl_32b_minimax"], "vae": ["minimax_h3_image_vae"]}},
   {"name": "MiniMax H3", "family": "minimax_h3", "civitai": ["MiniMax H3"], "hub": "minimax-?h3", "needs": {"text_encoders": ["minimax_h3"], "vae": ["minimax_h3_video_vae", "minimax_h3_audio_vae"]}},
   {"name": "Stable Audio Open", "family": "stable_audio", "civitai": [], "hub": "stable-audio-open", "needs": {"text_encoders": ["t5-base"]}},
   {"name": "ACE-Step 1.5", "family": "ace_step15", "civitai": [], "hub": "ace-?step-?v?1-?5", "needs": {"text_encoders": ["qwen_0.6b_ace15", "qwen_1.7b_ace15"], "vae": ["ace_1.5_vae"]}},

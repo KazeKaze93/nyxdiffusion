@@ -157,14 +157,27 @@ class WayTest(unittest.TestCase):
         """[MODEL-149] Under the older patcher each step unpacked every layer again and waited for each copy."""
         asked = []
         with mock.patch.object(gguf_weights, "can", lambda: True), \
-                mock.patch.object(gguf_weights, "load", lambda path, pack, again: asked.append((path, pack, again())) or "the core's"):
+                mock.patch.object(gguf_weights, "load", lambda path, pack, again, said: asked.append((path, pack, again(), said)) or "the core's"):
             self.assertEqual(self.gguf.load("klein.gguf"), "the core's")
         # The core asks for the older way for what its dynamic memory does not do: it is at hand.
-        self.assertEqual(asked, [("D:/models/klein.gguf", "a_pack", "the older patcher's klein.gguf")])
+        self.assertEqual(asked, [("D:/models/klein.gguf", "a_pack", "the older patcher's klein.gguf", None)])
 
     def test_the_older_patcher_where_it_does_not(self):
         with mock.patch.object(gguf_weights, "can", lambda: False):
             self.assertEqual(self.gguf.load("klein.gguf"), "the older patcher's klein.gguf")
+
+    def test_what_the_file_does_not_say_goes_with_it(self):
+        """[MODEL-152] Some GGUF files of MiniMax H3 Image lack the steps it was distilled for: the core got no model of them."""
+        said, asked = {"config": "steps"}, []
+        with mock.patch.object(gguf_weights, "can", lambda: True), \
+                mock.patch.object(gguf_weights, "load", lambda path, pack, again, said: asked.append(said)):
+            self.gguf.load("h3.gguf", said)
+        self.assertEqual(asked, [said])
+        read = self.module.gguf_sd_loader = lambda path: ({"a": 1}, {"arch": "hyvid", "metadata": {"own": "kept"}})
+        self.gguf._loader.load_unet = lambda node, name: (self.module.gguf_sd_loader(name),)
+        with mock.patch.object(gguf_weights, "can", lambda: False):
+            self.assertEqual(self.gguf.load("h3.gguf", said), ({"a": 1}, {"arch": "hyvid", "metadata": {"own": "kept", "config": "steps"}}))
+        self.assertIs(self.module.gguf_sd_loader, read, "the next model is read as it is")
 
 
 HEAD = """

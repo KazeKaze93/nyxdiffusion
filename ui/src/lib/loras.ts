@@ -156,7 +156,7 @@ const lineGroup = (line: string) => (line === 'NoobAI' ? t('Illustrious') : line
 export const sameLine = (a: string, b: string) => lineGroup(a) === lineGroup(b)
 
 /** The kind of model a family of ComfyUI's own is, as the index names bases. */
-const FAMILY_BASES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2', qwenimage21: 'Qwen-Image 2.1', krea2: 'Krea 2', mossimage: 'MOSS-Image', flux1: 'FLUX.1', flux1schnell: 'FLUX.1' }
+const FAMILY_BASES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2', qwenimage21: 'Qwen-Image 2.1', krea2: 'Krea 2', mossimage: 'MOSS-Image', flux1: 'FLUX.1', flux1schnell: 'FLUX.1', h3image: 'MiniMax H3 Image' }
 
 /** What the model of the next sheet is made for: its base (SDXL, Anima...) and its line. */
 export function madeFor(options: Options | null, model: string, checkpoints: ModelEntry[]): { base: string; line: string } {
@@ -216,9 +216,11 @@ export function otherBase(entry: Pick<ModelEntry, 'kind' | 'base' | 'line'>, aga
  * loads, and what comes out is not promised; `no`: another architecture, it does not work;
  * '' when the base of either is not known, or the line of a video model. Only SDXL parts into families. */
 export type Fit = 'family' | 'architecture' | 'no' | ''
+/** MiniMax H3 Image is MiniMax H3, the video model, trained on for pictures: the same layers, so a LoRA of one loads on the other. */
+const isH3 = (one: { base: string; line: string }) => one.base === 'MiniMax H3 Image' || (one.base === 'Video' && one.line === 'MiniMax H3')
 export function fitOf(own: { base: string; line: string }, against: { base: string; line: string }): Fit {
   if (!own.base || !against.base) return ''
-  if (own.base !== against.base) return 'no'
+  if (own.base !== against.base) return isH3(own) && isH3(against) ? 'architecture' : 'no'
   // Video models part by what their layers are: a LoRA of one does nothing on another.
   if (own.base === 'Video') return !own.line || !against.line ? '' : own.line === against.line ? 'family' : 'no'
   return own.base !== 'SDXL' || (!!own.line && !!against.line && sameLine(own.line, against.line)) ? 'family' : 'architecture'
@@ -232,7 +234,8 @@ export const FIT_WORDS: Record<Exclude<Fit, ''>, string> = {
 
 /** The same for the model of a video, which is no checkpoint. */
 export const fitWords = (fit: Exclude<Fit, ''>, film: boolean) =>
-  !film ? FIT_WORDS[fit] : fit === 'no' ? t('Made for another model: it does not work with the video model in use.') : t('Made for the video model in use.')
+  !film ? FIT_WORDS[fit] : fit === 'no' ? t('Made for another model: it does not work with the video model in use.')
+    : fit === 'architecture' ? t('Same architecture as the video model in use, but another family: it will load, the result is not guaranteed.') : t('Made for the video model in use.')
 
 // ------------------------------------------------------------------ the finishing sentence
 

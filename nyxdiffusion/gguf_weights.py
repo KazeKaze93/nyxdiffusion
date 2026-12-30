@@ -95,9 +95,10 @@ def read(path, reader, loader, tensor_class, torch_types):
     return tensors, extra.get("metadata", {})
 
 
-def load(path, pack, again):
+def load(path, pack, again, said=None):
     """The model of a .gguf file under the core's dynamic patcher. `pack` is ComfyUI-GGUF's package,
-    `again` loads the same file under the older patcher (the core asks for it where it must)."""
+    `again` loads the same file under the older patcher (the core asks for it where it must), `said` is
+    metadata the file itself lacks."""
     import importlib
 
     import comfy.ops
@@ -111,7 +112,7 @@ def load(path, pack, again):
     tensors, metadata = read(path, gguf.GGUFReader, loading.gguf_sd_loader, ops.GGMLTensor,
                              {kinds.F32: torch.float32, kinds.F16: torch.float16, kinds.BF16: torch.bfloat16})
     comfy.storage.annotate_state_dict(tensors, path)
-    model = comfy.sd.load_diffusion_model_state_dict(tensors, model_options={"custom_operations": comfy.ops.manual_cast}, metadata=metadata)
+    model = comfy.sd.load_diffusion_model_state_dict(tensors, model_options={"custom_operations": comfy.ops.manual_cast}, metadata=dict(metadata, **(said or {})))
     if model is None:
         raise RuntimeError("Could not detect the model type of %s" % path)
 

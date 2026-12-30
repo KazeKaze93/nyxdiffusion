@@ -51,9 +51,10 @@ WAN_NEGATIVE = ("色调艳丽，过曝，静态，细节模糊不清，字幕，
 FAMILIES = {
     # MiniMax H3: video with its sound in one pass; a first and a last frame may be given.
     "minimax_h3": {"graph": "minimax_h3", "tell": [("video_patch_proj.weight", "condition_proj.weight", "audio_patch_proj.weight")],
-                   "encoder": ("minimax_h3", "qwen3vl_32b_minimax"), "clip_type": "minimax",
+                   # Not by "minimax_h3" first: the prompt expander of MiniMax H3 Image has it in its name too.
+                   "encoder": ("qwen3vl_32b_minimax", "minimax_h3"), "clip_type": "minimax",
                    "vae": ("minimax_h3_video_vae",), "audio_vae": ("minimax_h3_audio_vae",),
-                   "fast": ("minimax_h3", "turbo"), "fps": 24, "grid": (17, 5), "sound": True, "first_frame": True, "last_frame": True,
+                   "fast": ("minimax_h3", "turbo"), "fast_not": ("h3_image", "h3-image"), "fps": 24, "grid": (17, 5), "sound": True, "first_frame": True, "last_frame": True,
                    "sampler": "res_multistep", "scheduler": "simple",
                    "defaults": {"steps": 20, "fast_steps": 8, "seconds": 5.0, "width": 1344, "height": 768}},
     # Wan 2.1 (1.3B and 14B) and the like that make a film from words alone: 16 channels in.
