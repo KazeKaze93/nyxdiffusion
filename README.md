@@ -2,6 +2,8 @@
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
+**[Download](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)** · [Wiki](https://github.com/KazeKaze93/nyxdiffusion/wiki) · **[Roadmap](ROADMAP.md)** · [Discussions](https://github.com/KazeKaze93/nyxdiffusion/discussions)
+
 **An interface for image generation built around the path of a picture, not around a node graph.**
 
 Generate cheap drafts, pick the best, and spend the expensive passes only on those: Hires fix and detailers, fixing what the model got wrong, colour grading, lettering. The whole way of working can be kept as a recipe and handed to someone else.
@@ -114,7 +116,7 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The draft leaves the tray, and the result stands in its place under `Results`, marked `Hires fix`; click it to put it into the tray again.
 5. Point at a picture, in the tray or under `Results`, and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
 
-Settings you want to keep can be pinned: point at the model, size, steps, CFG, sampler, schedule type, seed or batch count in `Generation settings` and press the pin over it. A recipe, a picture's settings, a Civitai example or another model then leave it as it is, and the notice says which were left. You can still change it by hand. VAE, clip skip and the other settings of the model go with the pinned model.
+Settings you want to keep can be pinned: point at the model, size, steps, CFG, sampler, schedule type, seed or batch count in `Generation settings` and press the pin over it, or `Alt+P` in the field. A recipe, a picture's settings, a Civitai example or another model then leave it as it is, and the notice says which were left. You can still change it by hand. VAE, clip skip and the other settings of the model go with the pinned model.
 
 `Ctrl+K` from any place opens quick find: a few letters of a station, a tool of `Fix`, an action or a setting, and Enter goes there. The names of A1111, Forge and ComfyUI work too: `PNG Info`, `Extras`, `Checkpoint Merger`, `KSampler`, `preset`.
 
