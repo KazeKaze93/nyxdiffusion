@@ -189,6 +189,7 @@
  "An edit is at most 10 minutes long.",
  "An Euler with more accuracy at the same cost.",
  "An experimental spacing. Not compared here.",
+ "An export is still running. Wait until it ends.",
  "An inset or an x-ray view.",
  "An older fast solver; rough at usual step counts.",
  "An older solver from the first Stable Diffusion.",

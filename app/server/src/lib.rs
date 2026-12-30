@@ -147,6 +147,8 @@ pub struct Config {
     pub style_grid: Option<PathBuf>,
     /// The line of downloads: the app's shell asks it what is on its way before it quits.
     pub downloads: Arc<downloads::Downloads>,
+    /// The exports, asked about in the same way.
+    pub exports: Arc<export::Exports>,
 }
 
 /// The header the worker's key goes in.
@@ -294,18 +296,27 @@ pub fn router(config: Config, worker: Worker) -> Router {
     let settings = Arc::new(settings::Settings::new(config.data.clone()));
     let card_pictures = Arc::new(card_pictures::CardPictures::new(&config.data, config.style_grid.clone()));
     let data_folder = config.data.clone();
-    let downloads = config.downloads.clone();
+    let (downloads, exports) = (config.downloads.clone(), config.exports.clone());
+    exports.empty(&data_folder.join("tmp").join("exports"));
     kits::begin(&data_folder);
     let shared = Shared { config: Arc::new(config), worker, client, library, setups, page_settings, looks, recipes, handouts: Default::default(), host, settings, card_pictures,
         favourites: Arc::new(std::sync::Mutex::new(())), folders: Arc::new(std::sync::Mutex::new(())), presets: Arc::new(std::sync::Mutex::new(())), own_styles: Arc::new(std::sync::Mutex::new(())), model_index: Arc::new(models::ModelIndex::new(&data_folder)),
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports: Arc::new(export::Exports::fresh(&data_folder.join("tmp").join("exports"))), rereading: Default::default(), shelf: Default::default(), takes: Default::default() };
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports, rereading: Default::default(), shelf: Default::default(), takes: Default::default() };
     let line = shared.line.clone();
     shared.library.ask_in_use(Box::new(move || line.in_use()));
     library::clear_aside(&data_folder);
     comics::clear_aside(&data_folder);
+    if comics::unsettled(&data_folder.join("letter")) {
+        // Beside the start: a lock left behind is waited for.
+        let (library, root) = (shared.library.clone(), data_folder.join("letter"));
+        std::thread::spawn(move || {
+            let _held = comics::held(&root)?;
+            settle_comics(&library, &root)
+        });
+    }
     let asker = shared.clone();
     shared.downloads.told_by(Box::new(move |path, kind| {
         let shared = asker.clone();
@@ -1194,6 +1205,14 @@ async fn letter_page_recent(State(shared): State<Shared>) -> Response {
 /// letter/comic-pages of the data folder (lettering's saved_pages).
 async fn letter_page_saved(State(shared): State<Shared>) -> Response {
     let root = shared.config.data.join("letter");
+    let (library, letter) = (shared.library.clone(), root.clone());
+    on_files(move || {
+        // A change that was cut off: its pages stand under names in between.
+        if comics::unsettled(&letter) {
+            let _ = comics::held(&letter).and_then(|_held| settle_comics(&library, &letter));
+        }
+    })
+    .await;
     let pages = on_files(move || {
         static PAGE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
         let page = PAGE.get_or_init(|| regex::Regex::new(r"^page_(\d+)\.json$").unwrap());
@@ -1401,20 +1420,14 @@ async fn comic_exported(shared: &Shared, mut asked: std::collections::HashMap<St
 /// name from now on; bin what brings it back and whether the Recycle Bin has it. What the bin does
 /// not take is asked about (`ask`), and goes for good only with "forever".
 fn whole_comic(library: &library::Library, root: &std::path::Path, what: &str, project: &str, given: &serde_json::Map<String, Value>) -> Result<Option<(u16, Value)>, library::Trouble> {
-    let comic = comics::Comic::new(root, project);
+    let comic = comics::Comic::new(root, project).with(library.of_comic(project)?);
     let refused = |(status, why): comics::Refused| Ok(Some((status, json!({"error": why}))));
     let text = |key: &str| given.get(key).and_then(Value::as_str).unwrap_or("");
     match what {
-        "rename" => {
-            let pictures: Vec<(String, Option<i64>)> = library.of_comic(project)?.into_iter().map(|(id, number)| (id, Some(number))).collect();
-            match comic.rename(text("name")) {
-                Ok(name) => {
-                    library.link_pages(&name, &pictures)?;
-                    Ok(Some((200, json!({"project": name}))))
-                }
-                Err(why) => refused(why),
-            }
-        }
+        "rename" => match comic.rename(text("name")) {
+            Ok(name) => Ok(Some((200, json!({"project": name})))),
+            Err(why) => refused(why),
+        },
         "copy" => match comic.copy() {
             Ok(name) => Ok(Some((200, json!({"project": name})))),
             Err(why) => refused(why),
@@ -1427,33 +1440,32 @@ fn whole_comic(library: &library::Library, root: &std::path::Path, what: &str, p
             if !binned && given.get("forever") != Some(&json!(true)) {
                 return Ok(Some((200, json!({"ask": {"forever": true}}))));
             }
-            let pictures = library.of_comic(project)?;
-            match comic.bin(&pictures, binned) {
-                Ok(undo) => {
-                    library.link_pages(project, &pictures.into_iter().map(|(id, _)| (id, None)).collect::<Vec<_>>())?;
-                    Ok(Some((200, json!({"project": project, "undo": undo, "binned": binned}))))
-                }
+            match comic.bin(binned) {
+                Ok(undo) => Ok(Some((200, json!({"project": project, "undo": undo, "binned": binned})))),
                 Err(why) => refused(why),
             }
         }
         "unbin" => match comics::unbin(root, text("undo")) {
-            Ok((name, pictures)) => {
-                library.link_pages(&name, &pictures)?;
-                Ok(Some((200, json!({"project": name}))))
-            }
+            Ok(name) => Ok(Some((200, json!({"project": name})))),
             Err(why) => refused(why),
         },
         "tidy" => {
             let blank = comic.blank() && library.of_comic(project)?.is_empty();
-            Ok(Some((200, json!({"gone": blank && comic.fits_bin().is_ok_and(|binned| comic.bin(&[], binned).is_ok())}))))
+            Ok(Some((200, json!({"gone": blank && comic.fits_bin().is_ok_and(|binned| comic.bin(binned).is_ok())}))))
         }
         _ => Ok(None),
     }
 }
 
+/// What a change of a comic left to be done, with the lock held (`comics::settle`).
+fn settle_comics(library: &library::Library, root: &std::path::Path) -> Result<(), comics::Refused> {
+    comics::settle(root, &mut |comic, pictures| library.link_pages(comic, pictures).is_ok())
+}
+
 /// POST /letter/comic/{arrange, duplicate, delete, restore} {project, order or number}: answers
 /// what moved, [[old, new], ...], and the number of the page that came (a copy, one brought back).
-/// The library's pictures kept from pages follow their pages. The whole comic: `whole_comic`.
+/// The library's pictures kept from pages follow their pages: when they cannot at once, before the
+/// next change or at the next start. The whole comic: `whole_comic`.
 async fn comic_change(State(shared): State<Shared>, axum::extract::Path(what): axum::extract::Path<String>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
     let project = comics::slug(given.get("project").and_then(Value::as_str).unwrap_or(""));
@@ -1462,35 +1474,36 @@ async fn comic_change(State(shared): State<Shared>, axum::extract::Path(what): a
         // One change at a time: two would number the same files.
         static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let refused = |(status, why): comics::Refused| Ok((status, json!({"error": why})));
+        // And none while the engine puts a saved page in its place.
+        let _held = match comics::held(&root) {
+            Ok(held) => held,
+            Err(why) => return refused(why),
+        };
+        if let Err(why) = settle_comics(library, &root) {
+            return refused(why);
+        }
         if let Some(answer) = whole_comic(library, &root, &what, &project, &given)? {
+            let _ = settle_comics(library, &root);
             return Ok(answer);
         }
-        let comic = comics::Comic::new(&root, &project);
+        let comic = comics::Comic::new(&root, &project).with(library.of_comic(&project)?);
         let number = given.get("number").and_then(Value::as_i64).unwrap_or(0);
-        let mut links = std::collections::BTreeMap::new();
-        let mut back = Vec::new();
         let changed = match what.as_str() {
             "arrange" => {
                 let order: Vec<i64> = given.get("order").and_then(Value::as_array).map(|order| order.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
                 comic.arrange(&order).map(|moved| (None, moved))
             }
             "duplicate" => comic.duplicate(number).map(|(copy, moved)| (Some(copy), moved)),
-            "delete" => {
-                links.insert(number, None);
-                comic.delete(number, &library.of_page(&project, number)?).map(|moved| (None, moved))
-            }
-            "restore" => comic.restore().map(|(number, moved, pictures)| {
-                back = pictures;
-                (Some(number), moved)
-            }),
+            "delete" => comic.delete(number).map(|moved| (None, moved)),
+            "restore" => comic.restore().map(|(number, moved)| (Some(number), moved)),
             _ => Err((404, "There is no such thing here.")),
         };
         let (number, moved) = match changed {
             Ok(changed) => changed,
-            Err((status, why)) => return Ok((status, json!({"error": why}))),
+            Err(why) => return refused(why),
         };
-        links.extend(moved.iter().map(|(old, new)| (*old, Some(*new))));
-        library.renumber_pages(&project, &links, number.filter(|_| !back.is_empty()).map(|number| (number, back.as_slice())))?;
+        let _ = settle_comics(library, &root);
         Ok((200, json!({"number": number, "moved": moved.into_iter().collect::<Vec<_>>()})))
     })
     .await;
@@ -2363,8 +2376,11 @@ async fn library_pin(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     }
 }
 
-/// One part of the storage deleted; the page asked the user first.
+/// One part of the storage deleted; the page asked the user first. Not while a job may be using it.
 async fn storage_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    if shared.line.busy() {
+        return answered(409, json!({"error": "Wait until the work in progress ends."}));
+    }
     let facts = facts_of(&shared).await.ok();
     let (data, given) = (shared.config.data.clone(), object_of(&body));
     match ask_library(&shared, move |library, _| storage::answer_delete(library, &data, facts.as_ref(), &given)).await {
@@ -4157,8 +4173,10 @@ async fn export_mark_delete(State(shared): State<Shared>, body: axum::body::Byte
 async fn export_items(shared: &Shared, ids: Vec<String>, all: bool) -> Result<Vec<export::Item>, Response> {
     let answer = ask_library(shared, move |library, _| {
         let mut items = Vec::new();
+        // All at once: the library's file is not looked at anew for each.
+        let there: std::collections::HashMap<_, _> = library.records(&ids)?.into_iter().collect();
         for id in &ids {
-            let record = match library.record(id)? {
+            let record = match there.get(id).cloned() {
                 Some(record) => record,
                 None if all || ids.len() == 1 => return Ok(None),
                 None => serde_json::Map::new(),
@@ -6638,7 +6656,7 @@ pub mod tests {
                        json!({"code": "ru", "name": "Русский", "strings": {"Save": "Сохранить", "There is no such folder.": "Такой папки нет."}}).to_string()).unwrap();
         std::fs::write(code.join("nyxdiffusion").join("locales").join("server.json"), json!(["There is no such folder.", "The preset {0} is not here."]).to_string()).unwrap();
         let data = root.join("data");
-        Config { code, downloads: Arc::new(downloads::Downloads::new(&data)), root: root.to_path_buf(), data, worker_key: String::new(), styles: None, style_grid: None }
+        Config { code, downloads: Arc::new(downloads::Downloads::new(&data)), exports: Default::default(), root: root.to_path_buf(), data, worker_key: String::new(), styles: None, style_grid: None }
     }
 
     async fn ask_with(app: Router, method: &str, headers: &[(&str, &str)]) -> StatusCode {
