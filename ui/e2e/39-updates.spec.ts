@@ -9,14 +9,14 @@ import { goTo, notice, open, ownSettings } from './helpers'
 // commands it was given.
 test.describe.configure({ mode: 'serial' })
 
-type Fake = { current?: string; notes?: string; can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; password?: boolean; checkFinds?: boolean; going?: boolean; slow?: boolean; error?: string; trouble?: string }
+type Fake = { current?: string; notes?: string; can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; exporting?: boolean; unfinished?: boolean; password?: boolean; checkFinds?: boolean; going?: boolean; slow?: boolean; error?: string; trouble?: string }
 
 async function withShell(page: Page, fake: Fake) {
   await ownSettings(page)
   await page.addInitScript((fake: Fake) => {
     const view = {
       current: fake.current ?? '0.1.0', notes: fake.notes ?? '', can: fake.can ?? true, auto: true, checking: false, checked: false,
-      found: fake.found ?? null, error: '', trouble: '', installFailed: false, unfinished: fake.unfinished ?? false, password: fake.password ?? false, installing: fake.going ?? false, downloading: fake.downloading ?? false, done: fake.going ? 5 * 1048576 : 0, total: fake.going ? 20 * 1048576 : (null as number | null),
+      found: fake.found ?? null, error: '', trouble: '', installFailed: false, unfinished: fake.unfinished ?? false, password: fake.password ?? false, installing: fake.going ?? false, downloading: fake.downloading ?? false, exporting: fake.exporting ?? false, done: fake.going ? 5 * 1048576 : 0, total: fake.going ? 20 * 1048576 : (null as number | null),
     }
     const calls: [string, unknown][] = []
     ;(globalThis as unknown as Record<string, unknown>).__calls = calls
@@ -247,6 +247,14 @@ test('[SHELL-018] asked first: the Python packages of the new version, and a fil
   await found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' }).click()
   await expect(found.getByText('Its first start may also download new Python packages, about 3 GB.', { exact: false })).toBeVisible()
   await expect(found.locator('.text-destructive')).toHaveText('A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.')
+})
+
+test('[SAFE-018] asked first: an export that is still running', async ({ page }) => {
+  await withShell(page, { found: { version: '0.2.0', notes: '', date: '', packages: false }, exporting: true })
+  await openUpdates(page)
+  const found = page.getByRole('region', { name: 'The new version' })
+  await found.getByRole('button', { name: 'Install NyxDiffusion 0.2.0…' }).click()
+  await expect(found.locator('.text-destructive')).toHaveText('An export is still running. Installing stops it: the files it has saved stay, the others are not made.')
 })
 
 test('[SHELL-019] an install that stopped halfway is said, and nothing is called the newest', async ({ page }) => {

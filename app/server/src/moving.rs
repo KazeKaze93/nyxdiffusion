@@ -358,6 +358,7 @@ pub struct Look {
 pub const WAITS_JOB: &str = "Wait until the work in progress ends.";
 pub const WAITS_WORK: &str = "A tool has unsaved work. Keep it first.";
 pub const WAITS_DOWNLOAD: &str = "A file is still downloading. Wait until it ends.";
+pub const WAITS_EXPORT: &str = "An export is still running. Wait until it ends.";
 
 /// Whether the library can go to the chosen folder, and what that takes. Leaves nothing behind.
 /// `code`: the program's own files, which an update writes over.

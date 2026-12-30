@@ -7100,6 +7100,9 @@
   "The library is busy: another program is changing it, or its folder cannot be written to. Nothing was changed. Try again in a moment.": "图库正忙：另一个程序正在更改它，或者其文件夹无法写入。没有做任何更改。请稍后再试。",
   "The library's daily copy {0} could not be copied whole.": "无法完整复制图库的每日副本 {0}。",
   "What this half-way picture needs to go on cannot be read now ({0}). It is kept: try again.": "继续完成这张半成品图片所需的数据目前无法读取（{0}）。数据已保留：请重试。",
-  "{0} small {0|copy|copies} stayed: the {0|picture|pictures} behind {0|it|them} {0|is|are} damaged.": "{0} 个缩略图被保留：它们对应的图片已损坏。"
+  "{0} small {0|copy|copies} stayed: the {0|picture|pictures} behind {0|it|them} {0|is|are} damaged.": "{0} 个缩略图被保留：它们对应的图片已损坏。",
+  "An export is still running. Installing stops it: the files it has saved stay, the others are not made.": "仍有导出在进行。安装会中断导出：已保存的文件会保留，其余的不会生成。",
+  "An export is still running. Quitting stops it: the files it has saved stay, the others are not made.": "仍有导出在进行。退出会中断导出：已保存的文件会保留，其余的不会生成。",
+  "An export is still running. Wait until it ends.": "仍有导出在进行，请等待其结束。"
  }
 }

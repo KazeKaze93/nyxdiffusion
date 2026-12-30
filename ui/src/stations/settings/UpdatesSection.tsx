@@ -134,6 +134,7 @@ export function UpdatesSection() {
               {view.password && <p className="text-xs">{t('Linux will ask for the administrator’s password.')}</p>}
               {view.found.packages && <p className="text-xs">{t('Its first start may also download new Python packages, about 3 GB. If they do not arrive, NyxDiffusion goes on with the ones it has.')}</p>}
               {view.downloading && <p className="text-xs text-destructive">{t('A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped.')}</p>}
+              {view.exporting && <p className="text-xs text-destructive">{t('An export is still running. Installing stops it: the files it has saved stay, the others are not made.')}</p>}
               {busy && <p className="text-xs text-destructive">{t('A job is still running. Installing stops it, and what it has not made yet is lost.')}</p>}
               <div className="flex gap-2">
                 <Button className="h-8 w-fit" onClick={() => { setAsking(false); void askUpdate('update_install') }}>

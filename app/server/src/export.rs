@@ -841,17 +841,21 @@ impl Run {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Exports {
     runs: Mutex<Vec<Run>>,
 }
 
 impl Exports {
-    /// The runs of this start, and the folder their files wait in for the browser: what an earlier
-    /// start left there is no run's any more.
-    pub fn fresh(tmp: &Path) -> Exports {
+    /// The folder their files wait in for the browser, emptied at a start: what an earlier one left
+    /// there is no run's any more.
+    pub fn empty(&self, tmp: &Path) {
         let _ = std::fs::remove_dir_all(tmp);
-        Exports::default()
+    }
+
+    /// The ids of those that run: what is cut when the program ends.
+    pub fn going(&self) -> Vec<String> {
+        self.with(|runs| runs.iter().filter(|run| run.state == "running").map(|run| run.id.clone()).collect())
     }
 
     fn with<T>(&self, work: impl FnOnce(&mut Vec<Run>) -> T) -> T {
@@ -1138,7 +1142,7 @@ mod tests {
         assert_eq!((none.state.as_str(), none.why.as_str()), ("failed", "None of the pictures could be read."));
         assert!(!folder.join("tmp").join("none.zip").exists());
         // [EXPORT-002] What an earlier start left for the browser goes with the next one.
-        drop(Exports::fresh(&folder.join("tmp")));
+        Exports::default().empty(&folder.join("tmp"));
         assert!(!folder.join("tmp").exists());
         let _ = std::fs::remove_dir_all(folder);
     }
@@ -1328,9 +1332,11 @@ mod tests {
         let exports = Exports::default();
         let done = |id: &str| exports.update(id, |run| run.state = "done".into());
         exports.start("long", 1, None);
+        assert_eq!(exports.going(), ["long"]);
         exports.start("first", 1, None);
         exports.update("first", |run| run.file = Some(file.clone()));
         done("first");
+        assert_eq!(exports.going(), ["long"], "[SAFE-018] not one that ended");
         for n in 0..8 {
             exports.start(&format!("r{n}"), 1, None);
             done(&format!("r{n}"));
