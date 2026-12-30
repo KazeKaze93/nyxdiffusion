@@ -5776,7 +5776,7 @@
   "The merge was stopped before it was saved.": "",
   "The middle block: the whole picture at its smallest": "",
   "The model {0} cannot use a reference for {1}: remove it.": "",
-  "The model {0} could not draw with the text encoder {1} and the VAE {2}: one of them does not fit it. Choose another under the model (ComfyUI: {3}).": "",
+  "The model {0} could not draw with the text encoder {1} and the VAE {2}: one of them, or a LoRA of the prompt, does not fit it. Choose another under the model (ComfyUI: {3}).": "",
   "The model {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Choose FLUX.1 dev, schnell or Krea dev.": "",
   "The model {0} is a {1} model: such models are not supported yet.": "",
   "The model {0} is a GGUF one: it needs the GGUF loader, installed from the form.": "",

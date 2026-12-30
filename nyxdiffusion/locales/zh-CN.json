@@ -7124,7 +7124,7 @@
   "The one in the file": "文件自带",
   "The text encoder {0} does not fit the model {1}: ComfyUI reads its prompt with \"{2}\". Choose another one under the model.": "文本编码器 {0} 与模型 {1} 不匹配：ComfyUI 用“{2}”读取它的提示词。请在模型下方另选一个。",
   "The VAE {0} does not fit the model {1}: its latent has {2} channels, the model's {3}. Choose another one under the model.": "VAE {0} 与模型 {1} 不匹配：它的潜空间有 {2} 个通道，模型的是 {3} 个。请在模型下方另选一个。",
-  "The model {0} could not draw with the text encoder {1} and the VAE {2}: one of them does not fit it. Choose another under the model (ComfyUI: {3}).": "模型 {0} 无法用文本编码器 {1} 和 VAE {2} 出图：其中一个不匹配。请在模型下方另选一个（ComfyUI：{3}）。",
+  "The model {0} could not draw with the text encoder {1} and the VAE {2}: one of them, or a LoRA of the prompt, does not fit it. Choose another under the model (ComfyUI: {3}).": "模型 {0} 无法用文本编码器 {1} 和 VAE {2} 出图：其中一个或提示词中的某个 LoRA 不匹配。请在模型下方另选一个（ComfyUI：{3}）。",
   "Not tried here": "这里未试过",
   "NyxDiffusion was not tried with {0} models. ComfyUI knows them, so a picture model of this family can make pictures from a prompt. It needs its text encoder and VAE.": "NyxDiffusion 未试过 {0} 模型。ComfyUI 认得它们，因此该系列的图片模型可以按提示词出图。它需要自己的文本编码器和 VAE。",
   "ControlNet was not tried with this model.": "这里没有用此模型试过 ControlNet。",

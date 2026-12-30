@@ -7124,7 +7124,7 @@
   "The one in the file": "Из самого файла",
   "The text encoder {0} does not fit the model {1}: ComfyUI reads its prompt with \"{2}\". Choose another one under the model.": "Энкодер текста {0} не подходит к модели {1}: ComfyUI читает её промпт через «{2}». Выберите другой под моделью.",
   "The VAE {0} does not fit the model {1}: its latent has {2} channels, the model's {3}. Choose another one under the model.": "VAE {0} не подходит к модели {1}: каналов в его латенте {2}, а у модели {3}. Выберите другой под моделью.",
-  "The model {0} could not draw with the text encoder {1} and the VAE {2}: one of them does not fit it. Choose another under the model (ComfyUI: {3}).": "Модель {0} не смогла рисовать с энкодером текста {1} и VAE {2}: что-то из них не подходит. Выберите другой файл под моделью (ComfyUI: {3}).",
+  "The model {0} could not draw with the text encoder {1} and the VAE {2}: one of them, or a LoRA of the prompt, does not fit it. Choose another under the model (ComfyUI: {3}).": "Модель {0} не смогла рисовать с энкодером текста {1} и VAE {2}: не подходит что-то из них или LoRA из промпта. Выберите другой файл под моделью (ComfyUI: {3}).",
   "Not tried here": "Здесь не проверено",
   "NyxDiffusion was not tried with {0} models. ComfyUI knows them, so a picture model of this family can make pictures from a prompt. It needs its text encoder and VAE.": "NyxDiffusion не проверяли с моделями {0}. ComfyUI их знает, поэтому модель этого семейства может рисовать по промпту. Ей нужны её энкодер текста и VAE.",
   "ControlNet was not tried with this model.": "ControlNet с этой моделью не проверяли.",

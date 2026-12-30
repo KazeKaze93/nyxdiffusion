@@ -197,6 +197,21 @@ class CoreTest(Folder):
         self.assertFalse(others.changes_something({"transformer.x.attn.to_q.lora_A.weight": 4}, known))
         self.assertFalse(others.changes_something({}, known))
 
+    def test_the_three_layers_of_attention_are_joined_into_the_one_of_the_model(self):
+        """Keys and values narrower than the queries, as Lumina 2's are: ComfyUI's own map cut them out of the wrong rows."""
+        import torch
+        wide = {"q": 6, "k": 2, "v": 2}
+        parts = dict((one, (torch.randn(4, 6), torch.randn(rows, 4))) for one, rows in wide.items())
+        state = {"transformer.layers.0.attn.to_k.alpha": torch.tensor(2.0), "transformer.layers.1.attn.to_q.lora_A.weight": torch.ones(4, 6)}
+        for one, (down, up) in parts.items():
+            state["transformer.layers.0.attn.to_%s.lora_A.weight" % one], state["transformer.layers.0.attn.to_%s.lora_B.weight" % one] = down, up
+        made = others.lora_names_for(state, {"diffusion_model.layers.0.attention.qkv": "qkv", "diffusion_model.layers.1.attention.qkv": "qkv"})
+        self.assertEqual(sorted(made), ["diffusion_model.layers.0.attention.qkv.lora_A.weight", "diffusion_model.layers.0.attention.qkv.lora_B.weight",
+                                        "transformer.layers.1.attn.to_q.lora_A.weight"])  # one without its other two stays as it is
+        added = made["diffusion_model.layers.0.attention.qkv.lora_B.weight"] @ made["diffusion_model.layers.0.attention.qkv.lora_A.weight"]
+        asked = torch.cat([parts["q"][1] @ parts["q"][0], parts["k"][1] @ parts["k"][0] * 0.5, parts["v"][1] @ parts["v"][0]])
+        self.assertTrue(torch.allclose(added, asked, atol=1e-5))
+
     def test_a_lora_that_changes_nothing_is_refused_with_such_a_model_alone(self):
         core = types.SimpleNamespace(model_lora_keys_unet=lambda model, keys: {"diffusion_model.a": "a"})
         utils = types.SimpleNamespace(load_torch_file=lambda path, safe_load=True: {"diffusion_model.z.lora_A.weight": 1})

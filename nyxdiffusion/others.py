@@ -302,12 +302,37 @@ def vae_for(about, files):
 def lora_names_for(state, key_map):
     # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
     """A LoRA with its layers under the names the core knows (`key_map`): Lumina 2's come from diffusers, which
-    says `attn` where the core says `attention`. Names the core knows as they are stay."""
+    says `attn` where the core says `attention`. Its three layers of attention are one in the core, whose own map
+    takes them for equally wide, which Lumina 2's are not: they are joined here. Names the core knows stay."""
+    state = _joined(state, key_map)
+
     def named(key):
         other = key.replace(".attn.", ".attention.")
         return other if not _layer_of(key, key_map) and _layer_of(other, key_map) else key
 
     return dict((named(key), value) for key, value in state.items())
+
+
+def _joined(state, key_map):
+    # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
+    """The parts of a LoRA for to_q, to_k and to_v as one part for the layer `attention.qkv` of the model: beside
+    each other in rank, each in the rows of its own."""
+    import torch
+
+    left = dict(state)
+    for key in state:
+        found = re.match(r"(?:transformer\.|diffusion_model\.)?(.+)\.attn\.to_q\.lora_A\.weight$", key)
+        whole = "diffusion_model.%s.attention.qkv" % found.group(1) if found else ""
+        layers = [key.replace(".to_q.lora_A.weight", ".to_%s" % one) for one in "qkv"]
+        if whole not in key_map or not all(layer + side in state for layer in layers for side in (".lora_A.weight", ".lora_B.weight")):
+            continue
+        downs, ups = [], []
+        for layer in layers:
+            down, up, alpha = left.pop(layer + ".lora_A.weight"), left.pop(layer + ".lora_B.weight"), left.pop(layer + ".alpha", None)
+            downs.append(down)
+            ups.append(up if alpha is None else up * (float(alpha) / down.shape[0]))
+        left[whole + ".lora_A.weight"], left[whole + ".lora_B.weight"] = torch.cat(downs), torch.block_diag(*ups)
+    return left
 
 
 def _layer_of(key, key_map):
