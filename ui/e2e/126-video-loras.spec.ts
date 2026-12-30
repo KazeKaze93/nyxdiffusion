@@ -179,7 +179,7 @@ for (const [code, back, says] of [
     await page.setViewportSize({ width: 1000, height: 700 })
     await page.addInitScript(([code, model]) => {
       localStorage.setItem('nyxdiffusion.language', code)
-      localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'video' }))
+      sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'video' }))
       localStorage.setItem('nyxdiffusion.video.form', JSON.stringify({ model, prompt: 'a street <lora:alone_high_noise:1> <lora:rain for wan:0.6>' }))
     }, [code, PAIR])
     for (const scheme of ['dark', 'light'] as const) {

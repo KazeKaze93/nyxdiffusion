@@ -230,7 +230,7 @@ test('something kept is heard', async ({ page, request }) => {
   expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
   await listen(page)
   await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.sounds', JSON.stringify({ on: true, volume: 0.5 }))`)
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
   await open(page)
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Relight', exact: true }).click()
   await page.getByRole('complementary', { name: 'Relight' }).getByRole('button', { name: 'Sunset' }).click()

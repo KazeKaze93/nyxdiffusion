@@ -257,7 +257,7 @@ for (const [code, make, says] of [
   test(`[VIDEO-036] the file of a pair that vanished is named: ${code}`, async ({ page }) => {
     await page.addInitScript((code) => {
       localStorage.setItem('nyxdiffusion.language', code)
-      localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'video' }))
+      sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'video' }))
       localStorage.setItem('nyxdiffusion.video.form', JSON.stringify({ model: 'fake-wan-t2v.safetensors', prompt: 'a boat' }))
     }, code)
     await page.route((url) => url.pathname.endsWith('/nyxdiffusion/video'), (route) => route.fulfill({
