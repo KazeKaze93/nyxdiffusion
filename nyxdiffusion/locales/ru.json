@@ -3947,7 +3947,6 @@
   "The current step could not be detected, so a LoRA's weight over the steps cannot be set.": "Не удалось определить шаг прохода, поэтому вес LoRA по шагам задать нельзя.",
   "The text fits the area like a speech bubble; the fill setting decides whether to paint a bubble first.": "Текст вписывается в область как в облачко. От заливки зависит, будет ли сначала нарисовано облачко.",
   "The two checkpoints are the same: there is no difference to extract.": "Оба чекпоинта одинаковые: извлекать нечего.",
-  "The two sets of Wan share a text encoder and a VAE, which are downloaded once.": "У двух наборов Wan общие текстовый энкодер и VAE, они скачиваются один раз.",
   "Only the upscaler runs, without a model pass: it takes seconds and preserves the picture. Details still run.": "Работает только апскейлер, без повторного прохода модели: несколько секунд, содержимое картинки сохраняется. Обработка деталей всё равно применяется.",
   "Save the current setup as files to reuse or share": "Настройки работы сохраняются в файлах для повторного использования и передачи другим",
   "There are no pictures in the tray.": "В работе нет картинок.",
@@ -7057,6 +7056,10 @@
   "This way of following a video is not available here.": "Так повторять видео здесь нельзя.",
   "Video to follow": "Какое видео повторить",
   "What to follow": "Что повторять",
-  "Who or what is in the video": "Кто или что в видео"
+  "Who or what is in the video": "Кто или что в видео",
+  "Video that follows a video": "Видео вслед за другим видео",
+  "Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or puts a person or thing from a picture into a new one.": "Маленькая Wan VACE 2.1: повторяет позы, глубину или контуры другого видео либо переносит человека или предмет с картинки в новое.",
+  "Describe the whole scene in plain words, also what stays as it is in the video it follows.": "Опишите обычными словами всю сцену, в том числе то, что остаётся как в исходном видео.",
+  "The sets of Wan share a text encoder and a VAE, which are downloaded once.": "У наборов Wan общие текстовый энкодер и VAE, они скачиваются один раз."
  }
 }

@@ -3947,7 +3947,6 @@
   "The current step could not be detected, so a LoRA's weight over the steps cannot be set.": "无法得知本次处理的步数，因此无法设置 LoRA 随步数变化的权重。",
   "The text fits the area like a speech bubble; the fill setting decides whether to paint a bubble first.": "文字像放进气泡一样排进区域；由填充决定是否先画气泡。",
   "The two checkpoints are the same: there is no difference to extract.": "两个大模型相同：没有可提取的差异。",
-  "The two sets of Wan share a text encoder and a VAE, which are downloaded once.": "两个 Wan 套件共用文本编码器和 VAE，只需下载一次。",
   "Only the upscaler runs, without a model pass: it takes seconds and preserves the picture. Details still run.": "只使用放大算法，不再执行扩散模型重绘。几秒即可完成，图片内容不变，细节处理仍然生效。",
   "Save the current setup as files to reuse or share": "把工作方式保存为文件：可重复使用，也可分享给别人",
   "There are no pictures in the tray.": "工作区中没有图片。",
@@ -7057,6 +7056,10 @@
   "This way of following a video is not available here.": "此处无法以这种方式跟随视频。",
   "Video to follow": "要跟随的视频",
   "What to follow": "跟随什么",
-  "Who or what is in the video": "视频中的人或物"
+  "Who or what is in the video": "视频中的人或物",
+  "Video that follows a video": "跟随另一段视频",
+  "Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or puts a person or thing from a picture into a new one.": "小型 Wan VACE 2.1：复现另一段视频的姿势、深度或轮廓，或把图片中的人或物放进新视频。",
+  "Describe the whole scene in plain words, also what stays as it is in the video it follows.": "用平常的文字描述整个场景，包括与所跟随的视频保持一致的部分。",
+  "The sets of Wan share a text encoder and a VAE, which are downloaded once.": "Wan 的各套文件共用一个文本编码器和一个 VAE，只需下载一次。"
  }
 }
