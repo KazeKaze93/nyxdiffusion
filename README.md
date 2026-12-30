@@ -4,9 +4,11 @@
 
 **[Download](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)** · [Wiki](https://github.com/KazeKaze93/nyxdiffusion/wiki) · **[Roadmap](ROADMAP.md)** · [Discussions](https://github.com/KazeKaze93/nyxdiffusion/discussions)
 
-**An interface for image generation built around the path of a picture, not around a node graph.**
+**A free, open source desktop app that makes pictures on your own computer, and also video, sound and 3D models.**
 
-Generate cheap drafts, pick the best, and spend the expensive passes only on those: Hires fix and detailers, fixing what the model got wrong, colour grading, lettering. The whole way of working can be kept as a recipe and handed to someone else.
+Generate a batch of quick drafts, pick the best, and enlarge, retouch or letter only those. There is no node graph and no Python to install, and the models you have for ComfyUI, Forge or A1111 stay where they are.
+
+Start here: [your first picture](https://github.com/KazeKaze93/nyxdiffusion/wiki/First-picture) · [coming from A1111, Forge or reForge](https://github.com/KazeKaze93/nyxdiffusion/wiki/Coming-from-A1111-Forge-reForge) · [coming from ComfyUI](https://github.com/KazeKaze93/nyxdiffusion/wiki/Coming-from-ComfyUI)
 
 It is a desktop app for Windows with an engine of its own: a pinned copy of ComfyUI's core run as a library, with no node graph and no node packs.
 
@@ -70,7 +72,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Audio** | Sounds and songs from text: Stable Audio Open, ACE-Step 1.5, ACE Music V1 Flash. Speech in a ready voice or in the voice of a recording, by VoxCPM2, Qwen3-TTS, OmniVoice, Supertonic 3 and more. |
 | **3D** | A model of an object from one picture: Hunyuan 3D 2.1 and TRELLIS.2, saved as `.glb`. |
 | **X/Y/Z plot** | Up to three axes on one seed, shown as a table, zoomed together, saved as one PNG with its headings. |
-| **Library, recipes, statistics** | Every picture kept, found by prompt, styles, model and date; a whole setup as one `.nyxd.json` file; which styles and settings get picked and which never do. |
+| **Library, recipes, statistics** | Every picture you picked is kept, and found by prompt, styles, model and date; a whole setup as one `.nyxd.json` file; which styles and settings get picked and which never do. |
 | **Catalog** | Models found on Civitai and Hugging Face, downloaded into the right folder and kept up to date; draft posts to Civitai. |
 | **Merge** | Checkpoints merged by blocks, LoRAs baked in, a LoRA extracted; compared on one seed before anything is saved. |
 | **Add-ons, themes, languages** | Style packs, LUTs, fonts, tools, stations, layouts, themes and translations made by others, from a `.zip`, without a restart. |
@@ -92,7 +94,7 @@ It is meant for any model family the engine can put together, not for one kind o
 
 ## Install
 
-NyxDiffusion is a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.50.0) and runs it as a library in a process of its own: no node graph, no node packs, the same pixels as ComfyUI gives for the same seed. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. The installer is on the [releases page](https://github.com/KazeKaze93/nyxdiffusion/releases/latest). It is not signed for Windows, so SmartScreen may warn at the first start: `More info`, then `Run anyway`.
+NyxDiffusion is a program of its own, in its own window. It brings its own copy of ComfyUI's core (0.50.0) and runs it as a library in a process of its own: no node graph, no node packs. On Windows it installs with `NyxDiffusion_<version>_x64-setup.exe`, without administrator rights, and starts from the Start menu or the desktop. The installer is on the [releases page](https://github.com/KazeKaze93/nyxdiffusion/releases/latest). It is not signed for Windows, so SmartScreen may warn at the first start. [Check the file](https://github.com/KazeKaze93/nyxdiffusion/wiki/Install-on-Windows) against `SHA256SUMS` on the same page; if it matches, `More info`, then `Run anyway`.
 
 On the first start it shows one screen, a picture beside a short form (the night picture with the dark look, the same scene in the morning with the light one), each choice filled in with what it finds on the machine:
 
@@ -111,10 +113,14 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 ## Quick start
 
 1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up. It opens on Generate; `Opens on` in Settings › Appearance chooses another station or the last one open.
-2. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`. On another station, one notice says when all of it is ready and leads there.
-3. Click the ones worth keeping. They go to the tray at the bottom and stay there, also after a restart.
-4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The draft leaves the tray, and the result stands in its place under `Results`, marked `Hires fix`; click it to put it into the tray again.
-5. Point at a picture, in the tray or under `Results`, and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
+2. No model yet? Press `Choose a model` on `Generate`. DreamShaper 8 is the smallest (2 GB) and runs on nearly any card; the others draw better and need more video memory. If you have models, the first screen asked for their folder.
+3. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`. On another station, one notice says when all of it is ready and leads there.
+4. Click the ones worth keeping. They go to the tray at the bottom and stay there, also after a restart. Drafts you did not pick are deleted in time, see [Results](#results).
+5. To save one, point at it and press `Download`: a PNG with its prompt and settings lands in your Downloads folder. `Export…` in the large view (a double click) can leave those out.
+6. To make them larger, press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The draft leaves the tray, and the result stands in its place under `Results`, marked `Hires fix`; click it to put it into the tray again.
+7. Point at a picture, in the tray or under `Results`, and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
+
+With no model at all, `Generate` offers five to start with, for anime, for photos, for detail and lettering, for editing by words and for weaker video cards; one button downloads one and fills in its settings. Several can be ticked and downloaded together: a file they share comes once, the whole size and the free space are shown first, and a download that was stopped, or cut by closing the program, goes on from where it was. `About the model` tells the architecture, the size it works at, the video memory, the LoRAs that fit and how to write a prompt for it. The same list is in the Catalog, under `Where to start`.
 
 `Ctrl+K` from any place opens quick find: a few letters of a station, a tool of `Fix`, an action or a setting, and Enter goes there.
 
@@ -354,8 +360,6 @@ Send a picked picture to `Fix` from the tray. The tools stand at the left in fou
 | **Motion** | A looping video from the still, with no video model: a camera move by depth, painted flow, particles, light, blinking eyes. |
 | **Puppet warp** | Pins that bend a part of the picture, for a pose or a loop. |
 | **LivePortrait** | The face follows the face of a video. |
-
-With no model at all, `Generate` offers five to start with, for anime, for photos, for detail and lettering, for editing by words and for weaker video cards; one button downloads one and fills in its settings. Several can be ticked and downloaded together: a file they share comes once, the whole size and the free space are shown first, and a download that was stopped, or cut by closing the program, goes on from where it was. `About the model` tells the architecture, the size it works at, the video memory, the LoRAs that fit and how to write a prompt for it. The same list is in the Catalog, under `Where to start`.
 
 A tool whose model is missing offers to install it: the size, the licence, the files checked, no restart. Every such set is also in `Settings` › `Optional models`.
 
