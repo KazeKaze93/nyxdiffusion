@@ -763,6 +763,8 @@ export interface Options {
     families?: Record<string, string>
     /** What of a unit's settings a model cannot do. */
     without?: Record<string, ('mask' | 'steps')[]>
+    /** Where a new unit starts for the models of a base, when not at `defaults`. */
+    starts?: Record<string, { weight?: number; end?: number }>
     max: number
     defaults: { weight: number; start: number; end: number; resolution: number; mode: GuideMode }
     limits: Record<'weight' | 'start' | 'end' | 'resolution', [number, number]>

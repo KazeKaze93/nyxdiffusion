@@ -99,3 +99,19 @@ test('[CN-019] a control LoRA has no mask and no steps, and lets go of those set
   await expect(page.getByRole('button', { name: 'Choose a mask' })).toHaveCount(0)
   await expect(page.getByText('Starting and ending step')).toHaveCount(0)
 })
+
+test('[CN-020] a new unit starts where the makers of the family files say', async ({ page }) => {
+  await stand(page, 'flux1')
+  await page.route(/\/nyxdiffusion\/options(\?|$)/, async (route) => {
+    const answer = await route.fetch()
+    const options = await answer.json()
+    expect(options.controls.starts['FLUX.1']).toEqual({ weight: 0.7, end: 0.8 }) // the server's own word
+    options.controls = { ...options.controls, types: { edges: { preprocessors: [], models: ['flux-union.safetensors'], modes: ['balanced'] } }, bases: { 'flux-union.safetensors': 'FLUX.1' } }
+    options.modelDefaults = { ...options.modelDefaults, [options.model]: { ...options.modelDefaults?.[options.model], family: 'flux1' } }
+    await route.fulfill({ response: answer, json: options })
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  await add(page)
+  await expect(panel(page)).toContainText('weight 0.70')
+})

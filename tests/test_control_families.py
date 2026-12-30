@@ -154,6 +154,13 @@ class HostTest(Folder):
         with self.assertRaisesRegex(RuntimeError, "acts on the whole picture"):
             host._controlled("model", "p", "n", None, [self.unit("h3.safetensors", mask_image=Image.new("L", (32, 32)))], 32, 32)
 
+    def test_where_a_new_unit_starts_is_within_the_limits(self):
+        for base, start in controls.STARTS.items():
+            self.assertIn(base, controls.FAMILY_BASES.values())
+            for key, value in start.items():
+                self.assertTrue(controls.LIMITS[key][0] <= value <= controls.LIMITS[key][1], (base, key))
+                self.assertNotEqual(value, controls.DEFAULTS[key])
+
     def test_lines_are_given_dark_to_the_file_taught_so(self):
         host, _ = self.host("anima")
         for name in ("anima-lllite-lineart-1.safetensors", "anima-lllite-any-test-like-v2.safetensors"):

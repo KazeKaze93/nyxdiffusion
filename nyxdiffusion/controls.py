@@ -47,6 +47,9 @@ UNION_WORDS = ("union", "promax")
 
 # The families of models that have ControlNets of their own, and the name those are told by
 # (model_index.control_family). The others have none: nothing was published for them.
+# Where a new unit starts for the models of a base, where its makers say otherwise than DEFAULTS. At weight 1 to the
+# end FLUX.1 keeps the lines and forgets the prompt (tried with Union Pro 2.0).
+STARTS = {"FLUX.1": {"weight": 0.7, "end": 0.8}}  # type: Dict[str, Dict[str, float]]
 FAMILY_BASES = {"anima": "Anima", "zimage": "Z-Image", "flux1": "FLUX.1", "flux1schnell": "FLUX.1", "qwenimage": "Qwen-Image",
                 "qwenimage21": "Qwen-Image 2.1", "h3image": "MiniMax H3 Image", "mossimage": "MOSS-Image"}
 # The control LoRAs of MOSS-Image, which read the guide as a reference picture: told by their names, as
