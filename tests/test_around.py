@@ -80,7 +80,7 @@ class OfferedTest(unittest.TestCase):
         from nyxdiffusion import comfy
 
         bases = {"xl.safetensors": "SDXL", "old.safetensors": "SD 1.5", "odd.safetensors": "", PROMAX: "SDXL"}
-        families = {"klein.safetensors": "flux2klein", "turbo.safetensors": "zimage", "qwen.safetensors": "qwenimage"}
+        families = {"klein.safetensors": "flux2klein", "turbo.safetensors": "zimage", "qwen.safetensors": "qwenimage21"}
 
         class Host(comfy.ComfyHost):
             net = PROMAX

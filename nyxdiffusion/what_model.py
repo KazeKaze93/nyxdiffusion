@@ -24,7 +24,7 @@ NOT_HERE = [
     ("OmniGen2", ("time_caption_embed.timestep_embedder.linear_1.bias",), ("double_stream_layers.0.img_instruct_attn.processor.img_to_q.weight",)),
     ("CogVideoX", ("blocks.0.norm1.linear.weight", "blocks.0.attn1.to_q.weight"), ("img_in.weight",)),
     ("Lumina 2", ("cap_embedder.1.weight", "noise_refiner.0.attention.k_norm.weight"), ()),
-    ("Qwen-Image", ("txt_norm.weight", "img_in.weight", "transformer_blocks.0.img_mod.1.weight"), ()),
+    ("Qwen-Image-Layered", ("txt_norm.weight", "img_in.weight", "time_text_embed.addition_t_embedding.weight"), ()),
 ]
 # Text encoders and VAEs by themselves: only the plainest signs of each.
 ENCODERS = ("encoder.block.0.layer.0.SelfAttention.k.weight", "model.layers.0.self_attn.q_proj.weight", "text_model.encoder.layers.0.self_attn.k_proj.weight")
