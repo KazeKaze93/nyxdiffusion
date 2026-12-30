@@ -212,8 +212,11 @@ test('[LIB-036] all found are selected and go a part at a time: how far it is, S
   const drafts = Array.from({ length: 1000 }, (_, at) => `p${at}`)
   await page.route('**/nyxdiffusion/library/search', async (route) => {
     if (route.request().postDataJSON().ids) return route.fulfill({ json: { ids: drafts, drafts, imported: [3], total: 1000 } })
-    const answer = await route.fetch()
-    return route.fulfill({ json: { ...(await answer.json()), total: 1000 } })
+    // The thousand has further pages: with one that ends sooner the page counts what there is, and says that.
+    const { offset = 0, ...first } = route.request().postDataJSON()
+    const answer = await (await route.fetch({ postData: first })).json()
+    const shown = answer.pictures.map((one: { id: string }) => (offset ? { ...one, id: `${one.id}-${offset}` } : one))
+    return route.fulfill({ json: { ...answer, pictures: shown, total: 1000 } })
   })
   const sent: { ids: string[]; sure?: boolean; undo?: string; look?: boolean }[] = []
   let go: (() => void) | null = null
