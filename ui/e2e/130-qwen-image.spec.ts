@@ -40,7 +40,7 @@ test('[MODEL-169] Qwen-Image is called by its name where it cannot follow a refe
   await goTo(page, 'Generate')
   await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^Reference images/ }).click()
   await expect(page.getByText('This model cannot follow reference images.')).toBeVisible()
-  await expect(page.getByText('not with Qwen-Image')).toBeVisible()
+  await expect(page.getByTitle(/^No ControlNet model for Qwen-Image is installed\./).first()).toBeVisible()
   await expect(page.getByText(/qwenimage/)).toHaveCount(0)
 })
 

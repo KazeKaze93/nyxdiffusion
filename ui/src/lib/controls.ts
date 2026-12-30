@@ -21,15 +21,41 @@ export const KINDS: Record<string, { name: string; line: string }> = {
 
 export const kindName = (type: string) => KINDS[type]?.name ?? type
 
-/** Whether a ControlNet model goes with a checkpoint of `base`: yes, too, where either is not known. */
-export const goesWith = (model: string, base: string, bases?: Record<string, string>) => !base || !bases?.[model] || bases[model] === base
+type Controls = Options['controls']
+
+/** Whether `base` is that of a family of its own (Z-Image, FLUX.1), whose ControlNets are told by what is in their files. */
+const ofFamily = (base: string, controls: Controls) => Object.values(controls?.families ?? {}).includes(base)
+
+/** Whether a ControlNet model goes with a checkpoint of `base`: yes, too, where either is not known,
+ * but for a family of its own, which takes no file that is not known to be made for it. */
+export const goesWith = (model: string, base: string, controls: Controls) =>
+  !base || (controls?.bases?.[model] ?? (ofFamily(base, controls) ? '' : base)) === base
 
 /** The first model of a kind that goes with the checkpoint; none of them does: the first. */
-export const modelOfKind = (models: string[], base: string, bases?: Record<string, string>) => models.find((model) => goesWith(model, base, bases)) ?? models[0] ?? ''
+export const modelOfKind = (models: string[], base: string, controls: Controls) => models.find((model) => goesWith(model, base, controls)) ?? models[0] ?? ''
+
+/** The kinds to choose from with a checkpoint of `base`: for a family of its own only those a file made for it knows. */
+export const kindsFor = (base: string, controls: Controls) =>
+  Object.keys(controls?.types ?? {}).filter((type) => !ofFamily(base, controls) || controls!.types[type].models.some((model) => goesWith(model, base, controls)))
+
+/** Whether a model of `family` ('' for SD and SDXL) can be led by a ControlNet that is installed here. */
+export const canControl = (family: string, controls: Controls) =>
+  family ? !!controls?.families?.[family] && kindsFor(controls.families[family], controls).length > 0 : Object.keys(controls?.types ?? {}).length > 0
+
+/** Whether a unit's model can act in a part of the picture (`mask`) or of the steps (`steps`). */
+export const canDo = (model: string, what: 'mask' | 'steps', controls: Controls) => !controls?.without?.[model]?.includes(what)
+
+/** What a unit must let go of when it is given `model`: the mask or the steps that one cannot do. */
+export const letGo = (model: string, controls: Controls) => ({
+  ...(canDo(model, 'mask', controls) ? {} : { mask: undefined }),
+  ...(canDo(model, 'steps', controls) ? {} : { start: 0, end: 1 }),
+})
 
 /** What stands in the way of the chosen ControlNets on this checkpoint, or ''. */
-export function basesBlock(guides: { model: string }[] | undefined, base: string, controls: Options['controls']): string {
-  const at = (guides ?? []).findIndex((guide) => !goesWith(guide.model, base, controls?.bases))
+export function basesBlock(guides: { model: string }[] | undefined, base: string, controls: Controls): string {
+  const at = (guides ?? []).findIndex((guide) => !goesWith(guide.model, base, controls))
   if (at < 0) return ''
-  return t('ControlNet {0}: its model is for {1}, the checkpoint is {2}. Choose another ControlNet model.', at + 1, controls!.bases![guides![at].model], base)
+  const made = controls?.bases?.[guides![at].model]
+  if (!made) return t('ControlNet {0}: its model is not one for {1}. Choose another ControlNet model.', at + 1, base)
+  return t('ControlNet {0}: its model is for {1}, the checkpoint is {2}. Choose another ControlNet model.', at + 1, made, base)
 }
