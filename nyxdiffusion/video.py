@@ -357,6 +357,8 @@ def paired(names):
 LORA_HALVES = (HALF, HALF_WORD, re.compile(r"(?<=[a-z0-9])(High|Low)()(?![a-z])"), re.compile(r"(?<![A-Za-z])(HN|LN|H|L)()(?![A-Za-z])", re.IGNORECASE))
 # "Wan2.2 high quality": no half.
 HIGH_WHAT = re.compile(r"(high|low)[ _.-]*(quality|res|def|detail|contrast|speed|poly|key|angle|light|motion|vram)", re.IGNORECASE)
+# How long a file was trained, at the end of its name: the halves of a pair may differ in it.
+TRAINED = re.compile(r"[ _.-]+(?:e|ep|epoch|steps?)?[ _.-]*\d+(?=(?:\.safetensors)?$)", re.IGNORECASE)
 OTHER_WORD = {"high": "low", "low": "high", "h": "l", "l": "h", "hn": "ln", "ln": "hn"}
 
 
@@ -364,10 +366,14 @@ def lora_halves(names, files=None):
     # type: (Iterable[str], Optional[Mapping[str, str]]) -> Dict[str, Dict[str, str]]
     """Of the names LoRAs are called by, those of one half of a pair for Wan 2.2 14B: {name: {"half":
     "high" or "low", "other": the name of the other file, "missing": what it would be called when it is
-    not here}}. `files`: lora_names.shared(), the paths of those that share a file's name."""
+    not here}}. `files`: lora_names.shared(), the paths of those that share a file's name. Halves trained
+    for different times (style_high_20, style_low_30) are a pair where there is one of each alone."""
     names = list(names)
     paths = dict((name, (files or {}).get(name, name).replace("\\", "/")) for name in names)
     here = dict((path.lower(), name) for name, path in paths.items())
+    alike = {}  # type: Dict[str, List[str]]
+    for path, name in here.items():
+        alike.setdefault(TRAINED.sub("", path), []).append(name)
 
     def swapped(one):
         word = OTHER_WORD[one.group(1).lower()]
@@ -381,6 +387,9 @@ def lora_halves(names, files=None):
                 continue
             missing = way.sub(swapped, path)
             other = here.get(missing.lower())
+            if other is None and not HIGH_WHAT.search(path) and len(alike[TRAINED.sub("", path.lower())]) == 1:
+                near = alike.get(TRAINED.sub("", missing.lower()), [])
+                other = near[0] if len(near) == 1 else None
             if other is None and way is not HALF and not (way is HALF_WORD and WAN22.search(path) and not HIGH_WHAT.search(path)):
                 continue
             about = {"half": "high" if said.pop() == "h" else "low"}
