@@ -137,12 +137,14 @@ class FamiliesTest(unittest.TestCase):
 
     def test_wan_models_not_made_with_yet_are_not_taken_for_another(self):
         """[VIDEO-034] Wan VACE was offered as Wan 2.1 from words."""
-        vace = {"vace_patch_embedding__weight": [1536, 96, 1, 2, 2]}
-        self.assertIsNone(video.family_of_names(wan(1536, 16, **vace)))
-        self.assertIsNone(video.family_of_names(dict(("model.diffusion_model." + name, one) for name, one in wan(5120, 16, **vace).items())))
+        vace = {"vace_patch_embedding__weight": [5120, 96, 1, 2, 2]}
+        humo = {"audio_proj__audio_proj_glob_1__layer__bias": [512]}
+        self.assertIsNone(video.family_of_names(wan(1536, 16, **humo)))
+        self.assertIsNone(video.family_of_names(dict(("model.diffusion_model." + name, one) for name, one in wan(5120, 16, **humo).items())))
         for name, header, called in (
-                ("wan2.1_vace_14B_fp16.safetensors", wan(5120, 16, **vace), "Wan VACE"),
-                ("wan2.2_vace_high_noise_14B.safetensors", wan(5120, 16, **vace), "Wan VACE"),
+                ("humo_17B_fp16.safetensors", wan(5120, 16, **humo), "HuMo"),
+                ("wan2.1_vace_14B_fp16.safetensors", wan(5120, 16, **vace), ""),
+                ("wan2.2_vace_high_noise_14B.safetensors", wan(5120, 16, **vace), "Wan 2.2 VACE"),
                 ("Wan2.2-Fun-A14B-InP_high_noise.safetensors", wan(5120, 36), "Wan 2.2 Fun"),
                 ("wan2.2_fun_control_high_noise_14B.safetensors", wan(5120, 52, ref_conv__weight=[5120, 16, 2, 2]), "Wan Fun Control"),
                 ("wan2.1_fun_control_1.3B.safetensors", wan(1536, 48), "Wan Fun Control"),
@@ -217,16 +219,16 @@ class FamiliesTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
 
         class Later(FakeHost):
-            films_later = {"wan2.1_vace_14B.safetensors": "Wan VACE", "wan2.2_t2v_high_noise_14B.safetensors": "Wan 2.2 14B, high noise",
+            films_later = {"humo_17B.safetensors": "HuMo", "wan2.2_t2v_high_noise_14B.safetensors": "Wan 2.2 14B, high noise",
                            "wan_renamed.safetensors": "Wan 2.2 14B"}
 
         works = Works(Later(), root)
         self.assertEqual(works.answer_options()[1]["video"]["later"], [
-            {"name": "wan2.1_vace_14B.safetensors", "is": "Wan VACE"},
+            {"name": "humo_17B.safetensors", "is": "HuMo"},
             {"name": "wan2.2_t2v_high_noise_14B.safetensors", "is": "Wan 2.2 14B, high noise", "missing": "wan2.2_t2v_low_noise_14B.safetensors"},
             {"name": "wan_renamed.safetensors", "is": "Wan 2.2 14B"}])
         for name, said in (
-                ("wan2.1_vace_14B.safetensors", "The model wan2.1_vace_14B.safetensors is a Wan VACE model: such models are not supported yet."),
+                ("humo_17B.safetensors", "The model humo_17B.safetensors is a HuMo model: such models are not supported yet."),
                 ("wan2.2_t2v_high_noise_14B.safetensors", "The other one is missing: wan2.2_t2v_low_noise_14B.safetensors."),
                 ("wan_renamed.safetensors", "its name does not say which")):
             status, body = works.answer_video({"prompt": "x", "model": name})
@@ -1349,7 +1351,7 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(status, 200, answer)
         film = self.wait(works, answer["job"]["id"]).pictures[0]
         for left, missing, half in ((high, low, "high"), (low, high, "low")):
-            here, later = {"h3.safetensors": "minimax_h3"}, {left: "Wan 2.2 14B, %s noise" % half, "vace.safetensors": "Wan VACE"}
+            here, later = {"h3.safetensors": "minimax_h3"}, {left: "Wan 2.2 14B, %s noise" % half, "humo.safetensors": "HuMo"}
             said = "The model %s is one of the two files of Wan 2.2 14B. The other one is missing: %s." % (left, missing)
             self.assertEqual(works.answer_video({"prompt": "x", "model": pair}), (400, {"error": said}))
             self.assertEqual(works.answer_video_finish({"id": film}), (400, {"error": said}))

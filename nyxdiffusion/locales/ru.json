@@ -7034,6 +7034,26 @@
   "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "Апскейлеру видео {0} нужен его декодер relayvsr_flash_vae_x{1}_fp32.safetensors в папке vae.",
   "Video with sound: LTX-2.3": "Видео со звуком: LTX-2.3",
   "LTX-2.3: videos of up to 15 seconds with sound and speech, from words or from a picture. Open to download without an account.": "LTX-2.3: видео до 15 секунд со звуком и речью, по словам или из картинки. Скачивается без учётной записи.",
-  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "Здесь работают: MiniMax H3 со звуком, Wan 2.1, Wan 2.2, LTX-Video, а также LTX-2.3 и LTX-2.5 со звуком."
+  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "Здесь работают: MiniMax H3 со звуком, Wan 2.1, Wan 2.2, LTX-Video, а также LTX-2.3 и LTX-2.5 со звуком.",
+  "Following a pose needs the DWPose files yolox_l.onnx and dw-ll_ucoco_384_bs5.torchscript.pt in the engine's preprocessors folder. Without them, follow the outlines.": "Чтобы повторять позу, нужны файлы DWPose yolox_l.onnx и dw-ll_ucoco_384_bs5.torchscript.pt в папке движка preprocessors. Без них можно повторять контуры.",
+  "Following a video": "По другому видео",
+  "Following the depth needs a Depth Anything V2 file in the engine's preprocessors folder. Without it, follow the outlines.": "Чтобы повторять глубину, нужен файл Depth Anything V2 в папке движка preprocessors. Без него можно повторять контуры.",
+  "Follows": "Повторяет",
+  "For a video that shows poses, depth or outlines already.": "Для видео, на котором уже показаны позы, глубина или контуры.",
+  "No videos here yet. Add one, and the new video repeats its movement.": "Видео пока нет. Добавьте любое, и новое повторит его движение.",
+  "Nobody was detected in {0} of its frames": "Кадров, где никто не найден: {0}",
+  "Nobody was detected in the video to follow. Choose a video with a fully visible person, or follow its depth or outlines.": "В видео, которое нужно повторить, никто не найден. Выберите видео, где человек виден целиком, или повторяйте глубину или контуры.",
+  "Pose and depth need the files of their ControlNet preprocessors.": "Для позы и глубины нужны файлы их препроцессоров ControlNet.",
+  "The drawing stays. The colours and the light come from the prompt.": "Рисунок сохраняется. Цвета и свет берутся из промпта.",
+  "The people move the same way. Their looks and the place come from the prompt.": "Люди двигаются так же. Внешность и место берутся из промпта.",
+  "The place and the movement stay. The surfaces come from the prompt.": "Место и движение сохраняются. Поверхности берутся из промпта.",
+  "The reference picture is no longer in the library.": "Картинки-образца больше нет в библиотеке.",
+  "The video as it is": "Видео как есть",
+  "The video to follow has no frames.": "В видео, которое нужно повторить, нет кадров.",
+  "The video to follow is no longer in the library.": "Видео, которое нужно повторить, больше нет в библиотеке.",
+  "This way of following a video is not available here.": "Так повторять видео здесь нельзя.",
+  "Video to follow": "Какое видео повторить",
+  "What to follow": "Что повторять",
+  "Who or what is in the video": "Кто или что в видео"
  }
 }

@@ -1076,6 +1076,9 @@ export interface Picture {
     skipped?: number
     /** The user's own LoRAs of a film as they were put on: the half one went on alone, and how many of its layers fit where not all did. */
     loras_on?: { name: string; weight: number; files: string[]; half?: 'high' | 'low'; missing?: string; layers?: [number, number] }[]
+    /** What of another film it follows (Wan VACE), and in how many frames of that one nobody was seen. */
+    follow?: FollowWay
+    unseen?: number
     /** The film this one carries on from its end (a draft or its finished version). */
     after?: string
     /** A film enlarged by a video upscaler: from which film, how many times, with which model. */
@@ -1121,6 +1124,9 @@ export interface Picture {
   words?: string
 }
 
+/** What of another film is followed: poses, depth, outlines, or the film as it is, being a control film already. */
+export type FollowWay = 'pose' | 'depth' | 'lines' | 'film'
+
 export interface VideoFamily {
   fps: number
   /** [step, plus]: a film of it has step * k + plus frames (video.py, frames_for). */
@@ -1130,6 +1136,10 @@ export interface VideoFamily {
   lastFrame: boolean
   /** The family moves a picture as the people of a film move (Wan Animate). */
   motion: boolean
+  /** The ways its films can follow another film here (Wan VACE), empty for none. */
+  follow?: FollowWay[]
+  /** It takes a picture of what is to be seen in the film (Wan VACE). */
+  reference?: boolean
   /** The family can make a picture speak a voice here (InfiniteTalk on disk). */
   talk: boolean
   /** Two people can speak, a voice each (InfiniteTalk multi). */
@@ -1282,6 +1292,10 @@ export interface VideoAsked {
   after: string
   /** The film whose motion the picture takes (Wan Animate). */
   motion_from: string
+  /** What of that film is followed (Wan VACE). */
+  follow?: FollowWay
+  /** A picture of what is to be seen (Wan VACE). */
+  reference?: string
   /** The voice the picture speaks (InfiniteTalk): a sound, or a film with its sound. */
   voice: string
   /** A second voice, spoken after the first by the person on the other half (InfiniteTalk multi). */

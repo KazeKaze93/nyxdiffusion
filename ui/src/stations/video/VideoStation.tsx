@@ -33,7 +33,7 @@ import { FilmEditor } from './FilmEditor'
 import { FrameSlot, MIDDLE, Stage, type Crop } from './Stage'
 import { SOUND_FILES } from '../audio/AudioStation'
 import { soundTitle } from '../audio/SoundTable'
-import type { FilmEdit, LaterModel, LoopSettings, Picture, Sheet, VideoFamily, VideoOptions } from '@/types'
+import type { FilmEdit, FollowWay, LaterModel, LoopSettings, Picture, Sheet, VideoFamily, VideoOptions } from '@/types'
 
 const FORM_KEY = 'nyxdiffusion.video.form'
 
@@ -55,6 +55,10 @@ interface Form {
   between: string[]
   /** The film whose motion the picture takes (Wan Animate). */
   motion: string
+  /** What of that film is followed (Wan VACE). */
+  follow: FollowWay
+  /** A picture of what is to be seen (Wan VACE), '' for none. */
+  reference: string
   /** The voice the picture speaks (InfiniteTalk), '' for none. */
   voice: string
   /** A second voice, spoken after the first by the person on the other half, '' for none. */
@@ -84,6 +88,8 @@ function startForm(video: VideoOptions): Form {
     speech: '',
     between: [],
     motion: '',
+    follow: 'pose',
+    reference: '',
     voice: '',
     voice2: '',
     firstSide: 'left',
@@ -92,7 +98,7 @@ function startForm(video: VideoOptions): Form {
     const kept = JSON.parse(localStorage.getItem(FORM_KEY) || 'null') as Partial<Form> | null
     if (!kept) return usual
     // The pictures, films and voices chosen are there until the page is loaded anew.
-    const merged = { ...usual, ...kept, between: [], motion: '', voice: '', voice2: '', ...left.form }
+    const merged = { ...usual, ...kept, between: [], motion: '', reference: '', voice: '', voice2: '', ...left.form }
     if (merged.firstSide !== 'right') merged.firstSide = 'left'
     if (!video.models.some((one) => one.name === merged.model)) merged.model = usual.model
     const sizes = sizesFor(video, merged.model)
@@ -412,6 +418,15 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
         {about && <><dt>{t('Frames')}</dt><dd>{t('{0} at {1} FPS', about.frames, Math.round(about.fps * 100) / 100)}</dd></>}
         {model && <><dt>{t('Model')}</dt><dd>{model}</dd></>}
         {!!stepsMade && <><dt>{t('Steps')}</dt><dd>{stepsMade}</dd></>}
+        {film.params.follow && (
+          <>
+            <dt>{t('Follows')}</dt>
+            <dd>
+              {FOLLOW_NAMES[film.params.follow]}
+              {!!film.params.unseen && <span className="block text-2xs text-warning">{t('Nobody was detected in {0} of its frames', film.params.unseen)}</span>}
+            </dd>
+          </>
+        )}
         {fast && lora && <><dt>{t('Fast LoRA')}</dt><dd>{lora}</dd></>}
         {(film.params.loras_on ?? []).map((one) => (
           <Fragment key={one.name}>
@@ -580,12 +595,12 @@ export function sizeLike(sizes: { width: number; height: number }[], width: numb
 }
 
 /** A film of the station chosen by its first frame: the film whose motion a picture takes. */
-function FilmPicker({ label, value, films, onChange }: { label: string; value: string; films: Picture[]; onChange: (id: string, film?: Picture) => void }) {
+function FilmPicker({ label, value, films, empty, onChange }: { label: string; value: string; films: Picture[]; empty?: string; onChange: (id: string, film?: Picture) => void }) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-muted-foreground">{label}</span>
       {films.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t('Make or edit a video first. The picture\'s character will follow its motion.')}</p>
+        <p className="text-xs text-muted-foreground">{empty ?? t('Make or edit a video first. The picture\'s character will follow its motion.')}</p>
       ) : (
         <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
           {films.map((film) => (
@@ -608,6 +623,14 @@ function FilmPicker({ label, value, films, onChange }: { label: string; value: s
   )
 }
 
+const FOLLOW_NAMES: Record<FollowWay, string> = { pose: t('Pose'), depth: t('Depth'), lines: t('Outlines'), film: t('The video as it is') }
+const FOLLOW_HINTS: Record<FollowWay, string> = {
+  pose: t('The people move the same way. Their looks and the place come from the prompt.'),
+  depth: t('The place and the movement stay. The surfaces come from the prompt.'),
+  lines: t('The drawing stays. The colours and the light come from the prompt.'),
+  film: t('For a video that shows poses, depth or outlines already.'),
+}
+
 /** The Select's value for "no voice" (a Select has no empty value). */
 const NO_VOICE = 'none'
 
@@ -618,7 +641,7 @@ function chosenModelOf(video: VideoOptions | undefined, name: string | undefined
 
 /** What was chosen in the station, kept while another one is open (not over a reload: its pictures may be gone by then). */
 const left: {
-  form: Partial<Pick<Form, 'between' | 'motion' | 'voice' | 'voice2'>>
+  form: Partial<Pick<Form, 'between' | 'motion' | 'reference' | 'voice' | 'voice2'>>
   crops: Record<string, Crop>
   after: string
   /** The batches of films through keyframes asked for here: their stretches are joined once all are made. */
@@ -681,7 +704,7 @@ export function VideoStation() {
     setFormState((was) => {
       if (!was) return was
       const next = { ...was, ...changes }
-      left.form = { between: next.between, motion: next.motion, voice: next.voice, voice2: next.voice2 }
+      left.form = { between: next.between, motion: next.motion, reference: next.reference, voice: next.voice, voice2: next.voice2 }
       localStorage.setItem(FORM_KEY, JSON.stringify({ ...next, prompt: next.prompt }))
       return next
     })
@@ -729,7 +752,7 @@ export function VideoStation() {
   const [moved, setMoved] = useState('') // the film that took the place of a deleted one
   const deleting = useDeleteMade('data-film', allFilms, (ids, next) => {
     const without = (id: string) => (ids.includes(id) ? '' : id)
-    if (form) setForm({ motion: without(form.motion), voice: without(form.voice), voice2: without(form.voice2) })
+    if (form) setForm({ motion: without(form.motion), reference: without(form.reference), voice: without(form.voice), voice2: without(form.voice2) })
     setAfter(without)
     setLarge(false)
     if (open) {
@@ -918,12 +941,12 @@ export function VideoStation() {
     if (!video || !form) return
     const made = film.params as Partial<Parameters<typeof api.makeVideo>[0]> & Picture['params']
     const kept = { form, first, last, crops, after }
-    const gone = await goneOf([made.first, made.last, made.after, made.motion_from, made.voice, made.voice2])
+    const gone = await goneOf([made.first, made.last, made.after, made.motion_from, made.reference, made.voice, made.voice2])
     const here = (id?: string) => (id && !gone.has(id) ? id : '')
     const known = video.models.some((one) => one.name === made.model)
     const missing = [
       !known && String(made.model),
-      ...([[made.first, t('First frame')], [made.last, t('Last frame')], [made.after, t('the video it continues')], [made.motion_from, t('Motion from')], [made.voice, t('Voice')], [made.voice2, t('Second voice')]] as const)
+      ...([[made.first, t('First frame')], [made.last, t('Last frame')], [made.after, t('the video it continues')], [made.motion_from, made.follow ? t('Video to follow') : t('Motion from')], [made.reference, t('Reference')], [made.voice, t('Voice')], [made.voice2, t('Second voice')]] as const)
         .map(([id, name]) => !!id && gone.has(id) && name),
       ...lorasGone(made.prompt ?? '').map((name) => t('LoRA {0}', name)),
     ].filter((one): one is string => !!one)
@@ -932,7 +955,7 @@ export function VideoStation() {
       ...(known ? { model: made.model } : {}), prompt: made.prompt ?? '', size: sizeKey(film.params.width ?? film.width, film.params.height ?? film.height),
       seconds: made.seconds ?? form.seconds, seed: made.seed ?? -1, fast: !!made.fast, cache: threshold !== undefined, ...(threshold !== undefined ? { threshold } : {}),
       sound: made.sound !== false, soundWords: made.sound_words ?? '', speech: made.speech ?? '', between: [],
-      motion: here(made.motion_from), voice: here(made.voice), voice2: here(made.voice2), firstSide: made.first_side === 'right' ? 'right' : 'left',
+      motion: here(made.motion_from), ...(made.follow ? { follow: made.follow } : {}), reference: here(made.reference), voice: here(made.voice), voice2: here(made.voice2), firstSide: made.first_side === 'right' ? 'right' : 'left',
     })
     setVideoFirst(here(made.first) || null)
     setVideoLast(here(made.last) || null)
@@ -940,7 +963,7 @@ export function VideoStation() {
     setCrops((was) => ({ ...was, ...(made.first && made.first_crop ? { [made.first]: made.first_crop } : {}), ...(made.last && made.last_crop ? { [made.last]: made.last_crop } : {}) }))
     saidTaken(missing, () => {
       // Also when the station was left since: then it is opened with them.
-      Object.assign(left, { form: { between: kept.form.between, motion: kept.form.motion, voice: kept.form.voice, voice2: kept.form.voice2 }, crops: kept.crops, after: kept.after })
+      Object.assign(left, { form: { between: kept.form.between, motion: kept.form.motion, reference: kept.form.reference, voice: kept.form.voice, voice2: kept.form.voice2 }, crops: kept.crops, after: kept.after })
       localStorage.setItem(FORM_KEY, JSON.stringify(kept.form))
       setFormState(kept.form)
       setVideoFirst(kept.first)
@@ -988,7 +1011,11 @@ export function VideoStation() {
   const wantsPicture = !!family.pictureNeeded && !first && !last && !carried
   const talking = family.talk && !!form.voice
   const twoTalking = talking && !!family.talkTwo && !!form.voice2
-  const keyed = family.lastFrame && (!!first || !!carried) && !!last
+  // A film that follows another one (Wan VACE), in a way there is here.
+  const ways = family.follow ?? []
+  const follow = ways.includes(form.follow) ? form.follow : ways[0]
+  const following = ways.length > 0 && !!form.motion
+  const keyed = !following && family.lastFrame && (!!first || !!carried) && !!last
   const between = keyed ? form.between.filter(Boolean) : []
   const fast = form.fast && !!family.fast
   // EasyCache has nothing to skip in the few steps of a fast LoRA, and is not tried with a voice.
@@ -1006,7 +1033,7 @@ export function VideoStation() {
         ...(family.firstFrame && !carried && first && crops[first] ? { first_crop: crops[first] } : {}), ...(family.lastFrame && last && crops[last] ? { last_crop: crops[last] } : {}),
         ...(family.sound ? { sound: form.sound, sound_words: form.soundWords, speech: form.speech } : {}),
         ...(cache ? { sampling: { easycache: { reuse_threshold: threshold } } } : {}),
-        between, after: carried ? after : '', motion_from: family.motion ? form.motion : '', voice: talking ? form.voice : '',
+        between, after: carried ? after : '', motion_from: family.motion || following ? form.motion : '', ...(following ? { follow } : {}), ...(family.reference && form.reference ? { reference: form.reference } : {}), voice: talking ? form.voice : '',
         ...(twoTalking ? { voice2: form.voice2, first_side: form.firstSide } : {}),
       })
       if (between.length) left.toJoin = [...left.toJoin, { sheet, films: count }]
@@ -1027,7 +1054,7 @@ export function VideoStation() {
   // How long the last one like it took: the same model, size, length and quality.
   const like = allFilms.find((one) => one.params.took && one.params.model === model.name && one.params.width === size.width && one.params.height === size.height
     && one.params.seconds === form.seconds && !!one.params.fast === fast && (one.params.skipped !== undefined) === cache)
-  const mode = family.motion ? t('Motion of a video to a picture') : talking ? t('Picture that speaks') : carried ? (last ? t('Continues a video to a last frame') : t('Continues a video'))
+  const mode = family.motion ? t('Motion of a video to a picture') : following ? t('Following a video') : talking ? t('Picture that speaks') : carried ? (last ? t('Continues a video to a last frame') : t('Continues a video'))
     : first && family.firstFrame ? (between.length ? t('Through keyframes') : last && family.lastFrame ? t('First and last frame to video') : t('Image to video'))
     : last && family.lastFrame ? t('Video ending on a picture') : t('Text to video')
   const stage = (
@@ -1053,6 +1080,9 @@ export function VideoStation() {
         ),
         family.lastFrame && !talking && (
           <FrameSlot key="last" shape={shape} label={t('Last frame')} value={last} onChange={(id) => setVideoLast(id || null)} {...cropped(last)} />
+        ),
+        family.reference && (
+          <FrameSlot key="reference" shape={shape} label={t('Reference')} note={t('Who or what is in the video')} value={form.reference} whole onChange={(id) => setForm({ reference: id })} />
         ),
       ]}
       between={keyed ? form.between.map((id, place) => (
@@ -1085,6 +1115,23 @@ export function VideoStation() {
             const like = film ? sizeLike(sizes, film.width, film.height, size) : size
             setForm({ motion: id, size: sizeKey(like.width, like.height) })
           }} />
+        )}
+        {ways.length > 0 && (
+          <>
+            <FilmPicker label={t('Video to follow')} value={form.motion} films={allFilms.slice(0, 24)} empty={t('No videos here yet. Add one, and the new video repeats its movement.')} onChange={(id, added) => {
+              const film = added ?? allFilms.find((one) => one.id === id)
+              const like = film ? sizeLike(sizes, film.width, film.height, size) : size
+              setForm({ motion: id, size: sizeKey(like.width, like.height) })
+            }} />
+            {following && (
+              <Field label={t('What to follow')} hint={FOLLOW_HINTS[follow]}>
+                <Select label={t('What to follow')} value={follow} options={ways} renderOption={(way) => FOLLOW_NAMES[way as FollowWay]} onValueChange={(way) => setForm({ follow: way as FollowWay })} />
+                {(!ways.includes('pose') || !ways.includes('depth')) && (
+                  <p className="mt-1 text-xs text-muted-foreground">{t('Pose and depth need the files of their ControlNet preprocessors.')}</p>
+                )}
+              </Field>
+            )}
+          </>
         )}
         {family.talk && (
           <Field label={t('Voice')} hint={t('A sound from Audio or a video with sound: the person in the picture speaks or sings along.')}>
