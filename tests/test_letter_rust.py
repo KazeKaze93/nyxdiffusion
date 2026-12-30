@@ -38,7 +38,7 @@ from test_library_rust import BINARY, REPO, free_port, lowered, setUpModule  # n
 from test_host_facts import Engine, Host  # noqa: E402
 
 from nyxdiffusion import edits as edits_module  # noqa: E402
-from nyxdiffusion import merging, web  # noqa: E402
+from nyxdiffusion import comic_pages, merging, web  # noqa: E402
 from nyxdiffusion.addons import Addons  # noqa: E402
 from nyxdiffusion.references import References  # noqa: E402
 
@@ -836,6 +836,18 @@ class LetterTest(Both):
         self.assertEqual((links(), [red(n) for n in (1, 2, 3)]), ([None, 3, 1, 1], [3, 3, 2]))
         self.assertEqual(ask("restore"), (200, {"number": 3, "moved": [[3, 4]]}))
         self.assertEqual((links(), [red(n) for n in (1, 2, 3, 4)]), ([3, 4, 1, 1], [3, 3, 1, 2]))
+        # [SAFE-001] No page moves while the engine puts one in its place.
+        engine = comic_pages._guard(os.path.join(self.server_folder, "letter"))
+        engine.__enter__()
+        letting = threading.Timer(0.6, engine._held and os.close, (engine._held,))
+        started = time.time()
+        letting.start()
+        self.assertEqual(ask("arrange", order=[1, 2, 4, 3])[0], 200)
+        self.assertGreater(time.time() - started, 0.5)
+        engine._held = None
+        engine.__exit__()
+        self.assertEqual(ask("arrange", order=[1, 2, 4, 3])[0], 200)
+        self.assertEqual(os.listdir(os.path.join(self.server_folder, "letter")), ["comic-pages"])
         # Refused, and nothing moved.
         for what, body, status in (("arrange", {"order": [1, 2]}, 409), ("arrange", {"order": "x"}, 409), ("arrange", {}, 409), ("duplicate", {"number": 9}, 404),
                                    ("delete", {"number": "1"}, 404), ("restore", {}, 404), ("burn", {}, 404), ("delete", {"number": 1, "project": "../Book/x"}, 404)):

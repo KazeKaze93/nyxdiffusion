@@ -51,25 +51,27 @@ struct AtWork {
     unkept: bool,
     /// The ids of the files on their way (the app's server fetches them, not the engine).
     downloads: Vec<String>,
+    /// The ids of the exports (they are the app's server's too).
+    exports: Vec<String>,
 }
 
 impl AtWork {
     /// The page's part counts while there is a page: without the engine it is gone already.
-    fn of(phase: Phase, page: PageState, downloads: Vec<String>) -> AtWork {
+    fn of(phase: Phase, page: PageState, downloads: Vec<String>, exports: Vec<String>) -> AtWork {
         let page = if phase == Phase::Ready { page } else { PageState::default() };
-        AtWork { jobs: page.jobs, unkept: page.unkept, downloads }
+        AtWork { jobs: page.jobs, unkept: page.unkept, downloads, exports }
     }
 
-    /// What the user was not asked about when `asked` was at work: jobs and downloads begun since.
+    /// What the user was not asked about when `asked` was at work: jobs, downloads and exports begun since.
     /// What a tool holds may have grown since, so it is always asked about again.
     fn since(&self, asked: &AtWork) -> AtWork {
         let new = |now: &[String], then: &[String]| now.iter().filter(|id| !then.contains(id)).cloned().collect();
-        AtWork { jobs: new(&self.jobs, &asked.jobs), unkept: self.unkept, downloads: new(&self.downloads, &asked.downloads) }
+        AtWork { jobs: new(&self.jobs, &asked.jobs), unkept: self.unkept, downloads: new(&self.downloads, &asked.downloads), exports: new(&self.exports, &asked.exports) }
     }
 
     /// What is lost with it, each thing once, as the questions say it.
     fn losses(&self) -> Vec<Loss> {
-        let all = [(!self.jobs.is_empty(), Loss::Job), (self.unkept, Loss::Work), (!self.downloads.is_empty(), Loss::Download)];
+        let all = [(!self.jobs.is_empty(), Loss::Job), (self.unkept, Loss::Work), (!self.downloads.is_empty(), Loss::Download), (!self.exports.is_empty(), Loss::Export)];
         all.into_iter().filter(|(there, _)| *there).map(|(_, loss)| loss).collect()
     }
 }
@@ -82,6 +84,8 @@ enum Loss {
     Work,
     /// A file that is being downloaded.
     Download,
+    /// An export that writes its files.
+    Export,
 }
 
 pub struct AppState {
@@ -91,6 +95,7 @@ pub struct AppState {
     splash: Mutex<Option<Url>>,
     words: Words,
     downloads: Arc<nyxd_server::downloads::Downloads>,
+    exports: Arc<nyxd_server::export::Exports>,
     repair: Mutex<Repair>,
     library: library::Library,
 }
@@ -106,7 +111,7 @@ enum Repair {
 
 impl AppState {
     fn at_work(&self) -> AtWork {
-        AtWork::of(self.engine.phase(), self.page.lock().unwrap().clone(), self.downloads.going())
+        AtWork::of(self.engine.phase(), self.page.lock().unwrap().clone(), self.downloads.going(), self.exports.going())
     }
 
     /// The list of Python packages the engine runs on here.
@@ -122,6 +127,7 @@ impl AppState {
             Loss::Job => words.tr("A job is still running. Installing stops it, and what it has not made yet is lost."),
             Loss::Work => words.tr("A tool has unsaved work. Installing will lose it."),
             Loss::Download => words.tr("A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped."),
+            Loss::Export => words.tr("An export is still running. Installing stops it: the files it has saved stay, the others are not made."),
         }).collect()
     }
 }
@@ -181,6 +187,7 @@ fn quit(app: &AppHandle) {
         Loss::Job => words.tr("A job is still running. Quitting stops it, and what it has not made yet is lost."),
         Loss::Work => words.tr("A tool has unsaved work. Quitting will lose it."),
         Loss::Download => words.tr("A file is still downloading. Quitting stops it; started again later, it usually goes on from where it stopped."),
+        Loss::Export => words.tr("An export is still running. Quitting stops it: the files it has saved stay, the others are not made."),
     }).collect();
     if lost.is_empty() {
         return exit(app);
@@ -237,8 +244,8 @@ fn ask_to_restart(app: &AppHandle, step: &'static str) {
     let lost: Vec<String> = state.at_work().losses().into_iter().filter_map(|loss| match loss {
         Loss::Job => Some(words.tr("A job is still running. Stopping the engine stops it, and what it has not made yet is lost.")),
         Loss::Work => Some(words.tr("A tool has unsaved work. Stopping the engine will lose it.")),
-        // The app's server goes on with it while the engine is away.
-        Loss::Download => None,
+        // The app's server goes on with them while the engine is away.
+        Loss::Download | Loss::Export => None,
     }).collect();
     if lost.is_empty() {
         return restart_engine(app, step);
@@ -770,10 +777,12 @@ struct UpdateView {
     #[serde(flatten)]
     view: update::View,
     downloading: bool,
+    exporting: bool,
 }
 
 fn for_page(app: &AppHandle, view: update::View) -> UpdateView {
-    UpdateView { view, downloading: !app.state::<AppState>().downloads.going().is_empty() }
+    let state = app.state::<AppState>();
+    UpdateView { view, downloading: !state.downloads.going().is_empty(), exporting: !state.exports.going().is_empty() }
 }
 
 /// What the page's Settings show of updates.
@@ -1021,8 +1030,10 @@ fn main() {
             // A key for this run: the server sends it to the engine, which takes nothing without it.
             let worker_key = nyxd_server::new_key();
             let downloads = Arc::new(nyxd_server::downloads::Downloads::new(&places.library));
+            let exports = Arc::new(nyxd_server::export::Exports::default());
             let config = nyxd_server::Config {
                 downloads: downloads.clone(),
+                exports: exports.clone(),
                 code: places.code.clone(),
                 data: places.library.clone(),
                 root: places.root.clone(),
@@ -1046,6 +1057,7 @@ fn main() {
                 splash: Mutex::new(None),
                 words,
                 downloads,
+                exports,
                 library,
                 repair: Mutex::new(if unfinished.is_some() { Repair::ToAsk } else { Repair::Settled }),
             });
@@ -1148,21 +1160,23 @@ mod tests {
 
     #[test]
     fn shell_009_what_stopping_the_engine_loses_is_asked_about() {
-        let of = |phase, busy: bool, unkept| AtWork::of(phase, PageState { jobs: busy.then(|| "a".to_string()).into_iter().collect(), unkept }, Vec::new()).losses();
+        let of = |phase, busy: bool, unkept| AtWork::of(phase, PageState { jobs: busy.then(|| "a".to_string()).into_iter().collect(), unkept }, Vec::new(), Vec::new()).losses();
         assert_eq!(of(Phase::Ready, false, false), []);
         assert_eq!(of(Phase::Ready, true, true), [Loss::Job, Loss::Work]);
         assert_eq!(of(Phase::Ready, false, true), [Loss::Work]);
         for phase in [Phase::Starting, Phase::Stopped, Phase::Failed] {
             assert_eq!(of(phase, true, true), [], "the page is not there to lose it");
             // [SHELL-016] The app's own server fetches files, with the engine or without it.
-            assert_eq!(AtWork::of(phase, PageState::default(), vec!["file".into()]).losses(), [Loss::Download]);
+            assert_eq!(AtWork::of(phase, PageState::default(), vec!["file".into()], Vec::new()).losses(), [Loss::Download]);
+            // [SAFE-018] So does it export, and nobody was asked before that was cut.
+            assert_eq!(AtWork::of(phase, PageState::default(), Vec::new(), vec!["export".into()]).losses(), [Loss::Export]);
         }
     }
 
     #[test]
     fn shell_015_work_begun_while_an_update_downloads_is_asked_about() {
         let ids = |all: &[&str]| all.iter().map(|id| id.to_string()).collect::<Vec<_>>();
-        let work = |jobs: &[&str], unkept, downloads: &[&str]| AtWork { jobs: ids(jobs), unkept, downloads: ids(downloads) };
+        let work = |jobs: &[&str], unkept, downloads: &[&str]| AtWork { jobs: ids(jobs), unkept, downloads: ids(downloads), exports: Vec::new() };
         let nothing = AtWork::default();
         // Agreed to already, or finished meanwhile: no second question.
         assert_eq!(work(&["a"], false, &["f"]).since(&work(&["a", "b"], false, &["f"])).losses(), []);
@@ -1171,6 +1185,10 @@ mod tests {
         assert_eq!(work(&["a"], false, &[]).since(&nothing).losses(), [Loss::Job]);
         assert_eq!(work(&["a", "b"], false, &["f"]).since(&work(&["a"], false, &["f"])).losses(), [Loss::Job]);
         assert_eq!(work(&[], false, &["f", "g"]).since(&work(&["a"], false, &["f"])).losses(), [Loss::Download]);
+        // [SAFE-018] An export begun while the installer was on its way.
+        let exporting = |all: &[&str]| AtWork { exports: ids(all), ..AtWork::default() };
+        assert_eq!(exporting(&["a", "b"]).since(&exporting(&["a"])).losses(), [Loss::Export]);
+        assert_eq!(exporting(&["a"]).since(&exporting(&["a"])).losses(), []);
         assert_eq!(work(&[], true, &[]).since(&work(&[], true, &[])).losses(), [Loss::Work], "it may have grown");
     }
 

@@ -5,16 +5,18 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from nyxdiffusion import web  # noqa: E402
+from nyxdiffusion import comic_pages, web  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 from test_core import FakeHost  # noqa: E402
 
@@ -29,6 +31,10 @@ class ComicPagesTest(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.folder, True)
+        self.open(self.folder)
+
+    def open(self, folder):
+        self.folder = folder
         self.lettering = web.attach_lettering(self.folder)
         works = Works(FakeHost(), self.folder)
         self.routes = dict(((method, path), handler) for method, path, _kind, handler in web.lettering_routes(self.lettering, works))
@@ -222,7 +228,7 @@ class ComicPagesTest(unittest.TestCase):
 
         def held(source, place):
             tries.append(place)
-            if len(tries) < 3:
+            if len(tries) < 4 and place.endswith("page_01.png"):
                 raise PermissionError(13, "in use")
             return theirs(source, place)
 
@@ -238,6 +244,149 @@ class ComicPagesTest(unittest.TestCase):
         report = [path for path in saved["files"] if path.endswith(".report.json")][0]
         with open(report, encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)["file"], saved["path"])
+
+    # ------------------------------------------------------------ two programs, and one that stops
+
+    def colour(self, number, comic="Book"):
+        """What a page reads as, and what it opens as: their colours are to be the same."""
+        opened = self.routes[("POST", "/letter/page/load")]({"project": comic, "number": number})[1]["page"]["panels"]["1"]
+        with Image.open(os.path.join(self.comics, comic, "page_%02d.png" % number)) as drawn:
+            shown = drawn.convert("RGB").getpixel((150, 200))
+        with Image.open(os.path.join(self.comics, comic, "_edit", opened["source"]) if "source" in opened else opened["path"]) as source:
+            self.assertEqual(shown, source.convert("RGB").getpixel((30, 30)))
+        return shown
+
+    def swapped(self):
+        """The server puts page 2 before page 1, as Comic::arrange does."""
+        comic = os.path.join(self.comics, "Book")
+        for folder, ending in ((comic, "png"), (os.path.join(comic, "_edit"), "json")):
+            one, two, aside = (os.path.join(folder, name % ending) for name in ("page_01.%s", "page_02.%s", "~page.%s"))
+            os.rename(one, aside)
+            os.rename(two, one)
+            os.rename(aside, two)
+
+    def while_drawn(self, work):
+        """`work` happens once, after a page is drawn and before it is put in its place."""
+        drawn, done = self.lettering.answer_page_export, []
+
+        def export(*args):
+            answer = drawn(*args)
+            if not done:
+                done.append(True)
+                work()
+            return answer
+
+        return mock.patch.object(self.lettering, "answer_page_export", export)
+
+    def test_pages_that_change_places_while_one_is_drawn_are_not_written_over(self):
+        """[SAFE-001] The page was looked at before it was drawn: another one moved under its number meanwhile and was lost."""
+        for colour in ("red", "lime"):
+            self.save(self.page(colour), "Book", fresh=True)
+        opened = self.routes[("POST", "/letter/page/load")]({"project": "Book", "number": 1})[1]["stamp"]
+        with self.while_drawn(self.swapped):
+            code, saved = self.save(self.page("blue"), "Book", over=opened)
+        self.assertEqual((code, saved["stayed"], saved["number"]), (200, True, 3))
+        self.assertEqual([self.colour(number) for number in (1, 2, 3)], [(0, 255, 0), (255, 0, 0), (0, 0, 255)])
+
+    def test_a_number_taken_while_a_new_page_is_drawn_is_not_written_over(self):
+        """[SAFE-001] Two new pages at once, and a copy the server makes, chose one number."""
+        self.save(self.page("red"), "Book", fresh=True)
+
+        def copied():
+            comic = os.path.join(self.comics, "Book")
+            for name in ("page_%02d.png", os.path.join("_edit", "page_%02d.json")):
+                shutil.copyfile(os.path.join(comic, name % 1), os.path.join(comic, name % 2))
+
+        with self.while_drawn(copied):
+            self.assertEqual(self.save(self.page("blue"), "Book", fresh=True)[1]["number"], 3)
+        self.assertEqual([self.colour(number) for number in (1, 2, 3)], [(255, 0, 0), (255, 0, 0), (0, 0, 255)])
+
+    def test_a_page_waits_for_the_server_and_says_when_it_cannot(self):
+        """[SAFE-001] The two programs had a lock each."""
+        self.save(self.page("red"), "Book", fresh=True)
+        good = self.files()
+        letter = os.path.join(self.folder, "letter")
+        theirs = comic_pages._guard(letter)
+        with mock.patch("nyxdiffusion.shared.PATIENCE", 0.3), theirs:
+            code, answer = self.save(self.page("blue"), "Book")
+        self.assertEqual((code, self.files()), (500, good))
+        self.assertIn("busy", answer["error"])
+        # Pages half-way to their places: nothing comes in between.
+        with open(os.path.join(letter, "comics-moving.json"), "w", encoding="utf-8") as handle:
+            json.dump({"moves": [["comic-pages/Book/page_01.png", "comic-pages/Book/page_02.png"]]}, handle)
+        picture = os.path.join(self.comics, "Book", "page_01.png")
+        os.rename(picture, os.path.join(self.comics, "Book", "~page_01.png"))
+        self.assertEqual(self.save(self.page("blue"), "Book")[0], 500)
+        os.rename(os.path.join(self.comics, "Book", "~page_01.png"), picture)
+        self.assertEqual(self.files(), good)
+        self.assertEqual(self.save(self.page("blue"), "Book")[0], 200)
+
+    def test_a_save_refused_half_way_leaves_page_and_picture_of_one_kind(self):
+        """[SAFE-008] The picture was held by a viewer: what opens the page was the new one already."""
+        self.save(self.page("red"), "Book", fresh=True, debug=True)
+        good, put = self.files(), comic_pages._put
+        for held in ("page_01.png", "page_01.json", "page_01.report.json"):
+            with self.subTest(held):
+                def refused(source, place):
+                    if os.path.basename(place) == held and "comic-saving" not in place and "before" not in source:
+                        raise PermissionError(13, "in use")
+                    put(source, place)
+
+                with mock.patch.object(comic_pages, "_put", refused):
+                    self.assertEqual(self.save(self.page("blue"), "Book", debug=True)[0], 500)
+                self.assertEqual({name: now for name, now in self.files().items() if name in good}, good)
+                self.assertEqual(self.colour(1), (255, 0, 0))
+        self.assertEqual(os.listdir(os.path.join(self.folder, "letter")), ["comic-pages"])
+
+    def test_a_save_that_can_go_neither_on_nor_back_is_finished_later(self):
+        """[SAFE-008]"""
+        self.save(self.page("red"), "Book", fresh=True)
+        put, tries = comic_pages._put, []
+
+        def refused(source, place):
+            tries.append(place)
+            if len(tries) > 2:
+                raise PermissionError(13, "in use")
+            put(source, place)
+
+        with mock.patch.object(comic_pages, "_put", refused):
+            self.assertEqual(self.save(self.page("blue"), "Book")[0], 500)
+        self.assertEqual(self.colour(1), (0, 0, 255))
+        self.assertEqual(self.save(self.page("white"), "Book")[0], 200)
+        self.assertEqual(self.colour(1), (255, 255, 255))
+
+    def test_a_program_stopped_while_it_saves_leaves_one_page_whole(self):
+        """[SAFE-008] Killed at every step: the page of before or the new one, never a half of each."""
+        script = (
+            "import sys, os; sys.path[:0] = [%r, %r]\n"
+            "import test_comic_pages as t; from nyxdiffusion import comic_pages as c\n"
+            "case = t.ComicPagesTest(); case.open(sys.argv[1]); page = case.page('blue'); steps = [0]\n"
+            "real = os.replace\n"
+            "def one(*a):\n"
+            "    steps[0] += 1\n"
+            "    if steps[0] == int(sys.argv[2]): os._exit(77)\n"
+            "    real(*a)\n"
+            "c.os.replace = one\n"
+            "sys.exit(0 if case.save(page, 'Book')[0] == 200 else 1)\n"
+        ) % (os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        self.save(self.page("red"), "Book", fresh=True)
+
+        def stop(step):
+            folder = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, folder, True)
+            shutil.copytree(os.path.join(self.folder, "letter"), os.path.join(folder, "letter"))
+            return folder, subprocess.run([sys.executable, "-c", script, folder, str(step)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+        with ThreadPoolExecutor(4) as pool:
+            ended = list(pool.map(stop, range(1, 6)))
+        self.assertEqual([done.returncode for _folder, done in ended], [77, 77, 77, 77, 0], ended[-1][1].stdout.decode())
+        for step, (folder, _done) in enumerate(ended, 1):
+            with self.subTest(step):
+                self.open(folder)
+                self.assertEqual(self.colour(1), (255, 0, 0) if step == 1 else (0, 0, 255))
+                self.assertEqual(self.save(self.page("white"), "Book")[0], 200)
+                self.assertEqual(self.colour(1), (255, 255, 255))
+                self.assertEqual(os.listdir(os.path.join(folder, "letter")), ["comic-pages"])
 
 
 if __name__ == "__main__":

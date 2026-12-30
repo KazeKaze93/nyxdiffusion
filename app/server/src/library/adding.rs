@@ -367,6 +367,17 @@ fn files_made(made: &Made, texts: &[(&str, &str)]) -> (Vec<u8>, Vec<u8>) {
     (png, pictures::jpeg(&thumb, THUMB_QUALITY))
 }
 
+/// Whether the film, the sound or the 3D model itself is gone, whatever is left of its cover.
+fn main_gone(folder: &Path, id: &str, medium: &str) -> bool {
+    let ending = match medium {
+        "film" => "mp4",
+        "sound" => "flac",
+        "mesh" => "glb",
+        _ => return false,
+    };
+    !folder.join("images").join(format!("{id}.{ending}")).is_file()
+}
+
 /// Whether a picture's small copy can be made from it: a whole PNG, by its first and last bytes.
 pub fn can_remake(picture: &Path) -> bool {
     use std::io::{Read, Seek, SeekFrom};
@@ -863,8 +874,8 @@ impl Library {
         self.with(|state| {
             let rows: Vec<(String, i64, Map<String, Value>)> = known
                 .iter()
-                .filter(|id| !picture_file(&self.folder, id, false).is_file())
                 .filter_map(|id| state.live(id).map(|rec| (id, rec)))
+                .filter(|(id, rec)| !picture_file(&self.folder, id, false).is_file() || main_gone(&self.folder, id, rec.medium))
                 .map(|(id, rec)| {
                     let mut record = whole(rec);
                     let early = record.shift_remove("early").unwrap_or(Value::Null);
@@ -917,38 +928,6 @@ impl Library {
         self.with(|state| {
             let rows = found(state)?;
             save(state, rows, &[])
-        })
-    }
-
-    /// The pictures kept from a page of a comic (params["page"]).
-    pub fn of_page(&self, comic: &str, number: i64) -> Result<Vec<String>, Trouble> {
-        self.with(|state| Ok(state.in_order().filter(|(_, rec)| page_of(rec) == Some((comic, number))).map(|(id, _)| id.clone()).collect()))
-    }
-
-    /// The pictures kept from pages of a comic after the pages were numbered anew: `moved` old to
-    /// new, None for a page that is gone; `back` the pictures of a page that came back.
-    pub fn renumber_pages(&self, comic: &str, moved: &std::collections::BTreeMap<i64, Option<i64>>, back: Option<(i64, &[String])>) -> Result<(), Trouble> {
-        let _held = self.hold(PATIENCE)?;
-        self.with(|state| {
-            let rows: Vec<(String, i64, Map<String, Value>)> = state
-                .in_order()
-                .filter_map(|(id, rec)| {
-                    let next = match back {
-                        Some((number, ids)) if ids.contains(id) => Some(number),
-                        _ => {
-                            let (named, number) = page_of(rec)?;
-                            if named != comic {
-                                return None;
-                            }
-                            *moved.get(&number)?
-                        }
-                    };
-                    let mut record = whole(rec);
-                    record.get_mut("params")?.as_object_mut()?.insert("page".into(), json!({"project": comic, "number": next}));
-                    Some((id.clone(), rec.seq, record))
-                })
-                .collect();
-            if rows.is_empty() { Ok(()) } else { save(state, rows, &[]) }
         })
     }
 
