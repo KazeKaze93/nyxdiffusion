@@ -41,7 +41,7 @@ async function fix(page: Page, id: string, tool: string) {
   await page.addInitScript((kept) => {
     if (sessionStorage.getItem('begun')) return
     sessionStorage.setItem('begun', '1')
-    localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept))
+    sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept))
   }, { station: 'fix', fixing: id })
   await open(page)
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: tool, exact: true }).click()
@@ -361,7 +361,7 @@ test('[UI-074] a piece of a collage has the shape of the picture, not of the set
 
 test('[FIX-011] words written in Text while its picture is on its way are not written over by it', async ({ page, request }) => {
   const [id] = await picked(request)
-  await page.addInitScript(`localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
   let come = () => {}
   const held = new Promise<void>((go) => (come = go))
   const asked = page.waitForRequest(/\/text\/session\?/)

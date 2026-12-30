@@ -39,7 +39,7 @@ async function inpaint(page: Page, id: string, faces: Record<string, number[][]>
   })
   await page.route('**/nyxdiffusion/references/faces*', (route) =>
     route.fulfill({ json: { faces: faces[new URL(route.request().url()).searchParams.get('ref') ?? ''] ?? [], detector } }))
-  await page.addInitScript((kept) => localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept)), { station: 'fix', fixing: id })
+  await page.addInitScript((kept) => { sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept)) }, { station: 'fix', fixing: id })
   await page.setViewportSize({ width: 1600, height: 1000 })
   await open(page)
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Inpaint', exact: true }).click()
