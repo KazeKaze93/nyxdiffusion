@@ -231,12 +231,21 @@ class Gguf(object):
 
     def load(self, name):
         # type: (str) -> Any
-        """The model of a .gguf file, as ComfyUI-GGUF's loader gives it."""
+        """The model of a .gguf file: read by ComfyUI-GGUF, its weights moved by the core (gguf_weights)."""
         loader = self.loader()
         if loader is None:
             raise RuntimeError("The model %s is a GGUF one: it needs the GGUF loader, installed from the form." % name)
         path = path_of(name)
         module = sys.modules.get(getattr(loader, "__module__", ""))
+        from . import gguf_weights
+
+        if path is not None and module is not None and gguf_weights.can():
+            return gguf_weights.load(path, module.__name__.rpartition(".")[0], lambda: self._load_the_old_way(loader, module, name, path))
+        return self._load_the_old_way(loader, module, name, path)
+
+    def _load_the_old_way(self, loader, module, name, path):
+        # type: (Any, Any, str, Optional[str]) -> Any
+        """By ComfyUI-GGUF's own node, under ComfyUI's older patcher: a card the core's dynamic memory does not know."""
         folders = getattr(module, "folder_paths", None)
         if folders is None or path is None or folders.get_full_path("unet", name):
             return loader().load_unet(name)[0]
