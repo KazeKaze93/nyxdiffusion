@@ -2,6 +2,8 @@
 
 [English](README.md) · [Русский](README.ru.md) · **简体中文**
 
+**[下载](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)** · [Wiki](https://github.com/KazeKaze93/nyxdiffusion/wiki) · **[路线图](ROADMAP.md)** · [讨论](https://github.com/KazeKaze93/nyxdiffusion/discussions)
+
 > 译自 [README.md](README.md)。如有出入，以英文为准。
 
 **一个围绕图片的制作过程、而不是围绕节点图来设计的图像生成界面。**
@@ -115,6 +117,8 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 3. 单击值得留下的图片。它们会进入底部的工作区，重启后仍在。
 4. 在工作区中按 `高清修复`。每张挑中的草稿会被放大并补细节。结果在工作区和 `结果` 中取代原来的草稿，标为 `高清修复`，并一直留在工作区，直到你将其移出；再次按 `高清修复` 不会重复处理它。
 5. 指向工作区里的图片，把它送到 `修复`，做漫画则送到 `文字`。顶栏的 `保留` 把结果放回工作区。
+
+想保留的设置可以固定：在 `生成参数` 中指向模型、尺寸、步数、CFG、采样器、调度类型、种子或批次数，按下输入框上方的图钉，或在输入框内按 `Alt+P`。之后配方、图片的设置、Civitai 示例和更换模型都不会改动它，通知会说明哪些保持不变。你仍然可以手动修改。VAE、clip skip 等模型设置随固定的模型一起保留。
 
 在任何位置按 `Ctrl+K` 打开快速查找：输入页面、`修复` 中的工具、操作或设置的几个字母，按 Enter 即可前往。
 
