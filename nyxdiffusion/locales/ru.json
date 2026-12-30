@@ -2964,7 +2964,6 @@
   "From the picture": "По картинке",
   "Loading the 3D model…": "Загрузка 3D-модели…",
   "Made from this picture": "Сделана по этой картинке",
-  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.5 with its sound.": "Поддерживаются MiniMax H3 со звуком, Wan 2.1, Wan 2.2, LTX-Video и LTX-2.5 со звуком.",
   "Make 3D": "Сделать 3D",
   "Make a 3D model of this picture": "Сделать 3D-модель по этой картинке",
   "Normal": "Обычная",
@@ -7042,6 +7041,9 @@
   "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "Апскейлеру видео {0} нужен его декодер relayvsr_flash_vae_x{1}_fp32.safetensors в папке vae.",
   "Chroma: pictures from words": "Chroma: картинки по описанию",
   "Describe the picture in plain English, in detail, and say whether it is a photograph, a painting or a drawing. Lettering goes in quotation marks. A negative prompt works and helps: low quality, blurry, deformed.": "Опишите картинку обычным английским, подробно, и укажите, фото это, живопись или рисунок. Надписи пишите в кавычках. Негативный промпт работает и помогает: low quality, blurry, deformed.",
-  "Photographed, painted or drawn, by a model with a free licence. Takes a negative prompt, and draws better with one.": "Фото, живопись или рисунок, лицензия свободная. Понимает негативный промпт и с ним рисует лучше."
+  "Photographed, painted or drawn, by a model with a free licence. Takes a negative prompt, and draws better with one.": "Фото, живопись или рисунок, лицензия свободная. Понимает негативный промпт и с ним рисует лучше.",
+  "Video with sound: LTX-2.3": "Видео со звуком: LTX-2.3",
+  "LTX-2.3: videos of up to 15 seconds with sound and speech, from words or from a picture. Open to download without an account.": "LTX-2.3: видео до 15 секунд со звуком и речью, по словам или из картинки. Скачивается без учётной записи.",
+  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "Здесь работают: MiniMax H3 со звуком, Wan 2.1, Wan 2.2, LTX-Video, а также LTX-2.3 и LTX-2.5 со звуком."
  }
 }

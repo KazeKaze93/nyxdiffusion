@@ -49,7 +49,7 @@ class RunsHere(unittest.TestCase):
             parts = [own[one["family"]]] + list((own[one["family"]].get("by_width") or ("", {}))[1].values())
             known = []
             for part in parts:
-                for key in ("encoder", "vae", "audio_vae", "shape_vae", "texture_vae"):
+                for key in ("encoder", "encoder2", "vae", "audio_vae", "shape_vae", "texture_vae"):
                     known += part.get(key) or ()
                 for words in part.get("encoders") or ():
                     known += words
@@ -73,7 +73,7 @@ class RunsHere(unittest.TestCase):
             ("MiniMaxAI/MiniMax-H3-Image", "MiniMax H3 Image"), ("minimax_h3_image_pruned_w4a8", "MiniMax H3 Image"), ("MiniMaxAI/MiniMax-H3", "MiniMax H3"),
             ("cagliostrolab/animagine-xl-4.0", ""), ("stabilityai/stable-diffusion-xl-base-1.0", ""), ("someone/my-lora", ""), ("Tencent/hunyuan3d-2.1", "Hunyuan 3D 2.1"),
             ("tencent/Hunyuan3D-2", "Hunyuan 3D 2"), ("tencent/HunyuanVideo-1.5", "HunyuanVideo"), ("Lightricks/LTX-2", "LTX-2"), ("Lightricks/LTX-Video", "LTX-Video"),
-            ("Lightricks/LTX-2.5", "LTX-2.5"), ("Lightricks/LTX-2.3", "LTX-2"), ("Wan-AI/Wan2.2-T2V-A14B", "Wan 2.2 T2V"), ("Wan-AI/Wan2.2-TI2V-5B", "Wan 2.2 5B"),
+            ("Lightricks/LTX-2.5", "LTX-2.5"), ("Lightricks/LTX-2.3", "LTX-2.3"), ("ltx-2.3-22b-dev-fp8", "LTX-2.3"), ("LTX2.3_comfy", "LTX-2.3"), ("Wan-AI/Wan2.2-T2V-A14B", "Wan 2.2 T2V"), ("Wan-AI/Wan2.2-TI2V-5B", "Wan 2.2 5B"),
             ("Wan-AI/Wan2.2-Animate-14B", "Wan Animate"), ("Wan-AI/Wan2.1-VACE-14B", "Wan VACE"), ("wan2.2_fun_control_high_noise", "Wan Fun"), ("Wan-AI/Wan2.1-I2V-14B-480P", "Wan 2.1 I2V"),
             ("microsoft/TRELLIS.2-4B", "TRELLIS.2"), ("microsoft/TRELLIS-image-large", "TRELLIS"), ("lodestones/Chroma1-HD", "Chroma"), ("lodestones/Chroma1-Radiance", "Chroma1-Radiance"), ("lodestones/Zeta-Chroma", "Zeta-Chroma"), ("stabilityai/stable-diffusion-3.5-large", "Stable Diffusion 3"),
         ]:

@@ -2217,6 +2217,74 @@
   ]
  },
  {
+  "id": "video-ltx23",
+  "name": "LTX-2.3",
+  "license": "LTX-2 Community",
+  "license_url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE",
+  "memory": 16,
+  "ram": 32,
+  "facts": {
+   "architecture": "LTX-2.3, 22B, distilled",
+   "sizes": [
+    "1280 × 704",
+    "960 × 960",
+    "1920 × 1088"
+   ],
+   "loras": "LTX-2.3",
+   "card": "https://huggingface.co/Lightricks/LTX-2.3"
+  },
+  "files": [
+   {
+    "repo": "Kijai/LTX2.3_comfy",
+    "rev": "6d980fde0d330f2fed6ff8dfdfddb06d88a004e5",
+    "path": "diffusion_models/ltx-2.3-22b-distilled-1.1_transformer_only_int8_convrot.safetensors",
+    "folder": "diffusion_models",
+    "size": 21505993424,
+    "sha256": "30fe2173fdb18881eb2482ece17ca044bedb8f28a38550ea7230da796fb8b614"
+   },
+   {
+    "repo": "Kijai/LTX2.3_comfy",
+    "rev": "6d980fde0d330f2fed6ff8dfdfddb06d88a004e5",
+    "path": "text_encoders/ltx-2.3_text_projection_bf16.safetensors",
+    "folder": "text_encoders",
+    "size": 2312149072,
+    "sha256": "911d59bb4cb7708179c9a0045ea0fe41212ecfb77aed3a02702b7c0a8274911f"
+   },
+   {
+    "repo": "Kijai/LTX2.3_comfy",
+    "rev": "6d980fde0d330f2fed6ff8dfdfddb06d88a004e5",
+    "path": "vae/LTX23_video_vae_bf16.safetensors",
+    "folder": "vae",
+    "size": 1452258578,
+    "sha256": "01ea62d09bc139f95c5dee7b5c062ad6a3e6cd8be910a1983ac02e7eb5b8ee3b"
+   },
+   {
+    "repo": "Kijai/LTX2.3_comfy",
+    "rev": "6d980fde0d330f2fed6ff8dfdfddb06d88a004e5",
+    "path": "vae/LTX23_audio_vae_bf16.safetensors",
+    "folder": "vae",
+    "size": 364855188,
+    "sha256": "5bc10fa4adecf99dda132d916e23048cbd56797702c5fa50eb5d2079048a38c3"
+   },
+   {
+    "repo": "Comfy-Org/ltx-2",
+    "rev": "ccde4ba417d7900669fd56dd292a883cee11ff37",
+    "path": "split_files/text_encoders/gemma_3_12B_it_fp4_mixed.safetensors",
+    "folder": "text_encoders",
+    "size": 9447702218,
+    "sha256": "aaca463d11e6d8d2a4bdb0d6299214c15ef78a3f73e0ef8113d5a9d0219b3f6d"
+   },
+   {
+    "repo": "Lightricks/LTX-2.3",
+    "rev": "c1521179de480464f366a98a9d9b2acc4cc097b9",
+    "path": "ltx-2.3-spatial-upscaler-x2-1.1.safetensors",
+    "folder": "latent_upscale_models",
+    "size": 995743560,
+    "sha256": "5f416311fa8172b65af67530758964708d29a317b830d689a51143b7f91913ed"
+   }
+  ]
+ },
+ {
   "id": "video-larger",
   "name": "RelayVSR x2",
   "license": "Apache-2.0",
