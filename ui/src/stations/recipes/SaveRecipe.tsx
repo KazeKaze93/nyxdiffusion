@@ -118,11 +118,13 @@ export function SaveRecipeWindow({ onClose }: { onClose: () => void }) {
             </div>
             <div className="relative flex shrink-0 flex-col gap-3 border-t px-4 py-3">
               <Message />
+              <div className="flex flex-col gap-1">
               <label className={cn('flex items-center gap-2 text-sm', full ? 'text-muted-foreground' : 'cursor-pointer')}>
                 <input type="checkbox" checked={pin && !full} disabled={full} onChange={(event) => setPin(event.target.checked)} />
                 {t('Pin to Generate')}
-                {full && <span className="text-xs">{pinsFull()}</span>}
               </label>
+              {full && <p className="text-xs text-muted-foreground">{pinsFull()}</p>}
+              </div>
               <div className="flex items-center justify-end gap-2">
                 {!draft.worthIt && <span className="mr-auto text-xs text-muted-foreground">{t('Nothing to save yet: the prompt is empty.')}</span>}
                 <Button type="button" variant="outline" className="h-9" onClick={onClose}>{t('Cancel')}</Button>

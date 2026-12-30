@@ -511,6 +511,7 @@ Every picture has the same seed and settings and differs only by its place on on
 A recipe is a way of working kept as one file: the prompt, styles, model, LoRAs, settings, regions, ControlNet and references, Hires fix and, if you like, the plot's axes. You choose what it holds.
 
 - Save the current settings, or a picture's from the large view, its seed included. `Use` fills the form, `Use parts` only what you tick; Undo brings the whole form back. Its row shows the author's example and the newest pictures made from it.
+- The pin of a recipe puts it on `Generate`, under the heading of `Prompt and settings`: one press there fills in the whole recipe, and Undo brings back the form. Five at most. `Save…` beside them keeps what the form has now as a recipe, pinned at once if you leave the tick.
 - `What it needs` says which models are missing and lets you choose others. A style someone does not have is written into the prompt; whatever was replaced is named.
 - `Hand over…` saves it as a `.nyxd.json` file: with an example picture (18+ can be marked, it then opens blurred), a note, the parts you tick and, if you want, the pictures the generation went by. Models go by name, size, hash and page, never as files; your folders and your name stay with you.
 - A `.nyxd.json` file dropped on the page is shown first: nothing is kept or changed until you press. Model files are told by their hash, so a renamed one is found and another file of the same name is not mistaken for it.
