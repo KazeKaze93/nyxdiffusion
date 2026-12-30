@@ -58,7 +58,7 @@ class ModelNotesTest(unittest.TestCase):
         self.assertEqual(self.notes.find("loras", "new/Look.safetensors"), {"favourite": True, "weight": 0.5})
 
     def test_model_205_a_note_is_not_passed_to_another_model_of_the_name(self):
-        """[MODEL-205] Its trigger words and weight went to whatever took the name later."""
+        """[MODEL-225] Its trigger words and weight went to whatever took the name later."""
         self.notes.change("loras", "Look.safetensors", {"weight": 0.7, "triggers": ["old look"]}, sha256="ABC", size=100)
         self.assertEqual(self.notes.find("loras", "Look.safetensors", "def", 100), {})
         self.assertEqual(self.notes.change("loras", "Look.safetensors", {"note": "new"}, sha256="def", size=100), {"note": "new"})
