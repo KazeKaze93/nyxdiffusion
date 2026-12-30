@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useFamilies } from '@/lib/families'
 import { NO_BASE } from '@/lib/loras'
 import { Popover } from 'radix-ui'
@@ -481,7 +481,14 @@ export function LibraryView() {
 
   const ids = inOrder.map(shown)
   const imported = chosen.filter((one) => one.imported).map((one) => one.id)
-  let index = 0
+  const now = useRef({ open: (_id: string) => undefined as void, picked, select })
+  now.current = { open: (id) => useStore.getState().view({ ids, index: Math.max(0, inOrder.findIndex((one) => one.id === id)), beside: null }), picked, select }
+  // The same functions at every drawing, so that a tile whose picture did not change stays.
+  const [tileDo] = useState(() => ({
+    open: (id: string) => now.current.open(id),
+    picked: (id: string) => now.current.picked(id),
+    select: (id: string, range: boolean) => now.current.select(id, range),
+  }))
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex min-h-12 flex-wrap items-center gap-2 border-b border-divider px-4 py-2">
@@ -604,19 +611,18 @@ export function LibraryView() {
                     <span className="text-xs font-normal tabular-nums text-muted-foreground">{group.pictures.length}</span>
                   </h2>
                 )}
-                <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${TILE_WIDTH[look.tiles]}px, 1fr))` }}>
+                <div className="group/list grid gap-2" data-selecting={selected.size > 0 || undefined} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${TILE_WIDTH[look.tiles]}px, 1fr))` }}>
                   {group.pictures.map((picture) => (
                     <FoundTile
                       key={picture.id}
                       picture={picture}
                       large={look.tiles === 'XL'}
-                      caption={captionOf(picture, look.caption, look.group !== 'day')}
-                      ids={ids}
-                      index={index++}
-                      onPicked={picked}
+                      fields={look.caption}
+                      withDay={look.group !== 'day'}
+                      onOpen={tileDo.open}
+                      onPicked={tileDo.picked}
                       selected={selected.has(picture.id)}
-                      selecting={selected.size > 0}
-                      onSelect={(range) => select(picture.id, range)}
+                      onSelect={tileDo.select}
                     />
                   ))}
                 </div>
@@ -746,27 +752,27 @@ function CaptionMenu({ fields, onChange }: { fields: CaptionField[] | null; onCh
   )
 }
 
-/** One picture found: a click opens it large, Ctrl or Shift selects; what can be done with it on resting. */
-function FoundTile({
+/** One picture found: a click opens it large, Ctrl or Shift selects; what can be done with it on resting.
+ * Drawn again only when what it shows changes: with ten thousand loaded, selecting one took seconds. */
+const FoundTile = memo(function FoundTile({
   picture,
-  caption,
+  fields,
+  withDay,
   large,
-  ids,
-  index,
+  onOpen,
   onPicked,
   selected,
-  selecting,
   onSelect,
 }: {
   picture: Found
-  caption: string
+  /** What the line under it says (`captionOf`). */
+  fields: CaptionField[] | null
+  withDay: boolean
   large: boolean
-  ids: string[]
-  index: number
+  onOpen: (id: string) => void
   onPicked: (id: string) => void
   selected: boolean
-  selecting: boolean
-  onSelect: (range: boolean) => void
+  onSelect: (id: string, range: boolean) => void
 }) {
   const { view, mark, openFix, readFiles } = useStore.getState()
   const id = picture.final || picture.id
@@ -782,6 +788,7 @@ function FoundTile({
   }
   const pick = () => void mark(picture.id, { picked: true }).then((done) => done && onPicked(picture.id))
   const made = picture.made ?? []
+  const caption = captionOf(picture, fields, withDay)
   const whole = captionOf(picture, CAPTION_FIELDS.map((field) => field.value))
   return (
     <div className="group relative" data-found={picture.id} onContextMenu={menuOf(picture.id, { picture })}>
@@ -789,11 +796,14 @@ function FoundTile({
         type="button"
         title={`${whole}\n${picture.params.prompt ?? ''}`.trim()}
         aria-label={t('Seed {0}: press to open', seed)}
-        onClick={(event) => (event.ctrlKey || event.metaKey || event.shiftKey ? onSelect(event.shiftKey) : view({ ids, index, beside: null }))}
+        onClick={(event) => (event.ctrlKey || event.metaKey || event.shiftKey ? onSelect(picture.id, event.shiftKey) : onOpen(picture.id))}
         className={cn(
-          'block w-full overflow-hidden rounded-[6px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-foreground',
+          'block w-full overflow-hidden rounded-[6px] outline-none [contain:strict] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-foreground',
           selected && 'ring-[3px] ring-chosen',
         )}
+        // Its height is known before the picture is there, which so moves nothing outside: with thousands of
+        // tiles each picture that came had all of them laid out again.
+        style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
       >
         <img
           src={api.imageUrl(id, large ? 'full' : 'thumb')}
@@ -803,8 +813,7 @@ function FoundTile({
           onLoad={(event) => arrive(event.currentTarget, id)}
           // Not under the pointer itself: Edge opens its own magnifier on Ctrl over a picture, and
           // that takes the clicks after a Ctrl+click.
-          className={cn('pointer-events-none block w-full transition-opacity duration-instant', picture.rejected && 'opacity-40 saturate-[.3]')}
-          style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
+          className={cn('pointer-events-none block size-full transition-opacity duration-instant', picture.rejected && 'opacity-40 saturate-[.3]')}
         />
       </button>
       <button
@@ -813,11 +822,11 @@ function FoundTile({
         aria-checked={selected}
         aria-label={t('Select')}
         title={t('Select it, to export or delete several at once (also Ctrl+click, Shift+click)')}
-        onClick={(event) => onSelect(event.shiftKey)}
+        onClick={(event) => onSelect(picture.id, event.shiftKey)}
         className={cn(
           'absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded border outline-none focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:opacity-100',
           selected ? 'border-chosen bg-chosen text-chosen-foreground' : 'border-foreground/70 bg-[hsl(var(--canvas)/0.6)]',
-          !selected && !selecting && 'opacity-0',
+          !selected && 'opacity-0 group-data-[selecting]/list:opacity-100',
         )}
       >
         {selected && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
@@ -855,4 +864,4 @@ function FoundTile({
       </div>
     </div>
   )
-}
+})
