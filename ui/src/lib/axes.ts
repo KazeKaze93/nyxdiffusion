@@ -97,11 +97,12 @@ export function numbersOf(text: string): string[] {
   return found
 }
 
-/** What is wrong with a value of an axis of numbers; '' for nothing. */
-export function numberProblem(text: string, limits?: [number, number], words: string[] = []): string {
+/** What is wrong with a value of an axis of numbers; '' for nothing. `whole`: steps and seeds. */
+export function numberProblem(text: string, limits?: [number, number], words: string[] = [], whole = false): string {
   if (words.includes(text.toLowerCase())) return ''
   const value = Number(text)
   if (!Number.isFinite(value)) return t('“{0}” is not a number.', text)
+  if (whole && !Number.isInteger(value)) return t('“{0}” is not a whole number.', text)
   // A seed goes past what is counted as a number.
   if (limits && limits[1] > Number.MAX_SAFE_INTEGER && /^\d+$/.test(text)) return BigInt(text) > BigInt(MOST_SEED) ? t('{0} is outside {1} to {2}.', text, limits[0], MOST_SEED) : ''
   if (limits && (value < limits[0] || value > limits[1])) return t('{0} is outside {1} to {2}.', text, limits[0], limits[1])
@@ -131,11 +132,35 @@ const SERVER_NAMES: Record<string, string> = {
 /** An axis's name, as the server gives it, in the page's language. */
 export const axisNamed = (name: string) => SERVER_NAMES[name] ?? (name.startsWith('Blocks of ') ? t('Blocks of {0}', name.slice('Blocks of '.length)) : name)
 
+/** The emotions the server draws, in the page's words. */
+export const EMOTIONS: Record<string, string> = {
+  neutral: t('neutral'),
+  happy: t('happy'),
+  laughing: t('laughing'),
+  sad: t('sad'),
+  crying: t('crying'),
+  angry: t('angry'),
+  surprised: t('surprised'),
+  scared: t('scared'),
+  embarrassed: t('embarrassed'),
+  smug: t('smug'),
+  thinking: t('thinking'),
+  sleepy: t('sleepy'),
+}
+/** What of a LoRA an axis of its blocks keeps, as the server names it (lora_blocks.py `WORDS`). */
+const BLOCKS: Record<string, string> = {
+  'Without its style': t('Without its style'),
+  'Its style only': t('Its style only'),
+  'All of it': t('All of it'),
+}
+
 /** A value's heading: what adds nothing is said in words; a number alone has its axis's name
  * before it (`CFG 3`), when the name is short. */
 export function headingOf(axis: string, value: string): string {
   if (value === '—' || value === UNCHANGED) return t('Original')
   if (value === 'All styles') return t('All styles')
+  if (axis === 'Emotion' && EMOTIONS[value]) return EMOTIONS[value]
+  if (axis.startsWith('Blocks of ') && BLOCKS[value]) return BLOCKS[value]
   if (value.startsWith('Without ')) return t('Without {0}', value.slice('Without '.length))
   const name = axisNamed(axis)
   return /^[+-]?\d+(\.\d+)?$/.test(value) && name && name.length <= 14 ? `${name} ${value}` : value

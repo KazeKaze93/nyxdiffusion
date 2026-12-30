@@ -715,6 +715,42 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(len(self.library.sheets()), 12)
 
 
+class SoundPutToFilmTest(unittest.TestCase):
+    def test_a_sound_of_more_than_aac_takes_is_put_to_a_film(self):
+        """[VIDEO-195] 192 kHz, as a sound taken in may have: AAC ends at 96 kHz."""
+        import av
+        import numpy
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        film, sound, both = (os.path.join(root, name) for name in ("film.mp4", "sound.flac", "both.mp4"))
+        with av.open(film, "w") as out:
+            stream = out.add_stream("libx264", rate=24)
+            stream.width, stream.height, stream.pix_fmt = 64, 64, "yuv420p"
+            for _number in range(48):
+                for packet in stream.encode(av.VideoFrame.from_image(Image.new("RGB", (64, 64), "navy"))):
+                    out.mux(packet)
+            for packet in stream.encode():
+                out.mux(packet)
+        with av.open(sound, "w") as out:
+            stream = out.add_stream("flac", rate=192000)
+            stream.layout = "stereo"
+            wave = (numpy.sin(numpy.arange(192000 * 2) * 2 * numpy.pi * 440 / 192000) * 12000).astype(numpy.int16)
+            for start in range(0, len(wave), 4096):
+                frame = av.AudioFrame.from_ndarray(numpy.repeat(wave[start:start + 4096], 2)[None], format="s16", layout="stereo")
+                frame.rate = 192000
+                for packet in stream.encode(frame):
+                    out.mux(packet)
+            for packet in stream.encode():
+                out.mux(packet)
+        video.with_sound(film, sound, both)
+        with av.open(both) as made:
+            heard = made.streams.audio[0]
+            self.assertEqual(heard.rate, 48000)
+            long = sum(frame.samples for frame in made.decode(heard)) / 48000.0
+        self.assertAlmostEqual(long, 2.0, delta=0.1)
+
+
 class FrameAtTest(unittest.TestCase):
     def test_a_frame_of_a_long_video_is_found_without_decoding_all_before_it(self):
         """[VIDEO-194] Each second of it is the frame a reading from the start finds, whatever the video is written like."""

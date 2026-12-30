@@ -1164,7 +1164,8 @@ def with_sound(film, sound, path):
         pictures = source.streams.video[0]
         copied = out.add_stream_from_template(pictures)
         heard_stream = heard.streams.audio[0]
-        voice = out.add_stream("aac", rate=heard_stream.rate)
+        # AAC ends at 96 kHz; the frames are made over to the stream's rate as they are written.
+        voice = out.add_stream("aac", rate=heard_stream.rate if heard_stream.rate <= 96000 else 48000)
         voice.layout = "stereo" if heard_stream.channels >= 2 else "mono"
         length = float(pictures.duration * pictures.time_base) if pictures.duration else float(source.duration or 0) / 1e6
         for packet in source.demux(pictures):

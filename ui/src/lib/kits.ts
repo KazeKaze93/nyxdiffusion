@@ -13,7 +13,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   control: { title: t('ControlNet for Anatomy and Inpaint'), about: t('Depth, skeleton and outline for SDXL checkpoints, and cleaner repainting of a spot.') },
   cutout: { title: t('Remove the background'), about: t('Cut-outs with a transparent background, and masks of the figure.') },
   masks: { title: t('Masks by a click'), about: t('Click a thing in Inpaint, and it is selected.') },
-  erase: { title: t('Remove objects cleanly'), about: t('Fills the spot from its surroundings before the model’s pass.') },
+  erase: { title: t('Remove objects cleanly'), about: t('Fills the spot from its surroundings before the model’s pass. Without it a large object leaves smudges at a low strength.') },
   tags: { title: t('Read tags off a picture'), about: t('Booru tags of a picture for the prompt, and the check of regions.') },
   transparent: { title: t('Generate on a transparent background'), about: t('For SDXL checkpoints: pictures without a background from the start.') },
   speech: { title: t('Say a text aloud'), about: t('Audio › Speech reads a text in 30 languages, in a voice you describe or in the voice of a recording.') },

@@ -297,10 +297,29 @@ export function LibraryView() {
     const number = asking.current
     setMore(true)
     setStopped(false)
-    api
+    const further = async () => {
       // Marked since, a picture may no longer be among those searched for, and the rest have moved up: asked for again from before them.
-      .searchLibrary(query(Math.max(0, found.pictures.length - moved.current)))
-      .then((answer) => number === asking.current && setFound((now) => ({ ...answer, pictures: withMore(now?.pictures ?? [], answer.pictures) })))
+      let at = Math.max(0, found.pictures.length - moved.current)
+      for (;;) {
+        const answer = await api.searchLibrary(query(at))
+        if (number !== asking.current) return
+        const all = withMore(found.pictures, answer.pictures)
+        if (all.length > found.pictures.length || all.length >= answer.total) return setFound((now) => ({ ...answer, pictures: withMore(now?.pictures ?? [], answer.pictures) }))
+        if (!answer.pictures.length) break
+        at += answer.pictures.length // made since, others stand above: these are shown already
+      }
+      // The end, and some are still not shown: those made since, at the top.
+      let above: Found[] = []
+      for (;;) {
+        const answer = await api.searchLibrary(query(above.length))
+        if (number !== asking.current) return
+        const had = above.length
+        above = withMore(above, answer.pictures)
+        const all = withMore(above, found.pictures)
+        if (all.length >= answer.total || above.length === had) return setFound((now) => ({ ...answer, total: Math.min(answer.total, all.length), pictures: withMore(above, now?.pictures ?? []) }))
+      }
+    }
+    further()
       // Those shown stay, and the button asks again.
       .catch((error: Error) => {
         if (number !== asking.current) return

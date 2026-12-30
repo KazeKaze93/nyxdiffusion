@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, speech_apart, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -1664,7 +1664,7 @@ class Works(object):
     def _make_sheet(self, job, request, on_image):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None
         """The pictures of a sheet, a sheet like a picture or a sheet with axes."""
-        told = dict((key, request[key]) for key in ("gone", "alike", "other") if request.get(key))
+        told = dict((key, request[key]) for key in ("gone", "alike", "other", "lost", "without") if request.get(key))
         if told:
             job.notes.update(told)
             request = dict((key, value) for key, value in request.items() if key not in told)
@@ -2429,6 +2429,7 @@ class Works(object):
             if here is None and self.host.models():
                 request["gone"] = recipes.model_file(wanted)  # made with the one in use, which the job's notes say
             request.update(checkpoint_names.said(wanted, meant))
+            request.update(self._goes_without(base["params"], request))
         else:
             request, why = self._request_of(body.get("request"))
             if why:
@@ -2449,6 +2450,21 @@ class Works(object):
         request["sheet"] = uuid.uuid4().hex
         return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
                      "sheet": request["sheet"]}
+
+    def _goes_without(self, params, request):
+        # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
+        """What a picture was made with and the request like it goes without, for the job's notes: "lost",
+        a reference or a ControlNet picture deleted since; "without", its VAE and its second checkpoint by name."""
+        told = {}  # type: Dict[str, Any]
+        cards = [pick.get(name) for key, name in (("refs", "id"), ("controls", "ref")) for pick in params.get(key) or [] if isinstance(pick, dict)]
+        if any(card and self.references.path(card) is None for card in cards):
+            told["lost"] = True
+        gone = [str(params["vae"])] if params.get("vae") and not request.get("vae") else []
+        gone += [str(params[key]["model"]) for key in ("mix", "switch")
+                 if isinstance(params.get(key), dict) and params[key].get("model") and not request.get(key)]
+        if gone:
+            told["without"] = [recipes.model_file(name) for name in gone]
+        return told
 
     def _request_of(self, given, remember=True):
         # type: (Any, bool) -> Tuple[Dict[str, Any], str]
@@ -4288,10 +4304,11 @@ class Works(object):
 
     def answer_words(self, body):
         """What is said in a sound or a film of the library, body {"id"}: {"text", "language",
-        "lines": [{"from", "to", "text"}]}, the lines as subtitles (subtitles.py), in its seconds."""
+        "lines": [{"from", "to", "text"}]}, the lines as subtitles (subtitles.py), in its seconds.
+        "upTo": the seconds listened to, of one that is longer."""
         if not self.host.hears_words():
             return 400, {"error": "Nothing here can write down speech: install it in Settings › Optional models › Audio."}
-        path = self._voice_of(str((body or {}).get("id") or ""))[0]
+        path, seconds = self._voice_of(str((body or {}).get("id") or ""))
         if path is None:
             return 400, {"error": "This video has no sound, or it is no longer in the library."}
         try:
@@ -4301,7 +4318,10 @@ class Works(object):
         found = subtitles.lines(heard["text"], heard["words"])
         if not found:
             return 400, {"error": "Nothing is said in this sound."}
-        return 200, {"text": " ".join(heard["text"].split()), "language": heard["language"], "lines": found}
+        answer = {"text": " ".join(heard["text"].split()), "language": heard["language"], "lines": found}
+        if seconds > speech_apart.HEARS:
+            answer["upTo"] = speech_apart.HEARS
+        return 200, answer
 
     def _run_audio(self, job):
         # type: (Job) -> None

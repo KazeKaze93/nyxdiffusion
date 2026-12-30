@@ -5,7 +5,7 @@ import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
 import { NoModel } from '@/components/NoModel'
 import { EmptyState } from '@/components/ui/empty'
-import { Button } from '@/components/ui/button'
+import { Button, QUIET_LINK } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { weightText } from '@/lib/loras'
 import { lastSeedOf } from '@/lib/numbers'
@@ -622,8 +622,14 @@ export function sizeLike(sizes: { width: number; height: number }[], width: numb
   return alike.reduce((best, one) => (Math.abs(one.width * one.height - area) < Math.abs(best.width * best.height - area) ? one : best))
 }
 
+/** How many of the newest are shown before the rest is asked for. */
+const FILMS_FIRST = 24
+
 /** A film of the station chosen by its first frame: the film whose motion a picture takes. */
 function FilmPicker({ label, value, films, empty, onChange }: { label: string; value: string; films: Picture[]; empty?: string; onChange: (id: string, film?: Picture) => void }) {
+  const [all, setAll] = useState(false)
+  // The one chosen is always seen, wherever it stands.
+  const shown = all ? films : films.filter((film, index) => index < FILMS_FIRST || film.id === value)
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-muted-foreground">{label}</span>
@@ -631,7 +637,7 @@ function FilmPicker({ label, value, films, empty, onChange }: { label: string; v
         <p className="text-xs text-muted-foreground">{empty ?? t('Make or edit a video first. The picture\'s character will follow its motion.')}</p>
       ) : (
         <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
-          {films.map((film) => (
+          {shown.map((film) => (
             <button
               key={film.id}
               type="button"
@@ -641,10 +647,14 @@ function FilmPicker({ label, value, films, empty, onChange }: { label: string; v
               className={cn('size-12 overflow-hidden rounded-[5px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                 value === film.id ? 'ring-2 ring-chosen' : 'opacity-80 hover:opacity-100')}
             >
-              <img src={api.imageUrl(film.id, 'thumb')} alt="" className="size-full object-cover" />
+              <img src={api.imageUrl(film.id, 'thumb')} alt="" loading="lazy" className="size-full object-cover" />
             </button>
           ))}
         </div>
+      )}
+      {films.length > shown.length && (
+        <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => setAll(true)}>
+          {t('Show all ({0})', films.length)}</button>
       )}
       <AddFilm variant="outline" className="w-full" onAdded={(film) => onChange(film.id, film)} />
     </div>
@@ -1140,7 +1150,7 @@ export function VideoStation() {
         </Field>
         <FilmLoras choosing={choosing} onChoose={() => setChoosing(!choosing)} />
         {family.motion && (
-          <FilmPicker label={t('Motion from')} value={form.motion} films={allFilms.slice(0, 24)} onChange={(id, added) => {
+          <FilmPicker label={t('Motion from')} value={form.motion} films={allFilms} onChange={(id, added) => {
             const film = added ?? allFilms.find((one) => one.id === id)
             const like = film ? sizeLike(sizes, film.width, film.height, size) : size
             setForm({ motion: id, size: sizeKey(like.width, like.height) })
@@ -1159,7 +1169,7 @@ export function VideoStation() {
         )}
         {ways.length > 0 && (
           <>
-            <FilmPicker label={t('Video to follow')} value={form.motion} films={allFilms.slice(0, 24)} empty={t('No videos here yet. Add one, and the new video repeats its movement.')} onChange={(id, added) => {
+            <FilmPicker label={t('Video to follow')} value={form.motion} films={allFilms} empty={t('No videos here yet. Add one, and the new video repeats its movement.')} onChange={(id, added) => {
               const film = added ?? allFilms.find((one) => one.id === id)
               const like = film ? sizeLike(sizes, film.width, film.height, size) : size
               setForm({ motion: id, size: sizeKey(like.width, like.height) })

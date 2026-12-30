@@ -119,7 +119,7 @@ export function RecipeHandout({ recipe, onClose }: { recipe: Recipe; onClose: ()
         <>
           <h3 className="text-sm font-semibold">{t('Example')}</h3>
           {src ? (
-            <ExamplePicture src={src} className="min-h-24 flex-1" />
+            <ExamplePicture src={src} adult={example?.own && recipe.example?.adult} className="min-h-24 flex-1" />
           ) : (
             <div className="flex min-h-24 flex-1 flex-col items-center justify-center gap-2 rounded-md bg-background text-xs text-muted-foreground">
               <ImageOff className="size-5" aria-hidden />

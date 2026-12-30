@@ -810,6 +810,32 @@ test('[FIX-059] Inpaint: a press the server refuses, and a job that fails, leave
 })
 
 for (const [at, name] of (['Inpaint', 'Outpaint'] as const).entries()) {
+  test(`[FIX-062] ${name}: the steps of Undo and Redo go on after another station and another tool`, async ({ page, request }) => {
+    await two(page, request, 1030501 + at * 10, name)
+    const first = side(page).getByRole('spinbutton').first()
+    if (name === 'Inpaint') {
+      await page.getByRole('radio', { name: 'Brush', exact: true }).click()
+      await paint(page, [0.3, 0.4], [0.6, 0.4])
+    } else {
+      await first.fill('128')
+      await first.press('Enter')
+    }
+    const done = name === 'Inpaint' ? () => expect(mask(page)).toBeVisible() : () => expect(first).toHaveValue('128')
+    const undone = name === 'Inpaint' ? () => expect(mask(page)).toHaveCount(0) : () => expect(first).not.toHaveValue('128')
+    await done()
+    await goTo(page, 'X/Y/Z plot')
+    await goTo(page, 'Fix')
+    await done()
+    await expect(top(page, 'Undo')).toBeEnabled()
+    await top(page, 'Undo').click()
+    await undone()
+    await tool(page, 'Adjust')
+    await tool(page, name)
+    await undone()
+    await expect(top(page, 'Redo')).toBeEnabled()
+    await top(page, 'Redo').click()
+    await done()
+  })
   test(`[FIX-061] ${name}: what the variants were made of is taken back by Undo, and leaving still asks about them`, async ({ page, request }) => {
     await two(page, request, 1030401 + at * 10, name)
     if (name === 'Inpaint') {

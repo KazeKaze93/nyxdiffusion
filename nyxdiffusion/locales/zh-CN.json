@@ -4900,7 +4900,6 @@
   "Download and install · {0}": "下载并安装 · {0}",
   "Download as PNG with its settings (Ctrl+S)": "下载带参数的 PNG（Ctrl+S）",
   "Edit with words": "用文字编辑",
-  "Fills the spot from its surroundings before the model’s pass.": "在模型处理前，先根据周围内容填充该处。",
   "Filters": "筛选",
   "Find text: fast": "查找文字：快速",
   "Find text: precise": "查找文字：精确",
@@ -5717,7 +5716,6 @@
   "Hires fix done": "已做高清修复",
   "Import a recipe": "导入配方",
   "Imported": "导入的",
-  "Imported pictures are not counted, and hires fix or an edit is not a second pick.": "导入的图片不计入；高清修复或编辑不算第二次选中。",
   "its id in the library": "它在图库中的 id",
   "JPEG 95 %, without the generation settings, with your watermark": "JPEG 95 %，不含生成设置，带你的水印",
   "Keep the choices of this window under a name": "将此窗口的选择另存为一个名称",
@@ -7159,6 +7157,20 @@
   "Wildcard lists do not go along: {0}. Where there is no list of that name, the words stay as they are written.": "通配符列表不会随配方一起带走：{0}。对方没有同名列表时，文字会保持原样。",
   "Files being made": "正在制作的文件",
   "The file could not be made.": "无法制作文件。",
-  "Save it as a GIF or a WebM.": "请存为 GIF 或 WebM。"
+  "Save it as a GIF or a WebM.": "请存为 GIF 或 WebM。",
+  "“{0}” is not a whole number.": "“{0}”不是整数。",
+  "All of it": "全部",
+  "Its style only": "仅其画风",
+  "Without its style": "不含其画风",
+  "Deleted pictures are counted too. Imported ones are not, and hires fix or an edit is not a second pick.": "已删除的图片也计入。导入的图片不计入；高清修复或编辑不算第二次选中。",
+  "Fills the spot from its surroundings before the model’s pass. Without it a large object leaves smudges at a low strength.": "在模型处理前，先根据周围内容填充该处。未安装时，若强度较低，大物体会留下污迹。",
+  "Mix in {0}: {1}": "混入 {0}：{1}",
+  "Not here any more: {0}. It was made without {1|it|them}.": "已不在此处：{0}。生成时未使用。",
+  "Show all ({0})": "显示全部（{0}）",
+  "Stopped: nothing was written.": "已停止：未写入任何文件。",
+  "That library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed.": "该图库由更新版本的 NyxDiffusion 保存，当前版本无法读取。其中没有任何改动。",
+  "The engine {0} does not know the letters of this text: choose another one.": "引擎 {0} 不认识这段文字的字符：请选择其他引擎。",
+  "The speech engine gave no sound for this part: “{0}”.": "语音引擎没有为这一部分生成声音：“{0}”。",
+  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "只会听取视频的前 {0} 分钟：之后没有字幕。"
  }
 }

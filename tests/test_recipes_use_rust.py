@@ -329,6 +329,12 @@ class UseTest(unittest.TestCase):
         self.assertEqual(answer["request"]["negative"], "storm, storm")
         self.assertEqual(answer["request"]["cards"], [])
 
+    def test_a_preset_comes_with_the_way_of_finishing_alone(self):
+        """[RECIPE-033] Of a recipe taken in part the preset goes into Adjust only with `Hires fix`."""
+        used = lambda parts: post(self.port, "/recipes/use", json.dumps({"id": self.ids["look: look new"], "parts": parts}).encode())[1]["notes"]
+        self.assertEqual(used(["seed", "prompt"]), [])
+        self.assertEqual(used(["finish"]), ["Its preset is in Adjust’s presets: look new."])
+
     def test_a_full_looks_file(self):
         full = [{"name": "Look %d" % number, "stack": stack({"op": "haze", "amount": number, "on": number == 30}), "created": number}
                 for number in range(1, adjust.MAX_LOOKS + 1)]

@@ -328,16 +328,19 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
     setError('')
     const said = new Map<string, SaidLine[]>()
     let failure = ''
+    let short = ''
     for (const id of new Set(edit.clips.map((clip) => clip.id))) {
       try {
-        said.set(id, (await api.wordsIn(id)).lines)
+        const { lines, upTo } = await api.wordsIn(id)
+        said.set(id, lines)
+        if (upTo && edit.clips.some((clip) => clip.id === id && clip.to > upTo)) short = t('Only the first {0} minutes of a video are listened to: there are no subtitles after them.', Math.round(upTo / 60))
       } catch (failed) {
         failure = (failed as Error).message
       }
     }
     setBusy('')
     // Said also when the other videos were heard: the line is not subtitled whole.
-    setError(failure)
+    setError(failure || short)
     if (!said.size) return
     if (!failure && !titlesOf(fitted(edit).clips, said).length) return setError(t('Nothing is said in the parts of the videos that are kept.'))
     setOpened(-1)

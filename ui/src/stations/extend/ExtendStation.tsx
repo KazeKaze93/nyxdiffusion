@@ -244,7 +244,7 @@ export function ExtendStation() {
   const history = useHistory(sides, (next) => {
     setSides(next)
     setShown(null)
-  }, { of: source })
+  }, { of: source, tool: 'extend' })
   useUnkept(t('Outpaint has unsaved sides or variants'), grown || shown || variants.length || running ? `${SIDES.map((which) => sides[which]).join(',')}:${shown ?? ''}:${jobId ?? ''}` : '', { job: grown || shown || variants.length || former ? null : jobId })
   useToolBar({
     seed: String(picture?.params.seed ?? ''),

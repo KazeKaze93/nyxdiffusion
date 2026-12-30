@@ -910,6 +910,7 @@ export function requestBlock(state: Pick<State, 'request' | 'options'> & { model
   if (chips) return chips
   // Which face is meant is said before anything is drawn: the engine never guesses it.
   if (request?.refs.some((pick) => pick.kind === 'face' && !pick.box)) return t('Reference images: choose the face to follow.')
+  if (request?.mix && mixBlock(state)) return t('Mix in {0}: {1}', shortName(request.mix.model), mixBlock(state))
   if (request?.switch && goOnBlock(state)) return t('Going on with {0}: {1}', shortName(request.switch.model), goOnBlock(state))
   return samplingBlock(state.options, request)
 }
@@ -1143,6 +1144,7 @@ export const useStore = create<State>((write, get, store) => {
             job.notes?.moved && t('It was cropped or outpainted since it was generated: Hires fix left out its regions and its pose.'),
             job.notes?.loras_gone?.length && t('{0|LoRA|LoRAs} not here any more: {1}. It was drawn without {0|it|them}.', job.notes.loras_gone.length, job.notes.loras_gone.join(', ')),
             job.notes?.lost && t('A reference picture was deleted before this was made: it was made without it.'),
+            job.notes?.without?.length && t('Not here any more: {0}. It was made without {1|it|them}.', job.notes.without.join(', '), job.notes.without.length),
           ].filter(Boolean)
           if (otherwise.length && was && was.state !== job.state && job.state === 'done') {
             set({ notice: otherwise.join(' '), noticeUndo: null })

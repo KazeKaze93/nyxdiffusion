@@ -2371,7 +2371,16 @@ async fn library_pin(State(shared): State<Shared>, body: axum::body::Bytes) -> R
 async fn storage_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let facts = facts_of(&shared).await.ok();
     let (data, given) = (shared.config.data.clone(), object_of(&body));
-    match ask_library(&shared, move |library, _| storage::answer_delete(library, &data, facts.as_ref(), &given)).await {
+    let watching = shared.watching.clone();
+    let deleted = ask_library(&shared, move |library, _| {
+        let before = library.of_medium("picture")?;
+        let answer = storage::answer_delete(library, &data, facts.as_ref(), &given)?;
+        // As with one picture deleted: a file of the watched folder that waits with its copy is let be.
+        let left: std::collections::HashSet<String> = library.of_medium("picture")?.into_iter().collect();
+        watching.let_be(&before.into_iter().filter(|id| !left.contains(id)).collect::<Vec<_>>());
+        Ok(answer)
+    });
+    match deleted.await {
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }

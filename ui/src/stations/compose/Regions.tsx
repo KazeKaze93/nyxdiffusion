@@ -495,18 +495,20 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
     // A region taken out and added again is a new one.
     setVisited((now) => now.slice(0, next))
     const made = withCount(regions, next)
+    let painted = Promise.resolve()
     if (layout === 'paint') {
       // The ground of the parts taken out is no part's; a part added has nothing painted yet.
       if (paint && next < count) {
         const map = { ...paint, data: paint.data.map((value) => (value > next ? 0 : value)) }
         undo.current.push(paint.data.slice())
         setPaint(map)
-        void savePaint(map)
+        painted = savePaint(map)
       }
       change({ prompts: made.prompts, negatives: made.negatives, cards: made.cards, ratios: equalShares(next) })
       if (current >= next) setCurrent(0)
     } else change({ ...made, ratios: equalShares(next) })
-    if (gone.length) noticeWithUndo(takenOut(gone), before)
+    // Once the mask is kept: Undo would take it for a change made since, and leave it cut.
+    if (gone.length) void painted.then(() => noticeWithUndo(takenOut(gone), before))
   }
 
   const fromPose = async () => {

@@ -831,7 +831,7 @@ export const api = {
     fetch(`${BASE}/sounds/import?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) => unwrap<{ sound: Picture }>(response)),
   sounds: () => get<{ sheets: Sheet[]; keep: number }>('/sounds'),
   /** What is said in a sound or a film of the library, as lines with their times. */
-  wordsIn: (id: string) => post<{ text: string; language: string; lines: SaidLine[] }>('/audio/words', { id }),
+  wordsIn: (id: string) => post<{ text: string; language: string; lines: SaidLine[]; upTo?: number }>('/audio/words', { id }),
   makeAudio: (body: AudioAsked) => post<{ job: Job; sheet: string }>('/audio', body),
   meshUrl: (id: string) => `${BASE}/library/${id}/mesh`,
   meshes: () => get<{ sheets: Sheet[]; keep: number }>('/meshes'),

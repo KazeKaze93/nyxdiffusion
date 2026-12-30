@@ -1,8 +1,10 @@
 """Which folders the app's server lets be watched (POST /watching/look): none it
 saves files into, the usual one, Downloads, included. How a watch goes is held in watching.rs."""
+import contextlib
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from nyxdiffusion.library import Library  # noqa: E402
 from test_library_rust import BINARY, PACK, REPO, Both, free_port, picture, setUpModule  # noqa: E402,F401
 
 SAID = "NyxDiffusion saves files into this folder"
@@ -52,6 +55,35 @@ class FoldersTest(Both):
         self.assertEqual(self.look(self.downloads), (200, ""))
         shutil.rmtree(mine)
         self.assertEqual(self.look(mine), (400, "There is no such folder."))
+
+
+class DeletedTogetherTest(Both):
+    def test_pictures_deleted_in_storage_are_not_made_again_by_the_watched_folder(self):
+        """[STORAGE-049] As with one picture deleted in the Library: the file that waits with its copy is let be."""
+        library = Library(self.engine_folder)
+        kept = library.add(picture(), {"prompt": "a mill", "seed": 1}, "a" * 32)
+        library.close()
+        watched = os.path.join(self.root, "watched")
+        os.makedirs(watched)
+        file = os.path.join(watched, "a.png")
+        picture().save(file)
+        stamp = os.stat(file)
+        with contextlib.closing(sqlite3.connect(os.path.join(self.engine_folder, "watching.db"))) as db:
+            db.executescript("""CREATE TABLE watch (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE files (name TEXT PRIMARY KEY, size INTEGER NOT NULL, time INTEGER NOT NULL, sha TEXT NOT NULL,
+                    state TEXT NOT NULL, why TEXT NOT NULL, picture TEXT NOT NULL, job TEXT NOT NULL, seen REAL NOT NULL, at REAL NOT NULL);
+                CREATE TABLE made (sha TEXT PRIMARY KEY);""")
+            watch = {"folder": watched, "work": {"kind": "finish", "how": {}, "prompt": "", "model": ""}, "since": 1.0}
+            db.executemany("INSERT INTO watch VALUES (?, ?)", [("watch", json.dumps(watch)), ("state", "paused"), ("why", "")])
+            db.execute("INSERT INTO files VALUES ('a.png', ?, ?, ?, 'waiting', '', ?, '', 1.0, 1.0)", (stamp.st_size, stamp.st_mtime_ns, "b" * 64, kept["id"]))
+            db.commit()
+        self.start()
+        told = lambda: json.loads(self.ask("GET", "/watching")[2].decode("utf-8"))
+        self.assertEqual((told()["waiting"], told()["left"]), (1, []))
+        parts = json.loads(self.ask("GET", "/storage")[2].decode("utf-8"))["parts"]
+        files = [one["files"] for one in parts if one["id"] == "pictures"][0]
+        self.assertEqual(self.ask("POST", "/storage/delete", {"id": "pictures", "files": files})[0], 200)
+        self.assertEqual((told()["waiting"], [one["why"] for one in told()["left"]]), (0, ["deleted"]))
 
 
 # The engine with a fake host that gets the Hires fix of each draft ready, a second and a half a draft.

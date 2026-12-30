@@ -519,7 +519,7 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
                           items={group.files.map((one) => ({ value: one.path, label: precision(one.path) || baseName(one.path) }))}
                         />
                       )}
-                      <SwitchField label={on ? t('comes with it') : t('not taken')} checked={on} onChange={(next) => setChosen((was) => ({ ...was, [`${group.kind} ${group.name}`]: next }))} />
+                      <SwitchField label={on ? t('comes with it') : t('not taken')} name={`${group.name}: ${on ? t('comes with it') : t('not taken')}`} checked={on} onChange={(next) => setChosen((was) => ({ ...was, [`${group.kind} ${group.name}`]: next }))} />
                     </>
                   )}
                 </li>

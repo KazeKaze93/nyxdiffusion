@@ -4900,7 +4900,6 @@
   "Download and install · {0}": "Скачать и установить · {0}",
   "Download as PNG with its settings (Ctrl+S)": "Скачать PNG с параметрами (Ctrl+S)",
   "Edit with words": "Правка словами",
-  "Fills the spot from its surroundings before the model’s pass.": "Заполняет место по окружению до прохода модели.",
   "Filters": "Фильтры",
   "Find text: fast": "Поиск текста: быстрый",
   "Find text: precise": "Поиск текста: точный",
@@ -5717,7 +5716,6 @@
   "Hires fix done": "После hires fix",
   "Import a recipe": "Импортировать рецепт",
   "Imported": "Импорт",
-  "Imported pictures are not counted, and hires fix or an edit is not a second pick.": "Импортированные картинки не считаются, а hires fix или правка не считается вторым выбором.",
   "its id in the library": "id в библиотеке",
   "JPEG 95 %, without the generation settings, with your watermark": "JPEG 95 %, без настроек генерации, с вашим водяным знаком",
   "Keep the choices of this window under a name": "Сохранить выбранное в этом окне под именем",
@@ -7159,6 +7157,20 @@
   "Wildcard lists do not go along: {0}. Where there is no list of that name, the words stay as they are written.": "Списки вайлдкардов с рецептом не уходят: {0}. Если у получателя нет списка с таким именем, слова останутся как написаны.",
   "Files being made": "Файлы готовятся",
   "The file could not be made.": "Не удалось сделать файл.",
-  "Save it as a GIF or a WebM.": "Сохраните как GIF или WebM."
+  "Save it as a GIF or a WebM.": "Сохраните как GIF или WebM.",
+  "“{0}” is not a whole number.": "«{0}» — не целое число.",
+  "All of it": "Целиком",
+  "Its style only": "Только стиль",
+  "Without its style": "Без стиля",
+  "Deleted pictures are counted too. Imported ones are not, and hires fix or an edit is not a second pick.": "Удалённые картинки тоже считаются. Импортированные нет, а hires fix или правка не считается вторым выбором.",
+  "Fills the spot from its surroundings before the model’s pass. Without it a large object leaves smudges at a low strength.": "Заполняет место по окружению до прохода модели. Без неё от крупного предмета при малой силе остаются пятна.",
+  "Mix in {0}: {1}": "Подмешать {0}: {1}",
+  "Not here any more: {0}. It was made without {1|it|them}.": "Больше нет: {0}. Сделано без {1|него|них|них}.",
+  "Show all ({0})": "Показать все ({0})",
+  "Stopped: nothing was written.": "Остановлено: ничего не записано.",
+  "That library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed.": "Ту библиотеку вела более новая NyxDiffusion, и эта версия не может её прочитать. В ней ничего не изменено.",
+  "The engine {0} does not know the letters of this text: choose another one.": "Движок {0} не знает букв этого текста: выберите другой.",
+  "The speech engine gave no sound for this part: “{0}”.": "Движок речи не дал звука для этой части: «{0}».",
+  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "Прослушиваются только первые {0} мин видео: дальше субтитров нет."
  }
 }
