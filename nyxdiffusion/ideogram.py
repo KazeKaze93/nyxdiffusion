@@ -11,7 +11,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 FAMILY = "ideogram4"
 # The families whose text encoder writes a caption of a prompt in plain words.
-CAPTIONED = (FAMILY,)
+NEXT = "ideogram46"  # Ideogram 4.6: one model without CFG, which also changes a picture
+CAPTIONED = (FAMILY, NEXT)
 KEY = "sampler_calc_cond_batch_function"
 # The last share of the noise is drawn with less guidance, as its template: 3 where the whole has 7.
 LATE = (0.7, 3.0 / 7.0)
@@ -215,6 +216,7 @@ Everything the request says stays, with its colors, numbers, names and style, an
 ASKED_SEEN = ASKED + """
 Here the picture exists already and is shown to you, with one spot of it painted over in flat grey. The request says what is to be in that spot. Write the caption of the finished picture as a whole: what is seen around the spot now, as it is, and in place of the grey what the request asks for, as a natural part of the scene, in its light and its style. The grey is never mentioned."""
 MOST = 1500  # tokens of a caption
+CHANGE = ("high_level_instruction", "content_change_instructions", "content_that_stay_the_same", "style_change_instructions", "style_that_stay_the_same")
 SEEN_FROM = 0.7  # the strength from which a spot is drawn anew more than touched up
 STYLE = ("aesthetics", "lighting", "medium", "art_style")
 
@@ -251,3 +253,34 @@ def write_caption(clip, words, seen=None):
     shown = {} if seen is None else {"images": [seen]}
     tokens = clip.tokenize(words, system_prompt=ASKED if seen is None else ASKED_SEEN, min_length=1, **shown)
     return read_caption(clip.decode(clip.generate(tokens, do_sample=False, max_length=MOST)).strip())
+
+
+def read_change(answer):
+    # type: (str) -> Optional[str]
+    """The caption of a change in what the text encoder answered, its parts in the order the model knows; None without one."""
+    start = str(answer or "").find("{")
+    try:
+        found = json.JSONDecoder().raw_decode(answer[start:])[0] if start >= 0 else None
+    except ValueError:
+        return None
+    given = found.get("instruction_caption") if isinstance(found, dict) else None
+    if not isinstance(given, dict) or not isinstance(given.get(CHANGE[0]), str) or not given[CHANGE[0]].strip():
+        return None
+    made = {CHANGE[0]: given[CHANGE[0]]}  # type: Dict[str, Any]
+    for key in CHANGE[1:]:
+        entries = [one for one in given[key] if isinstance(one, dict)] if isinstance(given.get(key), list) else []
+        said = [(one.get("type"), one.get("desc") or one.get("description")) for one in entries]  # it writes either word
+        made[key] = [dict([("type", kind)] if isinstance(kind, str) else [], desc=words) for kind, words in said if isinstance(words, str)]
+    return json.dumps({"instruction_caption": made}, ensure_ascii=False, separators=(",", ":"))
+
+
+def write_change(clip, words, pictures):
+    # type: (Any, str, Sequence[Any]) -> Optional[str]
+    """The caption of a change that Ideogram 4.6 reads: what the words want of `pictures` (tensors 1, height, width, 3;
+    the first is the one that is changed), written by the text encoder, which sees them, as the makers ask it to."""
+    from comfy_extras.nodes_ideogram4 import MAGIC_PROMPT_EDIT, magic_prompt_aspect_ratio, magic_prompt_reference
+
+    shapes = "\n".join("  image %d: %s" % (place + 1, magic_prompt_aspect_ratio(one.shape[2], one.shape[1])) for place, one in enumerate(pictures))
+    tokens = clip.tokenize("REFERENCE IMAGE ASPECT RATIOS:\n%s\n\nUSER PROMPT:\n%s" % (shapes, words), system_prompt=MAGIC_PROMPT_EDIT,
+                           min_length=1, images=[magic_prompt_reference(one) for one in pictures])
+    return read_change(clip.decode(clip.generate(tokens, do_sample=False, max_length=MOST)).strip())

@@ -1756,7 +1756,7 @@ class ComfyHost(Host):
                 return self._picture(*self._qwen21_edit(name, words, [image] + others, settings, int(how["seed"])))
             if self.family(name) == "h3image":
                 return self._picture(*self._h3image_edit(name, words, [image] + others, settings, int(how["seed"])))
-            model, vae, positive, negative = self._conditioning(name, words, "", settings["steps"])
+            model, vae, positive, negative = self._conditioning(name, words, "", settings["steps"], change=[image] + others)
             read = [vae.encode(edit_pixels(one, *edit_size(one.width, one.height, step) if place else (width, height)))
                     for place, one in enumerate([image] + others)]
             positive, negative = [node_helpers.conditioning_set_values(one, {"reference_latents": read}, append=True)
@@ -5104,14 +5104,15 @@ class ComfyHost(Host):
                      + node_helpers.conditioning_set_values(after, {"start_percent": at, "end_percent": 1.0})
                      for before, after in zip((positive, negative_c), seen))
 
-    def _conditioning(self, request_model, prompt, negative, steps=25, mix=None, looks=None):
+    def _conditioning(self, request_model, prompt, negative, steps=25, mix=None, looks=None, change=None):
         """(model, vae, positive, negative) for a prompt of the A1111 family's kind: its LoRA
         tags taken out and loaded, the rest encoded. A LoRA whose weight changes over the steps
         (nyxdiffusion.lora_steps) goes on the text encoder at its highest weight and on a clone of
         the model as a wrapper that adds it at each step's weight. A second checkpoint (`mix`) is
         mixed in before the LoRAs: after them it would thin them out by its share.
         `looks`: the references a model of EDIT_FAMILIES reads itself; the other models follow
-        theirs elsewhere (_like, _like_anima)."""
+        theirs elsewhere (_like, _like_anima).
+        `change`: the pictures the words want changed, the one that is drawn anew first (edit)."""
         checkpoint = self._checkpoint_for(request_model)
         family = self.family(checkpoint)
         looks = (looks or []) if family in READING_FAMILIES else []
@@ -5126,7 +5127,8 @@ class ComfyHost(Host):
         model = self._mixed(model, mix)
         bare = clip
         if family in ideogram.CAPTIONED and not self._as_written:
-            prompt = self._captioned(checkpoint, bare, prompt, steps)
+            pictures = change or [one["image"] for one in looks]
+            prompt = self._captioned(checkpoint, bare, prompt, steps, pictures if family == ideogram.NEXT else ())
         model, (positive, negative_c) = self._worded(model, clip, prompt, negative, steps)
         guidance = self.guidance_of(checkpoint, self._guidance)
         if guidance is not None:
@@ -5168,16 +5170,19 @@ class ComfyHost(Host):
         caption = None if self._as_written else self.caption_of(name, prompt)
         return ideogram.with_regions(words, caption, [ideogram.bare(prompt_syntax._plain(text)) for text in given["prompts"]], places)
 
-    def _captioned(self, name, clip, prompt, steps):
-        # type: (str, Any, str, int) -> str
+    def _captioned(self, name, clip, prompt, steps, pictures=()):
+        # type: (str, Any, str, int, Any) -> str
         """The prompt with its plain words written out as a caption (ideogram.write_caption), its LoRA tags kept.
         Words that are a caption, change over the steps or give none stay as they are, and so do all of them with
-        the request's "asWritten"."""
+        the request's "asWritten". With `pictures` the caption is of a change (ideogram.write_change)."""
         from . import prompt_syntax
 
         words = split_loras(prompt)[0].strip()
         if not words or ideogram.is_caption(words) or len(prompt_syntax.ranges(words, steps)) > 1:
             return prompt
+        if pictures:
+            made = ideogram.write_change(clip, ideogram.bare(prompt_syntax._plain(words)), [edit_pixels(one, one.width, one.height) for one in pictures])
+            return " ".join([made or words] + re.findall(r"<[^<>]+>", prompt))
         if self._seen is not None:  # a spot in a picture: its own each time, not kept
             made = ideogram.write_caption(clip, ideogram.bare(prompt_syntax._plain(words)), self._seen)
             tags = " ".join(re.findall(r"<[^<>]+>", prompt))

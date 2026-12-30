@@ -95,3 +95,32 @@ for (const colorScheme of ['dark', 'light'] as const)
       await expect.poll(() => unclear(page)).toEqual([]) // the page fades in
       await page.screenshot({ path: info.outputPath(`${colorScheme}-${locale}.png`) })
     })
+
+const PLACES_46 = {
+  en: { settings: 'Settings', models: 'Optional models', says: ['Ideogram 4.6: pictures from words, and changes to them', 'less than a million US dollars', '17.7 GB', '16 GB', 'accepted the licence'] },
+  ru: { settings: 'Настройки', models: 'Дополнительные модели', says: ['Ideogram 4.6: картинки по описанию и их правка', 'меньше миллиона долларов'] },
+  'zh-CN': { settings: '设置', models: '可选模型', says: ['Ideogram 4.6：文字生成图片并编辑图片', '低于一百万美元'] },
+}
+for (const colorScheme of ['dark', 'light'] as const)
+  for (const [locale, place] of Object.entries(PLACES_46))
+    test(`[MODEL-224] the set of 4.6 says its terms and that it edits (${colorScheme}, ${locale})`, async ({ page }, info) => {
+      await page.addInitScript(([theme, language]) => {
+        localStorage.setItem('nyxdiffusion.theme', theme)
+        localStorage.setItem('nyxdiffusion.language', language)
+      }, [colorScheme, locale])
+      const files = [file('ideogram_4.6_int8_convrot.safetensors', 8.9 * GB), file('qwen3vl_8b_int8_convrot.safetensors', 8.8 * GB), file('flux2-vae.safetensors', 0.3 * GB, true)]
+      await page.route('**/nyxdiffusion/kits', (route) => route.fulfill({ json: { kits: [
+        { id: 'ideogram46', name: 'Ideogram 4.6', license: 'Ideogram 4.6 Non-Commercial', gated: true, size: 18 * GB, missing: 17.7 * GB, ready: false, memory: 16, files },
+      ] } }))
+      await page.route('**/nyxdiffusion/civitai/downloads', (route) => route.fulfill({ json: { jobs: [] } }))
+      await page.setViewportSize({ width: 1000, height: 700 })
+      await page.goto('/nyxdiffusion/ui')
+      await page.locator('nav').first().getByRole('button', { name: place.settings, exact: true }).click()
+      await page.getByRole('navigation', { name: place.settings, exact: true }).getByRole('button', { name: place.models }).click()
+      const card = page.locator('[data-kit="ideogram46"]')
+      for (const words of place.says) await expect(card).toContainText(words)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+      await card.scrollIntoViewIfNeeded()
+      await expect.poll(() => unclear(page)).toEqual([]) // the page fades in
+      await page.screenshot({ path: info.outputPath(`46-${colorScheme}-${locale}.png`) })
+    })

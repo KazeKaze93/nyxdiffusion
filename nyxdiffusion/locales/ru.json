@@ -7237,6 +7237,8 @@
   "An export is still running. Installing stops it: the files it has saved stay, the others are not made.": "Экспорт ещё идёт. Установка прервёт его: сохранённые файлы останутся, остальные не появятся.",
   "An export is still running. Quitting stops it: the files it has saved stay, the others are not made.": "Экспорт ещё идёт. Выход прервёт его: сохранённые файлы останутся, остальные не появятся.",
   "An export is still running. Wait until it ends.": "Экспорт ещё идёт. Дождитесь конца.",
-  "Words that change over the steps do not go together with regions on Ideogram 4: remove one of the two.": "Слова, которые меняются по шагам, не работают вместе с областями на Ideogram 4: уберите одно из двух."
+  "Words that change over the steps do not go together with regions on Ideogram 4: remove one of the two.": "Слова, которые меняются по шагам, не работают вместе с областями на Ideogram 4: уберите одно из двух.",
+  "Draws and also edits: give it a picture and say what to change. Strong at lettering and layout. Commercial use only by those who make less than a million US dollars a year.": "Рисует и правит: дайте картинку и скажите, что изменить. Сильна в надписях и раскладке. Коммерческое использование только для тех, кто получает меньше миллиона долларов США в год.",
+  "Ideogram 4.6: pictures from words, and changes to them": "Ideogram 4.6: картинки по описанию и их правка"
  }
 }

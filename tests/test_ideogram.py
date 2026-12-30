@@ -25,10 +25,10 @@ def header(shapes):
 
 class ToldTest(unittest.TestCase):
     def test_told_by_its_header(self):
-        """[MODEL-215] Plain and with a prefix; 4.6 has another schedule and one model, so it is not this."""
+        """[MODEL-215] Plain and with a prefix; 4.6 has another schedule and one model, so it is one of its own."""
         self.assertEqual(comfy.told_by(header(MODEL)), "ideogram4")
         self.assertEqual(comfy.told_by(header(dict(("model.diffusion_model." + name, shape) for name, shape in MODEL.items()))), "ideogram4")
-        self.assertIsNone(comfy.told_by(header(dict(MODEL, **{"ref_latent_proj.weight": [4608, 128]}))))
+        self.assertEqual(comfy.told_by(header(dict(MODEL, **{"ref_latent_proj.weight": [4608, 128]}))), "ideogram46")
 
     def test_the_second_model_is_not_offered(self):
         with mock.patch.object(comfy, "family_of", lambda path: "ideogram4"):
@@ -131,6 +131,43 @@ class WritingTest(unittest.TestCase):
             self.assertIs(host._as_written, on)
 
 
+class ChangeTest(unittest.TestCase):
+    """[MODEL-223] Ideogram 4.6 reads what is to be changed in a picture as a caption of its own, written by the encoder that sees it."""
+
+    def test_what_is_taken_of_an_answer(self):
+        import json
+
+        given = {"high_level_instruction": "Make it night.", "style_that_stay_the_same": "all", "content_that_stay_the_same": [{"desc": "the house", "type": "obj", "bbox": [1, 2]}, "x", {"type": "obj"}],
+                 "content_change_instructions": [{"type": "obj", "description": "a dark sky"}]}
+        made = ideogram.read_change(json.dumps({"target_canvas": "1:1", "instruction_caption": given}))
+        self.assertEqual(made, '{"instruction_caption":{"high_level_instruction":"Make it night.","content_change_instructions":[{"type":"obj","desc":"a dark sky"}],'
+                               '"content_that_stay_the_same":[{"type":"obj","desc":"the house"}],"style_change_instructions":[],"style_that_stay_the_same":[]}}')
+        self.assertTrue(ideogram.is_caption(made))
+        for answer in ("", None, "no", "[]", "{", '{"instruction_caption": "x"}', '{"instruction_caption": {}}', '{"instruction_caption": {"high_level_instruction": " "}}'):
+            self.assertIsNone(ideogram.read_change(answer), answer)
+
+    def test_the_pictures_go_to_the_encoder(self):
+        from PIL import Image
+
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        host._captions, asked = {}, []
+        picture = Image.new("RGB", (64, 32))
+        with mock.patch.object(ideogram, "write_change", lambda clip, words, pictures: asked.append((words, [tuple(one.shape) for one in pictures])) or '{"a":1}'):
+            self.assertEqual(host._captioned("m", None, "make it (night:1.2) <lora:arc:0.8>", 12, [picture, picture]), '{"a":1} <lora:arc:0.8>')
+            self.assertEqual(host._captioned("m", None, '{"instruction_caption":{}}', 12, [picture]), '{"instruction_caption":{}}', "the user's own goes in as it is")
+        self.assertEqual(asked, [("make it night", [(1, 32, 64, 3)] * 2)])
+        self.assertIsNone(host.caption_of("m", "make it night"), "not taken for the caption of a drawing")
+        with mock.patch.object(ideogram, "write_change", lambda *_: None):
+            self.assertEqual(host._captioned("m", None, "make it night", 12, [picture]), "make it night")
+
+    def test_the_size_it_works_at(self):
+        for given in ((1000, 1000), (1920, 1080), (300, 2000)):
+            self.assertEqual([side % 32 for side in comfy.edit_size(*given, step=32)], [0, 0])
+        self.assertEqual(comfy.edit_size(1024, 1024, 32), (1024, 1024))
+        self.assertIn("ideogram46", comfy.EDIT_FAMILIES)
+
+
+@unittest.skipIf(torch is None, "torch is not here")
 class RegionsTest(unittest.TestCase):
     """[MODEL-222] Parts of the frame are objects with boxes in the caption."""
 

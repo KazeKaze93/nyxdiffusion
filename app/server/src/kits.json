@@ -3249,6 +3249,55 @@
   ]
  },
  {
+  "id": "ideogram46",
+  "name": "Ideogram 4.6",
+  "license": "Ideogram 4.6 Non-Commercial",
+  "license_url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev/blob/main/model_licenses/LICENSE-IDEOGRAM-4-6-NON-COMMERCIAL",
+  "memory": 16,
+  "gated": true,
+  "facts": {
+   "architecture": "Ideogram 4.6, DiT, 9B, distilled",
+   "sizes": [
+    "1024 × 1024",
+    "1248 × 832",
+    "832 × 1248",
+    "1344 × 768",
+    "768 × 1344"
+   ],
+   "loras": "Ideogram 4.6",
+   "card": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev"
+  },
+  "files": [
+   {
+    "repo": "ideogram-ai/Ideogram-4.6-dev-Comfy",
+    "rev": "d93b2476272e07ca999f8931ed950b7d8691c2ac",
+    "path": "diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+    "folder": "diffusion_models",
+    "size": 9588217306,
+    "sha256": "065b12b2ccd96cf7a79a89d8bb8bd932e7fd756b24ed249c980d1a712042d5af"
+   },
+   {
+    "repo": "Comfy-Org/Qwen-Image-2.1",
+    "rev": "aacf31a6d48e707f352ecba714cee0680da3479b",
+    "path": "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+    "folder": "text_encoders",
+    "size": 9350798360,
+    "sha256": "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f"
+   },
+   {
+    "repo": "Comfy-Org/ERNIE-Image",
+    "rev": "50509a88bc4fb9e89583a98605f4c81dc221eb8c",
+    "path": "vae/flux2-vae.safetensors",
+    "folder": "vae",
+    "size": 336213556,
+    "sha256": "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5",
+    "also": [
+     336211292
+    ]
+   }
+  ]
+ },
+ {
   "id": "flux3-klein",
   "name": "FLUX.3 klein",
   "license": "FLUX Kommunity",

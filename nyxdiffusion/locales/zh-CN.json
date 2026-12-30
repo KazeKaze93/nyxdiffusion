@@ -7237,6 +7237,8 @@
   "An export is still running. Installing stops it: the files it has saved stay, the others are not made.": "仍有导出在进行。安装会中断导出：已保存的文件会保留，其余的不会生成。",
   "An export is still running. Quitting stops it: the files it has saved stay, the others are not made.": "仍有导出在进行。退出会中断导出：已保存的文件会保留，其余的不会生成。",
   "An export is still running. Wait until it ends.": "仍有导出在进行，请等待其结束。",
-  "Words that change over the steps do not go together with regions on Ideogram 4: remove one of the two.": "随步数变化的提示词不能与 Ideogram 4 的画面分区一起使用：请去掉其中之一。"
+  "Words that change over the steps do not go together with regions on Ideogram 4: remove one of the two.": "随步数变化的提示词不能与 Ideogram 4 的画面分区一起使用：请去掉其中之一。",
+  "Draws and also edits: give it a picture and say what to change. Strong at lettering and layout. Commercial use only by those who make less than a million US dollars a year.": "既能画也能改：给它一张图片，说明要改什么。擅长文字和布局。仅年收入低于一百万美元者可用于商业用途。",
+  "Ideogram 4.6: pictures from words, and changes to them": "Ideogram 4.6：文字生成图片并编辑图片"
  }
 }
