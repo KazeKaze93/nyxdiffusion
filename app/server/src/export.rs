@@ -1141,7 +1141,10 @@ mod tests {
     fn export_001_one_picture_that_cannot_be_read_does_not_stop_the_others() {
         let folder = std::env::temp_dir().join(format!("nyxd-unread-{}", crate::new_id()));
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("good.png"), pictures::png(&Pixels::new(8, 8, 3, vec![9; 192]), &[])).unwrap();
+        // Two that can be read, each of its own size and colour.
+        let (red, blue) = ([200, 20, 20].repeat(8 * 6), [20, 20, 200].repeat(4 * 10));
+        std::fs::write(folder.join("red.png"), pictures::png(&Pixels::new(8, 6, 3, red.clone()), &[])).unwrap();
+        std::fs::write(folder.join("blue.png"), pictures::png(&Pixels::new(4, 10, 3, blue.clone()), &[])).unwrap();
         std::fs::write(folder.join("bad.png"), b"half a picture").unwrap();
         let of = |name: &str| Item { id: name.into(), file: folder.join(name), ..item() };
         let (settings, material) = (clean(Some(&json!({"words": false}))).unwrap(), Material::None);
@@ -1151,9 +1154,16 @@ mod tests {
             run(&exports, id, items, &settings, &material, &Destination::Download(folder.join("tmp")), &folder);
             exports.get(id).unwrap()
         };
-        let some = ended("some", &[of("bad.png"), of("good.png"), of("gone.png"), of("good.png")]);
+        let some = ended("some", &[of("bad.png"), of("red.png"), of("gone.png"), of("blue.png")]);
         assert_eq!((some.state.as_str(), some.names.len(), some.unread, some.done), ("done", 2, 2, 4));
-        assert!(some.file.unwrap().is_file());
+        let mut packed = zip::ZipArchive::new(std::fs::File::open(some.file.unwrap()).unwrap()).unwrap();
+        assert_eq!(packed.len(), 2);
+        for (name, wide, tall, colours) in [(&some.names[0], 8, 6, &red), (&some.names[1], 4, 10, &blue)] {
+            let mut data = Vec::new();
+            std::io::Read::read_to_end(&mut packed.by_name(name).unwrap(), &mut data).unwrap();
+            let kept = pictures::open(&data).unwrap().rgb;
+            assert_eq!((kept.width, kept.height, &kept.data), (wide, tall, colours), "{name}");
+        }
         let none = ended("none", &[of("bad.png"), of("gone.png")]);
         assert_eq!((none.state.as_str(), none.why.as_str()), ("failed", "None of the pictures could be read."));
         assert!(!folder.join("tmp").join("none.zip").exists());
@@ -1341,7 +1351,7 @@ mod tests {
 
     #[test]
     fn only_the_last_ten_runs_are_kept() {
-        let folder = std::env::temp_dir().join(format!("nyxd-export-keep-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("nyxd-export-keep-{}", crate::new_id()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("first.zip");
         std::fs::write(&file, b"z").unwrap();

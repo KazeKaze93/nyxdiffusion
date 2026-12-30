@@ -9,6 +9,20 @@ test.describe.configure({ mode: 'serial' })
 // A page still asking when its test ends must not fail it.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
+/** A film of this file's own, chosen in the player. */
+async function ownFilm(page: import('@playwright/test').Page, request: import('@playwright/test').APIRequestContext) {
+  const made = await request.post('/nyxdiffusion/video', {
+    data: { prompt: 'a film of its own', model: 'fake-video.safetensors', count: 1, seed: 23, seconds: 1, width: 512, height: 384 },
+  })
+  const { sheet } = await made.json()
+  await settled(request)
+  const found = (await (await request.get('/nyxdiffusion/videos')).json()).sheets.find((one: { id: string }) => one.id === sheet).pictures[0]
+  await open(page)
+  await goTo(page, 'Video')
+  await page.locator(`[data-film="${found.id}"]`).click()
+  return found as { id: string }
+}
+
 test('a film enlarged three times, beside the film on its sheet', async ({ page, request }) => {
   const { video } = await (await request.get('/nyxdiffusion/options')).json()
   expect(video.upscalers).toEqual(['fake-seedvr2.safetensors', 'fake-relayvsr-x4.safetensors'])
@@ -52,9 +66,7 @@ test('a film enlarged three times, beside the film on its sheet', async ({ page,
 })
 
 test('[VIDEO-143] of two models that enlarge, the one chosen is used at its own scale and kept for the next film', async ({ page, request }) => {
-  await open(page)
-  await goTo(page, 'Video')
-  await page.locator('[data-film]').first().click()
+  const film = await ownFilm(page, request)
   const player = page.getByRole('complementary', { name: 'Chosen video' })
   const model = player.getByRole('combobox', { name: 'Model that enlarges the video' })
   const scale = player.getByRole('combobox', { name: 'How many times larger' })
@@ -68,7 +80,7 @@ test('[VIDEO-143] of two models that enlarge, the one chosen is used at its own 
   await expect(player.getByText('×4', { exact: true })).toBeVisible()
   const asking = page.waitForRequest((call) => call.url().endsWith('/nyxdiffusion/video/upscale'))
   await player.getByRole('button', { name: 'Enlarge video' }).click()
-  expect((await asking).postDataJSON()).toMatchObject({ scale: 4, model: 'fake-relayvsr-x4.safetensors' })
+  expect((await asking).postDataJSON()).toEqual({ id: film.id, scale: 4, model: 'fake-relayvsr-x4.safetensors' })
   await settled(request)
   await page.reload()
   await goTo(page, 'Video')
@@ -79,15 +91,13 @@ test('[VIDEO-143] of two models that enlarge, the one chosen is used at its own 
   await expect(scale).toHaveText('×3')
 })
 
-test('no upscaler, no enlarging', async ({ page }) => {
+test('no upscaler, no enlarging', async ({ page, request }) => {
   await page.route('**/nyxdiffusion/options', async (route) => {
     const answer = await route.fetch()
     const options = await answer.json()
     await route.fulfill({ response: answer, json: { ...options, video: { ...options.video, upscalers: [] } } })
   })
-  await open(page)
-  await goTo(page, 'Video')
-  await page.locator('[data-film]').first().click()
+  await ownFilm(page, request)
   const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.getByRole('button', { name: 'Send this frame to Fix' })).toBeVisible()
   await expect(player.getByRole('button', { name: 'Enlarge video' })).toHaveCount(0)
@@ -147,15 +157,13 @@ test('a film made smoother, then slowed, each beside the film on its sheet', asy
   await expect(page.locator(`[data-film="${slow.id}"]`)).toContainText('slowed ×3')
 })
 
-test('no model to put frames between frames, no such buttons', async ({ page }) => {
+test('no model to put frames between frames, no such buttons', async ({ page, request }) => {
   await page.route('**/nyxdiffusion/options', async (route) => {
     const answer = await route.fetch()
     const options = await answer.json()
     await route.fulfill({ response: answer, json: { ...options, video: { ...options.video, smoothers: [] } } })
   })
-  await open(page)
-  await goTo(page, 'Video')
-  await page.locator('[data-film]').first().click()
+  await ownFilm(page, request)
   const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.getByRole('button', { name: 'Send this frame to Fix' })).toBeVisible()
   await expect(player.getByRole('button', { name: 'Make it smoother' })).toHaveCount(0)

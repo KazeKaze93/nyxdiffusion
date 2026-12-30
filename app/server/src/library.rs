@@ -589,6 +589,22 @@ fn stays(folder: &Path, id: &str, rec: &Rec, parents: &HashSet<String>, since: f
 
 /// The counter one on, for a write by what is known up to `seen`. Refused when another program wrote
 /// meanwhile without the lock: its change would be overwritten.
+impl State {
+    /// Whether one of these was written after `rev`, or the library is not the one that had it (an older copy put back).
+    fn written_since(&self, ids: &HashSet<&String>, rev: i64) -> Result<bool, Trouble> {
+        if rev > self.rev {
+            return Ok(true);
+        }
+        let mut query = self.db().prepare_cached("SELECT rev > ?1 FROM records WHERE id = ?2")?;
+        for id in ids {
+            if query.query_row(params![rev, id], |row| row.get(0))? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
 fn next_rev(transaction: &rusqlite::Transaction, seen: i64) -> Result<i64, Trouble> {
     transaction.execute("UPDATE counter SET rev = rev + 1", [])?;
     let rev: i64 = transaction.query_row("SELECT rev FROM counter", [], |row| row.get(0))?;

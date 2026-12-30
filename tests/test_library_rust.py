@@ -51,6 +51,29 @@ def free_port():
         return one.getsockname()[1]
 
 
+def without_an_engine(test, folder, path):
+    """What a server whose engine is away says to `path`, (status, body); a server that ends or never
+    answers is a failure of the test, not a pass."""
+    port = free_port()
+    alone = subprocess.Popen([BINARY, "--port", str(port), "--worker", str(free_port()), "--data", folder, "--code", REPO],
+                             env=dict(os.environ, NYXD_WORKER_KEY="the-key"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            test.assertIsNone(alone.poll(), "nyxd-serve ended before it answered")
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion%s" % (port, path), timeout=5) as answer:
+                    return answer.status, json.loads(answer.read())
+            except urllib.error.HTTPError as error:
+                return error.code, json.loads(error.read())
+            except (urllib.error.URLError, OSError):
+                time.sleep(0.05)
+        test.fail("nyxd-serve gave no answer to %s" % path)
+    finally:
+        alone.kill()
+        alone.wait()
+
+
 class StillHost(FakeHost):
     """The fake host, which does not carry on the picture shown early: the engine's copy stays
     as the server's."""

@@ -1884,8 +1884,9 @@ class ComfyHost(Host):
 
             self._for_pass({})
             model, clip, vae = self._relight_parts(base, name)
-            positive = prompt_syntax.encode(clip, text, settings["steps"])
-            negative = prompt_syntax.encode(clip, ICLIGHT["negative"], settings["steps"])
+            # Each pass has steps of its own, and words over the steps change at theirs.
+            denoises = (1.0 if background is not None else ICLIGHT["denoise"], ICLIGHT["finer_denoise"])
+            worded = [[prompt_syntax.encode(clip, one, steps_for(settings["steps"], denoise)) for one in (text, ICLIGHT["negative"])] for denoise in denoises]
 
             def pixels(picture, size):
                 seen = picture.convert("RGB").resize(size, Image.LANCZOS)
@@ -1897,24 +1898,24 @@ class ComfyHost(Host):
                 grey = Image.new("RGB", original.size, (127, 127, 127))
                 return Image.composite(original.convert("RGB"), grey, how["figure"].convert("L").resize(original.size, Image.BILINEAR))
 
-            def made(size, start, denoise):
+            def made(size, start, number):
                 if background is not None:
                     cover = ImageOps.fit(background.convert("RGB"), size, Image.LANCZOS)
                     beside = torch.cat([model.model.latent_format.process_in(vae.encode(pixels(figure_on_grey(size), size))),
                                         model.model.latent_format.process_in(vae.encode(pixels(cover, size)))], dim=1)
                 else:
                     beside = model.model.latent_format.process_in(vae.encode(pixels(original, size)))
-                both = [node_helpers.conditioning_set_values(one, {"noise_concat": beside}) for one in (positive, negative)]
+                both = [node_helpers.conditioning_set_values(one, {"noise_concat": beside}) for one in worded[number]]
                 return self._sample(model, both[0], both[1], {"samples": vae.encode(pixels(start, size))}, settings,
-                                    int(how["seed"]), denoise=denoise)
+                                    int(how["seed"]), denoise=denoises[number])
 
             start = light_map(how["light"], first) if isinstance(how.get("light"), dict) and background is None else image
             if how.get("painted") is not None and isinstance(how.get("light"), dict) and background is None:
                 # The light painted by hand beside the dial's: the brighter of the two.
                 painted = how["painted"].convert("RGB").resize(start.size, Image.BILINEAR)
                 start = Image.fromarray(np.maximum(np.asarray(start.convert("RGB")), np.asarray(painted)))
-            rough = self._picture(vae, made(first, start, 1.0 if background is not None else ICLIGHT["denoise"]))
-            return self._picture(vae, made(finer, rough, ICLIGHT["finer_denoise"]))
+            rough = self._picture(vae, made(first, start, 0))
+            return self._picture(vae, made(finer, rough, 1))
 
         out = self._run(work)
         return (out if out.size == image.size else out.resize(image.size, Image.LANCZOS)), ""
@@ -5775,7 +5776,8 @@ class ComfyHost(Host):
 
         from .tools.anatomy import passes as P
 
-        model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
+        # The steps this pass runs, not those of a whole picture: words over the steps change at their own step.
+        model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, steps_for(settings.get("steps") or 25, float(strength)), mix, looks)
         if self.family(self._checkpoint_for(checkpoint)) in READING_FAMILIES:
             looks = None  # read with the words
         if settings.get("sampling"):

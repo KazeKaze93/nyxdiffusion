@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, makeSheet, open, sheets } from './helpers'
+import { goTo, makeSheet, open, settled, sheets } from './helpers'
 
 // The user's words of 26.12: filters by family, the tag that pushed the text of a card, the
 // model chosen from the top bar, and what the family of a checkpoint is for.
@@ -158,6 +158,12 @@ test('[MODEL-014] the family of an SDXL checkpoint says what it is for, and that
 test('[MODEL-015] Library and Statistics are filtered by the family of the checkpoint', async ({ page, request }) => {
   await makeSheet(request, 'a kettle of one family', 2)
   const kettles = (await sheets(request))[0].pictures.map((one) => one.id)
+  // A batch of a checkpoint of another family.
+  const { settings, models } = (await (await request.get('/nyxdiffusion/options')).json()) as { settings: Record<string, unknown>; models: string[] }
+  const foreign = models.find((one) => /fake-b/.test(one))!
+  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, model: foreign, prompt: 'a lamp of the other family', count: 1, cards: [], refs: [], controls: [], regions: null } } })).ok()).toBe(true)
+  await settled(request)
+  const [lamp] = (await sheets(request))[0].pictures.map((one) => one.id)
   await page.route('**/nyxdiffusion/models?kind=checkpoints*', async (route) => {
     const answer = await route.fetch()
     const body = (await answer.json()) as { models: Entry[] }
@@ -173,16 +179,30 @@ test('[MODEL-015] Library and Statistics are filtered by the family of the check
       await route.fulfill({ response: answer, json: body })
     })
   const other = { name: 'gone_from_disk.safetensors', count: 3 }
-  await add('**/nyxdiffusion/library/search', (body: any) => body.choices?.models.push(other))
-  await add('**/nyxdiffusion/stats*', (body: any) => body.all.models.push(other))
+  // The checkpoints with pictures, as the server names them: those of the family are what is asked for.
+  const offered: Record<'library' | 'stats', string[]> = { library: [], stats: [] }
+  const ofFamily = (at: keyof typeof offered) => offered[at].filter((name) => /fake-a/.test(name)).sort()
+  await add('**/nyxdiffusion/library/search', (body: any) => {
+    if (!body.choices) return
+    offered.library = body.choices.models.map((one: { name: string }) => one.name)
+    body.choices.models.push(other)
+  })
+  await add('**/nyxdiffusion/stats*', (body: any) => {
+    offered.stats = body.all.models.map((one: { name: string }) => one.name)
+    body.all.models.push(other)
+  })
   await open(page)
   await goTo(page, 'Library')
   const field = page.getByRole('search', { name: 'Search the library' })
   const asked = page.waitForRequest((one) => one.url().endsWith('/library/search') && !!one.postDataJSON().models)
   await field.getByRole('button', { name: 'Model family: Any' }).click()
   await page.getByRole('option', { name: /^Anima/ }).click()
-  expect((await asked).postDataJSON().models.every((name: string) => /fake-a/.test(name))).toBe(true)
-  await expect(page.locator('[data-found]').first()).toBeVisible()
+  expect(ofFamily('library').length).toBeGreaterThan(0)
+  expect(offered.library.some((name) => /fake-b/.test(name))).toBe(true)
+  expect([...(await asked).postDataJSON().models].sort()).toEqual(ofFamily('library'))
+  // Its own pictures are found, those of the other family are not.
+  await expect(page.locator(`[data-found="${lamp}"]`)).toHaveCount(0)
+  for (const id of kettles) await expect(page.locator(`[data-found="${id}"]`)).toHaveCount(1)
   // The checkpoints offered are those of the family.
   await field.getByRole('button', { name: 'Checkpoint: Any' }).click()
   await expect(page.getByRole('option', { name: /gone_from_disk/ })).toHaveCount(0)
@@ -199,7 +219,10 @@ test('[MODEL-015] Library and Statistics are filtered by the family of the check
   const counted = page.waitForRequest((one) => /\/stats\?.*models=/.test(one.url()))
   await page.getByRole('group', { name: 'What is counted' }).getByRole('button', { name: /^Model family/ }).click()
   await page.getByRole('option', { name: /^Anima/ }).click()
-  expect(new URL((await counted).url()).searchParams.get('models')).toMatch(/fake-a/)
+  const sent = new URL((await counted).url()).searchParams.get('models')!.split('\n')
+  expect(ofFamily('stats').length).toBeGreaterThan(0)
+  expect(offered.stats.some((name) => /fake-b/.test(name))).toBe(true)
+  expect(sent.sort()).toEqual(ofFamily('stats'))
 })
 
 test('[MODEL-016] in the smallest window the chosen model lies over the list whole, and its × gives the list back', async ({ page }) => {

@@ -61,6 +61,7 @@
   "Select all ({0})": "全选（{0}）",
   "Select every picture found, also those further down": "选择找到的全部图片，包括下方尚未显示的",
   "Select it, to export or delete several at once (also Ctrl+click, Shift+click)": "选择它，以便一次导出或删除多张（也可 Ctrl+点击、Shift+点击）",
+  "Something was changed here since the question. This is how it is now.": "提问之后这里有改动。以下是当前情况。",
   "Stopped.": "已停止。",
   "The picture and its versions ({0})": "图片及其版本（{0}）",
   "The Recycle Bin does not take it: it is off for this disk or has too little room. Only Undo, right after, brings it back.": "回收站无法容纳：此磁盘未启用回收站，或空间不足。只能在删除后立即点“撤销”恢复。",

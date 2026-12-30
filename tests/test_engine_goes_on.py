@@ -353,6 +353,77 @@ class PassTest(unittest.TestCase):
                              {"prompt": "a", "strength": 0.5, "seed": 1})
         self.assertEqual(told.exception.args, (None, {"model": "b", "ratio": 0.5}))
 
+    def test_a_repaint_changes_its_words_at_its_own_steps(self):
+        """[GEN-160] The words were laid over the steps of a whole picture, of which a repaint runs a share:
+        [a:b:3] changed after step 1 of 10, and [a|b] lost most of its turns."""
+        from nyxdiffusion import prompt_syntax as ps
+
+        class Asked(Exception):
+            pass
+
+        def steps(request, strength):
+            host = self.host()
+            host._run = lambda work: work()
+            host._for_pass = lambda params: None
+            host._settings = lambda *_: request
+            host.family = lambda name: None
+            host._checkpoint_for = lambda name: "one"
+
+            def words(*given):
+                raise Asked(given[3])
+
+            host._conditioning = words
+            with mock.patch.dict(sys.modules, modules()):
+                with self.assertRaises(Asked) as told:
+                    host.repaint(Image.new("RGB", (64, 64)), Image.new("L", (64, 64), 255), {}, {"prompt": "a", "strength": strength, "seed": 1})
+            return told.exception.args[0]
+
+        self.assertEqual([steps({"steps": 25}, 0.4), steps({"steps": 25}, 1.0), steps({}, 0.4), steps({"steps": 2}, 0.1)], [10, 25, 10, 1])
+        run = steps({"steps": 25}, 0.4)
+        self.assertEqual(engine.steps_for(25, 0.4), run)
+        schedule = [float(run - number) for number in range(run + 1)]
+        for prompt, wanted in (("[a:b:3]", "aaaabbbbbb"), ("[a|b]", "aababababa")):
+            placed = [(text, ps.levels(start, stop, schedule)) for text, start, stop in ps.ranges(prompt, run)]
+            seen = "".join(text for sigma in schedule[:-1] for text, found in placed
+                           if found and (found[1] is None or found[1] < sigma) and (found[0] is None or sigma <= found[0]))
+            self.assertEqual(seen, wanted)
+
+    def test_the_words_of_a_new_light_change_at_the_steps_of_each_pass(self):
+        """[GEN-161] The words of both passes were laid over all 25 steps, of which the first runs 22 and the second 12."""
+        import torch
+
+        class Clip:
+            pass
+
+        helpers = types.ModuleType("node_helpers")
+        helpers.conditioning_set_values = lambda words, values: words
+        vae = mock.MagicMock()
+        vae.encode = lambda pixels: torch.zeros(1, 4, pixels.shape[1] // 8, pixels.shape[2] // 8)
+        vae.decode = lambda latent: torch.zeros(1, latent["samples"].shape[2] * 8, latent["samples"].shape[3] * 8, 3)
+        model = mock.MagicMock()
+        model.model.latent_format.process_in = lambda latent: latent
+        picture = Image.new("RGB", (64, 64), "gray")
+        for background, wanted in ((None, [(22, 0.9), (12, 0.5)]), (picture, [(25, 1.0), (12, 0.5)])):
+            host, seen = self.host(), []
+            host.relight_models = lambda: ["ic.safetensors"]
+            host._sd15_checkpoints = lambda: ["one"]
+            host._run = lambda work: work()
+            host._for_pass = lambda params: None
+            host._settings = lambda sampler, scheduler, steps, cfg: {"steps": steps}
+            host._relight_parts = lambda base, name: (model, Clip(), vae)
+
+            def sample(_model, positive, negative, latent, settings, seed, denoise=1.0):
+                self.assertEqual((positive[0], negative[0]), ("[a:b:3], soft, best quality", engine.ICLIGHT["negative"]))
+                self.assertEqual(positive[1], negative[1])
+                seen.append((positive[1], denoise))
+                return latent
+
+            host._sample = sample
+            with mock.patch.dict(sys.modules, dict(modules(), node_helpers=helpers)), \
+                    mock.patch.object(prompt_syntax, "encode", lambda clip, text, steps, cutoff=None: (text, steps)):
+                host.relight(picture, picture, "soft", {"model": "ic.safetensors", "prompt": "[a:b:3]", "seed": 1}, background)
+            self.assertEqual(seen, wanted)
+
     def test_a_finish_prepared_ahead_wraps_the_edges_of_a_tile(self):
         """[GEN-035]"""
         import torch

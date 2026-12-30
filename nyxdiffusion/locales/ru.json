@@ -61,6 +61,7 @@
   "Select all ({0})": "Выделить все ({0})",
   "Select every picture found, also those further down": "Выделить все найденные картинки, и те, что ниже по списку",
   "Select it, to export or delete several at once (also Ctrl+click, Shift+click)": "Выделить, чтобы экспортировать или удалить сразу несколько (или Ctrl+щелчок, Shift+щелчок)",
+  "Something was changed here since the question. This is how it is now.": "С момента вопроса здесь что-то изменилось. Вот как сейчас.",
   "Stopped.": "Остановлено.",
   "The picture and its versions ({0})": "Картинку и её версии ({0})",
   "The Recycle Bin does not take it: it is off for this disk or has too little room. Only Undo, right after, brings it back.": "Корзина Windows это не примет: на этом диске она отключена или в ней мало места. Вернуть удалённое можно будет только сразу, кнопкой «Отменить».",

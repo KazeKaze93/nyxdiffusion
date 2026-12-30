@@ -143,7 +143,8 @@ class KitsTest(CivitaiRig):
             self.assertEqual(self.ask("POST", "/kits/install", {"id": "face"})[1]["jobs"].count(None), 0)
         finally:
             go.set()
-        self.assertTrue(all(job["state"] == "done" for job in self.ended()))
+        self.assertEqual([(job["file"], job["state"]) for job in sorted(self.ended(), key=lambda job: job["file"])],
+                         [("b.json", "done"), ("colours.pth", "done"), ("config.json", "done")])
         self.assertEqual([path for _method, path, *_ in Stand.seen].count(CONFIG), 1)
         self.assertTrue(self.kit("face")["ready"])
 
