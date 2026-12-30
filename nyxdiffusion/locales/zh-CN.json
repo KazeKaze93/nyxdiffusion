@@ -7151,6 +7151,11 @@
   "Pinned recipes": "固定的配方",
   "Save the current settings as a recipe": "将当前设置保存为配方",
   "Another page has this number now: the comic was changed in another window. Nothing was deleted.": "这个编号现在是另一页：漫画在另一个窗口中被改动过。没有删除任何内容。",
-  "The comic that had this name has a deleted page in it, and the Recycle Bin cannot take it. Choose another name.": "原来叫这个名字的漫画里还有一张已删除的页面，回收站放不下它。请换一个名字。"
+  "The comic that had this name has a deleted page in it, and the Recycle Bin cannot take it. Choose another name.": "原来叫这个名字的漫画里还有一张已删除的页面，回收站放不下它。请换一个名字。",
+  "Change the language?": "更改语言？",
+  "Change the language": "更改语言",
+  "{0}. The page opens anew in the other language, and what is unsaved is lost.": "{0}。页面会以另一种语言重新打开，未保存的内容会丢失。",
+  "It was among the videos before it could be cancelled: {0}.": "取消生效前视频已经添加：{0}。",
+  "Wildcard lists do not go along: {0}. Where there is no list of that name, the words stay as they are written.": "通配符列表不会随配方一起带走：{0}。对方没有同名列表时，文字会保持原样。"
  }
 }

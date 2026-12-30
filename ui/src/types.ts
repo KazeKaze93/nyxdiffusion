@@ -774,6 +774,8 @@ export interface Options {
   fixAddons?: FixAddonTool[]
   /** The add-ons this start left out and switched off: the last one ended while loading them. */
   stoppedAddons?: string[]
+  /** The start of the engine this is of: another after each. */
+  startedAs?: string
   /** The wildcard lists for __name__ in the words: their number of entries by name, and the
    * folder the user's own .txt lists go in. */
   wildcards?: { folder: string; lists: Record<string, number> }
@@ -920,6 +922,8 @@ export interface Handout {
   example: { width: number; height: number; size: number } | null
   /** The categories its words draw styles from at random: they stay in the packs here. */
   random?: string[]
+  /** Its wildcard lists, as they are written: their files stay here too. */
+  lists?: string[]
   token?: string
 }
 export type RecipePart = 'prompt' | 'styles' | 'model' | 'settings' | 'seed' | 'finish' | 'axes'

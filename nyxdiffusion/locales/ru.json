@@ -7151,6 +7151,11 @@
   "Pinned recipes": "Закреплённые рецепты",
   "Save the current settings as a recipe": "Сохранить текущие настройки работы как рецепт",
   "Another page has this number now: the comic was changed in another window. Nothing was deleted.": "Под этим номером теперь другая страница: комикс изменили в другом окне. Ничего не удалено.",
-  "The comic that had this name has a deleted page in it, and the Recycle Bin cannot take it. Choose another name.": "В комиксе, который раньше так назывался, лежит удалённая страница, и корзина не может её принять. Выбери другое имя."
+  "The comic that had this name has a deleted page in it, and the Recycle Bin cannot take it. Choose another name.": "В комиксе, который раньше так назывался, лежит удалённая страница, и корзина не может её принять. Выбери другое имя.",
+  "Change the language?": "Сменить язык?",
+  "Change the language": "Сменить язык",
+  "{0}. The page opens anew in the other language, and what is unsaved is lost.": "{0}. Страница откроется заново на другом языке, и несохранённое пропадёт.",
+  "It was among the videos before it could be cancelled: {0}.": "Видео добавилось раньше, чем сработала отмена: {0}.",
+  "Wildcard lists do not go along: {0}. Where there is no list of that name, the words stay as they are written.": "Списки вайлдкардов с рецептом не уходят: {0}. Если у получателя нет списка с таким именем, слова останутся как написаны."
  }
 }

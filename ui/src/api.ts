@@ -818,7 +818,8 @@ export const api = {
     fetch(`${BASE}/videos/import?name=${encodeURIComponent(name)}&take=${take}${seconds ? `&seconds=${seconds}` : ''}`, { method: 'POST', body: file, signal })
       .then((response) => unwrap<{ film: Picture; short: number | null }>(response)),
   filmComing: (take: string) => get<{ copied: number; written: number }>(`/videos/import?take=${take}`),
-  stopFilm: (take: string) => post<Record<string, never>>('/videos/import/stop', { take }),
+  /** `late`: it is among the videos already. */
+  stopFilm: (take: string) => post<{ late?: boolean }>('/videos/import/stop', { take }),
   makePortrait: (body: { id: string; source: string; film: string; strength: number; sound: boolean }) =>
     post<{ job: Job; sheet: string }>('/portrait', body),
   soundUrl: (id: string) => `${BASE}/library/${id}/sound`,

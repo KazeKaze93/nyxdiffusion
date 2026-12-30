@@ -194,10 +194,11 @@ impl Handouts {
             out.insert("example".into(), entry);
         }
         let name = file_name(&kept);
-        let random = random_of(&out);
+        let random = drawn_from(&out, &crate::wildcards::categories);
+        let lists = drawn_from(&out, &crate::wildcards::lists);
         let bytes = py::dumps(&Value::Object(out)).into_bytes();
         let too_large = bytes.len() as u64 > recipes::MAX_FILE;
-        let mut answer = json!({"name": name, "size": bytes.len(), "tooLarge": too_large, "files": read.rows, "inputs": offered, "random": random,
+        let mut answer = json!({"name": name, "size": bytes.len(), "tooLarge": too_large, "files": read.rows, "inputs": offered, "random": random, "lists": lists,
                                 "reading": !read.waiting.is_empty(), "example": example.map(|made| json!({"width": made.width, "height": made.height, "size": made.bytes.len()}))});
         if says("save") && (read.waiting.is_empty() || says("stop")) {
             if too_large {
@@ -243,13 +244,14 @@ struct Read {
 }
 
 /// The categories of styles the words draw from at random, each once, as they are written
-/// ("hair", "hair@my_pack"): their styles are in the packs of this computer and do not go along.
-fn random_of(out: &Map<String, Value>) -> Vec<String> {
+/// ("hair", "hair@my_pack"): their styles are in the packs of this computer and do not go along. So
+/// it is with the wildcard lists: `named` finds the one or the other in a text.
+fn drawn_from(out: &Map<String, Value>, named: &dyn Fn(&str) -> Vec<String>) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut look = |text: &str| {
-        for category in crate::wildcards::categories(text) {
-            if !found.contains(&category) {
-                found.push(category);
+        for name in named(text) {
+            if !found.contains(&name) {
+                found.push(name);
             }
         }
     };

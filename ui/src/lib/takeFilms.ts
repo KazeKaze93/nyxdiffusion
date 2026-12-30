@@ -41,14 +41,16 @@ async function take(token: string, file: File, then?: (film: Picture) => void, a
   // Stopped while it waited.
   if (!useTakeFilms.getState().coming.some((one) => one.token === token)) return
   const abort = new AbortController()
+  let cancelled = false
   stops.set(token, () => {
-    void api.stopFilm(token).catch(() => undefined)
-    abort.abort()
+    cancelled = true
+    // Too late for it: the video is in, and its answer says so below.
+    void api.stopFilm(token).then(({ late }) => late || abort.abort(), () => abort.abort())
   })
   change(token, { state: 'running' })
   // A file saved from a video that is here leads to that video; it is not taken in a second time.
   const from = anyway ? null : await savedFrom(file)
-  if (abort.signal.aborted) return
+  if (cancelled) return
   if (from?.record?.video) {
     leave(token)
     useTakeFilms.setState({ added: from.record })
@@ -64,11 +66,11 @@ async function take(token: string, file: File, then?: (film: Picture) => void, a
     useMade.setState((state) => ({ changed: state.changed + 1 }))
     useStore.setState({
       error: '', noticeUndo: null,
-      notice: short ? t('Added to the videos: {0}. The file is damaged, only its first {1} s could be read.', file.name, short.toFixed(1)) : t('Added to the videos: {0}.', file.name),
+      notice: cancelled ? t('It was among the videos before it could be cancelled: {0}.', file.name) : short ? t('Added to the videos: {0}. The file is damaged, only its first {1} s could be read.', file.name, short.toFixed(1)) : t('Added to the videos: {0}.', file.name),
     })
-    then?.(film)
+    if (!cancelled) then?.(film)
   } catch (error) {
-    if (!abort.signal.aborted) useStore.setState({ error: `${file.name}: ${error instanceof Error ? error.message : String(error)}` })
+    if (!cancelled) useStore.setState({ error: `${file.name}: ${error instanceof Error ? error.message : String(error)}` })
   } finally {
     window.clearInterval(asking)
     leave(token)

@@ -193,6 +193,11 @@ export function RecipeHandout({ recipe, onClose }: { recipe: Recipe; onClose: ()
             {t('Random styles do not go along: {0}. Where no pack has {1|this category|these categories}, nothing is drawn from {1|it|them}.', now.random.join(', '), now.random.length)}
           </p>
         )}
+        {!!now?.lists?.length && (
+          <p data-lists className="break-words text-xs leading-snug text-warning">
+            {t('Wildcard lists do not go along: {0}. Where there is no list of that name, the words stay as they are written.', now.lists.join(', '))}
+          </p>
+        )}
       </section>
       {!!now?.inputs.length && (
         <section aria-label={t('Pictures it was made from')} className="flex flex-col gap-1.5">

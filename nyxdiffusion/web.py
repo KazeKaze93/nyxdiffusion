@@ -464,6 +464,7 @@ class Works(object):
         # The sampling options of the add-ons that are on, loaded now and whenever one is switched.
         self.addons.changed.append(self.load_addon_sampling)
         self.stopped_addons = self._leave_out_the_broken()
+        self.started_as = os.urandom(8).hex()  # this start of the engine, for a page that says a thing of it once
         self.load_addon_sampling()
         self._left_out = ""
         adjust.use_luts(self.luts)
@@ -2354,6 +2355,7 @@ class Works(object):
                      "fixAddons": self.fix_addons_table(),
                      # The add-ons this start left out, as the last one ended while loading them.
                      "stoppedAddons": self.stopped_addons,
+                     "startedAs": self.started_as,
                      # The wildcard lists for __name__ in the words, by name with their number of
                      # entries, and the folder the user puts their own .txt lists in.
                      "wildcards": {"folder": self.wildcard_folder,
@@ -2927,7 +2929,8 @@ class Works(object):
         words and its cards when the picture has them apart, else its whole prompt; its
         settings and its seed; and how it was finished, when it was."""
         body = body or {}
-        record = self.library.get(str(body.get("id") or ""))
+        shown = str(body.get("id") or "")
+        record = self.library.get(shown)
         if record is not None and record.get("kind", "draft") != "draft":
             record = self.library.get(record.get("parent") or "")
         if record is None:
@@ -2948,7 +2951,7 @@ class Works(object):
         if params.get("model") and not certain:
             # As written: it is said when the recipe is used.
             recipe["request"]["model"] = checkpoint_names.with_hash(str(params["model"]), str(params.get(checkpoint_names.HASH) or ""))
-        final = self.library.final_of(record["id"])
+        final = self.library.finished_as(shown, record["id"])
         if final is not None:
             recipe["finish"] = self.clean_finish(final["params"].get("finish"))
         # The grade of its newest version without lettering, when Adjust made that one.

@@ -83,7 +83,7 @@ def build(folder):
     library.mark(twice, {"picked": True})
     library.add(picture(), dict(base, prompt="p", finish={"scale": 1.5}), "x", parent=twice, kind="final", made_from=twice)
     library.add(picture(), dict(base, prompt="p", finish={"scale": 2.5, "upscaler": "Gone upscaler"}), "x", parent=twice, kind="final", made_from=twice)
-    library.add(picture(), dict(base, prompt="p", fixed="repaint"), "x", parent=twice, kind="final", made_from=twice)
+    ids["past"] = library.add(picture(), dict(base, prompt="p", fixed="repaint"), "x", parent=twice, kind="final", made_from=twice)["id"]
     # Graded, but the grade is no dict; and a grade not by Adjust.
     odd = ids["odd grade"] = library.add(picture(), dict(base, prompt="odd", seed=5), "sheet-e")["id"]
     library.mark(odd, {"picked": True})
@@ -269,6 +269,18 @@ class MakingTest(unittest.TestCase):
             self.both("/recipes/from", body, self.works.answer_recipe_from)
         for raw in (b"", b"[1]", b"null"):
             self.both("/recipes/from", raw, self.works.answer_recipe_from)
+
+    def test_a_version_made_past_the_hires_fix_has_none_in_its_recipe(self):
+        """[RECIPE-031] The picture itself was put on top again, and its recipe held the Hires fix of the version below."""
+        twice = self.ids["twice"]
+        status, made = post(self.port, "/picture/current", json.dumps({"id": twice}).encode())
+        self.assertEqual((status, made["made"]), (200, True))
+        of = lambda one: post(self.port, "/recipes/from", json.dumps({"id": one}).encode())[1]["recipe"].get("finish")  # noqa: E731
+        self.assertIsNone(of(made["picture"]["id"]))
+        self.assertEqual(of(self.ids["final"])["scale"], 1.75)
+        self.assertEqual(of(self.ids["graded"])["scale"], 1.75)
+        self.assertEqual(of(self.ids["lettered"])["scale"], 1.75)
+        self.assertIsNone(of(self.ids["past"]))  # painted on the draft, after a Hires fix
 
     def test_from_names_what_it_found(self):
         status, answer = post(self.port, "/recipes/from", json.dumps({"id": self.ids["lettered"]}).encode())

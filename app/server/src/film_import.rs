@@ -6,11 +6,11 @@
 //! The file comes as a stream straight to the disk. How far it is is asked for by its token
 //! (`Takes`), and it is stopped by it; the page that asked for it leaving stops it too.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use regex::Regex;
@@ -38,18 +38,36 @@ pub struct Take {
     pub whole: AtomicU64,
     /// Of 1000; none of it before the file is here.
     pub written: AtomicU64,
-    pub stop: AtomicBool,
+    /// `OPEN`, then one of the other two for good: stopped, or too late to be.
+    state: AtomicU8,
 }
+
+const OPEN: u8 = 0;
+const STOPPED_HERE: u8 = 1;
+const KEPT: u8 = 2;
 
 impl Take {
     pub fn stopped(&self) -> bool {
-        self.stop.load(Ordering::Relaxed)
+        self.state.load(Ordering::SeqCst) == STOPPED_HERE
+    }
+
+    /// Stopped; false when it goes into the library already.
+    pub fn stop(&self) -> bool {
+        self.state.compare_exchange(OPEN, STOPPED_HERE, Ordering::SeqCst, Ordering::SeqCst).is_ok() || self.stopped()
+    }
+
+    /// From here on it goes into the library whatever is asked; false when it was stopped before.
+    pub fn keep(&self) -> bool {
+        self.state.compare_exchange(OPEN, KEPT, Ordering::SeqCst, Ordering::SeqCst).is_ok()
     }
 }
 
 /// The videos on their way, by the token their page gave them.
 #[derive(Default)]
-pub struct Takes(Mutex<HashMap<String, Arc<Take>>>);
+pub struct Takes(Mutex<HashMap<String, Arc<Take>>>, Mutex<VecDeque<String>>);
+
+/// So many of those that came in are remembered, for a `Cancel` that comes behind them.
+const REMEMBERED: usize = 50;
 
 impl Takes {
     fn all(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Take>>> {
@@ -62,14 +80,24 @@ impl Takes {
         take
     }
 
-    pub fn stop(&self, token: &str) {
-        if let Some(take) = self.all().get(token) {
-            take.stop.store(true, Ordering::Relaxed);
+    /// Stopped; false when it is in the library, or goes into it already.
+    pub fn stop(&self, token: &str) -> bool {
+        let all = self.all();
+        match all.get(token) {
+            Some(take) => take.stop(),
+            None => !self.1.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|one| one == token),
         }
     }
 
     pub fn end(&self, token: &str) {
-        self.all().remove(token);
+        let mut all = self.all();
+        if all.remove(token).is_some_and(|take| take.state.load(Ordering::SeqCst) == KEPT) {
+            let mut kept = self.1.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.push_back(token.to_string());
+            if kept.len() > REMEMBERED {
+                kept.pop_front();
+            }
+        }
     }
 
     /// {"copied", "written"}: the shares of it that came and that are written, 0 to 1.
@@ -93,7 +121,7 @@ pub struct Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        self.take.stop.store(true, Ordering::Relaxed);
+        self.take.stop();
         self.takes.end(&self.token);
         for file in &self.files {
             let _ = std::fs::remove_file(file);
@@ -505,12 +533,32 @@ mod tests {
         assert!(short.unwrap() < 7.0, "{short:?}");
     }
 
+    /// [VIDEO-192] `Cancel` as the film went into the library: the row went away, the film stayed, no word of it.
+    #[test]
+    fn a_film_that_is_in_cannot_be_stopped_and_that_is_said() {
+        let takes = Arc::new(Takes::default());
+        let held = |token: &str| {
+            let take = takes.begin(token);
+            Held { takes: takes.clone(), token: token.into(), take, files: Vec::new() }
+        };
+        let kept = held("a");
+        assert!(kept.take.keep());
+        assert!(!takes.stop("a") && !kept.take.stopped());
+        drop(kept);
+        assert!(!takes.stop("a")); // its answer is on the way still
+        let left = held("b");
+        assert!(takes.stop("b") && takes.stop("b"));
+        assert!(!left.take.keep());
+        drop(left);
+        assert!(takes.stop("b") && takes.stop("never seen"));
+    }
+
     #[test]
     fn a_film_is_stopped_and_too_large_a_one_is_refused() {
         let folder = Folder::new();
         let given = folder.made("long.webm", &["-f", "lavfi", "-i", "testsrc=s=320x240:r=30:d=20", "-c:v", "libvpx-vp9", "-b:v", "1M", "-cpu-used", "8", "-deadline", "realtime"]);
         let take = Take::default();
-        take.stop.store(true, Ordering::Relaxed);
+        take.stop();
         assert_eq!(take_in(&ffmpeg(), &given, &folder.0.join("out.mp4"), None, &take).unwrap_err(), STOPPED);
         assert!(no_room(&folder.0, 1).is_none());
         // [VIDEO-191] A video that is copied stands twice while it is added; of a beginning, or of a file that is made smaller, one is asked.

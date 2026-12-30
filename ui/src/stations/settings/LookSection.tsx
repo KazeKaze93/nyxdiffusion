@@ -18,6 +18,7 @@ import { beginTour } from '@/lib/tour'
 import { cn } from '@/lib/utils'
 import { START_LAST, START_USUAL, startOf, useStore } from '@/store'
 
+import { Ask } from './Ask'
 import { names } from './names'
 import { MiniWindow } from './Preview'
 
@@ -117,12 +118,29 @@ function LanguageChoice() {
       })
       .catch(() => undefined)
   }, [])
-  const pick = (code: string) => code !== now && chooseLanguage(code)
+  const [asking, setAsking] = useState('')
+  const unkept = useStore((state) => state.unkept)
+  const pick = (code: string) => code !== now && (unkept ? setAsking(code) : chooseLanguage(code))
   const items = [
     { value: 'en', label: t('English'), lang: 'en', hint: undefined as string | undefined },
     ...languages.map(({ code, name, from }) => ({ value: code, label: name, lang: code, hint: from === 'own' ? t('Your own file') : from ? t('from {0}', from) : undefined })),
   ]
   return (
+    <>
+    {asking && (
+      <Ask
+        title={t('Change the language?')}
+        yes={t('Change the language')}
+        busy={false}
+        onClose={() => setAsking('')}
+        onYes={() => {
+          useStore.getState().setUnkept('') // answered here: the browser does not ask it again
+          chooseLanguage(asking)
+        }}
+      >
+        <p>{t('{0}. The page opens anew in the other language, and what is unsaved is lost.', unkept)}</p>
+      </Ask>
+    )}
     <Setting
       id="language"
       icon={Languages}
@@ -136,6 +154,7 @@ function LanguageChoice() {
         )
       }
     />
+    </>
   )
 }
 

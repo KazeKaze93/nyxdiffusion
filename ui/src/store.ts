@@ -65,7 +65,7 @@ import type {
   Addon,
 } from './types'
 import { mergeWords } from '@/lib/merge'
-import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, windowBegun, withoutExtras } from '@/lib/session'
+import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, toldOfStart, windowBegun, withoutExtras } from '@/lib/session'
 import { type Seed } from '@/lib/seeds'
 import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
@@ -2350,9 +2350,13 @@ ${one.name}`, one])) } }))
         const fresh = withoutExtras({ ...options.settings, negative: await ownNegative(options.settings), cards: [], prompt: '', refs: [], controls: [] })
         const { request, missing } = kept ? await putBack(kept, fresh, options) : { request: storedRestore() ? fresh : { ...fresh, ...options.defaults, cards: [], prompt: '', refs: [], controls: [] }, missing: [] }
         // An add-on that kept the program from starting was left out of this start.
-        const stopped = options.stoppedAddons ?? []
-        if (stopped.length) set({ notice: t('The add-on “{0}” kept the program from starting and was switched off. Add-ons says why.', stopped.join(', ')) })
-        else if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
+        // Said once for each start of the engine, not at each opening of the page.
+        const stopped = toldOfStart(options.startedAs) ? [] : (options.stoppedAddons ?? [])
+        const said = [
+          stopped.length ? t('The add-on “{0}” kept the program from starting and was switched off. Add-ons says why.', stopped.join(', ')) : '',
+          missing.length ? t('The last session is restored. No longer here: {0}.', missing.join(', ')) : '',
+        ].filter(Boolean)
+        if (said.length) set({ notice: said.join(' ') })
         // A model that is gone is pinned no more: another one stands in its place.
         const pins = asPins(kept?.pins).filter((pin) => pin !== 'model' || !missing.includes(String(kept?.model || kept?.loaded || '')))
         set({ options, request, pins, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null, !firstOfWindow()), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })

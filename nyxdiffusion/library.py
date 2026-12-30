@@ -823,6 +823,26 @@ class Library(object):
         found.sort(key=lambda one: (not one["picked"], -one["at"]))
         return found[:max(0, int(limit))]
 
+    def finished_as(self, picture_id, draft):
+        # type: (str, str) -> Optional[Dict[str, Any]]
+        """The record a version has its way of finishing from: its own, else that of the version it
+        was made from, and so on down. None where the picture itself was put on top again; for the
+        picture itself, the last one it has (final_of)."""
+        with self._lock:
+            at = picture_id
+            for _ in range(200):
+                if at == draft and at != picture_id:
+                    return None
+                record = self._records.get(at) if at != draft else None
+                if record is None:
+                    break
+                if "finish" in (record.get("params") or {}):
+                    return dict(record)
+                if (record.get("restored") or {}).get("made") == "draft":
+                    return None
+                at = str(record.get("from") or "")
+        return self.final_of(draft)
+
     def final_of(self, picture_id):
         # type: (str) -> Optional[Dict[str, Any]]
         """The record of what was finished from a picture last by the model (enlarged and gone

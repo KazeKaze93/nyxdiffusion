@@ -3520,10 +3520,10 @@ async fn videos_import_told(State(shared): State<Shared>, Query(query): Query<st
     answered(200, shared.takes.told(query.get("take").map_or("", String::as_str)))
 }
 
-/// POST /videos/import/stop {"take"}
+/// POST /videos/import/stop {"take"}: {"late"}, true for one that is in the library, or goes into it already.
 async fn videos_import_stop(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
-    shared.takes.stop(&importing::text_or_empty(object_of(&body).get("take")));
-    answered(200, json!({}))
+    let stopped = shared.takes.stop(&importing::text_or_empty(object_of(&body).get("take")));
+    answered(200, json!({"late": !stopped}))
 }
 
 /// POST /videos/import?name=&take=&seconds=: a video from outside (the file as the body, of any
@@ -3550,9 +3550,10 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
     let (code, made) = (shared.config.code.clone(), out.clone());
     let taken = on_files(move || {
         let done = film::find(&code).ok_or_else(|| film::NO_FFMPEG.to_string()).and_then(|ffmpeg| film_import::take_in(&ffmpeg, &given, &made, most, &take));
+        let done = done.and_then(|done| if take.keep() { Ok(done) } else { Err(film_import::STOPPED.into()) });
         // Here too: a page that left could not delete what ffmpeg still held.
         let _ = std::fs::remove_file(&given);
-        if done.is_err() || take.stopped() {
+        if done.is_err() {
             let _ = std::fs::remove_file(&made);
         }
         done
@@ -3564,6 +3565,7 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
     };
     let name: String = query.get("name").map_or("", String::as_str).chars().take(200).collect();
     let answer = ask_library(&shared, move |library, packs| {
+        let _held = held; // to the end of it: a page that leaves now takes no file from under the library
         let mut params = serde_json::Map::new();
         params.insert("prompt".into(), json!(sound_import::words_of(&name)));
         params.insert("imported".into(), json!(name));
@@ -3576,7 +3578,6 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
         Ok(json!({"film": kept, "short": short}))
     })
     .await;
-    drop(held);
     match answer {
         Ok(answer) => answered(200, answer),
         Err(response) => response,

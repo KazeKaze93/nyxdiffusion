@@ -615,6 +615,33 @@ impl Library {
         })
     }
 
+    /// The way of finishing a version came by: its own, else that of the version it was made from, and
+    /// so on down. None where the picture itself was put on top again; for the picture itself, the
+    /// last one it has.
+    pub fn finished_as(&self, id: &str, draft: &str) -> Result<Option<Map<String, Value>>, Trouble> {
+        let down = self.with(|state| {
+            let mut at = id.to_string();
+            for _ in 0..200 {
+                if at == draft {
+                    return Ok(if at == id { None } else { Some(None) });
+                }
+                let Some(rec) = state.get(&at) else { return Ok(None) };
+                if rec.params().is_some_and(|params| params.contains_key("finish")) {
+                    return Ok(Some(Some(whole(rec))));
+                }
+                if rec.restored().is_some_and(|was| was.get("made").and_then(Value::as_str) == Some("draft")) {
+                    return Ok(Some(None));
+                }
+                at = rec.from();
+            }
+            Ok(None)
+        })?;
+        match down {
+            Some(found) => Ok(found),
+            None => self.final_of(draft),
+        }
+    }
+
     /// `Library.made_with`: the pictures made with a card, (source, name) both: picked first,
     /// then the newest; drafts and finished ones still there, at most 24. Each {id, picked,
     /// cards, at}.
