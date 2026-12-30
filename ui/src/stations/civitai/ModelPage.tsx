@@ -184,7 +184,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
         <div className="flex flex-col items-start gap-1">
           <p className={cn('whitespace-pre-line text-xs text-muted-foreground', !long && 'line-clamp-6')}>{description}</p>
           <button type="button" className={QUIET_LINK} onClick={() => setLong(!long)}>
-            {long ? t('Less') : t('More')}
+            {long ? t('Show less') : t('More')}
           </button>
         </div>
       )}
