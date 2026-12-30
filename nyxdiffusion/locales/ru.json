@@ -3307,7 +3307,6 @@
   "A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next": "Новое видео рядом с этим, больше и чётче: {0} добавляет детали по кадрам, сохраняя их согласованность",
   "How many times larger": "Во сколько раз больше",
   "The video upscaler {0} needs its VAE, named seedvr2, in the vae folder.": "Апскейлеру видео {0} нужен его VAE с seedvr2 в имени, в папке vae.",
-  "There is no model to enlarge films with here: put SeedVR2 in the diffusion models folder, with its VAE.": "Здесь нет модели для увеличения видео. Поместите SeedVR2 и её VAE в папку диффузионных моделей.",
   "There is no model yet": "Модели пока нет",
   "Motion from": "Движения из",
   "Motion has unsaved painting": "В «Движении» есть несохранённая роспись",
@@ -7028,6 +7027,14 @@
   "Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, MiniMax H3 Image and Qwen-Image for now, not on {0}.": "Области кадра пока работают на SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, MiniMax H3 Image и Qwen-Image, но не на {0}.",
   "Qwen-Image 2512: pictures from words": "Qwen-Image 2512: картинки по описанию",
   "Follows long descriptions closely, lifelike or drawn, with English and Chinese lettering. Slow: 50 steps, or 4 to 8 with a Lightning LoRA.": "Точно следует длинным описаниям, фото или рисунок, с надписями на английском и китайском. Медленная: 50 шагов, с LoRA Lightning 4–8.",
-  "Describe the picture in plain words, in detail, in English or Chinese. Lettering goes in quotation marks. A negative prompt works.": "Опиши картинку обычными словами, подробно, на английском или китайском. Надписи пиши в кавычках. Негативный промпт работает."
+  "Describe the picture in plain words, in detail, in English or Chinese. Lettering goes in quotation marks. A negative prompt works.": "Опиши картинку обычными словами, подробно, на английском или китайском. Надписи пиши в кавычках. Негативный промпт работает.",
+  "There is no model to enlarge films with here: put SeedVR2 or RelayVSR in the diffusion models folder, with its VAE.": "Здесь нет модели для увеличения видео. Поместите SeedVR2 или RelayVSR в папку диффузионных моделей, а её VAE в папку vae.",
+  "Enlarge a video ×2": "Увеличить видео ×2",
+  "Enlarge a video ×4": "Увеличить видео ×4",
+  "For Video › Enlarge video: every frame twice as large and sharper, without flicker between frames.": "Для «Видео › Увеличить видео»: каждый кадр вдвое крупнее и чётче, без мерцания между кадрами.",
+  "For Video › Enlarge video: small videos four times as large.": "Для «Видео › Увеличить видео»: маленькие видео становятся вчетверо крупнее.",
+  "Model that enlarges the video": "Модель для увеличения видео",
+  "The only scale this model knows": "Эта модель увеличивает только во столько раз",
+  "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "Апскейлеру видео {0} нужен его декодер relayvsr_flash_vae_x{1}_fp32.safetensors в папке vae."
  }
 }

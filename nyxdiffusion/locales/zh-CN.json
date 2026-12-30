@@ -3307,7 +3307,6 @@
   "A new film beside this one, larger and sharper: {0} adds the detail frame by frame and keeps it steady from one frame to the next": "在这段视频旁生成一段更大更清晰的新视频：{0} 逐帧补充细节，并保持帧与帧之间稳定",
   "How many times larger": "放大倍数",
   "The video upscaler {0} needs its VAE, named seedvr2, in the vae folder.": "视频放大算法 {0} 需要其 VAE（名称含 seedvr2），放在 vae 文件夹中。",
-  "There is no model to enlarge films with here: put SeedVR2 in the diffusion models folder, with its VAE.": "这里没有用于放大视频的模型：请把 SeedVR2 放入扩散模型文件夹，并放好它的 VAE。",
   "There is no model yet": "还没有模型",
   "Motion from": "动作来自",
   "Motion has unsaved painting": "动效中有未保存的绘制",
@@ -7028,6 +7027,14 @@
   "Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, MiniMax H3 Image and Qwen-Image for now, not on {0}.": "画面分区目前支持 SDXL、Anima、Z-Image、FLUX.1、FLUX.2 Klein、Krea 2、MOSS-Image、MiniMax H3 Image 和 Qwen-Image，不支持 {0}。",
   "Qwen-Image 2512: pictures from words": "Qwen-Image 2512：文字生成图片",
   "Follows long descriptions closely, lifelike or drawn, with English and Chinese lettering. Slow: 50 steps, or 4 to 8 with a Lightning LoRA.": "能准确遵循长描述，写实或绘画均可，可写英文和中文文字。较慢：50 步，配合 Lightning LoRA 为 4 至 8 步。",
-  "Describe the picture in plain words, in detail, in English or Chinese. Lettering goes in quotation marks. A negative prompt works.": "用普通文字详细描述画面，英文或中文均可。画面中的文字放在引号里。负面提示词有效。"
+  "Describe the picture in plain words, in detail, in English or Chinese. Lettering goes in quotation marks. A negative prompt works.": "用普通文字详细描述画面，英文或中文均可。画面中的文字放在引号里。负面提示词有效。",
+  "There is no model to enlarge films with here: put SeedVR2 or RelayVSR in the diffusion models folder, with its VAE.": "这里没有用于放大视频的模型：请把 SeedVR2 或 RelayVSR 放入扩散模型文件夹，并放好它的 VAE。",
+  "Enlarge a video ×2": "视频放大 ×2",
+  "Enlarge a video ×4": "视频放大 ×4",
+  "For Video › Enlarge video: every frame twice as large and sharper, without flicker between frames.": "用于“视频 › 放大视频”：每一帧放大到两倍并更清晰，帧间不闪烁。",
+  "For Video › Enlarge video: small videos four times as large.": "用于“视频 › 放大视频”：把小尺寸视频放大到四倍。",
+  "Model that enlarges the video": "用于放大视频的模型",
+  "The only scale this model knows": "该模型只支持这一倍数",
+  "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "视频放大算法 {0} 需要其解码器 relayvsr_flash_vae_x{1}_fp32.safetensors，放在 vae 文件夹中。"
  }
 }

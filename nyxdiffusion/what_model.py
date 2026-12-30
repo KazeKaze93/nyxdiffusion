@@ -64,6 +64,8 @@ def what(path, kind=""):
         return found("" if "Redux" in tool else "checkpoints" if inside else "diffusion_models", False, tool)
     if comfy.told_by(header) or comfy.edit_only_of(file, header):
         return found("checkpoints" if inside else "diffusion_models", True)
+    if video.is_upscaler(header) or video.upscaler_factor(header):
+        return found("diffusion_models", True)
     called = video.not_yet(file, header)
     if called:
         return found("" if inside else "diffusion_models", False, called)
