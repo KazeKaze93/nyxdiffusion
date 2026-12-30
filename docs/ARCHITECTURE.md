@@ -18,6 +18,30 @@ NyxDiffusion is a desktop app. A shell written in Rust (Tauri) owns the window, 
 
 ## Layers
 
+```mermaid
+flowchart LR
+  subgraph app["The desktop app (Rust)"]
+    shell["Shell<br/>window, tray, first start<br/>app/src-tauri"]
+    server["Server<br/>routes, job queue<br/>127.0.0.1:8190<br/>app/server"]
+  end
+  page["Page<br/>React<br/>ui"]
+  subgraph worker["The engine (a Python process of its own)"]
+    core["Core<br/>runs the jobs, its routes<br/>nyxdiffusion"]
+    host["ComfyHost<br/>comfy.py"]
+    comfy["ComfyUI's core<br/>a pinned copy, no node packs"]
+  end
+  library[("Library<br/>library.db, images")]
+  models[("Your models")]
+  shell -- "shows" --> page
+  shell -- "starts and stops" --> core
+  page -- "every request" --> server
+  server -- "what needs a model" --> core
+  core --> host --> comfy
+  server <--> library
+  core <--> library
+  comfy -- "reads" --> models
+```
+
 | Layer | Where | What it is |
 |---|---|---|
 | Shell | `app/src-tauri` | Rust, Tauri. The window, the tray, the first-start questions, the one-time copies from a ComfyUI, installing the own Python, starting and stopping the engine. Its first-start and error screens are plain HTML in `app/splash` |
@@ -85,10 +109,38 @@ One object with these methods (`nyxdiffusion/host.py`); the engine's is `ComfyHo
 
 ## How a job travels
 
+```mermaid
+sequenceDiagram
+  participant P as Page
+  participant S as Server (Rust)
+  participant W as Engine (Python)
+  participant H as ComfyHost
+  participant L as Library
+  P->>S: POST /nyxdiffusion/sheet
+  S->>W: passed on, with the key of this run
+  W->>L: a record for the batch
+  W->>S: POST /worker/jobs, into the queue
+  W-->>P: the job
+  W->>S: GET /worker/jobs/next
+  S-->>W: the job whose turn it is
+  W->>H: generate()
+  loop each picture
+    H-->>W: the picture
+    W->>S: POST /worker/pictures/keep
+    S->>L: PNG with its settings, thumbnail, record
+  end
+  loop while the job runs
+    P->>S: GET /nyxdiffusion/jobs
+    S-->>P: how far it is
+  end
+  P->>S: GET /nyxdiffusion/library
+  S-->>P: the new pictures
+```
+
 1. The page posts a request to `/nyxdiffusion/sheet` (or `/matrix`, `/finish`, `/fix/repaint`).
-2. `Works` cleans the request, settles a seed of -1, makes a sheet record in the library and puts a job into the queue.
-3. The queue's worker thread calls the host: `generate()` for a sheet, `finish()` and then `detail.run()` for finishing, `repaint()` for a spot.
-4. The host hands each picture back as it is made. The library writes the PNG with its parameters and the thumbnail, and adds the record to the index.
+2. `Works` cleans the request, settles a seed of -1, makes a sheet record in the library and puts a job into the queue, which the server holds (`POST /worker/jobs`). An engine run without the app has a queue of its own (`jobs.py`).
+3. The engine's worker thread takes the next job (`GET /worker/jobs/next`) and calls the host: `generate()` for a sheet, `finish()` and then `detail.run()` for finishing, `repaint()` for a spot.
+4. The host hands each picture back as it is made. The engine gives it to the server (`POST /worker/pictures/keep`), which writes the PNG with its parameters and the thumbnail and adds the record to the library; without the app the engine writes them itself.
 5. The page asks `/nyxdiffusion/jobs` while a job runs and `/nyxdiffusion/library` when one ends.
 
 There is no ComfyUI queue in the engine: `ComfyHost` runs each pass at once, one at a time, in inference mode, with a stop asked for an earlier pass cleared first, and with what ComfyUI's `main.py` and `execution.py` do about the graphics card's memory around it, so a seed gives the same pixels as in ComfyUI. At its start the engine adds reForge's samplers and schedules that the core has not (`nyxdiffusion/reforge_samplers.py`) to the core's own lists.
