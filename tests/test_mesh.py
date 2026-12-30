@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from PIL import Image, ImageDraw
 
@@ -60,6 +61,30 @@ class FamiliesTest(unittest.TestCase):
         self.assertIn("Camera angle: 31.5", mesh.describe(dict(mesh.clean(body, "pixal3d"), angle=31.5)))
         shown = mesh.options({"a": "pixal3d", "b": "pixal3d_views"}, True)["families"]
         self.assertEqual((shown["pixal3d"]["views"], shown["pixal3d_views"]["views"]), ([], ["left", "back", "right"]))
+
+
+class SeenTest(unittest.TestCase):
+    def test_the_sides_reach_the_node_by_their_names(self):
+        """[MESH-013] Several views failed at once: the call of a node took no names. Those not given stay out, one picture goes with its angle."""
+        from nyxdiffusion import comfy
+
+        asked = []
+
+        def node(name):
+            def execute(*given, **named):
+                asked.append((name, given, named))
+                return ["with", "without", "more"]
+            return mock.Mock(PREPARE_CLASS_CLONE=lambda _hidden: mock.Mock(execute=execute))
+
+        extras = mock.MagicMock()
+        for name in ("Trellis2Conditioning", "Pixal3DConditioning", "Pixal3DMultiViewConditioning"):
+            setattr(extras.nodes_trellis2, name, node(name))
+        host = object.__new__(comfy.ComfyHost)
+        with mock.patch.dict(sys.modules, {"comfy_extras": extras, "comfy_extras.nodes_trellis2": extras.nodes_trellis2}), mock.patch.object(comfy, "_files", lambda _kind: []):
+            for family, views in (("pixal3d_views", {"left": "L", "back": "B"}), ("pixal3d_views", {}), ("pixal3d", {}), ("trellis2", {})):
+                self.assertEqual(host._seen_in_3d(family, {"encoder": "eye"}, "front", views), (["with", "without"], None))
+        self.assertEqual(asked, [("Pixal3DMultiViewConditioning", ("eye", 20.0), {"front": "front", "left": "L", "back": "B"}), ("Pixal3DMultiViewConditioning", ("eye", 20.0), {"front": "front"}),
+                                 ("Pixal3DConditioning", ("eye", "front", 49.13), {}), ("Trellis2Conditioning", ("eye", "front"), {})])
 
 
 class RefineTest(unittest.TestCase):

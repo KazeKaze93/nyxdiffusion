@@ -325,11 +325,11 @@ def _sigma_at(sampling, share):
     return float(sampling.percent_to_sigma(max(0.001, float(share) - 0.01))) if share else None
 
 
-def _v3(node, *inputs):
+def _v3(node, *inputs, **named):
     """What a node of ComfyUI's newer kind (comfy_api IO.ComfyNode) gives for these inputs, run
     the way ComfyUI runs it: on a clone of its class with its hidden inputs (none outside a
     graph, so no progress text on a node), its outputs as a tuple."""
-    made = node.PREPARE_CLASS_CLONE(None).execute(*inputs)
+    made = node.PREPARE_CLASS_CLONE(None).execute(*inputs, **named)
     return getattr(made, "result", made)
 
 
