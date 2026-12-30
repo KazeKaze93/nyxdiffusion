@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from . import seeds
+from . import seeds, stages
 from .live import Frame, Live
 
 # The parts a model loaded in parts is made of, by the host's folder for each.
@@ -699,6 +699,11 @@ class Host(object):
         # type: () -> Tuple[int, int]
         """The step the picture being made is on and how many there are; (0, 0) when not known."""
         return (0, 0)
+
+    def stage(self):
+        # type: () -> Tuple[str, Optional[float]]
+        """What the job at work is doing and the share of it done, None where it is not counted (stages.py)."""
+        return stages.now()
 
     def interrupt(self):
         # type: () -> None

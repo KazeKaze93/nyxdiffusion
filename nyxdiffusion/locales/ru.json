@@ -7287,6 +7287,17 @@
   "That library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed.": "Ту библиотеку вела более новая NyxDiffusion, и эта версия не может её прочитать. В ней ничего не изменено.",
   "The engine {0} does not know the letters of this text: choose another one.": "Движок {0} не знает букв этого текста: выберите другой.",
   "The speech engine gave no sound for this part: “{0}”.": "Движок речи не дал звука для этой части: «{0}».",
-  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "Прослушиваются только первые {0} мин видео: дальше субтитров нет."
+  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "Прослушиваются только первые {0} мин видео: дальше субтитров нет.",
+  "Choose a picture to make the model from.": "Выберите картинку, по которой делать модель.",
+  "Choose a voice sample: this engine speaks in the voice of a sound.": "Выберите образец голоса: этот движок говорит голосом из звука.",
+  "Choose a voice: the picture moves to it.": "Выберите голос: картинка движется под него.",
+  "decoding the frames": "декодирование кадров",
+  "loading the model": "загрузка модели",
+  "Not opened: {0}. Pictures, videos, recipes and layouts (.json) can be dropped here.": "Не открыто: {0}. Сюда можно бросать картинки, видео, рецепты и раскладки (.json).",
+  "reading the frames": "чтение кадров",
+  "The sample is longer than {0} seconds, so the words said in it are not used: the voice is taken by the sound alone. With a shorter sample it comes out closer.": "Образец длиннее {0} с, поэтому слова из него не используются: голос берётся только по звуку. С образцом покороче выйдет ближе.",
+  "The text is too long: shorten it.": "Текст слишком длинный: сократите его.",
+  "upscaling": "увеличение",
+  "Write the text to be said.": "Напишите текст, который нужно произнести."
  }
 }

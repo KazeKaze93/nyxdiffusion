@@ -7287,6 +7287,17 @@
   "That library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed.": "该图库由更新版本的 NyxDiffusion 保存，当前版本无法读取。其中没有任何改动。",
   "The engine {0} does not know the letters of this text: choose another one.": "引擎 {0} 不认识这段文字的字符：请选择其他引擎。",
   "The speech engine gave no sound for this part: “{0}”.": "语音引擎没有为这一部分生成声音：“{0}”。",
-  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "只会听取视频的前 {0} 分钟：之后没有字幕。"
+  "Only the first {0} minutes of a video are listened to: there are no subtitles after them.": "只会听取视频的前 {0} 分钟：之后没有字幕。",
+  "Choose a picture to make the model from.": "请选择用来生成模型的图片。",
+  "Choose a voice sample: this engine speaks in the voice of a sound.": "请选择声音样本：此引擎用声音文件中的嗓音说话。",
+  "Choose a voice: the picture moves to it.": "请选择语音：图片会随语音动起来。",
+  "decoding the frames": "正在解码画面帧",
+  "loading the model": "正在加载模型",
+  "Not opened: {0}. Pictures, videos, recipes and layouts (.json) can be dropped here.": "未打开：{0}。这里可以拖入图片、视频、配方和布局（.json）。",
+  "reading the frames": "正在读取画面帧",
+  "The sample is longer than {0} seconds, so the words said in it are not used: the voice is taken by the sound alone. With a shorter sample it comes out closer.": "样本超过 {0} 秒，因此不使用其中的文字，只按声音模仿嗓音。换用更短的样本会更接近。",
+  "The text is too long: shorten it.": "文本过长，请缩短。",
+  "upscaling": "正在放大",
+  "Write the text to be said.": "请写下要说的文本。"
  }
 }

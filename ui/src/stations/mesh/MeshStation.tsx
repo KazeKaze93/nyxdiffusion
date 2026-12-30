@@ -5,7 +5,7 @@ import { KitInstall, KitOffer } from '@/components/KitInstall'
 import { NoModel } from '@/components/NoModel'
 import { jobLine } from '@/components/Shell'
 import { EmptyState } from '@/components/ui/empty'
-import { Button } from '@/components/ui/button'
+import { Button, ReasonButton } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { lastSeedOf } from '@/lib/numbers'
 import type { Seed } from '@/lib/seeds'
@@ -172,9 +172,9 @@ function MeshForm({ shapes, form, model, setForm, lastSeed, error, setError, onA
       <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       <VariantsField value={count} onChange={setCount} most={shapes.most} className="justify-between" />
-      <Button onClick={() => void make()} disabled={!chosen}>
+      <ReasonButton onClick={() => void make()} reason={chosen ? '' : t('Choose a picture to make the model from.')}>
         {t('Generate {0} {0|3D model|3D models}', count)}
-      </Button>
+      </ReasonButton>
       </div>
     </>
   )

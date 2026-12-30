@@ -37,7 +37,7 @@ from .jobs import Job, ServerQueue, make_queue
 from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
-from . import audio, batching, checkpoint_names, detail, file_read, lora_blocks, lora_names, merging, mesh, outfit, seeds, subtitles, video
+from . import audio, batching, checkpoint_names, detail, file_read, lora_blocks, lora_names, merging, mesh, outfit, seeds, stages, subtitles, video
 from .shared import Guard, read_kept, settled
 from .library import ADJUSTED, FIX_MARKS, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, pinned_sheet, read_parameters
 from .library import describe as a1111_text
@@ -450,7 +450,7 @@ class Works(object):
         self.live = host.live = Live()
         self._making = threading.local()  # the job of this thread, for how long its pictures take
         self.library.clock = self._took
-        self.queue = make_queue(self._run, host.progress, host.interrupt, host.steps)
+        self.queue = make_queue(self._run, host.progress, host.interrupt, host.steps, host.stage)
         # Under the app the server keeps the pictures made (their PNG, small JPEG and row); the
         # engine on its own keeps them itself.
         if isinstance(self.queue, ServerQueue):
@@ -1503,7 +1503,8 @@ class Works(object):
         try:
             if self.host.drawing:
                 self.host.rest()
-            self._run_kind(job)
+            with stages.job():
+                self._run_kind(job)
         finally:
             self.host.drawing = drew
             self._making.job = above
@@ -2206,7 +2207,8 @@ class Works(object):
             if not_followed:
                 how["look_not"] = not_followed
             self.live.stage("hires")
-            out, infotext = self.host.finish(image, given, how)
+            with stages.doing("hires"):
+                out, infotext = self.host.finish(image, given, how)
             if how.get("look_not"):
                 how.pop("look", None)  # the host may have had to go without it
             if job.request.get("turbo") and not how.get("tiles"):
@@ -2218,10 +2220,11 @@ class Works(object):
             try:
                 # With turbo the repaints of detailing run on the sheet's engine too.
                 sheet = dict(record["params"], turbo=True) if job.request.get("turbo") else record["params"]
-                out, params["detailed"] = detail.run(out, sheet, self.host.repaint, self.detail_plan(how.get("steps")),
-                                                     stopped=lambda: job.stop or bool(self.live.dropped()),
-                                                     on_step=lambda name: self.live.stage("detail", name),
-                                                     looks=(lambda: self._face_looks(looks)) if looks else None)
+                with stages.doing("detail"):
+                    out, params["detailed"] = detail.run(out, sheet, self.host.repaint, self.detail_plan(how.get("steps")),
+                                                         stopped=lambda: job.stop or bool(self.live.dropped()),
+                                                         on_step=lambda name: self.live.stage("detail", name),
+                                                         looks=(lambda: self._face_looks(looks)) if looks else None)
             except Exception as error:
                 if job.stop or self.live.dropped():
                     return

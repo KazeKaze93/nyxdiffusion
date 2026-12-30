@@ -24,7 +24,7 @@ export function SearchField({ value, onChange, wrapClass, className, inputRef, .
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className={cn(
-          'h-8 w-full min-w-0 rounded-md border border-input bg-sunken text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden',
+          'h-8 w-full min-w-0 rounded-md border border-input bg-sunken text-sm outline-none transition-colors placeholder:text-placeholder hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden',
           className,
           'pl-8',
           value ? 'pr-8' : 'pr-1.5', // empty, the hint has the room of the cross

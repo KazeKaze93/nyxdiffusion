@@ -91,6 +91,35 @@ test('an accent out of any colour can be read on both bases, and keeps its hue',
   for (const wrong of ['', 'red', '#fff', '#gggggg', '#1234567']) expect(accentTokens(wrong, 'dark'), wrong).toBeNull()
 })
 
+test('[STYLE-043] the hint in an empty field can be read on every ground a field stands on, in both themes', async ({ page }) => {
+  const read = (value: string): Hsl => {
+    const [h, s, l] = value.split(' ').map(parseFloat)
+    return { h, s, l }
+  }
+  for (const theme of ['dark', 'light']) {
+    await page.addInitScript((one) => localStorage.setItem('nyxdiffusion.theme', one), theme)
+    await open(page)
+    expect(await dark(page)).toBe(theme === 'dark')
+    const hint = read(await variable(page, '--placeholder'))
+    for (const ground of ['card', 'sunken', 'background', 'raised', 'popover'])
+      expect(contrast(hint, read(await variable(page, `--${ground}`))), `${theme}: on ${ground}`).toBeGreaterThanOrEqual(4.5)
+    // Never taken for what was typed.
+    expect(contrast(hint, read(await variable(page, '--foreground'))), `${theme}: beside typed words`).toBeGreaterThanOrEqual(2.8)
+    // What the fields of a panel really take.
+    await goTo(page, 'Generate')
+    const drawn = await page.locator('aside textarea').first().evaluate((one) => {
+      const home = one.ownerDocument
+      const probe = home.body.appendChild(home.createElement('i'))
+      probe.style.color = 'hsl(var(--placeholder))'
+      const style = home.defaultView!.getComputedStyle
+      const own = style(probe).color
+      probe.remove()
+      return [style(one, '::placeholder').color, own]
+    })
+    expect(drawn[0], theme).toBe(drawn[1])
+  }
+})
+
 test('a kept accent goes over a theme; the logo and the main button stay', async ({ page }) => {
   const theme = { id: 'berry', from: '', sounds: [], name: 'Berry', base: 'dark', tokens: { primary: '300 80% 60%', chosen: '120 60% 50%' } }
   await page.route('**/nyxdiffusion/themes', (route) => route.fulfill({ json: { themes: [theme], folder: 'D:/Data/themes' } }))

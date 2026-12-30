@@ -1732,11 +1732,15 @@ async fn watching_told(State(shared): State<Shared>) -> Response {
             shared.line.live(live.get("jobs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]));
         }
     }
-    let progress = shared.line.get(&id).and_then(|job| job.describe().get("progress").cloned());
+    let job = shared.line.get(&id).map(|job| job.describe());
     let engine = shared.worker.port().is_some();
     let mut told = on_files(move || shared.watching.told()).await;
-    if let (Some(progress), Some(Value::Object(now))) = (progress, told.get_mut("now")) {
-        now.insert("progress".into(), progress);
+    if let (Some(job), Some(Value::Object(now))) = (job, told.get_mut("now")) {
+        for key in ["progress", "stage", "share"] {
+            if let Some(said) = job.get(key) {
+                now.insert(key.into(), said.clone());
+            }
+        }
     }
     told.insert("engine".into(), json!(engine));
     answered(200, Value::Object(told))

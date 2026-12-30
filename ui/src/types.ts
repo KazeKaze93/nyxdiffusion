@@ -1288,6 +1288,8 @@ export interface AudioOptions {
   mostSpeech: number
   /** Characters of a description, and of the words of a song, at most. */
   mostText: number
+  /** The longest voice sample whose words are of use, in seconds. */
+  wordsSeconds: number
 }
 
 export interface MeshOptions {
@@ -1464,6 +1466,9 @@ export interface Job {
   /** The step the picture being made is on, and of how many; only while the engine counts them. */
   step?: number
   steps?: number
+  /** What it is doing (lib/stage.ts), and the share of that done where it is counted. */
+  stage?: string
+  share?: number
   error: string
   pictures: string[]
   sheet: string
