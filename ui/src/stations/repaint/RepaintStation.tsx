@@ -142,7 +142,7 @@ export function RepaintStation() {
   const [takeStrength, setTakeStrength] = useWork('repaint.take', '', takeLimits?.strength ?? 0.3)
   const lama = takeLimits?.lama ?? ''
   const [count, setCount] = useVariants('repaint')
-  const { job, running, variants, asked, press, begun, pressed } = useToolJob('repaint', source)
+  const { job, running, variants, asked, press, begun, pressed, jobId, former } = useToolJob('repaint', source)
   const [shown, setShown] = useWork<string | null>('repaint.shown', source, null) // a variant on show, or null for the picture
   // The brush in hand: the spot brush of before, or the one that paints a colour (a hint).
   const [hand, setHand] = useState<'spot' | 'erase' | 'colour' | 'click'>('spot')
@@ -324,7 +324,9 @@ export function RepaintStation() {
   }
 
   // Strokes painted or variants made, and none kept yet: leaving the page asks first.
-  useUnkept(t('Inpaint has unsaved strokes'), strokes.length || mask || shown ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}` : '')
+  // Undo takes back the strokes and leaves the variants made of them.
+  const drawn = !!strokes.length || !!mask
+  useUnkept(t('Inpaint has unsaved strokes'), drawn || shown || variants.length || running ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}:${jobId ?? ''}` : '', { job: drawn || shown || variants.length || former ? null : jobId })
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

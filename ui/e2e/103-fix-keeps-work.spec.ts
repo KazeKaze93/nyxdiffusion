@@ -808,3 +808,33 @@ test('[FIX-059] Inpaint: a press the server refuses, and a job that fails, leave
   await variant(2).click()
   await expect(top(page, 'Keep')).toBeEnabled()
 })
+
+for (const [at, name] of (['Inpaint', 'Outpaint'] as const).entries()) {
+  test(`[FIX-061] ${name}: what the variants were made of is taken back by Undo, and leaving still asks about them`, async ({ page, request }) => {
+    await two(page, request, 1030401 + at * 10, name)
+    if (name === 'Inpaint') {
+      await page.getByRole('radio', { name: 'Brush', exact: true }).click()
+      await paint(page, [0.3, 0.4], [0.6, 0.4])
+      await side(page).getByLabel('What should be here').fill('a red kite')
+    } else {
+      await side(page).getByRole('spinbutton').first().fill('128')
+      await side(page).getByRole('spinbutton').first().press('Enter')
+    }
+    await side(page).getByRole('spinbutton', { name: 'Variants' }).fill('2')
+    await side(page).getByRole('button', { name: new RegExp(`^${name}\\b.*2`) }).click()
+    await settled(request)
+    const strip = page.getByRole('group', { name: 'Variants made' })
+    await expect(strip.getByRole('button', { name: 'Variant 2' })).toBeVisible()
+    await strip.getByRole('button', { name: 'Picture' }).click()
+    const undo = top(page, 'Undo')
+    while (await undo.isEnabled()) await undo.click()
+    await expect(strip.getByRole('button', { name: 'Picture' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await asks(page)).toBe(true)
+    await goTo(page, 'Settings')
+    expect(await asks(page)).toBe(true)
+    await goTo(page, 'Fix')
+    await strip.getByRole('button', { name: 'Variant 2' }).click()
+    await top(page, 'Keep').click()
+    await expect.poll(() => asks(page)).toBe(false)
+  })
+}
