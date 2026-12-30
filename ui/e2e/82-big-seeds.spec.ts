@@ -2,7 +2,7 @@ import { deflateSync } from 'node:zlib'
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { choose, goTo, open, settled } from './helpers'
+import { choose, current, goTo, open, settled } from './helpers'
 import { asSeed, largeRange, readJson, typedSeed, writeJson } from '../src/lib/seeds'
 import { numberProblem, numbersOf } from '../src/lib/axes'
 
@@ -155,6 +155,7 @@ test('[UI-114] the seed of a picture of ComfyUI goes into the form as it is, and
   const { recipe } = JSON.parse(await (await request.post('/nyxdiffusion/recipes/save', { headers: { 'Content-Type': 'application/json' }, data: `{"name":"Mill","request":{"prompt":"a mill","seed":${MOST},"steps":9}}` })).text()) as { recipe: { id: string } }
   await goTo(page, 'Recipes')
   await page.locator('main').getByRole('button', { name: /Use/ }).first().click()
+  await expect(current(page)).toHaveText('Generate') // it opens there when it has been read
   await goTo(page, 'X/Y/Z plot')
   await expect(field(page)).toHaveValue(MOST)
   await request.post('/nyxdiffusion/recipes/delete', { data: { id: recipe.id } })
