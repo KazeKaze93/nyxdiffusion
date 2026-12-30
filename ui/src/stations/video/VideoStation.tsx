@@ -75,8 +75,17 @@ const sizeKey = (width: number, height: number) => `${width}x${height}`
 /** The sizes offered for a model: its family's own, or those of all. */
 const sizesFor = (video: VideoOptions, name: string) => video.families[video.models.find((one) => one.name === name)?.family ?? '']?.sizes ?? video.sizes
 
+/** The model to start with: one that makes a video from words alone, before those that need a picture, a voice or a film. */
+function firstModel(video: VideoOptions) {
+  const needs = ({ family }: { family: string }) => {
+    const { motion, pictureNeeded, voiceNeeded } = video.families[family]
+    return motion ? 2 : pictureNeeded || voiceNeeded ? 1 : 0
+  }
+  return [0, 1].map((most) => video.models.find((one) => needs(one) <= most)).find(Boolean) ?? video.models[0]
+}
+
 function startForm(video: VideoOptions): Form {
-  const model = video.models[0]
+  const model = firstModel(video)
   const family = model ? video.families[model.family] : undefined
   const usual: Form = {
     model: model?.name ?? '',
@@ -643,7 +652,7 @@ const NO_VOICE = 'none'
 
 /** The model a form names, or the first there is. */
 function chosenModelOf(video: VideoOptions | undefined, name: string | undefined) {
-  return video?.models.length ? video.models.find((one) => one.name === name) ?? video.models[0] : undefined
+  return video?.models.length ? video.models.find((one) => one.name === name) ?? firstModel(video) : undefined
 }
 
 /** What was chosen in the station, kept while another one is open (not over a reload: its pictures may be gone by then). */
@@ -916,7 +925,7 @@ export function VideoStation() {
     if (modelName) setStationModel('video', modelName)
   }, [modelName, setStationModel])
   useStationChoice('video', (video?.models ?? []).map((one) => one.name), (name) => setForm({ model: name }))
-  const chosenModel = form && video?.models.length ? video.models.find((one) => one.name === form.model) ?? video.models[0] : undefined
+  const chosenModel = form && video?.models.length ? video.models.find((one) => one.name === form.model) ?? firstModel(video) : undefined
   const canCarry = !!(chosenModel && video?.families[chosenModel.family]?.firstFrame)
   const enlarge = async (id: string, scale: number, upscaler: string) => {
     try {
@@ -1007,7 +1016,7 @@ export function VideoStation() {
       </div>
     )
   }
-  const model = video.models.find((one) => one.name === form.model) ?? video.models[0]
+  const model = video.models.find((one) => one.name === form.model) ?? firstModel(video)
   const family = video.families[model.family]
   // A size of another model's becomes the nearest of the same shape here, and is back with that model.
   const sizes = family.sizes ?? video.sizes
