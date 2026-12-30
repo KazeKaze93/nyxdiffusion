@@ -168,6 +168,29 @@ class ComicPagesTest(unittest.TestCase):
         self.assertEqual(self.save(self.page("red"), "Book", number=1)[1]["number"], 1)
         self.assertNotIn("stamp", load({"project": "Book", "number": 99})[1])
 
+    def test_a_save_that_was_not_answered_is_the_pages_own(self):
+        """[LETTER-059] The page was loaded anew before the answer: its own copy was taken for
+        another window's, and it was saved a second time as a new page."""
+        load = self.routes[("POST", "/letter/page/load")]
+        code, first = self.save(self.page("red"), "Book", fresh=True, mark="a")
+        self.assertEqual((code, first["number"]), (200, 1))
+        # The first save of a page: it still asks for a new place.
+        code, again = self.save(self.page("green"), "Book", fresh=True, mark="a", sent="a")
+        self.assertEqual((code, again["number"], again["stayed"], again["replaced"]), (200, 1, False, True))
+        # A save of a page known by an older stamp.
+        self.save(self.page("blue"), "Book", over=again["stamp"], mark="b")
+        code, own = self.save(self.page("white"), "Book", over=again["stamp"], mark="b", sent="b")
+        self.assertEqual((code, own["number"], own["stayed"]), (200, 1, False))
+        self.assertEqual(own["stamp"], load({"project": "Book", "number": 1})[1]["stamp"])
+        # Another window's copy has another mark, and one without any is nobody's own.
+        for theirs in ({"mark": "c"}, {}):
+            self.save(self.page("black"), "Book", **theirs)
+            good = self.files()
+            code, saved = self.save(self.page("red"), "Book", over=own["stamp"], mark="b", sent="b")
+            self.assertEqual((code, saved["stayed"], saved["replaced"]), (200, True, False), theirs)
+            now = self.files()
+            self.assertEqual({name: now[name] for name in good}, good)
+
     def test_a_save_that_fails_leaves_the_good_copy(self):
         """[LETTER-030] The page was written straight over the good one: a full disk left it cut off."""
         self.assertEqual(self.save(self.page("red"), "Book", fresh=True)[0], 200)

@@ -96,6 +96,26 @@ def clean_change(given):
     return made
 
 
+def _same(note, sha256, size):
+    # type: (Dict[str, Any], str, int) -> bool
+    """Whether a note is of this very file, as far as can be told: by the sha256, else by the size."""
+    if note.get("sha256") and sha256:
+        return note["sha256"] == sha256.lower()
+    return not (note.get("size") and size) or note["size"] == size
+
+
+def _place(notes, kind, file, sha256, size):
+    # type: (Dict[str, Dict[str, Any]], str, str, str, int) -> Optional[str]
+    """The key the note of a model is kept under, None when it has none."""
+    key = key_of(kind, file)
+    for name in [key] + [name for name in notes if name.startswith(key + "#")]:
+        if name in notes and _same(notes[name], sha256, size):
+            return name
+    if sha256:
+        return next((name for name, note in notes.items() if name.startswith(kind + "/") and note.get("sha256") == sha256.lower()), None)
+    return None
+
+
 class ModelNotes(object):
     """The notes, in one JSON file."""
 
@@ -133,18 +153,16 @@ class ModelNotes(object):
         with self._lock:
             return dict((key, dict(value)) for key, value in self._load().items())
 
-    def find(self, kind, file, sha256=""):
-        # type: (str, str, str) -> Dict[str, Any]
-        """The note of a model, by its file, else by its sha256 (a file that was moved); {}."""
+    def find(self, kind, file, sha256="", size=0):
+        # type: (str, str, str, int) -> Dict[str, Any]
+        """The note of a model, by its file, else by its sha256 (a file that was moved); {}. That
+        of another model that had the name before is not its own."""
         notes = self.all()
-        found = notes.get(key_of(kind, file))
-        if found is None and sha256:
-            found = next((note for key, note in notes.items()
-                          if key.startswith(kind + "/") and note.get("sha256") == sha256.lower()), None)
+        found = notes.get(_place(notes, kind, file, sha256, size) or "")
         return dict((field, found[field]) for field in FIELDS if field in found) if found else {}
 
-    def change(self, kind, file, given, sha256=""):
-        # type: (str, str, Any, str) -> Dict[str, Any]
+    def change(self, kind, file, given, sha256="", size=0):
+        # type: (str, str, Any, str, int) -> Dict[str, Any]
         """Set what given says on a model's note and give the note back. A note with nothing
         left in it is taken away."""
         if kind not in KINDS or not str(file or "").strip():
@@ -153,11 +171,14 @@ class ModelNotes(object):
         with self._lock:
             notes = self._load()
             key = key_of(kind, file)
-            if key not in notes and sha256:
-                # The note of the same file under its old place moves with it.
-                old = next((name for name, note in notes.items()
-                            if name.startswith(kind + "/") and note.get("sha256") == sha256.lower()), None)
+            old = _place(notes, kind, file, sha256, size)
+            if old != key:
+                if key in notes:
+                    # Another model had this name: its note waits aside for it to come back.
+                    was = notes.pop(key)
+                    notes["%s#%s" % (key, was.get("sha256") or was.get("size"))] = was
                 if old is not None:
+                    # The note of the same file under its old place moves with it.
                     notes[key] = notes.pop(old)
             note = dict(notes.get(key) or {})
             for field, value in change.items():
@@ -167,6 +188,10 @@ class ModelNotes(object):
                     note[field] = value
             if sha256:
                 note["sha256"] = sha256.lower()
+            if size:
+                note["size"] = size
+            else:
+                note.pop("size", None)
             if any(field in note for field in FIELDS):
                 notes[key] = note
             else:

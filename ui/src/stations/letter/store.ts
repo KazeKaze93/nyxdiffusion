@@ -294,6 +294,9 @@ interface Asked {
 }
 let asked: Asked | null = null
 let leftAsked: Asked | null = null
+/** A save the server was asked for and has not answered, kept with the page as `asked` is: the copy it
+ * may have written is this page's own, not another window's. */
+let sent: { mark: string; project: string; number: number } | null = null
 
 const NO_WORDS: Texts = { text: '', caption: '', sfx: '' }
 /** The words of the source that is not shown: a page has its own, and so has a picture. */
@@ -354,7 +357,7 @@ function savedPage(): PageDoc {
   try {
     const raw = window.localStorage.getItem(PAGE_KEY)
     if (!raw) return NEW_PAGE
-    const saved = JSON.parse(raw) as Partial<PageDoc> & { lettering?: typeof savedLettering; savedAs?: typeof leftSavedAs; sign?: string; asked?: Asked }
+    const saved = JSON.parse(raw) as Partial<PageDoc> & { lettering?: typeof savedLettering; savedAs?: typeof leftSavedAs; sign?: string; asked?: Asked; sent?: typeof sent }
     if (!saved || !saved.layout || !Array.isArray(saved.size)) return NEW_PAGE
     if (saved.lettering && Array.isArray(saved.lettering.regions)) savedLettering = saved.lettering
     if (savedLettering?.texts) words.page = savedLettering.texts
@@ -366,6 +369,8 @@ function savedPage(): PageDoc {
     delete saved.sign
     if (typeof saved.asked?.project === 'string') leftAsked = saved.asked
     delete saved.asked
+    if (typeof saved.sent?.mark === 'string') sent = saved.sent
+    delete saved.sent
     return { ...NEW_PAGE, ...saved, tray: Array.isArray(saved.tray) ? saved.tray : [] }
   } catch {
     return NEW_PAGE
@@ -826,6 +831,20 @@ export const useStore = create<State>((set, get) => {
     }
   }
 
+  /** `work`: a save, with its mark kept until the answer is there. */
+  const marked = async <T>(mine: NonNullable<typeof sent>, work: () => Promise<T>) => {
+    sent = mine
+    writePage()
+    try {
+      const done = await work()
+      sent = null
+      return done
+    } catch (error) {
+      if (error instanceof Refused) sent = null
+      throw error
+    }
+  }
+
   /** The page was loaded anew before the answer to a change of its comic came. Under a new name the
    * page goes on as it is. Its number may be another page's now: the one that has it is opened, or,
    * with changes on it that were not saved, it is a page of its own; nothing is written over. */
@@ -961,6 +980,7 @@ export const useStore = create<State>((set, get) => {
   /** `saved`: it is a saved page. Said at once, not after the page is built: what is changed meanwhile is a change. */
   const openPage = async (opened: OpenedPage, place: boolean, undoable = false, saved = false) => {
     await fontsRead // a font installed a moment ago is one of the editor's
+    sent = null
     // The picture was asked for while the page was on its way: its words and look stay the picture's.
     leaveFor('page')
     const now = get()
@@ -1002,7 +1022,7 @@ export const useStore = create<State>((set, get) => {
   /** Where an image goes when no panel is named: the picked panel, else the first empty one in reading order. */
   const targetPanel = (id?: string | null): string | null => {
     const { page, panel } = get()
-    if (id) return id
+    if (id && layoutRects(page).rects[id]) return id
     if (panel && layoutRects(page).rects[panel]) return panel
     return readingOrder(layoutRects(page).rects, page.gutter).find((candidate) => !page.panels[candidate]) ?? null
   }
@@ -1037,6 +1057,9 @@ export const useStore = create<State>((set, get) => {
     return { project, number: Math.max(0, ...pages.filter((entry) => entry.project === project).map((entry) => entry.number)) + 1 }
   }
 
+  /** Whether the save that was not answered was of the page that stands here. */
+  const sentHere = (page: PageDoc) => sent !== null && sent.project === page.project && sent.number === page.number
+
   /** Save the open page into its comic. Of a turn of the strip, or inside one: it does not wait for it. */
   let saving: Promise<unknown> = Promise.resolve()
   const saveOnce = async () => {
@@ -1051,7 +1074,7 @@ export const useStore = create<State>((set, get) => {
       fail(error)
       return false
     }
-    if (!savedAs) {
+    if (!savedAs && !(!was && sentHere(page))) {
       // A page's place is after the last one of its comic. Not a step of the page: nothing is drawn anew.
       const { project, number } = await nextPlace(page.project)
       if (number > MOST_PAGES) {
@@ -1097,9 +1120,21 @@ export const useStore = create<State>((set, get) => {
 
   /** The changes of the strip go one after another, so that a quick second click finds the pages as the first left them. */
   let turn: Promise<void> = Promise.resolve()
-  const inTurn = (work: () => Promise<void>) => {
-    turn = turn.then(() => finding).then(work).catch(fail)
+  let leaving = 0 // the changes on their way that may open another page
+  const inTurn = (work: () => Promise<void>, stays = false) => {
+    if (!stays) leaving += 1
+    turn = turn
+      .then(() => finding)
+      .then(work)
+      .catch(fail)
+      .then(() => {
+        if (!stays) leaving -= 1
+      })
     return turn
+  }
+  /** A picture put while another page is asked for goes on that one, not on the page being saved and left. */
+  const arrived = async () => {
+    while (leaving) await turn
   }
   /** A save asked for while a move, a renaming or a deletion is on its way comes after it, and finds
    * the page under the number and the name it has then. */
@@ -1107,7 +1142,7 @@ export const useStore = create<State>((set, get) => {
     let done = false
     await inTurn(async () => {
       done = await save()
-    })
+    }, true)
     return done
   }
 
@@ -1136,7 +1171,7 @@ export const useStore = create<State>((set, get) => {
 
   /** Ask the server for a change of the comic's pages. The open page is saved first, and everything
    * that names pages by number follows: the open page, the steps of undo, what is known of each. */
-  const changeComic = async (what: Parameters<typeof api.changeComic>[0], body: { number?: number; order?: number[] }, project = get().page.project) => {
+  const changeComic = async (what: Parameters<typeof api.changeComic>[0], body: { number?: number; order?: number[]; seen?: string }, project = get().page.project) => {
     if (!(await keepIt())) return null
     try {
       const done = await asking(get().savedAs?.project === project ? { project } : null, async () => {
@@ -1985,6 +2020,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     putImage: (image, id) => {
+      if (leaving) return void arrived().then(() => get().putImage(image, id))
       const target = targetPanel(id)
       const { page } = get()
       const tray = withTray(page.tray, [image])
@@ -2022,6 +2058,7 @@ export const useStore = create<State>((set, get) => {
           return
         }
         set({ busy: false })
+        await arrived()
         const { page } = get()
         const first = targetPanel(id)
         const panels = { ...page.panels }
@@ -2256,6 +2293,7 @@ export const useStore = create<State>((set, get) => {
       const added = opened.filter((image): image is PageImage => image !== null)
       // A new page starts with no text: undo brings back the page, its place in the comic and what was written on it.
       const place = await nextPlace(page.project)
+      sent = null
       leaveFor('page') // the picture was asked for meanwhile: its words are not the page's
       const before = liveEntry()
       set({ busy: false, panel: null, region: null, selected: null, savedAs: null })
@@ -2321,7 +2359,12 @@ export const useStore = create<State>((set, get) => {
         const { savedAs, page } = get()
         const open = savedAs?.project === page.project && savedAs.number === number
         const at = comicPages(get()).findIndex((entry) => entry.number === number)
-        if (!(await changeComic('delete', { number }))) return
+        const shown = comicPages(get())[at]?.stands
+        if (!(await keepIt())) return
+        // Saved a moment ago, the open page is another copy; every other one has to be the one seen.
+        const mine = open && get().savedAs?.number === number
+        const seen = mine ? comicPages(get()).find((entry) => entry.number === number)?.stands : shown
+        if (!(await changeComic('delete', { number, seen }))) return
         set({ deletedFrom: page.project })
         if (open) {
           const left = comicPages(get())
@@ -2449,13 +2492,16 @@ export const useStore = create<State>((set, get) => {
         // It was left for another source before its drawing: its picture has not these letters yet.
         if (slot.applied !== contentOf(slot, texts, drawnState.settings)) await drawOnto('page', slot, texts, drawnState.settings, drawnState)
         // The page itself, and what the editor needs to open it again.
-        const saved = await api.exportPage(slot.session, page.project, page.number, fresh, fresh ? undefined : was.stamp, debug, page, {
+        const before = sentHere(page) ? sent?.mark : undefined
+        const mark = crypto.randomUUID()
+        // Kept before it is asked for; the one before stays good until this one has written its own.
+        const saved = await marked({ mark: before ?? mark, project: page.project, number: page.number }, () => api.exportPage(slot.session, page.project, page.number, fresh, fresh ? undefined : was.stamp, { mark: before ?? mark, sent: before }, debug, page, {
           pins: slot.pins,
           regions: slot.regions,
           flags: slot.flags,
           texts,
           settings: drawnState.settings,
-        })
+        }))
         const told = saved.warnings.filter(untold)
         const extra = saved.files.length > 1 ? t(', debug files in _debug') : ''
         const notes = told.length ? ` · ${told.join(' · ')}` : ''
@@ -2509,7 +2555,7 @@ function writePage() {
   try {
     const now = useStore.getState()
     const lettering = now.slots.page ? { pins: now.slots.page.pins, regions: now.slots.page.regions, flags: now.slots.page.flags, texts: now.source === 'page' ? { text: now.text, caption: now.caption, sfx: now.sfx } : words.page, settings: lookOf('page') } : savedLettering
-    window.localStorage.setItem(PAGE_KEY, JSON.stringify({ ...now.page, lettering, savedAs: now.savedAs, sign: now.savedAs ? now.signs[pageKey(now.savedAs)] : undefined, asked: asked ?? leftAsked ?? undefined }))
+    window.localStorage.setItem(PAGE_KEY, JSON.stringify({ ...now.page, lettering, savedAs: now.savedAs, sign: now.savedAs ? now.signs[pageKey(now.savedAs)] : undefined, asked: asked ?? leftAsked ?? undefined, sent: sent ?? undefined }))
   } catch {
     // storage full or switched off: the page lives as long as the window
   }

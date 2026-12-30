@@ -666,7 +666,7 @@ class Works(object):
             return {}
         by_path = {}
         for entry in entries:
-            mine = self.model_notes.find("checkpoints", entry["file"], entry.get("sha256") or "")
+            mine = self.model_notes.find("checkpoints", entry["file"], entry.get("sha256") or "", entry.get("size") or 0)
             # Of one name in two folders the first is the one that is loaded.
             by_path.setdefault(entry["file"].replace("\\", "/").lower(), (entry, mine))
         if not by_path:
@@ -2644,7 +2644,7 @@ class Works(object):
         use = recipes.model_use(self.library.records()).get(kind) if kind in ("checkpoints", "loras") else None
         found = []
         for entry in self._models_shown(kind, str(query.get("q") or "")):
-            entry = dict(entry, mine=self.model_notes.find(kind, entry["file"], entry.get("sha256") or ""))
+            entry = dict(entry, mine=self.model_notes.find(kind, entry["file"], entry.get("sha256") or "", entry.get("size") or 0))
             if use is not None:
                 key = recipes.lora_key(entry["name"]) if kind == "loras" else recipes.model_file(entry["file"]).lower()
                 entry["use"] = dict(use.get(key) or {"used": 0, "picked": 0, "last": 0})
@@ -2671,7 +2671,7 @@ class Works(object):
         if entry is None:
             return 404, {"error": "There is no such model here."}
         note = self.model_notes.change(kind, file, dict((field, body[field]) for field in model_notes.FIELDS if field in body),
-                                       entry.get("sha256") or "")
+                                       entry.get("sha256") or "", entry.get("size") or 0)
         return 200, {"kind": kind, "file": file, "mine": note}
 
     # ------------------------------------------------------------ Civitai

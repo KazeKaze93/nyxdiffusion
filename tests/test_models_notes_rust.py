@@ -103,6 +103,24 @@ class NotesTest(ModelFolders):
         self.ask({"kind": "embeddings", "file": "emb.pt", "defaults": {"steps": 9}})
         self.assertNotIn("loras/broken", json.loads(self.notes_file(self.server_folder).decode("utf-8"))["notes"])
 
+    def test_model_205_another_model_of_the_name_gets_no_note_of_the_first(self):
+        """[MODEL-205] By the size where there is no hash; the engine and the server alike."""
+        path = os.path.join(self.folders["loras"][0], "style.safetensors")
+        self.ask(self.lora(weight=0.6, triggers=["old look"]))
+        with open(path, "rb") as handle:
+            first = handle.read()
+        mine = lambda: next(one["mine"] for one in json.loads(self.get("/models?kind=loras")[2].decode("utf-8"))["models"] if one["file"] == "style.safetensors")  # noqa: E731
+        self.assertEqual(mine()["weight"], 0.6)
+        with open(path, "wb") as handle:
+            handle.write(first + b" of another")
+        self.assertEqual(mine(), {})
+        self.ask(self.lora(note="another"))
+        self.assertEqual(mine(), {"note": "another"})
+        with open(path, "wb") as handle:
+            handle.write(first)
+        self.assertEqual(mine()["triggers"], ["old look"])
+        self.ask(self.lora(weight=0.8))
+
     def test_broken_or_missing_notes_file(self):
         for text in (None, "", "{", "[]", '{"notes": []}', '{"notes": {"loras/style.safetensors": 5}}', u"﻿{}"):
             for folder in (self.engine_folder, self.server_folder):

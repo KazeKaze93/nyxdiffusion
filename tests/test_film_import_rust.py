@@ -149,7 +149,7 @@ class FilmImportTest(motion_base.Served):
         self.assertEqual(self.left(), [])
 
     def test_one_there_is_no_room_for_is_not_begun(self):
-        """[VIDEO-077] Asked before a byte of it is written."""
+        """[VIDEO-077] [VIDEO-191] Asked before a byte of it is written, for the file and for the copy made of it."""
         asked = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
         asked.putrequest("POST", "/nyxdiffusion/videos/import?name=big.mp4")
         asked.putheader("Content-Length", str(1 << 60))
@@ -157,7 +157,7 @@ class FilmImportTest(motion_base.Served):
         answer = asked.getresponse()
         said = json.loads(answer.read())["error"]
         self.assertEqual(answer.status, 400)
-        self.assertRegex(said, r"^There is not enough room for this video: it needs 1073741825\.0 GB, and the disk has [\d.]+ GB free\.$")
+        self.assertRegex(said, r"^There is not enough room for this video: it needs 2147483649\.0 GB, and the disk has [\d.]+ GB free\.$")
         asked.close()
         self.assertEqual(self.left(), [])
 

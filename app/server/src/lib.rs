@@ -1189,7 +1189,7 @@ async fn letter_page_recent(State(shared): State<Shared>) -> Response {
     }
 }
 
-/// The comic pages saved to open again, [{project, number, mtime}] newest first, from
+/// The comic pages saved to open again, [{project, number, mtime, stands}] newest first, from
 /// letter/comic-pages of the data folder (lettering's saved_pages).
 async fn letter_page_saved(State(shared): State<Shared>) -> Response {
     let root = shared.config.data.join("letter");
@@ -1210,7 +1210,7 @@ async fn letter_page_saved(State(shared): State<Shared>) -> Response {
                 // Python's \d matches any decimal digit and int() reads it.
                 let Some(number) = page.captures(&name).and_then(|hit| py::int_of_digits(&hit[1])) else { continue };
                 let mtime = whole_mtime(&folder.join(&name)).unwrap_or(0);
-                found.push((mtime, json!({"project": project, "number": number, "mtime": mtime})));
+                found.push((mtime, json!({"project": project, "number": number, "mtime": mtime, "stands": comics::stands(&folder.join(&name))})));
             }
         }
         found.sort_by_key(|(mtime, _)| -mtime);
@@ -1476,7 +1476,9 @@ async fn comic_change(State(shared): State<Shared>, axum::extract::Path(what): a
             "duplicate" => comic.duplicate(number).map(|(copy, moved)| (Some(copy), moved)),
             "delete" => {
                 links.insert(number, None);
-                comic.delete(number, &library.of_page(&project, number)?).map(|moved| (None, moved))
+                let pictures = library.of_page(&project, number)?;
+                let seen = given.get("seen").and_then(Value::as_str).unwrap_or("");
+                comic.still(number, seen).and_then(|()| comic.delete(number, &pictures)).map(|moved| (None, moved))
             }
             "restore" => comic.restore().map(|(number, moved, pictures)| {
                 back = pictures;
@@ -3532,7 +3534,8 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
     let images = shared.config.data.join("images");
     let said = |why: String| answered(400, json!({"error": why}));
     let size = headers.get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
-    if let Some(why) = film_import::no_room(&images, size) {
+    let most = query.get("seconds").and_then(|seconds| seconds.parse::<f64>().ok()).filter(|seconds| seconds.is_finite() && *seconds > 0.0);
+    if let Some(why) = film_import::no_room(&images, film_import::room_for(query.get("name").map_or("", String::as_str), size, most.is_none())) {
         return said(why);
     }
     let own = library::token();
@@ -3544,7 +3547,6 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
     if let Err(why) = film_kept(body, &given, &take).await {
         return said(why);
     }
-    let most = query.get("seconds").and_then(|seconds| seconds.parse::<f64>().ok()).filter(|seconds| seconds.is_finite() && *seconds > 0.0);
     let (code, made) = (shared.config.code.clone(), out.clone());
     let taken = on_files(move || {
         let done = film::find(&code).ok_or_else(|| film::NO_FFMPEG.to_string()).and_then(|ffmpeg| film_import::take_in(&ffmpeg, &given, &made, most, &take));

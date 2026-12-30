@@ -57,6 +57,25 @@ class ModelNotesTest(unittest.TestCase):
         self.assertEqual(list(self.notes.all()), ["loras/new/Look.safetensors"])
         self.assertEqual(self.notes.find("loras", "new/Look.safetensors"), {"favourite": True, "weight": 0.5})
 
+    def test_model_205_a_note_is_not_passed_to_another_model_of_the_name(self):
+        """[MODEL-205] Its trigger words and weight went to whatever took the name later."""
+        self.notes.change("loras", "Look.safetensors", {"weight": 0.7, "triggers": ["old look"]}, sha256="ABC", size=100)
+        self.assertEqual(self.notes.find("loras", "Look.safetensors", "def", 100), {})
+        self.assertEqual(self.notes.change("loras", "Look.safetensors", {"note": "new"}, sha256="def", size=100), {"note": "new"})
+        self.assertEqual(self.notes.find("loras", "Look.safetensors", "def", 100), {"note": "new"})
+        # The first model comes back, under its name or another: its note is there.
+        for file in ("Look.safetensors", "sub/Again.safetensors"):
+            self.assertEqual(self.notes.find("loras", file, "abc", 100), {"weight": 0.7, "triggers": ["old look"]})
+        self.assertEqual(self.notes.change("loras", "Look.safetensors", {"favourite": True}, sha256="abc", size=100)["weight"], 0.7)
+        self.assertEqual(self.notes.find("loras", "Look.safetensors", "def", 100), {"note": "new"})
+        # Without a hash the size tells; a note from before there was one stays with the name.
+        self.notes.change("loras", "Bare.safetensors", {"weight": 0.4}, size=10)
+        self.assertEqual((self.notes.find("loras", "Bare.safetensors", "", 11), self.notes.find("loras", "Bare.safetensors", "", 10)), ({}, {"weight": 0.4}))
+        self.notes.change("loras", "Bare.safetensors", {"weight": 0.5}, size=11)
+        self.assertEqual((self.notes.find("loras", "Bare.safetensors", "", 11), self.notes.find("loras", "Bare.safetensors", "", 10)), ({"weight": 0.5}, {"weight": 0.4}))
+        self.notes.change("loras", "Older.safetensors", {"weight": 0.4})
+        self.assertEqual(self.notes.find("loras", "Older.safetensors", "abc123", 12), {"weight": 0.4})
+
     def test_through_the_routes(self):
         loras = os.path.join(self.root, "Lora")
         os.makedirs(loras)

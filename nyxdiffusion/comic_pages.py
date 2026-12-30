@@ -51,6 +51,17 @@ def stamp(comic, number):
         return None
 
 
+def _mark(comic, number):
+    # type: (str, int) -> Any
+    """The mark the page gave the save that wrote this copy; None without one."""
+    try:
+        with open(os.path.join(comic, "_edit", "page_%02d.json" % number), encoding="utf-8") as handle:
+            page = json.load(handle)
+        return page.get("mark") if isinstance(page, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
 def load(lettering, body, root):
     # type: (Any, Dict[str, Any], str) -> Tuple[int, Dict[str, Any]]
     """The tool's answer_page_load, with the "stamp" of the copy that was opened."""
@@ -107,7 +118,9 @@ def export(lettering, body, root, finish):
     body["fresh"] the page is new: it takes a free number, told as "number" with the comic's name as
     "project". body["over"] is the stamp of the copy it was opened from: with another copy there (a
     second window saved or moved pages) nothing is written over, the page is new too and "stayed" is
-    true. "stamp" is that of the copy written. `finish(path, page)` adds to the file that opens the page again. {"kept": {panel: path}}
+    true. "stamp" is that of the copy written. body["mark"] names this save and is written into the
+    page's file; body["sent"] is the mark of a save whose answer never came: a copy with it is the
+    page's own and is replaced. `finish(path, page)` adds to the file that opens the page again. {"kept": {panel: path}}
     tells where the comic keeps the picture of each panel."""
     if lettering.get_session(str(body.get("session") or "")) is None:
         return lettering.answer_page_export(body, root)  # its own words for it
@@ -120,8 +133,11 @@ def export(lettering, body, root, finish):
             comic = os.path.join(comics, name)
             number = lettering._number(body.get("number"), 1, 1, MOST)
             over = body.get("over")
-            stayed = not body.get("fresh") and bool(over) and stamp(comic, number) not in (None, over)
-            if body.get("fresh") or stayed:
+            sent = body.get("sent")
+            own = isinstance(sent, str) and bool(sent) and _mark(comic, number) == sent
+            fresh = bool(body.get("fresh")) and not own
+            stayed = not fresh and not own and bool(over) and stamp(comic, number) not in (None, over)
+            if fresh or stayed:
                 number = free_number(comic, number)
                 if number > MOST:
                     return 400, {"error": "A comic holds up to 999 pages."}
@@ -137,6 +153,10 @@ def export(lettering, body, root, finish):
                 with open(done["edit"], encoding="utf-8") as handle:
                     page = json.load(handle)
                 finish(done["edit"], page)
+                if isinstance(body.get("mark"), str) and body["mark"]:
+                    page["mark"] = body["mark"][:64]
+                    with open(done["edit"], "w", encoding="utf-8") as handle:
+                        json.dump(page, handle, ensure_ascii=False, indent=1)
             picture = os.path.normpath(os.path.join(comic, "page_%02d.png" % number))
             for path in done["files"]:
                 if path.endswith(".report.json"):  # for a developer: it names the page's file

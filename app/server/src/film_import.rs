@@ -105,6 +105,14 @@ fn gb(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / f64::from(1 << 30))
 }
 
+/// The room a video of `size` bytes is asked for before a byte of it is written: the file itself and
+/// what is made of it stand side by side until it is in. A .mov or .avi is often of far more bytes
+/// than the video made of it, and of a beginning alone little is made: those are asked of again when read.
+pub fn room_for(name: &str, size: u64, whole: bool) -> u64 {
+    let ending = name.rsplit('.').next().unwrap_or_default().to_lowercase();
+    if whole && ["mp4", "m4v", "mkv", "webm"].contains(&ending.as_str()) { size.saturating_mul(2) } else { size }
+}
+
 /// Why `bytes` more cannot be put into `folder`, None when they can.
 pub fn no_room(folder: &Path, bytes: u64) -> Option<String> {
     let free = crate::storage::free_space(folder)?;
@@ -291,11 +299,12 @@ pub fn take_in(ffmpeg: &Path, given: &Path, out: &Path, most: Option<f64>, take:
     let asked = film::finished(film::quiet(&mut Command::new(ffmpeg)).args(["-hide_banner", "-i"]).arg(given).stdin(Stdio::null())).map_err(|error| error.to_string())?;
     let seen = seen(&String::from_utf8_lossy(&asked.stderr)).ok_or(NOT_FILM)?;
     let long = seen.seconds.map(|seconds| most.map_or(seconds, |most| seconds.min(most)));
-    if !(seen.plain() && most.is_none()) {
-        let bytes = (seen.bits() + 192_000) as f64 / 8.0 * long.unwrap_or(0.0);
-        if let Some(why) = no_room(out.parent().unwrap_or(out), bytes as u64) {
-            return Err(why);
-        }
+    let copied = seen.plain() && most.is_none();
+    let bytes = if copied { std::fs::metadata(given).map_or(0, |about| about.len()) } else { ((seen.bits() + 192_000) as f64 / 8.0 * long.unwrap_or(0.0)) as u64 };
+    if let Some(why) = no_room(out.parent().unwrap_or(out), bytes) {
+        return Err(why);
+    }
+    if !copied {
         if let Some(left) = memory_left().filter(|left| *left < seen.memory()) {
             return Err(format!("There is not enough memory for a video of this size: it needs {} GB, and {} GB are free. Close other programs and add it again.", gb(seen.memory()), gb(left)));
         }
@@ -504,6 +513,10 @@ mod tests {
         take.stop.store(true, Ordering::Relaxed);
         assert_eq!(take_in(&ffmpeg(), &given, &folder.0.join("out.mp4"), None, &take).unwrap_err(), STOPPED);
         assert!(no_room(&folder.0, 1).is_none());
+        // [VIDEO-191] A video that is copied stands twice while it is added; of a beginning, or of a file that is made smaller, one is asked.
+        for (name, whole, wanted) in [("a.MP4", true, 80), ("a.mkv", true, 80), ("a.mov", true, 40), ("a.mp4", false, 40), ("a", true, 40)] {
+            assert_eq!(room_for(name, 40, whole), wanted, "{name}");
+        }
         assert!(no_room(&folder.0, 1 << 60).unwrap().starts_with("There is not enough room for this video: it needs 1073741825.0 GB"));
         // How far it is is told by its token, and nothing once it is over.
         let takes = Arc::new(Takes::default());

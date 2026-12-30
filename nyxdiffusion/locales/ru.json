@@ -7146,6 +7146,8 @@
   "Pin to Generate": "Закрепить на «Генерации»",
   "Pinned to Generate. Press to unpin.": "Закреплён на «Генерации». Нажмите, чтобы открепить.",
   "Pinned recipes": "Закреплённые рецепты",
-  "Save the current settings as a recipe": "Сохранить текущие настройки работы как рецепт"
+  "Save the current settings as a recipe": "Сохранить текущие настройки работы как рецепт",
+  "Another page has this number now: the comic was changed in another window. Nothing was deleted.": "Под этим номером теперь другая страница: комикс изменили в другом окне. Ничего не удалено.",
+  "The comic that had this name has a deleted page in it, and the Recycle Bin cannot take it. Choose another name.": "В комиксе, который раньше так назывался, лежит удалённая страница, и корзина не может её принять. Выбери другое имя."
  }
 }

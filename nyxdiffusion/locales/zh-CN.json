@@ -7146,6 +7146,8 @@
   "Pin to Generate": "固定到生成页",
   "Pinned to Generate. Press to unpin.": "已固定到生成页。点击取消固定。",
   "Pinned recipes": "固定的配方",
-  "Save the current settings as a recipe": "将当前设置保存为配方"
+  "Save the current settings as a recipe": "将当前设置保存为配方",
+  "Another page has this number now: the comic was changed in another window. Nothing was deleted.": "这个编号现在是另一页：漫画在另一个窗口中被改动过。没有删除任何内容。",
+  "The comic that had this name has a deleted page in it, and the Recycle Bin cannot take it. Choose another name.": "原来叫这个名字的漫画里还有一张已删除的页面，回收站放不下它。请换一个名字。"
  }
 }

@@ -811,6 +811,27 @@ fn note_key(kind: &str, file: &str) -> String {
     format!("{kind}/{}", file.replace('\\', "/"))
 }
 
+/// `model_notes._same`: whether a note is of this very file, by the sha256, else by the size.
+fn same_model(note: &Value, sha256: &str, size: u64) -> bool {
+    match note.get("sha256").and_then(Value::as_str).filter(|sha| !sha.is_empty()) {
+        Some(sha) if !sha256.is_empty() => sha == sha256.to_lowercase(),
+        _ => note.get("size").and_then(Value::as_u64).is_none_or(|kept| kept == 0 || size == 0 || kept == size),
+    }
+}
+
+/// `model_notes._place`: the key the note of a model is kept under. The note of another model that
+/// had the name before is not its own.
+fn note_place(notes: &Map<String, Value>, kind: &str, file: &str, sha256: &str, size: u64) -> Option<String> {
+    let key = note_key(kind, file);
+    let aside = format!("{key}#");
+    let own = notes.get_key_value(&key).into_iter().chain(notes.iter().filter(|(name, _)| name.starts_with(&aside)));
+    let sha = json!(sha256.to_lowercase());
+    own.into_iter()
+        .find(|(_, note)| same_model(note, sha256, size))
+        .or_else(|| notes.iter().find(|(name, note)| !sha256.is_empty() && name.starts_with(&format!("{kind}/")) && note.get("sha256") == Some(&sha)))
+        .map(|(name, _)| name.clone())
+}
+
 /// NyxDiffusion's own notes on the models, as the file has them now (ModelNotes.all).
 pub fn notes(data: &Path) -> Map<String, Value> {
     let Some(Value::Object(found)) = py::read_kept(&data.join("model-notes.json")) else { return Map::new() };
@@ -911,7 +932,7 @@ impl ModelIndex {
     /// `ModelNotes.change`: what given says set on a model's note, and the note given back. A
     /// note with nothing left in it is taken away; one kept under the file's old place (by
     /// its sha256) moves with it.
-    pub fn change_note(&self, data: &Path, kind: &str, file: &str, given: &Map<String, Value>, sha256: &str) -> Result<Value, String> {
+    pub fn change_note(&self, data: &Path, kind: &str, file: &str, given: &Map<String, Value>, sha256: &str, size: u64) -> Result<Value, String> {
         let _inside = self.notes_lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let path = data.join("model-notes.json");
         let mut lock = path.clone().into_os_string();
@@ -921,10 +942,14 @@ impl ModelIndex {
         let mut notes = notes(data);
         let key = note_key(kind, file);
         let sha = sha256.to_lowercase();
-        if !notes.contains_key(&key) && !sha256.is_empty() {
-            let old = notes.iter().find(|(name, note)| name.starts_with(&format!("{kind}/")) && note.get("sha256") == Some(&json!(sha))).map(|(name, _)| name.clone());
-            if let Some(old) = old {
-                let moved = notes.shift_remove(&old).unwrap_or(Value::Null);
+        let old = note_place(&notes, kind, file, sha256, size);
+        if old.as_ref() != Some(&key) {
+            if let Some(was) = notes.shift_remove(&key) {
+                // Another model had this name: its note waits aside for it to come back.
+                let whose = was.get("sha256").and_then(Value::as_str).filter(|sha| !sha.is_empty()).map_or_else(|| was["size"].to_string(), str::to_string);
+                notes.insert(format!("{key}#{whose}"), was);
+            }
+            if let Some(moved) = old.and_then(|old| notes.shift_remove(&old)) {
                 notes.insert(key.clone(), moved);
             }
         }
@@ -941,6 +966,11 @@ impl ModelIndex {
         }
         if !sha256.is_empty() {
             note.insert("sha256".into(), json!(sha));
+        }
+        if size > 0 {
+            note.insert("size".into(), json!(size));
+        } else {
+            note.shift_remove("size");
         }
         if FIELDS.iter().any(|field| note.contains_key(*field)) {
             notes.insert(key, Value::Object(note.clone()));
@@ -963,7 +993,7 @@ pub fn answer_note(index: &ModelIndex, data: &Path, facts: &Value, body: &Map<St
     let Some(entry) = entry else { return (404, json!({"error": "There is no such model here."})) };
     let given: Map<String, Value> = FIELDS.iter().filter_map(|field| body.get(*field).map(|value| (field.to_string(), value.clone()))).collect();
     let sha = entry.get("sha256").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
-    match index.change_note(data, &kind, &file, &given, &sha) {
+    match index.change_note(data, &kind, &file, &given, &sha, entry["size"].as_u64().unwrap_or(0)) {
         Ok(note) => (200, json!({"kind": kind, "file": file, "mine": note})),
         Err(error) => (500, json!({"error": error})),
     }
@@ -971,12 +1001,8 @@ pub fn answer_note(index: &ModelIndex, data: &Path, facts: &Value, body: &Map<St
 
 /// The note of a model, by its file, else by its sha256 (a file that was moved); {}
 /// (ModelNotes.find).
-pub fn note_of(notes: &Map<String, Value>, kind: &str, file: &str, sha256: &str) -> Value {
-    let mut found = notes.get(&note_key(kind, file));
-    if found.is_none() && !sha256.is_empty() {
-        let wanted = json!(sha256.to_lowercase());
-        found = notes.iter().find(|(key, note)| key.starts_with(&format!("{kind}/")) && note.get("sha256") == Some(&wanted)).map(|(_, note)| note);
-    }
+pub fn note_of(notes: &Map<String, Value>, kind: &str, file: &str, sha256: &str, size: u64) -> Value {
+    let found = note_place(notes, kind, file, sha256, size).and_then(|key| notes.get(&key));
     let Some(Value::Object(found)) = found else { return json!({}) };
     Value::Object(FIELDS.iter().filter_map(|field| found.get(*field).map(|value| (field.to_string(), value.clone()))).collect())
 }
@@ -1174,13 +1200,13 @@ pub fn main_folder(facts: &Value) -> Option<PathBuf> {
 
 /// A model that takes the place of another keeps what the user noted of that one.
 pub fn move_note(index: &ModelIndex, data: &Path, kind: &str, from: &str, to: &str, sha256: &str) -> Result<(), String> {
-    let mut note = note_of(&notes(data), kind, from, "").as_object().cloned().unwrap_or_default();
+    let mut note = note_of(&notes(data), kind, from, "", 0).as_object().cloned().unwrap_or_default();
     if note.is_empty() {
         return Ok(());
     }
     // Its own trigger words are the new version's to say: none, also where the name stays.
     note.insert("triggers".into(), Value::Null);
-    index.change_note(data, kind, to, &note, sha256).map(|_| ())
+    index.change_note(data, kind, to, &note, sha256, 0).map(|_| ())
 }
 
 /// A model's file and what is kept beside it: the sidecar and the preview.
@@ -1212,11 +1238,12 @@ pub fn answer_models(index: &ModelIndex, data: &Path, facts: &Value, use_of: Opt
         map.insert("path".into(), json!(path.to_string_lossy()));
         let sha = map.get("sha256").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
         let file = map.get("file").map(py::py_str).unwrap_or_default();
+        let size = map.get("size").and_then(Value::as_u64).unwrap_or(0);
         // Two LoRAs of one file name are told apart by their folders, as the prompt names them.
         if let Some(name) = (kind == "loras").then(|| crate::lora_names::name_of(facts, &file)).flatten() {
             map.insert("name".into(), json!(name));
         }
-        map.insert("mine".into(), note_of(&notes, &kind, &file, &sha));
+        map.insert("mine".into(), note_of(&notes, &kind, &file, &sha, size));
         if let Some(table) = table {
             let key = if kind == "loras" { lora_key(&text_of(&Value::Object(map.clone()), "name")) } else { model_file(&file).to_lowercase() };
             let row = table.get(&key).copied().unwrap_or_default();

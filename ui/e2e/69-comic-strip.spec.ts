@@ -1278,3 +1278,71 @@ test('[LETTER-054] a page saved while the comic is moved or deleted: it goes whe
   await page.waitForTimeout(1500) // for a save that comes late
   expect(await saved(page, 'On_its_way')).toEqual([])
 })
+
+test('[LETTER-059] the page is loaded anew before a save is answered: saved again it is the same page, not one more', async ({ page }) => {
+  await twoPages(page, 'Unheard')
+  await comicSaveUnheard(page, async () => {
+    await layout(page, 'Three rows').click()
+    await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  })
+  await restarted(page)
+  await expect(filled(page)).toHaveCount(2)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await page.waitForTimeout(500)
+  expect(await saved(page, 'Unheard')).toEqual([1, 2])
+  await expect(page.getByText(/was changed in another window/)).toHaveCount(0)
+})
+
+test('[LETTER-059] the first save of a page is not answered: saved again it takes the place it has', async ({ page }) => {
+  await comic(page, 'Unheard first', 1)
+  await put(page, 0)
+  await comicSaveUnheard(page, () => page.locator('header').getByRole('button', { name: 'Save page' }).click())
+  await restarted(page)
+  await expect(filled(page)).toHaveCount(1)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  expect(await saved(page, 'Unheard_first')).toEqual([1])
+})
+
+test('[LETTER-060] Delete in a strip that another window has changed deletes nothing, and shows the strip as it is', async ({ page }) => {
+  await twoPages(page, 'Seen')
+  expect((await page.request.post('/nyxdiffusion/letter/comic/arrange', { data: { project: 'Seen', order: [2, 1] } })).ok()).toBe(true)
+  await act(page, 2, 'Delete')
+  await expect(page.getByText(/Another page has this number now/).first()).toBeVisible()
+  expect(await saved(page, 'Seen')).toEqual([1, 2])
+  // The strip is the present one now: what is deleted is what is seen.
+  await act(page, 1, 'Delete')
+  await expect.poll(() => saved(page, 'Seen')).toEqual([1])
+})
+
+test('[LETTER-062] a picture put while a saved page is left for a new comic goes on the new page', async ({ page }) => {
+  await comic(page, 'Slow save', 2)
+  await put(page, 0)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await layout(page, 'Three rows').click()
+  await page.route('**/letter/page/export', async (route) => {
+    await new Promise((done) => setTimeout(done, 1500))
+    await route.continue()
+  })
+  const pictures = page.locator('#cl-pictures-body').getByRole('button', { name: /^seed / })
+  await strip(page).getByRole('button', { name: /^Comic: / }).click()
+  await page.getByRole('textbox', { name: 'Name of a new comic' }).fill('Next book')
+  await page.keyboard.press('Enter')
+  await pictures.nth(1).click()
+  await expect(strip(page).getByRole('button', { name: 'Comic: Next_book' })).toBeVisible()
+  await expect(filled(page)).toHaveCount(1)
+  await page.waitForTimeout(500)
+  await expect(filled(page)).toHaveCount(1)
+  expect(await kept(page, 'Slow_save', 1)).toBe(1)
+})
+
+/** A save that the server has done, and whose answer the page does not live to hear. */
+async function comicSaveUnheard(page: Page, save: () => Promise<void>) {
+  let there: () => void = () => undefined
+  const done = new Promise<void>((resolve) => (there = resolve))
+  await page.route('**/letter/page/export', (route) => void route.fetch().then(there), { times: 1 })
+  await save()
+  await done
+}
