@@ -207,6 +207,7 @@ fn child() {
     let of = |kind: &str| library.with(|state| Ok(state.in_order().find(|(_, rec)| rec.kind == kind && (kind == "final" || rec.body.as_ref().is_some_and(|body| body.contains_key("early")))).map(|(id, rec)| (id.clone(), rec.parent.clone())))).unwrap();
     match std::env::var("NYXD_DIE_WHAT").unwrap().as_str() {
         "add" => drop(add(&library, "newest", "draft", "")),
+        "delete" => drop(library.answer_delete(json!({"ids": library.of_medium("picture").unwrap()[..1], "sure": true, "forever": true}).as_object().unwrap(), &Default::default())),
         "carry" => drop(library.carried_on(&of("draft").unwrap().0, &made(BLUE), None, &|_, _| None)),
         _ => {
             let (version, parent) = of("final").unwrap();
@@ -265,6 +266,32 @@ fn a_program_that_dies_leaves_the_old_one_or_the_new_one() {
         }
         assert_eq!(colour(&folder, &id), BLUE);
     }
+}
+
+/// [SAFE-028] Killed between the file and the base: with the picture written and no record of it yet, and with
+/// the files of a deletion gone and the record still there. Neither shows half a picture, nor costs another.
+#[test]
+fn a_program_that_dies_between_the_file_and_the_base() {
+    let (folder, library) = begun("safe-died-written");
+    let before = full(&library);
+    let again = died(&folder, "add", "written");
+    again.answer_library().unwrap();
+    assert_eq!(again.of_medium("picture").unwrap(), before, "no old draft went for a batch that was never kept");
+    assert!(before.iter().all(|id| picture_file(&folder, id, false).is_file()));
+    assert_eq!(names(&folder).len(), before.len() * 2 + 2, "what was made lies there, to be found");
+
+    std::env::set_var("NYXD_NO_BIN", "1");
+    let (folder, library) = begun("safe-died-binned");
+    let ids: Vec<String> = (0..2).map(|_| add(&library, "s", "draft", "").unwrap()).collect();
+    let again = died(&folder, "delete", "binned");
+    let shown = again.answer_library().unwrap().to_string();
+    assert!(!shown.contains(&ids[0]) && shown.contains(&ids[1]), "{shown}");
+    assert_eq!(again.of_medium("picture").unwrap(), ids[1..]);
+    assert!(picture_file(&folder, &ids[1], false).is_file());
+    // The file put back by hand: the picture is there again.
+    let aside = fs::read_dir(folder.join("tmp/deleted")).unwrap().next().unwrap().unwrap().path();
+    fs::copy(aside.join(format!("{}.png", ids[0])), picture_file(&folder, &ids[0], false)).unwrap();
+    assert!(Library::new(folder).answer_library().unwrap().to_string().contains(&ids[0]));
 }
 
 /// [SAFE-013] Many are deleted a part at a time: when a second name could not be given to the files of a

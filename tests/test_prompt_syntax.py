@@ -27,6 +27,13 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(g("[fe|]male"), [[n, "female" if n % 2 else "male"] for n in range(1, 11)])
         self.assertEqual(g("[fe|||]male"), [[n, "female" if n % 4 == 1 else "male"] for n in range(1, 11)])
 
+    def test_a_share_is_cut_to_whole_steps_and_a_whole_number_is_a_step(self):
+        for when, end in (("0.5", 3), ("0.333", 2), ("0.999", 6), ("1", 1), ("3", 3)):
+            self.assertEqual(g("[a:b:%s]" % when, 7), [[end, "a"], [7, "b"]], when)
+        self.assertEqual(g("[a:b:1.0]", 7), [[7, "a"]])                     # all the steps, not step 1
+        self.assertEqual(g("[a:b:0.1]", 7), [[7, "b"]])                     # not one whole step
+        self.assertEqual(g("[a:b:9]", 7), [[7, "a"]])
+
     def test_words_outside_the_grammar_are_one_text(self):
         self.assertEqual(g("a | b"), [[10, "a | b"]])
         self.assertEqual(g("a \\"), [[10, "a \\"]])
@@ -68,19 +75,31 @@ class ChunkTest(unittest.TestCase):
         self.assertEqual(len(made), 1)
         tokens, mults = made[0]
         self.assertEqual(len(tokens), 77)
-        self.assertEqual(tokens[:5], [1, 5, 6, 7, 2])
-        self.assertEqual(mults[:5], [1.0, 1.0, 1.0, 1.5, 1.0])
+        self.assertEqual(tokens, [self.START, 5, 6, 7] + [self.END] * 73)
+        self.assertEqual(mults, [1.0, 1.0, 1.0, 1.5] + [1.0] * 73)
 
     def test_break_starts_a_chunk(self):
         made = self.cut([["x", 1.0], ["BREAK", -1], ["y", 1.0]], [[5], [], [6]])
         self.assertEqual([tokens[1] for tokens, _ in made], [5, 6])
 
     def test_a_full_chunk_moves_back_to_a_near_comma(self):
-        words = [5] * 70 + [self.COMMA] + [6] * 10
-        made = self.cut([["w", 1.0]], [words])
-        self.assertEqual(len(made), 2)
-        self.assertEqual(made[0][0][71], self.COMMA)          # the comma ends the first chunk
-        self.assertEqual(made[1][0][1:11], [6] * 10)            # the words after it begin the next
+        # Each token its own number and each word its own weight: they go on in their order, with their weights.
+        # 20 tokens back is near, 21 is not.
+        for back in (1, 19, 20):
+            before, after = list(range(100, 176 - back)), list(range(200, 200 + back + 3))
+            half = back // 2
+            made = self.cut([["a", 1.2], ["b", 1.5], ["c", 0.7]], [before[:-1] + [self.COMMA], after[:half], after[half:]])
+            weights = [1.5] * half + [0.7] * (len(after) - half)
+            moved = back - 1
+            self.assertEqual(len(made), 2, back)
+            self.assertEqual(made[0][0], [self.START] + before[:-1] + [self.COMMA] + [self.END] * (moved + 1), back)
+            self.assertEqual(made[0][1], [1.0] + [1.2] * len(before) + [1.0] * (moved + 1), back)
+            self.assertEqual(made[1][0], [self.START] + after + [self.END] * (76 - len(after)), back)
+            self.assertEqual(made[1][1], [1.0] + weights + [1.0] * (76 - len(after)), back)
+        before, after = list(range(100, 154)) + [self.COMMA], list(range(200, 230))
+        made = self.cut([["a", 1.2], ["b", 1.5]], [before, after])
+        self.assertEqual(made[0][0][1:76], before + after[:20])
+        self.assertEqual(made[1][0][1:11], after[20:])
 
     def test_a_far_comma_does_not_move_anything(self):
         words = [self.COMMA] + [5] * 80
@@ -94,6 +113,8 @@ class StepsTest(unittest.TestCase):
         self.assertEqual(ps.levels(0.0, 0.4, sigmas), (None, 7.0))       # steps 0 and 1 (10, 8)
         self.assertEqual(ps.levels(0.4, 1.0, sigmas), (7.0, None))
         self.assertEqual(ps.levels(0.0, 0.05, sigmas), None)             # no whole step
+        self.assertEqual(ps.levels(0.55, 1.0, sigmas), (5.0, None))      # to the nearest step
+        self.assertEqual(ps.levels(0.0, 0.55, sigmas), (None, 5.0))
         self.assertEqual(ps.levels(0.0, 0.4, sigmas, last=True), None)   # a finish takes the last text
         self.assertEqual(ps.levels(0.4, 1.0, sigmas, last=True), (None, None))
 
@@ -114,6 +135,29 @@ class StepsTest(unittest.TestCase):
         self.assertNotIn("timestep_start", made["positive"][0])
         self.assertEqual(made["positive"][1]["timestep_start"], 2.5)
         self.assertEqual(made["negative"], [{"cross_attn": "n"}])
+
+    def test_two_checkpoints_on_one_schedule_change_the_words_at_the_step_of_the_whole(self):
+        """The second part runs the last steps of the schedule: its words are placed on the whole of it."""
+        whole = [6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 0.0]
+
+        def texts(sigmas, options):
+            class Guider(object):
+                model_options = {"transformer_options": options}
+                conds = {"positive": [{"text": text, ps.STEPS_KEY: (start, stop)} for text, start, stop in ps.ranges("[a:b:3]", 6)]}
+
+            class Executor(object):
+                class_obj = Guider()
+
+                def __call__(self, *args, **kwargs):
+                    return self.class_obj.conds["positive"]
+
+            # As the core reads them: used from timestep_start down to timestep_end.
+            made = ps.place_steps(Executor(), None, None, None, sigmas)
+            return ["".join(one["text"] for one in made if one.get("timestep_end", -1.0) < sigma <= one.get("timestep_start", 99.0)) for sigma in sigmas[:-1]]
+
+        self.assertEqual(texts(whole, {}), ["a", "a", "a", "a", "b", "b"])
+        full = {ps.FULL_SIGMAS_KEY: whole}
+        self.assertEqual(texts(whole[:3], full) + texts(whole[2:], full), ["a", "a", "a", "a", "b", "b"])
 
     def test_a_share_of_its_own_beside_the_steps_holds_too(self):
         """[GEN-083] A reference read from a share on, with words that change over the steps: the

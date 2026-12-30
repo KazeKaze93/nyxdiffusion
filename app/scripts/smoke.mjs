@@ -15,6 +15,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { notServed } from './served.mjs'
 
 const args = process.argv.slice(2)
 const options = { '--minutes': '20', '--device': 'auto', '--look': '' }
@@ -71,11 +72,8 @@ async function wrong() {
   }
   console.log(`smoke: engine ready after ${said()}`)
   const [, port, page] = ready
-  const html = await fetch(page).then((answer) => (answer.ok ? answer.text() : ''))
-  const script = html.match(/src="([^"]*assets\/index\.js[^"]*)"/)?.[1]
-  if (!script || !(await fetch(new URL(script, page))).ok) return `no page at ${page}`
-  const answer = await fetch(new URL('/nyxdiffusion/options', page))
-  if (!answer.ok || typeof (await answer.json()) !== 'object') return `/nyxdiffusion/options answered ${answer.status}`
+  const served = await notServed(page, root)
+  if (served) return served
   if (options['--look']) {
     await sleep(15_000)
     try {

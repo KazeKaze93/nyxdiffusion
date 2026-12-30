@@ -411,10 +411,17 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(said({"ids": [odd], "settings": {"words": False}, "to": "mail"}), (400, {"error": "Download the export or save it to a folder."}))
         self.assertEqual(said({"ids": ["0" * 32], "settings": {"words": False}, "to": "download"}), (404, {"error": "That picture is not in the library."}))
         # [EXPORT-001] One that is gone by then is counted, and the others are exported.
-        status, answer = said({"ids": [odd, "0" * 32], "settings": {"words": False}, "to": "download"})
-        self.assertEqual((status, answer["run"]["total"]), (200, 2))
+        status, answer = said({"ids": [odd, "0" * 32, BASE["ids"]["tall"]], "settings": {"words": False}, "to": "download"})
+        self.assertEqual((status, answer["run"]["total"]), (200, 3))
         ended = self.finished(answer["run"]["id"])
-        self.assertEqual((ended["state"], ended["unread"], len(ended["names"])), ("done", 1, 1))
+        self.assertEqual((ended["state"], ended["unread"], ended["names"]), ("done", 1, ["7.png", "8.png"]))
+        status, (content, _) = self.call("/export/run/%s/file" % ended["id"], raw=True)
+        self.assertEqual(status, 200)
+        with zipfile.ZipFile(io.BytesIO(content)) as packed:
+            self.assertIsNone(packed.testzip())
+            self.assertEqual(packed.namelist(), ["7.png", "8.png"])
+            for name, kept in (("7.png", "odd"), ("8.png", "tall")):
+                self.assertTrue(np.array_equal(np.asarray(Image.open(io.BytesIO(packed.read(name)))), BASE["arrays"][kept]), name)
         for settings, error in (
             (None, "Export settings must be an object."), ({}, "Say whether the generation settings go with the pictures."),
             ({"words": False, "format": "tiff"}, "Export as PNG, JPEG or WebP."), ({"words": False, "quality": 101}, "Quality is a whole number from 60 to 100."),

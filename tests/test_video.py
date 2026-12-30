@@ -30,6 +30,19 @@ def wan(width, channels, **more):
     return dict((name.replace("__", "."), {"shape": shape}) for name, shape in dict(shapes, **more).items())
 
 
+class WrittenFilmTest(unittest.TestCase):
+    def test_a_film_is_written_at_the_rate_asked(self):
+        import av
+
+        with tempfile.TemporaryDirectory() as folder:
+            for fps in (8, 30):
+                path = os.path.join(folder, "%d.mp4" % fps)
+                video.write_film([Image.new("RGB", (64, 64), (at * 10, 0, 0)) for at in range(12)], fps, path)
+                with av.open(path) as film:
+                    stream = film.streams.video[0]
+                    self.assertEqual((float(stream.average_rate), sum(1 for _ in film.decode(stream))), (fps, 12))
+
+
 class FilmHost(FakeHost):
     """A host with one video model that writes a few bytes as its film."""
 

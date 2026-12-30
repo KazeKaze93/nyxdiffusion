@@ -207,6 +207,29 @@ test('[LIB-035] the menu of a picture deletes in Results and in the library; tha
   await mark(request, two, { picked: false })
 })
 
+test('[SAFE-026] a version made while the question stood is asked about before it goes too', async ({ page, request }) => {
+  const [id] = await pictures(request, 1, 'newer')
+  const version = async () => {
+    expect((await request.post('/nyxdiffusion/finish', { data: { ids: [id], how: { scale: 2, enlarge_only: true, detail: false } } })).ok()).toBe(true)
+    await settled(request)
+  }
+  await version()
+  await toLibrary(page)
+  await page.locator('[data-found]').first().getByRole('button', { name: /press to open/ }).focus()
+  await page.keyboard.press('Delete')
+  await expect(asks(page)).toContainText('The picture and its versions (1)')
+  await version()
+  await asks(page).getByRole('button', { name: 'Delete', exact: true }).click()
+  // Nothing went: the question again, with what is there now.
+  await expect(asks(page)).toContainText('Something was changed here since the question.')
+  await expect(asks(page)).toContainText('The picture and its versions (2)')
+  expect((await request.get(`/nyxdiffusion/image/${id}/full`)).status()).toBe(200)
+  await asks(page).getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(asks(page)).toHaveCount(0)
+  await expect(notice(page)).toContainText('It is in the Recycle Bin.')
+  expect((await request.get(`/nyxdiffusion/image/${id}/full`)).status()).toBe(404)
+})
+
 test('[LIB-036] all found are selected and go a part at a time: how far it is, Stop, and those that stayed by name', async ({ page, request }) => {
   await pictures(request, 1, 'many')
   const drafts = Array.from({ length: 1000 }, (_, at) => `p${at}`)

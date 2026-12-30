@@ -107,6 +107,19 @@ export async function unfold(page: Page, label: string) {
   await expect(line).toHaveAttribute('aria-expanded', 'true')
 }
 
+/** Settings shows one set of models alone, as the program's own list (kits.json) has it: its licence, memory, files and
+ * their sizes. Only what is on this disk is given: `here`, and nothing else. */
+export const setAlone = (page: Page, id: string, here: string) =>
+  page.route('**/nyxdiffusion/kits', async (route) => {
+    const answer = await route.fetch()
+    const { kits } = (await answer.json()) as { kits: { id: string; files: { name: string; size: number }[] }[] }
+    const kit = kits.find((one) => one.id === id)!
+    expect(kit.files.map((one) => one.name)).toContain(here)
+    const files = kit.files.map((one) => ({ ...one, here: one.name === here, path: '' }))
+    const missing = files.filter((one) => !one.here).reduce((sum, one) => sum + one.size, 0)
+    await route.fulfill({ json: { kits: [{ ...kit, files, missing, ready: false }] } })
+  })
+
 /** The floating notice of the page. */
 export const notice = (page: Page) => page.getByRole('status').filter({ hasNotText: /^$/ }).last()
 
