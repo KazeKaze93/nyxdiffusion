@@ -31,7 +31,7 @@ async function opened(page: Page, request: APIRequestContext, seed: number, name
   await page.addInitScript((kept) => {
     if (sessionStorage.getItem('begun')) return
     sessionStorage.setItem('begun', '1')
-    localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept))
+    sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept))
     for (const key of ['compare', 'toolPanel', 'fixPalette.folded', 'extend', 'repaint', 'repaint.colours']) localStorage.removeItem(`nyxdiffusion.${key}`)
   }, { station: 'fix', fixing: picture.id })
   await page.setViewportSize({ width: 1600, height: 1000 })

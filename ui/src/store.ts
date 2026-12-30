@@ -64,7 +64,7 @@ import type {
   Addon,
 } from './types'
 import { mergeWords } from '@/lib/merge'
-import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, withoutExtras } from '@/lib/session'
+import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, windowBegun, withoutExtras } from '@/lib/session'
 import { type Seed } from '@/lib/seeds'
 import { basesBlock } from '@/lib/controls'
 import { t } from '@/lib/i18n'
@@ -679,32 +679,56 @@ const storedMiddle = (): State['middle'] | null => {
     return null
   }
 }
-const storedStation = (): { station: State['station'] | null; fixing: string | null } => {
+interface Place { station: State['station'] | null; fixing: string | null }
+const NOWHERE: Place = { station: null, fixing: null }
+const placeOf = (kept: unknown): Place => {
+  const { station, fixing } = (kept ?? {}) as { station?: string; fixing?: string }
+  return {
+    station: STATIONS.find((entry) => entry === station) ?? (typeof station === 'string' && station.startsWith('station:') ? (station as AddonStation['key']) : null),
+    fixing: typeof fixing === 'string' ? fixing : null,
+  }
+}
+/** Where the page was left; `worked`: from Settings, the station before it. */
+const storedStation = (): Place & { worked: Place } => {
   try {
-    const kept = JSON.parse(window.localStorage.getItem(STATION_KEY) ?? 'null') as { station?: string; fixing?: string } | null
-    const station = STATIONS.find((entry) => entry === kept?.station) ?? (kept?.station?.startsWith('station:') ? (kept.station as AddonStation['key']) : null)
-    return { station, fixing: typeof kept?.fixing === 'string' ? kept.fixing : null }
+    const kept = JSON.parse(window.localStorage.getItem(STATION_KEY) ?? 'null') as { worked?: unknown } | null
+    return { ...placeOf(kept), worked: placeOf(kept?.worked) }
   } catch {
-    return { station: null, fixing: null }
+    return { ...NOWHERE, worked: NOWHERE }
   }
 }
 
-/** The station to open on: the setup's own, when it has one that can be opened now; else the
- * one the page was left on, if it can be opened now. Fix and Letter open again only for the
- * picture they were open for, while it is still in work; a station the setup hides, never.
- * Otherwise Compose, with the results in its middle when there are sheets. A setup or a page
- * from before Pick became a part of Compose may still say `pick`: Compose with its results. */
-const opening = (sheets: Sheet[], tray: Picture[], setup: Setup | null): Pick<State, 'station' | 'fixing' | 'middle'> => {
+/** What a start opens on when the person chose nothing, and what it opens on for `last`. */
+export const START_USUAL = 'compose'
+export const START_LAST = 'last'
+
+/** The station a start of the program opens on, as chosen in Settings: one that is shown, or `last`. */
+export const startOf = (setup: Setup | null | undefined): string => {
+  const start = setup?.start
+  if (start === START_LAST) return start
+  return start && start !== 'fix' && start !== 'letter' && shown('stations', setup).includes(start) ? start : START_USUAL
+}
+
+/** The station to open on. A start of the program: the one chosen in Settings, else Compose; for `last`
+ * the one worked on last, which Settings never is. The page loaded anew in the same window (`again`)
+ * stays where it was, Settings too. Fix and Letter open again only for the picture they were open for,
+ * while it is still in work; a station the setup hides, never: Compose then, with the results in its
+ * middle when there are sheets. A setup or a page from before Pick became a part of Compose may still
+ * say `pick`: Compose with its results. */
+const opening = (sheets: Sheet[], tray: Picture[], setup: Setup | null, again: boolean): Pick<State, 'station' | 'fixing' | 'middle'> => {
   const stations = shown('stations', setup)
   // A station of an add-on opens again even before the add-ons are read: gone, it says so.
   const open = (id: string) => id === 'settings' || id.startsWith('station:') || stations.includes(id)
   const usual = sheets.length ? 'results' : 'styles'
   // Nothing made yet: the styles, whatever was shown last.
   const middle = sheets.length ? (storedMiddle() ?? usual) : 'styles'
-  const start = setup?.start
-  if (start === 'pick') return { station: 'compose', fixing: null, middle: usual }
-  if (start && open(start) && start !== 'fix' && start !== 'letter') return { station: start as State['station'], fixing: null, middle }
-  const { station, fixing } = storedStation()
+  if (!again) {
+    if (setup?.start === 'pick') return { station: 'compose', fixing: null, middle: usual }
+    const start = startOf(setup)
+    if (start !== START_LAST) return { station: start as State['station'], fixing: null, middle }
+  }
+  const kept = storedStation()
+  const { station, fixing } = !again && kept.station === 'settings' ? kept.worked : kept
   if (station === 'fix' || station === 'letter') {
     if (open(station) && fixing && tray.some((picture) => picture.id === fixing)) return { station, fixing, middle }
   } else if (station && open(station)) return { station, fixing: null, middle }
@@ -2336,7 +2360,8 @@ ${one.name}`, one])) } }))
         else if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
         // A model that is gone is pinned no more: another one stands in its place.
         const pins = asPins(kept?.pins).filter((pin) => pin !== 'model' || !missing.includes(String(kept?.model || kept?.loaded || '')))
-        set({ options, request, pins, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
+        set({ options, request, pins, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null, !firstOfWindow()), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
+        windowBegun()
         words.forget()
         if (starting) set({ error: '' })
         starting = 0
@@ -3025,7 +3050,9 @@ useStore.subscribe((state, before) => {
   if (!state.options || (state.station === before.station && state.fixing === before.fixing && before.options)) return
   try {
     const fixing = state.station === 'fix' || state.station === 'letter' ? state.fixing : null
-    window.localStorage.setItem(STATION_KEY, JSON.stringify({ station: state.station, fixing }))
+    const was = storedStation()
+    const worked = state.station !== 'settings' ? undefined : was.station === 'settings' ? was.worked : placeOf(was)
+    window.localStorage.setItem(STATION_KEY, JSON.stringify({ station: state.station, fixing, worked }))
   } catch {
     // Without storage the page opens by the sheets it finds.
   }
