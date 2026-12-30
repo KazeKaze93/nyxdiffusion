@@ -96,6 +96,8 @@ test('which part of a picture of another shape is kept is chosen here and sent',
 test('the sound: said in words of its own, or left out; the time the last one took', async ({ page, request }) => {
   const form = await station(page)
   await form.getByLabel('Prompt', { exact: true }).fill('a lantern by the sea')
+  // A length of its own: another spec may have left a film of the usual one, in full.
+  for (let step = 0; step < 3; step++) await form.getByRole('slider', { name: 'Duration' }).press('ArrowRight')
   await form.getByRole('textbox', { name: 'What is heard' }).fill('waves on stones')
   await form.getByRole('textbox', { name: 'Spoken words' }).fill('Good night')
   let asking = asked(page)
