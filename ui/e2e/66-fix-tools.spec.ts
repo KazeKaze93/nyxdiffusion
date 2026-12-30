@@ -202,6 +202,8 @@ test('Inpaint: the eraser, the mask hidden and turned inside out, a soft edge as
     const strip = page.getByRole('group', { name: 'Variants made' })
     await expect(strip.getByRole('button', { name: 'Variant 1' })).toHaveAttribute('aria-pressed', 'true')
     await strip.getByRole('button', { name: 'Picture' }).click()
+    // The variant comes before the page hears that the job has ended, and until then nothing is painted.
+    await expect(button(/^Inpaint · \d+ variants?$/)).toBeEnabled()
     return body
   }
   const draw = async (from: number, to: number, y: number) => {
