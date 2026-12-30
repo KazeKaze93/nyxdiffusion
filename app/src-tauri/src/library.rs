@@ -260,6 +260,7 @@ fn waits(loss: &Loss) -> &'static str {
         Loss::Job => moving::WAITS_JOB,
         Loss::Work => moving::WAITS_WORK,
         Loss::Download => moving::WAITS_DOWNLOAD,
+        Loss::Export => moving::WAITS_EXPORT,
     }
 }
 

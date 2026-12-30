@@ -226,7 +226,8 @@ class DepthTest(unittest.TestCase):
         made = os.path.join(self.engine_folder, "images", picture + ".depth.png")
         Image.new("L", (4, 4), 9).save(made)
         self.assertIn(made, library._files_of(picture))
-        library._drop([picture])
+        with library._lock:
+            library._drop([picture])
         self.assertFalse(os.path.exists(made))
 
     # ------------------------------------------------------------ the server's side

@@ -114,8 +114,6 @@ test('[GEN-068] a finished picture says whether its character reference was foll
       await page.getByRole('main').locator('.tile-box').first().locator('[data-tile]').dblclick()
       await page.getByRole('dialog', { name: 'Picture, large' }).getByRole('button', { name: 'How it was made' }).click()
       await expect(page.getByRole('dialog', { name: 'How it was made' })).toContainText(words)
-      // The finished one is off the tray: picked again for the next pass.
-      await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })
     }
   } finally {
     await request.post('/nyxdiffusion/finish/settings', { data: { how: kept } })

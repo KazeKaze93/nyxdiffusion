@@ -249,7 +249,8 @@ class PicturesTest(Served):
         with library._lock:
             library._records[one]["early"] = {"step": 3}
             library._touch(one)
-            library._save()
+            with library._lock:
+                library._save()
         library.close()
         self.start()
         self.assertEqual(self.ask("/library/pin", {"sheet": "%032x" % 21})[0], 200)

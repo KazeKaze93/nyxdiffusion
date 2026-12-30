@@ -95,7 +95,10 @@ test('[FIX-043] Hires fix again from the menu: with the settings of now, from th
   const { finish } = await (await request.get('/nyxdiffusion/options')).json()
   await press('Hires fix…', '2')
   await expect.poll(async () => (await versionsOf(request, id)).length).toBe(2)
-  // Off the tray by now, and the tray empty: the settings are to be had all the same.
+  // Off the tray, and the tray empty: the settings are to be had all the same.
+  await request.post('/nyxdiffusion/mark', { data: { id, picked: false } })
+  await page.reload()
+  await results(page)
   await expect(page.getByRole('button', { name: /^Hires fix: / })).toHaveCount(0)
   await press('Hires fix again…', '1.5')
   await expect.poll(async () => (await versionsOf(request, id)).length).toBe(3)
@@ -104,6 +107,25 @@ test('[FIX-043] Hires fix again from the menu: with the settings of now, from th
   expect([first.width, second.width]).toEqual([draft.width * 2, draft.width * 1.5])
   // The settings of Hires fix as they were, for the files after this one.
   expect((await request.post('/nyxdiffusion/finish/settings', { data: { how: finish } })).ok()).toBe(true)
+})
+
+test('[FIX-061] a turn pressed before the picture is there is not lost without a word', async ({ page, request }) => {
+  const id = await picked(request, 'a slow river')
+  let there = () => {}
+  const waits = new Promise<void>((go) => { there = go })
+  await page.route(`**/image/${id}/full*`, async (route) => {
+    await waits
+    await route.continue()
+  })
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await open(page)
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Crop', exact: true }).click()
+  const left = page.getByRole('button', { name: 'Rotate left' })
+  await expect(left).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Rotate right' })).toBeDisabled()
+  there()
+  await left.click()
+  await expect(undo(page)).toBeEnabled()
 })
 
 test('[FIX-040] a version deleted meanwhile is said, not made current', async ({ page, request }) => {

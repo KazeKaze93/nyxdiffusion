@@ -109,6 +109,19 @@ pub struct Settings {
     pub names: String,
 }
 
+impl Settings {
+    /// What the list of saved files keeps of them (saved.rs).
+    pub fn told(&self) -> Value {
+        let mark = match &self.mark.kind {
+            MarkKind::None => Value::Null,
+            MarkKind::Text { text, .. } => json!({"text": text}),
+            MarkKind::Picture { name } => json!({"picture": name}),
+        };
+        let lossy = self.format == Format::Jpeg || (self.format == Format::Webp && !self.lossless);
+        json!({"kind": "export", "format": self.format.ending(), "quality": lossy.then_some(self.quality), "long_side": self.long_side, "words": self.words, "mark": mark})
+    }
+}
+
 fn whole_in(value: &Value, low: i64, high: i64) -> Option<i64> {
     value.as_i64().filter(|n| !value.is_boolean() && (low..=high).contains(n))
 }
@@ -841,31 +854,40 @@ impl Run {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Exports {
     runs: Mutex<Vec<Run>>,
 }
 
 impl Exports {
-    /// The runs of this start, and the folder their files wait in for the browser: what an earlier
-    /// start left there is no run's any more.
-    pub fn fresh(tmp: &Path) -> Exports {
+    /// The folder their files wait in for the browser, emptied at a start: what an earlier one left
+    /// there is no run's any more.
+    pub fn empty(&self, tmp: &Path) {
         let _ = std::fs::remove_dir_all(tmp);
-        Exports::default()
+    }
+
+    /// The ids of those that run: what is cut when the program ends.
+    pub fn going(&self) -> Vec<String> {
+        self.with(|runs| runs.iter().filter(|run| run.state == "running").map(|run| run.id.clone()).collect())
     }
 
     fn with<T>(&self, work: impl FnOnce(&mut Vec<Run>) -> T) -> T {
         work(&mut self.runs.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
     }
 
-    /// A new run; the oldest beyond KEEP forgotten with their files.
+    /// A new run; the oldest beyond KEEP forgotten with their files, but none that is still going:
+    /// without it nobody could stop it or fetch what it makes.
     pub fn start(&self, id: &str, total: usize, folder: Option<PathBuf>) -> Run {
         let run = Run { id: id.into(), total, done: 0, state: "running".into(), why: String::new(), file: None, file_name: String::new(), mime: String::new(),
                         folder, names: Vec::new(), words_left_out: 0, unread: 0, stop: Arc::new(AtomicBool::new(false)) };
         let gone = self.with(|runs| {
             runs.push(run.clone());
-            let extra = runs.len().saturating_sub(KEEP);
-            runs.drain(..extra).collect::<Vec<Run>>()
+            let mut extra = runs.len().saturating_sub(KEEP);
+            runs.extract_if(.., |run| {
+                let old = extra > 0 && run.state != "running";
+                extra -= usize::from(old);
+                old
+            }).collect::<Vec<Run>>()
         });
         for old in gone {
             if let Some(file) = old.file {
@@ -898,17 +920,46 @@ impl Exports {
     }
 }
 
-/// A file written whole or not at all: beside its place first, then renamed; what was begun of it is
-/// taken away when that fails (a full disk).
-fn whole_file(path: &Path, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
-    let mut part = path.as_os_str().to_owned();
-    part.push(".part");
-    let part = PathBuf::from(part);
-    let done = std::fs::File::create(&part).and_then(|mut file| write(&mut file)).and_then(|()| std::fs::rename(&part, path));
+/// A file written whole or not at all, and never over another: beside its place first, under a name no
+/// other program has, then given its own; what was begun of it is taken away when that fails (a full
+/// disk). `name` is asked for a name until there is one that is free at that very moment.
+fn whole_file(folder: &Path, mut name: impl FnMut() -> String, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<String> {
+    let part = folder.join(format!("{}.part", crate::new_id()));
+    let mut file = std::fs::File::options().write(true).create_new(true).open(&part)?;
+    let done = write(&mut file).and_then(|()| {
+        drop(file);
+        loop {
+            let name = name();
+            match named(&part, &folder.join(&name)) {
+                Ok(()) => return Ok(name),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+    });
     if done.is_err() {
         let _ = std::fs::remove_file(&part);
     }
     done
+}
+
+/// A file given its name, refused when there is one of that name: a second name for it, which no
+/// system gives over another file, and the first taken away. A disk without second names (a stick):
+/// the name is taken by an empty file first.
+fn named(part: &Path, path: &Path) -> std::io::Result<()> {
+    match std::fs::hard_link(part, path) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(part);
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(error),
+        Err(_) => {
+            std::fs::File::options().write(true).create_new(true).open(path)?;
+            std::fs::rename(part, path).inspect_err(|_| {
+                let _ = std::fs::remove_file(path);
+            })
+        }
+    }
 }
 
 /// Where an export's files go.
@@ -920,7 +971,9 @@ pub enum Destination {
 
 /// An export run to its end on this thread: each picture made and written in turn, the run's
 /// state kept in `exports` as it goes; stopped between two pictures when cancelled.
-pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, material: &Material, into: &Destination) {
+/// The checksum of each file goes into the list of `data` (saved.rs), so that it leads back to its picture.
+pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, material: &Material, into: &Destination, data: &Path) {
+    let how = settings.told();
     let stop = exports.get(id).map(|run| run.stop).unwrap_or_default();
     let ending = settings.format.ending();
     let mut taken = HashSet::new();
@@ -966,8 +1019,7 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
         let stem = name_of(&settings.names, item, index + 1);
         let written = match (into, zip.as_mut()) {
             (Destination::Folder(folder), _) => {
-                let name = unique(&stem, ending, &mut taken, Some(folder));
-                whole_file(&folder.join(&name), |file| std::io::Write::write_all(file, &made.bytes)).map(|_| name).ok()
+                whole_file(folder, || unique(&stem, ending, &mut taken, Some(folder)), |file| std::io::Write::write_all(file, &made.bytes)).ok()
             }
             (Destination::Download(_), Some(writer)) => {
                 let name = unique(&stem, ending, &mut taken, None);
@@ -984,6 +1036,7 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
             forget();
             return fail("The export could not be written.");
         };
+        crate::saved::keep(data, &crate::saved::sha_of(&made.bytes), made.bytes.len() as u64, &item.id, &name, &how);
         names.push(name);
         let (done, count, kept) = (index + 1, left_out, names.clone());
         exports.update(id, |run| {
@@ -1034,14 +1087,49 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("nyxd-whole-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("fox.png");
+        let fox = |mut names: std::vec::IntoIter<&'static str>| move || names.next().unwrap().to_string();
+        let one = || fox(vec!["fox.png"].into_iter());
         let half = |file: &mut std::fs::File| std::io::Write::write_all(file, b"half").and_then(|()| Err(std::io::Error::other("full")));
-        assert!(whole_file(&path, half).is_err());
+        assert!(whole_file(&folder, one(), half).is_err());
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
-        whole_file(&path, |file| std::io::Write::write_all(file, b"whole")).unwrap();
+        whole_file(&folder, one(), |file| std::io::Write::write_all(file, b"whole")).unwrap();
         assert_eq!((std::fs::read(&path).unwrap(), std::fs::read_dir(&folder).unwrap().count()), (b"whole".to_vec(), 1));
         // The picture that stood there stays as it was.
-        assert!(whole_file(&path, half).is_err());
+        assert!(whole_file(&folder, one(), half).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"whole");
+        // [SAFE-006] A file of another program that takes the name while this one is written, and one
+        // that has the name it is written under: both were lost.
+        std::fs::write(folder.join("fox-2.png.part"), b"theirs").unwrap();
+        let late = |file: &mut std::fs::File| {
+            std::fs::write(folder.join("fox-2.png"), b"theirs too")?;
+            std::io::Write::write_all(file, b"mine")
+        };
+        assert_eq!(whole_file(&folder, fox(vec!["fox-2.png", "fox-3.png"].into_iter()), late).unwrap(), "fox-3.png");
+        let read = |name: &str| std::fs::read(folder.join(name)).unwrap();
+        assert_eq!([read("fox.png"), read("fox-2.png.part"), read("fox-2.png"), read("fox-3.png")], [b"whole".to_vec(), b"theirs".to_vec(), b"theirs too".to_vec(), b"mine".to_vec()]);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 4);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// [SAFE-006] Two exports into one folder at once chose the same names.
+    #[test]
+    fn exports_side_by_side_do_not_take_each_others_names() {
+        let folder = crate::tests::scratch("export-two");
+        std::thread::scope(|scope| {
+            for hand in 0..4u8 {
+                let folder = &folder;
+                scope.spawn(move || {
+                    let mut taken = HashSet::new();
+                    for n in 0..25u8 {
+                        whole_file(folder, || unique("42", "png", &mut taken, Some(folder)), |file| std::io::Write::write_all(file, &[hand, n])).unwrap();
+                    }
+                });
+            }
+        });
+        let mut all: Vec<Vec<u8>> = std::fs::read_dir(&folder).unwrap().flatten().map(|entry| std::fs::read(entry.path()).unwrap()).collect();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), 100);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -1060,7 +1148,7 @@ mod tests {
         let exports = Exports::default();
         let ended = |id: &str, items: &[Item]| {
             exports.start(id, items.len(), None);
-            run(&exports, id, items, &settings, &material, &Destination::Download(folder.join("tmp")));
+            run(&exports, id, items, &settings, &material, &Destination::Download(folder.join("tmp")), &folder);
             exports.get(id).unwrap()
         };
         let some = ended("some", &[of("bad.png"), of("good.png"), of("gone.png"), of("good.png")]);
@@ -1070,7 +1158,7 @@ mod tests {
         assert_eq!((none.state.as_str(), none.why.as_str()), ("failed", "None of the pictures could be read."));
         assert!(!folder.join("tmp").join("none.zip").exists());
         // [EXPORT-002] What an earlier start left for the browser goes with the next one.
-        drop(Exports::fresh(&folder.join("tmp")));
+        Exports::default().empty(&folder.join("tmp"));
         assert!(!folder.join("tmp").exists());
         let _ = std::fs::remove_dir_all(folder);
     }
@@ -1258,15 +1346,27 @@ mod tests {
         let file = folder.join("first.zip");
         std::fs::write(&file, b"z").unwrap();
         let exports = Exports::default();
+        let done = |id: &str| exports.update(id, |run| run.state = "done".into());
+        exports.start("long", 1, None);
+        assert_eq!(exports.going(), ["long"]);
         exports.start("first", 1, None);
         exports.update("first", |run| run.file = Some(file.clone()));
-        for n in 0..9 {
+        done("first");
+        assert_eq!(exports.going(), ["long"], "[SAFE-018] not one that ended");
+        for n in 0..8 {
             exports.start(&format!("r{n}"), 1, None);
+            done(&format!("r{n}"));
         }
         assert!(exports.get("first").is_some() && file.exists());
-        exports.start("r9", 1, None);
+        exports.start("r8", 1, None);
         assert!(exports.get("first").is_none() && !file.exists());
-        assert!(exports.get("r0").is_some() && exports.get("r9").is_some());
+        assert!(exports.get("r0").is_some() && exports.get("r8").is_some());
+        // [SAFE-016] One that is still going was forgotten too: nobody could stop it.
+        for n in 9..30 {
+            exports.start(&format!("r{n}"), 1, None);
+        }
+        assert!(exports.cancel("long") && exports.cancel("r8"));
+        assert!(exports.get("r7").is_none(), "of those that ended none is kept beyond ten");
         let _ = std::fs::remove_dir_all(folder);
     }
 

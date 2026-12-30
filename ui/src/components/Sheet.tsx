@@ -9,7 +9,7 @@ import { menuOf } from '@/components/PictureMenu'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { ofGenerate, nameOf, ownJob, waitingOf } from '@/components/Queue'
 import { active, DISABLED, jobLine } from '@/components/Shell'
-import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
+import { Button, FOCUS, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { NumberStepper, SeedField } from '@/components/ui/number'
 import { BatchStepper } from '@/components/BatchFields'
 import { countOf, sizeOf } from '@/lib/batches'
@@ -21,6 +21,7 @@ import { lastFrame } from '@/lib/livePicture'
 import { arrive, seenEarly } from '@/lib/motion'
 import { GAP, fitTiles } from '@/lib/tiles'
 import { ModelPart } from '@/components/ModelPart'
+import { pinNames, type Pin as PinKey } from '@/lib/pins'
 import { SizeTools } from '@/components/SizeTools'
 import { HintScope, HintNote, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
 import { SamplingOptions } from '@/components/SamplingOptions'
@@ -561,6 +562,35 @@ const foldedGroups = (): string[] => {
   }
 }
 
+/** The field whose pin stands on it: one for both sides of the size, on the last of them. */
+const PIN_AT: Record<string, PinKey> = { model: 'model', width: 'size', height: 'size', steps: 'steps', cfg: 'cfg', sampler: 'sampler', scheduler: 'scheduler', seed: 'seed', count: 'count' }
+
+/** Pins a field in the corner over it: seen when the field is pointed at or has the focus, always
+ * while it is pinned. It lies on the line of the label and moves nothing. Tab goes from field to
+ * field past it: by the keyboard a field is pinned from inside itself, with Alt+P. */
+function PinField({ pin }: { pin: PinKey }) {
+  const on = useStore((state) => state.pins.includes(pin))
+  const name = pinNames([pin])
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-pressed={on}
+      aria-label={t('Pin: {0}', name)}
+      aria-keyshortcuts="Alt+P"
+      title={on ? t('Pinned: a recipe, the settings of a picture and another model leave it alone. Press it, or Alt+P in the field, to unpin.') : t('Pin it: a recipe, the settings of a picture and another model will leave it alone. In the field: Alt+P')}
+      onClick={() => useStore.getState().togglePin(pin)}
+      className={cn(
+        'absolute -top-1 right-0 flex size-6 items-center justify-center rounded-md bg-card text-muted-foreground hover:bg-accent hover:text-foreground',
+        FOCUS,
+        on ? 'text-chosen hover:text-chosen' : 'opacity-0 group-hover/field:opacity-100 group-focus-within/field:opacity-100',
+      )}
+    >
+      <Pin className={cn('size-3.5', on && 'fill-current')} aria-hidden />
+    </button>
+  )
+}
+
 /** How many of these fields are not as they are at first; each sampling option that is on is one. */
 const changedOf = (ids: string[], request: SheetRequest, usual: SheetRequest) =>
   ids.reduce((sum, id) => {
@@ -690,8 +720,14 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
                     {ids.map((id) => (
                       <Fragment key={id}>
                         {/* A field this host or model does not have draws nothing and takes no room. */}
-                        <div data-field={id} className={cn('flex min-w-0 flex-col gap-3 empty:hidden', !REQUEST_HALF.includes(id) && 'col-span-full')}>
+                        <div data-field={id} onKeyDown={(event) => {
+                          const pin = PIN_AT[id]
+                          if (!pin || event.code !== 'KeyP' || !event.altKey || event.ctrlKey || event.metaKey || (pin === 'model' && !options.models.length)) return
+                          event.preventDefault()
+                          if (!event.repeat) useStore.getState().togglePin(pin)
+                        }} className={cn('group/field relative flex min-w-0 flex-col gap-3 empty:hidden', !REQUEST_HALF.includes(id) && 'col-span-full')}>
                           {field[id]}
+                          {PIN_AT[id] && (PIN_AT[id] !== 'size' || id === side) && (id !== 'model' || options.models.length > 0) && <PinField pin={PIN_AT[id]} />}
                         </div>
                         {id === side && (
                           <div className="col-span-full">

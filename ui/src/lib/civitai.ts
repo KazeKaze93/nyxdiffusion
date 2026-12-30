@@ -2,6 +2,7 @@ import type { CivitaiItem, CivitaiPicture, FileKind, ModelEntry, Options, SheetR
 import { t } from '@/lib/i18n'
 import { FIT_WORDS, sameLine } from '@/lib/loras'
 import { civitaiNames } from '@/lib/runs'
+import type { Pin } from '@/lib/pins'
 
 /* The Civitai station's own reckoning: the filters as Civitai takes them, the
  * tags of a result from the models index, and an example's settings as a request. */
@@ -250,10 +251,10 @@ function hostName(given: string, list: string[], names: Record<string, string> |
 const OLD_SCHEDULES = ['Karras', 'Exponential', 'SGM Uniform', 'Polyexponential', 'Simple', 'Uniform', 'Normal', 'Beta']
 
 /** An example's settings as changes of the request, and the notice that says what was taken. */
-export function exampleRequest(settings: CivitaiPicture['settings'], options: Options): { changes: Partial<SheetRequest>; notice: string } {
+export function exampleRequest(settings: CivitaiPicture['settings'], options: Options, left: Pin[] = []): { changes: Partial<SheetRequest>; notice: string } {
   const changes: Partial<SheetRequest> = {}
   const said: string[] = []
-  const left: string[] = []
+  const lost: string[] = []
   if (typeof settings.prompt === 'string') {
     changes.prompt = settings.prompt
     said.push(t('prompt'))
@@ -265,15 +266,15 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
   if (typeof settings.width === 'number' && typeof settings.height === 'number') {
     changes.width = settings.width
     changes.height = settings.height
-    said.push(`${settings.width} × ${settings.height}`)
+    if (!left.includes('size')) said.push(`${settings.width} × ${settings.height}`)
   }
   if (typeof settings.steps === 'number') {
     changes.steps = Math.round(settings.steps)
-    said.push(t('{0} {0|step|steps}', changes.steps))
+    if (!left.includes('steps')) said.push(t('{0} {0|step|steps}', changes.steps))
   }
   if (typeof settings.cfg === 'number') {
     changes.cfg = settings.cfg
-    said.push(`CFG ${settings.cfg}`)
+    if (!left.includes('cfg')) said.push(`CFG ${settings.cfg}`)
   }
   if (typeof settings.guidance === 'number' && settings.guidance > 0) {
     changes.guidance = settings.guidance
@@ -296,21 +297,21 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
     const name = hostName(sampler, options.samplers, options.names?.sampler)
     if (name) {
       changes.sampler = name
-      said.push(sampler)
-    } else left.push(t('Its sampler “{0}” is missing from this engine.', sampler))
+      if (!left.includes('sampler')) said.push(sampler)
+    } else lost.push(t('Its sampler “{0}” is missing from this engine.', sampler))
   }
   if (scheduler) {
     const name = hostName(scheduler, options.schedulers, options.names?.scheduler)
     if (name) {
       changes.scheduler = name
-      said.push(scheduler)
-    } else left.push(t('Its schedule “{0}” is missing from this engine.', scheduler))
+      if (!left.includes('scheduler')) said.push(scheduler)
+    } else lost.push(t('Its schedule “{0}” is missing from this engine.', scheduler))
   }
   if (settings.seed !== undefined) {
     changes.seed = settings.seed
-    said.push(t('seed {0}', settings.seed))
+    if (!left.includes('seed')) said.push(t('seed {0}', settings.seed))
   }
-  const notice = [t('Copied from the example: {0}. Styles and references removed.', said.join(', ') || 'nothing'), ...left.map((line) => `· ${line}`)].join(' ')
+  const notice = [t('Copied from the example: {0}. Styles and references removed.', said.join(', ') || 'nothing'), ...lost.map((line) => `· ${line}`)].join(' ')
   return { changes, notice }
 }
 

@@ -60,6 +60,53 @@ test('[UI-121] nothing is said where the pictures are seen, of what was over bef
   await expect(said(page)).toHaveCount(0)
 })
 
+const hires = (page: Page) => page.getByRole('status').filter({ hasText: /Hires fix is ready/ })
+
+test('[UI-129] the end of Hires fix is told of on another station, by itself and once for a job, and leads to its batch', async ({ page, request }) => {
+  await makeSheet(request, 'a lighthouse', 2)
+  await settled(request)
+  const ids = (await sheets(request))[0].pictures.map((one) => one.id)
+  expect((await request.post('/nyxdiffusion/finish', { data: { ids, how: { scale: 1.5, denoise: 0.4 } } })).ok()).toBe(true)
+  await settled(request)
+  const finals = ((await sheets(request))[0].pictures as unknown as { final: string }[]).map((one) => one.final)
+  const jobs = [job('more', 'sheet', 'waiting'), job('fix', 'finish', 'running', { sheet: '', pictures: finals })]
+  await queueOf(page, jobs)
+  await open(page)
+  await goTo(page, 'Library')
+  await expect(pill(page)).toBeVisible()
+  await expect(hires(page)).toHaveCount(0)
+  end(jobs[1])
+  // A batch still waits: it does not hold Hires fix back.
+  await expect(hires(page)).toHaveText(/Hires fix is ready: 2 pictures in Results\./)
+  await expect(hires(page)).toHaveCount(1)
+  await hires(page).getByRole('button', { name: 'Show results' }).click()
+  await onResults(page)
+  await expect(page.locator(`main .tile-box img[src*="${finals[0]}"]`).first()).toBeVisible()
+})
+
+test('[UI-129] Hires fix that failed half-way says what is there and what failed; nothing at Results, nor of work done ahead', async ({ page }) => {
+  const jobs = [job('fix', 'finish', 'running', { total: 3 }), job('ready', 'prepare', 'running'), job('seen', 'finish', 'waiting')]
+  await queueOf(page, jobs)
+  await open(page)
+  await goTo(page, 'Library')
+  await expect(pill(page)).toBeVisible()
+  end(jobs[1])
+  end(jobs[2], 'cancelled')
+  Object.assign(jobs[0], { state: 'failed', done: 1, error: 'Out of memory.' })
+  await expect(page.getByRole('alert')).toContainText('Not made: Hires fix')
+  await expect(page.getByRole('alert')).toContainText('Out of memory.')
+  await expect(hires(page)).toHaveText(/Hires fix is ready: 1 picture in Results\./)
+  await expect(page.getByRole('status').filter({ hasText: /ready/ })).toHaveCount(1)
+
+  jobs.push(job('here', 'finish', 'running'))
+  await page.reload()
+  await results(page)
+  await expect(pill(page)).toBeVisible()
+  end(jobs[3])
+  await expect(pill(page)).toHaveCount(0)
+  await expect(hires(page)).toHaveCount(0)
+})
+
 test('[VIDEO-190] a video of a size that is not offered gives its own size back, for its model alone', async ({ page, request }) => {
   const { video } = await (await request.get('/nyxdiffusion/options')).json()
   const words = video.models.filter((one: { family: string }) => !video.families[one.family].pictureNeeded && !video.families[one.family].motion && !video.families[one.family].sizes)

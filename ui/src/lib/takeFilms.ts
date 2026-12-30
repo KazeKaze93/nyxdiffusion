@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { api } from '@/api'
 import { useMade } from '@/lib/deleteMade'
 import { t } from '@/lib/i18n'
+import { savedFrom } from '@/lib/savedFrom'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
@@ -36,7 +37,7 @@ const leave = (token: string) => {
   useTakeFilms.setState((state) => ({ coming: state.coming.filter((one) => one.token !== token) }))
 }
 
-async function take(token: string, file: File, then?: (film: Picture) => void) {
+async function take(token: string, file: File, then?: (film: Picture) => void, anyway = false) {
   // Stopped while it waited.
   if (!useTakeFilms.getState().coming.some((one) => one.token === token)) return
   const abort = new AbortController()
@@ -45,6 +46,17 @@ async function take(token: string, file: File, then?: (film: Picture) => void) {
     abort.abort()
   })
   change(token, { state: 'running' })
+  // A file saved from a video that is here leads to that video; it is not taken in a second time.
+  const from = anyway ? null : await savedFrom(file)
+  if (abort.signal.aborted) return
+  if (from?.record?.video) {
+    leave(token)
+    useTakeFilms.setState({ added: from.record })
+    const notice = t('{0} was saved from this video.', file.name)
+    useStore.setState({ error: '', notice, noticeUndo: { notice, label: t('Add it as a new video'), aside: true, run: () => takeFilms([file], then, true) } })
+    then?.(from.record)
+    return
+  }
   const asking = window.setInterval(() => void api.filmComing(token).then((now) => change(token, now), () => undefined), 500)
   try {
     const { film, short } = await api.addFilm(file, file.name, { take: token, signal: abort.signal })
@@ -63,11 +75,12 @@ async function take(token: string, file: File, then?: (film: Picture) => void) {
   }
 }
 
-export function takeFilms(files: File[], then?: (film: Picture) => void) {
+/** `anyway`: also a file saved from a video that is here. */
+export function takeFilms(files: File[], then?: (film: Picture) => void, anyway = false) {
   for (const file of files) {
     const token = crypto.randomUUID()
     useTakeFilms.setState((state) => ({ coming: [...state.coming, { token, name: file.name, state: 'waiting', copied: 0, written: 0 }] }))
-    working = working.then(() => take(token, file, then))
+    working = working.then(() => take(token, file, then, anyway))
   }
 }
 

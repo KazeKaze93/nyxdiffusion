@@ -59,7 +59,7 @@ fn preset_of(one: &Map<String, Value>) -> Option<Preset> {
     Some(Preset { name, note: text("note"), cards, created: text("created"), used: text("used") })
 }
 
-fn write(data: &Path, presets: &[Preset]) -> std::io::Result<()> {
+fn write(held: &crate::lockfile::Held, data: &Path, presets: &[Preset]) -> std::io::Result<()> {
     let listed: Vec<Value> = presets
         .iter()
         .map(|one| {
@@ -67,7 +67,7 @@ fn write(data: &Path, presets: &[Preset]) -> std::io::Result<()> {
                    "created": one.created, "used": one.used})
         })
         .collect();
-    py::write_whole(&data.join(PRESETS), &py::dumps_line(&Value::Array(listed)))
+    held.write(&data.join(PRESETS), &py::dumps_line(&Value::Array(listed)))
 }
 
 /// The most recently used first, then the newest.
@@ -81,11 +81,11 @@ fn changed(places: &Places, lock: &std::sync::Mutex<()>, change: impl FnOnce(&mu
     let _inside = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut held = places.data.join(PRESETS).into_os_string();
     held.push(".lock");
-    let _held = crate::lockfile::Held::take(PathBuf::from(held));
+    let held = crate::lockfile::Held::take(PathBuf::from(held));
     let mut presets = read(&places.data);
     match change(&mut presets) {
         Ok(answer) => {
-            if write(&places.data, &ordered(presets)).is_err() {
+            if write(&held, &places.data, &ordered(presets)).is_err() {
                 return (500, json!({"error": "The presets could not be saved."}));
             }
             (200, answer)
