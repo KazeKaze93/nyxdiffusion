@@ -51,6 +51,7 @@ export function settingRows(setup: Setup | null | undefined): SettingRow[] {
     ['look', t('Interface animation'), '', '[data-setting="motion"]'],
     ['look', t('Live preview'), t('Show each step on the tile'), '[data-setting="live"]'],
     ['look', t('Start screen'), '', '[data-setting="start"]'],
+    ['look', t('Opens on'), t('The station shown at startup'), '[data-setting="opens"]'],
     ['look', t('Session'), t('Restore the last session'), '[data-setting="session"]'],
     ['look', t('First picture, step by step'), t('Go through it again'), '[data-setting="tour"]'],
     ['sounds', t('Volume'), '', ''],

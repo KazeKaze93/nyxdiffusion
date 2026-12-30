@@ -115,7 +115,7 @@ test('the folder of the stations of add-ons: listed, pinned, fitted, found, orde
   await expect(rowNames(page, 'Unavailable')).toHaveText(['Atlas', 'Hues', 'Dots', 'Jars'])
   await expect(list(page).getByRole('group', { name: 'Unavailable' })).toContainText('Switched off')
   await page.keyboard.press('Escape')
-  await page.evaluate(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'station:many-kit:atlas' }))`)
+  await page.evaluate(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'station:many-kit:atlas' }))`)
   await page.reload()
   await expect(page.getByText('This station’s add-on is switched off.')).toBeVisible()
   await page.getByRole('button', { name: 'Manage add-ons' }).click()
