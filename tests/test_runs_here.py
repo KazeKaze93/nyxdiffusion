@@ -75,7 +75,7 @@ class RunsHere(unittest.TestCase):
             ("tencent/Hunyuan3D-2", "Hunyuan 3D 2"), ("tencent/HunyuanVideo-1.5", "HunyuanVideo 1.5"), ("tencent/HunyuanVideo", "HunyuanVideo"), ("zai-org/SCAIL-2", "SCAIL-2"), ("Comfy-Org/stable-audio-3", "Stable Audio 3"), ("Comfy-Org/YuE2", "YuE2"), ("yue2_3b_int8_convrot", "YuE2"), ("Comfy-Org/MiniMax-Music-3", "MiniMax Music 3"), ("minimax_music3_dit_int8_convrot", "MiniMax Music 3"), ("stable_audio_3_medium_base", "Stable Audio 3 Medium Base"), ("stabilityai/stable-audio-3-small-sfx", "Stable Audio 3 Small"), ("stable_audio_3_small_music_base", "Stable Audio 3 Small Base"), ("stabilityai/stable-audio-open-1.0", "Stable Audio Open"), ("wan2.1_14B_SCAIL_2_int8_convrot", "SCAIL-2"), ("zai-org/SCAIL-Preview", "SCAIL"), ("hunyuanvideo1.5_480p_i2v_step_distilled_fp8", "HunyuanVideo 1.5 I2V, few steps"), ("hunyuanvideo1.5_720p_i2v_fp16", "HunyuanVideo 1.5 I2V"), ("Lightricks/LTX-2", "LTX-2"), ("Lightricks/LTX-Video", "LTX-Video"),
             ("Lightricks/LTX-2.5", "LTX-2.5"), ("Lightricks/LTX-2.3", "LTX-2.3"), ("ltx-2.3-22b-dev-fp8", "LTX-2.3"), ("LTX2.3_comfy", "LTX-2.3"), ("Wan-AI/Wan2.2-T2V-A14B", "Wan 2.2 T2V"), ("Wan-AI/Wan2.2-TI2V-5B", "Wan 2.2 5B"),
             ("Wan-AI/Wan2.2-Animate-14B", "Wan Animate"), ("Wan-AI/Wan2.1-VACE-14B", "Wan 2.1 VACE"), ("Wan-AI/Wan2.1-VACE-1.3B", "Wan 2.1 VACE 1.3B"), ("wan2.2_fun_vace_high_noise", "Wan 2.2 VACE"), ("wan2.2_fun_control_high_noise", "Wan Fun"), ("Wan-AI/Wan2.1-I2V-14B-480P", "Wan 2.1 I2V"),
-            ("microsoft/TRELLIS.2-4B", "TRELLIS.2"), ("microsoft/TRELLIS-image-large", "TRELLIS"), ("lodestones/Chroma1-HD", "Chroma"), ("stabilityai/stable-diffusion-3.5-large", "Stable Diffusion 3"),
+            ("microsoft/TRELLIS.2-4B", "TRELLIS.2"), ("microsoft/TRELLIS-image-large", "TRELLIS"), ("lodestones/Chroma1-HD", "Chroma"), ("lodestones/Chroma1-Radiance", "Chroma1-Radiance"), ("lodestones/Zeta-Chroma", "Zeta-Chroma"), ("stabilityai/stable-diffusion-3.5-large", "Stable Diffusion 3"),
         ]:
             self.assertEqual(told(name), wanted, name)
 
@@ -97,7 +97,8 @@ class RunsHere(unittest.TestCase):
             ({"video_patch_proj.weight": [7168, 96], "condition_proj.weight": [7168, 5376], "final_layer.video_out.weight": [576, 7168]}, "checkpoints", ("diffusion_models", True, "")),
             (inside, "checkpoints", ("diffusion_models", True, "")),
             (dict(inside, **dict((one, [1]) for one in whole)), "diffusion_models", ("checkpoints", True, "")),
-            (dict(flux, **{"distilled_guidance_layer.norms.0.scale": [1]}), "diffusion_models", ("diffusion_models", False, "Chroma")),
+            (dict(flux, **{"distilled_guidance_layer.in_proj.weight": [5120, 64]}), "checkpoints", ("diffusion_models", True, "")),
+            ({"double_blocks.0.img_attn.qkv.weight": [1], "distilled_guidance_layer.in_proj.weight": [5120, 64], "nerf_blocks.0.norm.scale": [64], "txt_in.weight": [3072, 4096]}, "diffusion_models", ("diffusion_models", False, "Chroma1-Radiance")),
             ({"double_stream_modulation_img.lin.weight": [1, 1], "txt_in.weight": [6144, 15360]}, "diffusion_models", ("diffusion_models", False, "FLUX.2 dev")),
             ({"double_stream_modulation_img.lin.weight": [1, 1], "txt_in.weight": [3072, 7680]}, "checkpoints", ("diffusion_models", True, "")),
             (["model.diffusion_model.input_blocks.0.0.weight"] + whole, "diffusion_models", ("checkpoints", True, "")),

@@ -28,7 +28,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 11   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: FLUX.3 told; 11: LoRAs of HunyuanVideo 1.5 have a line
+CACHE_VERSION = 12   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: FLUX.3 told; 11: LoRAs of HunyuanVideo 1.5 have a line; 12: LoRAs of Chroma told from FLUX.1's
 
 
 def read_safetensors_shapes(path):
@@ -166,6 +166,18 @@ def flux_line(shapes):
             if test.search(name) and len(shape) == 2:
                 return "FLUX.1" if int(shape[side]) == length else "FLUX.2"
     return ""
+
+
+# Chroma has FLUX.1's blocks but for the modulation in each, so a LoRA of it reads as one of FLUX.1: it is
+# Chroma's where that is said of it and it changes nothing Chroma has not.
+CHROMA_SAID = re.compile(r"(^|[^a-z])chroma(hd|flash)?([^a-z]|$)")
+FLUX_ALONE = re.compile(r"(^|[._])((img|txt)_mod|modulation|norm1(_context)?|norm|guidance_in|vector_in|time_text_embed|lora_te1)[._]")
+
+
+def chroma_line(shapes, *said):
+    # type: (Mapping[str, Any], *Any) -> bool
+    """Whether a LoRA that reads as one of FLUX.1 is of Chroma, by its {tensor name: shape} and what is `said` of it."""
+    return any(CHROMA_SAID.search(str(one or "").lower()) for one in said) and not any(FLUX_ALONE.search(name) for name in shapes)
 
 
 # MiniMax H3 Image has the layers of MiniMax H3, the video model, and so have the LoRAs of both: only what
@@ -366,6 +378,8 @@ def describe_file(kind, root, path):
     meta, shapes = read_safetensors_shapes(path)
     film = video_line(shapes) if kind == "loras" else ""
     base = qwen_line(shapes, meta.get("modelspec.architecture"), meta.get("ss_base_model_version"), meta.get("base_model"), side.get("baseModel"), os.path.basename(stem)) or base_of(meta) or (H3_IMAGE if h3_image(shapes, meta.get("base_model"), side.get("baseModel"), os.path.basename(stem)) else "") or base_by_tensors(list(shapes)) or flux_line(shapes) or ("Video" if film or re.search(VIDEO, str(side.get("baseModel") or "").lower()) else "")
+    if base == "FLUX.1" and chroma_line(shapes, meta.get("modelspec.architecture"), meta.get("ss_base_model_version"), meta.get("base_model"), side.get("baseModel"), os.path.basename(stem)):
+        base = "Chroma"
     stat = os.stat(path)
     version = side.get("modelVersionId")
     weight = _number(side.get("preferred weight"))

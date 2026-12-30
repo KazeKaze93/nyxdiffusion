@@ -2907,6 +2907,53 @@
   ]
  },
  {
+  "id": "chroma",
+  "name": "Chroma1-HD",
+  "license": "Apache-2.0",
+  "license_url": "https://huggingface.co/lodestones/Chroma1-HD",
+  "memory": 12,
+  "facts": {
+   "architecture": "Chroma, DiT, 8.9B",
+   "sizes": [
+    "1024 × 1024",
+    "1216 × 832",
+    "832 × 1216"
+   ],
+   "loras": "Chroma",
+   "card": "https://huggingface.co/lodestones/Chroma1-HD"
+  },
+  "files": [
+   {
+    "repo": "Comfy-Org/Chroma1-HD",
+    "rev": "595f6c4194ea076c87f2d88f753f331edc221644",
+    "path": "split_files/diffusion_models/Chroma1-HD-fp8mixed.safetensors",
+    "folder": "diffusion_models",
+    "size": 9193379316,
+    "sha256": "a2928ca6075f308f4d5e2182e2b96120fa8ad270ec6ea9b1b5c724c85c49a575"
+   },
+   {
+    "repo": "comfyanonymous/flux_text_encoders",
+    "rev": "6af2a98e3f615bdfa612fbd85da93d1ed5f69ef5",
+    "path": "t5xxl_fp8_e4m3fn_scaled.safetensors",
+    "folder": "text_encoders",
+    "size": 5157348688,
+    "sha256": "a498f0485dc9536735258018417c3fd7758dc3bccc0a645feaa472b34955557a",
+    "also": [
+     4893934904,
+     9787841024
+    ]
+   },
+   {
+    "repo": "Comfy-Org/z_image_turbo",
+    "rev": "6fc90a3b1b653e935a0d175e260736de25b84df5",
+    "path": "split_files/vae/ae.safetensors",
+    "folder": "vae",
+    "size": 335304388,
+    "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+   }
+  ]
+ },
+ {
   "id": "flux3-klein",
   "name": "FLUX.3 klein",
   "license": "FLUX Kommunity",
