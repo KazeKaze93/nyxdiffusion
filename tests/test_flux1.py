@@ -115,6 +115,18 @@ class LoraTest(unittest.TestCase):
         ]:
             self.assertEqual(model_index.flux_line({name: shape}), wanted, name)
 
+    def test_the_names_of_xlabs_are_read(self):
+        """[MODEL-148] ComfyUI passed over a LoRA of XLabs that changes a part of the blocks, and said nothing."""
+        for name, wanted in [
+            ("double_blocks.0.processor.qkv_lora1.down.weight", "diffusion_model.double_blocks.0.img_attn.qkv.lora_down.weight"),
+            ("double_blocks.18.processor.proj_lora2.up.weight", "diffusion_model.double_blocks.18.txt_attn.proj.lora_up.weight"),
+            ("single_blocks.37.processor.qkv_lora.up.weight", "diffusion_model.single_blocks.37.linear1_qkv.lora_up.weight"),
+            ("diffusion_model.single_blocks.3.processor.proj_lora.down.weight", "diffusion_model.single_blocks.3.linear2.lora_down.weight"),
+            ("lora_unet_double_blocks_2_img_attn_qkv.lora_up.weight", "lora_unet_double_blocks_2_img_attn_qkv.lora_up.weight"),
+            ("transformer.transformer_blocks.0.attn.processor.to_q_lora.down.weight", "transformer.transformer_blocks.0.attn.processor.to_q_lora.down.weight"),
+        ]:
+            self.assertEqual(flux1.usual_names({name: 7}), {wanted: 7}, name)
+
 
 class Loader(object):
     made = []  # type: list

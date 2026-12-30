@@ -3,6 +3,7 @@ and Kontext one of comfy.EDIT_ONLY; Fill, Canny, Depth and Redux are named here,
 not run as a plain model. Also the files kept in bitsandbytes' NF4, of any model, which ComfyUI's
 core does not read. Plain Python, by the names and shapes of the tensors alone."""
 import os
+import re
 from typing import Any, Dict
 
 # What bitsandbytes writes beside a weight it keeps in four or eight bits.
@@ -52,3 +53,23 @@ def control_lora(file, names):
     if "img_in.lora_A.weight" in names and "single_blocks.0.norm.key_norm.scale" in names:
         return "FLUX.1 " + _word(file)
     return ""
+
+
+# The LoRAs of XLabs name the attention of a block their own way. ComfyUI reads those names only in
+# a file that changes every block, and passes over the others without a word.
+XLABS = re.compile(r"^(?:diffusion_model\.)?((?:double|single)_blocks\.\d+)\.processor\.(qkv_lora|proj_lora)([12]?)\.(down|up)\.weight$")
+XLABS_LAYERS = {("qkv_lora", "1"): "img_attn.qkv", ("proj_lora", "1"): "img_attn.proj", ("qkv_lora", "2"): "txt_attn.qkv",
+                ("proj_lora", "2"): "txt_attn.proj", ("qkv_lora", ""): "linear1_qkv", ("proj_lora", ""): "linear2"}
+
+
+def usual_names(state):
+    # type: (Dict[str, Any]) -> Dict[str, Any]
+    """A LoRA with XLabs' names under those ComfyUI reads; any other file as it is."""
+    made = {}
+    for name, tensor in state.items():
+        found = XLABS.match(name)
+        if found:
+            block, layer, side, way = found.groups()
+            name = "diffusion_model.%s.%s.lora_%s.weight" % (block, XLABS_LAYERS[(layer, side)], way)
+        made[name] = tensor
+    return made

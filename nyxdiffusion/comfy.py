@@ -4294,7 +4294,7 @@ class ComfyHost(Host):
         tool = flux1.control_lora(file_name, state)
         if tool:
             raise RuntimeError("The LoRA %s is %s: it works from a second picture, which NyxDiffusion cannot give it yet. Remove it from the prompt." % (lora_name(file_name), tool))
-        state = comfy.lora_convert.convert_lora(state)
+        state = comfy.lora_convert.convert_lora(flux1.usual_names(state))
         key_map = comfy.lora.model_lora_keys_unet(model.model, {}) if model is not None else {}
         if clip is not None:
             key_map = comfy.lora.model_lora_keys_clip(clip.cond_stage_model, key_map)
@@ -4606,7 +4606,7 @@ class ComfyHost(Host):
             unet_parts, clip_parts = [], []
             for path, weight in region:
                 if path not in loaded:
-                    state = comfy.lora_convert.convert_lora(comfy.utils.load_torch_file(path, safe_load=True))
+                    state = comfy.lora_convert.convert_lora(flux1.usual_names(comfy.utils.load_torch_file(path, safe_load=True)))
                     loaded[path] = (lora_halves.parts(state, unet_keys), lora_halves.parts(state, clip_keys))
                 unet_halves, clip_halves = loaded[path]
                 found = masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, unet_keys, log_missing=False), weight,
