@@ -42,7 +42,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 11.0;
+const CACHE_VERSION: f64 = 12.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -297,6 +297,17 @@ fn flux_line(tensors: &Map<String, Value>) -> &'static str {
     ""
 }
 
+/// Whether a LoRA that reads as one of FLUX.1 is of Chroma, which has the same blocks but for the modulation
+/// in each: that is `said` of it, and it changes nothing Chroma has not (chroma_line).
+fn chroma_line(tensors: &Map<String, Value>, said: &[&str]) -> bool {
+    static TESTS: OnceLock<[Regex; 2]> = OnceLock::new();
+    let [told, flux] = TESTS.get_or_init(|| {
+        [r"(^|[^a-z])chroma(hd|flash)?([^a-z]|$)", r"(^|[._])((img|txt)_mod|modulation|norm1(_context)?|norm|guidance_in|vector_in|time_text_embed|lora_te1)[._]"]
+            .map(|pattern| Regex::new(pattern).unwrap())
+    });
+    said.iter().any(|one| told.is_match(&one.to_lowercase())) && !tensors.keys().any(|name| flux.is_match(name))
+}
+
 /// The video models a LoRA is made for, by a layer's name and how wide it is: the lines by width,
 /// that of 0 for any (VIDEO_LINES).
 const VIDEO_LINES: [(&str, &[(u64, &str)]); 6] = [
@@ -531,7 +542,9 @@ fn describe(kind: &str, root: &Path, path: &Path) -> Value {
         other => is_digits(&if truthy(Some(other)) { py::py_str(other) } else { String::new() }),
     };
     let civitai_base = side.get("baseModel").filter(|value| truthy(Some(value))).map(py::py_str).unwrap_or_default();
-    let qwen = qwen_line(&tensors, &[&text_of(&meta, "modelspec.architecture"), &text_of(&meta, "ss_base_model_version"), &text_of(&meta, "base_model"), &civitai_base, &name]);
+    let said = [text_of(&meta, "modelspec.architecture"), text_of(&meta, "ss_base_model_version"), text_of(&meta, "base_model"), civitai_base.clone(), name.clone()];
+    let said: Vec<&str> = said.iter().map(String::as_str).collect();
+    let qwen = qwen_line(&tensors, &said);
     let base = match if qwen.is_empty() { base_of(&meta) } else { qwen } {
         "" if h3_image(&tensors, &[&text_of(&meta, "base_model"), &civitai_base, &name]) => H3_IMAGE,
         "" => match base_by_tensors(&tensors.keys().cloned().collect::<Vec<_>>()) {
@@ -540,6 +553,7 @@ fn describe(kind: &str, root: &Path, path: &Path) -> Value {
         },
         found => found,
     };
+    let base = if base == "FLUX.1" && chroma_line(&tensors, &said) { "Chroma" } else { base };
     static ON_CIVITAI: OnceLock<Regex> = OnceLock::new();
     let base = if base.is_empty() && (!film.is_empty() || ON_CIVITAI.get_or_init(|| Regex::new(VIDEO).unwrap()).is_match(&civitai_base.to_lowercase())) { "Video" } else { base };
     let title = [text_of(&meta, "modelspec.title"), text_of(&meta, "ss_output_name")].into_iter().find(|text| !text.is_empty()).unwrap_or_default();
@@ -1347,6 +1361,16 @@ mod tests {
             ("transformer_blocks.40.attn.to_q.lora_A.weight", json!([16, 3072]), "qwen_layered_x", "Qwen-Image-Layered"),
         ] {
             assert_eq!(qwen(name, shape, said), wanted, "{name} {said}");
+        }
+        // [MODEL-192] A LoRA of FLUX.1's layers is of Chroma where that is said, unless it changes a modulation.
+        let chroma = |name: &str, said: &str| super::chroma_line(json!({name: {"shape": [12288, 16]}}).as_object().unwrap(), &["", said]);
+        for said in ["Chroma", "chroma1-hd/lora", "Hyper-Chroma-low-step-LoRA", "the_artist_for_chromaHD", "chroma_flash"] {
+            assert!(chroma("lora_unet_double_blocks_0_img_mlp_0.lora_up.weight", said), "{said}");
+            assert!(!chroma("lora_unet_double_blocks_0_img_mod_lin.lora_up.weight", said), "{said}");
+            assert!(!chroma("transformer.single_transformer_blocks.0.norm.linear.lora_B.weight", said), "{said}");
+        }
+        for said in ["", "Flux.1 D", "chromatic_glow", "chromakey", "monochroma"] {
+            assert!(!chroma("lora_unet_double_blocks_0_img_mlp_0.lora_up.weight", said), "{said}");
         }
         assert_ne!(base(&["blocks.0.attn.to_gate_compress.weight"]), "Krea 2");
         assert_eq!(said("modelspec.architecture", "krea2/lora"), "Krea 2");
