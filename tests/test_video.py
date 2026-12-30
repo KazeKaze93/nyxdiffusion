@@ -172,7 +172,7 @@ class FamiliesTest(unittest.TestCase):
         for called, shapes in (
                 ("LTX-2", ltx),
                 ("HunyuanVideo", {refiner: [3072], "img_in__proj__weight": [3072, 16, 1, 2, 2]}),
-                ("HunyuanVideo 1.5", {refiner: [2048], "img_in__proj__weight": [2048, 65, 1, 1, 1], "vision_in__proj__0__weight": [1152]}),
+                ("HunyuanVideo 1.5 whose name says neither t2v nor i2v", {refiner: [2048], "img_in__proj__weight": [2048, 65, 1, 1, 1], "vision_in__proj__0__weight": [1152]}),
                 ("HunyuanVideo 1.5 super-resolution", {refiner: [2048], "img_in__proj__weight": [2048, 98, 1, 1, 1], "vision_in__proj__0__weight": [1152]}),
                 # A picture model of the same make, the LTX-Video made with here, a LoRA for LTX-2.
                 ("", {refiner: [3584], "img_in__proj__weight": [3584, 64, 1, 1]}),

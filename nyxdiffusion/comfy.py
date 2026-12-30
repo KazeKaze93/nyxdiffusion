@@ -2458,7 +2458,7 @@ class ComfyHost(Host):
             if half:
                 halves.setdefault(half, []).append(name)
                 continue
-            family = video.family_of_names(header, checkpoint=kind == "checkpoints")
+            family = video.family_of(name, header, checkpoint=kind == "checkpoints")
             if family and name not in found:
                 found[name] = family
         for family, names in halves.items():
@@ -3067,6 +3067,9 @@ class ComfyHost(Host):
 
         family = request["family"]
         parts = video.sampling_of(request, last is not None)
+        if parts.get("kind"):  # what the file says of itself, and over it what a fast LoRA wants
+            said = video.file_sampling(request["model"], self._header_of(request["model"]))
+            parts = dict(parts, **dict(said, **((parts.get("fast_sampling") or {}) if request.get("fast") else {})))
         own = _FilmLoras(request, bool(parts.get("pair")))  # one that is gone is told before the models are read
         followed, unseen = self._followed(request, motion) if request.get("follow") else (None, 0)
         whole, clip, vae, audio_vae = self._video_models(request["model"], family)
@@ -3126,6 +3129,15 @@ class ComfyHost(Host):
                 positive, negative, latent = out(nodes_wan.WanFirstLastFrameToVideo.execute(
                     positive, negative, vae, width, height, length, 1, start_image=tensor(first), end_image=tensor(last),
                     clip_vision_start_image=seen_first, clip_vision_end_image=seen_last))[:3]
+            elif graph == "hunyuan15":
+                from comfy_extras import nodes_hunyuan
+
+                if first is None:
+                    latent = out(nodes_hunyuan.EmptyHunyuanVideo15Latent.execute(width, height, length, 1))[0]
+                else:
+                    seen = nodes.CLIPVisionEncode().encode(self._clip_vision_of(request["model"], parts), tensor(first), "center")[0]
+                    positive, negative, latent = out(nodes_hunyuan.HunyuanVideo15ImageToVideo.execute(
+                        positive, negative, vae, width, height, length, 1, start_image=tensor(first), clip_vision_output=seen))[:3]
             elif graph == "wan_vace":
                 import comfy.utils
                 from comfy_extras import nodes_wan
