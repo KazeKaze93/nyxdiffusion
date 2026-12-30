@@ -7112,6 +7112,9 @@
   "Pixal3D: the shape and its colours, close to the picture, and the cut of its background.": "Pixal3D: форма и цвета, близкие к картинке, и вырезание фона.",
   "A picture of another side of the object is not in the library any more: choose it again.": "Картинки другой стороны предмета больше нет в библиотеке: выберите её заново.",
   "Back side": "Сзади",
-  "The same object from each side, as far away and at the same height. Left and right are its own: seen from its left side it faces left. Sides you have no picture of stay empty.": "Один и тот же предмет с каждой стороны, с того же расстояния и на той же высоте. Лево и право считаются от него самого: на снимке его левой стороны он смотрит влево. Стороны, которых нет, оставьте пустыми."
+  "The same object from each side, as far away and at the same height. Left and right are its own: seen from its left side it faces left. Sides you have no picture of stay empty.": "Один и тот же предмет с каждой стороны, с того же расстояния и на той же высоте. Лево и право считаются от него самого: на снимке его левой стороны он смотрит влево. Стороны, которых нет, оставьте пустыми.",
+  "The library is busy: another program is changing it, or its folder cannot be written to. Nothing was changed. Try again in a moment.": "Библиотека занята: её меняет другая программа, или в её папку нельзя писать. Ничего не изменилось. Попробуйте ещё раз чуть позже.",
+  "The library's daily copy {0} could not be copied whole.": "Ежедневную копию библиотеки {0} не удалось скопировать целиком.",
+  "What this half-way picture needs to go on cannot be read now ({0}). It is kept: try again.": "Данные, с которых продолжается эта незаконченная картинка, сейчас не читаются ({0}). Они сохранены: попробуйте ещё раз."
  }
 }

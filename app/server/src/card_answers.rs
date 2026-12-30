@@ -343,22 +343,22 @@ pub fn add_favourites(places: &Places, lock: &std::sync::Mutex<()>, more: Vec<(S
     let path = places.data.join(FAVOURITES);
     let mut held = path.clone().into_os_string();
     held.push(".lock");
-    let _held = crate::lockfile::Held::take(PathBuf::from(held));
+    let held = crate::lockfile::Held::take(PathBuf::from(held));
     let mut liked = favourites(&places.data);
     let before = liked.len();
     liked.extend(more);
     let added = liked.len() - before;
     if added > 0 {
-        write_favourites(&path, &liked)?;
+        write_favourites(&held, &path, &liked)?;
     }
     Ok(added)
 }
 
-fn write_favourites(path: &Path, liked: &HashSet<(String, String)>) -> Result<(), (u16, Value)> {
+fn write_favourites(held: &crate::lockfile::Held, path: &Path, liked: &HashSet<(String, String)>) -> Result<(), (u16, Value)> {
     let mut kept: Vec<&(String, String)> = liked.iter().collect();
     kept.sort();
     let listed = Value::Array(kept.iter().map(|(source, name)| json!([source, name])).collect());
-    py::write_whole(path, &py::dumps_line(&listed)).map_err(|_| (500, json!({"error": "The favourites could not be saved."})))
+    held.write(path, &py::dumps_line(&listed)).map_err(|_| (500, json!({"error": "The favourites could not be saved."})))
 }
 
 /// POST /cards/favourite: body {source, name, favourite}.
@@ -371,14 +371,14 @@ pub fn answer_favourite(cards: &Cards, places: &Places, lock: &std::sync::Mutex<
     let _inside = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut held = path.clone().into_os_string();
     held.push(".lock");
-    let _held = crate::lockfile::Held::take(PathBuf::from(held));
+    let held = crate::lockfile::Held::take(PathBuf::from(held));
     let mut liked = favourites(&places.data);
     if body.get("favourite") == Some(&json!(true)) {
         liked.insert(key.clone());
     } else {
         liked.remove(&key);
     }
-    if let Err(refused) = write_favourites(&path, &liked) {
+    if let Err(refused) = write_favourites(&held, &path, &liked) {
         return refused;
     }
     let favourite = liked.contains(&key);
