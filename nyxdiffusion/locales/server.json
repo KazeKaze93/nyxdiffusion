@@ -101,6 +101,7 @@
  "A picture could not be read.",
  "A picture is kept with its params.",
  "A picture is over the 10 MB Civitai takes ({0} x {1}).",
+ "A picture of another side of the object is not in the library any more: choose it again.",
  "A picture of the collage is gone from the library.",
  "A picture to pass through is not in the library any more.",
  "A picture to take colours from: a tray picture, reference image or file.",
