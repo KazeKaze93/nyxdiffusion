@@ -72,10 +72,13 @@ test('[AUDIO-030] a song model tells which languages it sings best in, one that 
   await expect(form.getByText('This model always sings: without words it makes up its own.')).toBeVisible()
   await expect(form.getByTitle('Empty: an instrumental.')).toHaveCount(0)
   await expect(form.getByText('Beats per minute')).toHaveCount(0)
+  // [AUDIO-041] Asked for 60 s such a model gave 23: said at the length, only where the model plans the song itself.
+  await expect(form.getByText('The song may end before this length.')).toBeVisible()
   await form.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'fake-song.safetensors' }).click()
   await expect(form.getByTitle('Sings best in')).toHaveCount(0)
   await expect(form.getByText('This model always sings')).toHaveCount(0)
+  await expect(form.getByText('The song may end before this length.')).toHaveCount(0)
   await expect(form.getByTitle('Empty: an instrumental.')).toBeVisible()
   await expect(form.getByText('Beats per minute')).toBeVisible()
 })

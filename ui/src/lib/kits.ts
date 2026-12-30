@@ -41,7 +41,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'speech-words': { title: t('Subtitles from speech'), about: t('Writes down what is said in a video or a sound, with the time of each word. 30 languages. For Video › Edit video and for voice samples.') },
   'sound-stable': { title: t('Sounds and music by words'), about: t('Stable Audio 3, two small models: sounds, and music without a voice, up to 2 minutes, in a second or two. Companies earning over a million dollars a year need a licence of their own.') },
   'song-minimax': { title: t('Songs: MiniMax Music 3'), about: t('Songs of up to 5 minutes from a description and their words. Companies earning over 20 million dollars a year need a licence of their own.') },
-  'song-yue': { title: t('Songs: YuE2'), about: t('Songs of up to 6 minutes in English and Chinese, composed as a score first. It always sings, music without a voice is not for it. Not for commercial use.') },
+  'song-yue': { title: t('Songs: YuE2'), about: t('Songs of up to 6 minutes, composed as a score first. Made for English and Chinese; other languages work too: a song in Russian was tried and sounded clean. It always sings, music without a voice is not for it. Not for commercial use.') },
   'sound-effects': { title: t('Sounds by words'), about: t('Audio › Sounds and music: rain, steps, a door, up to 30 seconds. Told in English or Chinese.') },
   'video-words': { title: t('Video from words'), about: t('Wan 2.2 14B: 5-second videos without sound, with fast LoRAs for drafts.') },
   'video-picture': { title: t('Video from a picture'), about: t('Wan 2.2 14B: starts on your picture, ends on it, or goes from one to another. With fast LoRAs for drafts.') },

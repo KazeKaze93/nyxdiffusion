@@ -3349,7 +3349,6 @@
   "Try": "Послушать",
   "Try: {0}": "Послушать: {0}",
   "Volume": "Громкость",
-  "The kind of music, the instruments, the voice and the mood; the tempo, key and language too. The song may end before its length.": "Жанр, инструменты, вокал и настроение, а также темп, тональность и язык. Песня может закончиться раньше заданной длительности.",
   "A little": "Немного",
   "a little faster, cheerful": "чуть быстрее, весело",
   "The most": "Сильнее всего",
@@ -7093,7 +7092,6 @@
   "Songs: YuE2": "Песни: YuE2",
   "Made here: Stable Audio 3 and Open for sounds and music, ACE-Step 1.5, MiniMax Music 3 and YuE2 for songs.": "Подходят: Stable Audio 3 и Open для звуков и музыки, ACE-Step 1.5, MiniMax Music 3 и YuE2 для песен.",
   "Sings best in: {0}.": "Лучше всего поёт на этих языках: {0}.",
-  "Songs of up to 6 minutes in English and Chinese, composed as a score first. It always sings, music without a voice is not for it. Not for commercial use.": "Песни до 6 минут на английском и китайском, сначала сочиняются ноты. Поёт всегда, музыку без голоса не делает. Не для коммерческого использования.",
   "Parts in brackets: [verse], [chorus], [bridge].": "Части в скобках: [verse], [chorus], [bridge].",
   "This model always sings: without words it makes up its own.": "Эта модель поёт всегда: без слов она придумает свои.",
   "Left side": "Слева",
@@ -7185,6 +7183,9 @@
   "Reading {0}…": "Чтение: {0}…",
   "with a mask": "с маской",
   "Split needs two pictures of the same aspect ratio": "Для шторки у картинок должны совпадать пропорции",
-  "Keep the form’s settings as {0}’s own…": "Сохранить настройки формы для {0}…"
+  "Keep the form’s settings as {0}’s own…": "Сохранить настройки формы для {0}…",
+  "Songs of up to 6 minutes, composed as a score first. Made for English and Chinese; other languages work too: a song in Russian was tried and sounded clean. It always sings, music without a voice is not for it. Not for commercial use.": "Песни до 6 минут, сначала сочиняются ноты. Рассчитана на английский и китайский, другие языки тоже работают: на русском пробовали одну песню, звучит чисто. Поёт всегда, музыку без голоса не делает. Не для коммерческого использования.",
+  "The song may end before this length.": "Песня может закончиться раньше.",
+  "The kind of music, the instruments, the voice and the mood; the tempo, key and language too.": "Жанр, инструменты, голос и настроение, а также темп, тональность и язык."
  }
 }

@@ -379,7 +379,7 @@ export function AudioStation() {
           label={family.lyrics ? t('Music style') : family.speaks.length ? t('What it sounds like, in English or Chinese') : t('What it sounds like')}
           hint={!family.lyrics ? t('The sound, where it is, what makes it.')
             : family.tune ? t('The kind of music, the instruments, the voice and the mood.')
-            : t('The kind of music, the instruments, the voice and the mood; the tempo, key and language too. The song may end before its length.')}
+            : t('The kind of music, the instruments, the voice and the mood; the tempo, key and language too.')}
         >
           <Textarea
             aria-label={family.lyrics ? t('Music style') : t('What it sounds like')}
@@ -407,6 +407,8 @@ export function AudioStation() {
         )}
         <SliderField label={t('Duration')} value={seconds} min={shortest} max={longest} step={shortest >= 10 ? 5 : 1}
           format={(value) => t('{0} s', value.toFixed(0))} onChange={(value) => setForm({ seconds: value })} />
+        {/* Those that plan the song themselves end it where they see fit. */}
+        {family.lyrics && !family.tune && <p className="-mt-1 text-2xs text-muted-foreground">{t('The song may end before this length.')}</p>}
         {family.tune && (
           <>
             <SliderField label={t('Beats per minute')} value={form.bpm} min={40} max={240} step={1} format={(value) => String(value)}
