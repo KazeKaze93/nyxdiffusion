@@ -894,7 +894,8 @@ class CardPictureTest(Both):
         with library._lock:
             library._records[first]["parent"] = second
             library._touch(first)
-            library._save()
+            with library._lock:
+                library._save()
         library.close()
         self.start()
         started = time.time()

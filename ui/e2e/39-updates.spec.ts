@@ -9,13 +9,13 @@ import { goTo, notice, open, ownSettings } from './helpers'
 // commands it was given.
 test.describe.configure({ mode: 'serial' })
 
-type Fake = { current?: string; notes?: string; can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; password?: boolean; checkFinds?: boolean; going?: boolean; slow?: boolean; error?: string; trouble?: string }
+type Fake = { auto?: boolean; current?: string; notes?: string; can?: boolean; found?: { version: string; notes: string; date: string; packages?: boolean } | null; downloading?: boolean; unfinished?: boolean; password?: boolean; checkFinds?: boolean; going?: boolean; slow?: boolean; error?: string; trouble?: string }
 
 async function withShell(page: Page, fake: Fake) {
   await ownSettings(page)
   await page.addInitScript((fake: Fake) => {
     const view = {
-      current: fake.current ?? '0.1.0', notes: fake.notes ?? '', can: fake.can ?? true, auto: true, checking: false, checked: false,
+      current: fake.current ?? '0.1.0', notes: fake.notes ?? '', can: fake.can ?? true, auto: fake.auto ?? true, checking: false, checked: false,
       found: fake.found ?? null, error: '', trouble: '', installFailed: false, unfinished: fake.unfinished ?? false, password: fake.password ?? false, installing: fake.going ?? false, downloading: fake.downloading ?? false, done: fake.going ? 5 * 1048576 : 0, total: fake.going ? 20 * 1048576 : (null as number | null),
     }
     const calls: [string, unknown][] = []
@@ -56,7 +56,7 @@ const calls = (page: Page) => page.evaluate(() => ((globalThis as unknown as { _
 
 const openUpdates = async (page: Page) => {
   await open(page)
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: /^Settings/ }).click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Updates' }).click()
 }
 
@@ -396,4 +396,78 @@ test('an update while nobody looks at the window is said once it is looked at', 
     window.dispatchEvent(new Event('focus'))
   })
   await expect(said).toBeVisible()
+})
+
+const out = (page: Page) => page.getByRole('status').filter({ hasText: 'NyxDiffusion 0.2.0 is out.' })
+const dot = (page: Page) => page.getByRole('navigation', { name: 'Stations' }).getByRole('img', { name: 'NyxDiffusion 0.2.0 is out.' })
+/** The shell looks by itself, as it does after the start and once a day. */
+const looks = (page: Page) =>
+  page.evaluate(async () => {
+    await (globalThis as unknown as { __TAURI__: { core: { invoke: (command: string) => Promise<unknown> } } }).__TAURI__.core.invoke('update_check')
+    window.dispatchEvent(new Event('nyx-update'))
+  })
+
+test('[SHELL-038] a new version is told of once on the open station and leads to what is new; the mark at Settings stays until it is installed', async ({ page }) => {
+  await withShell(page, { checkFinds: true })
+  await open(page)
+  await goTo(page, 'Library')
+  await expect(dot(page)).toHaveCount(0)
+  await page.locator('input:visible').first().focus()
+  const focused = () => page.evaluate(() => document.activeElement?.tagName)
+  const was = await focused()
+  await looks(page)
+  await expect(out(page)).toBeVisible()
+  await expect(dot(page)).toHaveCount(1)
+  expect(await focused()).toBe(was)
+  // Nothing is installed by itself.
+  expect((await calls(page)).map(([name]) => name)).not.toContain('update_install')
+  await out(page).getByRole('button', { name: 'What is new' }).click()
+  const found = page.getByRole('region', { name: 'The new version' })
+  await expect(found.getByRole('heading')).toBeInViewport()
+  await expect(found.getByText('Faster sheets.')).toBeVisible()
+  // Found again the next day: not said a second time.
+  await goTo(page, 'Library')
+  await looks(page)
+  await expect(dot(page)).toHaveCount(1)
+  await page.waitForTimeout(500)
+  await expect(out(page)).toHaveCount(0)
+  // After a start, before any look: the mark is there, the words are not.
+  await page.reload()
+  await expect(dot(page)).toHaveCount(1)
+  await looks(page)
+  await page.waitForTimeout(500)
+  await expect(out(page)).toHaveCount(0)
+})
+
+test('[SHELL-038] installed, the mark is gone; the version after it is told of again', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('nyxdiffusion.update-told', '0.1.9'))
+  await withShell(page, { current: '0.1.9', checkFinds: true })
+  await open(page)
+  await expect(page.getByRole('navigation', { name: 'Stations' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Stations' }).getByRole('img', { name: / is out\.$/ })).toHaveCount(0)
+  await looks(page)
+  await expect(out(page)).toBeVisible()
+  await expect(dot(page)).toHaveCount(1)
+})
+
+test('[SHELL-039] with the option off there is no notice and no mark; a failed look says nothing outside Settings', async ({ page }) => {
+  await withShell(page, { auto: false, checkFinds: true })
+  await openUpdates(page)
+  await page.getByRole('button', { name: 'Look now' }).click()
+  await expect(page.getByRole('region', { name: 'The new version' })).toBeVisible()
+  await goTo(page, 'Library')
+  await page.waitForTimeout(500)
+  await expect(out(page)).toHaveCount(0)
+  await expect(dot(page)).toHaveCount(0)
+})
+
+test('[SHELL-039] a look by itself without a net is silent', async ({ page }) => {
+  await withShell(page, { error: 'error sending request for url', trouble: 'offline' })
+  await open(page)
+  await goTo(page, 'Library')
+  await looks(page)
+  await page.waitForTimeout(500)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByText('Could not reach GitHub')).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Stations' }).getByRole('img', { name: / is out\.$/ })).toHaveCount(0)
 })

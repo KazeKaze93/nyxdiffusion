@@ -1,6 +1,7 @@
 import { shortModel } from '@/components/CardMark'
 import { unwritten } from '@/lib/pieces'
 import { joinWords } from '@/lib/words'
+import { holds, type Pin } from '@/lib/pins'
 import type { FileRead, Options, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
 
@@ -89,6 +90,9 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
   }
   return lines
 }
+
+/** The lines that are taken though the fields `left` are pinned. */
+export const freeLines = (lines: ReadLine[], left: Pin[]) => lines.filter((line) => line.key === 'loras' || Object.keys(line.take ?? {}).some((field) => !holds(left, field)))
 
 /** The request with the given lines taken; a NyxDiffusion picture's cards and regions come whole
  * with all of them, another file's words hold its cards, so the chosen ones are cleared then.

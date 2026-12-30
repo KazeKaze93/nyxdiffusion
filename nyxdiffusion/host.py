@@ -21,7 +21,7 @@ from .live import Frame, Live
 PART_KINDS = ("diffusion_models", "text_encoders", "vae")
 # The host's kinds of folder the optional tools' models go to (kit_folders).
 KIT_KINDS = ("colorization", "liveportrait", "ultralytics_bbox", "background_removal", "controlnet", "layer_model", "voxcpm", "speech",
-             "upscale_models", "clip_vision", "latent_upscale_models")
+             "upscale_models", "clip_vision", "latent_upscale_models", "geometry_estimation")
 
 
 def inpaint_controlnet(names):
@@ -522,11 +522,11 @@ class Host(object):
         (nyxdiffusion.mesh.refine_stages); empty without them or its image encoder."""
         return {}
 
-    def make_mesh(self, request, image, path, stopped, figure=None):
+    def make_mesh(self, request, image, path, stopped, figure=None, views=None):
         # type: (Dict[str, Any], Image.Image, str, Callable[[], bool], Any) -> Optional[Dict[str, Any]]
         """One mesh from a picture, written to `path` as a .glb: {"cover", "vertices", "faces"};
         None when it was stopped. `figure`, (the picture, the mask of its figure or None), is what
-        a finer shape (request["refine"]) looks at."""
+        a finer shape (request["refine"]) looks at; `views` the other sides of the object by name."""
         raise RuntimeError("3D models are made only on ComfyUI and in NyxDiffusion's own app.")
 
     drawing = False  # whether a job other than of sounds is being made: it needs the card for itself
@@ -1029,15 +1029,16 @@ class FakeHost(Host):
     shapes = True
 
     def mesh_models(self):
-        return {"fake-3d.safetensors": "hunyuan3d21"} if self.shapes else {}
+        return {"fake-3d.safetensors": "hunyuan3d21", "fake-pixal3d-multiview.safetensors": "pixal3d_views"} if self.shapes else {}
 
     def mesh_refines(self):
         return {512: "d3d_512.safetensors", 1024: "d3d_1024.safetensors"} if self.shapes else {}
 
-    def make_mesh(self, request, image, path, stopped, figure=None):
+    def make_mesh(self, request, image, path, stopped, figure=None, views=None):
         from . import mesh
 
         self.refined = (request.get("refine"), None if figure is None else (figure[0].size, figure[1] is not None))
+        self.mesh_views = dict((side, one.size) for side, one in (views or {}).items())
         if stopped():
             return None
         if self.delay:

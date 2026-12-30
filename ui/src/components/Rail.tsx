@@ -12,6 +12,7 @@ import { shown, STATION_GROUP, type StationId } from '@/lib/layout'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { t } from '@/lib/i18n'
+import { newVersion, useUpdate } from '@/lib/update'
 
 /** Every station and place of the page: its name, a line of what it does, and its sign in the rail. */
 export const STATIONS: Record<StationId | 'settings', { label: string; hint: string; icon: ComponentType<{ className?: string }> }> = {
@@ -70,6 +71,7 @@ export function Rail() {
   const [kept, setKept] = useState(false)
 
   const ids = shown('stations', setup).filter((id) => id !== 'merge' || canMerge) as StationId[]
+  const newer = useUpdate(newVersion)
   const group = (name: 'path' | 'beside' | 'side') => ids.filter((id) => STATION_GROUP[id] === name)
   const dot = <span aria-label={t('downloading')} className="absolute right-2.5 top-1.5 size-1.5 rounded-full bg-progress" />
 
@@ -85,7 +87,7 @@ export function Rail() {
         type="button"
         disabled={!open}
         aria-current={here ? 'page' : undefined}
-        title={open ? hint : t('{0}. Pick a picture first, or open one (Ctrl+O).', hint)}
+        title={open ? (id === 'settings' && newer ? `${hint}\n${t('NyxDiffusion {0} is out.', newer)}` : hint) : t('{0}. Pick a picture first, or open one (Ctrl+O).', hint)}
         // A place of what is kept, pressed again, leads back to the results.
         onClick={() => (here && side ? showResults() : goTo(id))}
         className={cn(ITEM, here ? HERE : AWAY, !open && 'cursor-not-allowed opacity-45 hover:bg-transparent')}
@@ -93,6 +95,7 @@ export function Rail() {
         <Icon className="size-[18px] shrink-0" aria-hidden />
         <span className="w-full leading-[14px]">{label}</span>
         {id === 'civitai' && downloading && dot}
+        {id === 'settings' && !!newer && <span role="img" aria-label={t('NyxDiffusion {0} is out.', newer)} className="absolute right-2.5 top-1.5 size-1.5 rounded-full bg-progress" />}
       </button>
     )
   }

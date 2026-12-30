@@ -21,7 +21,7 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('3D'), ids: [...MESH_KITS] },
   { title: t('Generation'), ids: ['flux1', 'flux1-schnell', 'flux3-klein', 'qwen-image', 'chroma', 'ernie', 'krea-raw', 'moss', 'h3-image', 'transparent', 'krea-look', 'krea-pose'] },
   { title: t('ControlNet'), note: t('Each goes with the models it is named after.'), ids: ['control', 'control-flux1', 'control-zimage', 'control-qwen', 'control-qwen21', 'control-anima', 'control-moss'] },
-  { title: t('Audio'), ids: [...SPEECH_KITS, 'speech-words', 'sound-effects'] },
+  { title: t('Audio'), ids: [...SPEECH_KITS, 'speech-words', 'sound-stable', 'sound-effects', 'song-minimax', 'song-yue'] },
 ]
 /** How many of the three columns a group takes, so that two small ones stand side by side. */
 const WIDTH: Record<number, [string, string]> = { 1: ['xl:col-span-1', 'xl:grid-cols-1'], 2: ['xl:col-span-2', 'xl:grid-cols-2'], 3: ['xl:col-span-3', 'xl:grid-cols-3'] }

@@ -65,7 +65,7 @@ impl PageSettings {
         let _inside = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut lock = self.path.clone().into_os_string();
         lock.push(".lock");
-        let _held = Held::take(PathBuf::from(lock));
+        let held = Held::take(PathBuf::from(lock));
         let kept = self.read().and_then(|(rev, mut values)| {
             for (key, value) in changes {
                 if value.is_null() {
@@ -75,7 +75,7 @@ impl PageSettings {
                 }
             }
             let rev = rev.max(body.get("rev").and_then(Value::as_u64).unwrap_or(0)) + 1;
-            py::write_whole(&self.path, &py::dumps(&json!({"rev": rev, "values": values}))).map(|_| rev)
+            held.write(&self.path, &py::dumps(&json!({"rev": rev, "values": values}))).map(|_| rev)
         });
         match kept {
             Ok(rev) => (200, json!({"rev": rev})),

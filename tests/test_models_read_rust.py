@@ -228,7 +228,8 @@ class ModelFolders(unittest.TestCase):
             gone = library.add(Image.new("RGB", (8, 8)), {"model": "zeta.ckpt", "prompt": "<lora:linked lora>"}, "sheet")["id"]
             library._records[gone]["gone"] = True
             library._touch(gone)
-            library._save()
+            with library._lock:
+                library._save()
         finally:
             library.close()
 

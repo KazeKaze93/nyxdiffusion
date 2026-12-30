@@ -160,6 +160,7 @@ The Fix station's anatomy and text tools and the Letter station are whole tools 
 |---|---|
 | `library.db` | The library: sheets, pictures, marks, the tray. SQLite in WAL mode, schema in `nyxdiffusion/library.sql`: a row a record, its whole record as JSON in `body`, the columns looked things up by beside it. A change writes only its own rows, in one transaction. Checked at each start (`quick_check`): a damaged file is put aside as `library.db.damaged-<time>` and the newest daily copy taken. A library still in `index.json` is moved in once, the file kept as `index.json.bak` |
 | `backups/` | A copy of `library.db` a day (`VACUUM INTO`), the newest 7 kept |
+| `saved.db` | The files saved from here (`app/server/src/saved.rs`): the checksum and the size of each, the version it was made from, its name, the settings of its export and when. Asked when a file is dropped; the files themselves are not marked |
 | `watching.db` | The watched folder (`app/server/src/watching.rs`): the folder, the work with its settings, and a row for each file seen: waiting, sent, done, failed or left out, with the reason. Written before and after each file, so that a restart neither loses one nor does one twice. The batches it makes carry `watched` in their `params`: `sheets()` and the throwing away of old batches pass them by, in Rust and in Python alike |
 | `images/` | Each picture as `<id>.png`, with its thumbnail |
 | `settings.json` | The forms as they were last |

@@ -617,6 +617,18 @@ class FilmLorasTest(unittest.TestCase):
         self.assertEqual(video.lora_halves(list(files), files), {"ink": {"half": "high", "other": "wan low_noise/ink"}, "wan low_noise/ink": {"half": "low", "other": "ink"}})
         self.assertEqual(video.lora_halves([]), {})
 
+    def test_halves_trained_for_different_times_are_a_pair(self):
+        """[VIDEO-176] horror_high_20 and horror_low_30 were no pair: the high one went on both halves, and nothing said so."""
+        self.assertEqual(video.lora_halves(["horror_high_20", "horror_low_30"]),
+                         {"horror_high_20": {"half": "high", "other": "horror_low_30"}, "horror_low_30": {"half": "low", "other": "horror_high_20"}})
+        self.assertEqual(video.lora_halves(["Ink_high_noise-e40", "Ink_low_noise-e65"])["Ink_high_noise-e40"], {"half": "high", "other": "Ink_low_noise-e65"})
+        # Several of one half: which goes with which is not known, so only the same number is a pair.
+        self.assertEqual(video.lora_halves(["fog_high_10", "fog_high_20", "fog_low_20"]),
+                         {"fog_high_20": {"half": "high", "other": "fog_low_20"}, "fog_low_20": {"half": "low", "other": "fog_high_20"}})
+        self.assertEqual(video.lora_halves(["fog_high_10", "fog_high_20", "fog_low_30"]), {})
+        # Another version is another LoRA, and other names stay apart.
+        self.assertEqual(video.lora_halves(["sea_high_v1", "sea_low_v2", "rain_high_3", "snow_low_4", "high quality 2", "low quality 3"]), {})
+
     def test_where_each_goes(self):
         """[VIDEO-087] One of a pair brings the other; a lone half goes on its own; the rest on both."""
         names = ["ink_high_noise", "ink_low_noise", "fog_low_noise", "plain"]
@@ -695,7 +707,8 @@ class LibraryTest(unittest.TestCase):
         self.assertIsNone(self.library.video_path("../" + record["id"]))
         with self.library._lock:
             self.library._drop([record["id"]])
-            self.library._save()
+            with self.library._lock:
+                self.library._save()
         self.assertFalse(os.path.exists(path))
 
     def test_an_old_sheet_of_films_stays(self):
@@ -836,7 +849,8 @@ class RoutesTest(unittest.TestCase):
             with mock.patch.object(works.queue, "submit", side_effect=lambda kind, request, total: jobs.append(Job(kind, request, total)) or {"id": ""}):
                 self.assertEqual(works.answer_video(asked)[0], 200)
             gone = asked[key][0] if key == "between" else asked[key]
-            works.library._drop([gone])
+            with works.library._lock:
+                works.library._drop([gone])
             host.asked = []
             with self.assertRaises(RuntimeError) as raised:
                 works._run_video(jobs[0])

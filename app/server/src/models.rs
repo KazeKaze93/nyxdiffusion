@@ -928,7 +928,7 @@ impl ModelIndex {
         let path = data.join("model-notes.json");
         let mut lock = path.clone().into_os_string();
         lock.push(".lock");
-        let _held = Held::take(PathBuf::from(lock));
+        let held = Held::take(PathBuf::from(lock));
         let change = clean_change(given);
         let mut notes = notes(data);
         let key = note_key(kind, file);
@@ -959,7 +959,7 @@ impl ModelIndex {
         } else {
             notes.shift_remove(&key);
         }
-        py::write_whole(&path, &py::dumps_indent_one(&json!({"notes": notes}))).map_err(|_| "The note could not be saved.".to_string())?;
+        held.write(&path, &py::dumps_indent_one(&json!({"notes": notes}))).map_err(|_| "The note could not be saved.".to_string())?;
         Ok(Value::Object(FIELDS.iter().filter_map(|field| note.get(*field).map(|value| (field.to_string(), value.clone()))).collect()))
     }
 }

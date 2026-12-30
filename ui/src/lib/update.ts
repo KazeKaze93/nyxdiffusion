@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { desktopInvoke } from '@/lib/desktop'
 import { t } from '@/lib/i18n'
 import { leave, useMessages } from '@/lib/messages'
+import { isLater } from '@/lib/releaseNotes'
 import { useStore } from '@/store'
 
 /* The app updating itself (app/src-tauri/src/update.rs), as every station and the Settings show it:
@@ -46,8 +47,53 @@ interface UpdateState {
   cleared: boolean
   /** Settings show it in full: no notice says it a second time. */
   open: boolean
+  /** The new version that was told of last, also in an earlier run. */
+  out: string
 }
-export const useUpdate = create<UpdateState>(() => ({ view: null, going: false, problem: '', cleared: false, open: false }))
+
+const OUT = 'nyxdiffusion.update-told'
+const kept = () => {
+  try {
+    return window.localStorage.getItem(OUT) ?? ''
+  } catch {
+    return ''
+  }
+}
+export const useUpdate = create<UpdateState>(() => ({ view: null, going: false, problem: '', cleared: false, open: false, out: kept() }))
+
+/** The new version there is to install, '' for none, or while nobody asked for new versions to be looked for. One told
+ * of in an earlier run counts until a look says otherwise. */
+export function newVersion({ view, out }: Pick<UpdateState, 'view' | 'out'>) {
+  if (!view?.can || !view.auto) return ''
+  const version = view.found?.version ?? out
+  return version && isLater(version, view.current) ? version : ''
+}
+
+function remember(out: string) {
+  useUpdate.setState({ out })
+  try {
+    if (out) window.localStorage.setItem(OUT, out)
+    else window.localStorage.removeItem(OUT)
+  } catch {
+    // A browser that keeps nothing: said again at the next start.
+  }
+}
+
+/** Each new version is told of once, on whatever station is open; after that the mark at Settings stays. Told, and counted
+ * as told, only while the window is looked at; not at all while Settings show it in full. */
+function tellOfNew() {
+  const { view, out, open } = useUpdate.getState()
+  if (!view || view.checking || view.installing) return
+  // Looked, and there is none any more: installed, or taken back.
+  if (out && !view.found && view.checked && !view.error) return remember('')
+  const version = newVersion({ view, out: '' })
+  if (!version || version === out) return
+  if (!open && (!document.hasFocus() || useStore.getState().options === null)) return
+  remember(version)
+  if (open) return
+  const notice = t('NyxDiffusion {0} is out.', version)
+  useStore.setState({ notice, noticeUndo: { notice, label: t('What is new'), aside: true, run: () => useStore.getState().showSettings('updates', '[data-setting="version"]') } })
+}
 
 /** The shell's word that a look or an install has begun, from wherever it was asked (update.rs, `tell_page`). */
 const BEGUN = 'nyx-update'
@@ -63,6 +109,7 @@ let told = ''
 function take(view: UpdateView) {
   const was = useUpdate.getState().view
   useUpdate.setState({ view, ...(view.installing && { cleared: false }) })
+  tellOfNew()
   // What was said of it holds no longer: another stage, or it failed.
   const stage = view.installing ? (isHere(view) ? 'here' : 'coming') : ''
   const before = was?.installing ? (isHere(was) ? 'here' : 'coming') : ''
@@ -118,7 +165,11 @@ export function followUpdate() {
   const look = () => void readUpdate()
   look()
   window.addEventListener(BEGUN, look)
+  window.addEventListener('focus', tellOfNew)
+  const leaveStore = useStore.subscribe((state, before) => state.options !== before.options && tellOfNew())
   return () => {
+    window.removeEventListener('focus', tellOfNew)
+    leaveStore()
     window.removeEventListener(BEGUN, look)
     if (timer !== null) window.clearTimeout(timer)
     timer = null

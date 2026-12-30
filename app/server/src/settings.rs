@@ -46,10 +46,10 @@ impl Settings {
         let _inside = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut lock = self.path().into_os_string();
         lock.push(".lock");
-        let _held = Held::take(PathBuf::from(lock));
+        let held = Held::take(PathBuf::from(lock));
         let mut saved = self.saved();
         saved.insert("finish".into(), how);
-        let _ = py::write_whole(&self.path(), &py::dumps(&Value::Object(saved)));
+        let _ = held.write(&self.path(), &py::dumps(&Value::Object(saved)));
     }
 }
 
