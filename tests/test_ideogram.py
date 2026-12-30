@@ -1,0 +1,127 @@
+"""Ideogram 4: told by its header, its second model found and asked in the negative's place, its guidance
+lowered at the end, and a JSON caption left as it is written."""
+import os
+import sys
+import types
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from nyxdiffusion import comfy, ideogram, model_index, prompt_syntax  # noqa: E402
+
+try:
+    import torch
+except ImportError:  # pragma: no cover
+    torch = None
+
+MODEL = {"embed_image_indicator.weight": [2, 4608], "final_layer.linear.weight": [128, 4608], "llm_cond_proj.weight": [4608, 53248],
+         "input_proj.weight": [4608, 128], "layers.0.attention.qkv.weight": [13824, 4608], "layers.0.attention.o.weight": [4608, 4608]}
+
+
+def header(shapes):
+    return dict((name, {"dtype": "BF16", "shape": shape}) for name, shape in shapes.items())
+
+
+class ToldTest(unittest.TestCase):
+    def test_told_by_its_header(self):
+        """[MODEL-215] Plain and with a prefix; 4.6 has another schedule and one model, so it is not this."""
+        self.assertEqual(comfy.told_by(header(MODEL)), "ideogram4")
+        self.assertEqual(comfy.told_by(header(dict(("model.diffusion_model." + name, shape) for name, shape in MODEL.items()))), "ideogram4")
+        self.assertIsNone(comfy.told_by(header(dict(MODEL, **{"ref_latent_proj.weight": [4608, 128]}))))
+
+    def test_the_second_model_is_not_offered(self):
+        with mock.patch.object(comfy, "family_of", lambda path: "ideogram4"):
+            self.assertEqual(comfy.drawing_family("a/ideogram4_int8.safetensors", "p"), "ideogram4")
+            self.assertIsNone(comfy.drawing_family("unconditional/ideogram4_unconditional_int8.safetensors", "p"))
+            self.assertEqual(comfy.drawing_family("unconditional/ideogram4_int8.safetensors", "p"), "ideogram4", "the folder does not say")
+
+    def test_the_second_model_packed_the_same_way_comes_first(self):
+        files = ["ideogram4_fp8_scaled.safetensors", "ideogram4_unconditional_fp8_scaled.safetensors", "sub\\ideogram4_unconditional_int8_convrot.safetensors",
+                 "ideogram-4-uncond-Q4_K_M.gguf"]
+        self.assertEqual(ideogram.second_for("ideogram4_int8_convrot.safetensors", files), files[2])
+        self.assertEqual(ideogram.second_for("ideogram4_fp8_scaled.safetensors", files), files[1])
+        self.assertEqual(ideogram.second_for("ideogram-4-Q8_0.gguf", files), files[3])
+        self.assertEqual(ideogram.second_for("mine.safetensors", files[3:]), files[3], "any is better than none")
+        self.assertIsNone(ideogram.second_for("ideogram4_fp8_scaled.safetensors", files[:1]))
+
+    def test_its_loras(self):
+        """[MODEL-216] By their layers, and by what they say of themselves; Z-Image's are not."""
+        for name in ("diffusion_model.layers.0.attention.o.lora_A.weight", "lora_unet_layers_3_attention_o.lora_down.weight", "diffusion_model.layers.0.adaln_modulation.lora_B.weight"):
+            self.assertEqual(model_index.base_by_tensors([name]), "Ideogram 4", name)
+        for name in ("diffusion_model.layers.0.attention.out.lora_A.weight", "layers.0.adaLN_modulation.1.weight", "layers.0.feed_forward.w1.weight"):
+            self.assertNotEqual(model_index.base_by_tensors([name]), "Ideogram 4", name)
+
+
+class CaptionTest(unittest.TestCase):
+    def test_what_is_a_caption(self):
+        for text in ('{"high_level_description":"a [fox:0.5]"}', ' \n{"a": {"b": [1, 2]}}\n'):
+            self.assertTrue(ideogram.is_caption(text))
+        for text in ("", None, "a fox", "{a|b}", '{"a": 1', '[{"a": 1}]', '{"a": 1} and more', '"a"', "{}x"):
+            self.assertFalse(ideogram.is_caption(text), text)
+
+    def test_a_caption_is_not_read_as_prompt_syntax(self):
+        """[MODEL-214] [a:b:0.5], BREAK and brackets in it are its own; other words are still scheduled."""
+        seen = []
+        nodes = types.ModuleType("nodes")
+        nodes.CLIPTextEncode = lambda: types.SimpleNamespace(encode=lambda clip, text: (seen.append(text) or [["c", {}]],))
+        with mock.patch.object(prompt_syntax, "_clip_parts", lambda clip: None), mock.patch.dict(sys.modules, {"nodes": nodes}):
+            clip = types.SimpleNamespace()
+            caption = '{"high_level_description":"a [fox:wolf:0.5] BREAK (x:1.2)\\nsays \\"hi\\""}'
+            prompt_syntax.encode(clip, " " + caption + "\n", 20)
+            self.assertEqual(seen, [caption])
+            del seen[:]
+            prompt_syntax.encode(clip, "a [fox:wolf:0.5]", 20)
+            self.assertEqual(seen, ["a fox", "a wolf"])
+
+
+class GuidanceTest(unittest.TestCase):
+    def test_the_guidance_is_lowered_at_the_end_only(self):
+        """[MODEL-217] 3 for 7 in the last share, never under 1, and put back after each step, an error too."""
+        seen = []
+        guider = types.SimpleNamespace(cfg=7.0)
+
+        class Runs(object):
+            class_obj = guider
+
+            def __call__(self, x, timestep, *args, **named):
+                seen.append(round(guider.cfg, 3))
+                if x == "bad":
+                    raise ValueError(x)
+
+        wrapper = ideogram.late(0.4)
+        at = lambda value: types.SimpleNamespace(flatten=lambda: [value])
+        wrapper(Runs(), "x", at(0.9))
+        wrapper(Runs(), "x", at(0.4))
+        self.assertRaises(ValueError, wrapper, Runs(), "bad", at(0.1))
+        guider.cfg = 1.5
+        wrapper(Runs(), "x", at(0.1))
+        guider.cfg = 1.0
+        wrapper(Runs(), "x", at(0.1))
+        self.assertEqual(seen, [7.0, 3.0, 3.0, 1.0, 1.0])
+        self.assertEqual(guider.cfg, 1.0)
+
+    def test_steps_and_numbers(self):
+        self.assertEqual([ideogram.numbers(steps) for steps in (8, 12, 20, 30, 48)], [(0.5, 1.75), (0.5, 1.75), (0.0, 1.75), (0.0, 1.75), (0.0, 1.5)])
+
+    @unittest.skipUnless(torch, "torch is not here")
+    def test_the_second_model_answers_for_the_negative(self):
+        """[MODEL-217] Asked with its own options: the first one's patches (regions, a LoRA's steps) do not reach it."""
+        calls = []
+        samplers = types.ModuleType("comfy.samplers")
+        samplers.calc_cond_batch = lambda model, conds, x, sigma, options: calls.append((model, conds, options)) or ["%s of %s" % (one, model) for one in conds]
+        core = types.ModuleType("comfy")
+        core.samplers = samplers
+        with mock.patch.dict(sys.modules, {"comfy": core, "comfy.samplers": samplers}):
+            second = ideogram.Second(lambda: None)
+            args = {"model": "first", "conds": ["words", "negative"], "input": 0, "sigma": 0,
+                    "model_options": {"transformer_options": {"optimized_attention_override": 1, "sample_sigmas": "s"}}}
+            self.assertEqual(second.calc(args), ["words of first", "negative of first"], "none loaded (CFG 1)")
+            second.held = ("other", "empty", types.SimpleNamespace(model_options={"transformer_options": {"own": 2}}))
+            self.assertEqual(second.calc(args), ["words of first", "empty of other"])
+            self.assertEqual(calls[-1][2]["transformer_options"], {"own": 2, "sample_sigmas": "s"})
+            self.assertEqual(second.calc(dict(args, conds=["words", None])), ["words of first", "None of first"], "a step without a negative")
+
+
+if __name__ == "__main__":
+    unittest.main()

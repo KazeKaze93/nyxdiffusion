@@ -1,0 +1,145 @@
+"""Ideogram 4: a second model for the pass without words, a schedule of its own, and the caption it reads.
+
+Its guidance is made of two models: the one with the words, and one trained to draw without any ("unconditional"
+in its name; the two files have the same tensors). So there is no negative prompt to give. The words are a JSON
+caption: caption() makes one of a plain prompt, and one that is written by hand goes in as it is."""
+import json
+import math
+import os
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+FAMILY = "ideogram4"
+KEY = "sampler_calc_cond_batch_function"
+# The last share of the noise is drawn with less guidance, as its template: 3 where the whole has 7.
+LATE = (0.7, 3.0 / 7.0)
+
+
+def is_second(name):
+    # type: (str) -> bool
+    """Whether a file of the family is the model for the pass without words, which its name alone says."""
+    return "uncond" in os.path.basename(str(name).replace("\\", "/")).lower()
+
+
+def second_for(name, files):
+    # type: (str, Sequence[str]) -> Optional[str]
+    """The model without words that goes with `name`: the one packed the same way when there are several."""
+    def words(one):
+        plain = os.path.splitext(os.path.basename(one.replace("\\", "/")).lower())
+        return set(plain[0].replace("-", "_").split("_")) | {plain[1]}
+
+    mine = words(name)
+    found = sorted((one for one in files if is_second(one)), key=lambda one: (-len(words(one) & mine), one.lower()))
+    return found[0] if found else None
+
+
+def numbers(steps):
+    # type: (int) -> Tuple[float, float]
+    """(mean, spread) of the schedule for so many steps, as the three ways of its makers: 12, 20 and 48 steps."""
+    return (0.5, 1.75) if steps <= 14 else (0.0, 1.5) if steps >= 40 else (0.0, 1.75)
+
+
+def sigmas(asked, run, width, height, discard):
+    # type: (int, int, int, int, bool) -> Any
+    """The sigmas of a pass: the Ideogram4Scheduler node's for `asked` steps at the size drawn, the last `run` of
+    them where a pass over an existing picture runs fewer; with Discard penultimate sigma as flux2_sigmas."""
+    import torch
+    from comfy_extras.nodes_ideogram4 import ideogram4_sigmas
+
+    more = 1 if discard else 0
+    mean, spread = numbers(int(asked))
+    made = ideogram4_sigmas(max(1, int(asked)) + more, int(width), int(height), mean, spread, 0.5)
+    if run + more < len(made) - 1:
+        made = made[-(run + more + 1):]
+    if discard and len(made) > 2:
+        made = torch.cat([made[:-2], made[-1:]])
+    return made
+
+
+class Second(object):
+    """The model without words beside the one with them: loaded when a pass has a guidance, and asked in the
+    negative's place. load(): its ModelPatcher."""
+
+    def __init__(self, load):
+        # type: (Callable[[], Any]) -> None
+        self.load = load
+        self.held = None  # type: Optional[Tuple[Any, Any, Any]]
+
+    def __deepcopy__(self, memo):
+        return self  # a clone of the model shares it
+
+    def calc(self, args):
+        import comfy.samplers
+
+        conds, options = args["conds"], args["model_options"]
+        if len(conds) != 2 or conds[1] is None or self.held is None:
+            return comfy.samplers.calc_cond_batch(args["model"], conds, args["input"], args["sigma"], options)
+        words = comfy.samplers.calc_cond_batch(args["model"], [conds[0], None], args["input"], args["sigma"], options)[0]
+        inner, empty, patcher = self.held
+        # Its own options: the patches of a pass (regions, a LoRA's steps) are the other model's.
+        own = dict(patcher.model_options, transformer_options=dict(
+            patcher.model_options.get("transformer_options") or {},
+            sample_sigmas=(options.get("transformer_options") or {}).get("sample_sigmas")))
+        return [words, comfy.samplers.calc_cond_batch(inner, [empty, None], args["input"], args["sigma"], own)[0]]
+
+    def around(self, executor, noise, latent_image, sampler, sigmas, denoise_mask=None, callback=None, disable_pbar=False, seed=None, **named):
+        """ComfyUI's OUTER_SAMPLE wrapper: the second model on the card for the run (as its DualModelGuider)."""
+        import comfy.sampler_helpers
+        import comfy.samplers
+
+        def go():
+            return executor(noise, latent_image, sampler, sigmas, denoise_mask, callback, disable_pbar, seed, **named)
+
+        if math.isclose(float(executor.class_obj.cfg), 1.0):
+            return go()
+        patcher = self.load()
+        conds = {"negative": comfy.sampler_helpers.convert_cond([[None, {}]])}
+        inner, conds, loaded = comfy.sampler_helpers.prepare_sampling(patcher, noise.shape, conds, patcher.model_options)
+        patcher.pre_run()
+        try:
+            device = patcher.load_device
+            empty = comfy.samplers.process_conds(inner, noise.to(device), conds, device, None, None, seed)["negative"]
+            self.held = (inner, empty, patcher)
+            return go()
+        finally:
+            self.held = None
+            patcher.cleanup()
+            comfy.sampler_helpers.cleanup_models(conds, loaded)
+
+    def apply(self, model):
+        import comfy.patcher_extension
+
+        patched = model.clone()
+        patched.set_model_sampler_calc_cond_batch_function(self.calc)
+        patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.OUTER_SAMPLE, "nyxdiffusion_second", self.around)
+        patched.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.PREDICT_NOISE, "nyxdiffusion_late", late(
+            float(patched.get_model_object("model_sampling").percent_to_sigma(LATE[0]))))
+        return patched
+
+
+def late(low):
+    # type: (float) -> Callable[..., Any]
+    """The guidance lowered in the last share of the noise (below the sigma `low`), never under 1."""
+    def wrapper(executor, x, timestep, *args, **named):
+        guider = executor.class_obj
+        if float(timestep.flatten()[0]) > low or guider.cfg <= 1.0:
+            return executor(x, timestep, *args, **named)
+        asked = guider.cfg
+        guider.cfg = max(1.0, asked * LATE[1])
+        try:
+            return executor(x, timestep, *args, **named)
+        finally:
+            guider.cfg = asked
+
+    return wrapper
+
+
+def is_caption(text):
+    # type: (str) -> bool
+    """Whether a prompt is one JSON object."""
+    text = str(text or "").strip()
+    if not (text.startswith("{") and text.endswith("}")):
+        return False
+    try:
+        return isinstance(json.loads(text), dict)
+    except ValueError:
+        return False

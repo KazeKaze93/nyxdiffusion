@@ -87,7 +87,7 @@ pub fn categories(text: &str) -> Vec<String> {
 pub fn has_variants(text: &str) -> bool {
     let chars: Vec<char> = text.chars().collect();
     for (at, char) in chars.iter().enumerate() {
-        if *char == '{' && (at == 0 || chars[at - 1] != '\\') && !is_style_grid(&chars, at) {
+        if *char == '{' && (at == 0 || chars[at - 1] != '\\') && !is_style_grid(&chars, at) && !is_json(&chars, at) {
             return true;
         }
     }
@@ -97,6 +97,15 @@ pub fn has_variants(text: &str) -> bool {
 fn is_style_grid(chars: &[char], at: usize) -> bool {
     let start: String = chars[at..chars.len().min(at + 5)].iter().collect();
     style_grid().is_match(&start)
+}
+
+/// Whether a brace opens a JSON object (a caption for Ideogram 4 or FLUX.2), not a variant: a name in
+/// quotation marks and a colon come first.
+fn is_json(chars: &[char], at: usize) -> bool {
+    let after = |from: usize| (from..chars.len()).find(|&one| !chars[one].is_whitespace());
+    let Some(quote) = after(at + 1).filter(|&one| chars[one] == '"') else { return false };
+    let Some(end) = (quote + 1..chars.len()).find(|&one| chars[one] == '"' || chars[one] == '\n') else { return false };
+    chars[end] == '"' && after(end + 1).is_some_and(|one| chars[one] == ':')
 }
 
 /// `parse`: (category, spec) of a token's inside, split at the first ":".
@@ -587,7 +596,7 @@ fn expand_in(text: &[char], lists: &Lists, rng: &mut Random, depth: usize) -> St
             index += 2;
             continue;
         }
-        if char == '{' {
+        if char == '{' && !is_json(text, index) {
             let Some(end) = closing(text, index) else {
                 out.extend(&text[index..]);
                 break;
@@ -776,6 +785,17 @@ mod tests {
         assert_eq!(list_entries("PEOPLE/*", &lists), Some(vec!["x".to_string(), "y".to_string()]));
         assert_eq!(list_entries("nobody*", &lists), None);
         assert!(has_variants("{a|b}") && !has_variants("\\{a} {sg:x}") && has_variants("__a__"));
+    }
+
+    #[test]
+    fn a_json_caption_is_no_variant() {
+        // [MODEL-214] The outer braces were taken off as those of a variant with one choice; lists in it are drawn still.
+        let lists: Lists = [("pets".to_string(), vec!["fox".to_string()])].into_iter().collect();
+        let caption = r#"{"high_level_description":"a __pets__","elements":[{"type":"text","text":"A | B"}, { "bbox" : [1,2,3,4]}]}"#;
+        assert_eq!(expand(caption, &lists, 5, 0, ""), caption.replace("__pets__", "fox"));
+        assert!(!has_variants(&caption.replace("__pets__", "fox")) && has_variants(caption));
+        assert_eq!(expand(r#"{"red"} {"a"|"a"} {"# , &lists, 5, 0, ""), r#""red" "a" {"#);
+        assert_eq!(expand("{ \"a\": 1", &lists, 5, 0, ""), "{ \"a\": 1", "not closed");
     }
 
     #[test]

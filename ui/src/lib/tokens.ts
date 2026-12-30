@@ -99,6 +99,8 @@ export function tokenLine(token: Token, known: boolean, count: number | null, sh
  * nyxdiffusion/wildcards.py expand() reads them: only to say what each draws. */
 export type Variant = { kind: 'variant'; text: string; options: number; low: number; high: number; list: string } | { kind: 'list'; text: string; name: string }
 
+/** A brace that opens a JSON object (a caption for Ideogram 4 or FLUX.2) is no variant: as is_json in wildcards.rs. */
+const JSON_OPENS = /^\{\s*"[^"\n]*"\s*:/
 const LIST = /^__([A-Za-z0-9_\-./*]+?)__/
 const COUNT = /^\s*(\d*)\s*(-?)\s*(\d*)\s*\$\$/
 
@@ -118,7 +120,7 @@ export function variantsOf(text: string): Variant[] {
       at += 2
       continue
     }
-    if (char === '{') {
+    if (char === '{' && !JSON_OPENS.test(text.slice(at))) {
       let depth = 0
       let end = -1
       for (let index = at; index < text.length; index++) {

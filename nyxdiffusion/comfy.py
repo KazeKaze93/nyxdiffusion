@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import around, audio, batching, commit, controls, flux1, flux3, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, tiled, video
+from . import around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -186,6 +186,13 @@ FAMILIES = {
               "encoder": ("ministral-3-3b", "ministral_3_3b", "ministral3_3b"), "clip_type": "flux2", "vae": ("flux2-vae", "flux2_vae"),
               "defaults": {"steps": 8, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
               "named": [(word, {"steps": 20, "cfg": 4.0}) for word in ("ernie-image", "ernie_image", "ernie image")] + [("turbo", {"steps": 8, "cfg": 1.0})]},
+    # Ideogram 4: one row of 34 blocks, the words first, read by Qwen3-VL 8B at 13 of its layers, FLUX.2's VAE. Its
+    # guidance needs a second model that draws without words, and its schedule is its own (nyxdiffusion.ideogram).
+    # Ideogram 4.6 has a tensor for references more, another schedule and one model: left to the core.
+    "ideogram4": {"tell": [("embed_image_indicator.weight", None), ("final_layer.linear.weight", None), ("llm_cond_proj.weight", (1, 53248))],
+                  "lacks": ("ref_latent_proj.weight",),
+                  "encoder": ("qwen3vl_8b",), "clip_type": "ideogram4", "vae": ("flux2-vae", "flux2_vae"), "sigmas": "ideogram4",
+                  "defaults": {"steps": 20, "cfg": 7.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
     # MiniMax H3 Image: the video model's layers without its sound, and six output heads, one for each of
     # its 6 steps (24 channels x 4 x 6 = 576), where p-h3-image, another model on the same layers, has one.
     # The video model's own text encoder, a VAE of its own; as its template: 6 steps, CFG 1. It is made for
@@ -488,7 +495,7 @@ def lora_name(file_name):
 
 # The families whose joint attention parts of the frame are put on (_joint_regional).
 REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2", "mossimage", "flux1", "flux1schnell", "h3image", "qwenimage", "flux3klein", "flux3kleinbase",
-                   "chroma", "ernie")
+                   "chroma", "ernie", "ideogram4")
 # The families of models that change a picture as words say, the picture read as their reference
 # (ComfyUI's ReferenceLatent): FLUX.2 Klein and FLUX.3 Klein; Qwen-Image 2.1 and MiniMax H3 Image, whose text encoder sees them too.
 EDIT_FAMILIES = ("flux2klein", "flux3klein", "flux3kleinbase", "qwenimage21", "h3image")
@@ -496,7 +503,7 @@ EDIT_FAMILIES = ("flux2klein", "flux3klein", "flux3kleinbase", "qwenimage21", "h
 # attention: those, and Krea 2, which was not taught to and does it by a LoRA (KREA_LOOK).
 READING_FAMILIES = EDIT_FAMILIES + ("krea2",)
 # The families whose latent has cells of 16 pixels, not 8.
-WIDE_CELLS = READING_FAMILIES + ("mossimage", "flux1", "flux1schnell", "qwenimage", "chroma", "ernie")
+WIDE_CELLS = READING_FAMILIES + ("mossimage", "flux1", "flux1schnell", "qwenimage", "chroma", "ernie", "ideogram4")
 # The families with a guidance of their own beside CFG (FluxGuidance, "Distilled CFG" in Forge): a
 # request's "guidance", or the one the model is made for.
 GUIDED = ("flux1",)
@@ -664,6 +671,8 @@ def drawing_family(name, path):
     """family_of() for a model to draw with: None for one that only edits and has the tensors of a
     family that draws (FLUX.1 Kontext, the first Qwen-Image-Edits), which its name alone says."""
     family = family_of(path)
+    if family == ideogram.FAMILY and ideogram.is_second(name):
+        return None
     return None if family in ("flux1", "qwenimage") and edit_only_of(name, tensors_of(path)) else family
 
 
@@ -5055,6 +5064,8 @@ class ComfyHost(Host):
         model = sampled_as(model, self.family(checkpoint), self._shift, self._prediction)
         if family in sampling.SKIPPED_NEGATIVE:
             model = sampling.skipped_negative_patch(model, *sampling.SKIPPED_NEGATIVE[family], helpers=self._sampling_helpers())
+        if family == ideogram.FAMILY:
+            model = ideogram.Second(lambda: self._second_of(checkpoint)).apply(model)
         model = self._mixed(model, mix)
         bare = clip
         model, (positive, negative_c) = self._worded(model, clip, prompt, negative, steps)
@@ -5070,6 +5081,22 @@ class ComfyHost(Host):
                 model = self._krea_look(model, split_loras(prompt)[1])
             positive, negative_c = self._reading(looks, bare, vae, split_loras(prompt)[0], split_loras(negative)[0], positive, negative_c, family)
         return model, vae, positive, negative_c
+
+    def _second_of(self, name):
+        # type: (str) -> Any
+        """The model without words that goes with an Ideogram 4 model, kept on that one and let go of with it."""
+        from . import gguf_models
+        import nodes
+
+        packed = [one for one in gguf_models.files() if family_of(gguf_models.path_of(one) or "") == ideogram.FAMILY] if self.gguf().installed() else []
+        file = ideogram.second_for(name, _files("diffusion_models") + packed)
+        if file is None:
+            raise RuntimeError("The model %s needs its second model, named unconditional, in the diffusion_models folder. Without it only CFG 1 works." % name)
+        words = self._loaded[1]
+        if getattr(words, "nyxd_second", (None,))[0] != file:
+            words.nyxd_second = (None,)
+            words.nyxd_second = (file, self.gguf().load(file) if file.lower().endswith(".gguf") else nodes.UNETLoader().load_unet(file, "default")[0])
+        return words.nyxd_second[1]
 
     def _worded(self, model, clip, prompt, negative, steps):
         """(the model with the LoRAs of the words on it, (positive, negative) encoded)."""
@@ -5140,7 +5167,7 @@ class ComfyHost(Host):
 
         name = self._checkpoint_for(request.get("model"))
         if self.family(name) and self.family(name) not in REGION_FAMILIES:
-            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, MiniMax H3 Image, Chroma, ERNIE-Image and Qwen-Image for now, not on %s." % name)
+            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, MiniMax H3 Image, Chroma, ERNIE-Image, Ideogram 4 and Qwen-Image for now, not on %s." % name)
         _, clip, _ = self._models(name)
         from . import lora_steps
 
@@ -5492,13 +5519,13 @@ class ComfyHost(Host):
 
         if switch is not None and (family or request["scheduler"] in SIGMA_SCHEDULES):
             raise RuntimeError("Continuing with a second checkpoint works with A1111-family checkpoints and the usual schedules.")
-        if own_schedule(family) == "flux2":
-            # FLUX.2 has a schedule of its own, set by the size of the picture: what the
-            # Flux2Scheduler node gives. A pass over an existing picture runs its last steps.
+        if own_schedule(family):
+            # FLUX.2 and Ideogram 4 have a schedule of their own, set by the size of the picture: what the
+            # Flux2Scheduler and Ideogram4Scheduler nodes give. A pass over an existing picture runs its last steps.
             import comfy.samplers
 
             ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
-            sigmas = flux2_sigmas(int(request["steps"]), steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
+            sigmas = (flux2_sigmas if own_schedule(family) == "flux2" else ideogram.sigmas)(int(request["steps"]), steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
             return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
                                                    sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                                    callback=callback, disable_pbar=quiet, seed=int(seed)))
