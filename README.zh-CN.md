@@ -293,7 +293,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 | Qwen-Image 2.1 | `Qwen-Image-2.1-Fun-Controlnet-Union…` (alibaba-pai) | 线稿、边缘、软边、涂鸦、深度、姿势、明暗 |
 | MOSS-Image | `moss_image_sft_…_control_lora` | 边缘、深度或姿势：各有一个 LoRA，一次一个，不能配合分区、蒙版或步数范围 |
 
-在 RTX 5080（16 GB）上以 1024 试过：Z-Image Turbo 9–17 秒，Anima 19–48 秒，FLUX.1 dev 20–33 秒，MOSS-Image 23–28 秒，Qwen-Image 2512（20 步）87–103 秒。边缘也会保留引导图中的文字：在 MOSS-Image 和 Qwen-Image 上，招牌仍是原来的字，而深度则由提示词决定文字。InstantX 的 Qwen-Image 文件是为初版制作的，在 2512 上几乎不起作用。
+在 RTX 5080（16 GB）上以 1024 试过：Z-Image Turbo 9–17 秒，Anima 19–48 秒，FLUX.1 dev 20–33 秒，MOSS-Image 23–28 秒，Qwen-Image 2512（20 步）87–103 秒，Qwen-Image 2.1 15–33 秒。Z-Image 和 Qwen-Image 2.1 在显存只剩 12 GB 时也能出图。边缘也会保留引导图中的文字：在 MOSS-Image 和 Qwen-Image 上，招牌仍是原来的字，而深度则由提示词决定文字。InstantX 的 Qwen-Image 文件是为初版制作的，在 2512 上几乎不起作用。
 
 Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klein、Chroma、Ming-Image 和 MiniMax H3 Image 没有人发布过 ControlNet，页面会说明这一点。MiniMax H3 的 ControlNet 是为视频模型制作的。
 
