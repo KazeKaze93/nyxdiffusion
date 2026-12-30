@@ -21,7 +21,7 @@ from .live import Frame, Live
 PART_KINDS = ("diffusion_models", "text_encoders", "vae")
 # The host's kinds of folder the optional tools' models go to (kit_folders).
 KIT_KINDS = ("colorization", "liveportrait", "ultralytics_bbox", "background_removal", "controlnet", "layer_model", "voxcpm", "speech",
-             "upscale_models", "clip_vision", "latent_upscale_models", "geometry_estimation")
+             "upscale_models", "clip_vision", "latent_upscale_models", "model_patches", "geometry_estimation")
 
 
 def inpaint_controlnet(names):
@@ -635,7 +635,12 @@ class Host(object):
 
     def control_bases(self):
         # type: () -> Dict[str, str]
-        """The base each ControlNet file is made for ("SD 1.5", "SDXL"), where it can be told."""
+        """The base each ControlNet file is made for ("SD 1.5", "SDXL", "FLUX.1"), where it can be told."""
+        return {}
+
+    def control_without(self):
+        # type: () -> Dict[str, List[str]]
+        """What of a unit's settings a ControlNet file cannot do: {file: ["mask", "steps"]}."""
         return {}
 
     def preprocess(self, image, kind, preprocessor, resolution, settings=None):

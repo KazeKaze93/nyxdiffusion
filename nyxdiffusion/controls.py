@@ -17,6 +17,7 @@ character, a style) stay as they are and go in the same pass.
 A union ControlNet (xinsir's) is told the kind of hint by UNION_OF, in the names of ComfyUI's
 control_types, which reForge has too (comfy.cldm, ldm_patched.controlnet before). Plain Python, nothing of a host.
 """
+import re
 from typing import Any, Callable, Dict, List, Optional
 
 TYPES = ("pose", "lines", "edges", "softedge", "scribble", "depth", "normal", "segmentation", "tile", "recolor", "inpaint", "qr")
@@ -44,21 +45,47 @@ MODEL_WORDS = {
 }
 UNION_WORDS = ("union", "promax")
 
+# The families of models that have ControlNets of their own, and the name those are told by
+# (model_index.control_family). The others have none: nothing
+# was published for them. That of MiniMax H3 is for the video model: on H3 Image it disturbs a picture and steers nothing.
+# Where a new unit starts for the models of a base, where its makers say otherwise than DEFAULTS. At weight 1 to the
+# end FLUX.1 keeps the lines and forgets the prompt (tried with Union Pro 2.0).
+STARTS = {"FLUX.1": {"weight": 0.7, "end": 0.8}}  # type: Dict[str, Dict[str, float]]
+FAMILY_BASES = {"anima": "Anima", "zimage": "Z-Image", "flux1": "FLUX.1", "flux1schnell": "FLUX.1", "qwenimage": "Qwen-Image",
+                "qwenimage21": "Qwen-Image 2.1", "mossimage": "MOSS-Image"}
+# The control LoRAs of MOSS-Image, which read the guide as a reference picture: told by their names, as
+# they are LoRAs like any other.
+CONTROL_LORA = re.compile(r"moss.?image.*(canny|depth|normal|pose).*control|moss.?image.*control.*(canny|depth|normal|pose)", re.I)
+# The kind of hint a union ControlNet of FLUX.1 with numbered modes is told (InstantX's and the first Union Pro).
+FLUX_MODES = {"edges": 0, "tile": 1, "depth": 2, "pose": 4, "recolor": 5}
+
 
 def is_union(name):
     # type: (str) -> bool
     return any(word in str(name).lower() for word in UNION_WORDS)
 
 
-def models_for(kind, names):
-    # type: (str, List[str]) -> List[str]
+def kinds_named(name):
+    # type: (str) -> List[str]
+    """The types a file's name says it is made for."""
+    lower = str(name).lower()
+    return [kind for kind in TYPES if any(word in lower for word in MODEL_WORDS[kind])]
+
+
+def models_for(kind, names, told=None):
+    # type: (str, List[str], Optional[Dict[str, Any]]) -> List[str]
     """Of a host's ControlNet files, those for a type: by the words of their names, and every
-    union model. A union model without ProMax has no repaint (inpaint)."""
+    union model. A union model without ProMax has no repaint (inpaint). `told`: {name: its types}
+    of the files whose header says them (those of the families)."""
     words = MODEL_WORDS.get(kind, ())
     found = []
     for name in names:
         lower = str(name).lower()
         if not name or lower == "none":
+            continue
+        if told and name in told:
+            if kind in told[name]:
+                found.append(name)
             continue
         union = is_union(lower) and UNION_OF.get(kind) is not None and (kind != "inpaint" or "promax" in lower)
         if union or any(word in lower for word in words):
@@ -135,6 +162,18 @@ def masked_control(net, mask, width, height):
     return weigh(net.copy(), mask, width, height)
 
 
+def on_tokens(weights, tokens):
+    """A mask (1, 1, height, width) at the places of a transformer's picture tokens, row by row
+    (1, tokens, 1); None when the tokens are not a picture of its shape."""
+    import torch.nn.functional as F
+
+    high, wide = weights.shape[-2:]
+    rows = int(round((tokens * high / float(wide)) ** 0.5))
+    if rows < 1 or tokens % rows:
+        return None
+    return F.interpolate(weights, size=(rows, tokens // rows), mode="bilinear").reshape(1, tokens, 1)
+
+
 def weigh(target, mask, width, height):
     """Weight a ControlNet's own control by a mask, in place (a ControlNet already in a pass's
     chain, as on reForge). The control of a ControlNet before it in the chain is left as it
@@ -145,12 +184,16 @@ def weigh(target, mask, width, height):
 
     weights = torch.from_numpy(np.asarray(mask.convert("L").resize((int(width), int(height))), dtype=np.float32) / 255.0)[None, None]
 
+    def placed(x):
+        if x is None or x.ndim not in (3, 4):
+            return x
+        if x.ndim == 4:
+            return x * F.interpolate(weights.to(x.device, x.dtype), size=tuple(x.shape[-2:]), mode="bilinear")
+        where = on_tokens(weights, x.shape[1])  # the models made of transformer blocks alone
+        return x if where is None else x * where.to(x.device, x.dtype)
+
     def weighted(control):
-        made = {}
-        for key, outputs in control.items():
-            made[key] = [None if x is None else x * F.interpolate(weights.to(x.device, x.dtype), size=tuple(x.shape[-2:]), mode="bilinear")
-                         if x.ndim == 4 else x for x in outputs]
-        return made
+        return dict((key, [placed(x) for x in outputs]) for key, outputs in control.items())
 
     merge, copy = target.control_merge, target.copy
 
@@ -160,6 +203,44 @@ def weigh(target, mask, width, height):
     target.control_merge = control_merge
     target.copy = lambda: weigh(copy(), mask, width, height)
     return target
+
+class _Weighed(object):
+    """A patch of a model's blocks that adds to the picture's tokens in place, its sum weighed by a mask."""
+
+    def __init__(self, patch, weights):
+        self.patch, self.weights = patch, weights
+
+    def __call__(self, kwargs):
+        img, high, wide = kwargs["img"], kwargs["x"].shape[-2] // 2, kwargs["x"].shape[-1] // 2
+        before = img.clone()
+        made = self.patch(kwargs)
+        import torch.nn.functional as F
+        # The picture's tokens stand first, row by row; what may follow them is padding.
+        where = F.interpolate(self.weights, size=(high, wide), mode="bilinear").reshape(1, high * wide, 1).to(img.device, img.dtype)
+        part = slice(0, high * wide)
+        img[:, part] = before[:, part] + (img[:, part] - before[:, part]) * where
+        return made
+
+    def to(self, where):
+        self.patch.to(where)
+        return self
+
+    def models(self):
+        return self.patch.models()
+
+
+def masked_patch(model, mask, width, height):
+    """Weigh by a mask (PIL, white where it acts) what the ControlNet just put on this clone of a model as a
+    patch of its blocks adds (Z-Image's, DiffSynth's for Qwen-Image)."""
+    import numpy as np
+    import torch
+
+    weights = torch.from_numpy(np.asarray(mask.convert("L").resize((int(width), int(height))), dtype=np.float32) / 255.0)[None, None]
+    patches = model.model_options["transformer_options"]["patches"]
+    for name in ("noise_refiner", "double_block"):
+        if patches.get(name) and not isinstance(patches[name][-1], _Weighed) and hasattr(patches[name][-1], "model_patch"):
+            patches[name] = patches[name][:-1] + [_Weighed(patches[name][-1], weights)]
+
 
 def union_kind(units):
     # type: (List[Dict[str, Any]]) -> Optional[str]

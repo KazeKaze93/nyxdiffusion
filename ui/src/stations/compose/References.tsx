@@ -9,7 +9,8 @@ import { KitOffer } from '@/components/KitInstall'
 import { DeleteReference } from '@/components/DeleteReference'
 import { BoxOf, FaceChoice } from '@/components/FaceChoice'
 import { PicturePicker, PictureSources, useDroppedPictures, usePastedPictures, usePictureIntake } from '@/components/PicturePicker'
-import { GOING_ON, familyOf, useStore } from '@/store'
+import { GOING_ON, controlBaseOf, familyOf, useStore } from '@/store'
+import { canControl, kindsFor } from '@/lib/controls'
 import type { RefKind } from '@/types'
 
 import { OpenverseDialog, Attribution } from './OpenverseDialog'
@@ -246,8 +247,7 @@ export function ChosenReferences() {
   const cards = useStore((state) => state.refCards)
   const ways = useStore((state) => state.refWays)
   // Where the host has pose guides, a Pose reference is the quick way and a guide the full one.
-  // Not with a model of a family of its own (Anima and the other DiT models): those have no guides.
-  const poseGuides = useStore((state) => !!state.options?.controls?.types.pose && !familyOf(state))
+  const poseGuides = useStore((state) => canControl(familyOf(state), state.options?.controls) && kindsFor(controlBaseOf(state), state.options?.controls).includes('pose'))
   const regions = useStore((state) => !!state.request?.regions)
   // An Anima model follows the outline of the picture, not a skeleton.
   const anima = useStore((state) => familyOf(state) === 'anima')
