@@ -1,7 +1,7 @@
 import { Select } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { shortName } from '@/lib/loras'
-import { modelOf, useStore } from '@/store'
+import { lackedParts, modelOf, useStore } from '@/store'
 import type { CheckpointDefaults } from '@/types'
 
 /* A model no family here is of, which ComfyUI's core knows (nyxdiffusion/others.py): what works with it,
@@ -15,6 +15,7 @@ const WHAT: Record<string, string> = {
   'an upscaler': t('enlarges pictures'),
   'an inpainting model': t('only paints into a picture'),
   'a model that edits a picture': t('only edits a picture'),
+  'a model that draws in layers': t('draws in layers'),
   'a refiner': t('only refines a picture'),
   'a sound model': t('makes sound'),
   'a 3D model': t('makes 3D models'),
@@ -42,13 +43,13 @@ export function OtherModelPart() {
   const byItself = (part: string, names: string) => (inFile(part) ? t('The one in the file') : names ? t('Found: {0}', names) : t('None found'))
   const files = (options.textEncoders ?? []).map((name) => ({ value: name, label: name }))
   const rows = Math.min(MOST_ENCODERS, chosen.length + 1)
-  const lacks = [!inFile('clip') && !found.length ? t('a text encoder') : '', !inFile('vae') && !about.vae ? 'VAE' : ''].filter(Boolean)
+  const lacks = lackedParts(about)
   return (
     <div data-other-model className="flex flex-col gap-1.5">
       <p className="text-xs leading-snug text-muted-foreground">
         {t('ComfyUI knows this model as {0}, but it was not tried here. It makes pictures from a prompt, and Hires fix goes over them. The other tools are off. Its settings are a careful start: correct them and keep them below.', about.called)}
       </p>
-      {lacks.length > 0 && <p role="alert" className="text-xs leading-snug text-warning">{t('It lacks {0}. Put the file into its folder, or choose one here.', lacks.join(', '))}</p>}
+      {lacks && <p role="alert" className="text-xs leading-snug text-warning">{t('It lacks {0}. Put the file into its folder, or choose one here.', lacks)}</p>}
       {Array.from({ length: rows }, (_, index) => (
         <label key={index} className="flex min-w-0 flex-col gap-1">
           <span className="text-xs text-muted-foreground">{index ? t('Text encoder {0}', index + 1) : t('Text encoder')}</span>

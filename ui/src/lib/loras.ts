@@ -161,7 +161,7 @@ const FAMILY_BASES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image'
 /** What the model of the next sheet is made for: its base (SDXL, Anima...) and its line. */
 export function madeFor(options: Options | null, model: string, checkpoints: ModelEntry[]): { base: string; line: string } {
   const family = options?.modelDefaults?.[model]?.family
-  if (family) return { base: FAMILY_BASES[family] ?? family, line: '' }
+  if (family && family !== 'other') return { base: FAMILY_BASES[family] ?? family, line: '' } // of one only the core knows the index says it
   const entry = entryOfCheckpoint(model, checkpoints)
   return { base: entry?.base ?? '', line: options?.checkpointLines?.[model] ?? '' }
 }

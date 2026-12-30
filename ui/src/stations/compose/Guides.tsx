@@ -86,7 +86,7 @@ function lineOf(guide: Guide, modes: number, steps: number, ranged: boolean) {
 
 /** Why a family of models has no ControlNet here at all. */
 const noneFor = (family: string) =>
-  family === 'krea2' ? t('No ControlNet was published for Krea 2. A pose can be followed through Reference images.') : t('No ControlNet was published for {0}.', familyName(family))
+  family === 'other' ? t('ControlNet was not tried with this model.') : family === 'krea2' ? t('No ControlNet was published for Krea 2. A pose can be followed through Reference images.') : t('No ControlNet was published for {0}.', familyName(family))
 
 /** The `Guides` block of the request panel: a compact row for each guide; a click opens one. */
 export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: number | null; onOpen: (index: number) => void; onClose: () => void; onAdd: () => void; onRemove: (index: number) => void }) {
@@ -109,7 +109,7 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: 
         count={`${guides.length}/${most}`}
         action={t('Add a ControlNet')}
         // One word in the row; the sentence only while a ControlNet chosen before is left out.
-        note={offered ? undefined : published ? t('no models for it') : t('not with {0}', familyName(family))}
+        note={offered ? undefined : published ? t('no models for it') : family === 'other' ? t('not with this model') : t('not with {0}', familyName(family))}
         why={
           !offered
             ? family

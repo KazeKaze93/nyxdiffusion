@@ -43,6 +43,7 @@ class RunsHere(unittest.TestCase):
         own.update(mesh.FAMILIES)
         self.assertEqual({one["family"] for one in TABLE if one.get("family")}, set(own))
         for one in TABLE:
+            self.assertFalse(one.get("family") and one.get("core"), one["name"])
             if not one.get("family"):
                 self.assertNotIn("needs", one)
                 continue
@@ -98,8 +99,9 @@ class RunsHere(unittest.TestCase):
             (inside, "checkpoints", ("diffusion_models", True, "")),
             (dict(inside, **dict((one, [1]) for one in whole)), "diffusion_models", ("checkpoints", True, "")),
             (dict(flux, **{"distilled_guidance_layer.in_proj.weight": [5120, 64]}), "checkpoints", ("diffusion_models", True, "")),
-            ({"double_blocks.0.img_attn.qkv.weight": [1], "distilled_guidance_layer.in_proj.weight": [5120, 64], "nerf_blocks.0.norm.scale": [64], "txt_in.weight": [3072, 4096]}, "diffusion_models", ("diffusion_models", False, "Chroma1-Radiance")),
+            ({"double_blocks.0.img_attn.qkv.weight": [1], "distilled_guidance_layer.in_proj.weight": [5120, 64], "nerf_blocks.0.norm.scale": [64], "txt_in.weight": [3072, 4096]}, "diffusion_models", ("diffusion_models", None, "")),
             ({"double_stream_modulation_img.lin.weight": [1, 1], "txt_in.weight": [6144, 15360]}, "diffusion_models", ("diffusion_models", False, "FLUX.2 dev")),
+            (["cap_embedder.1.weight", "noise_refiner.0.attention.k_norm.weight"], "checkpoints", ("diffusion_models", None, "")),  # the core draws with it
             ({"double_stream_modulation_img.lin.weight": [1, 1], "txt_in.weight": [3072, 7680]}, "checkpoints", ("diffusion_models", True, "")),
             (["model.diffusion_model.input_blocks.0.0.weight"] + whole, "diffusion_models", ("checkpoints", True, "")),
             (["lora_unet_x.lora_down.weight", "lora_unet_x.lora_up.weight"], "checkpoints", ("loras", None, "")),

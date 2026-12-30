@@ -26,6 +26,8 @@ NOT_HERE = [
     ("Lumina 2", ("cap_embedder.1.weight", "noise_refiner.0.attention.k_norm.weight"), ()),
     ("Qwen-Image-Layered", ("txt_norm.weight", "img_in.weight", "time_text_embed.addition_t_embedding.weight"), ()),
 ]
+# Those of them ComfyUI's core draws with and this program was not tried with: neither "runs" nor "does not run".
+CORE_DRAWS = ("Chroma1-Radiance", "Stable Diffusion 3", "AuraFlow", "HunyuanDiT", "HiDream", "OmniGen2", "Lumina 2")
 # Text encoders and VAEs by themselves: only the plainest signs of each.
 ENCODERS = ("encoder.block.0.layer.0.SelfAttention.k.weight", "model.layers.0.self_attn.q_proj.weight", "text_model.encoder.layers.0.self_attn.k_proj.weight")
 # The parts that make a checkpoint of a diffusion model.
@@ -97,7 +99,7 @@ def what(path, kind=""):
         return found("checkpoints", True if _ends(names, "input_blocks.0.0.weight") else None)
     for called, has, lacks in NOT_HERE:
         if all(_ends(names, one) for one in has) and not any(_ends(names, one) for one in lacks):
-            return found("diffusion_models", False, called)
+            return found("diffusion_models", None if called in CORE_DRAWS else False, "" if called in CORE_DRAWS else called)
     if kind in ("checkpoints", "diffusion_models") and not any("diffusion_model" in name for name in names):
         if any(one in header for one in ENCODERS):
             return found("text_encoders")

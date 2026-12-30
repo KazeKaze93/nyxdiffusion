@@ -197,6 +197,8 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
       if (now?.regions?.map === map) useStore.setState({ request: { ...now } })
     })
   }, [map])
+  const family = useStore(familyOf)
+  const never = !!family && !DIT.has(family)
   if (!regions) {
     const blocked = otherRefs(refs) || goingOn
     return (
@@ -206,10 +208,11 @@ export function RegionsBlock({ open, onOpen, onClose }: { open: boolean; onOpen:
           label={t('Regional Prompter')}
           count={t('off')}
           action={t('Open Regional Prompter')}
-          why={blocked ? (goingOn ? GOING_ON : t('Regions work only with a Pose reference. Remove the other references first.')) : undefined}
+          note={never ? t('not with this model') : undefined}
+          why={never ? t('Regional Prompter does not work with this model.') : blocked ? (goingOn ? GOING_ON : t('Regions work only with a Pose reference. Remove the other references first.')) : undefined}
           onClick={onOpen}
         />
-        {blocked && (
+        {blocked && !never && (
           <p className="text-xs leading-snug text-muted-foreground">
             {goingOn ? GOING_ON : t('Regions work only with a Pose reference. Remove the other references first.')}
           </p>

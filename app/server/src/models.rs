@@ -822,6 +822,8 @@ pub fn notes(data: &Path) -> Map<String, Value> {
 
 /// The most text encoders a model reads its prompt with (HiDream has four).
 const MOST_ENCODERS: usize = 4;
+/// A file with the folders it is in: a name cut short is another file.
+const MOST_FILE: usize = 500;
 const FIELDS: [&str; 5] = ["favourite", "weight", "triggers", "note", "defaults"];
 const WEIGHT: (f64, f64) = (-2.0, 2.0);
 const MOST_TRIGGERS: usize = 50;
@@ -862,12 +864,12 @@ fn clean_defaults(given: Option<&Value>) -> Map<String, Value> {
     for key in ["sampler", "scheduler", "upscaler", "vae"] {
         if let Some(Value::String(text)) = given.get(key) {
             if !py::strip(text).is_empty() {
-                made.insert(key.into(), json!(cut(py::strip(text), MOST_NAME)));
+                made.insert(key.into(), json!(cut(py::strip(text), if key == "vae" { MOST_FILE } else { MOST_NAME })));
             }
         }
     }
     // The parts of a model only ComfyUI's core knows, where they were chosen by hand.
-    let encoders: Vec<String> = given.get("encoders").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(|name| cut(py::strip(name), MOST_NAME)).filter(|name| !name.is_empty()).take(MOST_ENCODERS).collect();
+    let encoders: Vec<String> = given.get("encoders").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(|name| cut(py::strip(name), MOST_FILE)).filter(|name| !name.is_empty()).take(MOST_ENCODERS).collect();
     if !encoders.is_empty() {
         made.insert("encoders".into(), json!(encoders));
     }

@@ -127,6 +127,8 @@ def told(path, header=None):
             if not what and int(getattr(latent, "latent_dimensions", 2)) == 1:
                 what = "a sound model"
         file = os.path.basename(path).lower()
+        if any(one.endswith("time_text_embed.addition_t_embedding.weight") for one in found):
+            what = "a model that draws in layers"  # Qwen-Image-Layered: the core calls it Qwen-Image
         what = what or next((said for word, said in NAMED if word in file), "")
         return {"called": name, "what": what, "reader": _reader(config), "latent": type(latent).__name__,
                 "widths": widths(found), "channels": int(getattr(latent, "latent_channels", 4) or 4), "pixels": int(getattr(latent, "spacial_downscale_ratio", 8) or 8) == 1}

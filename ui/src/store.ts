@@ -1,4 +1,4 @@
-import type { Box, Outfit } from '@/types'
+import type { Box, OtherModel, Outfit } from '@/types'
 import { create } from 'zustand'
 
 import { api } from './api'
@@ -755,6 +755,7 @@ export const sendable = (state: Pick<State, 'request' | 'options'>, request: She
   const { loras: _loras, pieces: _pieces, ...rest } = request
   let sent: SheetRequest = rest
   if (family && sent.controls?.length && !canControl(family, state.options?.controls)) sent = { ...sent, controls: [] }
+  if (family === 'other' && sent.sampling) sent = { ...sent, sampling: undefined } // none is offered with it
   if (sent.regions) sent = { ...sent, regions: regionsToSend(sent.regions, family) }
   return sent
 }
@@ -871,9 +872,17 @@ export function batchBlock(state: Pick<State, 'request' | 'options' | 'turbo'>):
 export const mixBlock = (state: Pick<State, 'request' | 'options'>) =>
   familyOf(state) ? t('Works only with SDXL-family checkpoints.') : ''
 
+/** The parts a model only ComfyUI's core knows has neither in its file nor found or chosen beside it, in words. */
+export const lackedParts = (about: OtherModel | undefined) =>
+  !about || about.what
+    ? ''
+    : [!about.inside?.includes('clip') && !about.encoders?.length ? t('a text encoder') : '', !about.inside?.includes('vae') && !about.vae ? 'VAE' : ''].filter(Boolean).join(', ')
+
 /** Why the request cannot be made as it is, in one line; '' when it can. */
 export function requestBlock(state: Pick<State, 'request' | 'options'> & { models?: State['models'] }): string {
   const request = state.request
+  const lacks = lackedParts(state.options?.otherModels?.[modelOf(state)])
+  if (lacks) return t('This model lacks {0}: see under it in Generation settings.', lacks)
   const misfit = canControl(familyOf(state), state.options?.controls) ? basesBlock(request?.controls, controlBaseOf(state), state.options?.controls) : ''
   if (misfit) return misfit
   const regions = regionsBlock(request, familyOf(state))
@@ -2863,7 +2872,7 @@ ${one.name}`, one])) } }))
       if (family) {
         const { family: name, guidance: _own, ...rest } = family // its guidance stays the field's empty one
         values = rest
-        source = t('{0}’s settings', familyName(name))
+        source = t('{0}’s settings', name === 'other' ? shortName(next) : familyName(name))
       } else if (before) {
         const { steps, cfg, sampler, scheduler, width, height } = options.defaults
         values = { steps, cfg, sampler, scheduler, width, height }
