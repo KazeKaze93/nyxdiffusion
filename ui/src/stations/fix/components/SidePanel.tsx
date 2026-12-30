@@ -471,7 +471,7 @@ function LookSection({ only }: { only: 'draft' | 'strength' }) {
         <SliderField label={t('Outline')} hint={t('A drawn line around the fingers, in pixels: for anime and other line art. 0 for none.')} value={look.outline} min={0} max={6} step={0.25} format={(v) => (v ? `${v} px` : t('none'))} onChange={(outline) => setLook({ outline })} />
         <SliderField label={t('Roundness')} value={look.shading} min={0} max={1} step={0.05} format={pct} onChange={(shading) => setLook({ shading })} />
         <SliderField label={t('Surface light')} hint={t('How much of the hand\'s own light and shadow shows on the drawn fingers.')} value={look.surface} min={0} max={1} step={0.05} format={pct} onChange={(surface) => setLook({ surface })} />
-        <SliderField label={t('Crease depth')} hint={t('How dark the Split crease is.')} value={look.depth} min={0} max={1} step={0.05} format={pct} onChange={(depth) => setLook({ depth })} />
+        <SliderField label={t('Crease depth')} hint={t('How dark the crease between the fingers is.')} value={look.depth} min={0} max={1} step={0.05} format={pct} onChange={(depth) => setLook({ depth })} />
         <SliderField label={t('Lashes')} hint={t('Width of the lash line of a drawn eye, in iris radii. 0 for none.')} value={look.lash} min={0} max={0.6} step={0.02} format={(v) => (v ? v.toFixed(2) : t('none'))} onChange={(lash) => setLook({ lash })} />
       </Section>
       )}
@@ -479,7 +479,7 @@ function LookSection({ only }: { only: 'draft' | 'strength' }) {
       <Section title={t('Strength')} defaultOpen={false}>
         <SliderField label={t('Drawn fingers')} hint={t('Low keeps the count and place you drew; high lets the model redraw more.')} value={levels.drawn} min={0.1} max={0.9} step={0.05} format={pct} onChange={(drawn) => setLevels({ drawn })} />
         <SliderField label={t('Erased place')} hint={t('High, so the shape of what was erased does not come back.')} value={levels.erased} min={0.3} max={1} step={0.05} format={pct} onChange={(erased) => setLevels({ erased })} />
-        <SliderField label={t('Split')} value={levels.split} min={0.1} max={0.9} step={0.05} format={pct} onChange={(split) => setLevels({ split })} />
+        <SliderField label={t('Separate fingers')} value={levels.split} min={0.1} max={0.9} step={0.05} format={pct} onChange={(split) => setLevels({ split })} />
         <SliderField label={t('Copy')} value={levels.copy} min={0.1} max={0.9} step={0.05} format={pct} onChange={(copy) => setLevels({ copy })} />
         <SliderField label={t('Eyes')} hint={t('Low keeps the drawn eye\'s shape and gaze.')} value={levels.eye} min={0.1} max={0.9} step={0.05} format={pct} onChange={(eye) => setLevels({ eye })} />
         <SliderField label={t('Teeth')} value={levels.teeth} min={0.1} max={0.9} step={0.05} format={pct} onChange={(teeth) => setLevels({ teeth })} />

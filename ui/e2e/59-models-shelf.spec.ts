@@ -77,7 +77,7 @@ test('the description keeps its paragraphs, lists and links, runs nothing, and n
   expect(await tall()).toBeGreaterThan(before * 2)
   const wide = () => page.evaluate(`[...document.querySelectorAll('aside[aria-label="The chosen model"], aside[aria-label="The chosen model"] *')].filter((one) => one.clientWidth && one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).overflowX !== 'hidden' && getComputedStyle(one).display !== 'inline').map((one) => one.outerHTML.slice(0, 300) + one.scrollWidth + '>' + one.clientWidth)`)
   expect(await wide()).toEqual([])
-  await box.getByRole('button', { name: 'Less', exact: true }).click()
+  await box.getByRole('button', { name: 'Show less', exact: true }).click()
   expect(await tall()).toBe(before)
   // The main button is in sight whatever the length.
   await more.click()

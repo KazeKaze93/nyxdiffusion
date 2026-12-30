@@ -663,12 +663,12 @@ function CaptionMenu({ fields, onChange }: { fields: CaptionField[] | null; onCh
     <Popover.Root>
       <Popover.Trigger asChild>
         <button type="button" className={PRESSED} title={t('What is said under each picture')}>
-          {t('Caption')}
+          {t('Thumbnail details')}
           <ChevronDown className="size-3.5" aria-hidden />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={4} role="menu" aria-label={t('Caption')} className={cn(PANEL, 'w-[240px] p-1.5')}>
+        <Popover.Content align="end" sideOffset={4} role="menu" aria-label={t('Thumbnail details')} className={cn(PANEL, 'w-[240px] p-1.5')}>
           {row(t('Automatic'), fields === null, () => onChange(null), t('What tells a picture apart: the values of a plot, else the seed, the checkpoint and the time'))}
           <div className="my-1 h-px bg-border" />
           {CAPTION_FIELDS.map(({ value, label }) =>
