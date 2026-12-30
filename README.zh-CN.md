@@ -64,7 +64,7 @@
 | **修复** | 十五个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、局部重绘、修饰、扩图、图生图、用文字说明修改、重新打光、上色、LivePortrait、色彩与影调、裁剪、动态、图钉变形和像素画。也可以在 Photoshop、Krita 或 GIMP 中打开，每次保存都会作为新版本回来。 |
 | **前后对比** | 图片的任一旧版本可与最新版并排，或放在同一条分割线下。 |
 | **文字** | 对话气泡、说明文字、拟声词和整页漫画，不需要模型（[sd-comic-lettering](https://github.com/KazeKaze93/sd-comic-lettering)）。 |
-| **视频** | 文生视频、图生视频、首尾帧、关键帧、会说话的图片、取自另一段视频的动作：MiniMax H3、Wan 2.1 和 2.2、Wan Animate 2、LTX-Video、带声音的 LTX-2.5。放大、插帧、循环、剪辑、导出到 Wallpaper Engine。 |
+| **视频** | 文生视频、图生视频、首尾帧、关键帧、会说话的图片、取自另一段视频的动作：MiniMax H3、Wan 2.1 和 2.2、Wan Animate 2、LTX-Video、带声音的 LTX-2.3 和 2.5。放大、插帧、循环、剪辑、导出到 Wallpaper Engine。 |
 | **音频** | 由文字生成声音和歌曲：Stable Audio Open、ACE-Step 1.5、ACE Music V1 Flash。用现成的声音或录音中的声音朗读：VoxCPM2、Qwen3-TTS、OmniVoice、Supertonic 3 等。 |
 | **3D** | 由一张图片生成物体模型：Hunyuan 3D 2.1 和 TRELLIS.2，保存为 `.glb`。 |
 | **X/Y/Z plot** | 同一种子上最多三个轴：以表格显示、一起缩放、带标题存为一张 PNG。 |
@@ -420,8 +420,9 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 | Wan 2.2 S2V（14B） | `diffusion_models` 中的 `wan2.2_s2v_14B_...` | `umt5_xxl...`；`wan_2.1_vae`；`audio_encoders` 中的 `wav2vec2_large_english` | 由声音带动图片（必须选 `Voice`）；每秒 16 帧，视频与声音等长，每段 77 帧；20 步，CFG 6，配合 lightx2v 的 Wan 2.2 t2v LoRA（文件名含 `lightx2v`、`t2v` 和 `high_noise`）为 4 步、CFG 1 |
 | LTX-Video 0.9.x | `checkpoints` 中的 `ltx-video-2b-...`，VAE 在文件内 | `t5xxl...` | 由文字或首帧图片生成；每秒 24 帧；30 步，CFG 3 |
 | LTX-2.5（22B，distilled） | `diffusion_models` 中的 `ltx-2.5-22b-distilled...` | `gemma4-12b-with-proj-ltx...`; `ltx-2.5-video-vae`, `ltx-2.5-audio-vae`; `ltx-2.5-latent-spatial`（在 `latent_upscale_models` 中） | 带声音和语音；由文字、首帧、尾帧或首尾帧生成；每秒 24 帧；两边均为 64 的倍数；步数固定：半尺寸 8 步加全尺寸 3 步，有尾帧时全尺寸 8 步；不使用 CFG，因此没有反向提示词 |
+| LTX-2.3（22B） | `diffusion_models` 中的 `ltx-2.3-22b-distilled...`；或同一文件夹中的 `ltx-2.3-22b-dev...`，并在 `loras` 中放入蒸馏 LoRA（`ltx-2.3-22b-distilled-lora...`），以一半强度使用；或 `checkpoints` 中 Lightricks 的完整 checkpoint（两者均可） | `gemma_3_12b...`；`text_encoders` 中的 `ltx-2.3_text_projection...`，`vae` 中的 `LTX23_video_vae...` 和 `LTX23_audio_vae...`（完整 checkpoint 已包含这三个）；`latent_upscale_models` 中的 `ltx-2.3-spatial-upscaler-x2...` | 与 LTX-2.5 相同：带声音和语音，由文字、首帧、尾帧或首尾帧生成；尺寸和步数相同 |
 
-- 系列由文件头判断，而不是文件名；Wan 2.2 14B 的两个文件除外，因为它们的文件头相同。配套文件按名称中的片段查找。缺少另一半时会说明缺哪个文件。Wan 2.2 14B 可在 `设置` › `可选模型` 中下载，文生视频和图生视频各约 35 GB；LTX-2.5 也可下载，40 GB：需先在模型页面接受许可协议，Hugging Face 才会凭您的令牌提供文件。其他系列需自行放入。
+- 系列由文件头判断，而不是文件名；Wan 2.2 14B 的两个文件除外，因为它们的文件头相同。配套文件按名称中的片段查找。缺少另一半时会说明缺哪个文件。Wan 2.2 14B 可在 `设置` › `可选模型` 中下载，文生视频和图生视频各约 35 GB；LTX-2.3 也可下载，36 GB；LTX-2.5 为 40 GB：需先在 LTX-2.5 的模型页面接受许可协议，Hugging Face 才会凭您的令牌提供文件。其他系列需自行放入。
 - 提示词下方的 `+ LoRA` 可将您自己的 LoRA 用于视频模型，方式与生成图片时相同：同样的模型架、带权重和触发词的标签，以及提示词中的 `<lora:名称:权重>`。为所选模型制作的排在前面，其余的折叠。Wan 2.2 14B 的双文件 LoRA 按名称识别（`high_noise` / `low_noise`、`High` / `Low`、`HN` / `LN`、`H` / `L`）：选择其中一个，另一个会以相同权重应用于它的半边；只有一个文件时，仅对应的半边使用它；名称未注明半边的则应用于两个半边。视频中每个 LoRA 只有一个权重，范围 -10 到 10，不支持按步数或按模块设置。与模型任何层都不匹配的 LoRA 会使任务停止并显示其名称；部分匹配时会说明匹配了多少层。所有系列都支持 LoRA；已用 MiniMax H3 实际生成过视频；其他系列仅验证了 LoRA 的读取，未生成视频。
 - 模式由素材位决定：没有图片就是文生视频；`首帧` 是图生视频；模型支持时还有 `尾帧`、`添加关键帧`、`语音` 或 `动作来自` 另一段视频。按钮会说明将生成什么。然后是提示词、分辨率、1 到 15 秒、种子，以及磁盘上有加速 LoRA 时的快速步数。
 - 大舞台播放所选视频，旁边是它的各个版本。`用完整步数生成` 用同一种子和全部步数重做草稿。`从结尾继续生成` 从最后一帧开始下一段，`与它接续的视频合并` 把一串连成一段，`在「修复」中打开此帧` 把这一帧变成图片。可保存为 MP4、WebM 或 GIF。
@@ -599,7 +600,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 - 这里不能编辑样式包。
 - 参考图：没有风格参考；单独参考面部仅限 FLUX.2 klein、Qwen-Image 2.1 和 Krea 2；Z-Image、FLUX.1、Qwen-Image 和 MOSS-Image 不支持，Qwen-Image 也没有 ControlNet；MiniMax H3 Image 不支持姿势，用它扩展画面时接缝明显；Krea 2 使用姿势时不能同时使用区域和其他参考图；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
 - 不组装以下模型：FLUX.2 dev、FLUX.1 的 Fill、Canny、Depth 和 Redux、Lumina Image 2.0、Qwen-Image-Layered。它们不会被列出。
-- 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 14B、5B 和 S2V、Wan Animate 2、LTX-Video 0.9.x 以及 LTX-2.5 distilled；不支持 LTX-2、完整版 LTX-2.5（dev）、HunyuanVideo、Wan VACE、Wan Fun 和 AnimateDiff。视频放大仅支持 SeedVR2 和 RelayVSR。
+- 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 14B、5B 和 S2V、Wan Animate 2、LTX-Video 0.9.x、LTX-2.3 以及 LTX-2.5 distilled；不支持 LTX-2（19B）、完整版 LTX-2.5（dev）、HunyuanVideo、Wan VACE、Wan Fun 和 AnimateDiff。视频放大仅支持 SeedVR2 和 RelayVSR。
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
 - 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.1 dev、schnell 和 Krea dev（fp8，16 GB 上 1024 尺寸每张约 19、6 和 17 秒；schnell 的 Q8_0 GGUF 也能出图；bf16 文件未试过）、FLUX.2 klein 4B 与 9B、Qwen-Image 和 Qwen-Image 2512（fp8，16 GB 上 1328 尺寸：20 步每张约 65 秒，2512 的 50 步约 4 分钟，配 Lightning LoRA 的 4 步约 15 至 20 秒；2512 的 Q4_K_S GGUF 也能出图；bf16 和蒸馏文件未试过）、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw 未试过）、MOSS-Image SFT（int8：16 GB 上 1024 尺寸每张约 13 秒，第一张含加载约 30 秒；Q8_0 GGUF 也能出图；Base int8 每张约 11 秒；Turbo 文件未试过）、MiniMax H3 Image（w4a8：16 GB 上 1024 尺寸每张约 5 秒，2048 尺寸 8 至 10 秒，第一张约 25 秒；Q2_K GGUF 在 1024 尺寸每张 10 秒，2048 尺寸 21 秒，显卡只剩 8 GB 可用时速度和像素都不变；其他文件未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
