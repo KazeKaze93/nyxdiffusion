@@ -1102,6 +1102,7 @@
  "The model pass runs in AUTOMATIC1111, Forge and reForge. In ComfyUI, feed the node's image and mask outputs to an inpainting pass.",
  "The model that draws: its look, what it knows and which words it understands.",
  "The model {0} cannot use a reference for {1}: remove it.",
+ "The model {0} could not draw with the text encoder {1} and the VAE {2}: one of them does not fit it. Choose another under the model (ComfyUI: {3}).",
  "The model {0} is a GGUF one: it needs the GGUF loader, installed from the form.",
  "The model {0} is a {1} model: such models are not supported yet.",
  "The model {0} is not on disk any more.",

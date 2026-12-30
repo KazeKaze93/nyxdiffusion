@@ -4659,16 +4659,18 @@ class ComfyHost(Host):
             if not kind and not any(others.wide_enough(about, one) for one in paths):
                 raise RuntimeError("The text encoder %s does not fit the model %s: ComfyUI reads its prompt with \"%s\". Choose another one under the model."
                                    % (" + ".join(encoders), name, about["reader"]))
-            clip = comfy.sd.load_clip(ckpt_paths=paths, embedding_directory=folder_paths.get_folder_paths("embeddings"),
-                                      clip_type=comfy.sd.CLIPType[kind or "STABLE_DIFFUSION"])
         if not own_vae:
             if not vae_file:
                 raise RuntimeError("No VAE for %s was found: its latent is of the kind \"%s\". Put that VAE into the vae folder, or choose one under the model."
                                    % (name, about["latent"]))
             channels = others.vae_channels(folder_paths.get_full_path("vae", vae_file) or "")
-            if channels and channels not in (about["channels"], about["channels"] // 4):  # FLUX.2's are packed by four
+            if channels and channels != about["channels"] and (channels, about["channels"]) != (32, 128):  # FLUX.2's are packed by four
                 raise RuntimeError("The VAE %s does not fit the model %s: its latent has %d channels, the model's %d. Choose another one under the model."
                                    % (vae_file, name, channels, about["channels"]))
+        if not own_clip:
+            clip = comfy.sd.load_clip(ckpt_paths=paths, embedding_directory=folder_paths.get_folder_paths("embeddings"),
+                                      clip_type=comfy.sd.CLIPType[kind or "STABLE_DIFFUSION"])
+        if not own_vae:
             vae = nodes.VAELoader().load_vae(vae_file)[0]
         if whole:
             model, inner, inner_vae = comfy.sd.load_checkpoint_guess_config(path, output_vae=own_vae, output_clip=own_clip,
@@ -6286,7 +6288,7 @@ class ComfyHost(Host):
         if about is None or name in text:
             return
         encoders, _, vae = self._parts_beside(name, about)
-        raise RuntimeError("The model %s could not draw with the text encoder %s and the VAE %s: one of them does not fit it. Choose another under the model. ComfyUI said: %s"
+        raise RuntimeError("The model %s could not draw with the text encoder %s and the VAE %s: one of them does not fit it. Choose another under the model (ComfyUI: %s)."
                             % (name, " + ".join(encoders) or "of the file", vae or "of the file", text.strip().split("\n")[0][:300])) from error
 
     def can_stop_early(self):
