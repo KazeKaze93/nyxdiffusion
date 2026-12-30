@@ -196,6 +196,10 @@ class RegionsTest(unittest.TestCase):
         self.assertEqual(of(ratios=[1, 1], prompts=["a", "b"]), [[30, 15, 970, 485], [30, 515, 970, 985]])
         self.assertEqual(of(ratios=[1, 1], across=False, prompts=["a", "b"]), [[15, 30, 485, 970], [515, 30, 985, 970]])
         self.assertEqual(of(layout="grid", ratios=[0.5, 0.5], prompts=["a"] * 4)[3], [515, 515, 985, 985])
+        row = ideogram.boxes(regions.hard_masks(dict(ratios=[1, 1, 1], prompts=["a", "b", "c"]), 120, 50))
+        self.assertEqual(row, [[30, 0, 970, 373], [30, 293, 970, 707], [30, 627, 970, 1000]], "three in a row reach into one another: no panels")
+        column = ideogram.boxes(regions.hard_masks(dict(ratios=[1, 1, 1], across=False, prompts=["a", "b", "c"]), 50, 120))
+        self.assertEqual(column, [[box[1], box[0], box[3], box[2]] for box in row])
         import torch
 
         self.assertEqual(ideogram.boxes(torch.zeros(1, 10, 10, dtype=torch.bool)), [[30, 30, 970, 970]], "nowhere: the whole frame")

@@ -167,21 +167,31 @@ def bare(text):
 # Of a region, left free on each side of its box. Boxes that touch split the picture into panels, and with 0.08 there
 # were frames round them and people twice: tried on two seeds and a grid of four.
 MARGIN = 0.03
+# Three and more in a row with free space between them come out as so many framed panels, whatever the words say:
+# there the boxes reach into one another by this share of a region.
+REACH = 0.12
 
 
 def boxes(shapes):
     # type: (Any) -> List[List[int]]
     """The box of each region, as captions give one: top, left, bottom, right in thousandths of the frame. `shapes`:
     a tensor (regions, height, width), true where the region is. One that is nowhere has the whole frame."""
-    found = []
+    found, spans = [], []
     for shape in shapes:
         sides = []
         for along in (shape.any(1), shape.any(0)):
             places = along.nonzero().flatten().tolist() or [0, len(along) - 1]
             first, last = places[0] / float(len(along)), (places[-1] + 1) / float(len(along))
-            free = (last - first) * MARGIN
-            sides.append((int(round((first + free) * 1000)), int(round((last - free) * 1000))))
-        found.append([sides[0][0], sides[1][0], sides[0][1], sides[1][1]])
+            sides.append((first, last))
+        spans.append(sides)
+    for sides in spans:
+        box = []
+        for axis in (0, 1):
+            first, last = sides[axis]
+            row = sum(1 for other in spans if other[1 - axis] == sides[1 - axis]) > 2 and last - first < 1
+            free = (last - first) * (-REACH if row else MARGIN)
+            box.append((max(0, int(round((first + free) * 1000))), min(1000, int(round((last - free) * 1000)))))
+        found.append([box[0][0], box[1][0], box[0][1], box[1][1]])
     return found
 
 
