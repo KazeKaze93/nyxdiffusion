@@ -1199,7 +1199,9 @@ def sampled_as(model, family, shift, prediction):
     elif shift and family in SHIFTS:
         from comfy_extras import nodes_model_advanced
 
-        model = nodes_model_advanced.ModelSamplingAuraFlow().patch_aura(model, float(shift))[0]
+        # ERNIE-Image counts its time to 1000 (ModelSamplingSD3), the others to 1: the wrong one gives noise.
+        model = nodes_model_advanced.ModelSamplingSD3().patch(model, float(shift))[0] if family == "ernie" \
+            else nodes_model_advanced.ModelSamplingAuraFlow().patch_aura(model, float(shift))[0]
     if prediction in PREDICTIONS and not family:
         from comfy_extras import nodes_model_advanced
 

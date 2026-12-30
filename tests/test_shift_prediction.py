@@ -72,6 +72,11 @@ class SampledAsTest(unittest.TestCase):
                 test.done.append(("aura", model, shift))
                 return (model + "+aura",)
 
+        class ModelSamplingSD3(object):
+            def patch(self, model, shift):
+                test.done.append(("thousands", model, shift))
+                return (model + "+sd3",)
+
         class ModelSamplingDiscrete(object):
             def patch(self, model, sampling, zsnr):
                 test.done.append(("discrete", model, sampling, zsnr))
@@ -80,6 +85,7 @@ class SampledAsTest(unittest.TestCase):
         advanced = types.ModuleType("comfy_extras.nodes_model_advanced")
         advanced.ModelSamplingAuraFlow = ModelSamplingAuraFlow
         advanced.ModelSamplingDiscrete = ModelSamplingDiscrete
+        advanced.ModelSamplingSD3 = ModelSamplingSD3
         extras = types.ModuleType("comfy_extras")
         extras.nodes_model_advanced = advanced
         self.saved = {name: sys.modules.get(name) for name in ("comfy_extras", "comfy_extras.nodes_model_advanced")}
@@ -102,6 +108,12 @@ class SampledAsTest(unittest.TestCase):
         self.assertEqual(comfy.sampled_as("m", "anima", 0.0, ""), "m")
         self.assertEqual(self.done, [])
         self.assertEqual(sorted(comfy.SHIFTS), ["anima", "chroma", "ernie", "flux1", "flux1schnell", "flux3klein", "flux3kleinbase", "krea2", "mossimage", "qwenimage", "zimage"])
+
+    def test_a_model_that_counts_to_a_thousand_is_shifted_so(self):
+        """[MODEL-211] ERNIE-Image with any shift gave noise alone: its time was counted to 1."""
+        self.assertEqual(comfy.sampled_as("m", "ernie", 6.0, ""), "m+sd3")
+        self.assertEqual(comfy.sampled_as("m", "ernie", 0.0, ""), "m")
+        self.assertEqual(self.done, [("thousands", "m", 6.0)])
 
     def test_a_prediction_goes_to_a_checkpoint_alone(self):
         self.assertEqual(comfy.sampled_as("m", None, 0.0, "eps"), "m+discrete")
