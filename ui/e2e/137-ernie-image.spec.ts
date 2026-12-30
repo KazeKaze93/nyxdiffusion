@@ -1,16 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, open } from './helpers'
+import { goTo, open, setAlone } from './helpers'
 import { unclear } from './look'
 
 /* ERNIE-Image: its LoRAs stand for it and those of another model do not; its set
- * says the memory it needs. The fake engine has no such model: its family, two LoRAs and the set
- * are given here. */
+ * says the memory it needs. The fake engine has no such model: its family and two LoRAs are
+ * given here, the set is the program's own. */
 
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
-
-const GB = 1024 ** 3
-const file = (name: string, size: number, here = false) => ({ name, folder: 'models', size, here, path: '', page: 'https://huggingface.co/a/b' })
 
 async function play(page: Page, family = 'ernie') {
   await page.route('**/nyxdiffusion/options', async (route) => {
@@ -42,7 +39,7 @@ test('[MODEL-208] a LoRA of ERNIE-Image stands for it, one of FLUX.1 does not', 
 })
 
 const PLACES = {
-  en: { settings: 'Settings', models: 'Optional models', says: ['ERNIE-Image Turbo: pictures from words', 'long lettering in English and Chinese', '14.9 GB', '12 GB', 'Apache-2.0'] },
+  en: { settings: 'Settings', models: 'Optional models', says: ['ERNIE-Image Turbo: pictures from words', 'long lettering in English and Chinese', '14.8 GB', '12 GB', 'Apache-2.0'] },
   ru: { settings: 'Настройки', models: 'Дополнительные модели', says: ['ERNIE-Image Turbo: картинки по описанию', 'за 8 шагов'] },
   'zh-CN': { settings: '设置', models: '可选模型', says: ['ERNIE-Image Turbo：文字生成图片', '8 步'] },
 }
@@ -53,10 +50,7 @@ for (const colorScheme of ['dark', 'light'] as const)
         localStorage.setItem('nyxdiffusion.theme', theme)
         localStorage.setItem('nyxdiffusion.language', language)
       }, [colorScheme, locale])
-      const files = [file('ministral-3-3b.safetensors', 7.2 * GB), file('flux2-vae.safetensors', 0.3 * GB, true), file('ernie-image-turbo-fp8.safetensors', 7.7 * GB)]
-      await page.route('**/nyxdiffusion/kits', (route) => route.fulfill({ json: { kits: [
-        { id: 'ernie', name: 'ERNIE-Image Turbo', license: 'Apache-2.0', size: 15.2 * GB, missing: 14.9 * GB, ready: false, memory: 12, files },
-      ] } }))
+      await setAlone(page, 'ernie', 'flux2-vae.safetensors')
       await page.route('**/nyxdiffusion/civitai/downloads', (route) => route.fulfill({ json: { jobs: [] } }))
       await page.setViewportSize({ width: 1000, height: 700 })
       await page.goto('/nyxdiffusion/ui')

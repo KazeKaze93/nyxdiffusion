@@ -169,11 +169,14 @@ class OldIndexTest(Base):
                      "picked": False, "rejected": False, "station": "pick", "kind": "draft", "parent": ""}, **more)
 
     def test_the_records_move_in_once_in_their_order(self):
-        records = [self.record("c"), self.record("a", picked=True), self.record("b", gone=True)]
+        records = [self.record("c", rejected=True, took=1.5, params={"prompt": "ё", "negative": "fog", "seed": 7}),
+                   self.record("a", picked=True, station="fix", created=2.5), self.record("b", gone=True)]
         self.write_index({"version": 1, "records": records}, pictures="ca")
         one = self.open()
         self.assertEqual(self.ids(one), ["c", "a", "b"])
-        self.assertTrue(one.get("a")["picked"])
+        for was in records[:2]:
+            now = one.get(was["id"])
+            self.assertEqual({key: now.get(key) for key in was}, was, "every field of it")
         self.assertFalse(os.path.exists(os.path.join(self.folder, "index.json")))
         self.assertTrue(os.path.isfile(os.path.join(self.folder, "index.json.bak")))
         self.assertEqual(self.ids(self.open()), ["c", "a", "b"])
@@ -314,6 +317,20 @@ class TwoProgramsTest(Base):
         seqs = [row[1] for row in self.rows()]
         self.assertEqual(len(seqs), len(set(seqs)))
         self.assertEqual(self.ids(self.open()), made)
+
+
+    def test_what_was_changed_since_the_page_said_what_goes_stays(self):
+        """The drafts the page names as the next to go, and one picked, one made into a version by another program before
+        the next batch comes: these stay, the third goes."""
+        one, two = self.open(), self.open()
+        picked, parent, plain = [one.add(picture(), {}, "s0")["id"] for _ in range(3)]
+        for number in range(1, KEEP_SHEETS):
+            one.add(picture(), {}, "s%d" % number)
+        self.assertEqual(one.sheets(KEEP_SHEETS)[-1]["deletes"], [picked, parent, plain])
+        two.mark(picked, {"picked": True})
+        two.add(picture(), {}, "s0", parent=parent, kind="final")
+        one.add(picture(), {}, "the next")
+        self.assertEqual([os.path.isfile(os.path.join(self.folder, "images", one_id + ".png")) for one_id in (picked, parent, plain)], [True, True, False])
 
 
 class LockTest(Base):

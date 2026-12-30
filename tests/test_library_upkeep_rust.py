@@ -305,7 +305,7 @@ class PicturesTest(Served):
         self.assertEqual((self.get("/library"), self.found(words="mill")), (before, found))
 
     def test_a_picture_changed_since_the_question(self):
-        """[SAFE-022] Between the question and "Delete" a version was made or the picture picked, here or by another
+        """[SAFE-026] Between the question and "Delete" a version was made or the picture picked, here or by another
         program: it went too, and nobody had been told of it."""
         ids = self.build()
         self.start()

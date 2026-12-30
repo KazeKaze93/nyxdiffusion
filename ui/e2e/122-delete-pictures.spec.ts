@@ -207,7 +207,7 @@ test('[LIB-035] the menu of a picture deletes in Results and in the library; tha
   await mark(request, two, { picked: false })
 })
 
-test('[SAFE-022] a version made while the question stood is asked about before it goes too', async ({ page, request }) => {
+test('[SAFE-026] a version made while the question stood is asked about before it goes too', async ({ page, request }) => {
   const [id] = await pictures(request, 1, 'newer')
   const version = async () => {
     expect((await request.post('/nyxdiffusion/finish', { data: { ids: [id], how: { scale: 2, enlarge_only: true, detail: false } } })).ok()).toBe(true)

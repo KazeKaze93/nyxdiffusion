@@ -272,11 +272,13 @@ class QueueTest(unittest.TestCase):
         queue = Queue(run)
         queue.submit("sheet", {"n": 0}, 1)
         second = queue.submit("sheet", {"n": 1}, 1)
+        queue.submit("sheet", {"n": 2}, 1)
         self.assertTrue(wait_for(lambda: ran == [0]))
         self.assertEqual(queue.cancel(second["id"])["state"], "cancelled")
         gate.set()
         self.assertTrue(wait_for(lambda: not queue.busy()))
-        self.assertEqual(ran, [0])
+        self.assertEqual(ran, [0, 2], "that one alone, the others go on")
+        self.assertEqual([job["state"] for job in queue.state()], ["done", "cancelled", "done"])
         self.assertIsNone(queue.cancel("no such job"))
 
     def test_a_failed_job_does_not_stop_the_queue(self):

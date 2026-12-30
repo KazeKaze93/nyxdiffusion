@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use super::adding::{files_of, token};
+use super::adding::{files_of, stop_here, token};
 use super::{Library, Rec, State, Trouble};
 use crate::{py, recycle};
 
@@ -217,6 +217,7 @@ impl Library {
             return Ok(py::not_saved());
         }
         let left: HashSet<PathBuf> = recycle::delete(&files, binned).into_iter().collect();
+        stop_here("binned");
         let failure = |whole: &Whole, why: &str| json!({"id": whole.ids[0], "why": why, "name": whole.name, "seed": whole.seed});
         let mut failed: Vec<Value> = busy.iter().map(|whole| failure(whole, "busy")).collect();
         let named = going.first().map(|whole| (whole.name.clone(), whole.seed.clone())).unwrap_or_default();
