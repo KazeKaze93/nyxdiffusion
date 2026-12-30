@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { api, type Deleted, type ToDelete } from '@/api'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup } from '@/components/ui/controls'
-import { CHANGED, NO_BIN, useMade } from '@/lib/deleteMade'
+import { CHANGED, NO_BIN, NO_UNDO, useMade } from '@/lib/deleteMade'
 import { t } from '@/lib/i18n'
 import { heldOf, letGo } from '@/lib/unkept'
 import { Ask } from '@/stations/settings/Ask'
@@ -148,7 +148,7 @@ async function go(asked: Asked, alone: boolean) {
   for (let at = 0; at < ids.length; at += PART) {
     if (useRun.getState().stop) return ended(answers, asked, { stopped: true })
     try {
-      const answer = await api.deletePictures({ ids: ids.slice(at, at + PART), alone, sure: true, forever: asked.ask.forever, since: asked.rev, undo })
+      const answer = await api.deletePictures({ ids: ids.slice(at, at + PART), alone, sure: true, forever: asked.ask.forever, lost: asked.ask.lost, since: asked.rev, undo })
       if (answer.ask) {
         // The bin does not take them any more, or one has changed: nothing more goes without another word.
         if (answers.some((one) => one.deleted?.length)) ended(answers, asked, { stopped: true })
@@ -156,7 +156,7 @@ async function go(asked: Asked, alone: boolean) {
         // The answer counts one part: all that is left is counted together.
         const all = left.length > PART ? await api.deletePictures({ ids: left, alone, look: true }) : answer
         if (!all.ask) return ended([], asked, {})
-        useRun.setState({ ...NOTHING, asked: { ...asked, ids: left, ask: { ...all.ask, forever: answer.ask.forever || all.ask.forever }, rev: all.rev, changed: answer.changed } })
+        useRun.setState({ ...NOTHING, asked: { ...asked, ids: left, ask: { ...all.ask, forever: answer.ask.forever || all.ask.forever, lost: answer.ask.lost || all.ask.lost }, rev: all.rev, changed: answer.changed } })
         return
       }
       undo ||= answer.undo
@@ -206,7 +206,7 @@ export function DeletePictures() {
   return (
     <Ask title={heading} yes={ask.forever ? t('Delete for good') : t('Delete')} destructive busy={busy} onClose={() => useRun.setState(NOTHING)} onYes={() => void go(asked, !all)}>
       {asked.changed && <p>{CHANGED()}</p>}
-      {ask.forever && <p>{NO_BIN()}</p>}
+      {ask.forever && <p>{ask.lost ? NO_UNDO() : NO_BIN()}</p>}
       {ask.versions > 0 && (ask.version ? (
         <ToggleGroup label={t('What to delete')} columns={2} value={what} onValueChange={(value) => setWhat(value as 'all' | 'one')}
           items={[

@@ -279,7 +279,7 @@ export function StatsView() {
               </dl>
             </section>
           )}
-          <p className="mt-auto text-xs text-muted-foreground">{t('Imported pictures are not counted, and hires fix or an edit is not a second pick.')}</p>
+          <p className="mt-auto text-xs text-muted-foreground">{t('Deleted pictures are counted too. Imported ones are not, and hires fix or an edit is not a second pick.')}</p>
         </aside>
         <main className="scroll-thin flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
           {stats.pictures === 0 ? (

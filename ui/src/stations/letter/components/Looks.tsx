@@ -164,7 +164,7 @@ function Rest({ children }: { children: ReactNode }) {
     <>
       <div>
         <Button variant="quiet" onClick={() => setMore(!more)}>
-          {more ? t('Less') : t('More…')}
+          {more ? t('Show less') : t('More…')}
         </Button>
       </div>
       {more && children}

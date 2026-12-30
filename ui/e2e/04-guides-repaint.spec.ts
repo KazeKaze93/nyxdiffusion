@@ -77,9 +77,9 @@ test('a guide is added from a card, set, previewed on release and sent with the 
   await expect(page.getByRole('heading', { name: 'Pick a mask for ControlNet 1' })).toBeVisible()
   await page.getByRole('radio', { name: 'Reference images' }).click()
   await page.getByRole('button', { name: 'mask card: press to choose it' }).click()
-  await expect(panel(page)).toContainText('· mask')
+  await expect(panel(page)).toContainText('· with a mask')
   await page.getByRole('button', { name: 'Remove the mask' }).click()
-  await expect(panel(page)).not.toContainText('· mask')
+  await expect(panel(page)).not.toContainText('· with a mask')
 
   // Esc goes back to the cards; the request keeps the guide.
   await page.keyboard.press('Escape')

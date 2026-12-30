@@ -331,7 +331,7 @@ function Filming({ picture }: { picture: Picture }) {
   const history = useHistory({ motion, strokes }, (next) => {
     setMotion(next.motion)
     setStrokes(next.strokes)
-  }, { of: source })
+  }, { of: source, tool: 'motion' })
   useToolBar({
     seed: String(picture.params.seed ?? ''),
     size: own.width ? `${own.width} × ${own.height}` : sizeOf(picture),

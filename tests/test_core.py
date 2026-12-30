@@ -568,6 +568,25 @@ class SecondStepTest(Temp):
         # The form's own request is not replaced by the one of the picture.
         self.assertEqual(works.settings()["count"], 2)
 
+    def test_more_like_this_says_what_it_goes_without(self):
+        """[GEN-154] A VAE, a second checkpoint and a reference deleted since: made without them, and told."""
+        works = Works(FakeHost(), self.folder)
+        base = self.sheet(works)[1]
+        params = works.library.get(base["id"])["params"]
+        params.update(vae="vae/gone.safetensors", mix={"model": "sub/other.safetensors", "ratio": 0.5}, refs=[{"id": "0" * 32, "kind": "pose", "weight": 1}])
+        told = works._goes_without(params, works.clean(params))
+        self.assertEqual(told, {"lost": True, "without": ["gone.safetensors", "other.safetensors"]})
+        self.assertEqual(works._goes_without({"refs": [], "vae": ""}, {}), {})
+        # It comes with the job, and the pictures say nothing of it.
+        get = works.library.get
+        works.library.get = lambda picture_id: dict(get(picture_id), params=params) if picture_id == base["id"] else get(picture_id)
+        status, body = works.answer_sheet({"like": {"id": base["id"], "count": 1}})
+        self.assertEqual(status, 200)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = [one for one in works.answer_jobs()[1]["jobs"] if one["id"] == body["job"]["id"]][0]
+        self.assertEqual((job["state"], job["notes"]["lost"], job["notes"]["without"]), ("done", True, ["gone.safetensors", "other.safetensors"]))
+        self.assertNotIn("without", get(job["pictures"][0])["params"])
+
     def test_more_like_this_is_refused_for_what_cannot_be_varied(self):
         works = Works(FakeHost(), self.folder)
         self.assertEqual(works.answer_sheet({"like": {"id": "nope"}})[0], 404)

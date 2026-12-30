@@ -105,6 +105,16 @@ const Line = ({ stroke, paint }: { stroke: Stroke; paint: string }) =>
     <circle cx={stroke.points[0][0]} cy={stroke.points[0][1]} r={stroke.width / 2} fill={paint} />
   )
 
+/** The masks made on a picture, which the steps of its Undo name by number: they outlive the station, as the steps do. */
+const MASKS = new Map<string, string[]>()
+function masksOf(source: string) {
+  const masks = MASKS.get(source) ?? []
+  MASKS.delete(source)
+  MASKS.set(source, masks)
+  if (MASKS.size > 12) MASKS.delete(MASKS.keys().next().value!)
+  return masks
+}
+
 /** The Repaint tool of the Fix station: paint over any spot, say what should be there, and the
  * model makes a few variants of the picture with only that spot repainted. The one kept
  * takes the place of the picture in the tray.
@@ -142,7 +152,7 @@ export function RepaintStation() {
   const [takeStrength, setTakeStrength] = useWork('repaint.take', '', takeLimits?.strength ?? 0.3)
   const lama = takeLimits?.lama ?? ''
   const [count, setCount] = useVariants('repaint')
-  const { job, running, variants, asked, press, begun, pressed } = useToolJob('repaint', source)
+  const { job, running, variants, asked, press, begun, pressed, jobId, former } = useToolJob('repaint', source)
   const [shown, setShown] = useWork<string | null>('repaint.shown', source, null) // a variant on show, or null for the picture
   // The brush in hand: the spot brush of before, or the one that paints a colour (a hint).
   const [hand, setHand] = useState<'spot' | 'erase' | 'colour' | 'click'>('spot')
@@ -152,11 +162,11 @@ export function RepaintStation() {
   const [points, setPoints] = useWork<{ x: number; y: number; on: boolean }[]>('repaint.points', source, [])
   const [mask, setMask] = useWork<string | null>('repaint.mask', source, null)
   // The masks made here by number: a step of Undo holds the number, not the picture.
-  const masks = useRef<string[]>([])
+  const masks = masksOf(source ?? '')
   const maskNumber = (url: string | null) => {
     if (!url) return null
-    if (!masks.current.includes(url)) masks.current.push(url)
-    return masks.current.indexOf(url)
+    if (!masks.includes(url)) masks.push(url)
+    return masks.indexOf(url)
   }
   const [masking, setMasking] = useState(false)
   const sam = limits?.mask?.sam ?? ''
@@ -265,9 +275,9 @@ export function RepaintStation() {
   const history = useHistory(settledMarks.current, (next) => {
     setStrokes(next.strokes)
     setPoints(next.points)
-    setMask(next.mask === null ? null : masks.current[next.mask])
+    setMask(next.mask === null ? null : masks[next.mask])
     setShown(null)
-  }, { of: source })
+  }, { of: source, tool: 'repaint' })
   const clear = () => {
     setStrokes([])
     setPoints([])
@@ -324,7 +334,9 @@ export function RepaintStation() {
   }
 
   // Strokes painted or variants made, and none kept yet: leaving the page asks first.
-  useUnkept(t('Inpaint has unsaved strokes'), strokes.length || mask || shown ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}` : '')
+  // Undo takes back the strokes and leaves the variants made of them.
+  const drawn = !!strokes.length || !!mask
+  useUnkept(t('Inpaint has unsaved strokes'), drawn || shown || variants.length || running ? `${strokes.length}:${mask ? points.length + 1 : 0}:${shown ?? ''}:${jobId ?? ''}` : '', { job: drawn || shown || variants.length || former ? null : jobId })
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

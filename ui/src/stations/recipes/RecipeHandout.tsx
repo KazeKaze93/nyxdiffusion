@@ -119,7 +119,7 @@ export function RecipeHandout({ recipe, onClose }: { recipe: Recipe; onClose: ()
         <>
           <h3 className="text-sm font-semibold">{t('Example')}</h3>
           {src ? (
-            <ExamplePicture src={src} className="min-h-24 flex-1" />
+            <ExamplePicture src={src} adult={example?.own && recipe.example?.adult} className="min-h-24 flex-1" />
           ) : (
             <div className="flex min-h-24 flex-1 flex-col items-center justify-center gap-2 rounded-md bg-background text-xs text-muted-foreground">
               <ImageOff className="size-5" aria-hidden />
@@ -191,6 +191,11 @@ export function RecipeHandout({ recipe, onClose }: { recipe: Recipe; onClose: ()
         {!!now?.random?.length && (
           <p data-random className="break-words text-xs leading-snug text-warning">
             {t('Random styles do not go along: {0}. Where no pack has {1|this category|these categories}, nothing is drawn from {1|it|them}.', now.random.join(', '), now.random.length)}
+          </p>
+        )}
+        {!!now?.lists?.length && (
+          <p data-lists className="break-words text-xs leading-snug text-warning">
+            {t('Wildcard lists do not go along: {0}. Where there is no list of that name, the words stay as they are written.', now.lists.join(', '))}
           </p>
         )}
       </section>

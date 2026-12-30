@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Eraser, Eye, EyeOff, ImagePlus, Paintbrush, X } from 'lucide-react'
 
 import { api } from '@/api'
@@ -102,11 +102,14 @@ function Colouring({ picture }: { picture: Picture }) {
     if (first) setShown((now) => now ?? first)
   }, [first])
   const pickLike = (id: string) => setLike(tray.find((entry) => latest(entry) === id)?.id ?? id)
+  const asking = useRef(false)
   const run = async () => {
-    if (!like || !editModel || running) return
+    if (!like || !editModel || running || asking.current) return
+    asking.current = true // a double click asks once
     setShown(null)
     press(count)
     const started = await useStore.getState().instruct([LIKE_WORDS, extra.trim()].filter(Boolean).join(' '), editModel, count, [like], undefined, undefined, 'colour')
+      .finally(() => (asking.current = false))
     begun(started)
   }
 
@@ -129,7 +132,7 @@ function Colouring({ picture }: { picture: Picture }) {
       useStore.setState({ error: error instanceof Error ? error.message : String(error) })
     }
   }
-  const history = useHistory(settings, setSettings, { of: source })
+  const history = useHistory(settings, setSettings, { of: source, tool: 'colour' })
   useUnkept(t('Colorize has unsaved changes'), painted || shown || running ? JSON.stringify([settings, shown, running && jobId]) : '', { job: painted || shown || former ? null : jobId })
   useToolBar({
     seed: String(picture.params.seed ?? ''),

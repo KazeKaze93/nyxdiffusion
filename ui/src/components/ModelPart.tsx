@@ -120,7 +120,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
         }}
         className="text-left text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       >
-        {t('Keep the form’s settings as')}{' '}{name}{t('’s own…')}</button>
+        {t('Keep the form’s settings as {0}’s own…', name)}</button>
       {open && (
         <div
           role="dialog"

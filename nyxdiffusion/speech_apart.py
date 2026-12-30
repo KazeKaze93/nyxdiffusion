@@ -168,7 +168,7 @@ class Speaker(object):
                 self.rate = int(answer.get("rate") or self.rate)  # some know it only by their first sound
                 wave = torch.from_numpy(np.fromfile(out, dtype=np.float32))
                 if not wave.shape[0] or not bool(torch.isfinite(wave).all()):
-                    raise RuntimeError("The speech engine gave no sound for: %s" % part[:60])
+                    raise RuntimeError("The speech engine gave no sound for this part: “%s”." % part[:60])
                 waves.append(wave / max(1.0, float(wave.abs().max())) if whole_text else evened(wave, self.rate))
                 if number < len(parts) - 1:
                     waves.append(torch.zeros(int(pause * self.rate)))

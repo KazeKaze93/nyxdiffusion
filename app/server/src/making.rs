@@ -168,7 +168,8 @@ pub fn answer_save(recipes: &Recipes, body: &Map<String, Value>, here: &Here) ->
 /// prompt; its settings and its seed; how it was finished, when it was; the grade of its newest
 /// version without lettering, when Adjust made that one. `count` is the form's own.
 pub fn answer_from(recipes: &Recipes, library: &Library, body: &Map<String, Value>, here: &Here, count: Value, sha_of: &dyn Fn(&str) -> String) -> Result<(u16, Value), Trouble> {
-    let mut record = library.record(&crate::py::id_text(body.get("id")))?;
+    let shown = crate::py::id_text(body.get("id"));
+    let mut record = library.record(&shown)?;
     if let Some(found) = &record {
         let kind = found.get("kind").cloned().unwrap_or_else(|| json!("draft"));
         if kind != "draft" {
@@ -219,7 +220,7 @@ pub fn answer_from(recipes: &Recipes, library: &Library, body: &Map<String, Valu
     }
     recipe.insert("request".into(), request);
     let id = record.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-    if let Some(last) = library.final_of(&id)? {
+    if let Some(last) = library.finished_as(&shown, &id)? {
         let how = last.get("params").and_then(|params| params.get("finish")).cloned().unwrap_or(Value::Null);
         recipe.insert("finish".into(), request::clean_finish(&how, here.facts));
     }

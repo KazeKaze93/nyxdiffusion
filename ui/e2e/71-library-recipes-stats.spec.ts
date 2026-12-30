@@ -48,7 +48,7 @@ test('sorted, grouped by batch, sized by the wheel, captions chosen; kept for th
   // By itself: the seed, the checkpoint, the time. Chosen: only what was chosen.
   const line = tiles(page).first().locator('p')
   await expect(line).toHaveText(/^seed \d+ · .+ · .+\d\d:\d\d/)
-  await page.getByRole('button', { name: 'Caption' }).click()
+  await page.getByRole('button', { name: 'Thumbnail details' }).click()
   await page.getByRole('menuitemcheckbox', { name: 'Size' }).click()
   await page.getByRole('menuitemcheckbox', { name: 'Steps and CFG' }).click()
   await expect(line).toHaveText(/^\d+ × \d+ · \d+ steps · CFG [\d.]+$/)
@@ -62,7 +62,7 @@ test('sorted, grouped by batch, sized by the wheel, captions chosen; kept for th
   await search(page).getByRole('textbox', { name: 'Prompt' }).fill('brass kettle')
   await expect(tiles(page)).toHaveCount(5)
   await expect(tiles(page).first().locator('p')).toHaveText(/ × /)
-  await page.getByRole('button', { name: 'Caption' }).click()
+  await page.getByRole('button', { name: 'Thumbnail details' }).click()
   await page.getByRole('menuitemcheckbox', { name: 'Automatic' }).click()
   await expect(tiles(page).first().locator('p')).toHaveText(/^seed /)
 })

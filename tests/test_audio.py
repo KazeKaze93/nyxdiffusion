@@ -554,6 +554,11 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual((answer["lines"][0]["from"], answer["lines"][0]["to"], answer["lines"][1]["from"]), (0.0, 0.1, 0.1))
         self.assertIn("no longer in the library", works.answer_words({"id": "gone"})[1]["error"])
         self.assertEqual(works.answer_words(None)[0], 400)
+        self.assertNotIn("upTo", answer)
+        # [AUDIO-040] Of a sound of more than half an hour only the beginning is listened to, and that is told.
+        works._voice_of = lambda voice, own=works._voice_of: (own(voice)[0], 1801.0)
+        self.assertEqual(works.answer_words({"id": first["id"]})[1]["upTo"], 1800)
+        del works._voice_of
         host.words_in = lambda path: {"text": " ", "language": "", "words": []}
         self.assertIn("Nothing is said", works.answer_words({"id": first["id"]})[1]["error"])
         host.sounds = False

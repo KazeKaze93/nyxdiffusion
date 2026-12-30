@@ -4,6 +4,7 @@ import { Check, Download } from 'lucide-react'
 import { api } from '@/api'
 import { KitsLeft } from '@/components/KitsTogether'
 import { FOLDER_WORDS, shortSize } from '@/lib/civitai'
+import { baseName } from '@/lib/hub'
 import { unfinished } from '@/lib/kits'
 import { closingSaid, isHere, useUpdate, type UpdateView } from '@/lib/update'
 import { cn } from '@/lib/utils'
@@ -135,6 +136,8 @@ export function DownloadsPart() {
               <div className="flex items-center gap-2">
                 <span className={cn('min-w-0 flex-1 truncate text-xs font-semibold', job.state === 'failed' && 'text-destructive')} title={job.file}>
                   {job.name}
+                  {/* Several files of one repository come at once: each is told by its own name. */}
+                  {!!job.source && jobs.some((one) => one.id !== job.id && one.name === job.name) && <span className="font-normal text-muted-foreground"> · {baseName(job.file)}</span>}
                 </span>
                 {job.source === 'modelscope' && <span className="shrink-0 text-2xs text-muted-foreground">ModelScope</span>}
                 {job.state === 'waiting' && <span className="shrink-0 text-2xs text-muted-foreground">{t('waiting')}</span>}

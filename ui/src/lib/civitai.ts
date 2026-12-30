@@ -1,4 +1,5 @@
 import type { CivitaiItem, CivitaiPicture, FileKind, ModelEntry, Options, SheetRequest } from '@/types'
+import { settingNamed } from '@/lib/axes'
 import { t } from '@/lib/i18n'
 import { FIT_WORDS, sameLine } from '@/lib/loras'
 import { civitaiNames } from '@/lib/runs'
@@ -238,13 +239,17 @@ export function forAnother(item: Pick<CivitaiItem, 'kind' | 'baseModel'>, loaded
 export const forAdults = (level: number | null | undefined) => (level ?? 0) > 2
 
 /** A Civitai sampler or schedule name as this host has it, or '' when it has neither name. On
- * ComfyUI `names` maps its own names to the A1111 family's; the A1111 family takes its own. */
-function hostName(given: string, list: string[], names: Record<string, string> | undefined): string {
+ * ComfyUI `names` maps its own names to the A1111 family's; the A1111 family takes its own. Other
+ * programs' names are known from the table the plot's lists go by. */
+function hostName(kind: 'sampler' | 'scheduler', given: string, options: Options): string {
+  const [list, names] = [options[`${kind}s`], options.names?.[kind]]
   const word = given.trim().toLowerCase()
   const own = list.find((name) => name.toLowerCase() === word)
   if (own) return own
   const mapped = Object.entries(names ?? {}).find(([name, a1111]) => a1111.toLowerCase() === word && list.includes(name))
-  return mapped?.[0] ?? ''
+  if (mapped) return mapped[0]
+  const other = settingNamed(kind, given, options)
+  return (Object.keys(other ?? {}).length === 1 && other?.[kind]) || ''
 }
 
 /** Schedules the A1111 family once wrote at the end of a sampler's name (`DPM++ 2M Karras`). */
@@ -288,20 +293,20 @@ export function exampleRequest(settings: CivitaiPicture['settings'], options: Op
   let scheduler = settings.scheduler ?? ''
   if (sampler && !scheduler) {
     const old = OLD_SCHEDULES.find((name) => sampler.endsWith(` ${name}`))
-    if (old && !hostName(sampler, options.samplers, options.names?.sampler)) {
+    if (old && !hostName('sampler', sampler, options)) {
       scheduler = old
       sampler = sampler.slice(0, -old.length - 1)
     }
   }
   if (sampler) {
-    const name = hostName(sampler, options.samplers, options.names?.sampler)
+    const name = hostName('sampler', sampler, options)
     if (name) {
       changes.sampler = name
       if (!left.includes('sampler')) said.push(sampler)
     } else lost.push(t('Its sampler “{0}” is missing from this engine.', sampler))
   }
   if (scheduler) {
-    const name = hostName(scheduler, options.schedulers, options.names?.scheduler)
+    const name = hostName('scheduler', scheduler, options)
     if (name) {
       changes.scheduler = name
       if (!left.includes('scheduler')) said.push(scheduler)

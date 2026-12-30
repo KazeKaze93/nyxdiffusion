@@ -7,10 +7,11 @@
 //! film: a checkpoint has many gigabytes, and emptying the bin has to give them back.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 use md5::{Digest, Md5};
+use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::downloads::{own_beside, same_place};
@@ -48,9 +49,35 @@ fn stem(file: &str) -> &str {
     last.rsplit_once('.').map_or(last, |(stem, _)| stem)
 }
 
+/// The name of a file that is one half of a Wan 2.2 pair without the word that says which half
+/// (video.py `pair_name`, `lora_halves`) and without what parts the words; None for one that says no half.
+fn without_half(name: &str) -> Option<String> {
+    static HALVES: OnceLock<[Regex; 4]> = OnceLock::new();
+    let halves = HALVES.get_or_init(|| {
+        [r"(?i)(^|[^a-z])(?:high|low)[ _.-]*noise", r"(?i)(^|[^a-z])(?:high|low)($|[^a-z])", r"([a-z0-9])(?:High|Low)($|[^a-z])", r"(?i)(^|[^a-z])(?:hn|ln|h|l)($|[^a-z])"].map(|one| Regex::new(one).expect("a fixed pattern"))
+    });
+    let half = halves.iter().find(|half| half.is_match(name))?;
+    Some(half.replace_all(name, "$1$2").to_lowercase().replace([' ', '_', '.', '-'], ""))
+}
+
+/// Whether `said` is the pair this file is one half of: by the name of the pair, or of its other half.
+fn of_pair(file: &str, said: &str) -> bool {
+    let whole = |name: &str| name.rsplit_once('.').map_or(name, |(stem, _)| stem).replace('\\', "/");
+    let Some(own) = without_half(&whole(file)) else { return false };
+    match said.strip_suffix(" (high + low noise)") {
+        Some(pair) => pair.to_lowercase().replace('\\', "/").replace([' ', '_', '.', '-'], "") == if own.is_empty() { "wan22".to_string() } else { own },
+        None => without_half(&whole(said)).is_some_and(|other| other == own),
+    }
+}
+
 /// Whether a word of a request names this model: a checkpoint by its file, a LoRA by its name, alone
 /// or in the prompt, an embedding by its name in the prompt.
 fn names(kind: &str, file: &str, said: &str) -> bool {
+    // Of checkpoints only noise comes in halves: "style-high" and "style-low" may be two models.
+    let pairs = kind == "loras" || (kind == "checkpoints" && (said.ends_with(" (high + low noise)") || said.to_lowercase().contains("noise")));
+    if pairs && of_pair(file, said) {
+        return true;
+    }
     let (file, said) = (plain(file), plain(said));
     let name = stem(&file);
     match kind {
@@ -218,6 +245,19 @@ mod tests {
             ("loras", "Ink.safetensors", "<lora:inkwell:1>", false),
             ("embeddings", "bad_hands.pt", "worst quality, bad_hands", true),
             ("embeddings", "bad_hands.pt", "worst quality", false),
+            // [MODEL-224] A model of two files is asked for by the name of the pair, or of its other half.
+            ("checkpoints", "wan/wan2.2_i2v_high_noise_14B_fp8.safetensors", "wan/wan2.2_i2v_14B_fp8 (high + low noise)", true),
+            ("checkpoints", "wan/wan2.2_i2v_low_noise_14B_fp8.safetensors", "wan/wan2.2_i2v_14B_fp8 (high + low noise)", true),
+            ("checkpoints", r"wan\Wan2.2-I2V-A14B-LowNoise-Q6_K.gguf", "wan/Wan2.2-I2V-A14B-Q6_K (high + low noise)", true),
+            ("checkpoints", "high_noise.safetensors", "Wan 2.2 (high + low noise)", true),
+            ("checkpoints", "a/wan2.2_i2v_low_noise.safetensors", "a/wan2.2_i2v_high_noise.safetensors", true),
+            ("checkpoints", "wan2.2_t2v_high_noise_14B_fp8.safetensors", "wan2.2_i2v_14B_fp8 (high + low noise)", false),
+            ("checkpoints", "wan2.2_i2v_14B_fp8.safetensors", "wan2.2_i2v_14B_fp8 (high + low noise)", false),
+            ("checkpoints", "style-high.safetensors", "style-low.safetensors", false),
+            ("loras", "StyleLow.safetensors", "StyleHigh", true),
+            ("loras", "style_LN.safetensors", "style_HN", true),
+            ("loras", "Glow.safetensors", "Ghigh", false),
+            ("loras", "Ink.safetensors", "Ink high", false),
         ] {
             assert_eq!(names(kind, file, said), wanted, "{kind} {file} in {said}");
         }

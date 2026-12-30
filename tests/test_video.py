@@ -741,6 +741,92 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(len(self.library.sheets()), 12)
 
 
+class SoundPutToFilmTest(unittest.TestCase):
+    def test_a_sound_of_more_than_aac_takes_is_put_to_a_film(self):
+        """[VIDEO-195] 192 kHz, as a sound taken in may have: AAC ends at 96 kHz."""
+        import av
+        import numpy
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        film, sound, both = (os.path.join(root, name) for name in ("film.mp4", "sound.flac", "both.mp4"))
+        with av.open(film, "w") as out:
+            stream = out.add_stream("libx264", rate=24)
+            stream.width, stream.height, stream.pix_fmt = 64, 64, "yuv420p"
+            for _number in range(48):
+                for packet in stream.encode(av.VideoFrame.from_image(Image.new("RGB", (64, 64), "navy"))):
+                    out.mux(packet)
+            for packet in stream.encode():
+                out.mux(packet)
+        with av.open(sound, "w") as out:
+            stream = out.add_stream("flac", rate=192000)
+            stream.layout = "stereo"
+            wave = (numpy.sin(numpy.arange(192000 * 2) * 2 * numpy.pi * 440 / 192000) * 12000).astype(numpy.int16)
+            for start in range(0, len(wave), 4096):
+                frame = av.AudioFrame.from_ndarray(numpy.repeat(wave[start:start + 4096], 2)[None], format="s16", layout="stereo")
+                frame.rate = 192000
+                for packet in stream.encode(frame):
+                    out.mux(packet)
+            for packet in stream.encode():
+                out.mux(packet)
+        video.with_sound(film, sound, both)
+        with av.open(both) as made:
+            heard = made.streams.audio[0]
+            self.assertEqual(heard.rate, 48000)
+            long = sum(frame.samples for frame in made.decode(heard)) / 48000.0
+        self.assertAlmostEqual(long, 2.0, delta=0.1)
+
+
+class FrameAtTest(unittest.TestCase):
+    def test_a_frame_of_a_long_video_is_found_without_decoding_all_before_it(self):
+        """[VIDEO-194] Each second of it is the frame a reading from the start finds, whatever the video is written like."""
+        import av
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        for name, options in (("plain", {"g": "24", "bf": "0"}), ("open", {"g": "24", "bf": "3", "x264-params": "open-gop=1"}), ("one", {"g": "9999", "keyint_min": "9999", "sc_threshold": "0"})):
+            path = os.path.join(root, name + ".mp4")
+            with av.open(path, "w") as film:
+                stream = film.add_stream("libx264", rate=24, options=options)
+                stream.width, stream.height, stream.pix_fmt = 64, 64, "yuv420p"
+                for number in range(480):
+                    shade = Image.new("RGB", (64, 64), (number % 24 * 10, number // 24 * 12, 128))
+                    for packet in stream.encode(av.VideoFrame.from_image(shade)):
+                        film.mux(packet)
+                for packet in stream.encode():
+                    film.mux(packet)
+            with av.open(path) as film:
+                every = [(frame.time, frame.to_image().convert("RGB").tobytes()) for frame in film.decode(video=0)]
+            self.assertEqual(len(every), 480)
+            for at in [0, -1, 0.02, 0.5, 1, 0.999, 23 / 24.0, 7.3, 19.95, 19.99, 60] + [number / 24.0 for number in range(230, 266)]:
+                meant = [data for time, data in every if time <= at + 1e-6] or [every[0][1]]
+                self.assertEqual(video.frame_at(path, at).tobytes(), meant[-1], "%s at %s" % (name, at))
+        decoded = []
+
+        class Counting:
+            def __init__(self, film):
+                self.film = film
+
+            def __getattr__(self, name):
+                return getattr(self.film, name)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.film.close()
+
+            def decode(self, *given):
+                for frame in self.film.decode(*given):
+                    decoded.append(frame.time)
+                    yield frame
+
+        real = av.open
+        with mock.patch("av.open", lambda path: Counting(real(path))):
+            video.frame_at(os.path.join(root, "plain.mp4"), 15)
+        self.assertLess(len(decoded), 30)
+
+
 class FakeHostTest(unittest.TestCase):
     def test_a_film_from_a_first_to_a_last_picture_blends_one_into_the_other(self):
         root = tempfile.mkdtemp()

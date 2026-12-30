@@ -132,7 +132,7 @@ export function ExtendStation() {
   // Both opposite sides grow alike: the picture stays in the middle.
   const [both, setBoth] = useState(kept.both ?? false)
   const [focused, setFocused] = useState<Side | null>(null)
-  const { job, running, variants, asked, press, begun, pressed } = useToolJob('extend', source)
+  const { job, running, variants, asked, press, begun, pressed, jobId, former } = useToolJob('extend', source)
   const [shown, setShown] = useWork<string | null>('extend.shown', source, null)
   const drag = useRef<{ side: Side; x: number; y: number; from: number; scale: number } | null>(null)
 
@@ -244,8 +244,8 @@ export function ExtendStation() {
   const history = useHistory(sides, (next) => {
     setSides(next)
     setShown(null)
-  }, { of: source })
-  useUnkept(t('Outpaint has unsaved sides or variants'), grown || shown ? `${SIDES.map((which) => sides[which]).join(',')}:${shown ?? ''}` : '')
+  }, { of: source, tool: 'extend' })
+  useUnkept(t('Outpaint has unsaved sides or variants'), grown || shown || variants.length || running ? `${SIDES.map((which) => sides[which]).join(',')}:${shown ?? ''}:${jobId ?? ''}` : '', { job: grown || shown || variants.length || former ? null : jobId })
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Captions, GripVertical, Plus, X } from 'lucide-react'
 import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
-import { AddFilm, FilmsComing } from '@/components/AddFilm'
+import { AddFilm, FilmsComing, FilmsSaving } from '@/components/AddFilm'
 import { Button } from '@/components/ui/button'
 import { Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { FIELD } from '@/components/Sheet'
+import { saveFilm } from '@/lib/saveFilms'
 import { cn } from '@/lib/utils'
 import { reordered } from '@/lib/order'
 import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
@@ -207,7 +208,7 @@ function TitleCard({ title, index, total, onChange, onRemove }: {
         <ToggleGroup value={title.place} onValueChange={(place) => onChange({ place })}
           items={[{ value: 'top', label: t('Top') }, { value: 'middle', label: t('Middle') }, { value: 'bottom', label: t('Bottom') }]} />
         <ToggleGroup value={title.size} onValueChange={(size) => onChange({ size })}
-          items={[{ value: 'small', label: t('Small') }, { value: 'medium', label: t('Medium') }, { value: 'large', label: t('Large') }]} />
+          items={[{ value: 'small', label: t('Small') }, { value: 'medium', label: t('Medium') }, { value: 'large', label: t('Big') }]} />
       </div>
     </li>
   )
@@ -327,16 +328,19 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
     setError('')
     const said = new Map<string, SaidLine[]>()
     let failure = ''
+    let short = ''
     for (const id of new Set(edit.clips.map((clip) => clip.id))) {
       try {
-        said.set(id, (await api.wordsIn(id)).lines)
+        const { lines, upTo } = await api.wordsIn(id)
+        said.set(id, lines)
+        if (upTo && edit.clips.some((clip) => clip.id === id && clip.to > upTo)) short = t('Only the first {0} minutes of a video are listened to: there are no subtitles after them.', Math.round(upTo / 60))
       } catch (failed) {
         failure = (failed as Error).message
       }
     }
     setBusy('')
     // Said also when the other videos were heard: the line is not subtitled whole.
-    setError(failure)
+    setError(failure || short)
     if (!said.size) return
     if (!failure && !titlesOf(fitted(edit).clips, said).length) return setError(t('Nothing is said in the parts of the videos that are kept.'))
     setOpened(-1)
@@ -532,11 +536,17 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
                   [api.gifUrl(made.id), 'gif', t('Save as GIF'), t('A looping GIF without sound, 480 pixels at most on its long side')],
                 ].map(([href, ending, label, hint]) => (
                   <a key={ending} href={api.toSave(href, `film-edit.${ending}`)} download={`film-edit.${ending}`} title={hint}
+                    onClick={(event) => {
+                      if (ending !== 'gif' && ending !== 'webm') return
+                      event.preventDefault()
+                      void saveFilm(made.id, ending, `film-edit.${ending}`)
+                    }}
                     className="inline-flex h-7 items-center rounded-md border px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                     {label}
                   </a>
                 ))}
               </div>
+              <FilmsSaving />
             </section>
           )}
         </div>

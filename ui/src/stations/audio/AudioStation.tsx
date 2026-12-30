@@ -40,7 +40,7 @@ const languageName = (code: string) => {
   return name[0].toUpperCase() + name.slice(1)
 }
 /** What a voice is made of, for the engines that know only these (their `traits`, in this order). */
-const TRAIT_NAMES = [t('Voice'), t('Age'), t('Pitch'), t('Manner'), t('Accent, in English')]
+const TRAIT_NAMES = [t('Voice type'), t('Age'), t('Pitch'), t('Manner'), t('Accent, in English')]
 const TRAITS: Record<string, string> = {
   female: t('Female'), male: t('Male'),
   child: t('Child'), teenager: t('Teenager'), 'young adult': t('Young adult'), 'middle-aged': t('Middle-aged'), elderly: t('Elderly'),
@@ -323,8 +323,8 @@ export function AudioStation() {
               </Field>
             )}
             {ready && !sample && (
-              <Field label={t('Voice')}>
-                <Select label={t('Voice')} value={ready} options={voices} renderOption={readyVoice}
+              <Field label={t('Voice preset')}>
+                <Select label={t('Voice preset')} value={ready} options={voices} renderOption={readyVoice}
                   onValueChange={(voice) => setForm({ ready: { ...form.ready, [model.family]: voice } })} />
               </Field>
             )}
@@ -364,11 +364,11 @@ export function AudioStation() {
               </div>
             )}
             {family.told && !family.traits.length && !(sample && family.told === 'alone') && (
-            <Field label={sample || ready ? t('How to speak') : t('Voice')}
+            <Field label={sample || ready ? t('How to speak') : t('Voice description')}
               hint={sample ? t('The mood and the pace, in your own words. Empty: as in the sample.')
                 : ready ? t('The mood and the pace, in your own words. Empty: in the voice’s own way.')
                 : t('Who speaks and how, in your own words. Empty: the model picks a voice, another one for each seed.')}>
-              <Textarea aria-label={sample || ready ? t('How to speak') : t('Voice')} value={form.voice} maxLength={500} rows={2} onChange={(event) => setForm({ voice: event.target.value })}
+              <Textarea aria-label={sample || ready ? t('How to speak') : t('Voice description')} value={form.voice} maxLength={500} rows={2} onChange={(event) => setForm({ voice: event.target.value })}
                 placeholder={t('e.g. {0}', sample || ready ? t('a little faster, cheerful') : t('an old man, warm and slow'))} />
             </Field>
             )}
@@ -376,13 +376,13 @@ export function AudioStation() {
         ) : (
           <>
         <Field
-          label={family.lyrics ? t('Style') : family.speaks.length ? t('What it sounds like, in English or Chinese') : t('What it sounds like')}
+          label={family.lyrics ? t('Music style') : family.speaks.length ? t('What it sounds like, in English or Chinese') : t('What it sounds like')}
           hint={!family.lyrics ? t('The sound, where it is, what makes it.')
             : family.tune ? t('The kind of music, the instruments, the voice and the mood.')
-            : t('The kind of music, the instruments, the voice and the mood; the tempo, key and language too. The song may end before its length.')}
+            : t('The kind of music, the instruments, the voice and the mood; the tempo, key and language too.')}
         >
           <Textarea
-            aria-label={family.lyrics ? t('Style') : t('What it sounds like')}
+            aria-label={family.lyrics ? t('Music style') : t('What it sounds like')}
             value={form.prompt}
             onChange={(event) => setForm({ prompt: event.target.value })}
             rows={4}
@@ -407,6 +407,8 @@ export function AudioStation() {
         )}
         <SliderField label={t('Duration')} value={seconds} min={shortest} max={longest} step={shortest >= 10 ? 5 : 1}
           format={(value) => t('{0} s', value.toFixed(0))} onChange={(value) => setForm({ seconds: value })} />
+        {/* Those that plan the song themselves end it where they see fit. */}
+        {family.lyrics && !family.tune && <p className="-mt-1 text-2xs text-muted-foreground">{t('The song may end before this length.')}</p>}
         {family.tune && (
           <>
             <SliderField label={t('Beats per minute')} value={form.bpm} min={40} max={240} step={1} format={(value) => String(value)}

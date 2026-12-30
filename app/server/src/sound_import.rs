@@ -218,7 +218,7 @@ mod tests {
         let _ = std::fs::remove_file(&given);
         assert_eq!(after.len(), 2 * 22050 * 2 * 2);
         assert!(after == before, "the sound kept is not the one given");
-        let loudest = |side: usize| after.chunks_exact(4).map(|both| i16::from_le_bytes([both[side * 2], both[side * 2 + 1]]).unsigned_abs()).max().unwrap();
+        let loudest = |side: usize| after.as_chunks::<4>().0.iter().map(|both| i16::from_le_bytes([both[side * 2], both[side * 2 + 1]]).unsigned_abs()).max().unwrap();
         assert!((19000..20000).contains(&loudest(0)) && (9500..10000).contains(&loudest(1)), "{} {}", loudest(0), loudest(1));
         assert_eq!(about, json!({"seconds": 2.0, "rate": 22050, "channels": 2}));
         assert_eq!((picture.width, picture.height), (1024, 256));

@@ -64,7 +64,7 @@ function axisProblem(form: AxisForm, options: Options, family: string, kinds: st
   if (form.kind === 'replace' && values.length === 1) return t('Prompt S/R: say what takes its place.')
   if (['cfg', 'guidance', 'steps', 'seed', 'lora'].includes(form.kind)) {
     const limits = form.kind === 'lora' ? LORA_WEIGHTS : (options.limits[form.kind] as [number, number] | undefined)
-    return values.map((value) => numberProblem(value, limits)).find(Boolean) ?? ''
+    return values.map((value) => numberProblem(value, limits, [], form.kind === 'steps' || form.kind === 'seed')).find(Boolean) ?? ''
   }
   return ''
 }

@@ -2,6 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 
 const MOST = 60
 
+/** The steps of a tool that is off the page, by its name and what they belong to. */
+const HELD = new Map<string, { key: string; past: string[]; future: string[] }>()
+const MOST_HELD = 40
+const hold = (id: string, steps: { key: string; past: string[]; future: string[] }) => {
+  HELD.delete(id)
+  HELD.set(id, steps)
+  if (HELD.size > MOST_HELD) HELD.delete(HELD.keys().next().value!)
+}
+
 export interface History {
   undo: () => void
   redo: () => void
@@ -17,8 +26,9 @@ export interface History {
  *
  * `of` says what the value belongs to (the picture's id): with another one the steps start anew.
  * `value` must be plain data; `set` puts one back. Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) work while
- * the tool is on the page, unless the user is typing. */
-export function useHistory<T>(value: T, set: (value: T) => void, { of = '', rest = 350, keys = true }: { of?: string | null; rest?: number; keys?: boolean } = {}): History {
+ * the tool is on the page, unless the user is typing. `tool`: a name under which the steps wait while
+ * the tool is off the page; they go on where the value is still as it was left. */
+export function useHistory<T>(value: T, set: (value: T) => void, { of = '', rest = 350, keys = true, tool = '' }: { of?: string | null; rest?: number; keys?: boolean; tool?: string } = {}): History {
   const key = JSON.stringify(value)
   const [past, setPast] = useState<string[]>([])
   const [future, setFuture] = useState<string[]>([])
@@ -121,7 +131,14 @@ export function useHistory<T>(value: T, set: (value: T) => void, { of = '', rest
   }
 
   // The tool clears itself for another picture in its own effects: that is no step.
-  forgetRef.current = forget
+  const id = tool && of ? `${tool}|${of}` : ''
+  forgetRef.current = () => {
+    const was = HELD.get(id)
+    if (!was || was.key !== latest.current.key) return forget()
+    settled.current = was.key
+    setPast(was.past)
+    setFuture(was.future)
+  }
   useEffect(() => {
     later.current = window.setTimeout(() => {
       later.current = 0
@@ -129,6 +146,17 @@ export function useHistory<T>(value: T, set: (value: T) => void, { of = '', rest
     }, 60)
     return () => window.clearTimeout(later.current)
   }, [of])
+  const now = useRef({ id, past, future })
+  useEffect(() => {
+    if (later.current) return // these are still the steps of the picture before
+    now.current = { id, past, future }
+    if (id) hold(id, { key: settled.current, past, future })
+  })
+  useEffect(() => () => {
+    // Left before the last change became a step.
+    const { id, past } = now.current
+    if (id && !later.current && latest.current.key !== settled.current) hold(id, { key: latest.current.key, past: [...past, settled.current].slice(-MOST), future: [] })
+  }, [])
 
   const steps = useRef({ undo, redo })
   steps.current = { undo, redo }
