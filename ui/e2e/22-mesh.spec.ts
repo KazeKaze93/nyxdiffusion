@@ -201,9 +201,9 @@ test('[MESH-008] a new model is shown though the station was left while it was m
   await tiles.nth(1).click()
   await expect(tiles.nth(1)).toHaveAttribute('aria-pressed', 'true')
   const form = page.getByRole('complementary', { name: 'The 3D model to make' })
-  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
   await form.getByRole('group', { name: 'From the picture' }).getByRole('button').first().click()
-  await page.getByRole('dialog', { name: 'From the picture' }).getByRole('button').filter({ has: page.locator(`img[src*="${tray[0].id}"]`) }).first().click()
+  // Any of them: one that was fixed is shown by its newest version, not by the id of its draft.
+  await page.getByRole('dialog', { name: 'From the picture' }).getByRole('button').filter({ has: page.locator('img') }).first().click()
   const asked = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/mesh') && answer.ok())
   await form.getByRole('button', { name: /^Generate/ }).click()
   await asked
