@@ -458,7 +458,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 | ACE-Step 1.5 | `diffusion_models` 中的 `acestep_v1.5_...` | `text_encoders` 中的 `qwen_0.6b_ace15` 和 `qwen_1.7b_ace15`（或 `_4b_`）；`vae` 中的 `ace_1.5_vae`；`checkpoints` 中的 `ace_step_1.5_..._aio` 已全部包含，无需其他文件 | 带歌词或纯音乐的歌曲，10 到 240 秒；速度、调性、拍号和语言；8 步 |
 | ACE Music V1 Flash | `checkpoints` 中的 `ace_music_v1_flash_...`，文本编码器和 VAE 在其中 | 无 | 带歌词或纯音乐的歌曲，最长 10 分钟，48 kHz 立体声；模型根据风格描述自行决定速度、调性和语言（可在描述中写明），先写乐谱再生成音乐；长度是上限，歌曲可能提前结束；15 步 |
 | MiniMax Music 3 | `diffusion_models` 中的 `minimax_music3_dit...` | `text_encoders` 中的 `minimax_music3_text_encoder...`；`vae` 中的 `minimax_music3_dav...` | 带歌词或纯音乐的歌曲，最长 5 分钟，44.1 kHz 立体声；速度、调性和语言写在风格里；歌曲可能提前结束；30 步，CFG 1.7；生成用时略短于歌曲本身的长度，占用 15 GB 显存 |
-| YuE2（3B） | `checkpoints` 中的 `yue2_3b...`，全部在其中 | 无 | 带歌词或纯音乐的歌曲，最长 6 分钟，48 kHz 立体声，英文和中文效果最好；先写乐谱；歌曲可能提前结束；32 步；不可商用；一分钟音乐用 13 至 32 秒，占用 8 GB 显存 |
+| YuE2（3B） | `checkpoints` 中的 `yue2_3b...`，全部在其中 | 无 | 最长 6 分钟的歌曲，48 kHz 立体声，英文和中文效果最好；它总会唱，没有歌词时会自己编；先写乐谱；歌曲可能提前结束；32 步；不可商用；一分钟音乐用 13 至 32 秒，占用 8 GB 显存 |
 | VoxCPM2 | `voxcpm` 中的四个文件，5 GB；在 `设置` › `可选模型` › `音频` 或音频页下载 | 无 | 语音，48 kHz，长度随文字；10 步，CFG 2 |
 | Supertonic 3 | `speech` 中的文件，0.4 GB；同样下载 | 无 | 语音，44.1 kHz，十个现成声音，在处理器上运行；8 步 |
 | OmniVoice | `speech` 中的文件，3 GB；同样下载 | 无 | 语音，24 kHz，600 多种语言；权重不可用于商业用途；32 步 |

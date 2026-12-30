@@ -391,7 +391,8 @@ export function AudioStation() {
           <TooLong text={form.prompt} most={sound.mostText} />
         </Field>
         {family.lyrics && (
-          <Field label={t('Words of the song')} hint={[t('Parts in brackets: [verse], [chorus], [bridge]. Empty: an instrumental.'),
+          <Field label={t('Words of the song')} hint={[family.alwaysSings ? t('Parts in brackets: [verse], [chorus], [bridge].')
+            : t('Parts in brackets: [verse], [chorus], [bridge]. Empty: an instrumental.'),
             family.sings.length > 0 && t('Sings best in: {0}.', family.sings.map(languageName).join(', '))].filter(Boolean).join(' ')}>
             <Textarea
               aria-label={t('Words of the song')}
@@ -400,6 +401,7 @@ export function AudioStation() {
               rows={7}
               placeholder={t('e.g. {0}', t('[verse]\nMorning light across the river\n\n[chorus]\nLet the day go easy now'))}
             />
+            {family.alwaysSings && <p className="text-2xs text-muted-foreground">{t('This model always sings: without words it makes up its own.')}</p>}
             <TooLong text={form.lyrics} most={sound.mostText} />
           </Field>
         )}
