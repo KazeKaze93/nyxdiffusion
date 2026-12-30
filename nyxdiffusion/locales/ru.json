@@ -7040,7 +7040,6 @@
   "Photographed, painted or drawn, by a model with a free licence. Takes a negative prompt, and draws better with one.": "Фото, живопись или рисунок, лицензия свободная. Понимает негативный промпт и с ним рисует лучше.",
   "Video with sound: LTX-2.3": "Видео со звуком: LTX-2.3",
   "LTX-2.3: videos of up to 15 seconds with sound and speech, from words or from a picture. Open to download without an account.": "LTX-2.3: видео до 15 секунд со звуком и речью, по словам или из картинки. Скачивается без учётной записи.",
-  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "Здесь работают: MiniMax H3 со звуком, Wan 2.1, Wan 2.2, LTX-Video, а также LTX-2.3 и LTX-2.5 со звуком.",
   "Following a pose needs the DWPose files yolox_l.onnx and dw-ll_ucoco_384_bs5.torchscript.pt in the engine's preprocessors folder. Without them, follow the outlines.": "Чтобы повторять позу, нужны файлы DWPose yolox_l.onnx и dw-ll_ucoco_384_bs5.torchscript.pt в папке движка preprocessors. Без них можно повторять контуры.",
   "Following a video": "По другому видео",
   "Following the depth needs a Depth Anything V2 file in the engine's preprocessors folder. Without it, follow the outlines.": "Чтобы повторять глубину, нужен файл Depth Anything V2 в папке движка preprocessors. Без него можно повторять контуры.",
@@ -7063,7 +7062,6 @@
   "Who or what is in the video": "Кто или что в видео",
   "Video that follows a video": "Видео вслед за другим видео",
   "Describe the whole scene in plain words, also what stays as it is in the video it follows.": "Опишите обычными словами всю сцену, в том числе то, что остаётся как в исходном видео.",
-  "The sets of Wan share a text encoder and a VAE, which are downloaded once.": "У наборов Wan общие текстовый энкодер и VAE, они скачиваются один раз.",
   "This small model hardly follows it, the 14B does": "Здесь почти не действует, нужна 14B",
   "Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or starts and ends on your pictures. To put a person from a picture into a video, take the 14B model.": "Маленькая Wan VACE 2.1: повторяет позы, глубину или контуры другого видео либо начинает и заканчивает видео вашими картинками. Чтобы перенести в видео человека с картинки, возьмите модель 14B.",
   "A control LoRA of MOSS-Image does not go with regions: remove one of them.": "Управляющая LoRA для MOSS-Image не работает вместе с областями: уберите одно из двух.",
@@ -7086,6 +7084,14 @@
   "There is no ControlNet for models like {0}: none was published for them.": "Для моделей вроде {0} нет ControlNet: никто его не выпустил.",
   "this model always acts on the whole picture": "эта модель всегда действует на всю картинку",
   "This model is not one for {0}.": "Эта модель не для {0}.",
-  "Three LoRAs that follow the edges, depth or pose of a picture.": "Три LoRA, которые повторяют края, глубину или позу картинки."
+  "Three LoRAs that follow the edges, depth or pose of a picture.": "Три LoRA, которые повторяют края, глубину или позу картинки.",
+  "Videos of 5 seconds without sound; one model file in place of the two of Wan 2.2. The licence does not cover the EU, the UK and South Korea.": "Видео по 5 секунд без звука; один файл модели вместо двух, как у Wan 2.2. Лицензия не действует в ЕС, Великобритании и Южной Корее.",
+  "A picture comes to life in 8 steps, without sound. The licence does not cover the EU, the UK and South Korea.": "Картинка оживает за 8 шагов, без звука. Лицензия не действует в ЕС, Великобритании и Южной Корее.",
+  "Describe the scene, the movement and the camera in full sentences.": "Опишите сцену, движение и камеру полными предложениями.",
+  "Say what moves and how: the picture itself is seen already.": "Напишите, что и как движется: саму картинку модель уже видит.",
+  "Video from a picture: HunyuanVideo 1.5": "Видео из картинки: HunyuanVideo 1.5",
+  "Video from words: HunyuanVideo 1.5": "Видео по описанию: HunyuanVideo 1.5",
+  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, HunyuanVideo 1.5, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "Здесь работают: MiniMax H3 со звуком, Wan 2.1, Wan 2.2, HunyuanVideo 1.5, LTX-Video, а также LTX-2.3 и LTX-2.5 со звуком.",
+  "The sets of Wan share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.": "У наборов Wan общие текстовый энкодер и VAE, у двух наборов HunyuanVideo тоже: они скачиваются один раз."
  }
 }

@@ -2443,6 +2443,126 @@
   ]
  },
  {
+  "id": "video-hunyuan",
+  "name": "HunyuanVideo 1.5",
+  "license": "Tencent Hunyuan Community",
+  "license_url": "https://huggingface.co/tencent/HunyuanVideo-1.5/blob/main/LICENSE",
+  "memory": 12,
+  "ram": 32,
+  "facts": {
+   "architecture": "HunyuanVideo 1.5, 8.3B",
+   "sizes": [
+    "864 × 480",
+    "480 × 864",
+    "640 × 640"
+   ],
+   "loras": "HunyuanVideo 1.5",
+   "card": "https://huggingface.co/tencent/HunyuanVideo-1.5"
+  },
+  "files": [
+   {
+    "repo": "Comfy-Org/Hunyuan-Video-1.5",
+    "rev": "1405a2b738c29b890cf6d03fc038d8d3e92eeed7",
+    "path": "split_files/diffusion_models/hunyuanvideo1.5_480p_t2v_fp16.safetensors",
+    "folder": "diffusion_models",
+    "size": 16653368128,
+    "sha256": "6889f79cf053812e22afa8095cec77c4ad913b43f112dd10a425845f44e3234b"
+   },
+   {
+    "repo": "Comfy-Org/Hunyuan-Video-1.5",
+    "rev": "1405a2b738c29b890cf6d03fc038d8d3e92eeed7",
+    "path": "split_files/loras/hunyuanvideo1.5_t2v_480p_lightx2v_4step_lora_rank_32_bf16.safetensors",
+    "folder": "loras",
+    "size": 341065682,
+    "sha256": "8fef6f9b9f2f6aa5259166e78b10a022485391dababc6a8c68585fddd31d5d62"
+   },
+   {
+    "repo": "Comfy-Org/Hunyuan-Video-1.5",
+    "rev": "1405a2b738c29b890cf6d03fc038d8d3e92eeed7",
+    "path": "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+    "folder": "text_encoders",
+    "size": 9384670680,
+    "sha256": "cb5636d852a0ea6a9075ab1bef496c0db7aef13c02350571e388aea959c5c0b4"
+   },
+   {
+    "repo": "Comfy-Org/Hunyuan-Video-1.5",
+    "rev": "1405a2b738c29b890cf6d03fc038d8d3e92eeed7",
+    "path": "split_files/text_encoders/byt5_small_glyphxl_fp16.safetensors",
+    "folder": "text_encoders",
+    "size": 438643184,
+    "sha256": "516910bb4c9b225370290e40585d1b0e6c8cd3583690f7eec2f7fb593990fb48"
+   },
+   {
+    "repo": "Comfy-Org/Hunyuan-Video-1.5",
+    "rev": "1405a2b738c29b890cf6d03fc038d8d3e92eeed7",
+    "path": "split_files/vae/hunyuanvideo15_vae_fp16.safetensors",
+    "folder": "vae",
+    "size": 2521292758,
+    "sha256": "e7c3091949c27e2d55ae6d5df917b99dadfebbf308e5a50d0ade0d16c90297ae"
+   }
+  ]
+ },
+ {
+  "id": "video-hunyuan-picture",
+  "name": "HunyuanVideo 1.5 I2V",
+  "license": "Tencent Hunyuan Community",
+  "license_url": "https://huggingface.co/tencent/HunyuanVideo-1.5/blob/main/LICENSE",
+  "memory": 12,
+  "ram": 32,
+  "facts": {
+   "architecture": "HunyuanVideo 1.5, 8.3B",
+   "sizes": [
+    "864 × 480",
+    "480 × 864",
+    "640 × 640"
+   ],
+   "loras": "HunyuanVideo 1.5",
+   "card": "https://huggingface.co/tencent/HunyuanVideo-1.5"
+  },
+  "files": [
+   {
+    "repo": "Comfy-Org/Hunyuan-Video-1.5",
+    "rev": "1405a2b738c29b890cf6d03fc038d8d3e92eeed7",
+    "path": "split_files/diffusion_models/hunyuanvideo1.5_480p_i2v_step_distilled_fp8_scaled.safetensors",
+    "folder": "diffusion_models",
+    "size": 8335127098,
+    "sha256": "302636263ad01e2659a18b78e96e95f44433b92def7cae1dab29b5105eeb63b1"
+   },
+   {
+    "repo": "Comfy-Org/Hunyuan-Video-1.5",
+    "rev": "1405a2b738c29b890cf6d03fc038d8d3e92eeed7",
+    "path": "split_files/clip_vision/sigclip_vision_patch14_384.safetensors",
+    "folder": "clip_vision",
+    "size": 856505640,
+    "sha256": "1fee501deabac72f0ed17610307d7131e3e9d1e838d0363aa3c2b97a6e03fb33"
+   },
+   {
+    "repo": "Comfy-Org/Hunyuan-Video-1.5",
+    "rev": "1405a2b738c29b890cf6d03fc038d8d3e92eeed7",
+    "path": "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+    "folder": "text_encoders",
+    "size": 9384670680,
+    "sha256": "cb5636d852a0ea6a9075ab1bef496c0db7aef13c02350571e388aea959c5c0b4"
+   },
+   {
+    "repo": "Comfy-Org/Hunyuan-Video-1.5",
+    "rev": "1405a2b738c29b890cf6d03fc038d8d3e92eeed7",
+    "path": "split_files/text_encoders/byt5_small_glyphxl_fp16.safetensors",
+    "folder": "text_encoders",
+    "size": 438643184,
+    "sha256": "516910bb4c9b225370290e40585d1b0e6c8cd3583690f7eec2f7fb593990fb48"
+   },
+   {
+    "repo": "Comfy-Org/Hunyuan-Video-1.5",
+    "rev": "1405a2b738c29b890cf6d03fc038d8d3e92eeed7",
+    "path": "split_files/vae/hunyuanvideo15_vae_fp16.safetensors",
+    "folder": "vae",
+    "size": 2521292758,
+    "sha256": "e7c3091949c27e2d55ae6d5df917b99dadfebbf308e5a50d0ade0d16c90297ae"
+   }
+  ]
+ },
+ {
   "id": "video-control",
   "name": "Wan VACE 2.1 1.3B",
   "license": "Apache-2.0",

@@ -7040,7 +7040,6 @@
   "Photographed, painted or drawn, by a model with a free licence. Takes a negative prompt, and draws better with one.": "照片、绘画或插画风格，许可证自由。支持负面提示词，加上后效果更好。",
   "Video with sound: LTX-2.3": "带声音的视频：LTX-2.3",
   "LTX-2.3: videos of up to 15 seconds with sound and speech, from words or from a picture. Open to download without an account.": "LTX-2.3：最长 15 秒、带声音和语音的视频，可由文字或图片生成。无需账号即可下载。",
-  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "此处支持：带声音的 MiniMax H3、Wan 2.1、Wan 2.2、LTX-Video，以及带声音的 LTX-2.3 和 LTX-2.5。",
   "Following a pose needs the DWPose files yolox_l.onnx and dw-ll_ucoco_384_bs5.torchscript.pt in the engine's preprocessors folder. Without them, follow the outlines.": "跟随姿势需要在引擎的 preprocessors 文件夹中放入 DWPose 文件 yolox_l.onnx 和 dw-ll_ucoco_384_bs5.torchscript.pt。没有它们时，可以跟随轮廓。",
   "Following a video": "跟随另一个视频",
   "Following the depth needs a Depth Anything V2 file in the engine's preprocessors folder. Without it, follow the outlines.": "跟随深度需要在引擎的 preprocessors 文件夹中放入 Depth Anything V2 文件。没有它时，可以跟随轮廓。",
@@ -7063,7 +7062,6 @@
   "Who or what is in the video": "视频中的人或物",
   "Video that follows a video": "跟随另一段视频",
   "Describe the whole scene in plain words, also what stays as it is in the video it follows.": "用平常的文字描述整个场景，包括与所跟随的视频保持一致的部分。",
-  "The sets of Wan share a text encoder and a VAE, which are downloaded once.": "Wan 的各套文件共用一个文本编码器和一个 VAE，只需下载一次。",
   "This small model hardly follows it, the 14B does": "这个小模型几乎不会遵循它，14B 会",
   "Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or starts and ends on your pictures. To put a person from a picture into a video, take the 14B model.": "小型 Wan VACE 2.1：复现另一段视频的姿势、深度或轮廓，或以您的图片开始和结束视频。要把图片中的人放进视频，请使用 14B 模型。",
   "A control LoRA of MOSS-Image does not go with regions: remove one of them.": "MOSS-Image 的控制 LoRA 不能与区域同时使用：请移除其中之一。",
@@ -7086,6 +7084,14 @@
   "There is no ControlNet for models like {0}: none was published for them.": "{0} 这类模型没有 ControlNet：尚无人发布。",
   "this model always acts on the whole picture": "此模型始终作用于整张图片",
   "This model is not one for {0}.": "此模型不适用于 {0}。",
-  "Three LoRAs that follow the edges, depth or pose of a picture.": "三个 LoRA，跟随图片的边缘、深度或姿势。"
+  "Three LoRAs that follow the edges, depth or pose of a picture.": "三个 LoRA，跟随图片的边缘、深度或姿势。",
+  "Videos of 5 seconds without sound; one model file in place of the two of Wan 2.2. The licence does not cover the EU, the UK and South Korea.": "5 秒无声视频；模型只有一个文件，不像 Wan 2.2 需要两个。许可证不适用于欧盟、英国和韩国。",
+  "A picture comes to life in 8 steps, without sound. The licence does not cover the EU, the UK and South Korea.": "8 步让图片动起来，无声。许可证不适用于欧盟、英国和韩国。",
+  "Describe the scene, the movement and the camera in full sentences.": "用完整的句子描述场景、动作和镜头。",
+  "Say what moves and how: the picture itself is seen already.": "说明什么在动、怎么动：图片本身模型已经看到。",
+  "Video from a picture: HunyuanVideo 1.5": "图片生成视频：HunyuanVideo 1.5",
+  "Video from words: HunyuanVideo 1.5": "文字生成视频：HunyuanVideo 1.5",
+  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, HunyuanVideo 1.5, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "此处支持：带声音的 MiniMax H3、Wan 2.1、Wan 2.2、HunyuanVideo 1.5、LTX-Video，以及带声音的 LTX-2.3 和 LTX-2.5。",
+  "The sets of Wan share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.": "Wan 的各套文件共用一个文本编码器和一个 VAE，HunyuanVideo 的两套也是如此：只需下载一次。"
  }
 }
