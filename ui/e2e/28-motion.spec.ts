@@ -22,7 +22,7 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
   const picture = (await sheets(request))[0].pictures[0]
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
   const trayBefore = JSON.stringify((await (await request.get('/nyxdiffusion/library')).json()).tray)
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
   // The settings of an earlier run cleared once, not again on the reload below.
   await page.addInitScript(() => {
     if (sessionStorage.getItem('motion-cleared')) return
@@ -122,7 +122,7 @@ test('Motion: previewed, changed, kept as a film, shown in the Video station', a
 
 test('Motion: Painted, strokes drawn, undone, cleared, and kept with the film', async ({ page, request }) => {
   const picture = (await sheets(request))[0].pictures[0]
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
   await page.addInitScript(() => {
     if (sessionStorage.getItem('paint-cleared')) return
     localStorage.setItem('nyxdiffusion.motion', JSON.stringify({ move: 'paint', seconds: 2, fps: 24, size: 720, strength: 80 }))
@@ -206,7 +206,7 @@ test('Motion: Painted, strokes drawn, undone, cleared, and kept with the film', 
 
 test('Motion: light and water over a painted area, with any move, kept with the film', async ({ page, request }) => {
   const picture = (await sheets(request))[0].pictures[0]
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
   await page.addInitScript(() => {
     if (sessionStorage.getItem('light-cleared')) return
     localStorage.setItem('nyxdiffusion.motion', JSON.stringify({ move: 'zoom', seconds: 2, fps: 24, size: 720, strength: 30 }))
@@ -273,7 +273,7 @@ test('Motion: light and water over a painted area, with any move, kept with the 
 
 test('Motion: a part that moves, painted over, cut out and kept with the film', async ({ page, request }) => {
   const picture = (await sheets(request))[0].pictures[0]
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
   await page.addInitScript(() => {
     if (sessionStorage.getItem('part-cleared')) return
     localStorage.setItem('nyxdiffusion.motion', JSON.stringify({ move: 'zoom', seconds: 2, fps: 24, size: 720, strength: 0 }))
@@ -334,7 +334,7 @@ test('Motion: a part that moves, painted over, cut out and kept with the film', 
 
 test('Motion: eyes that blink, painted, repainted closed by the model, one variant kept, and filmed', async ({ page, request }) => {
   const picture = (await sheets(request))[0].pictures[0]
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
   await page.addInitScript(() => {
     if (sessionStorage.getItem('eyes-cleared')) return
     localStorage.setItem('nyxdiffusion.motion', JSON.stringify({ move: 'zoom', seconds: 2, fps: 24, size: 720, strength: 0 }))

@@ -49,7 +49,7 @@ test('a step of Adjust from an add-on: trusted, set, previewed, kept, off: left 
   await page.getByRole('button', { name: 'Trust and install' }).click()
   await expect(notice(page)).toContainText('Added “Poster kit”')
 
-  await page.evaluate(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
+  await page.evaluate(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${picture.id}' }))`)
   await page.reload()
   await expect(current(page)).toHaveText('Fix')
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Adjust', exact: true }).click()
