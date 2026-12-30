@@ -16,7 +16,7 @@ async function made(request: APIRequestContext, prompt: string, size: { width: n
 }
 
 async function tool(page: Page, id: string, name: string) {
-  await page.addInitScript(`window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
   await open(page)
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name, exact: true }).click()
 }

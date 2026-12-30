@@ -49,7 +49,7 @@ export function newGuide(ref: string, controls: NonNullable<Options['controls']>
   // A kind with a model for this checkpoint, before one that has none.
   const type = types.find((one) => controls.types[one].models.some((model) => goesWith(model, base, controls))) ?? types[0]
   if (!type) return null
-  return guideOfKind({ ref, type, preprocessor: NONE, model: '', ...controls.defaults }, type, controls, base)
+  return guideOfKind({ ref, type, preprocessor: NONE, model: '', ...controls.defaults, ...controls.starts?.[base] }, type, controls, base)
 }
 
 /** A guide turned to another kind: that kind's first reader and model, its mode and settings back to their defaults. */

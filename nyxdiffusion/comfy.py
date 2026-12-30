@@ -1539,7 +1539,7 @@ class ComfyHost(Host):
                 header = tensors_of(folder_paths.get_full_path("checkpoints", name) or "")
             except Exception:
                 continue
-            if any(kind.family_of_names(header, checkpoint=True) for kind in (video, audio, mesh)):
+            if video.is_sam3(header) or any(kind.family_of_names(header, checkpoint=True) for kind in (video, audio, mesh)):
                 found.add(name)
         return found
 
@@ -2624,20 +2624,20 @@ class ComfyHost(Host):
         if kind == "loras":
             import nodes
 
-            return nodes.LoraLoaderModelOnly().load_lora_model_only(model, name, 1.0)[0], name
+            return nodes.LoraLoaderModelOnly().load_lora_model_only(model, name, video.FAMILIES[family].get("fast_weight", 1.0))[0], name
         import comfy.sd
         import comfy.utils
         import folder_paths
 
         weights = comfy.utils.load_torch_file(folder_paths.get_full_path(kind, name), safe_load=True)
-        return comfy.sd.load_lora_for_models(model, None, weights, 1.0, 0)[0], name
+        return comfy.sd.load_lora_for_models(model, None, weights, video.FAMILIES[family].get("fast_weight", 1.0), 0)[0], name
 
     # What a video model needs beside it: the word of its family (video.FAMILIES) that has the names
     # it goes by, the folder it is in, and what it is called to a person.
     VIDEO_PARTS = (("encoder", "text_encoders", "a text encoder"), ("encoder2", "text_encoders", "a second text encoder"),
                    ("audio_vae", "vae", "a VAE for its sound"), ("vae", "vae", "a VAE"),
                    ("latent_upscaler", "latent_upscale_models", "a latent upscaler"), ("clip_vision", "clip_vision", "a CLIP vision model"),
-                   ("dev_lora", "loras", "a LoRA that lets it work in few steps,"))
+                   ("dev_lora", "loras", "a LoRA that lets it work in few steps,"), ("tracker", "checkpoints", "SAM 3.1, which finds people in the video,"))
 
     def _beside(self, name, family, word):
         # type: (str, str, str) -> str
@@ -2831,6 +2831,8 @@ class ComfyHost(Host):
         def work():
             if video.FAMILIES[request["family"]]["graph"] == "wan_animate2":
                 return self._animated_video(request, first, motion, path)
+            if video.FAMILIES[request["family"]]["graph"] == "scail2":
+                return self._scail_video(request, first, motion, path)
             if video.FAMILIES[request["family"]]["graph"] == "wan_s2v":
                 return self._sound_video(request, first, voice, path)
             if voice:
@@ -2863,7 +2865,7 @@ class ComfyHost(Host):
         import numpy as np
         import torch
         from comfy_api.latest import InputImpl
-        from comfy_extras import nodes_custom_sampler, nodes_model_advanced, nodes_video, nodes_wan
+        from comfy_extras import nodes_custom_sampler, nodes_model_advanced, nodes_wan
 
         def out(made):
             return getattr(made, "result", made)
@@ -2938,15 +2940,159 @@ class ComfyHost(Host):
                     break
         finally:
             self._part = 0.0
-        frames = torch.cat(pieces, dim=0)
-        if sound is not None:  # the motion film's sound, as long as the new film
-            sound = dict(sound, waveform=sound["waveform"][..., :int(round(sound["sample_rate"] * frames.shape[0] / float(request["fps"])))])
-        film = nodes_video.CreateVideo.execute(frames, float(request["fps"]), audio=sound)
-        out(film)[0].save_to(path)
+        return self._moved_film(request, torch.cat(pieces, dim=0), sound, path, "", own)
+
+    @staticmethod
+    def _moved_film(request, frames, sound, path, lora, own):
+        """The film of a character moved as another film: its frames with that film's sound, as long as they are."""
+        from comfy_extras import nodes_video
         from PIL import Image
 
+        if sound is not None:
+            sound = dict(sound, waveform=sound["waveform"][..., :int(round(sound["sample_rate"] * frames.shape[0] / float(request["fps"])))])
+        film = nodes_video.CreateVideo.execute(frames, float(request["fps"]), audio=sound)
+        getattr(film, "result", film)[0].save_to(path)
         cover = Image.fromarray((frames[0].clamp(0, 1).cpu().numpy() * 255.0).round().astype("uint8"))
-        return {"cover": cover, "lora": "", "loras": own.told(), "frames": int(frames.shape[0]), "sound": sound is not None}
+        return {"cover": cover, "lora": lora, "loras": own.told(), "frames": int(frames.shape[0]), "sound": sound is not None}
+
+    # SCAIL-2 makes its film in pieces of so many frames that share so many, as it was taught.
+    SCAIL_PIECE = 81
+    SCAIL_SHARED = 5
+    # Who is looked for, in this order, when nobody says it: a drawn figure or an animal is no "human".
+    SCAIL_WHO = ("human", "character", "animal")
+    SCAIL_MOST = 4  # figures followed at once
+
+    def _scail_masks(self, request, poses, picture):
+        """(the coloured mask of the film's frames, that of the picture) SCAIL-2 is told by who is who:
+        SAM 3.1 finds the figures in both. As many of the film are taken as the picture has, one by
+        its size and several from left to right; the others stay as they are."""
+        import nodes
+        from comfy_extras import nodes_sam3, nodes_scail
+
+        model, clip = nodes.CheckpointLoaderSimple().load_checkpoint(self._beside(request["model"], request["family"], "tracker"))[:2]
+
+        def found(images, words):
+            for word in words:
+                track = nodes_sam3.SAM3_VideoTrack.execute(images, model, conditioning=nodes.CLIPTextEncode().encode(clip, word)[0], detection_threshold=0.5, max_objects=self.SCAIL_MOST)
+                track = getattr(track, "result", track)[0]
+                count = 0 if track.get("packed_masks") is None else int(track["packed_masks"].shape[1])
+                if count:
+                    return track, count
+            return None, 0
+
+        seen, here = found(picture, self.SCAIL_WHO)
+        if not here:
+            raise RuntimeError("No figure was found in the picture. Choose one where the character is seen clearly.")
+        film, there = found(poses, (request["who"],) if request.get("who") else self.SCAIL_WHO)
+        if not there:
+            raise RuntimeError("Nobody was found in the video by the words \"%s\"." % request["who"] if request.get("who") else
+                               "Nobody was found in the video to copy the motion from. Say in words who it is.")
+        used = min(here, there)
+        made = nodes_scail.SCAIL2ColoredMask.execute(film, ",".join(str(at) for at in range(used)), "left_to_right" if used > 1 else "area", bool(request.get("replace")), ref_track_data=seen)
+        of_film, of_picture = getattr(made, "result", made)[:2]
+        return of_film, self._whole_figures(of_picture) if request.get("replace") else of_picture
+
+    @staticmethod
+    def _whole_figures(mask):
+        """The coloured mask of a picture with its holes closed: the core cuts the figure out by it, and
+        what SAM missed of a dark cape goes into the film as black spots. Black is where nobody is."""
+        import numpy as np
+        import torch
+        from scipy import ndimage
+
+        made = mask.cpu().numpy().copy()
+        reach = max(1, round(min(made.shape[1:3]) * 0.02))
+        near = np.hypot(*np.ogrid[-reach:reach + 1, -reach:reach + 1]) <= reach
+        for one in made:
+            taken = one.max(axis=-1) > 0.1
+            for colour in np.unique(one[taken], axis=0):
+                figure = np.pad((one == colour).all(axis=-1), reach)
+                whole = ndimage.binary_fill_holes(ndimage.binary_closing(figure, near))[reach:-reach, reach:-reach]
+                one[whole & ~taken] = colour
+                taken |= whole
+        return torch.from_numpy(made).to(mask)
+
+    def _scail_video(self, request, first, motion, path):
+        """The character of a picture moved as somebody in the film at `motion` moves, or put into it in
+        their place (request["replace"]): ComfyUI's template for SCAIL-2, piece after piece, each going on
+        from the last 5 frames of the one before. The film keeps the sound of the one it follows."""
+        import comfy.model_management
+        import comfy.samplers
+        import comfy.utils
+        import nodes
+        import numpy as np
+        import torch
+        from comfy_api.latest import InputImpl
+        from comfy_extras import nodes_custom_sampler, nodes_model_advanced, nodes_scail
+
+        def out(made):
+            return getattr(made, "result", made)
+
+        family = request["family"]
+        parts = video.sampling_of(request, False)
+        width, height, total = int(request["width"]), int(request["height"]), int(request["frames"])
+        source = InputImpl.VideoFromFile(motion, duration=total / float(request["fps"]) + 1)
+        followed = min(source.get_frame_count(), total + int(math.ceil(float(request["fps"]))))
+        # The film as it is, then the same at the new size, its mask and what is made of it.
+        commit.enough(commit.pictures(*source.get_dimensions(), followed) + 4 * commit.pictures(width, height, total))
+        own = _FilmLoras(request, False)
+        source = source.get_components()
+        sound = source.audio
+        poses = source.images[:total]
+        poses = torch.cat([comfy.utils.common_upscale(poses[at:at + 16, ..., :3].movedim(-1, 1), width, height, "area", "center").movedim(1, -1) for at in range(0, len(poses), 16)])
+        del source
+        picture = torch.from_numpy(np.asarray(first.convert("RGB"), dtype=np.float32) / 255.0)[None, ...]
+        film_mask, picture_mask = self._scail_masks(request, poses, picture)
+        model, clip, vae, _audio = self._video_models(request["model"], family)
+        # Its makers' LoRA for cleaner films: one the user put on themself keeps their weight.
+        always = part_named(_files("loras"), parts["always_lora"]) or ""
+        if own.holds(always, 0):
+            always = ""
+        if always:
+            model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, always, 1.0)[0]
+        lora = ""
+        if request.get("fast"):
+            model, lora = self._fast(model, family, own=own)
+        model = own.put(model)
+        seeing = nodes.CLIPVisionEncode().encode(self._clip_vision_of(request["model"], parts), picture, "none")[0]
+        encode = nodes.CLIPTextEncode()
+        positive, negative = encode.encode(clip, request["prompt"])[0], encode.encode(clip, parts["negative"])[0]
+        # As in the template, the steps are laid out before the shift is set: with the model's own, 8.
+        sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], request["steps"]).cpu()
+        model = nodes_model_advanced.ModelSamplingSD3().patch(model, parts["shift"])[0]
+        sampler = comfy.samplers.sampler_object(parts["sampler"])
+        lengths = video.pieces_of(total, self.SCAIL_PIECE, self.SCAIL_SHARED)
+        count = len(lengths)
+        steps = max(1, sigmas.shape[-1] - 1)
+        pieces, made_frames, before = [], 0, None
+        self._part = 0.0
+        try:
+            for number, length in enumerate(lengths):
+                comfy.model_management.throw_exception_if_processing_interrupted()
+                piece_positive, piece_negative, latent = out(nodes_scail.WanSCAILToVideo.execute(
+                    positive, negative, vae, width, height, length, 1, 1.0, 0.0, 1.0, made_frames, self.SCAIL_SHARED, replacement_mode=bool(request.get("replace")),
+                    reference_image=picture, clip_vision_output=seeing, pose_video=poses, pose_video_mask=film_mask, reference_image_mask=picture_mask, previous_frames=before))[:3]
+                guider = comfy.samplers.CFGGuider(model)
+                guider.set_conds(piece_positive, piece_negative)
+                guider.set_cfg(parts["cfg"])
+                seed = seed_after(request["seed"], number)
+                noise = nodes_custom_sampler.Noise_RandomNoise(seed).generate_noise({"samples": latent["samples"]})
+
+                def step(at, *_):
+                    comfy.model_management.throw_exception_if_processing_interrupted()
+                    self._part = min(1.0, (number + (at + 1) / float(steps)) / float(count))
+
+                made = guider.sample(noise, latent["samples"], sampler, sigmas, denoise_mask=latent.get("noise_mask"), callback=step, disable_pbar=True, seed=seed)
+                frames = nodes.VAEDecode().decode(vae, {"samples": made.to(comfy.model_management.intermediate_device())})[0]
+                frames = frames.reshape(-1, *frames.shape[-3:])
+                if before is not None:
+                    frames = frames[self.SCAIL_SHARED:]
+                pieces.append(frames)
+                made_frames += int(frames.shape[0])
+                before = torch.cat([before, frames])[-self.SCAIL_SHARED:] if before is not None else frames[-self.SCAIL_SHARED:]
+        finally:
+            self._part = 0.0
+        return dict(self._moved_film(request, torch.cat(pieces, dim=0), sound, path, lora, own), **({"helper_lora": always} if always else {}))
 
     def _talking_video(self, request, first, voice, path):
         """A picture that speaks or sings a voice: ComfyUI's template "video_wan2_1_infinitetalk"
@@ -6114,9 +6260,6 @@ class ComfyHost(Host):
         if about["base"] == "Anima":
             from comfy_extras.nodes_model_patch import AnimaLLLiteApply
             return AnimaLLLiteApply().apply_patch(model, patch, hint, weight, start, end)[0]
-        if about["base"] == "MiniMax H3 Image":
-            from comfy_extras.nodes_minimax_h3 import MiniMaxH3FunControlNetApply
-            return MiniMaxH3FunControlNetApply.execute(model, patch, vae, weight, start, end, control_video=hint).args[0]
         from comfy_extras.nodes_model_patch import QwenImageDiffsynthControlnet
         made = QwenImageDiffsynthControlnet().diffsynth_controlnet(model, patch, vae, hint, weight, start_percent=start, end_percent=end)[0]
         if unit.get("mask_image") is not None and about["base"] in PATCH_MASKED and made is not model:

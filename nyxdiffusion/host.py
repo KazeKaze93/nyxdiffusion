@@ -821,7 +821,7 @@ class FakeHost(Host):
     films = True
 
     def video_models(self):
-        return {"fake-video.safetensors": "minimax_h3", "fake-wan-animate.safetensors": "wan_animate2",
+        return {"fake-video.safetensors": "minimax_h3", "fake-wan-animate.safetensors": "wan_animate2", "fake-scail.safetensors": "scail2",
                 "fake-wan-i2v.safetensors": "wan_i2v", "fake-wan-flf2v.safetensors": "wan_flf2v",
                 "fake-wan-s2v.safetensors": "wan_s2v", "fake-wan-t2v.safetensors": "wan_t2v", "fake-wan-vace.safetensors": "wan_vace",
                 "fake-wan2.2_i2v_14B (high + low noise)": "wan22_i2v", "ltx-2.5-fake.safetensors": "ltx25"} if self.films else {}

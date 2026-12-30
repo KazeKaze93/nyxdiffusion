@@ -47,7 +47,7 @@ class ToldTest(Folder):
                 ("fun.safetensors", {"control_img_in.weight": [3072, 132]}, "Qwen-Image", "net"),
                 ("canny_diffsynth.safetensors", {"img_in.weight": [3072, 64], "controlnet_blocks.0.y_rms.weight": [3072]}, "Qwen-Image", "patch"),
                 ("fun21.safetensors", {"control_img_in.weight": [4096, 129]}, "Qwen-Image 2.1", "patch"),
-                ("z.safetensors", Z, "Z-Image", "patch"), ("h3.safetensors", H3, "MiniMax H3 Image", "patch"),
+                ("z.safetensors", Z, "Z-Image", "patch"), ("h3.safetensors", H3, "MiniMax H3", "patch"),
                 ("any.safetensors", {"lllite_conditioning1.conv1.weight": [32, 3, 4, 4]}, "Anima", "patch"),
                 ("xlabs-canny.safetensors", {"input_hint_block.0.weight": [16, 3, 3, 3], "double_blocks.0.img_attn.qkv.weight": [9216, 3072]}, "FLUX.1", "net")):
             made = self.told(name, tensors)
@@ -116,7 +116,7 @@ class HostTest(Folder):
 
     def test_offered_by_what_is_in_them_with_what_they_cannot_do(self):
         host, _ = self.host()
-        self.assertEqual(host.control_bases(), {"union-sdxl.safetensors": "SDXL", "z-union-2602.safetensors": "Z-Image", "h3.safetensors": "MiniMax H3 Image",
+        self.assertEqual(host.control_bases(), {"union-sdxl.safetensors": "SDXL", "z-union-2602.safetensors": "Z-Image", "h3.safetensors": "MiniMax H3",
                                                 "diffusion_pytorch_model.safetensors": "FLUX.1", "moss_image_sft_canny_control_lora.safetensors": "MOSS-Image"})
         offered = dict((kind, has["models"]) for kind, has in host.control_types().items())
         self.assertEqual(offered["lines"], ["union-sdxl.safetensors"])  # a union file of a family is not offered for what it was not taught
@@ -134,11 +134,11 @@ class HostTest(Folder):
         host, _ = self.host()
         with self.assertRaisesRegex(RuntimeError, r"diffusion_pytorch_model\.safetensors is made for FLUX\.1, and the checkpoint is Z-Image"):
             host._controlled("model", [], [], None, [self.unit("diffusion_pytorch_model.safetensors")], 32, 32)
-        with self.assertRaisesRegex(RuntimeError, r"h3\.safetensors is made for MiniMax H3 Image"):
+        with self.assertRaisesRegex(RuntimeError, r"h3\.safetensors is made for MiniMax H3, and"):
             host._controlled("model", [], [], None, [self.unit("h3.safetensors")], 32, 32)
         with self.assertRaisesRegex(RuntimeError, "is not one for Z-Image"):
             host._controlled("model", [], [], None, [self.unit("gone.safetensors")], 32, 32)
-        for family in ("chroma", "flux2klein", "flux3klein", "krea2", "mingimage"):
+        for family in ("chroma", "flux2klein", "flux3klein", "krea2", "mingimage", "h3image"):
             host.family = lambda name: family
             with self.assertRaisesRegex(RuntimeError, "none was published for them"):
                 host._controlled("model", [], [], None, [self.unit("z-union-2602.safetensors")], 32, 32)
@@ -150,9 +150,17 @@ class HostTest(Folder):
         host._patched_by = lambda model, vae, unit, about, hint, width, height: asked.append((about["folder"], tuple(hint.shape))) or model + "+"
         self.assertEqual(host._controlled("model", "p", "n", None, [self.unit("z-union-2602.safetensors")] * 2, 32, 48), ("model++", "p", "n"))
         self.assertEqual(asked, [("controlnet", (1, 48, 32, 3))] * 2)
-        host.family = lambda name: "h3image"
+        host, _ = self.host("anima")
+        self.file(os.path.join("model_patches", "anima-lllite-lineart-1.safetensors"), {"lllite_conditioning1.conv1.weight": [32, 3, 4, 4]})
         with self.assertRaisesRegex(RuntimeError, "acts on the whole picture"):
-            host._controlled("model", "p", "n", None, [self.unit("h3.safetensors", mask_image=Image.new("L", (32, 32)))], 32, 32)
+            host._controlled("model", "p", "n", None, [self.unit("anima-lllite-lineart-1.safetensors", mask_image=Image.new("L", (32, 32)))], 32, 32)
+
+    def test_where_a_new_unit_starts_is_within_the_limits(self):
+        for base, start in controls.STARTS.items():
+            self.assertIn(base, controls.FAMILY_BASES.values())
+            for key, value in start.items():
+                self.assertTrue(controls.LIMITS[key][0] <= value <= controls.LIMITS[key][1], (base, key))
+                self.assertNotEqual(value, controls.DEFAULTS[key])
 
     def test_lines_are_given_dark_to_the_file_taught_so(self):
         host, _ = self.host("anima")

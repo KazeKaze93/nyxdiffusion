@@ -779,6 +779,8 @@ export interface Options {
     families?: Record<string, string>
     /** What of a unit's settings a model cannot do. */
     without?: Record<string, ('mask' | 'steps')[]>
+    /** Where a new unit starts for the models of a base, when not at `defaults`. */
+    starts?: Record<string, { weight?: number; end?: number }>
     max: number
     defaults: { weight: number; start: number; end: number; resolution: number; mode: GuideMode }
     limits: Record<'weight' | 'start' | 'end' | 'resolution', [number, number]>
@@ -1099,6 +1101,9 @@ export interface Picture {
     /** What of another film it follows (Wan VACE), and in how many frames of that one nobody was seen. */
     follow?: FollowWay
     unseen?: number
+    /** SCAIL-2: put into the film in place of somebody (true), or moved as they move (false); who that is. */
+    replace?: boolean
+    who?: string
     /** The film this one carries on from its end (a draft or its finished version). */
     after?: string
     /** A film enlarged by a video upscaler: from which film, how many times, with which model. */
@@ -1156,6 +1161,8 @@ export interface VideoFamily {
   lastFrame: boolean
   /** The family moves a picture as the people of a film move (Wan Animate). */
   motion: boolean
+  /** It can also put the character into that film, in the place of somebody there (SCAIL-2). */
+  replaces?: boolean
   /** The ways its films can follow another film here (Wan VACE), empty for none. */
   follow?: FollowWay[]
   /** It takes a picture of what is to be seen in the film (Wan VACE). */
@@ -1314,6 +1321,9 @@ export interface VideoAsked {
   after: string
   /** The film whose motion the picture takes (Wan Animate). */
   motion_from: string
+  /** SCAIL-2: the character goes into that film in place of somebody, and who that is, in words. */
+  replace?: boolean
+  who?: string
   /** What of that film is followed (Wan VACE). */
   follow?: FollowWay
   /** A picture of what is to be seen (Wan VACE). */
@@ -1604,7 +1614,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'control-flux1' | 'control-zimage' | 'control-qwen' | 'control-qwen21' | 'control-h3' | 'control-anima' | 'control-moss' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'moss' | 'krea-look' | 'krea-pose'
+export type KitId = 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'control-flux1' | 'control-zimage' | 'control-qwen' | 'control-qwen21' | 'control-anima' | 'control-moss' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-scail' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-raw' | 'moss' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'

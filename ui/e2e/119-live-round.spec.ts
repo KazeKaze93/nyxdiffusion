@@ -34,7 +34,7 @@ test('[FIX-044] Inpaint: what is painted in, what is behind a thing and how a fa
     options.repaint.face = { can: true, strength: 0.8 }
     await route.fulfill({ response, json: options })
   })
-  await page.addInitScript((kept) => localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept)), { station: 'fix', fixing: id })
+  await page.addInitScript((kept) => { sessionStorage.setItem('nyxdiffusion.begun', '1'); localStorage.setItem('nyxdiffusion.station', JSON.stringify(kept)) }, { station: 'fix', fixing: id })
   await open(page)
   await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Inpaint', exact: true }).click()
   const side = page.locator('[data-tool-panel] aside')

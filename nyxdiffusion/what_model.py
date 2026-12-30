@@ -82,6 +82,8 @@ def what(path, kind=""):
         return found("checkpoints" if inside else "diffusion_models", True)
     if video.is_upscaler(header) or video.upscaler_factor(header):
         return found("diffusion_models", True)
+    if video.is_sam3(header):
+        return found("checkpoints", True)
     called = video.not_yet(file, header)
     if called:
         return found("" if inside else "diffusion_models", False, called)

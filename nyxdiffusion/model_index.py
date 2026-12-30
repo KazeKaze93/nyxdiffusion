@@ -298,7 +298,7 @@ def control_family(path):
             return told("Qwen-Image", "net", ("pose", "edges", "softedge", "scribble", "depth") + (("recolor",) if newest else ()))
         return {"base": "FLUX.2 dev", "way": "", "types": ()} if taken[0] == 6144 else {}
     if "control_proj_in.weight" in shapes and "control_blocks.0.attn.qkv_proj.weight" in shapes:
-        return told("MiniMax H3 Image", "patch", ("pose", "edges", "softedge", "depth")
+        return told("MiniMax H3", "patch", ("pose", "edges", "softedge", "depth")
                     + (("scribble", "recolor") if "control_blocks.9.after_proj.weight" in shapes else ()))
     if "controlnet_blocks.0.y_rms.weight" in shapes:
         return told("Qwen-Image", "patch", () if side("img_in.weight", 1) > 64 else ("edges", "depth"))

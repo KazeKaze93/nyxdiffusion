@@ -2395,7 +2395,7 @@ class Works(object):
                                 for step in plan],
                      # ControlNet units: what each type has on this host, and the limits of a unit.
                      "controls": {"types": self._control_types(), "bases": self._control_bases(), "without": self._control_without(),
-                                 "families": dict(controls.FAMILY_BASES), "max": controls.MAX_IN_REQUEST, "defaults": dict(controls.DEFAULTS),
+                                 "families": dict(controls.FAMILY_BASES), "max": controls.MAX_IN_REQUEST, "defaults": dict(controls.DEFAULTS), "starts": controls.STARTS,
                                   "limits": dict((key, list(value)) for key, value in controls.LIMITS.items())},
                      "repaint": dict(REPAINT, limits=dict((key, list(value)) for key, value in REPAINT_LIMITS.items()),
                                      inpaintModel=self._inpaint_model(), fits=self._fit_ways(),
@@ -4184,7 +4184,7 @@ class Works(object):
                     params["lora"] = made["lora"]
                 if made.get("loras"):
                     params["loras_on"] = made["loras"]
-                for key in ("skipped", "files", "unseen"):
+                for key in ("skipped", "files", "unseen", "helper_lora"):
                     if key in made:
                         params[key] = made[key]
                 about = {"frames": made["frames"], "fps": params["fps"], "seconds": video.seconds_of(made["frames"], params["fps"]),

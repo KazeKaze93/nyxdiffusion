@@ -17,10 +17,10 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Editing pictures'), ids: ['colour', 'edit', 'cutout', 'masks', 'erase'] },
   { title: t('Recognition'), note: t('Of the two that find text, one is enough.'), ids: ['text-light', 'text-full', 'tags', 'faces'] },
   { title: t('Animation'), ids: ['face'] },
-  { title: t('Video'), note: t('The sets of Wan share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.'), ids: [...VIDEO_KITS, 'video-ltx23', 'video-hunyuan', 'video-hunyuan-picture', 'video-control', 'video-larger', 'video-larger-4'] },
+  { title: t('Video'), note: t('The sets of Wan and SCAIL-2 share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.'), ids: [...VIDEO_KITS, 'video-ltx23', 'video-hunyuan', 'video-hunyuan-picture', 'video-scail', 'video-control', 'video-larger', 'video-larger-4'] },
   { title: t('3D'), ids: [...MESH_KITS] },
-  { title: t('Generation'), ids: ['flux1', 'flux1-schnell', 'flux3-klein', 'qwen-image', 'chroma', 'moss', 'h3-image', 'transparent', 'krea-look', 'krea-pose'] },
-  { title: t('ControlNet'), note: t('Each goes with the models it is named after.'), ids: ['control', 'control-flux1', 'control-zimage', 'control-qwen', 'control-qwen21', 'control-h3', 'control-anima', 'control-moss'] },
+  { title: t('Generation'), ids: ['flux1', 'flux1-schnell', 'flux3-klein', 'qwen-image', 'chroma', 'krea-raw', 'moss', 'h3-image', 'transparent', 'krea-look', 'krea-pose'] },
+  { title: t('ControlNet'), note: t('Each goes with the models it is named after.'), ids: ['control', 'control-flux1', 'control-zimage', 'control-qwen', 'control-qwen21', 'control-anima', 'control-moss'] },
   { title: t('Audio'), ids: [...SPEECH_KITS, 'speech-words', 'sound-effects'] },
 ]
 /** How many of the three columns a group takes, so that two small ones stand side by side. */
