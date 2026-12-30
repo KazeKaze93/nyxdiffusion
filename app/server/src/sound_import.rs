@@ -206,9 +206,20 @@ mod tests {
     #[test]
     fn a_sound_is_taken_in_from_any_file_ffmpeg_reads() {
         let out = std::env::temp_dir().join(format!("nyxd-sound-test-{}.flac", crate::library::token()));
-        // A wav: two seconds of a tone, stereo, 22050 Hz.
-        let wav = made("sine=frequency=440:sample_rate=22050:duration=2", &["-ac", "2"], "wav");
+        // The samples of a file, left and right in turn.
+        let heard = |file: &Path| Command::new(ffmpeg()).args(["-v", "error", "-i"]).arg(file).args(["-f", "s16le", "-ac", "2", "-"]).output().unwrap().stdout;
+        // A wav: two seconds, 22050 Hz, one tone on the left and another on the right.
+        let wav = made("aevalsrc=0.6*sin(2*PI*440*t)|0.3*sin(2*PI*880*t):s=22050:d=2", &["-c:a", "pcm_s16le"], "wav");
         let (picture, about) = take_in(&ffmpeg(), &wav, &out).unwrap();
+        // Kept without loss: every sample, each on its own side.
+        let given = out.with_extension("given.wav");
+        std::fs::write(&given, &wav).unwrap();
+        let (before, after) = (heard(&given), heard(&out));
+        let _ = std::fs::remove_file(&given);
+        assert_eq!(after.len(), 2 * 22050 * 2 * 2);
+        assert!(after == before, "the sound kept is not the one given");
+        let loudest = |side: usize| after.chunks_exact(4).map(|both| i16::from_le_bytes([both[side * 2], both[side * 2 + 1]]).unsigned_abs()).max().unwrap();
+        assert!((19000..20000).contains(&loudest(0)) && (9500..10000).contains(&loudest(1)), "{} {}", loudest(0), loudest(1));
         assert_eq!(about, json!({"seconds": 2.0, "rate": 22050, "channels": 2}));
         assert_eq!((picture.width, picture.height), (1024, 256));
         assert_eq!(&std::fs::read(&out).unwrap()[..4], b"fLaC");

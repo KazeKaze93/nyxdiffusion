@@ -39,6 +39,11 @@ class SamplingOptionsTest(unittest.TestCase):
                     # The limits are the ones clean() holds a value to.
                     clean = sampling.clean({entry["name"]: {setting["key"]: high * 10 + 10}})
                     self.assertEqual(clean[entry["name"]][setting["key"]], high)
+                    clean = sampling.clean({entry["name"]: {setting["key"]: low - abs(high) * 10 - 10}})
+                    self.assertEqual(clean[entry["name"]][setting["key"]], low)
+                    self.assertTrue(low <= default <= high and low < high, setting)
+                    for inside in (low, high):
+                        self.assertEqual(sampling.clean({entry["name"]: {setting["key"]: inside}})[entry["name"]][setting["key"]], inside)
                 elif setting["kind"] == "choice":
                     self.assertEqual(setting["choices"], low)
                 else:

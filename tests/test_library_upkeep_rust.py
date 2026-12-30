@@ -42,6 +42,8 @@ class Served(Both):
         status, answer = Both.ask(self, path, body)
         for key in ("name", "seed"):  # of the first, for the page's words
             (answer.get("ask") or {}).pop(key, None)
+        # What a question is about, and whether it is asked again: test_a_picture_changed_since_the_question.
+        self.rev, self.changed = answer.pop("rev", None), answer.pop("changed", None)
         return status, answer
 
     def image(self, name):
@@ -301,6 +303,41 @@ class PicturesTest(Served):
         self.assertTrue(all(os.path.exists(self.image(name)) for name in (ids["film"] + ".mp4", ids["mesh"] + ".glb")))
         self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]})[0], 200)
         self.assertEqual((self.get("/library"), self.found(words="mill")), (before, found))
+
+    def test_a_picture_changed_since_the_question(self):
+        """[SAFE-022] Between the question and "Delete" a version was made or the picture picked, here or by another
+        program: it went too, and nobody had been told of it."""
+        ids = self.build()
+        self.start()
+        library = Library(self.server_folder)
+        self.addCleanup(library.close)
+        cover = Image.new("RGB", (64, 48), (10, 80, 90))
+        one, other = ids["plain"][:2]
+
+        def asked(body):
+            status, answer = self.ask("/library/delete", dict(body, look=True))
+            self.assertEqual((status, list(answer), self.changed), (200, ["ask"], False))
+            return self.rev
+
+        # A version made meanwhile.
+        since = asked({"ids": [one]})
+        version = library.add(cover, {"prompt": "a jug"}, "%032x" % 20, kind="final", parent=one)["id"]
+        self.assertEqual(self.ask("/library/delete", {"ids": [one], "sure": True, "forever": True, "since": since}), (200, {"ask": dict(ASK, versions=1, version=version)}))
+        self.assertTrue(self.changed)
+        # Picked meanwhile, as the question was asked anew.
+        since = self.rev
+        library.mark(one, {"picked": True})
+        self.assertEqual(self.ask("/library/delete", {"ids": [one, other], "sure": True, "since": since}), (200, {"ask": dict(ASK, pictures=2, versions=1, picked=1)}))
+        self.assertEqual([len(self.files(id)) for id in (one, version, other)], [2, 2, 2])
+        # What was written of others changes nothing, and nor do the parts of one deletion.
+        since = self.rev
+        library.mark(ids["plain"][2], {"picked": True})
+        first = self.ask("/library/delete", {"ids": [other], "sure": True, "since": since})[1]
+        self.assertEqual(first["deleted"], [other])
+        second = self.ask("/library/delete", {"ids": [one], "sure": True, "since": since, "undo": first["undo"]})[1]
+        self.assertEqual(sorted(second["deleted"]), sorted([one, version]))
+        # A question about a library that was put back since from an older copy.
+        self.assertIn("ask", self.ask("/library/delete", {"ids": [ids["plain"][2]], "sure": True, "since": 10 ** 9})[1])
 
     def test_many_go_in_parts_and_come_back_together(self):
         """[LIB-028] Ten are asked about, and so are two when one of them is picked; the parts of many have

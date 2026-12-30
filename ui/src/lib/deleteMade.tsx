@@ -22,10 +22,15 @@ interface Asked {
   used: number
   voiced: number
   forever: boolean
+  rev?: number
+  changed?: boolean
 }
 
 /** Said before what the bin does not take is deleted. */
 export const NO_BIN = () => t('The Recycle Bin does not take it: it is off for this disk or has too little room. Only Undo, right after, brings it back.')
+
+/** Said when what was asked about is not what is there any more. */
+export const CHANGED = () => t('Something was changed here since the question. This is how it is now.')
 
 /** `list`: what the station shows, in its order. `onGone` is told the ids that went and what stands
  * next to them now, null when nothing is left. */
@@ -44,16 +49,16 @@ export function useDeleteMade(attribute: 'data-film' | 'data-sound' | 'data-shap
     ;(next.matches('button') ? next : next.querySelector<HTMLElement>('button'))?.focus()
   }, [list, attribute])
 
-  const go = async (one: Picture, title: string, sure: boolean, id = one.id, forever = false) => {
+  const go = async (one: Picture, title: string, sure: boolean, id = one.id, forever = false, since?: number) => {
     if (working.current) return
     working.current = true
     setBusy(true)
     const byKey = !!document.activeElement?.closest(`[${attribute}]`)
     try {
-      const answer = await api.deleteMade(id, sure, forever)
+      const answer = await api.deleteMade(id, sure, forever, since)
       if (answer.ask) {
         setWhat('both')
-        setAsked({ one, title, ...answer.ask })
+        setAsked({ one, title, ...answer.ask, rev: answer.rev, changed: answer.changed })
         return
       }
       setAsked(null)
@@ -80,7 +85,8 @@ export function useDeleteMade(attribute: 'data-film' | 'data-sound' | 'data-shap
   const full = asked?.one.finished
   const dialog: ReactNode = asked && (
     <Ask title={asked.forever ? t('Delete “{0}” for good?', asked.title) : t('Delete “{0}”?', asked.title)} yes={asked.forever ? t('Delete for good') : t('Delete')} destructive busy={busy} onClose={() => setAsked(null)}
-      onYes={() => void go(asked.one, asked.title, true, what === 'full' && full ? full : asked.one.id, asked.forever)}>
+      onYes={() => void go(asked.one, asked.title, true, what === 'full' && full ? full : asked.one.id, asked.forever, asked.rev)}>
+      {asked.changed && <p>{CHANGED()}</p>}
       {asked.forever && <p>{NO_BIN()}</p>}
       {asked.versions > 0 && (full ? (
         <ToggleGroup label={t('What to delete')} columns={2} value={what} onValueChange={(value) => setWhat(value as 'both' | 'full')}

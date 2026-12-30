@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PIL import Image  # noqa: E402
 
 from test_host_facts import Engine, Host  # noqa: E402
-from test_library_rust import BINARY, REPO, free_port, setUpModule  # noqa: E402,F401
+from test_library_rust import BINARY, REPO, free_port, setUpModule, without_an_engine  # noqa: E402,F401
 
 from nyxdiffusion import web  # noqa: E402
 from nyxdiffusion.library import Library  # noqa: E402
@@ -474,23 +474,7 @@ class ModelsTest(ModelFolders):
 
     def test_without_an_engine_there_is_no_list(self):
         self.engine.down = True
-        port = free_port()
-        alone = subprocess.Popen([BINARY, "--port", str(port), "--worker", str(free_port()), "--data", self.server_folder, "--code", REPO],
-                                 env=dict(os.environ, NYXD_WORKER_KEY=KEY), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        try:
-            end = time.time() + 20
-            while time.time() < end:
-                try:
-                    with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/models?kind=loras" % port, timeout=5):
-                        self.fail("answered without an engine")
-                except urllib.error.HTTPError as error:
-                    self.assertIn(error.code, (502, 503))
-                    break
-                except (urllib.error.URLError, OSError):
-                    time.sleep(0.05)
-        finally:
-            alone.kill()
-            alone.wait()
+        self.assertEqual(without_an_engine(self, self.server_folder, "/models?kind=loras"), (502, {"error": "The engine did not answer."}))
 
     def test_the_engine_no_longer_answers_them(self):
         asked = set((method, path) for method, path, _kind, _handler in web.routes(self.works, None))

@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { notServed } from './served.mjs'
 
 const [archive, python, launcher = fileURLToPath(new URL('../../launch.py', import.meta.url))] = process.argv.slice(2)
 if (!python) {
@@ -46,11 +47,8 @@ async function wrong() {
     await sleep(500)
   }
   console.log(`smoke-server: ready after ${said()}`)
-  const html = await fetch(page).then((answer) => (answer.ok ? answer.text() : ''))
-  const script = html.match(/src="([^"]*assets\/index\.js[^"]*)"/)?.[1]
-  if (!script || !(await fetch(new URL(script, page))).ok) return `no page at ${page}`
-  const answer = await fetch(new URL('/nyxdiffusion/options', page))
-  if (!answer.ok || typeof (await answer.json()) !== 'object') return `/nyxdiffusion/options answered ${answer.status}`
+  const served = await notServed(page, root)
+  if (served) return served
   if (ended) return `launch.py ${ended}`
   program.kill('SIGKILL')
   for (let i = 0; i < 20; i += 1) {

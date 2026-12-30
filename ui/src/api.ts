@@ -224,6 +224,9 @@ export interface ToDelete {
 }
 export interface Deleted {
   ask?: ToDelete
+  /** The library the question is about: sent back with the answer to it. `changed`: something was written since. */
+  rev?: number
+  changed?: boolean
   /** The ids that went, versions too, and how many pictures that is. */
   deleted?: string[]
   pictures?: number
@@ -681,10 +684,10 @@ export const api = {
   /** The ids of all a search finds, the newest version of each picked one. */
   libraryIds: (query: LibraryQuery) => post<{ ids: string[]; total: number; /** The pictures themselves, in the same order. */ drafts: string[]; /** Places of the imported. */ imported: number[] }>('/library/search', { ...query, ids: true }),
   /** One video, sound or 3D model deleted. `ask`: what the user should know before; asked again with `sure`. */
-  deleteMade: (id: string, sure: boolean, forever: boolean) => post<Deleted>('/library/delete', { id, sure, forever }),
+  deleteMade: (id: string, sure: boolean, forever: boolean, since?: number) => post<Deleted>('/library/delete', { id, sure, forever, since }),
   /** Pictures deleted, each with its versions, or `alone` the version named. `look`: only asked about. `forever`: for
-   * good, where the bin does not take them. `undo`: of the part before, so that all have one Undo. */
-  deletePictures: (what: { ids: string[]; alone?: boolean; look?: boolean; sure?: boolean; forever?: boolean; undo?: string }) => post<Deleted>('/library/delete', what),
+   * good, where the bin does not take them. `since`: the `rev` of the question answered. `undo`: of the part before, so that all have one Undo. */
+  deletePictures: (what: { ids: string[]; alone?: boolean; look?: boolean; sure?: boolean; forever?: boolean; since?: number; undo?: string }) => post<Deleted>('/library/delete', what),
   restoreMade: (undo: string) => post<{ restored: string[] }>('/library/restore', { undo }),
   /** The data of imported pictures read anew: a look at these, or at all; then what it found written. */
   reread: (ids?: string[]) => post<Rereading>('/library/reread', ids ? { ids } : {}),

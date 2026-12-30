@@ -161,6 +161,9 @@ impl Library {
     /// not take them, and they go for good only with "forever". The page sends many a part at a time,
     /// with the "undo" of the first, so that all come back together. Those that could not be deleted are
     /// `failed`, each whole as it was, with the reason and its name.
+    ///
+    /// `rev` beside the question is the library the user was told about, sent back as "since": when one of
+    /// those that would go was written since (picked, or a new version of it made), it is asked anew (`changed`).
     pub fn answer_delete(&self, body: &Map<String, Value>, in_use: &HashSet<String>) -> Result<(u16, Value), Trouble> {
         let said = |key: &str| body.get(key) == Some(&json!(true));
         let one = body.get("id").and_then(Value::as_str);
@@ -169,7 +172,8 @@ impl Library {
             None => one.map(str::to_string).into_iter().collect(),
         };
         let alone = said("alone");
-        let (all, used, voiced) = self.with(|state| {
+        let since = body.get("since").and_then(Value::as_i64);
+        let (all, used, voiced, rev, changed) = self.with(|state| {
             let mut all = wholes(state, &asked, alone, in_use);
             for whole in &mut all {
                 if alone {
@@ -179,7 +183,8 @@ impl Library {
             }
             let going = all.iter().filter(|whole| !whole.busy).flat_map(|whole| &whole.ids).collect();
             let (used, voiced) = (used_by(state, &going), voiced_by(state, &going));
-            Ok((all, used, voiced))
+            let changed = since.map_or(Ok(false), |since| state.written_since(&going, since))?;
+            Ok((all, used, voiced, state.rev, changed))
         })?;
         // Of several, one gone meanwhile is no failure of the others.
         let single = asked.len() < 2;
@@ -197,9 +202,9 @@ impl Library {
         let picked = going.iter().filter(|whole| whole.picked).count();
         let several = going.len() + busy.len() > 1;
         let tell = said("look") || versions > 0 || used > 0 || voiced > 0 || going.len() >= MANY || (several && (picked > 0 || !busy.is_empty()));
-        if !going.is_empty() && ((tell && !said("sure")) || (!binned && !said("forever"))) {
+        if !going.is_empty() && ((tell && !said("sure")) || (!binned && !said("forever")) || changed) {
             let version = going[0].version.as_ref().filter(|_| !several && !alone);
-            return Ok((200, json!({"ask": {"pictures": going.len(), "versions": versions, "used": used, "voiced": voiced, "picked": picked, "busy": busy.len(), "forever": !binned, "version": version, "name": going[0].name, "seed": going[0].seed}})));
+            return Ok((200, json!({"ask": {"pictures": going.len(), "versions": versions, "used": used, "voiced": voiced, "picked": picked, "busy": busy.len(), "forever": !binned, "version": version, "name": going[0].name, "seed": going[0].seed}, "rev": rev, "changed": changed})));
         }
 
         // The first part of many begins what Undo brings back; the next ones add to it.

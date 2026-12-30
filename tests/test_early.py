@@ -147,7 +147,7 @@ class EarlyTest(unittest.TestCase):
         works.answer_sheet({"request": SHEET, "early": True})
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
         self.assertEqual([picture.get("early") for picture in self.pictures(works)], [None, None, None])
-        self.assertTrue(all(job["kind"] == "sheet" for job in works.answer_jobs()[1]["jobs"]))
+        self.assertEqual([job["kind"] for job in works.answer_jobs()[1]["jobs"]], ["sheet"])
 
     def test_without_asking_a_sheet_is_whole(self):
         works = Works(FakeHost(), self.folder)

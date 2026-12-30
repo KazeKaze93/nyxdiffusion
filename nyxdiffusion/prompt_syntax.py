@@ -904,10 +904,10 @@ def _boundary(sigmas, step):
     return (float(sigmas[step - 1]) + float(sigmas[step])) / 2.0
 
 
-def levels(start, stop, sigmas, offset=0, last=False):
-    # type: (float, float, Sequence[float], int, bool) -> Optional[Tuple[Optional[float], Optional[float]]]
+def levels(start, stop, sigmas, last=False):
+    # type: (float, float, Sequence[float], bool) -> Optional[Tuple[Optional[float], Optional[float]]]
     """(timestep_start, timestep_end) for a text over [start, stop) of the steps of the whole
-    schedule `sigmas`, for a part of it that begins at step `offset`; None when the text is
+    schedule `sigmas`: noise levels, so they hold in a part of it too; None when the text is
     not used in the run at all. `last`: a finish, which takes the last text only."""
     if last:
         return (None, None) if stop >= 1.0 else None
@@ -927,10 +927,6 @@ def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs)
     full = options.get(FULL_SIGMAS_KEY)
     last = bool(options.get(LAST_TEXT_KEY))
     whole = [float(one) for one in (full if full is not None else sigmas)]
-    offset = 0
-    if full is not None:
-        first = float(sigmas[0])
-        offset = min(range(len(whole)), key=lambda number: abs(whole[number] - first))
     negpip = bool(options.get(NEGPIP_KEY))
     for kind, conds in list(guider.conds.items()):
         kept = []
@@ -941,7 +937,7 @@ def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs)
                 kept.append(cond)
                 continue
             start, stop = cond[STEPS_KEY]
-            found = levels(start, stop, whole, offset, last)
+            found = levels(start, stop, whole, last)
             if found is None:
                 continue
             cond = dict(cond)
