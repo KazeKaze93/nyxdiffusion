@@ -47,6 +47,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'video-hunyuan': { title: t('Video from words: HunyuanVideo 1.5'), about: t('Videos of 5 seconds without sound; one model file in place of the two of Wan 2.2. The licence does not cover the EU, the UK and South Korea.') },
   'video-hunyuan-picture': { title: t('Video from a picture: HunyuanVideo 1.5'), about: t('A picture comes to life in 8 steps, without sound. The licence does not cover the EU, the UK and South Korea.') },
   'video-scail': { title: t('A character put into a video'), about: t('SCAIL-2: the character of a picture moves as somebody in a video moves, or takes their place in it.') },
+  'video-control': { title: t('Video that follows a video'), about: t('Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or puts a person or thing from a picture into a new one.') },
   'video-larger': { title: t('Enlarge a video ×2'), about: t('For Video › Enlarge video: every frame twice as large and sharper, without flicker between frames.') },
   'video-larger-4': { title: t('Enlarge a video ×4'), about: t('For Video › Enlarge video: small videos four times as large.') },
   'mesh-picture': { title: t('3D model from a picture'), about: t('Hunyuan 3D 2.1: the shape of an object from one picture of it, without colours, and the cut of its background. The licence does not cover the EU, the UK and South Korea.') },
@@ -101,6 +102,7 @@ export const KIT_PROMPTS: Partial<Record<KitId, string>> = {
   'video-hunyuan-picture': t('Say what moves and how: the picture itself is seen already.'),
   'video-scail': t('Describe the character and what they do, then the place.'),
   'video-ltx23': t('Describe the scene, the movement and the camera in plain words, then what is heard. What someone says goes into Spoken words, or into the prompt in quotation marks.'),
+  'video-control': t('Describe the whole scene in plain words, also what stays as it is in the video it follows.'),
   'video-ltx': t('Describe the scene, the movement and the camera in plain words, then what is heard. What someone says goes into Spoken words, or into the prompt in quotation marks.'),
 }
 
