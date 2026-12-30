@@ -226,6 +226,16 @@ export interface ModelNote {
 }
 
 /** A checkpoint's own settings. */
+/** A model no family here is of and ComfyUI's core knows: `what` says what it is where it draws no
+ * picture from words; for one that does, the parts found or chosen for it and those in its file. */
+export interface OtherModel {
+  called: string
+  what: string
+  encoders?: string[]
+  vae?: string
+  inside?: string[]
+}
+
 export interface CheckpointDefaults {
   steps?: number
   cfg?: number
@@ -237,6 +247,9 @@ export interface CheckpointDefaults {
   scale?: number
   denoise?: number
   upscaler?: string
+  /** The text encoders and the VAE chosen for a model only ComfyUI's core knows. */
+  encoders?: string[]
+  vae?: string
   /** The line of models it belongs to: NoobAI, Illustrious, Pony, Animagine. */
   line?: string
 }
@@ -679,6 +692,9 @@ export interface Options {
   sampledAs?: { shifts: Record<string, number>; prediction: boolean; guided?: string[] }
   /** A checkpoint's own settings from its note, under the host's name for it. */
   checkpointDefaults?: Record<string, CheckpointDefaults>
+  /** The models only ComfyUI's core knows, by name, and the text encoder files there are. */
+  otherModels?: Record<string, OtherModel>
+  textEncoders?: string[]
   /** The line of models each checkpoint belongs to, where its note or its files say it. */
   checkpointLines?: Record<string, string>
   loras: string[]
@@ -1638,7 +1654,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'mesh-pixal' | 'sound-stable' | 'song-minimax' | 'song-yue' | 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'control-flux1' | 'control-zimage' | 'control-qwen' | 'control-qwen21' | 'control-anima' | 'control-moss' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-scail' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-raw' | 'moss' | 'krea-look' | 'krea-pose'
+export type KitId = 'mesh-pixal' | 'sound-stable' | 'song-minimax' | 'song-yue' | 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'ernie' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'control-flux1' | 'control-zimage' | 'control-qwen' | 'control-qwen21' | 'control-anima' | 'control-moss' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-scail' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-raw' | 'moss' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'

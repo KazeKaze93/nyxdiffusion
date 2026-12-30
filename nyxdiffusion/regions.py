@@ -538,7 +538,7 @@ class JointRegions(object):
     tokens; the model may pad more after them). owners: for kind 0 (conditional), 1
     (unconditional) and any further set of words (sets), who each text token belongs to as the model sees the text, its padding
     included: BASE, a region's number, or PAD. text_first: the joint sequence is text then
-    picture (FLUX.2, Z-Image), or picture then text (picture_first: MOSS-Image); a model with
+    picture (FLUX.2, Z-Image), or picture then text (picture_first: MOSS-Image, ERNIE-Image); a model with
     a cross-attention of its own (Anima) has no joint sequence. picture_tokens: how many
     picture tokens the model has, its padding included."""
 
@@ -670,6 +670,35 @@ class JointRegions(object):
             return attend(func, *args, **kwargs)
 
         patcher.model_options.setdefault("transformer_options", {})["optimized_attention_override"] = override
+
+    def apply_by_mask(self, patcher):
+        """The same for a model that does not hand its options on to its attention (ERNIE-Image): its blocks take a
+        mask, and get the bias as one, for the pass alone."""
+        inner = patcher.get_model_object("diffusion_model.forward")
+        blocks = patcher.model.diffusion_model.layers
+
+        def forward(x, timesteps, context, **kwargs):
+            kinds = kinds_of(kwargs.get("transformer_options") or {}, self.sets)
+
+            def with_bias(module, given, named):
+                states = given[0]
+                forms = [self.form_of(kind, states.shape[1], states.shape[1]) for kind in kinds]
+                if any(form is None for form in forms) or states.shape[0] % len(kinds):
+                    self.calls["plain"] += 1
+                    return None
+                rows = states.shape[0] // len(kinds)
+                self.calls[forms[0]] += 1
+                bias = self._torch.cat([self.bias(kind, form, states.device, states.dtype).expand(rows, 1, -1, -1) for kind, form in zip(kinds, forms)], 0)
+                return given, dict(named, attention_mask=bias)
+
+            hooks = [block.self_attention.register_forward_pre_hook(with_bias, with_kwargs=True) for block in blocks]
+            try:
+                return inner(x, timesteps, context, **kwargs)
+            finally:
+                for hook in hooks:
+                    hook.remove()
+
+        patcher.add_object_patch("diffusion_model.forward", forward)
 
 
 def text_owners(lengths, pad_front=0, pad_back=0):

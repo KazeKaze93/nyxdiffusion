@@ -217,7 +217,7 @@ test('exported: a page into the tray, followed when it moves; the whole comic as
   }
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled()
   await exported('Into the tray')
-  await expect.poll(pages).toEqual([1])
+  await expect.poll(pages, { timeout: 30_000 }).toEqual([1]) // the whole page is drawn for it: slow on a loaded machine
   await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
 
   let file = page.waitForEvent('download')

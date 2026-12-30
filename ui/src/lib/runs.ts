@@ -12,8 +12,8 @@ interface Family {
   civitai: string[]
   hub: string
   needs?: Partial<Record<'text_encoders' | 'vae' | 'clip_vision' | 'checkpoints', string[]>>
-  /** Not put together, but one file with every part inside may run. */
-  whole?: boolean
+  /** No family of the program's own, but ComfyUI's core knows it: drawn with untried (nyxdiffusion/others.py). */
+  core?: boolean
 }
 const FAMILIES = (table as Family[]).map((one) => ({ ...one, says: new RegExp(one.hub) }))
 
@@ -34,14 +34,14 @@ export const familyOfBase = (base: string | null | undefined): Family | null => 
 /** The names Civitai has for a base model of the index (`Qwen-Image` is `Qwen` there). */
 export const civitaiNames = (base: string): string[] => FAMILIES.find((one) => one.name === base)?.civitai ?? []
 
-/** `no`: not put together here. `maybe`: only where every part of it is in the one file. '' : it runs, or nothing is known. */
-export const unfit = (family: Family | null, whole: boolean): 'no' | 'maybe' | '' => (!family || family.family ? '' : family.whole && whole ? 'maybe' : 'no')
+/** `no`: not put together here. `maybe`: ComfyUI's core knows it, not tried here. '' : it runs, or nothing is known. */
+export const unfit = (family: Family | null): 'no' | 'maybe' | '' => (!family || family.family ? '' : family.core ? 'maybe' : 'no')
 
-export const UNFIT_WORDS = { no: t('Does not run here'), maybe: t('May not run here') }
+export const UNFIT_WORDS = { no: t('Does not run here'), maybe: t('Not tried here') }
 export const unfitWhy = (family: Family, how: 'no' | 'maybe') =>
   how === 'no'
     ? t('NyxDiffusion does not run {0} models yet. The file can still be downloaded.', family.name)
-    : t('NyxDiffusion does not put {0} models together. Only a single file with its text encoder and VAE inside may work.', family.name)
+    : t('NyxDiffusion was not tried with {0} models. ComfyUI knows them, so a picture model of this family can make pictures from a prompt. It needs its text encoder and VAE.', family.name)
 
 /** The parts a family needs beside its model, in words: `Text encoder qwen_3_4b, VAE ae`. */
 export const partWords = (family: Family | null, without: string[] = []) => {

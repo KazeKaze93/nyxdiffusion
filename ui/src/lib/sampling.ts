@@ -24,6 +24,7 @@ export const OWN_BLOCK = t('The model’s own')
  * any model and the UNet's. */
 export function listedOptions(options: Options | null, family: string): SamplingOption[] {
   const all = options?.sampling ?? NO_OPTIONS
+  if (family === 'other') return NO_OPTIONS // none was tried with a model only the core knows
   const dit = DIT.has(family)
   return all.filter((option) => {
     if (option.families) return option.families.includes(family)
@@ -113,7 +114,7 @@ export function droppedFor(options: Options | null, request: SheetRequest, model
 /** What the notice says of options a model cannot take: `FreeU is off: Anima can't take it.` */
 export function droppedNotice(dropped: SamplingOption[], options: Options | null, model: string): string {
   const family = options?.modelDefaults?.[model]?.family ?? ''
-  const who = family ? familyName(family) : t('this model')
+  const who = family && family !== 'other' ? familyName(family) : t('this model')
   const labels = dropped.map((option) => option.label)
   const named = labels.length > 1 ? t('{0} and {1}', labels.slice(0, -1).join(', '), labels[labels.length - 1]) : labels[0]
   return t('{0} {2|is|are} off: {1} can’t take {2|it|them}.', named, who, labels.length)

@@ -52,7 +52,7 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 - Night shift: the queue works until the hour you set and gives the card up while you play (*trial first*)
 
 ## Models
-- Pictures: Ideogram 4, ERNIE-Image and FLUX.2 dev
+- Pictures: Ideogram 4 and FLUX.2 dev
 - Video: LTX-2.3 and SCAIL-2, besides those under "Video and sound"
 - Sound: Stable Audio 3, MiniMax Music 3, YuE2
 - 3D: Pixal3D
@@ -86,6 +86,12 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 ## Interface
 - A choice of size for LoRA cards
 - A sound file of your own for each event
+
+## For everyone
+- The whole way from a prompt to a saved picture without a mouse
+- Everything moved by dragging can also be moved another way
+- Work at 200 % size with nothing out of reach
+- Pictures, buttons and progress named for a screen reader
 
 ## Storage
 - Keep series for a number of days or up to a size

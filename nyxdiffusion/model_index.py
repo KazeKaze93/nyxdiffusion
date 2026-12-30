@@ -28,7 +28,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 12   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: FLUX.3 told; 11: LoRAs of HunyuanVideo 1.5 have a line; 12: LoRAs of Chroma told from FLUX.1's
+CACHE_VERSION = 13   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: FLUX.3 told; 11: LoRAs of HunyuanVideo 1.5 have a line; 12: LoRAs of Chroma told from FLUX.1's; 13: ERNIE-Image told
 
 
 def read_safetensors_shapes(path):
@@ -108,6 +108,8 @@ BY_TENSORS = [
     (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
     # MOSS-Image, a whole model or a LoRA: its q, k, v and o stand under "proj".
     (r"shared_block_modulation|(^|[._])layers[._]\d+[._]proj[._](ffn_up_gate|ffn_down|qkv|q|k|v|o)[._]", "MOSS-Image"),
+    # ERNIE-Image, a whole model or a LoRA.
+    (r"(^|[._])layers[._]\d+[._](self_attention[._]to_(q|k|v|out)|mlp[._]linear_fc2)[._]", "ERNIE-Image"),
     # HunyuanVideo's LoRAs: FLUX.1's blocks, one more of each, their layers called otherwise.
     (r"(^|[._])double_blocks[._]19[._]|(^|[._])single_transformer_blocks[._]3[89][._]attn[._]to_[qkv][._]|(^|[._])(double|single)_blocks[._]\d+[._](((img|txt)_mod|modulation)[._]linear|(img|txt)_mlp[._]fc[12])[._]", "Video"),
     # FLUX.3, a whole model or a LoRA: before FLUX.2 and FLUX.1, whose blocks diffusers calls the same.
@@ -324,6 +326,7 @@ BASES = [
     (VIDEO, "Video"),
     (r"krea.?2", "Krea 2"),
     (r"moss.?image", "MOSS-Image"),
+    (r"ernie.?image|(^|[^a-z])ernie([^a-z]|$)", "ERNIE-Image"),
     (r"h3.?image", "MiniMax H3 Image"),
     (r"qwen.?image.?2([._-]?1)?($|[^0-9])", "Qwen-Image 2.1"),
     (r"qwen.?image", "Qwen-Image"),

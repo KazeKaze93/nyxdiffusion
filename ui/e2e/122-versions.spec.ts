@@ -109,6 +109,25 @@ test('[FIX-043] Hires fix again from the menu: with the settings of now, from th
   expect((await request.post('/nyxdiffusion/finish/settings', { data: { how: finish } })).ok()).toBe(true)
 })
 
+test('[FIX-061] a turn pressed before the picture is there is not lost without a word', async ({ page, request }) => {
+  const id = await picked(request, 'a slow river')
+  let there = () => {}
+  const waits = new Promise<void>((go) => { there = go })
+  await page.route(`**/image/${id}/full*`, async (route) => {
+    await waits
+    await route.continue()
+  })
+  await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
+  await open(page)
+  await page.getByRole('group', { name: 'Tool of the Fix station' }).getByRole('button', { name: 'Crop', exact: true }).click()
+  const left = page.getByRole('button', { name: 'Rotate left' })
+  await expect(left).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Rotate right' })).toBeDisabled()
+  there()
+  await left.click()
+  await expect(undo(page)).toBeEnabled()
+})
+
 test('[FIX-040] a version deleted meanwhile is said, not made current', async ({ page, request }) => {
   const id = await picked(request, 'a quiet harbour')
   await page.route('**/nyxdiffusion/picture/current', (route) => route.fulfill({ status: 404, json: { error: 'That version is no longer in the library.' } }))

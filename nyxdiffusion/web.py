@@ -410,6 +410,7 @@ class Works(object):
     def __init__(self, host, folder=None, styles=None):
         # type: (Host, Optional[str], Optional[str]) -> None
         self.host = host
+        self.host.parts_chosen = self.checkpoint_defaults  # a text encoder or a VAE chosen for a model only the core knows
         self.folder = folder or DATA_DIR
         self._folders_lock, self._folders_stamp = threading.Lock(), 0  # connect_folders
         self._folders, self._folders_there, self._folders_next = {}, set(), 0.0
@@ -2212,7 +2213,7 @@ class Works(object):
         if job.stop or self.live.dropped():
             return  # given up half-way: not kept
         params = dict(record["params"], finish=how)
-        if how.get("detail"):
+        if how.get("detail") and self._family_of(record["params"].get("model")) != "other":  # not tried with a model only the core knows
             try:
                 # With turbo the repaints of detailing run on the sheet's engine too.
                 sheet = dict(record["params"], turbo=True) if job.request.get("turbo") else record["params"]
@@ -2351,6 +2352,8 @@ class Works(object):
                      # The samplers a sheet can be shown at half of its steps with; none where the host cannot.
                      "early": host.early_samplers() if host.can_stop_early() else [],
                      "modelDefaults": host.model_defaults(),
+                     # The models only ComfyUI's core knows, what each is, and the parts found or chosen for it.
+                     "otherModels": host.other_models(), "textEncoders": host.text_encoders(),
                      # The size for the checkpoints made for smaller pictures than SDXL's.
                      "usualSizes": self.usual_sizes(),
                      # The shift of the flow families that take one, the families with a guidance of their own, and whether a checkpoint's prediction can be set.
