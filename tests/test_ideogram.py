@@ -97,6 +97,22 @@ class WritingTest(unittest.TestCase):
                        json.dumps(dict(GOOD, compositional_deconstruction={"elements": []})), json.dumps(dict(GOOD, compositional_deconstruction=[1]))):
             self.assertIsNone(ideogram.read_caption(answer), answer)
 
+    def test_a_spot_painted_anew(self):
+        """The new thing and its lettering stay, with the box of the spot; the encoder sees the piece and nothing is kept."""
+        import json
+
+        many = dict(GOOD, compositional_deconstruction={"background": "A wood.", "elements": [
+            {"type": "obj", "desc": "a sign"}, {"type": "obj", "desc": "a dog that is there"}, {"type": "text", "text": "OPEN", "desc": "white"}]})
+        made = ideogram.in_spot(ideogram.read_caption(json.dumps(many)), (10, 20, 30, 40))
+        self.assertIn('"elements":[{"type":"obj","bbox":[10,20,30,40],"desc":"a sign"},{"type":"text","bbox":[10,20,30,40],"text":"OPEN","desc":"white"}]', made)
+        self.assertIsNone(ideogram.in_spot(None, (0, 0, 1000, 1000)))
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        host._captions, host._spot, asked = {}, ("piece", [1, 2, 3, 4]), []
+        with mock.patch.object(ideogram, "write_caption", lambda clip, words, spot=None: asked.append((words, spot)) or '{"a":1}'):
+            self.assertEqual(host._captioned("m", None, "a (sign:1.2) <lora:arc:0.8>", 20), '{"a":1} <lora:arc:0.8>')
+        self.assertEqual(asked, [("a sign", ("piece", [1, 2, 3, 4]))])
+        self.assertIsNone(host.caption_of("m", "a (sign:1.2)"))
+
     def host(self, answers):
         host = comfy.ComfyHost.__new__(comfy.ComfyHost)
         host._captions = {}
