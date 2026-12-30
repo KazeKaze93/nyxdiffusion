@@ -7082,6 +7082,9 @@
   "Show results": "显示结果",
   "The pictures of Merge are ready.": "合并的图片已完成。",
   "The X/Y/Z plot is ready.": "X/Y/Z plot 已完成。",
-  "{0} {0|picture was|pictures were} deleted meanwhile and could not come back to the tray.": "{0} 张图片在此期间已被删除，无法放回托盘。"
+  "{0} {0|picture was|pictures were} deleted meanwhile and could not come back to the tray.": "{0} 张图片在此期间已被删除，无法放回托盘。",
+  "Describe the picture in plain words, in detail. Lettering goes in quotation marks. A negative prompt works.": "用普通的话详细描述画面。文字放在引号里。负面提示词有效。",
+  "Krea 2 Raw: the model before Turbo": "Krea 2 Raw：Turbo 之前的模型",
+  "Takes a CFG and a negative prompt, and LoRAs trained on it. Slower: 28 to 52 steps, or 8 with the Turbo LoRA.": "支持 CFG 和负面提示词，也适用于在它上面训练的 LoRA。较慢：28 到 52 步，配合 Turbo LoRA 为 8 步。"
  }
 }
