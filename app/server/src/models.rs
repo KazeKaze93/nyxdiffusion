@@ -42,7 +42,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 10.0;
+const CACHE_VERSION: f64 = 11.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -299,12 +299,13 @@ fn flux_line(tensors: &Map<String, Value>) -> &'static str {
 
 /// The video models a LoRA is made for, by a layer's name and how wide it is: the lines by width,
 /// that of 0 for any (VIDEO_LINES).
-const VIDEO_LINES: [(&str, &[(u64, &str)]); 5] = [
+const VIDEO_LINES: [(&str, &[(u64, &str)]); 6] = [
     (r"(^|[._])blocks[._]\d+[._]attn[._]qkv_proj[._]", &[(0, "MiniMax H3")]),
     (r"(^|[._])blocks[._]\d+[._](attn[._]out_proj|mlp[._]fc[12])[._]", &[(7168, "MiniMax H3"), (5376, "MiniMax H3"), (14336, "MiniMax H3")]),
     (r"(^|[._])transformer_blocks[._]\d+[._](audio_attn\d|audio_to_video_attn|video_to_audio_attn)[._]", &[(0, "LTX-2")]),
     (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v)[._]", &[(5120, "Wan 14B"), (3072, "Wan 2.2 5B"), (1536, "Wan 1.3B")]),
     (r"^(diffusion_model|transformer)\.transformer_blocks\.\d+\.attn1\.to_(q|k|v)\.", &[(4096, "LTX-2"), (2048, "LTX-Video")]),
+    (r"(^|[._])double_blocks[._]\d+[._](img|txt)_attn[._]?(qkv|q|k|v)[._]", &[(2048, "HunyuanVideo 1.5")]),
 ];
 
 /// The video model a LoRA is of, by its layers; "" where they do not say (video_line).
