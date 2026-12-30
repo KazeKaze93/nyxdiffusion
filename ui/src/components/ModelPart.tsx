@@ -4,6 +4,7 @@ import { SMALL_OUTLINE } from '@/components/ui/button'
 import { useHintTarget, useInHintScope } from '@/components/Hint'
 import { Select, SliderField } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
+import { NotForPictures, OtherModelPart } from '@/components/OtherModel'
 import { FamilyChoice, FamilyWhy, hasFamily } from '@/components/FamilyChoice'
 import { entryOfCheckpoint, finishingSentence, ownSettingsLine, shortName } from '@/lib/loras'
 import { cn } from '@/lib/utils'
@@ -49,6 +50,9 @@ function ModelSelect() {
     </label>
   )
 }
+
+/** The text encoders and the VAE chosen for a model, which its settings are kept beside. */
+const partsOf = (own: CheckpointDefaults | undefined): CheckpointDefaults => ({ ...(own?.encoders ? { encoders: own.encoders } : {}), ...(own?.vae ? { vae: own.vae } : {}) })
 
 type Box = { key: string; label: string; problem: string; values: CheckpointDefaults }
 
@@ -159,7 +163,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
               type="button"
               className={cn(SMALL_OUTLINE, 'h-8 px-3 text-sm')}
               onClick={() => {
-                const defaults: CheckpointDefaults = Object.assign({}, ...boxes.filter(ticked).map((box) => box.values), line ? { line } : {})
+                const defaults: CheckpointDefaults = Object.assign({}, partsOf(own), ...boxes.filter(ticked).map((box) => box.values), line ? { line } : {})
                 void keep(model, Object.keys(defaults).length ? defaults : null, t('Kept as {0}’s own.', name)).then((done) => {
                   if (done) setOpen(false)
                 })
@@ -172,9 +176,9 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
               <button
                 type="button"
                 className="ml-auto text-xs text-muted-foreground hover:text-foreground hover:underline"
-                // Its line is not a setting of the form: it stays.
+                // Its line and its parts are not settings of the form: they stay.
                 onClick={() =>
-                  void keep(model, own.line ? { line: own.line } : null, t('{0} has no settings of its own now.', name)).then((done) => {
+                  void keep(model, own.line || own.encoders || own.vae ? { ...partsOf(own), ...(own.line ? { line: own.line } : {}) } : null, t('{0} has no settings of its own now.', name)).then((done) => {
                     if (done) setOpen(false)
                   })
                 }
@@ -302,6 +306,8 @@ export function ModelPart() {
   return (
     <div className="flex flex-col gap-1">
       <ModelSelect />
+      <NotForPictures />
+      <OtherModelPart />
       {said?.line && <p className="text-xs leading-snug text-muted-foreground">{t('Its own settings:')}{' '}{said.line}.</p>}
       {said?.missing.map((line) => (
         <p key={line} className="text-xs leading-snug text-muted-foreground">

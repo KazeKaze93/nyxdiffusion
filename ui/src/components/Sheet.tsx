@@ -33,7 +33,7 @@ import { newestOf, savePictures } from '@/lib/saving'
 import { cn } from '@/lib/utils'
 import { TourHint, TourOffer } from '@/components/Tour'
 import { useTour, writePrompt } from '@/lib/tour'
-import { batchBlock, clearable, hiddenInUse, modelOf, requestBlock, resetHidden, sendable, useStore, type TileSize } from '@/store'
+import { batchBlock, clearable, familyOf, hiddenInUse, modelOf, requestBlock, resetHidden, sendable, useStore, type TileSize } from '@/store'
 import { shortName } from '@/lib/loras'
 import { REQUEST_GROUP, REQUEST_GROUPS, REQUEST_HALF, arranged, columnsOf, type RequestGroup } from '@/lib/layout'
 import { alongside } from '@/lib/sizes'
@@ -465,7 +465,8 @@ function VaeField() {
   const value = useStore((state) => state.request?.vae ?? '')
   const setRequest = useStore((state) => state.setRequest)
   const entry = useField('vae')
-  if (!vaes.length) return null
+  const other = useStore(familyOf) === 'other' // its VAE is chosen under the model
+  if (!vaes.length || other) return null
   return (
     <Labeled label="VAE" describe={{ name: 'VAE', value: value || OWN_VAE, entry }}>
       {(id) => (

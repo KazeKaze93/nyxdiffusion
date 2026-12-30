@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import around, audio, batching, commit, controls, flux1, flux3, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, sampling, speech_cpp, tiled, video
+from . import around, audio, batching, commit, controls, flux1, flux3, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -251,6 +251,9 @@ def depth_of(tensors):
     return last + 1
 
 
+# The "family" of the picture models ComfyUI's core knows and no family above does (nyxdiffusion.others).
+OTHER = "other"
+OTHER_ONLY_DRAWS = "The model %s was not tried with NyxDiffusion: it only makes pictures from a prompt here. Choose another model for this."
 _TOLD = {}  # type: Dict[Any, Optional[str]]  # family_of() by (path, changed, size)
 
 
@@ -305,7 +308,10 @@ def told_by(tensors):
 def parts_of(family, tensors):
     # type: (str, Dict[str, Any]) -> Dict[str, Any]
     """The parts a model of a family is put together with, by the header of its file: the
-    family's, or those of its by_width for a file whose tensor is that wide."""
+    family's, or those of its by_width for a file whose tensor is that wide. None for a model the
+    core alone knows: its parts are asked of it (nyxdiffusion.others)."""
+    if family == OTHER:
+        return {}
     parts = FAMILIES[family]
     if family == "h3image" and "pdd_sigmas" not in str((tensors.get("__metadata__") or {}).get("config") or ""):
         return dict(parts, metadata={"config": H3IMAGE_CONFIG})
@@ -322,6 +328,8 @@ def parts_of(family, tensors):
 def made_for(name, family):
     # type: (str, str) -> Dict[str, Any]
     """The values of a request a model of a family is made for, with what its name says of it."""
+    if family == OTHER:
+        return others.made_for(name)
     values = dict(FAMILIES[family]["defaults"])
     for word, other in FAMILIES[family].get("named", []):
         if word in os.path.basename(name).lower():
@@ -711,7 +719,7 @@ def h3image_seen(clip, vae, text, pictures):
 def size_step(family):
     # type: (Optional[str]) -> int
     """The pixels of one cell of a family's latent: a side between two would be cut."""
-    return 32 if family == "h3image" else 16 if family in WIDE_CELLS else 8  # MiniMax H3 Image: a cell is 16, a token two of them
+    return 32 if family in ("h3image", OTHER) else 16 if family in WIDE_CELLS else 8  # MiniMax H3 Image: a cell is 16, a token two of them
 
 
 # Schedules ComfyUI has as nodes that give the sigmas, not as names KSampler takes:
@@ -1409,6 +1417,7 @@ class ComfyHost(Host):
         self._prediction = ""       # the prediction of the pass going on (_for_pass), "": the file's own
         self._merge = None          # the merge recipe of the pass going on (_for_pass), None: the checkpoint as it is
         self._merge_parts = {}      # type: Dict[str, Any]  # name: (model, clip or None) of the other checkpoints of a merge
+        self._parts_loaded = None   # type: Any  # what was chosen for the model loaded, where only the core knows it (_assembled_other)
         self._vae_loaded = None     # type: Any  # (file, vae) of the VAE chosen last
         self._net = None            # type: Any  # (name, ControlNet) of the one used last
         self._patch = None          # type: Any  # (name, control patch) of the one used last
@@ -1444,9 +1453,71 @@ class ComfyHost(Host):
         """The checkpoints, then the models loaded in parts that NyxDiffusion can put together.
         A checkpoint of a video, audio or 3D model is not one: it makes no pictures. Nor is one
         that only edits (EDIT_ONLY)."""
-        others = self._not_pictures() | set(self._edit_only())
-        return (sorted((name for name in _files("checkpoints") if name not in others), key=str.lower)
-                + sorted(self._in_parts(), key=str.lower))
+        told = self._told_by_core()
+        left = self._not_pictures() | set(self._edit_only()) | set(name for name, about in told.items() if about["what"])
+        whole = [name for name in _files("checkpoints") if name not in left]
+        apart = set(self._in_parts()) | set(name for name, about in told.items() if not about["what"])
+        return sorted(whole, key=str.lower) + sorted(apart - set(whole), key=str.lower)
+
+    def _told_by_core(self):
+        # type: () -> Dict[str, Dict[str, Any]]
+        """The models of the two folders that no family here is of and the core tells, as {name: what it says
+        (others.told), "kind": the folder}. Not the UNets of SD 1.5 and SDXL, which are drawn with as they are."""
+        try:
+            import folder_paths
+        except Exception:
+            return {}
+        found = {}
+        for kind in ("checkpoints", "diffusion_models"):
+            for name in _files(kind):
+                path = folder_paths.get_full_path(kind, name) or ""
+                about = self._told(name, path) if name not in found else None
+                if about:
+                    found[name] = dict(about, kind=kind)
+        return found
+
+    _told_once = {}  # type: Dict[Any, Any]   # (path, changed, size): what the core said, read once
+
+    @classmethod
+    def _told(cls, name, path):
+        # type: (str, str) -> Optional[Dict[str, Any]]
+        try:
+            about = os.stat(path)
+        except (OSError, ValueError):
+            return None
+        key = (path, about.st_mtime, about.st_size)
+        if key not in cls._told_once:
+            cls._told_once[key] = others.told(path) if others.ours_not(name, path) else None
+        return cls._told_once[key]
+
+    def other_models(self):
+        # type: () -> Dict[str, Dict[str, Any]]
+        """The models ours_not() left to the core, for the page: {name: {"called", "what" ("" for one that is drawn
+        with), and for those "encoders", "vae": the files found or chosen, "" and [] where there is none}}."""
+        made = {}
+        for name, about in self._told_by_core().items():
+            made[name] = {"called": about["called"], "what": about["what"]}
+            if not about["what"]:
+                encoders, _, vae = self._parts_beside(name, about)
+                made[name].update(encoders=encoders, vae=vae, inside=sorted(inside_of(self._header_of(name))) if about["kind"] == "checkpoints" else [])
+        return made
+
+    def _parts_beside(self, name, about):
+        # type: (str, Dict[str, Any]) -> Tuple[List[str], str, str]
+        """(text encoder files, the type of CLIP they are loaded as, VAE file) of a model the core tells: those
+        chosen for it by hand (parts_chosen), else those that fit it by what the core says."""
+        import folder_paths
+
+        chosen = self.parts_chosen().get(name) or {}
+        there = _files("text_encoders")
+        encoders, kind = [one for one in chosen.get("encoders") or [] if one in there], ""
+        if not encoders:
+            encoders, kind = others.encoders_for(about, [(one, folder_paths.get_full_path("text_encoders", one) or "") for one in there])
+        vae = chosen.get("vae") if chosen.get("vae") in _files("vae") else ""
+        return encoders, kind, vae or others.vae_for(about, _files("vae")) or ""
+
+    def text_encoders(self):
+        return sorted(_files("text_encoders"), key=str.lower)
 
     def _not_pictures(self):
         # type: () -> set
@@ -1539,8 +1610,23 @@ class ComfyHost(Host):
     def family(self, name):
         # type: (Any) -> Optional[str]
         """The family of a model of FAMILIES, in parts or whole; None for the checkpoints of the
-        A1111 family (SD 1.5, SDXL and the like)."""
-        return (self._in_parts().get(name) or self._whole(name).get(name)) if isinstance(name, str) else None
+        A1111 family (SD 1.5, SDXL and the like). OTHER for a model only the core knows."""
+        if not isinstance(name, str):
+            return None
+        return self._in_parts().get(name) or self._whole(name).get(name) or (OTHER if self._drawn_by_core(name) else None)
+
+    def _drawn_by_core(self, name):
+        # type: (str) -> Optional[Dict[str, Any]]
+        """What the core says of this model when it is one to draw with that no family here is of."""
+        try:
+            import folder_paths
+        except Exception:
+            return None
+        for kind in ("checkpoints", "diffusion_models"):
+            if name in _files(kind):
+                about = self._told(name, folder_paths.get_full_path(kind, name) or "")
+                return dict(about, kind=kind) if about and not about["what"] else None
+        return None
 
     def guidance_of(self, name, asked=None):
         # type: (str, Optional[float]) -> Optional[float]
@@ -1553,7 +1639,8 @@ class ComfyHost(Host):
 
     def _families(self):
         # type: () -> Dict[str, str]
-        return dict(self._whole(), **self._in_parts())
+        told = dict((name, OTHER) for name, about in self._told_by_core().items() if not about["what"])
+        return dict(told, **dict(self._whole(), **self._in_parts()))
 
     def model_defaults(self):
         return dict((name, dict(made_for(name, family), family=family)) for name, family in self._families().items())
@@ -2376,14 +2463,19 @@ class ComfyHost(Host):
 
         with self._lock:
             loaded = self._loaded
+        if loaded is not None and loaded[0] == name and self._parts_loaded is not None and self._parts_loaded != self.parts_chosen().get(name, {}):
+            loaded = None  # another text encoder or VAE was chosen for it since
         if loaded is None or loaded[0] != name:
+            self._parts_loaded = None
             self._check_file(name)
             self._loaded = None  # let go of the other one before this one is loaded
             self._video = None   # and of a video model: the two seldom fit on the card together
             self._sound = None
             self._mesh = None
             family = self.family(name)
-            if family:
+            if family == OTHER:
+                model, clip, vae = self._assembled_other(name)
+            elif family:
                 model, clip, vae = self._assembled(name, parts_of(family, self._header_of(name)), self.gguf())
             else:
                 model, clip, vae = nodes.CheckpointLoaderSimple().load_checkpoint(name)[:3]
@@ -4541,6 +4633,52 @@ class ComfyHost(Host):
             vae = nodes.VAELoader().load_vae(vae_file)[0]
         return model, clip, vae
 
+    def _assembled_other(self, name):
+        """(model, text encoder, vae) of a model only the core knows, with the files that fit it or were chosen
+        for it (_parts_beside). What is missing or does not go with it is said before anything is loaded."""
+        import comfy.sd
+        import folder_paths
+        import nodes
+
+        about = self._drawn_by_core(name)
+        if about is None:
+            raise RuntimeError("The model %s is not on disk any more." % name)
+        whole = about["kind"] == "checkpoints"
+        path = folder_paths.get_full_path_or_raise(about["kind"], name)
+        has = inside_of(tensors_of(path)) if whole else set()
+        chosen = self.parts_chosen().get(name) or {}
+        encoders, kind, vae_file = self._parts_beside(name, about)
+        own_clip, own_vae = "clip" in has and not chosen.get("encoders"), "vae" in has and not chosen.get("vae")
+        model = clip = vae = None
+        if not own_clip:
+            if not encoders:
+                raise RuntimeError("No text encoder for %s was found. ComfyUI reads its prompt with \"%s\". Put that text encoder into the "
+                                   "text_encoders folder, or choose one under the model." % (name, about["reader"]))
+            paths = [folder_paths.get_full_path_or_raise("text_encoders", one) for one in encoders]
+            kind = kind or others.type_of(about["reader"], paths)
+            if not kind and not any(others.wide_enough(about, one) for one in paths):
+                raise RuntimeError("The text encoder %s does not fit the model %s: ComfyUI reads its prompt with \"%s\". Choose another one under the model."
+                                   % (" + ".join(encoders), name, about["reader"]))
+            clip = comfy.sd.load_clip(ckpt_paths=paths, embedding_directory=folder_paths.get_folder_paths("embeddings"),
+                                      clip_type=comfy.sd.CLIPType[kind or "STABLE_DIFFUSION"])
+        if not own_vae:
+            if not vae_file:
+                raise RuntimeError("No VAE for %s was found: its latent is of the kind \"%s\". Put that VAE into the vae folder, or choose one under the model."
+                                   % (name, about["latent"]))
+            channels = others.vae_channels(folder_paths.get_full_path("vae", vae_file) or "")
+            if channels and channels not in (about["channels"], about["channels"] // 4):  # FLUX.2's are packed by four
+                raise RuntimeError("The VAE %s does not fit the model %s: its latent has %d channels, the model's %d. Choose another one under the model."
+                                   % (vae_file, name, channels, about["channels"]))
+            vae = nodes.VAELoader().load_vae(vae_file)[0]
+        if whole:
+            model, inner, inner_vae = comfy.sd.load_checkpoint_guess_config(path, output_vae=own_vae, output_clip=own_clip,
+                                                                            embedding_directory=folder_paths.get_folder_paths("embeddings"))[:3]
+            clip, vae = clip or inner, vae or inner_vae
+        else:
+            model = comfy.sd.load_diffusion_model(path)
+        self._parts_loaded = dict(chosen)
+        return model, clip, vae
+
     def _checkpoint_for(self, wanted):
         # type: (Any) -> str
         """The checkpoint to use: the one asked for when ComfyUI has it, else the current one."""
@@ -6104,6 +6242,7 @@ class ComfyHost(Host):
                                                                      batch=batch if len(batch) > 1 else None), stopped)
             except Exception as error:  # noqa: BLE001 - only running out of memory is taken
                 if len(batch) < 2 or not _out_of_memory(error):
+                    self._say_parts(error)
                     raise
                 at_once = max(1, (len(batch) + 1) // 2)
                 logging.warning("[NyxDiffusion] Not enough memory for %d pictures at once: going on with %d.", len(batch), at_once)
@@ -6137,6 +6276,18 @@ class ComfyHost(Host):
                 if made[2] is not None:
                     params["_early"] = pack_state(state_of(made[2], number) if len(batch) > 1 else made[2])
                 on_image(picture, params, "")
+
+    def _say_parts(self, error):
+        # type: (BaseException) -> None
+        """Says the error of a pass with the parts named for a model only the core knows: sizes that do not go
+        together are its text encoder's or its VAE's. Any other error is left to the caller."""
+        name, text = self._checkpoint, str(error)
+        about = self._drawn_by_core(name) if name and re.search(r"shape|size of tensor|mat1|channels|dimension", text) else None
+        if about is None or name in text:
+            return
+        encoders, _, vae = self._parts_beside(name, about)
+        raise RuntimeError("%s could not draw with the text encoder %s and the VAE %s: one of them does not fit it. Choose another under the model. ComfyUI said: %s"
+                            % (name, " + ".join(encoders) or "of the file", vae or "of the file", text.strip().split("\n")[0][:300])) from error
 
     def can_stop_early(self):
         return True
@@ -6188,6 +6339,8 @@ class ComfyHost(Host):
                                helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(request.get("model"))),
                                cfg=request.get("cfg"))
         latent = {"samples": torch.zeros([len(batch) if batch else 1, 4, height // 8, width // 8])}
+        if ctx["family"] == OTHER:
+            latent = others.empty(model, len(batch) if batch else 1, width, height)
         for one in references:
             if one["kind"] == "pose" and family == "anima":
                 model = self._posed_anima(model, one, width, height)
@@ -6565,6 +6718,8 @@ class ComfyHost(Host):
         area = np.asarray(mask.convert("L").resize(image.size)) > 127
         if not area.any():
             raise RuntimeError("Nothing is painted over: there is no spot to repaint.")
+        if self.family(self._checkpoint_for(params.get("model"))) == OTHER:
+            raise RuntimeError(OTHER_ONLY_DRAWS % self._checkpoint_for(params.get("model")))
 
         # Soft edges: the repaint fades in over how["blur"] pixels, through Differential Diffusion.
         soft = bool(how.get("soft"))

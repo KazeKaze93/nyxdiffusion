@@ -226,6 +226,16 @@ export interface ModelNote {
 }
 
 /** A checkpoint's own settings. */
+/** A model no family here is of and ComfyUI's core knows: `what` says what it is where it draws no
+ * picture from words; for one that does, the parts found or chosen for it and those in its file. */
+export interface OtherModel {
+  called: string
+  what: string
+  encoders?: string[]
+  vae?: string
+  inside?: string[]
+}
+
 export interface CheckpointDefaults {
   steps?: number
   cfg?: number
@@ -237,6 +247,9 @@ export interface CheckpointDefaults {
   scale?: number
   denoise?: number
   upscaler?: string
+  /** The text encoders and the VAE chosen for a model only ComfyUI's core knows. */
+  encoders?: string[]
+  vae?: string
   /** The line of models it belongs to: NoobAI, Illustrious, Pony, Animagine. */
   line?: string
 }
@@ -679,6 +692,9 @@ export interface Options {
   sampledAs?: { shifts: Record<string, number>; prediction: boolean; guided?: string[] }
   /** A checkpoint's own settings from its note, under the host's name for it. */
   checkpointDefaults?: Record<string, CheckpointDefaults>
+  /** The models only ComfyUI's core knows, by name, and the text encoder files there are. */
+  otherModels?: Record<string, OtherModel>
+  textEncoders?: string[]
   /** The line of models each checkpoint belongs to, where its note or its files say it. */
   checkpointLines?: Record<string, string>
   loras: string[]

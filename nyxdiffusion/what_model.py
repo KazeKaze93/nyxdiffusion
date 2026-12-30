@@ -40,6 +40,20 @@ def _ends(names, end):
     return any(name == end or name.endswith("." + end) for name in names)
 
 
+def known(name, header):
+    # type: (str, Dict[str, Any]) -> bool
+    """Whether a file is one this program has a word of its own for: a LoRA, a model of a family of any station, one
+    it says it does not run, an UNet of SD. What is left is asked of ComfyUI's core (nyxdiffusion.others)."""
+    names, file = [one for one in header if one != "__metadata__"], os.path.basename(name)
+    if name.lower().endswith(".gguf") or any(end in one for one in names[:50] for end in (".lora_down.", ".lora_up.", ".lora_A.", ".lora_B.")):
+        return True
+    if _ends(names, "input_blocks.0.0.weight") or flux1.in_bits(header) or flux1.tool(file, header) or comfy.told_by(header) or comfy.edit_only_of(file, header):
+        return True
+    if video.is_upscaler(header) or video.upscaler_factor(header) or video.not_yet(file, header) or video.half_family(file, header) or video.hunyuan_kind(file, header):
+        return True
+    return any(family.family_of_names(header, checkpoint=True) or family.family_of_names(header) for family in (video, audio, mesh))
+
+
 def what(path, kind=""):
     # type: (str, str) -> Dict[str, Any]
     """{"kind": the folder it belongs in or "", "runs": True, False or None (not known),

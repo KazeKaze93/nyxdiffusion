@@ -186,6 +186,19 @@ class Host(object):
         """The VAE files a request can use in place of the checkpoint's own."""
         return []
 
+    def other_models(self):
+        # type: () -> Dict[str, Dict[str, Any]]
+        """The models only ComfyUI's core knows (nyxdiffusion.others), and what each is."""
+        return {}
+
+    def text_encoders(self):
+        # type: () -> List[str]
+        """The text encoder files a model only the core knows can be given."""
+        return []
+
+    # What the user chose for a model only the core knows: a function that gives {model: {"encoders", "vae"}}.
+    parts_chosen = staticmethod(lambda: {})
+
     def model_defaults(self):
         # type: () -> Dict[str, Dict[str, Any]]
         """For the models that are not made for the usual values of a request: the values each
