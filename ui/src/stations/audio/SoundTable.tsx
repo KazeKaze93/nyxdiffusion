@@ -328,7 +328,7 @@ function SoundFacts({ sound, onUse, why }: { sound: Picture; onUse: () => void; 
           </div>
         ))}
       </dl>
-      {prompt && <MadeWords label={lyrics ? t('Style') : t('Text')} words={prompt} className="max-w-prose" />}
+      {prompt && <MadeWords label={lyrics ? t('Music style') : t('Text')} words={prompt} className="max-w-prose" />}
       {lyrics && <MadeWords label={t('Words of the song')} words={lyrics} className="max-w-prose" />}
       <div className="flex flex-wrap gap-2">
         <MadeActions row={ACTION} text={() => soundParameters(sound)} onUse={onUse} why={why} />

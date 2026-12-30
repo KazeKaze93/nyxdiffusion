@@ -40,7 +40,7 @@ const SITES: Record<'civitai' | 'huggingface', Site> = {
     make: t('Sign in to Civitai and make a key'),
     open: t('Open the page of keys'),
     page: 'https://civitai.com/user/account',
-    field: t('Key'),
+    field: t('API key'),
     works: t('It works. Account: {0}.'),
     refused: t('Civitai no longer accepts this key. Replace it with a new one.'),
     read: api.civitaiKey,

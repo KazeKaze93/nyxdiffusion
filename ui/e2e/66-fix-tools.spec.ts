@@ -398,7 +398,7 @@ test('Relight: a light switched off is neither shown nor sent, and comes back as
 test('Anatomy: the tools in groups with their keys, the one in hand named, the model pass open once something is marked', async ({ page, request }) => {
   await opened(page, request, 660010, 'Anatomy')
   const rail = page.getByRole('navigation', { name: 'Tools of Anatomy' })
-  for (const [group, names] of [['Mark', ['Mask', 'Split']], ['Hands and limbs', ['Bones', 'Fan of five', '3D model']], ['Face', ['Eye', 'Teeth']], ['Copy and move', ['Donor', 'Move']]] as const)
+  for (const [group, names] of [['Mark', ['Mask', 'Separate fingers']], ['Hands and limbs', ['Bones', 'Fan of five', '3D model']], ['Face', ['Eye', 'Teeth']], ['Copy and move', ['Donor', 'Move']]] as const)
     for (const name of names) await expect(rail.getByRole('group', { name: group }).getByRole('button', { name, exact: true })).toBeVisible()
   const hand = page.locator('[data-tool-in-hand]')
   await page.keyboard.press('e')
