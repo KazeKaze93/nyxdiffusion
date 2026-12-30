@@ -2505,6 +2505,21 @@ class ComfyHost(Host):
             model, clip = self._merged(model, clip, self._merge)
         return model, clip, self._chosen_vae(name, loaded[1], loaded[3])
 
+    @staticmethod
+    def _unknown_formats(name):
+        # type: (str) -> List[str]
+        """The formats a quantized file says its layers are kept in and the core has no reader for;
+        without this the core stops at the first such layer with the bare name of the format."""
+        try:
+            import folder_paths
+            from comfy.quant_ops import QUANT_ALGOS
+
+            path = folder_paths.get_full_path("checkpoints" if name in _files("checkpoints") else "diffusion_models", name)
+            layers = json.loads(model_index.read_header(path or "").get("_quantization_metadata") or "{}").get("layers") or {}
+            return sorted({str(one.get("format")) for one in layers.values() if one.get("format")} - set(QUANT_ALGOS))
+        except Exception:
+            return []
+
     def _check_file(self, name):
         # type: (str) -> None
         """Refuse a file that this engine cannot run as a model of pictures, before it is loaded:
@@ -2512,6 +2527,9 @@ class ComfyHost(Host):
         header = self._header_of(name)
         if flux1.in_bits(header):
             raise RuntimeError("The model %s is stored as NF4 (bitsandbytes), which NyxDiffusion cannot read. Take the fp8 or the GGUF file of the same model." % name)
+        strange = self._unknown_formats(name)
+        if strange:
+            raise RuntimeError("The model %s is stored as %s, which this ComfyUI cannot read. Take the fp8 or the GGUF file of the same model." % (name, ", ".join(strange)))
         tool = flux1.tool(name, header)
         if tool:
             raise RuntimeError("The model %s is %s: it works from a second picture, which NyxDiffusion cannot give it yet. Choose FLUX.1 dev, schnell or Krea dev." % (name, tool))

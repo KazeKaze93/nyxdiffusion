@@ -12,7 +12,7 @@ Start here: [your first picture](https://github.com/KazeKaze93/nyxdiffusion/wiki
 
 It is a desktop app for Windows with an engine of its own: a pinned copy of ComfyUI's core run as a library, with no node graph and no node packs.
 
-It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image, FLUX.3 klein, FLUX.2 klein, FLUX.1, Chroma, Qwen-Image, Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image and Ming-Image today.
+It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image, FLUX.3 klein, FLUX.2 klein, FLUX.1, Chroma, Qwen-Image, Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image, ERNIE-Image and Ming-Image today.
 
 ![The way of work in three steps: a batch of drafts with some picked, a picked one after Hires fix, then lettered](docs/images/hero.jpg)
 
@@ -83,11 +83,11 @@ It is meant for any model family the engine can put together, not for one kind o
 |---|---|
 | System | Windows 10 or 11, 64-bit. Linux x64 (glibc, WebKitGTK 4.1; Ubuntu 22.04 or newer): packages untested on a real machine, see [Install](#install). There is no macOS app |
 | Graphics card | NVIDIA, GTX 16xx / RTX 20xx or newer (CUDA 13 no longer runs on GTX 10xx and older). AMD and Intel cards are not supported yet. Without an NVIDIA card everything runs on the processor, slowly: on a 12-core Ryzen 9 9900X an SD 1.5 picture (512 × 512, 20 steps) takes about 50 seconds, an SDXL one (832 × 1216, 25 steps) about 6 minutes |
-| Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image, FLUX.1, Chroma, FLUX.2 klein, FLUX.3 klein, Qwen-Image 2.1 and MOSS-Image, 16 GB for Krea 2, Qwen-Image and MiniMax H3 Image (the last two also want 32 GB of RAM), less with their `.gguf` files |
+| Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image, FLUX.1, Chroma, FLUX.2 klein, FLUX.3 klein, Qwen-Image 2.1, MOSS-Image and ERNIE-Image, 16 GB for Krea 2, Qwen-Image and MiniMax H3 Image (the last two also want 32 GB of RAM), less with their `.gguf` files |
 | Driver | NVIDIA's 580 driver branch or newer; none for the processor |
 | Memory | 16 GB; 32 GB is better for the larger models. On the processor SDXL took up to 34 GB and SD 1.5 up to 10 GB: with less memory than that, use SD 1.5 |
 | Disk | About 5 GB beside the program: the program about 150 MB, its own Python about 4.5 GB. Models are read where they are and not copied |
-| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image, FLUX.1 (dev, schnell, Krea dev), Chroma, FLUX.2 klein 4B and 9B, FLUX.3 klein, Qwen-Image (the first and 2512), Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image and Ming-Image, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
+| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image, FLUX.1 (dev, schnell, Krea dev), Chroma, FLUX.2 klein 4B and 9B, FLUX.3 klein, Qwen-Image (the first and 2512), Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image, ERNIE-Image (Turbo and the base) and Ming-Image, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
 | Python | Not needed beforehand. The app installs its own Python 3.12, with every package at a tested version, on the first start |
 | Node.js | Not needed. The page is shipped built |
 | Optional | Detector models (YOLO) in the `ultralytics` folders of the models, for the detailers of Hires fix. The text tool's detector models, without which it finds text by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |
@@ -166,8 +166,8 @@ The line above the button opens them: the prompt's side turns into a panel with 
 
 - **Batch**: `Batch count` and `Batch size` stand over the button, as in A1111: count passes of size pictures each, every one the picture its seed gives alone; a pass that runs out of memory is made again with half as many.
 - **A second model**: mixed into the first, or taking over the last steps as a refiner.
-- **Sampling options**, all off unless turned on: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon, NAG (FLUX.2 klein at CFG 1), skip-layer guidance (Anima, Z-Image, FLUX.1 dev, Chroma, FLUX.2 klein, Krea 2, MOSS-Image); CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG; Deep Shrink, HyperTile, FreeU; Cutoff; Skip late CFG, DeepCache, EasyCache, LazyCache and Spectrum. What the model cannot take is not offered.
-- Clip skip, a VAE of your choice, Shift for Anima, Z-Image, FLUX.1, Chroma, FLUX.3 klein, Qwen-Image, Krea 2 and MOSS-Image, Distilled CFG for FLUX.1 dev and Krea dev, v-pred for a checkpoint whose file does not say it.
+- **Sampling options**, all off unless turned on: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon, NAG (FLUX.2 klein at CFG 1), skip-layer guidance (Anima, Z-Image, FLUX.1 dev, Chroma, FLUX.2 klein, Krea 2, MOSS-Image, ERNIE-Image); CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG; Deep Shrink, HyperTile, FreeU; Cutoff; Skip late CFG, DeepCache, EasyCache, LazyCache and Spectrum. What the model cannot take is not offered.
+- Clip skip, a VAE of your choice, Shift for Anima, Z-Image, FLUX.1, Chroma, FLUX.3 klein, Qwen-Image, Krea 2, MOSS-Image and ERNIE-Image, Distilled CFG for FLUX.1 dev and Krea dev, v-pred for a checkpoint whose file does not say it.
 - While a picture is being made, its tile shows it at every step. `Skip this one` drops a bad one and the rest of the batch goes on. Hires fix and detailers mark the spot they are working on. Move the mouse across a finished picture to replay its steps; they are kept until the app closes. Both can be turned off in Settings, `Live preview`.
 - `Show pictures at halfway` shows each picture at half of its steps and completes it in the background. `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
 - `Transparent background` (LayerDiffuse, SDXL only) needs `layer_xl_transparent_attn.safetensors` and `vae_transparent_decoder.safetensors` in a `layer_model` folder of the models.
@@ -214,6 +214,7 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
   | Qwen-Image 2.1 | `qwen3vl_8b...` | `qwen_image_2.1_vae...` | 25 steps, CFG 1, `euler`, `simple`; a file with `turbo` in its name: 8 steps |
   | Krea 2 (Turbo, Raw) | `qwen3vl_4b...` | `qwen_image_vae...` | 8 steps, CFG 1, `euler`, `simple`; a file with `raw` in its name: 52 steps, CFG 4.5 |
   | MOSS-Image (SFT, Base) | `qwen3.5_9b...` | `flux2-vae...` | 25 steps, CFG 2.5, `er_sde`, `simple`, and block 22 left out of the negative's pass in the first half, as its template; a file with `turbo` or `8step` in its name: 8 steps, CFG 1, `euler`; with `4step`: 4 steps |
+  | ERNIE-Image (Turbo) | `ministral-3-3b...` | `flux2-vae...` | 8 steps, CFG 1, `euler`, `simple`; the base (`ernie-image` in the name without `turbo`): 20 steps, CFG 4, and its makers count on 50 |
   | MiniMax H3 Image | `qwen3vl_32b_minimax...` | `minimax_h3_image_vae...` | 2048 by 2048, 6 steps, CFG 1, `euler`, `simple`, as its template |
   | Ming-Image (Design) | `ling_mini...` | `ming_image_vae...` | 12 steps, CFG 1, `euler`, `simple`; its flow shifted by the picture's size, as its template |
 
@@ -238,6 +239,8 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
   | IC-Light (`iclight_sd15_fc`; `iclight_sd15_fbc` lights by a background), Relight only | its header | an SD 1.5 checkpoint in `checkpoints`: the picture's own when it is SD 1.5, else the first | 25 steps, CFG 2, `dpmpp_2m_sde`, `karras`; at about 512 by 640, then 1.5 times larger |
 
   Chroma takes a prompt in plain English and a negative prompt, and draws better with one: without it the picture comes out darker and its lettering may fall apart. Of the Chroma line Zeta-Chroma is named and does not run, and Chroma1-Radiance is a model of another family here (see above), not tried. A LoRA of FLUX.1 is not one of Chroma, though most of its layers fit.
+
+  ERNIE-Image takes a prompt in plain words, English or Chinese, and long lettering too. Its makers let a second language model of 6.9 GB rewrite the prompt first; that is not done here, so say in the prompt all that should be seen.
 
   FLUX.3 klein wants a prompt in plain English with the details said: a few words give a plain picture. Of FLUX.3 only klein draws here; the video model and the prompt expander (`pup`) are named and do not run. The files are under the FLUX Kommunity License, which limits commercial use, and open on Hugging Face after it is accepted there. LoRAs made for the base also load on the usual file. A LoRA that needs a sampler of its own (PDD) is refused with the reason.
 
@@ -274,7 +277,7 @@ What a model can follow, and with what:
 | Anima | The outlines of the reference, with Anima's control patch | Anima's IP-Adapter with SigLIP2 | Not offered | Not offered |
 | FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1 and MiniMax H3 Image | Not offered | The model reads the picture itself | The model reads the face itself | Not offered |
 | Krea 2 | DWPose with the LoRA `krea2_turbo_openpose_controlnet` | The LoRA `krea2_identity_edit_v2_r64` | The same LoRA, given the face | Not offered |
-| Z-Image, FLUX.1, Chroma, Qwen-Image and MOSS-Image | Not offered | Not offered | Not offered | Not offered |
+| Z-Image, FLUX.1, Chroma, Qwen-Image, MOSS-Image and ERNIE-Image | Not offered | Not offered | Not offered | Not offered |
 
 With several faces in a reference, the page shows them and you choose one. Where none is found, it says so and offers the whole picture.
 
@@ -299,7 +302,7 @@ SD and SDXL aside, a ControlNet fits one family of models only. The program tell
 
 Tried on an RTX 5080 (16 GB) at 1024: Z-Image Turbo 9 to 17 s, Anima 19 to 48 s, FLUX.1 dev 20 to 33 s, MOSS-Image 23 to 28 s, Qwen-Image 2512 in 20 steps 87 to 103 s, Qwen-Image 2.1 15 to 33 s. Z-Image and Qwen-Image 2.1 also drew with only 12 GB of the card free. Edges hold the letters of the guide too: a sign keeps its old words on MOSS-Image and Qwen-Image, while depth leaves the words to the prompt. InstantX's file for Qwen-Image was made for the first one and hardly holds 2512.
 
-For Krea 2 a pose goes through `Pose` among the reference images. For FLUX.2 Klein, FLUX.3 Klein, Chroma, Ming-Image and MiniMax H3 Image none was published, and the page says so. The one for MiniMax H3 is made for the video model.
+For Krea 2 a pose goes through `Pose` among the reference images. For FLUX.2 Klein, FLUX.3 Klein, Chroma, ERNIE-Image, Ming-Image and MiniMax H3 Image none was published, and the page says so. The one for MiniMax H3 is made for the video model.
 
 `A QR code` among the reference images makes a code from a link. With a QR ControlNet (QR Code Monster) the pictures tried could be scanned from a weight of 1.1 on SD 1.5 and of 1.6 to 2 on SDXL. The picture says whether its code reads, and what; `Check again` in `How it was made` asks once more, also after Fix. Leave its white border light.
 
@@ -393,7 +396,7 @@ A tool whose model is missing offers to install it: the size, the licence, the f
 - Inpaint, and Outpaint once words of its own are typed, draw with the LoRAs the picture was made with: a switch with their names, on at first. One that is gone is named. `Remove it` goes without them.
 - img2img of a picture much larger than its model draws (over about four times the area) works at the model's size and brings the result back to the picture's. `Working resolution` switches it to the full size.
 - `Another face` (SD 1.5 and SDXL) puts the face of a reference image into the painted spot.
-- `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima, FLUX.1 dev, Chroma, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image and Qwen-Image by extra steps, in two to four times the time. It is shown only where it works. `Feather` softens the edge.
+- `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima, FLUX.1 dev, Chroma, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, ERNIE-Image and Qwen-Image by extra steps, in two to four times the time. It is shown only where it works. `Feather` softens the edge.
 
 **Also in the large view:** `Save without background` (a BiRefNet file in `background_removal`), and `Put on a mock-up…`: a poster, a frame, a phone, a book, a mug.
 
@@ -634,7 +637,7 @@ The library can be moved to another folder or disk in Settings, `Storage`, with 
 ## Limits
 
 - Style packs are not edited here.
-- Reference pictures: no style; the face alone only with FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1 and Krea 2; nothing with Z-Image, FLUX.1, Chroma, Qwen-Image and MOSS-Image but ControlNet; no pose with MiniMax H3 Image, whose Extend also leaves a seam that shows, as Chroma's does; with Krea 2 a pose goes without regions and without other references; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
+- Reference pictures: no style; the face alone only with FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1 and Krea 2; nothing with Z-Image, FLUX.1, Chroma, Qwen-Image and MOSS-Image but ControlNet, and nothing at all with ERNIE-Image; no pose with MiniMax H3 Image, whose Extend also leaves a seam that shows, as Chroma's does; with Krea 2 a pose goes without regions and without other references; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
 - Not put together: FLUX.1's Fill, Canny, Depth and Redux, Qwen-Image-Layered. They are not listed. FLUX.2 dev is listed as a model of another family: its text encoder has to be chosen by hand, and it was not run.
 - Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V, VACE without repainting a part of a video), Wan 2.2 14B, 5B and S2V, Wan Animate 2, SCAIL-2, HunyuanVideo 1.5, LTX-Video 0.9.x, LTX-2.3 and LTX-2.5 distilled only; not LTX-2 (19B), the full LTX-2.5 (dev), the first HunyuanVideo, Wan Fun or AnimateDiff. Videos are enlarged by SeedVR2 and RelayVSR alone.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.

@@ -1113,6 +1113,7 @@
  "The model {0} is one of the two files of Wan 2.2 14B, but its name does not say which: it needs high_noise or low_noise in it.",
  "The model {0} is one of the two files of Wan 2.2 14B. The other one is missing: {1}.",
  "The model {0} is stored as NF4 (bitsandbytes), which NyxDiffusion cannot read. Take the fp8 or the GGUF file of the same model.",
+ "The model {0} is stored as {1}, which this ComfyUI cannot read. Take the fp8 or the GGUF file of the same model.",
  "The model {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Choose FLUX.1 dev, schnell or Krea dev.",
  "The model {0} needs {1} named {2}, in ComfyUI's {3} folder.",
  "The model {0} was not tried with NyxDiffusion: it only makes pictures from a prompt here. Choose another model for this.",

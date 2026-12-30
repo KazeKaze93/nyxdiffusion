@@ -53,7 +53,7 @@ for (const colorScheme of ['dark', 'light'] as const)
         localStorage.setItem('nyxdiffusion.theme', theme)
         localStorage.setItem('nyxdiffusion.language', language)
       }, [colorScheme, locale])
-      const files = [file('ministral-3-3b.safetensors', 7.2 * GB), file('flux2-vae.safetensors', 0.3 * GB, true), file('ernie-image-turbo-int8rowwise.safetensors', 7.7 * GB)]
+      const files = [file('ministral-3-3b.safetensors', 7.2 * GB), file('flux2-vae.safetensors', 0.3 * GB, true), file('ernie-image-turbo-fp8.safetensors', 7.7 * GB)]
       await page.route('**/nyxdiffusion/kits', (route) => route.fulfill({ json: { kits: [
         { id: 'ernie', name: 'ERNIE-Image Turbo', license: 'Apache-2.0', size: 15.2 * GB, missing: 14.9 * GB, ready: false, memory: 12, files },
       ] } }))

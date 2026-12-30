@@ -7150,6 +7150,7 @@
   "Nobody was found in the video to copy the motion from. Say in words who it is.": "在动作来源视频中没有找到任何人。请用文字说明是谁。",
   "A picture in 8 steps, photographed or drawn, strong at posters and long lettering in English and Chinese. Free licence.": "8 步出图，照片或插画风格，擅长海报和中英文长段文字。许可证自由。",
   "Describe the picture in plain words, in detail, in English or Chinese: a few words give a plain picture. Lettering goes in quotation marks. A negative prompt does nothing.": "用自然语言详细描述画面，中英文均可：描述太短，画面也会很简单。要写的文字放在引号里。负面提示词不起作用。",
-  "ERNIE-Image Turbo: pictures from words": "ERNIE-Image Turbo：文字生成图片"
+  "ERNIE-Image Turbo: pictures from words": "ERNIE-Image Turbo：文字生成图片",
+  "The model {0} is stored as {1}, which this ComfyUI cannot read. Take the fp8 or the GGUF file of the same model.": "模型 {0} 以 {1} 格式保存，当前 ComfyUI 读不了。请改用同一模型的 fp8 或 GGUF 文件。"
  }
 }

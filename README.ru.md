@@ -14,7 +14,7 @@
 
 Это приложение для рабочего стола на Windows со своим движком: закреплённая копия ядра ComfyUI, запущенная как библиотека, без графа узлов и без наборов узлов.
 
-NyxDiffusion рассчитан на любое семейство моделей, которое собирает движок, а не на один вид картинок: сегодня это SD 1.5, SDXL и её v-pred-модели, Anima, Z-Image, FLUX.1, Chroma, FLUX.2 klein, FLUX.3 klein, Qwen-Image, Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image и Ming-Image.
+NyxDiffusion рассчитан на любое семейство моделей, которое собирает движок, а не на один вид картинок: сегодня это SD 1.5, SDXL и её v-pred-модели, Anima, Z-Image, FLUX.1, Chroma, FLUX.2 klein, FLUX.3 klein, Qwen-Image, Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image, ERNIE-Image и Ming-Image.
 
 ![Работа в три шага: батч черновиков, часть выбрана, выбранный после Hires fix, затем с надписями](docs/images/hero.jpg)
 
@@ -85,11 +85,11 @@ NyxDiffusion рассчитан на любое семейство моделе�
 |---|---|
 | Система | Windows 10 или 11, 64-бит. Linux x64 (glibc, WebKitGTK 4.1; Ubuntu 22.04 и новее): пакеты не проверены на настоящей машине, см. [Установка](#установка). Для macOS приложения нет |
 | Видеокарта | NVIDIA, GTX 16xx / RTX 20xx и новее (CUDA 13 больше не работает на GTX 10xx и старше). Карты AMD и Intel пока не поддерживаются. Без карты NVIDIA всё работает на процессоре, но медленно: на 12-ядерном Ryzen 9 9900X картинка SD 1.5 (512 × 512, 20 шагов) занимает около 50 секунд, SDXL (832 × 1216, 25 шагов) около 6 минут |
-| Видеопамять | Около 4 ГБ для SD 1.5 и 8 ГБ для SDXL; для Anima, Z-Image, FLUX.1, Chroma, FLUX.2 klein, FLUX.3 klein, Qwen-Image 2.1 и MOSS-Image лучше 12 ГБ и больше, для Krea 2, Qwen-Image и MiniMax H3 Image 16 ГБ (двум последним нужно ещё 32 ГБ ОЗУ), с их файлами `.gguf` хватит меньше |
+| Видеопамять | Около 4 ГБ для SD 1.5 и 8 ГБ для SDXL; для Anima, Z-Image, FLUX.1, Chroma, FLUX.2 klein, FLUX.3 klein, Qwen-Image 2.1, MOSS-Image и ERNIE-Image лучше 12 ГБ и больше, для Krea 2, Qwen-Image и MiniMax H3 Image 16 ГБ (двум последним нужно ещё 32 ГБ ОЗУ), с их файлами `.gguf` хватит меньше |
 | Драйвер | NVIDIA ветки 580 или новее; для процессора не нужен |
 | Память | 16 ГБ; для больших моделей лучше 32 ГБ. На процессоре SDXL занимала до 34 ГБ, SD 1.5 до 10 ГБ: если памяти меньше, берите SD 1.5 |
 | Диск | Около 5 ГБ рядом с программой: сама программа около 150 МБ, её собственный Python около 4,5 ГБ. Модели читаются там, где лежат, и не копируются |
-| Модели | Чекпоинты SD 1.5 и SDXL; также Anima, Z-Image, FLUX.1 (dev, schnell, Krea dev), Chroma, FLUX.2 klein 4B и 9B, FLUX.3 klein, Qwen-Image (первая и 2512), Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image и Ming-Image, файлами `.safetensors` или квантованными `.gguf` (загрузчик GGUF ставится из формы), см. [Модели](#модели) |
+| Модели | Чекпоинты SD 1.5 и SDXL; также Anima, Z-Image, FLUX.1 (dev, schnell, Krea dev), Chroma, FLUX.2 klein 4B и 9B, FLUX.3 klein, Qwen-Image (первая и 2512), Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image, ERNIE-Image (Turbo и base) и Ming-Image, файлами `.safetensors` или квантованными `.gguf` (загрузчик GGUF ставится из формы), см. [Модели](#модели) |
 | Python | Заранее не нужен. При первом запуске приложение ставит свой Python 3.12, все пакеты в нём проверенных версий |
 | Node.js | Не нужен. Страница поставляется собранной |
 | Необязательно | Модели детекторов (YOLO) в папках `ultralytics` среди моделей, для детейлеров Hires fix. Модели детектора текстового инструмента; без них тот находит текст только по виду. WD-теггер на диске, чтобы читать теги с картинки и проверять регионы |
@@ -168,8 +168,8 @@ NyxDiffusion — отдельная программа в своём окне. �
 
 - **Батч**: `Batch count` и `Batch size` стоят над кнопкой, как в A1111: столько проходов по столько картинок, каждая такая, какую её сид даёт в одиночку; если памяти не хватило, проход повторяется вдвое меньшим.
 - **Вторая модель**: подмешивается к первой или берёт последние шаги как refiner.
-- **Опции сэмплинга**, по умолчанию выключены: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon, NAG (FLUX.2 klein при CFG 1), пропуск слоёв (Anima, Z-Image, FLUX.1 dev, Chroma, FLUX.2 klein, Krea 2, MOSS-Image); CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG; Deep Shrink, HyperTile, FreeU; Cutoff; Skip late CFG, DeepCache, EasyCache, LazyCache и Spectrum. То, что модель не умеет, не предлагается.
-- Clip skip, свой VAE, Shift для Anima, Z-Image, FLUX.1, Chroma, FLUX.3 klein, Qwen-Image, Krea 2 и MOSS-Image, Distilled CFG для FLUX.1 dev и Krea dev, v-pred для чекпойнта, файл которого о нём не говорит.
+- **Опции сэмплинга**, по умолчанию выключены: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon, NAG (FLUX.2 klein при CFG 1), пропуск слоёв (Anima, Z-Image, FLUX.1 dev, Chroma, FLUX.2 klein, Krea 2, MOSS-Image, ERNIE-Image); CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG; Deep Shrink, HyperTile, FreeU; Cutoff; Skip late CFG, DeepCache, EasyCache, LazyCache и Spectrum. То, что модель не умеет, не предлагается.
+- Clip skip, свой VAE, Shift для Anima, Z-Image, FLUX.1, Chroma, FLUX.3 klein, Qwen-Image, Krea 2, MOSS-Image и ERNIE-Image, Distilled CFG для FLUX.1 dev и Krea dev, v-pred для чекпойнта, файл которого о нём не говорит.
 - Пока картинка делается, плитка показывает её на каждом шаге. `Пропустить эту` бросает неудачную, остальные картинки батча делаются дальше. Hires fix и ADetailer отмечают место, над которым работают. Ведите мышь по готовой картинке, чтобы прокрутить её шаги: они хранятся, пока программа не закрыта. И то и другое отключается в «Настройках», `Живой предпросмотр`.
 - `Показывать картинки на середине генерации` показывает картинку на половине шагов и доделывает в фоне. `Турбо (TensorRT)` один раз собирает движок для набора из чекпойнта, LoRA и размера; шаг после этого идёт примерно на 45% быстрее.
 - `Прозрачный фон` (LayerDiffuse, только SDXL) требует `layer_xl_transparent_attn.safetensors` и `vae_transparent_decoder.safetensors` в папке `layer_model` среди моделей.
@@ -216,6 +216,7 @@ NyxDiffusion — отдельная программа в своём окне. �
   | Qwen-Image 2.1 | `qwen3vl_8b...` | `qwen_image_2.1_vae...` | 25 шагов, CFG 1, `euler`, `simple`; файл с `turbo` в имени: 8 шагов |
   | Krea 2 (Turbo, Raw) | `qwen3vl_4b...` | `qwen_image_vae...` | 8 шагов, CFG 1, `euler`, `simple`; файл с `raw` в имени: 52 шага, CFG 4.5 |
   | MOSS-Image (SFT, Base) | `qwen3.5_9b...` | `flux2-vae...` | 25 шагов, CFG 2.5, `er_sde`, `simple`, и в первой половине проход негатива идёт без блока 22, как в её шаблоне; файл с `turbo` или `8step` в имени: 8 шагов, CFG 1, `euler`; с `4step`: 4 шага |
+  | ERNIE-Image (Turbo) | `ministral-3-3b...` | `flux2-vae...` | 8 шагов, CFG 1, `euler`, `simple`; base (в имени `ernie-image` без `turbo`): 20 шагов, CFG 4, а авторы рассчитывают на 50 |
   | MiniMax H3 Image | `qwen3vl_32b_minimax...` | `minimax_h3_image_vae...` | 2048 на 2048, 6 шагов, CFG 1, `euler`, `simple`, как в её шаблоне |
   | Ming-Image (Design) | `ling_mini...` | `ming_image_vae...` | 12 шагов, CFG 1, `euler`, `simple`; сдвиг потока по размеру картинки, как в её шаблоне |
 
@@ -240,6 +241,8 @@ NyxDiffusion — отдельная программа в своём окне. �
   | IC-Light (`iclight_sd15_fc`; `iclight_sd15_fbc` освещает по фону), только для `Освещение` | по заголовку | чекпоинт SD 1.5 в `checkpoints`: чекпоинт самой картинки, если он SD 1.5, иначе первый | 25 шагов, CFG 2, `dpmpp_2m_sde`, `karras`; примерно 512 на 640, затем в 1,5 раза крупнее |
 
   Chroma понимает промпт обычными словами на английском и негативный промпт, и с негативным рисует лучше: без него картинка темнее, а надписи могут развалиться. Из линии Chroma модель Zeta-Chroma опознаётся, но не работает, а Chroma1-Radiance здесь модель другого семейства (см. выше), её не проверяли. LoRA для FLUX.1 не годится для Chroma, хотя большая часть её слоёв подходит.
+
+  ERNIE-Image понимает промпт обычными словами, на английском и китайском, и длинные надписи. У её авторов промпт сначала переписывает вторая языковая модель на 6,9 ГБ. Здесь этого нет, поэтому пишите в промпте всё, что должно быть видно.
 
   FLUX.3 klein нужен промпт на английском, обычными словами и с подробностями: по паре слов картинка выйдет простой. Из FLUX.3 здесь рисует только klein; видеомодель и расширитель промпта (`pup`) опознаются, но не работают. Файлы выходят под FLUX Kommunity License, она ограничивает коммерческое использование; на Hugging Face они открываются после того, как её там примут. LoRA, сделанные для base, грузятся и на обычный файл. LoRA, которой нужен свой сэмплер (PDD), отклоняется с объяснением.
 
@@ -276,7 +279,7 @@ NyxDiffusion — отдельная программа в своём окне. �
 | Anima | Контуры референса с control-патчем Anima | IP-Adapter Anima с SigLIP2 | Нет | Нет |
 | FLUX.2 klein, FLUX.3 klein, Qwen-Image 2.1 и MiniMax H3 Image | Нет | Модель сама читает картинку | Модель сама читает лицо | Нет |
 | Krea 2 | DWPose с LoRA `krea2_turbo_openpose_controlnet` | LoRA `krea2_identity_edit_v2_r64` | Та же LoRA, ей даётся лицо | Нет |
-| Z-Image, FLUX.1, Chroma, Qwen-Image и MOSS-Image | Нет | Нет | Нет | Нет |
+| Z-Image, FLUX.1, Chroma, Qwen-Image, MOSS-Image и ERNIE-Image | Нет | Нет | Нет | Нет |
 
 То, чего модель не умеет, не предлагается, а страница говорит, чем повторяется каждый референс. Ничего не скачивается: модели должны быть на диске. Какие файлы, куда их класть и что вышло при проверке каждого сочетания — в [docs/REFERENCES.md](docs/REFERENCES.md) (по-английски).
 
@@ -301,7 +304,7 @@ NyxDiffusion — отдельная программа в своём окне. �
 
 Проверено на RTX 5080 (16 ГБ) при 1024: Z-Image Turbo 9–17 с, Anima 19–48 с, FLUX.1 dev 20–33 с, MOSS-Image 23–28 с, Qwen-Image 2512 за 20 шагов 87–103 с, Qwen-Image 2.1 15–33 с. Z-Image и Qwen-Image 2.1 рисовали и тогда, когда свободны были только 12 ГБ видеопамяти. Края держат и буквы исходной картинки: на MOSS-Image и Qwen-Image вывеска сохраняет старую надпись, а глубина оставляет надпись промпту. Файл InstantX для Qwen-Image сделан для первой версии, на 2512 он почти не действует.
 
-Для Krea 2 поза задаётся через `Позу` среди референсов. Для FLUX.2 klein, FLUX.3 klein, Chroma, Ming-Image и MiniMax H3 Image ControlNet никто не публиковал, и страница так и говорит. Тот, что есть для MiniMax H3, сделан для видеомодели.
+Для Krea 2 поза задаётся через `Позу` среди референсов. Для FLUX.2 klein, FLUX.3 klein, Chroma, ERNIE-Image, Ming-Image и MiniMax H3 Image ControlNet никто не публиковал, и страница так и говорит. Тот, что есть для MiniMax H3, сделан для видеомодели.
 
 `QR-код` среди референсов делает код из ссылки. С QR-моделью ControlNet (QR Code Monster) пробные картинки сканировались при весе от 1.1 на SD 1.5 и от 1.6 до 2 на SDXL. Картинка говорит, читается ли её код и что в нём; `Проверить снова` в `Как это сделано` проверяет ещё раз, в том числе после правки. Белую рамку кода оставляйте светлой.
 
@@ -395,7 +398,7 @@ NyxDiffusion — отдельная программа в своём окне. �
 - Inpaint, а с собственным промптом и Outpaint, рисуют с теми LoRA, с которыми сделана картинка: переключатель с их именами, сначала включён. Исчезнувшая LoRA названа. `Убрать` обходится без них.
 - img2img картинки намного крупнее, чем рисует её модель (примерно от четырёх площадей), работает в размере модели и возвращает результат к размеру картинки. `Рабочее разрешение` переключает на полный размер.
 - `Другое лицо` (SD 1.5 и SDXL) ставит в закрашенное место лицо с референса.
-- `Вписать в окружение` подгоняет новое под то, что вокруг: на SDXL через inpaint-модель ControlNet (union ProMax), на Anima, FLUX.1 dev, Chroma, FLUX.2 klein, FLUX.3 klein, Krea 2, MOSS-Image и Qwen-Image дополнительными шагами, это в два-четыре раза дольше. Предлагается только там, где работает. `Растушёвка` смягчает край.
+- `Вписать в окружение` подгоняет новое под то, что вокруг: на SDXL через inpaint-модель ControlNet (union ProMax), на Anima, FLUX.1 dev, Chroma, FLUX.2 klein, FLUX.3 klein, Krea 2, MOSS-Image, ERNIE-Image и Qwen-Image дополнительными шагами, это в два-четыре раза дольше. Предлагается только там, где работает. `Растушёвка` смягчает край.
 
 **Ещё в крупном просмотре:** сохранение без фона (файл BiRefNet в `background_removal`) и мокапы: постер, рамка, телефон, книга, кружка.
 
@@ -636,7 +639,7 @@ English, Русский, 简体中文 и любой перевод, положе
 ## Ограничения
 
 - Паки стилей здесь не редактируются.
-- Референсы: нет стиля; отдельно лицо только с FLUX.2 klein, FLUX.3 klein, Qwen-Image 2.1 и Krea 2; с Z-Image, FLUX.1, Chroma, Qwen-Image и MOSS-Image ничего, кроме ControlNet; с MiniMax H3 Image нет позы, а при расширении картинки на ней, как и на Chroma, остаётся заметный шов; с Krea 2 поза работает без областей и без других референсов; с Anima только модели опубликованной глубины (28 блоков). Модели, дообученной из Anima с другим числом блоков, ничего не предлагается.
+- Референсы: нет стиля; отдельно лицо только с FLUX.2 klein, FLUX.3 klein, Qwen-Image 2.1 и Krea 2; с Z-Image, FLUX.1, Chroma, Qwen-Image и MOSS-Image ничего, кроме ControlNet, а с ERNIE-Image совсем ничего; с MiniMax H3 Image нет позы, а при расширении картинки на ней, как и на Chroma, остаётся заметный шов; с Krea 2 поза работает без областей и без других референсов; с Anima только модели опубликованной глубины (28 блоков). Модели, дообученной из Anima с другим числом блоков, ничего не предлагается.
 - Не собираются: Fill, Canny, Depth и Redux от FLUX.1, Qwen-Image-Layered. Они не показываются. FLUX.2 dev показывается как модель другого семейства: энкодер ей надо выбрать самому, и она не запускалась.
 - Видео: только MiniMax H3, Wan 2.1 («текст в видео», «картинка в видео» 14B, FLF2V, VACE без перерисовки части видео), Wan 2.2 14B, 5B и S2V, Wan Animate 2, SCAIL-2, HunyuanVideo 1.5, LTX-Video 0.9.x, LTX-2.3 и LTX-2.5 distilled; нет LTX-2 (19B), полной LTX-2.5 (dev), первой HunyuanVideo, Wan Fun и AnimateDiff. Видео увеличивают только SeedVR2 и RelayVSR.
 - С моделями, загружаемыми по частям, инструменту анатомии не за чем следовать через ControlNet, а LoRA, сделанные для SDXL, ничего не делают.

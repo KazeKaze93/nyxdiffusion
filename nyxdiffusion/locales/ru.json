@@ -7150,6 +7150,7 @@
   "Nobody was found in the video to copy the motion from. Say in words who it is.": "В видео с движениями никого не удалось найти. Напишите словами, кто это.",
   "A picture in 8 steps, photographed or drawn, strong at posters and long lettering in English and Chinese. Free licence.": "Картинка за 8 шагов, фото или рисунок. Хорошо делает плакаты и длинные надписи на английском и китайском. Лицензия свободная.",
   "Describe the picture in plain words, in detail, in English or Chinese: a few words give a plain picture. Lettering goes in quotation marks. A negative prompt does nothing.": "Подробно опишите картинку обычными словами, на английском или китайском: по паре слов картинка выйдет простой. Надписи пишите в кавычках. Негативный промпт не действует.",
-  "ERNIE-Image Turbo: pictures from words": "ERNIE-Image Turbo: картинки по описанию"
+  "ERNIE-Image Turbo: pictures from words": "ERNIE-Image Turbo: картинки по описанию",
+  "The model {0} is stored as {1}, which this ComfyUI cannot read. Take the fp8 or the GGUF file of the same model.": "Модель {0} сохранена в формате {1}, этот ComfyUI его не читает. Возьмите ту же модель в fp8 или GGUF."
  }
 }

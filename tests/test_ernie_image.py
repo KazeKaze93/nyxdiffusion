@@ -7,6 +7,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -50,6 +51,22 @@ class ToldTest(unittest.TestCase):
         self.assertIsNone(comfy.told_by(header(ENCODER)))
         self.assertIsNone(comfy.told_by(header(dict(MODEL, **{"text_proj.weight": [4096, 4096]}))))
         self.assertEqual(what_model.what(self.file("a.safetensors", MODEL), "checkpoints"), {"kind": "diffusion_models", "runs": True, "called": ""})
+
+    def test_a_file_in_a_format_the_core_does_not_read(self):
+        """[MODEL-212] Said with the format and what to take, before loading; it was the bare KeyError 'int8_rowwise'."""
+        paths, quant = types.ModuleType("folder_paths"), types.ModuleType("comfy.quant_ops")
+        quant.QUANT_ALGOS = {"float8_e4m3fn": {}}
+        paths.get_filename_list = lambda kind: os.listdir(self.folder.name) if kind == "diffusion_models" else []
+        paths.get_full_path = lambda kind, name: os.path.join(self.folder.name, name)
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        said = lambda form: {"_quantization_metadata": json.dumps({"layers": {"layers.0.mlp.up_proj": {"format": form}}})}
+        for name, metadata in (("odd.safetensors", said("int8_rowwise")), ("known.safetensors", said("float8_e4m3fn")), ("plain.safetensors", None), ("bad.safetensors", {"_quantization_metadata": "{"})):
+            self.file(name, MODEL, metadata)
+        with mock.patch.dict(sys.modules, {"folder_paths": paths, "comfy": types.ModuleType("comfy"), "comfy.quant_ops": quant}):
+            with self.assertRaisesRegex(RuntimeError, "is stored as int8_rowwise, which this ComfyUI cannot read"):
+                host._check_file("odd.safetensors")
+            for name in ("known.safetensors", "plain.safetensors", "bad.safetensors", "gone.safetensors"):
+                host._check_file(name)
 
     def test_put_together_as_its_templates(self):
         """[MODEL-205] The first model by its name; Turbo, and what does not say, in 8 steps without CFG. The prompt enhancer is no encoder of it."""

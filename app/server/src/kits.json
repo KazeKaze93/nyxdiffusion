@@ -3085,10 +3085,10 @@
    {
     "repo": "Bedovyy/ERNIE-Image-Quantized",
     "rev": "3153fa8a70ee654c6810803b578577f3c8ce3205",
-    "path": "ernie-image-turbo-int8rowwise.safetensors",
+    "path": "ernie-image-turbo-fp8.safetensors",
     "folder": "diffusion_models",
-    "size": 8221819048,
-    "sha256": "6be73c7e0e7b8e32e6d3a6b428890869e06df027b49073a69944a9b914f57ffa"
+    "size": 8215329928,
+    "sha256": "9cc5c947f934cb1948e1afd9bdda3e9e8efac98306a3e0ca9feb0cb3b2cc93a5"
    },
    {
     "repo": "Comfy-Org/ERNIE-Image",
