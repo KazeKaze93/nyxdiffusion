@@ -9,7 +9,7 @@ sys.path.insert(0, HERE)
 
 from nyxdiffusion import comfy, model_index, video, what_model  # noqa: E402
 
-WORDS, PICTURE, FEW = "hunyuan15_t2v", "hunyuan15_i2v", "hunyuan15_i2v_step"
+WORDS, WITHOUT, PICTURE, FEW = "hunyuan15_t2v", "hunyuan15_t2v_cfg", "hunyuan15_i2v", "hunyuan15_i2v_step"
 
 
 def header(said="", channels=65, prefix="", **more):
@@ -23,7 +23,7 @@ def header(said="", channels=65, prefix="", **more):
 class ToldTest(unittest.TestCase):
     def test_the_metadata_goes_before_the_name(self):
         """[VIDEO-161] The files share their tensors: words or picture is read from the metadata, else from the name."""
-        for name, said, family in (("mine.safetensors", "hunyuanvideo1.5_480p_t2v_distilled", WORDS), ("mine.safetensors", "hunyuanvideo1.5_720p_i2v", PICTURE),
+        for name, said, family in (("mine.safetensors", "hunyuanvideo1.5_480p_t2v_distilled", WITHOUT), ("mine.safetensors", "hunyuanvideo1.5_480p_t2v", WORDS), ("mine.safetensors", "hunyuanvideo1.5_720p_i2v", PICTURE),
                                    ("a_t2v.safetensors", "hunyuanvideo1.5_480p_i2v_step_distilled", FEW),
                                    ("hunyuanvideo1.5_720p_t2v-Q4_K_M.gguf", "", WORDS), ("sub/HunyuanVideo1.5_480p_I2V_step_distilled-Q8_0.gguf", "", FEW),
                                    ("t2v/hunyuanvideo1.5_480p_i2v_cfg_distilled.gguf", "", PICTURE), ("hy_i2v.safetensors", "something else", PICTURE)):
@@ -47,15 +47,24 @@ class ToldTest(unittest.TestCase):
 
     def test_each_file_has_its_guidance_and_shift(self):
         """[VIDEO-162] A distilled one burns with guidance; the shift goes by the size it was made for."""
-        for said, wanted in (("480p_t2v_distilled", {"shift": 5.0, "cfg": 1.0}), ("720p_t2v", {"shift": 9.0}), ("480p_i2v", {"shift": 5.0}),
+        for said, wanted in (("480p_t2v_distilled", {"shift": 5.0, "cfg": 1.0}), ("720p_t2v", {"shift": 9.0}), ("720p_t2v_distilled", {"shift": 9.0, "cfg": 1.0}), ("480p_i2v", {"shift": 5.0}),
                              ("720p_i2v_distilled", {"shift": 7.0, "cfg": 1.0}), ("480p_i2v_step_distilled", {"shift": 5.0, "cfg": 1.0})):
             self.assertEqual(video.file_sampling("any.safetensors", header("hunyuanvideo1.5_" + said)), wanted, said)
         self.assertEqual(video.file_sampling("wan.safetensors", {"patch_embedding.weight": {"shape": [5120, 16, 1, 2, 2]}}), {})
 
+    def test_the_fast_lora_is_for_the_file_it_was_made_for(self):
+        """[VIDEO-175] On a file distilled of its guidance the LoRA burnt the colours: no fast way is offered there."""
+        self.assertTrue(video.FAMILIES[WORDS]["fast"])
+        self.assertEqual([video.FAMILIES[family]["fast"] for family in (WITHOUT, PICTURE, FEW)], [None] * 3)
+        self.assertEqual(video.clean({"prompt": "x", "fast": True}, WORDS)["steps"], 4)
+        host = object.__new__(comfy.ComfyHost)
+        with mock.patch.object(comfy, "_files", lambda _kind: ["hunyuanvideo1.5_t2v_480p_lightx2v_4step_lora_rank_32_bf16.safetensors"]):
+            self.assertEqual([bool(host.video_fast(family)) for family in (WORDS, WITHOUT)], [True, False])
+
     def test_what_a_request_keeps(self):
         """[VIDEO-162] From words no picture is taken, from a picture no last one; neither follows a film."""
         asked = {"prompt": "x", "first": "a", "last": "b", "between": ["c"], "reference": "r", "motion_from": "m", "follow": "depth", "seconds": 5}
-        for family, first, steps in ((WORDS, None, 20), (PICTURE, "a", 20), (FEW, "a", 8)):
+        for family, first, steps in ((WORDS, None, 20), (WITHOUT, None, 20), (PICTURE, "a", 20), (FEW, "a", 8)):
             made = video.clean(asked, family)
             self.assertEqual((made.get("first") or None, made.get("last") or None, made.get("between") or [], made["steps"], made["frames"], made["fps"]), (first, None, [], steps, 121, 24), family)
             self.assertFalse({"follow", "reference"} & set(made))

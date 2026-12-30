@@ -98,6 +98,12 @@ FAMILIES = {
                       "fps": 24, "grid": (4, 1), "first_frame": False, "last_frame": False,
                       "sampler": "euler", "scheduler": "simple", "cfg": 6.0, "shift": 7.0, "negative": "",
                       "defaults": {"steps": 20, "fast_steps": 4, "seconds": 5.0, "width": 864, "height": 480}},
+    # Distilled of its guidance: half the time a step. The LoRA was not made for it and burns its colours, at any weight.
+    "hunyuan15_t2v_cfg": {"graph": "hunyuan15", "tell": [], "kind": "t2v_cfg", "side": 16,
+                          "encoder": ("qwen_2.5_vl_7b",), "encoder2": ("byt5_small_glyphxl",), "clip_type": "hunyuan_video_15", "vae": ("hunyuanvideo15_vae",),
+                          "fast": None, "fps": 24, "grid": (4, 1), "first_frame": False, "last_frame": False,
+                          "sampler": "euler", "scheduler": "simple", "cfg": 1.0, "shift": 7.0, "negative": "",
+                          "defaults": {"steps": 20, "fast_steps": 20, "seconds": 5.0, "width": 864, "height": 480}},
     "hunyuan15_i2v": {"graph": "hunyuan15", "tell": [], "kind": "i2v", "side": 16,
                       "encoder": ("qwen_2.5_vl_7b",), "encoder2": ("byt5_small_glyphxl",), "clip_type": "hunyuan_video_15", "vae": ("hunyuanvideo15_vae",),
                       "clip_vision": ("sigclip_vision_patch14_384",), "fast": None, "fps": 24, "grid": (4, 1),
@@ -250,7 +256,7 @@ FOLLOWED = ("pose", "depth", "lines", "film")
 MOST_WEIGHT = 10         # of a LoRA, either way
 # What the LoRAs of each family are made for, as the index of the models says it.
 LORA_LINES = {"minimax_h3": "MiniMax H3", "wan22_5b": "Wan 2.2 5B", "ltxv": "LTX-Video", "ltx25": "LTX-2", "ltx23": "LTX-2", "ltx23_full": "LTX-2",
-              "hunyuan15_t2v": "HunyuanVideo 1.5", "hunyuan15_i2v": "HunyuanVideo 1.5", "hunyuan15_i2v_step": "HunyuanVideo 1.5",
+              "hunyuan15_t2v": "HunyuanVideo 1.5", "hunyuan15_t2v_cfg": "HunyuanVideo 1.5", "hunyuan15_i2v": "HunyuanVideo 1.5", "hunyuan15_i2v_step": "HunyuanVideo 1.5",
               "wan_vace": "Wan 14B", "wan_vace_small": "Wan 1.3B", "wan_animate2": "Wan 14B", "scail2": "Wan 14B", "wan_i2v": "Wan 14B", "wan_flf2v": "Wan 14B", "wan_s2v": "Wan 14B", "wan22_t2v": "Wan 14B", "wan22_i2v": "Wan 14B"}
 # The sizes offered, as ComfyUI's templates name them: (label, width, height). Each is a
 # multiple of 32 on both sides, which every family here takes.
@@ -522,8 +528,8 @@ def _hunyuan_said(name, header):
 
 def hunyuan_kind(name, header):
     # type: (str, Any) -> str
-    """What a model of HunyuanVideo 1.5 makes a film from: "t2v", "i2v" or "i2v_step" (from a
-    picture, in few steps); "" for any other file and for one that does not say it."""
+    """What a model of HunyuanVideo 1.5 makes a film from: "t2v", "t2v_cfg" (distilled of its
+    guidance), "i2v" or "i2v_step" (from a picture, in few steps); "" for any other file and for one that does not say it."""
     shape, _patches = _wan_shape(header)
     patches = shape("img_in.proj.weight")
     if not patches or len(patches) != 5 or patches[1] != 65 or shape("vision_in.proj.0.weight") is None:
@@ -531,7 +537,7 @@ def hunyuan_kind(name, header):
     said = _hunyuan_said(name, header)
     if "i2v" in said:
         return "i2v_step" if re.search(r"step[ _.-]*distil", said) else "i2v"
-    return "t2v" if "t2v" in said else ""
+    return "" if "t2v" not in said else "t2v_cfg" if "distil" in said else "t2v"
 
 
 def family_of(name, header, checkpoint=False):
@@ -549,7 +555,7 @@ def file_sampling(name, header):
     if not kind:
         return {}
     said = _hunyuan_said(name, header)
-    made = {"shift": 5.0 if "480p" in said else 9.0 if kind == "t2v" and "720p" in said else 7.0}
+    made = {"shift": 5.0 if "480p" in said else 9.0 if kind.startswith("t2v") and "720p" in said else 7.0}
     if "distil" in said:
         made["cfg"] = 1.0
     return made

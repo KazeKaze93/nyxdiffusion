@@ -14,8 +14,10 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - Chains: drafts, a pick, Hires fix, faces, colour and saving as one list of steps, run by one press and shared as one file. No graph
 - A track of steps: the prompt, LoRAs, CFG and ControlNet changing along one picture
 - More places in a pass where an add-on or a node of ComfyUI's core can be put in
-- A documented local API and a command line
+- A command line, and a part of the [local API](docs/API.md) that stays the same between versions, with examples
 - A request saved as a ComfyUI workflow
+- Projects: pictures, a recipe, references and a character kept together and opened where you stopped
+- The queue put in another order by mouse or keyboard
 
 ## Other ways to see your work
 Mock-ups of all of these come first, then the ones that prove useful are built. The usual list of pictures stays.
@@ -28,11 +30,15 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 
 ## Choosing among drafts
 - A small local model that puts the likely ones first: the same for everyone at the start, then it learns from what you pick and reject. It stays on your computer, never deletes anything and can be switched off (*trial first*)
+- Reject with a reason, if you like: hands, face, composition. The program counts them and proposes what to change
+- What differs between two pictures: prompt, LoRAs, settings, each to be taken with one press
+- Choosing by pairs: two pictures side by side, one key takes the better one
 
 ## Speed
 - The whole queue planned: prompts encoded together, jobs grouped by model (*trial first*)
 - A branch from the middle of a picture: another LoRA, CFG or end of the prompt, the composition kept
 - Time and video memory told before you press Generate
+- Night shift: the queue works until the hour you set and gives the card up while you play (*trial first*)
 
 ## Models
 - Pictures: Chroma
@@ -45,6 +51,8 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 ## Pictures
 - Move a thing in a picture: click it, lift it off, the place behind it is filled in, then drag, resize or remove it
 - Liquify, clone and heal by brush, a paint brush
+- The best of several versions of a picture, joined by brush: a hand from one, a face from another
+- Click a thing in a picture to see its words and what could stand in their place (*trial first*)
 - Light layers, and PSD files with layers
 - A face from a reference picture on SDXL and SD 1.5: PuLID, IP-Adapter FaceID (*trial first*)
 - Better background removal: RMBG-2.0, Lucida (*trial first*)
