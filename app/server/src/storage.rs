@@ -1,6 +1,6 @@
 //! What the data folder and the models take on the disk, and how many batches keep their drafts
 //! (Settings, Storage): GET /storage, POST /storage/keep {"batches"}, POST /storage/delete
-//! {"id", "files"}, POST /storage/open {"id"} and POST /storage/clear {"parts": {id: files}}.
+//! {"id", "files", "stamp"}, POST /storage/open {"id"} and POST /storage/clear {"parts": {id: files}}.
 //!
 //! What can be made again (AGAIN) is told apart and cleared together: files of work that was cut
 //! off, the small copies of pictures whose picture is there, and the samples of fonts. What it
@@ -17,6 +17,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use md5::Digest;
 use serde_json::{json, Map, Value};
 
 use crate::library::{Library, Trouble, KEEP_SHEETS};
@@ -129,11 +130,19 @@ fn files_in(folder: &Path, pictures: bool) -> Vec<PathBuf> {
     found
 }
 
+/// Whether a file is one the program made: named by the id of what it belongs to, thirty-two
+/// digits, then a dot or a dash. Whatever else lies in its folders is somebody's own.
+fn ours(path: &Path) -> bool {
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let (id, rest) = name.split_at_checked(32).unwrap_or_default();
+    !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit()) && rest.starts_with(['.', '-'])
+}
+
 /// What the library's own folder holds, in the order of MADE. All the files of one picture go
 /// together: the cover of a video is the video's, its thumbnail too.
 fn made(data: &Path) -> [Vec<PathBuf>; 4] {
     let files: Vec<(String, PathBuf)> = std::fs::read_dir(data.join("images")).into_iter().flatten().flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()) && ours(&entry.path()))
         .map(|entry| (entry.file_name().to_string_lossy().to_lowercase(), entry.path())).collect();
     let id_of = |name: &str| name.split(['.', '-']).next().unwrap_or_default().to_string();
     let kind_of = |name: &str| match name.rsplit('.').next().unwrap_or("") {
@@ -194,7 +203,10 @@ fn parts(data: &Path, facts: Option<&Value>) -> Vec<Part> {
     let mut found: Vec<Part> = made.into_iter().enumerate()
         .map(|(at, files)| Part { id: MADE[at].0.into(), count: things(at, &files), files, folders: vec![text(data.join("images"))] }).collect();
     for (id, name) in [("references", "references"), ("previews", "card_pictures"), ("fonts", "fonts"), ("backups", "backups"), ("cache", "cache")] {
-        let files = files_in(&data.join(name), id == "references" || id == "previews");
+        let mut files = files_in(&data.join(name), id == "references" || id == "previews");
+        if id == "references" {
+            files.retain(|path| ours(path));
+        }
         // A reference is one picture, whatever stands beside it.
         let count = if id == "references" { files.iter().filter(|path| path.extension().is_some_and(|ending| ending == "png")).count() } else { files.len() };
         found.push(Part { id: id.into(), count, files, folders: vec![text(data.join(name))] });
@@ -223,6 +235,63 @@ fn shared(root: &Path, data: &Path, part: &Part) -> bool {
 pub fn outside(root: &Path, data: &Path, path: &Path) -> bool {
     let path = models::realpath(path).unwrap_or(path.to_path_buf());
     ![root, data].into_iter().filter_map(models::realpath).any(|own| path.starts_with(own))
+}
+
+/// How much these files take, and what they are: which, how large and of when. The page gives that
+/// back with the yes to delete them, so that nothing goes that was not there when it was asked.
+fn state_of(files: &[PathBuf]) -> (u64, String) {
+    let mut bytes = 0;
+    let mut lines: Vec<String> = files.iter().filter_map(|path| {
+        let about = std::fs::metadata(path).ok()?;
+        bytes += about.len();
+        Some(format!("{}\n{} {:?}", path.display(), about.len(), about.modified().ok()))
+    }).collect();
+    lines.sort_unstable();
+    (bytes, format!("{:x}", md5::Md5::digest(lines.join("\n"))))
+}
+
+/// Whether nothing keeps a file from being deleted: another program that holds it does on Windows.
+fn can_go(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const DELETE: u32 = 0x0001_0000;
+        std::fs::OpenOptions::new().access_mode(DELETE).share_mode(1 | 2 | 4).open(path).map_or_else(|why| why.kind() == std::io::ErrorKind::NotFound, |_| true)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        true
+    }
+}
+
+/// These files, and those that stay: all the files of one picture or film go together, or none when
+/// one of them is held. A film without its cover, or a cover without its film, is of no use.
+fn together(files: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let id_of = |path: &PathBuf| path.file_name().map(|name| name.to_string_lossy().chars().take(32).collect::<String>().to_lowercase()).unwrap_or_default();
+    let held: HashSet<String> = files.iter().filter(|path| !can_go(path)).map(id_of).collect();
+    files.into_iter().partition(|path| !held.contains(&id_of(path)))
+}
+
+/// Those of these small copies whose picture is sound, each looked through: the copy of a
+/// damaged one may be all that is left to see of it. Several at once, half of the processor.
+fn made_again(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let hands = std::thread::available_parallelism().map_or(1, |all| all.get().div_ceil(2));
+    let work = || {
+        let mut good = Vec::new();
+        while let Some(path) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().replace("-thumb.jpg", ".png");
+            if std::fs::read(path.with_file_name(name)).is_ok_and(|data| crate::png_read::sound(&data)) {
+                good.push(path.clone());
+            }
+        }
+        good
+    };
+    std::thread::scope(|scope| {
+        let all: Vec<_> = (0..hands).map(|_| scope.spawn(work)).collect();
+        all.into_iter().flat_map(|hand| hand.join().unwrap_or_default()).collect()
+    })
 }
 
 /// How much room the disk of a path has left; None where that cannot be told.
@@ -254,9 +323,9 @@ pub fn free_space(path: &Path) -> Option<u64> {
 /// models are not counted, and "models" says so.
 pub fn answer(library: &Library, root: &Path, data: &Path, facts: Option<&Value>) -> Result<Value, Trouble> {
     library.come_back()?;
-    let weight = |files: &[PathBuf]| files.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>();
     let parts: Vec<Value> = parts(data, facts).iter()
-        .map(|part| json!({"id": part.id, "files": part.count, "bytes": weight(&part.files), "folder": part.folders.first().cloned().unwrap_or_default(),
+        .map(|part| (part, state_of(&part.files)))
+        .map(|(part, (bytes, stamp))| json!({"id": part.id, "files": part.count, "bytes": bytes, "stamp": stamp, "folder": part.folders.first().cloned().unwrap_or_default(),
                            "folders": folders_with(part), "again": AGAIN.contains(&part.id.as_str()), "shared": facts.is_some() && !part.files.is_empty() && shared(root, data, part)}))
         .collect();
     // What each choice would take now: the drafts that are older and that nobody picked.
@@ -271,34 +340,43 @@ fn folders_with(part: &Part) -> Vec<&String> {
     part.folders.iter().filter(|folder| part.files.iter().any(|path| path.starts_with(folder))).collect()
 }
 
-/// POST /storage/delete {"id", "files"}: everything of one part, once the user has said so.
-/// "files" is the number that was shown; another number now is not what was agreed to. What was
+/// POST /storage/delete {"id", "files", "stamp"}: everything of one part, once the user has said so.
+/// "files" is the number that was shown and "stamp" what they were (`state_of`); others now are not
+/// what was agreed to. What can be made again goes by the number alone. What was
 /// made keeps its records for the statistics, marked gone, as drafts deleted by themselves are.
 pub fn answer_delete(library: &Library, data: &Path, facts: Option<&Value>, body: &Map<String, Value>) -> Result<(u16, Value), Trouble> {
     let id = body.get("id").and_then(Value::as_str).unwrap_or_default();
-    let Some(part) = parts(data, facts).into_iter().find(|part| part.id == id) else {
+    let Some(mut part) = parts(data, facts).into_iter().find(|part| part.id == id) else {
         return Ok((404, json!({"error": "No such part of the storage."})));
     };
-    if body.get("files").and_then(Value::as_u64) != Some(part.count as u64) {
+    let again = AGAIN.contains(&id);
+    let same = again || body.get("stamp").and_then(Value::as_str) == Some(state_of(&part.files).1.as_str());
+    if !same || body.get("files").and_then(Value::as_u64) != Some(part.count as u64) {
         return Ok((409, json!({"error": "The files have changed since they were shown. Look at the list again."})));
     }
     let size = |paths: &[PathBuf]| paths.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum::<u64>();
+    let all = part.files.len();
+    if id == "small" {
+        part.files = made_again(part.files);
+    }
+    let kept = all - part.files.len();
     let before = size(&part.files);
     let medium = MADE.iter().find(|(name, _)| *name == id).map(|(_, medium)| *medium);
     // Which records there are is known before their files go: after, they would be passed over.
     let known = medium.map(|medium| library.of_medium(medium)).transpose()?;
+    let (going, mut left) = if medium.is_some() || id == "references" { together(part.files) } else { (part.files, Vec::new()) };
     // What is made again by itself is not worth the room in the bin.
-    let left = recycle::delete(&part.files, !AGAIN.contains(&id) && recycle::there());
+    left.extend(recycle::delete(&going, !again && recycle::there()));
     // Only what went is forgotten: a file another program holds is still a picture of the library.
     library.forget(&known.unwrap_or_default())?;
     if id == "references" {
         references::forget_gone(data);
     }
-    let gone = part.files.len() - left.len();
+    let gone = all - kept - left.len();
     if gone == 0 && !left.is_empty() {
         return Ok(py::not_deleted());
     }
-    Ok((200, json!({"freed": before.saturating_sub(size(&left)), "left": left.len(), "first": left.first().map(|path| path.to_string_lossy())})))
+    Ok((200, json!({"freed": before.saturating_sub(size(&left)), "left": left.len(), "first": left.first().map(|path| path.to_string_lossy()), "kept": kept})))
 }
 
 /// POST /storage/clear {"parts": {"cache": 12}}: these parts cleared together, each with the number
@@ -308,19 +386,20 @@ pub fn answer_clear(library: &Library, data: &Path, facts: Option<&Value>, body:
     let Some(asked) = asked else {
         return Ok((400, json!({"error": "Only what can be made again is cleared here."})));
     };
-    let (mut freed, mut left, mut first, mut changed) = (0, 0, Value::Null, Vec::new());
+    let (mut freed, mut left, mut kept, mut first, mut changed) = (0, 0, 0, Value::Null, Vec::new());
     for (id, files) in asked {
         let one = json!({"id": id, "files": files});
         let (status, said) = answer_delete(library, data, facts, one.as_object().expect("an object"))?;
         if status == 200 {
             freed += said["freed"].as_u64().unwrap_or(0);
             left += said["left"].as_u64().unwrap_or(0);
+            kept += said["kept"].as_u64().unwrap_or(0);
             first = if first.is_null() { said["first"].clone() } else { first };
         } else {
             changed.push(id.clone());
         }
     }
-    Ok((200, json!({"freed": freed, "left": left, "first": first, "changed": changed})))
+    Ok((200, json!({"freed": freed, "left": left, "first": first, "kept": kept, "changed": changed})))
 }
 
 /// The folder of a part, for POST /storage/open {"id"}: one of those listed, never a path given.
@@ -417,11 +496,29 @@ mod tests {
         }
     }
 
+    /// The name of a file of the program's own making.
+    fn own(one: &str, rest: &str) -> String {
+        format!("{}{rest}", one.repeat(32))
+    }
+
+    /// A yes to what the page shows now.
+    fn yes(data: &Path, facts: Option<&Value>, id: &str) -> Value {
+        let part = parts(data, facts).into_iter().find(|part| part.id == id).unwrap();
+        json!({"id": id, "files": part.count, "stamp": state_of(&part.files).1})
+    }
+
+    fn delete(library: &Library, data: &Path, facts: Option<&Value>, said: &Value) -> (u16, Value) {
+        answer_delete(library, data, facts, said.as_object().unwrap()).ok().unwrap()
+    }
+
     #[test]
     fn the_files_of_one_thing_are_counted_together() {
         let data = folder("parts");
-        put(&data, &["images/a.png", "images/a-thumb.jpg", "images/a.depth.png", "images/b.png", "images/b-thumb.jpg", "images/b.mp4", "images/c.flac", "images/c.png",
-                     "references/d.png", "references/d-thumb.jpg", "references/index.json", "card_pictures/e.made.webp", "card_pictures/card_pictures.json"]);
+        let images = ["a.png", "a-thumb.jpg", "a.depth.png", "b.png", "b-thumb.jpg", "b.mp4", "c.flac", "c.png"].map(|name| format!("images/{}", own(&name[..1], &name[1..])));
+        put(&data, &images.iter().map(String::as_str).collect::<Vec<_>>());
+        put(&data, &[&format!("references/{}", own("d", ".png")), &format!("references/{}", own("d", "-thumb.jpg")), "references/index.json", "card_pictures/e.made.webp", "card_pictures/card_pictures.json"]);
+        // Somebody's own, put beside them.
+        put(&data, &["images/notes.txt", "images/fox.png", "images/0123.png", "references/plan.txt"]);
         let found = parts(&data, None);
         let of = |id: &str| found.iter().find(|part| part.id == id).map(|part| (part.count, part.files.len())).unwrap();
         assert_eq!(of("pictures"), (2, 3));
@@ -433,6 +530,86 @@ mod tests {
         std::fs::remove_dir_all(&data).unwrap();
     }
 
+    /// [SAFE-005] A file of the user's own beside the pictures went with them, and so did pictures
+    /// made after the question was asked, when there were as many.
+    #[test]
+    fn only_what_was_shown_is_deleted() {
+        std::env::set_var("NYXD_NO_BIN", "1");
+        let data = folder("shown");
+        let library = library_with(&data, &["1".repeat(32)]);
+        put(&data, &["images/handwritten-notes.txt", "images/fox.png"]);
+        let old = yes(&data, None, "pictures");
+        assert_eq!(old["files"], 1);
+        std::fs::rename(data.join(format!("images/{}.png", "1".repeat(32))), data.join(format!("images/{}.png", "2".repeat(32)))).unwrap();
+        assert_eq!(delete(&library, &data, None, &old).0, 409, "another picture");
+        let old = yes(&data, None, "pictures");
+        std::fs::write(data.join(format!("images/{}.png", "2".repeat(32))), "another").unwrap();
+        assert_eq!(delete(&library, &data, None, &old).0, 409, "the same name");
+        assert_eq!(delete(&library, &data, None, &json!({"id": "pictures", "files": 1})).0, 409, "a page that does not say what it showed");
+        assert_eq!(delete(&library, &data, None, &yes(&data, None, "pictures")).0, 200);
+        let mut left: Vec<String> = std::fs::read_dir(data.join("images")).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["fox.png", "handwritten-notes.txt"]);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    /// [SAFE-011] The cover of a film was held: the film went, and its record stood for nothing.
+    #[cfg(windows)]
+    #[test]
+    fn a_film_goes_with_its_cover_or_stays_whole() {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::env::set_var("NYXD_NO_BIN", "1");
+        let data = folder("film");
+        let ids = ["1".repeat(32), "2".repeat(32), "3".repeat(32)];
+        let library = library_with(&data, &ids);
+        let db = rusqlite::Connection::open(data.join("library.db")).unwrap();
+        db.execute("UPDATE records SET body = json_set(body, '$.video', json_array(1)), rev = 2", []).unwrap();
+        db.execute("UPDATE counter SET rev = 2", []).unwrap();
+        drop(db);
+        let file = |id: &str, ending: &str| data.join(format!("images/{id}{ending}"));
+        for id in &ids {
+            put(&data, &[&format!("images/{id}.mp4"), &format!("images/{id}-thumb.jpg")]);
+        }
+        let hold = |path: PathBuf| std::fs::OpenOptions::new().read(true).share_mode(1).open(path).unwrap();
+        let held = [hold(file(&ids[0], ".png")), hold(file(&ids[1], ".mp4"))];
+        let (status, said) = delete(&library, &data, None, &yes(&data, None, "films"));
+        assert_eq!((status, said["left"].clone()), (200, json!(6)));
+        drop(held);
+        for (id, there) in ids.iter().zip([true, true, false]) {
+            for ending in [".png", ".mp4", "-thumb.jpg"] {
+                assert_eq!(file(id, ending).is_file(), there, "{id}{ending}");
+            }
+            assert_eq!(library.record(id).ok().unwrap().is_some_and(|record| record.get("gone").is_none()), there, "{id}");
+        }
+        // Gone by another way, whatever is left of it: it is not of the library any more.
+        std::fs::remove_file(file(&ids[0], ".mp4")).unwrap();
+        library.forget(&ids).ok().unwrap();
+        assert_eq!(library.of_medium("film").ok().unwrap(), [ids[1].clone()]);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    /// [SAFE-012] A picture damaged in the middle looks whole by its ends: its small copy, all that
+    /// could still be seen of it, was cleared.
+    #[test]
+    fn the_small_copy_of_a_damaged_picture_stays() {
+        let data = folder("damaged");
+        let ids = ["1".repeat(32), "2".repeat(32), "3".repeat(32)];
+        let library = library_with(&data, &ids);
+        let png = crate::pictures::png(&crate::pictures::Pixels::new(90, 60, 3, (0..90 * 60 * 3).map(|n| (n * n % 251) as u8).collect()), &[]);
+        for (id, at) in ids.iter().zip([None, Some(18), Some(png.len() / 2)]) {
+            let mut png = png.clone();
+            if let Some(at) = at {
+                png[at] ^= 0x5a;
+            }
+            std::fs::write(data.join(format!("images/{id}.png")), png).unwrap();
+            put(&data, &[&format!("images/{id}-thumb.jpg")]);
+        }
+        let (status, said) = answer_clear(&library, &data, None, json!({"parts": {"small": 3}}).as_object().unwrap()).ok().unwrap();
+        assert_eq!((status, said["kept"].clone(), said["left"].clone(), said["freed"].clone()), (200, json!(2), json!(0), json!(5)));
+        assert_eq!(ids.map(|id| data.join(format!("images/{id}-thumb.jpg")).is_file()), [false, true, true]);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
     #[test]
     fn one_part_is_deleted_and_nothing_else() {
         std::env::set_var("NYXD_NO_BIN", "1");
@@ -441,9 +618,13 @@ mod tests {
         let there = ["cache/font-samples/a.woff2", "cache/b.bin", "card_pictures/d.jpg", "card_pictures/card_pictures.json", "fonts/e.ttf", "models/loras/f.safetensors", "models/loras/f.txt"];
         put(&data, &there);
         let facts = json!({"modelFolders": {"loras": [data.join("models").join("loras").to_string_lossy()]}});
-        let ask = |id: &str, files: u64| answer_delete(&library, &data, Some(&facts), json!({"id": id, "files": files}).as_object().unwrap()).ok().unwrap();
-        assert_eq!(ask("cache", 7).0, 409, "another number than was shown");
-        assert_eq!(ask("../fonts", 1).0, 404);
+        let ask = |id: &str, files: u64| {
+            let said = yes(&data, Some(&facts), id);
+            assert_eq!(said["files"], json!(files), "{id}");
+            delete(&library, &data, Some(&facts), &said)
+        };
+        assert_eq!(delete(&library, &data, Some(&facts), &json!({"id": "cache", "files": 7})).0, 409, "another number than was shown");
+        assert_eq!(delete(&library, &data, Some(&facts), &json!({"id": "../fonts", "files": 1})).0, 404);
         assert!(there.iter().all(|name| data.join(name).is_file()));
         let mut left: Vec<&str> = there.to_vec();
         for (id, files, gone) in [("cache", 2, vec!["cache/font-samples/a.woff2", "cache/b.bin"]), ("previews", 1, vec!["card_pictures/d.jpg"]),
@@ -518,7 +699,7 @@ mod tests {
         std::fs::write(data.join("references/index.json"), cards.to_string()).unwrap();
         let library = library_with(&data, &["1".repeat(32), "2".repeat(32)]);
         let hold = |path: PathBuf| std::fs::OpenOptions::new().read(true).share_mode(1).open(path).unwrap();
-        let ask = |id: &str| answer_delete(&library, &data, None, json!({"id": id, "files": 2}).as_object().unwrap()).ok().unwrap().0;
+        let ask = |id: &str| delete(&library, &data, None, &yes(&data, None, id)).0;
         let shown = || library.answer_search(&crate::cards::Places { data: data.clone(), ..Default::default() }, &Map::new()).ok().unwrap()["total"].clone();
         let all = [hold(made(&one)), hold(made(&two)), hold(data.join(format!("images/{}.png", "1".repeat(32)))), hold(data.join(format!("images/{}.png", "2".repeat(32))))];
         assert_eq!((ask("references"), ask("pictures")), (409, 409), "nothing went");
@@ -540,7 +721,7 @@ mod tests {
         let library = library_with(&data, &ids);
         library.answer_mark(json!({"id": ids[0], "picked": true}).as_object().unwrap()).ok().unwrap();
         let shown = |library: &Library| library.answer_search(&crate::cards::Places { data: data.clone(), ..Default::default() }, &Map::new()).ok().unwrap()["total"].clone();
-        assert_eq!(answer_delete(&library, &data, None, json!({"id": "pictures", "files": 2}).as_object().unwrap()).ok().unwrap().0, 200);
+        assert_eq!(delete(&library, &data, None, &yes(&data, None, "pictures")).0, 200);
         assert_eq!(library.answer_library().ok().unwrap()["tray"], json!([]));
         put(&data, &[&format!("images/{}.png", ids[0])]);
         answer(&library, &data, &data, None).ok().unwrap();

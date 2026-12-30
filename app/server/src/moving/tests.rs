@@ -438,6 +438,31 @@ fn cut(desk: &Desk, to: &Path) {
     run_with(&desk.root, &Going::default(), &|step, _| if step == "compare" { Err(ErrorKind::NotConnected.into()) } else { Ok(()) }).unwrap_err();
 }
 
+/// [SAFE-014] A file changed in the new folder before the move was given up went with the copy.
+#[test]
+fn what_was_changed_in_the_new_folder_stays_there() {
+    let desk = desk("changed");
+    let to = desk.there();
+    cut(&desk, &to);
+    let was = all(&desk.library());
+    put(&to.join("images/a.png"), "two"); // as long as it was
+    put(&to.join("styles/Мои стили.csv"), "name,prompt\nmine,cat");
+    put(&to.join("mine.txt"), "mine");
+    // The time alone is another, as on a disk that keeps none.
+    std::fs::File::options().write(true).open(to.join("settings.json")).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
+    // And the library went on meanwhile: what was copied of it before is still only a copy.
+    put(&desk.library().join("page.json"), "{\"new\": 1}");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(to.join("page.json")).unwrap().set_modified(old).unwrap();
+    stay(&desk.root).unwrap();
+    let left: Vec<(PathBuf, String)> = all(&to).into_iter().map(|(name, data)| (name, String::from_utf8(data).unwrap())).collect();
+    let wanted = [("images/a.png", "two"), ("mine.txt", "mine"), ("styles/Мои стили.csv", "name,prompt\nmine,cat")];
+    assert_eq!(left, wanted.map(|(name, text)| (name.split('/').collect::<PathBuf>(), text.to_string())));
+    assert!(!to.join(COPY).exists() && wish(&desk.root).is_none());
+    assert_eq!(all(&desk.library()).len(), was.len());
+    assert_eq!(desk.here(), desk.library());
+}
+
 /// [STORAGE-039] The disk moved from is pulled out in the middle of a move. The library is then found
 /// under another letter, or an empty one is begun: the start after that opens it and asks for no move,
 /// also when the old disk is there again.

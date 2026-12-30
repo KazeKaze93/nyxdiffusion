@@ -2370,8 +2370,11 @@ async fn library_pin(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     }
 }
 
-/// One part of the storage deleted; the page asked the user first.
+/// One part of the storage deleted; the page asked the user first. Not while a job may be using it.
 async fn storage_delete(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    if shared.line.busy() {
+        return answered(409, json!({"error": "Wait until the work in progress ends."}));
+    }
     let facts = facts_of(&shared).await.ok();
     let (data, given) = (shared.config.data.clone(), object_of(&body));
     match ask_library(&shared, move |library, _| storage::answer_delete(library, &data, facts.as_ref(), &given)).await {

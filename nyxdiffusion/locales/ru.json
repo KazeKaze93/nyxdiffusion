@@ -6794,7 +6794,7 @@
   "The old copy stays on the disk until you remove it here.": "Старая копия останется на диске, пока вы не удалите её здесь.",
   "The old copy was removed, {0}.": "Старая копия удалена, {0}.",
   "The path of this folder is too long for the files of the library. Choose one nearer to the root of the disk.": "Путь к этой папке слишком длинный для файлов библиотеки. Выберите папку ближе к корню диска.",
-  "The pictures stay. Their small copies are made again as you look through the library, which is slower the first time.": "Картинки останутся. Их уменьшенные копии создадутся заново при просмотре библиотеки, в первый раз это медленнее.",
+  "The pictures stay. Their small copies are made again as you look through the library, which is slower the first time. Every picture is read through before, which takes minutes in a large library.": "Картинки остаются. Уменьшенные копии создаются заново, когда листаете библиотеку, в первый раз это медленнее. Перед удалением каждая картинка читается целиком: в большой библиотеке это занимает минуты.",
   "The small copies are counted among the pictures and videos above too.": "Уменьшенные копии посчитаны и выше, вместе с картинками и видео.",
   "There is a library in {0}: choose that folder.": "В {0} есть библиотека: выберите эту папку.",
   "There is no library of NyxDiffusion in this folder.": "В этой папке нет библиотеки NyxDiffusion.",
@@ -7099,6 +7099,7 @@
   "Nobody was found in the video to copy the motion from. Say in words who it is.": "В видео с движениями никого не удалось найти. Напишите словами, кто это.",
   "The library is busy: another program is changing it, or its folder cannot be written to. Nothing was changed. Try again in a moment.": "Библиотека занята: её меняет другая программа, или в её папку нельзя писать. Ничего не изменилось. Попробуйте ещё раз чуть позже.",
   "The library's daily copy {0} could not be copied whole.": "Ежедневную копию библиотеки {0} не удалось скопировать целиком.",
-  "What this half-way picture needs to go on cannot be read now ({0}). It is kept: try again.": "Данные, с которых продолжается эта незаконченная картинка, сейчас не читаются ({0}). Они сохранены: попробуйте ещё раз."
+  "What this half-way picture needs to go on cannot be read now ({0}). It is kept: try again.": "Данные, с которых продолжается эта незаконченная картинка, сейчас не читаются ({0}). Они сохранены: попробуйте ещё раз.",
+  "{0} small {0|copy|copies} stayed: the {0|picture|pictures} behind {0|it|them} {0|is|are} damaged.": "{0} {0|уменьшенная копия осталась|уменьшенные копии остались|уменьшенных копий осталось}: {0|её картинка повреждена|их картинки повреждены|их картинки повреждены}."
  }
 }

@@ -281,7 +281,9 @@ test('[STORAGE-006] models are deleted by their row alone, and a list that chang
   const embeddings = await of('embeddings')
   expect(embeddings.files).toBeGreaterThan(0)
   const loras = (await of('loras')).files
-  expect((await request.post('/nyxdiffusion/storage/delete', { data: { id: 'embeddings', files: embeddings.files + 1 } })).status()).toBe(409)
+  expect((await request.post('/nyxdiffusion/storage/delete', { data: { id: 'embeddings', files: embeddings.files + 1, stamp: embeddings.stamp } })).status()).toBe(409)
+  // [SAFE-005] As many files, and others than were shown.
+  expect((await request.post('/nyxdiffusion/storage/delete', { data: { id: 'embeddings', files: embeddings.files, stamp: 'of another day' } })).status()).toBe(409)
   expect((await of('embeddings')).files).toBe(embeddings.files)
   await open(page)
   await settings(page, 'Storage')
