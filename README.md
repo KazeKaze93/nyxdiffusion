@@ -8,7 +8,7 @@ Generate cheap drafts, pick the best, and spend the expensive passes only on tho
 
 It is a desktop app for Windows with an engine of its own: a pinned copy of ComfyUI's core run as a library, with no node graph and no node packs.
 
-It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image, FLUX.2 klein, FLUX.1, Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image and Ming-Image today.
+It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image, FLUX.2 klein, FLUX.1, Qwen-Image, Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image and Ming-Image today.
 
 ![The way of work in three steps: a batch of drafts with some picked, a picked one after Hires fix, then lettered](docs/images/hero.jpg)
 
@@ -77,11 +77,11 @@ It is meant for any model family the engine can put together, not for one kind o
 |---|---|
 | System | Windows 10 or 11, 64-bit. Linux x64 (glibc, WebKitGTK 4.1; Ubuntu 22.04 or newer): packages untested on a real machine, see [Install](#install). There is no macOS app |
 | Graphics card | NVIDIA, GTX 16xx / RTX 20xx or newer (CUDA 13 no longer runs on GTX 10xx and older). AMD and Intel cards are not supported yet. Without an NVIDIA card everything runs on the processor, slowly: on a 12-core Ryzen 9 9900X an SD 1.5 picture (512 × 512, 20 steps) takes about 50 seconds, an SDXL one (832 × 1216, 25 steps) about 6 minutes |
-| Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image, FLUX.1, FLUX.2 klein, Qwen-Image 2.1 and MOSS-Image, 16 GB for Krea 2 and MiniMax H3 Image (which also wants 32 GB of RAM), less with their `.gguf` files |
+| Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image, FLUX.1, FLUX.2 klein, Qwen-Image 2.1 and MOSS-Image, 16 GB for Krea 2, Qwen-Image and MiniMax H3 Image (the last two also want 32 GB of RAM), less with their `.gguf` files |
 | Driver | NVIDIA's 580 driver branch or newer; none for the processor |
 | Memory | 16 GB; 32 GB is better for the larger models. On the processor SDXL took up to 34 GB and SD 1.5 up to 10 GB: with less memory than that, use SD 1.5 |
 | Disk | About 5 GB beside the program: the program about 150 MB, its own Python about 4.5 GB. Models are read where they are and not copied |
-| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image, FLUX.1 (dev, schnell, Krea dev), FLUX.2 klein 4B and 9B, Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image and Ming-Image, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
+| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image, FLUX.1 (dev, schnell, Krea dev), FLUX.2 klein 4B and 9B, Qwen-Image (the first and 2512), Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image and Ming-Image, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
 | Python | Not needed beforehand. The app installs its own Python 3.12, with every package at a tested version, on the first start |
 | Node.js | Not needed. The page is shipped built |
 | Optional | Detector models (YOLO) in the `ultralytics` folders of the models, for the detailers of Hires fix. The text tool's detector models, without which it finds text by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |
@@ -157,7 +157,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 - **Batch**: `Batch count` and `Batch size` stand over the button, as in A1111: count passes of size pictures each, every one the picture its seed gives alone; a pass that runs out of memory is made again with half as many.
 - **A second model**: mixed into the first, or taking over the last steps as a refiner.
 - **Sampling options**, all off unless turned on: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon, NAG (FLUX.2 klein at CFG 1), skip-layer guidance (Anima, Z-Image, FLUX.1 dev, FLUX.2 klein, Krea 2, MOSS-Image); CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG; Deep Shrink, HyperTile, FreeU; Cutoff; Skip late CFG, DeepCache, EasyCache, LazyCache and Spectrum. What the model cannot take is not offered.
-- Clip skip, a VAE of your choice, Shift for Anima, Z-Image, FLUX.1, Krea 2 and MOSS-Image, Distilled CFG for FLUX.1 dev and Krea dev, v-pred for a checkpoint whose file does not say it.
+- Clip skip, a VAE of your choice, Shift for Anima, Z-Image, FLUX.1, Qwen-Image, Krea 2 and MOSS-Image, Distilled CFG for FLUX.1 dev and Krea dev, v-pred for a checkpoint whose file does not say it.
 - While a picture is being made, its tile shows it at every step. `Skip this one` drops a bad one and the rest of the batch goes on. Hires fix and detailers mark the spot they are working on. Move the mouse across a finished picture to replay its steps; they are kept until the app closes. Both can be turned off in Settings, `Live preview`.
 - `Show pictures at halfway` shows each picture at half of its steps and completes it in the background. `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
 - `Transparent background` (LayerDiffuse, SDXL only) needs `layer_xl_transparent_attn.safetensors` and `vae_transparent_decoder.safetensors` in a `layer_model` folder of the models.
@@ -198,13 +198,16 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
   | FLUX.1 dev and Krea dev | `clip_l...` and `t5xxl...` | `ae` | 20 steps, CFG 1, Distilled CFG 3.5, `euler`, `simple`; a file with `krea` in its name: 28 steps, Distilled CFG 4.5; with `turbo`, `hyper` or `8step`: 8 steps |
   | FLUX.1 schnell | the same | `ae` | 4 steps, CFG 1, `euler`, `simple`; it has no Distilled CFG |
   | FLUX.2 klein 4B and 9B | `qwen_3_4b...` for 4B, `qwen_3_8b...` for 9B (told by the header) | `flux2-vae...` | 4 steps, CFG 1, `euler`; a file with `base` in its name: 20 steps, CFG 5 |
+  | Qwen-Image (the first, 2512) | `qwen_2.5_vl_7b...` | `qwen_image_vae...` | 1328 by 1328, 20 steps, CFG 4, `euler`, `simple`; a file with `2512` in its name: 50 steps; with `distill`: 15 steps, CFG 1; with `lightning`, `turbo` or `8step`: 8 steps, CFG 1; with `4step`: 4 steps |
   | Qwen-Image 2.1 | `qwen3vl_8b...` | `qwen_image_2.1_vae...` | 25 steps, CFG 1, `euler`, `simple`; a file with `turbo` in its name: 8 steps |
   | Krea 2 (Turbo, Raw) | `qwen3vl_4b...` | `qwen_image_vae...` | 8 steps, CFG 1, `euler`, `simple`; a file with `raw` in its name: 52 steps, CFG 4.5 |
   | MOSS-Image (SFT, Base) | `qwen3.5_9b...` | `flux2-vae...` | 25 steps, CFG 2.5, `er_sde`, `simple`, and block 22 left out of the negative's pass in the first half, as its template; a file with `turbo` or `8step` in its name: 8 steps, CFG 1, `euler`; with `4step`: 4 steps |
   | MiniMax H3 Image | `qwen3vl_32b_minimax...` | `minimax_h3_image_vae...` | 2048 by 2048, 6 steps, CFG 1, `euler`, `simple`, as its template |
   | Ming-Image (Design) | `ling_mini...` | `ming_image_vae...` | 12 steps, CFG 1, `euler`, `simple`; its flow shifted by the picture's size, as its template |
 
-  All of them at 1024 by 1024 but MiniMax H3 Image, which is made for large pictures: at 1024 a drawn figure may fall apart that is whole at 2048. It makes one picture at a time. FLUX.2 has a schedule of its own, set by the size of the picture, so the form's schedule is not used with it.
+  Qwen-Image and Qwen-Image 2512 are alike inside, and so are the files distilled from them, so they are told by their names: if a file has another name, set the steps and CFG and press `Keep the form's settings` for it. A model whose name says `edit` is taken for Qwen-Image-Edit. With a Lightning LoRA set 4 or 8 steps, as its name says, and CFG 1. LoRAs of Qwen-Image-Edit load on Qwen-Image too, but what comes out is not promised; those of Qwen-Image 2.1 do not fit.
+
+  All of them at 1024 by 1024 but Qwen-Image and MiniMax H3 Image. The latter is made for large pictures: at 1024 a drawn figure may fall apart that is whole at 2048. It makes one picture at a time. FLUX.2 has a schedule of its own, set by the size of the picture, so the form's schedule is not used with it.
 
   FLUX.1 dev and Krea dev are alike inside, so Krea is told by its name: if a file has another name, set Distilled CFG and the steps and press `Keep the form's settings` for it. At CFG 1 the negative prompt does nothing, and the form says so. Files in NF4 (bitsandbytes), and Fill, Canny, Depth and Redux are named and do not run.
 - **GGUF models.** A model of these families may also be a quantized `.gguf` file in `diffusion_models` (Q8_0, Q4_K and the like), told by its header the same way, with the same text encoder and VAE. It is loaded by city96's ComfyUI-GGUF: the form offers to install that loader (about 1 MB, into `Engine/gguf`), and the GGUF models join the list once it is there. On an NVIDIA card the program keeps such a model unpacked while it fits there, with its LoRAs on, and then draws about as fast as the bf16 file; where it does not fit, Q4_K and the like take longer for each step. An int8 file, where the model has one, is faster than any GGUF. So a GGUF is worth taking for room on the disk, for a computer short of RAM, or where there is no int8 or fp8 file.
@@ -249,7 +252,7 @@ What a model can follow, and with what:
 | Anima | The outlines of the reference, with Anima's control patch | Anima's IP-Adapter with SigLIP2 | Not offered | Not offered |
 | FLUX.2 Klein, Qwen-Image 2.1 and MiniMax H3 Image | Not offered | The model reads the picture itself | The model reads the face itself | Not offered |
 | Krea 2 | DWPose with the LoRA `krea2_turbo_openpose_controlnet` | The LoRA `krea2_identity_edit_v2_r64` | The same LoRA, given the face | Not offered |
-| Z-Image, FLUX.1 and MOSS-Image | Not offered | Not offered | Not offered | Not offered |
+| Z-Image, FLUX.1, Qwen-Image and MOSS-Image | Not offered | Not offered | Not offered | Not offered |
 
 With several faces in a reference, the page shows them and you choose one. Where none is found, it says so and offers the whole picture.
 
@@ -592,8 +595,8 @@ The library can be moved to another folder or disk in Settings, `Storage`, with 
 ## Limits
 
 - Style packs are not edited here.
-- Reference pictures: no style; the face alone only with FLUX.2 Klein, Qwen-Image 2.1 and Krea 2; nothing with Z-Image, FLUX.1 and MOSS-Image; no pose with MiniMax H3 Image, whose Extend also leaves a seam that shows; with Krea 2 a pose goes without regions and without other references; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
-- Not put together: FLUX.2 dev, FLUX.1's Fill, Canny, Depth and Redux, Lumina Image 2.0, Qwen Image (Qwen-Image 2.1, and Qwen-Image-Edit for editing). They are not listed.
+- Reference pictures: no style; the face alone only with FLUX.2 Klein, Qwen-Image 2.1 and Krea 2; nothing with Z-Image, FLUX.1, Qwen-Image and MOSS-Image, and no ControlNet for Qwen-Image; no pose with MiniMax H3 Image, whose Extend also leaves a seam that shows; with Krea 2 a pose goes without regions and without other references; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
+- Not put together: FLUX.2 dev, FLUX.1's Fill, Canny, Depth and Redux, Lumina Image 2.0, Qwen-Image-Layered. They are not listed.
 - Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V), Wan 2.2 14B, 5B and S2V, Wan Animate 2, LTX-Video 0.9.x and LTX-2.5 distilled only; not LTX-2, the full LTX-2.5 (dev), HunyuanVideo, Wan VACE, Wan Fun or AnimateDiff. SeedVR2 is the only video upscaler.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
 - Before and after: the line is upright only; there is no difference view.

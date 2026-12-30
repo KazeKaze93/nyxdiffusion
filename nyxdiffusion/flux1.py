@@ -60,13 +60,21 @@ def control_lora(file, names):
 XLABS = re.compile(r"^(?:diffusion_model\.)?((?:double|single)_blocks\.\d+)\.processor\.(qkv_lora|proj_lora)([12]?)\.(down|up)\.weight$")
 XLABS_LAYERS = {("qkv_lora", "1"): "img_attn.qkv", ("proj_lora", "1"): "img_attn.proj", ("qkv_lora", "2"): "txt_attn.qkv",
                 ("proj_lora", "2"): "txt_attn.proj", ("qkv_lora", ""): "linear1_qkv", ("proj_lora", ""): "linear2"}
+# What PEFT itself writes for a model of diffusers (Wuli's quick LoRAs of Qwen-Image): ComfyUI reads the
+# layers of FLUX.1 and Qwen-Image under "transformer." and passes over these.
+PEFT_START = "base_model.model."
+PEFT = re.compile(r"^base_model\.model\.(single_)?transformer_blocks\.")
 
 
 def usual_names(state):
     # type: (Dict[str, Any]) -> Dict[str, Any]
-    """A LoRA with XLabs' names under those ComfyUI reads; any other file as it is."""
+    """A LoRA with XLabs' names, or PEFT's before the names of diffusers, under those ComfyUI reads;
+    any other file as it is."""
     made = {}
+    peft = any(PEFT.match(name) for name in state)
     for name, tensor in state.items():
+        if peft and name.startswith(PEFT_START):
+            name = "transformer." + name[len(PEFT_START):]
         found = XLABS.match(name)
         if found:
             block, layer, side, way = found.groups()
