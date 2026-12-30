@@ -163,11 +163,16 @@ class Patcher(object):
 
 class ToolsTest(unittest.TestCase):
     def test_a_reference_makes_a_new_picture(self):
-        """[MODEL-187] A short prompt changed the reference itself, its place and pose kept: that the picture is new is said first."""
-        for family in ("flux3klein", "flux3kleinbase"):
-            self.assertEqual(comfy.with_look_words(" on a bicycle ", 1, family), "Create a new picture with the person from the first image. on a bicycle")
-            self.assertEqual(comfy.with_look_words("on a bicycle", 3, family), "Create a new picture with the person from the reference images. on a bicycle")
-        self.assertEqual(comfy.with_look_words("on a bicycle ", 1, "flux2klein"), "on a bicycle The person is the one in the reference image.")
+        """[MODEL-187] With the seed the reference was drawn with, its place and pose came back: the picture starts from a noise of its own."""
+        from PIL import Image
+
+        one, other = ({"image": Image.new("RGB", (8, 8), colour)} for colour in ("red", "blue"))
+        made = [comfy.noise_apart(seed, looks) for looks in ([one], [other], [one, other], [other, one]) for seed in (0, 1, 2 ** 64 - 1)]
+        self.assertEqual(len(set(made)), 12)
+        self.assertFalse(set(made) & {0, 1, 2 ** 64 - 1})
+        self.assertTrue(all(0 <= seed < 2 ** 64 for seed in made))
+        self.assertEqual(comfy.noise_apart(1, [one]), made[1])
+        self.assertEqual(comfy.APART_FAMILIES, ("flux3klein", "flux3kleinbase"))
 
     def test_a_spot_can_fit_what_is_around(self):
         """[MODEL-188] Both files fitted by turns where the plain pass left seams."""

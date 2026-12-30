@@ -478,15 +478,19 @@ KREA_SEEN = {"look": 768, "pose": 384}
 # What the models of EDIT_FAMILIES are told of the pictures they read beside a drawing: without
 # it they may take them for pictures to change. The page shows it under the reference.
 LOOK_WORDS = {1: "The person is the one in the reference image.", 2: "The person is the one in the reference images."}
-# FLUX.3 klein takes a short prompt for a change to the reference and keeps its place and pose, unless it is told first that the picture is a new one.
-NEW_WORDS = {1: "Create a new picture with the person from the first image.", 2: "Create a new picture with the person from the reference images."}
-NEW_FAMILIES = ("flux3klein", "flux3kleinbase")
+# FLUX.3 klein brings back the place and the pose of a reference drawn from the very noise it starts from, as with a fixed seed.
+APART_FAMILIES = ("flux3klein", "flux3kleinbase")
 
 
-def with_look_words(prompt, count, family):
-    """The prompt with the sentence that says who the references are, where the family reads it best."""
-    count = min(2, count)
-    return "%s %s" % ((NEW_WORDS[count], prompt.strip()) if family in NEW_FAMILIES else (prompt.rstrip(), LOOK_WORDS[count]))
+def noise_apart(seed, looks):
+    """The seed of the noise for a picture that follows `looks`: one of its own for each seed and each set of references,
+    so that also a picture made with a reference can be the next one's."""
+    import zlib
+
+    mark = 0
+    for one in looks:
+        mark = zlib.crc32(one["image"].convert("RGB").tobytes(), mark)
+    return int(seed) ^ (mark or 1)
 
 
 # The flow families a request's "shift" goes to, with the shift ComfyUI gives them (its
@@ -2223,7 +2227,7 @@ class ComfyHost(Host):
             return ways
         if family in EDIT_FAMILIES:
             # Read whole, beside the drawing: there is no share of the steps to weigh.
-            told = {"with": "the model's own reading of reference pictures", "weight": False, "words": (NEW_WORDS if family in NEW_FAMILIES else LOOK_WORDS)[1]}
+            told = {"with": "the model's own reading of reference pictures", "weight": False, "words": LOOK_WORDS[1]}
             return [dict(told, kind=kind) for kind in LOOKS]
         if family == "krea2":
             ways = []
@@ -4585,7 +4589,7 @@ class ComfyHost(Host):
         family = self.family(checkpoint)
         looks = (looks or []) if family in READING_FAMILIES else []
         if looks:
-            prompt = with_look_words(prompt, len(looks), family)
+            prompt = "%s %s" % (prompt.rstrip(), LOOK_WORDS[min(2, len(looks))])
         model, clip, vae = self._models(checkpoint)
         model = sampled_as(model, self.family(checkpoint), self._shift, self._prediction)
         if family in sampling.SKIPPED_NEGATIVE:
@@ -4901,7 +4905,7 @@ class ComfyHost(Host):
         return patched, positive, negative
 
     def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None,
-                early=None, resume=None, last_text=False, seeds=None, subseeds=None, turns=0):
+                early=None, resume=None, last_text=False, seeds=None, subseeds=None, turns=0, apart=None):
         """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
         the page, and the noise can be a mix of the noises of two seeds, which is how a picture
         "like" the one of a seed is made.
@@ -4915,7 +4919,8 @@ class ComfyHost(Host):
         with a variation): a batch of pictures, one for each, `seed` the first
         (nyxdiffusion.batching); each starts from the noise its seed gives alone, and the caller
         has _NoisePerPicture on for the noise of the steps. turns: a masked pass whose spot is brought to
-        agree with what is around it, so many turns before each step (nyxdiffusion.around)."""
+        agree with what is around it, so many turns before each step (nyxdiffusion.around). apart: the references
+        whose own noise the picture must not start from (noise_apart)."""
         import comfy.sample
         import comfy.utils
         import latent_preview
@@ -4935,16 +4940,20 @@ class ComfyHost(Host):
         # The picture is the last of the batch; reference pictures, when there are any, stand
         # before it (_like). Its noise is the noise of its seed alone, with or without them.
         own = latent_image[-1:]
+
+        def drawn(one):
+            return comfy.sample.prepare_noise(own, noise_apart(one, apart) if apart else int(one))
+
         if seeds is not None and len(seeds) > 1:
             # A batch: each picture's own noise (the noise of its steps: _NoisePerPicture).
-            noises = [comfy.sample.prepare_noise(own, int(one)) for one in seeds]
+            noises = [drawn(one) for one in seeds]
             if subseeds is not None and strength > 0:
-                noises = [_slerp(one, comfy.sample.prepare_noise(own, int(other)), float(strength)) for one, other in zip(noises, subseeds)]
+                noises = [_slerp(one, drawn(other), float(strength)) for one, other in zip(noises, subseeds)]
             noise = torch.cat(noises)
         else:
-            noise = comfy.sample.prepare_noise(own, int(seed))
+            noise = drawn(seed)
             if subseed is not None and strength > 0:
-                noise = _slerp(noise, comfy.sample.prepare_noise(own, int(subseed)), float(strength))
+                noise = _slerp(noise, drawn(subseed), float(strength))
         if latent_image.shape[0] > 1 and noise.shape[0] < latent_image.shape[0]:
             noise = torch.cat([comfy.sample.prepare_noise(latent_image[:-1], seed_after(seed, 1)), noise])
         steps = steps_for(request["steps"], float(denoise))
@@ -5913,6 +5922,7 @@ class ComfyHost(Host):
         looks = [one for one in references if one["kind"] in LOOKS]
         model, vae, positive, negative = self._conditioning(request.get("model"), words["prompt"], words["negative"],
                                                             request.get("steps") or 25, request.get("mix"), looks)
+        apart = looks if family in APART_FAMILIES else None
         if family in READING_FAMILIES:
             looks = []  # read with the words
         model, positive, negative = self._regional(model, positive, negative, request, width, height)
@@ -5958,7 +5968,7 @@ class ComfyHost(Host):
                 samples = self._sample(model, positive, negative, latent, request, params["seed"],
                                        subseed=params.get("subseed"), strength=float(variation or 0.0),
                                        switch=second,
-                                       early=early, resume=resume, seeds=seeds, subseeds=subseeds)
+                                       early=early, resume=resume, seeds=seeds, subseeds=subseeds, apart=apart)
         finally:
             # Whatever stopped the pass: the adapter is in the loaded model itself, not in a clone.
             if looks and family == "anima":
