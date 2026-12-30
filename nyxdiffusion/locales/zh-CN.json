@@ -819,7 +819,6 @@
   "Another face": "换脸",
   "another family": "其他基础模型",
   "Another family": "其他基础模型",
-  "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.2 Klein, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces.": "另一种引导方式，不是人体结构修复：Anima 下画面更清晰，Z-Image 下动漫画面更平面化。相关步骤速度较慢。仅限 Anima、Z-Image、FLUX.2 Klein、Krea 2 和 MOSS-Image。MOSS-Image 在负面提示词上自带较柔和的同类引导，启用此项会取代它。",
   "Another program": "其他程序",
   "Another program…": "其他程序…",
   "Any": "任意",
@@ -7020,6 +7019,7 @@
   "The LoRA {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Remove it from the prompt.": "LoRA {0} 是 {1}：它需要第二张图片，NyxDiffusion 目前还不能提供。请把它从提示词中去掉。",
   "The model {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Choose FLUX.1 dev, schnell or Krea dev.": "模型 {0} 是 {1}：它需要第二张图片，NyxDiffusion 目前还不能提供。请选择 FLUX.1 dev、schnell 或 Krea dev。",
   "The model {0} is stored as NF4 (bitsandbytes), which NyxDiffusion cannot read. Take the fp8 or the GGUF file of the same model.": "模型 {0} 以 NF4（bitsandbytes）保存，NyxDiffusion 读不了。请改用同一模型的 fp8 或 GGUF 文件。",
-  "Distilled CFG side by side, for FLUX.1 dev and Krea dev; CFG does little there.": "并排比较 Distilled CFG：用于 FLUX.1 dev 和 Krea dev，它们的 CFG 几乎不起作用。"
+  "Distilled CFG side by side, for FLUX.1 dev and Krea dev; CFG does little there.": "并排比较 Distilled CFG：用于 FLUX.1 dev 和 Krea dev，它们的 CFG 几乎不起作用。",
+  "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces.": "另一种引导方式，不是人体结构修复：Anima 下画面更清晰，Z-Image 下动漫画面更平面化。相关步骤速度较慢。仅限 Anima、Z-Image、FLUX.1 dev、FLUX.2 Klein、Krea 2 和 MOSS-Image。MOSS-Image 在负面提示词上自带较柔和的同类引导，启用此项会取代它。"
  }
 }

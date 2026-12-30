@@ -158,7 +158,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 - **批次**：`批次数` 和 `每批数量` 在按钮上方，与 A1111 相同：前者是运行几次，后者是每次几张，每张都与其种子单独生成时相同；显存不足时会减半重试。
 - **第二个模型**：混入第一个，或作为 refiner 接手最后几步。
-- **采样选项**，默认全部关闭：SAG、PAG、FreSca、APG、TCFG、Perp-Neg、Detail Daemon、NAG（CFG 1 的 FLUX.2 klein）、跳层引导（Anima、Z-Image、FLUX.1、FLUX.2 klein、Krea 2、MOSS-Image）；CFG Rescale、Dynamic Thresholding、AutomaticCFG、Skimmed CFG；Deep Shrink、HyperTile、FreeU；Cutoff；Skip late CFG、DeepCache、EasyCache、LazyCache 和 Spectrum。模型不支持的不会提供。
+- **采样选项**，默认全部关闭：SAG、PAG、FreSca、APG、TCFG、Perp-Neg、Detail Daemon、NAG（CFG 1 的 FLUX.2 klein）、跳层引导（Anima、Z-Image、FLUX.1 dev、FLUX.2 klein、Krea 2、MOSS-Image）；CFG Rescale、Dynamic Thresholding、AutomaticCFG、Skimmed CFG；Deep Shrink、HyperTile、FreeU；Cutoff；Skip late CFG、DeepCache、EasyCache、LazyCache 和 Spectrum。模型不支持的不会提供。
 - Clip skip、自选 VAE、Anima、Z-Image、FLUX.1、Krea 2 与 MOSS-Image 的 Shift，FLUX.1 dev 与 Krea dev 的 Distilled CFG，以及文件中没有注明的 v-pred。
 - 生成过程中，图块会显示每一步的画面。`跳过这张` 可放弃不满意的一张，本批其余图片继续生成。Hires fix 和 ADetailer 会标出正在处理的位置。将鼠标横向移过成品图片可回放其步骤，关闭应用前一直保留。两项都可在设置的 `实时预览` 中关闭。
 - `生成一半时显示图片` 在步数过半时显示图片，并在后台完成。`Turbo（TensorRT）` 为每组大模型、LoRA 和尺寸构建一次引擎，此后每步约快 45%。
@@ -354,7 +354,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 - Inpaint 以及输入了自己提示词的 Outpaint 会使用生成该图片时的 LoRA：一个列出名称的开关，默认开启。已不存在的 LoRA 会列出名称。`去掉它` 不使用它们。
 - 对远大于模型绘制尺寸的图片（面积约四倍以上），img2img 以模型的尺寸工作，再把结果恢复到图片的尺寸。`工作分辨率` 可切换为完整尺寸。
 - `换脸`（SD 1.5 和 SDXL）把参考图中的脸放到涂抹处。
-- `与周围相融` 让新内容贴合周围：SDXL 用局部重绘 ControlNet（union ProMax），Anima、FLUX.2 klein、Krea 2 和 MOSS-Image 用额外的步数，耗时为两到三倍。只在有效时提供。`羽化` 柔化边缘。
+- `与周围相融` 让新内容贴合周围：SDXL 用局部重绘 ControlNet（union ProMax），Anima、FLUX.1 dev、FLUX.2 klein、Krea 2 和 MOSS-Image 用额外的步数，耗时为两到三倍。只在有效时提供。`羽化` 柔化边缘。
 
 **大图查看中还有：** 去背景保存（`background_removal` 中的 BiRefNet 文件）和样机：海报、画框、手机、书、马克杯。
 
@@ -596,7 +596,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 - 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 14B、5B 和 S2V、Wan Animate 2、LTX-Video 0.9.x 以及 LTX-2.5 distilled；不支持 LTX-2、完整版 LTX-2.5（dev）、HunyuanVideo、Wan VACE、Wan Fun 和 AnimateDiff。SeedVR2 是唯一的视频放大器。
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
-- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.2 klein 4B 与 9B、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw 未试过）、MOSS-Image SFT（int8：16 GB 上 1024 尺寸每张约 13 秒，第一张含加载约 30 秒；Q8_0 GGUF 也能出图，约 50 秒；Base 和 Turbo 文件未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
+- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.1 dev、schnell 和 Krea dev（fp8，16 GB 上 1024 尺寸每张约 19、6 和 17 秒；GGUF、bf16 和 nf4 文件未试过）、FLUX.2 klein 4B 与 9B、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw 未试过）、MOSS-Image SFT（int8：16 GB 上 1024 尺寸每张约 13 秒，第一张含加载约 30 秒；Q8_0 GGUF 也能出图，约 50 秒；Base 和 Turbo 文件未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
 - Linux 安装包尚未在真实机器上测试：用显卡只在 WSL 2 的 Ubuntu 26.04 中试过。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
 
 ## 常见问题

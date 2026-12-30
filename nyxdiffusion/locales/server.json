@@ -205,7 +205,7 @@
  "Anime with fine detail.",
  "Anime, light and fast; flatter than the bigger anime models.",
  "Another checkpoint takes over the pass part-way through the steps.",
- "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.2 Klein, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces.",
+ "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces.",
  "Another program can be opened only on the computer running the engine. Download the picture and drop the edited file onto it.",
  "Another program holds the old version: {0}. The new one is kept: close that program and try again.",
  "Another program uses the library. Close it and try again.",

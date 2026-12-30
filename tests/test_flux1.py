@@ -13,7 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxdiffusion import axes, comfy, flux1, gguf_models, library, model_index, recipes, what_model  # noqa: E402
+from nyxdiffusion import around, axes, comfy, flux1, gguf_models, library, model_index, recipes, sampling, what_model  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 
@@ -238,6 +238,15 @@ class GuidanceTest(unittest.TestCase):
         axis = axes.clean_axis({"kind": "guidance", "values": ["2", "3.5", "99", "x"]}, {}, lambda pick: None, limits, [])
         self.assertEqual(axis["name"], "Distilled CFG")
         self.assertEqual([one["guidance"] for one in axis["values"]], [2.0, 3.5, 30.0])
+
+    def test_what_was_tried_on_dev_alone_is_refused_on_schnell(self):
+        """[GEN-129] Skip-layer guidance burned the colours of schnell, and `Fit what is around` left every seam."""
+        model, wanted = types.SimpleNamespace(single_blocks=[0] * 38), sampling.clean({"slg": True})["slg"]
+        self.assertEqual(sampling.slg_blocks(model, "flux1", wanted), ("single_block", [3, 4, 5]))
+        with self.assertRaisesRegex(RuntimeError, "FLUX.1 dev, "):
+            sampling.slg_blocks(model, "flux1schnell", wanted)
+        self.assertIn("flux1", around.TURNS)
+        self.assertNotIn("flux1schnell", around.TURNS)
 
 
 if __name__ == "__main__":

@@ -147,7 +147,7 @@ SAMPLING = {
     "nag": ("Normalized attention guidance: the negative prompt works inside the attention, also at CFG 1.",
             "For models run at CFG 1 (FLUX.2 Klein), where the negative otherwise does nothing; costs a pass of the negative at each step. FLUX.2 Klein on ComfyUI only."),
     "slg": ("Skip-layer guidance: steers away from a pass with a few middle blocks skipped, in the early steps.",
-            "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.2 Klein, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces."),
+            "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces."),
     "deepcache": ("Between two whole passes of the model only its outer blocks are worked out; the deeper part is taken from the last whole pass. "
                   "The first three steps and the last two are whole.",
                   "About a third faster with a full pass every 2nd step, faster every 3rd. Character and style "

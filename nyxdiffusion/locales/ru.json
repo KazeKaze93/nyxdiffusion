@@ -819,7 +819,6 @@
   "Another face": "Другое лицо",
   "another family": "другое семейство",
   "Another family": "Другое семейство",
-  "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.2 Klein, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces.": "Другой способ управления генерацией, без исправления анатомии: на Anima картинка чётче, на Z-Image аниме выглядит более плоским. Эти шаги идут медленнее. Только Anima, Z-Image, FLUX.2 Klein, Krea 2 и MOSS-Image. У MOSS-Image есть свой, более мягкий, на негативе: этот его заменяет.",
   "Another program": "Другая программа",
   "Another program…": "Другая программа…",
   "Any": "Все",
@@ -7020,6 +7019,7 @@
   "The LoRA {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Remove it from the prompt.": "LoRA {0} — это {1}: ей нужна вторая картинка, которую NyxDiffusion пока не умеет ей передать. Уберите её из промпта.",
   "The model {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Choose FLUX.1 dev, schnell or Krea dev.": "Модель {0} — это {1}: ей нужна вторая картинка, которую NyxDiffusion пока не умеет ей передать. Выберите FLUX.1 dev, schnell или Krea dev.",
   "The model {0} is stored as NF4 (bitsandbytes), which NyxDiffusion cannot read. Take the fp8 or the GGUF file of the same model.": "Модель {0} сохранена в NF4 (bitsandbytes), такие файлы NyxDiffusion не читает. Возьмите ту же модель в fp8 или GGUF.",
-  "Distilled CFG side by side, for FLUX.1 dev and Krea dev; CFG does little there.": "Distilled CFG рядом для сравнения: для FLUX.1 dev и Krea dev, где CFG почти ничего не меняет."
+  "Distilled CFG side by side, for FLUX.1 dev and Krea dev; CFG does little there.": "Distilled CFG рядом для сравнения: для FLUX.1 dev и Krea dev, где CFG почти ничего не меняет.",
+  "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces.": "Другой способ управления генерацией, без исправления анатомии: на Anima картинка чётче, на Z-Image аниме выглядит более плоским. Эти шаги идут медленнее. Только Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Krea 2 и MOSS-Image. У MOSS-Image есть свой, более мягкий, на негативе: этот его заменяет."
  }
 }
