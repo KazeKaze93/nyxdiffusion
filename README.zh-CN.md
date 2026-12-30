@@ -428,7 +428,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 - `剪辑视频` 打开剪辑器：时间线上的片段可修剪、加速或减速，直接切换或叠化，加音乐、字幕，以及适合 Shorts 或 Reels 的画幅。`根据语音生成字幕` 用 30 种语言写下片段中说的话，每行对应自己的时间；字幕可以修改、画进视频，也可保存为 `.srt`。它需要在 `设置` › `可选模型` › `音频` 中下载 3.7 GB。有音乐时，画面可以随音乐变化：`推近`、`闪光`或`RGB 分离`，跟随节拍或响度；片段下方的波形会显示效果出现的位置和强度。每秒最多三次闪光。
 - 视频页和剪辑器中的 `添加视频…`，或把文件拖到页面上，可加入你自己的视频，长度不限：手机（竖拍保持竖直）、相机或屏幕录制。播放器能直接显示的会原样复制，其余重新编码为 H.264，HDR 转为普通色彩，最大 4K。事先会检查磁盘空间和内存，过程中可以取消。
 - 所选视频旁边显示它的模型、步数、帧数和提示词。`使用其提示词和设置` 填好表单，并指出已不存在的内容；`复制全部元数据` 以文本形式复制。
-- 在 16 GB 显卡上以 864×480：MiniMax H3，两段 3 秒带声音的草稿约 70 秒；Wan 2.1 1.3B，2 秒用 67 秒；Wan 2.2 5B，2 秒用 37 秒；LTX-Video 2B，3 秒用 21 秒。Wan 2.2 14B 以 640×640：使用一对 LoRA 时 5 秒约用 65 秒，20 步时用 8 到 9 分钟。LTX-2.5 以 1280×704：5 秒带声音用 35 到 55 秒，第一段更久；10 秒用 75 秒，15 秒约 2 分钟；1920×1088 的 5 秒约 90 秒，15 秒将近 7 分钟。在 Windows 上，常用长度的视频需要 26 GB 内存（包括页面文件，显卡上占用的也计算在内）；更长或更大的需要更多，最多 41 GB，程序会在开始前说明。内存放不下所有帧时，放大、插帧和取用另一段视频的动作也会同样被拒绝。内存充足时最多占用 37 GB，开始得更快。
+- 在 16 GB 显卡上以 864×480：MiniMax H3，两段 3 秒带声音的草稿约 70 秒；Wan 2.1 1.3B，2 秒用 67 秒；Wan 2.2 5B，2 秒用 37 秒；LTX-Video 2B，3 秒用 21 秒。RelayVSR 将 1344×768 的 5 秒视频放大两倍约 20 秒，占用显存 10 GB；放大到 3840 宽约 40 秒，占用 14 GB。Wan 2.2 14B 以 640×640：使用一对 LoRA 时 5 秒约用 65 秒，20 步时用 8 到 9 分钟。LTX-2.5 以 1280×704：5 秒带声音用 35 到 55 秒，第一段更久；10 秒用 75 秒，15 秒约 2 分钟；1920×1088 的 5 秒约 90 秒，15 秒将近 7 分钟。在 Windows 上，常用长度的视频需要 26 GB 内存（包括页面文件，显卡上占用的也计算在内）；更长或更大的需要更多，最多 41 GB，程序会在开始前说明。内存放不下所有帧时，放大、插帧和取用另一段视频的动作也会同样被拒绝。内存充足时最多占用 37 GB，开始得更快。
 
 ## Audio
 
@@ -599,7 +599,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 - 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 14B、5B 和 S2V、Wan Animate 2、LTX-Video 0.9.x 以及 LTX-2.5 distilled；不支持 LTX-2、完整版 LTX-2.5（dev）、HunyuanVideo、Wan VACE、Wan Fun 和 AnimateDiff。视频放大仅支持 SeedVR2 和 RelayVSR。
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
-- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.1 dev、schnell 和 Krea dev（fp8，16 GB 上 1024 尺寸每张约 19、6 和 17 秒；schnell 的 Q8_0 GGUF 也能出图；bf16 文件未试过）、FLUX.2 klein 4B 与 9B、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw 未试过）、MOSS-Image SFT（int8：16 GB 上 1024 尺寸每张约 13 秒，第一张含加载约 30 秒；Q8_0 GGUF 也能出图；Base 和 Turbo 文件未试过）、MiniMax H3 Image（w4a8：16 GB 上 1024 尺寸每张约 5 秒，2048 尺寸 8 至 10 秒，第一张约 25 秒；Q2_K GGUF 在 1024 尺寸每张 10 秒，2048 尺寸 21 秒，显卡只剩 8 GB 可用时速度和像素都不变；其他文件未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
+- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.1 dev、schnell 和 Krea dev（fp8，16 GB 上 1024 尺寸每张约 19、6 和 17 秒；schnell 的 Q8_0 GGUF 也能出图；bf16 文件未试过）、FLUX.2 klein 4B 与 9B、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw 未试过）、MOSS-Image SFT（int8：16 GB 上 1024 尺寸每张约 13 秒，第一张含加载约 30 秒；Q8_0 GGUF 也能出图；Base int8 每张约 11 秒；Turbo 文件未试过）、MiniMax H3 Image（w4a8：16 GB 上 1024 尺寸每张约 5 秒，2048 尺寸 8 至 10 秒，第一张约 25 秒；Q2_K GGUF 在 1024 尺寸每张 10 秒，2048 尺寸 21 秒，显卡只剩 8 GB 可用时速度和像素都不变；其他文件未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
 - Linux 安装包尚未在真实机器上测试：用显卡只在 WSL 2 的 Ubuntu 26.04 中试过。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
 
 ## 常见问题

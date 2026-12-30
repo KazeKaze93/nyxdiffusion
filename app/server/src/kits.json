@@ -2249,7 +2249,7 @@
   "id": "video-larger-4",
   "name": "RelayVSR x4",
   "license": "Apache-2.0",
-  "memory": 12,
+  "memory": 16,
   "mirror": true,
   "facts": {
    "architecture": "RelayVSR, Wan 2.2 5B",
