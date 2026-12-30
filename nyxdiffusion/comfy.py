@@ -1205,8 +1205,9 @@ class _Halves(object):
 
     ROOM = 1.25  # of the file: ComfyUI may hold it in another precision for a while
 
-    def __init__(self, files):
+    def __init__(self, files, gguf):
         self.files = tuple(files)
+        self.gguf = gguf
         self._held = {}  # type: Dict[int, Any]
 
     def half(self, number):
@@ -1216,16 +1217,19 @@ class _Halves(object):
         import nodes
         import torch
 
+        from . import gguf_models
+
         if number not in self._held:
             name = self.files[number]
-            path = folder_paths.get_full_path("diffusion_models", name)
+            packed = name.lower().endswith(".gguf")
+            path = gguf_models.path_of(name) if packed else folder_paths.get_full_path("diffusion_models", name)
             if path is None or not os.path.isfile(path):
                 raise RuntimeError("The model file %s is not here any more." % name)
             if self._held and comfy.model_management.get_free_memory(torch.device("cpu")) < os.path.getsize(path) * self.ROOM:
                 self._held.clear()
                 gc.collect()
                 comfy.model_management.cleanup_models_gc()
-            self._held[number] = nodes.UNETLoader().load_unet(name, "default")[0]
+            self._held[number] = self.gguf.load(name) if packed else nodes.UNETLoader().load_unet(name, "default")[0]
         return self._held[number]
 
 
@@ -2381,40 +2385,39 @@ class ComfyHost(Host):
     def video_lines(self):
         # type: () -> Dict[str, str]
         wide = [name for name, family in self.video_models().items() if family == "wan_t2v"]
-        if not wide:
-            return {}
-        import folder_paths
+        return dict((name, video.line_of("wan_t2v", self._header_of(name))) for name in wide)
 
-        return dict((name, video.line_of("wan_t2v", tensors_of(folder_paths.get_full_path("diffusion_models", name) or ""))) for name in wide)
-
-    def _video_files(self):
-        # type: () -> Tuple[Dict[str, str], Dict[str, str], Dict[str, Tuple[str, str]]]
+    def _video_files(self, waiting=False):
+        # type: (bool) -> Tuple[Dict[str, str], Dict[str, str], Dict[str, Tuple[str, str]]]
         """({name: family}, {name: what it is} of those not made with, {name: (high, low)} of the
-        models that are two files)."""
+        models that are two files). The .gguf ones only once their loader is here; `waiting`: those alone."""
         try:
             import folder_paths
         except Exception:
             return {}, {}, {}
+        from . import gguf_models
+
+        places = [] if waiting else [(kind, name, folder_paths.get_full_path(kind, name)) for kind in ("diffusion_models", "checkpoints") for name in _files(kind)]
+        if waiting or self.gguf().installed():
+            places += [("diffusion_models", name, gguf_models.path_of(name)) for name in gguf_models.files()]
         halves, pairs = {}, {}  # type: Dict[str, List[str]], Dict[str, Tuple[str, str]]
         found, later = {}, {}  # type: Dict[str, str], Dict[str, str]
-        for kind in ("diffusion_models", "checkpoints"):
-            for name in _files(kind):
-                path = folder_paths.get_full_path(kind, name) or ""
-                try:
-                    header = tensors_of(path)
-                except Exception:  # not a .safetensors file, or not one whose header can be read
-                    continue
-                called = video.not_yet(name, header)
-                if called:
-                    later.setdefault(name, called)
-                    continue
-                half = video.half_family(name, header) if kind == "diffusion_models" else ""
-                if half:
-                    halves.setdefault(half, []).append(name)
-                    continue
-                family = video.family_of(name, header, checkpoint=kind == "checkpoints")
-                if family and name not in found:
-                    found[name] = family
+        for kind, name, path in places:
+            try:
+                header = tensors_of(path or "")
+            except Exception:  # not a .safetensors file, or not one whose header can be read
+                continue
+            called = video.not_yet(name, header)
+            if called:
+                later.setdefault(name, called)
+                continue
+            half = video.half_family(name, header) if kind == "diffusion_models" else ""
+            if half:
+                halves.setdefault(half, []).append(name)
+                continue
+            family = video.family_of(name, header, checkpoint=kind == "checkpoints")
+            if family and name not in found:
+                found[name] = family
         for family, names in halves.items():
             whole, alone = video.paired(names)
             for name, files in whole.items():
@@ -2549,7 +2552,9 @@ class ComfyHost(Host):
                     pair = pairs.get(name)
                     if pair is None:
                         raise RuntimeError(video.why_gone(name, later) or "The video model %s is not here any more." % name)
-                    model = _Halves(pair)
+                    model = _Halves(pair, self.gguf())
+                elif name.lower().endswith(".gguf"):
+                    model = self.gguf().load(name)
                 else:
                     model = nodes.UNETLoader().load_unet(name, "default")[0]
             if files["dev_lora"]:
@@ -2665,7 +2670,8 @@ class ComfyHost(Host):
                     whole, again = read(some[at:at + 1], bbox_detector="None")
                     made[at] = whole[0] if again and again[0] else 0.0
                     unseen += 0 if again and again[0] else 1
-            frames[start:start + self.FOLLOW_BATCH] = made
+            # VACE learned outlines as dark lines on white; the preprocessor draws them light on black.
+            frames[start:start + self.FOLLOW_BATCH] = 1.0 - made if way == "lines" else made
         if unseen == len(frames):
             raise RuntimeError("Nobody was detected in the video to follow. Choose a video with a fully visible person, or follow its depth or outlines.")
         comfy.model_management.soft_empty_cache()
@@ -3019,9 +3025,7 @@ class ComfyHost(Host):
         family = request["family"]
         parts = video.sampling_of(request, last is not None)
         if parts.get("kind"):  # what the file says of itself, and over it what a fast LoRA wants
-            import folder_paths
-
-            said = video.file_sampling(request["model"], tensors_of(folder_paths.get_full_path("diffusion_models", request["model"]) or ""))
+            said = video.file_sampling(request["model"], self._header_of(request["model"]))
             parts = dict(parts, **dict(said, **((parts.get("fast_sampling") or {}) if request.get("fast") else {})))
         own = _FilmLoras(request, bool(parts.get("pair")))  # one that is gone is told before the models are read
         followed, unseen = self._followed(request, motion) if request.get("follow") else (None, 0)
@@ -6103,6 +6107,7 @@ class ComfyHost(Host):
         state = {"can": installed or loader.can_install(), "installed": installed, "download": gguf_models.DOWNLOAD}
         if not installed:
             state["waiting"] = sorted(self._gguf_families(), key=str.lower)
+            state["waiting_video"] = sorted(self._video_files(waiting=True)[0], key=str.lower)
         return state
 
     def install_gguf(self, say, stopped):

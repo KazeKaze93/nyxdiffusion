@@ -143,7 +143,7 @@ class FollowedTest(unittest.TestCase):
         stubs = {name: mock.MagicMock() for name in ("comfy", "comfy.model_management")}
         pictures = [Image.new("RGB", (32, 32), (int(round(at * 2.55)),) * 3) for at in range(len(seen))]
         with mock.patch.dict(sys.modules, stubs), mock.patch.object(video, "frames_at", lambda *_a: pictures), \
-                mock.patch.object(comfy, "_node_mappings", lambda: {"DWPreprocessor": Node}):
+                mock.patch.object(comfy, "_node_mappings", lambda: dict.fromkeys(comfy.ComfyHost.FOLLOW_NODES.values(), Node)):
             made = host._followed({"width": 32, "height": 32, "fps": 16, "frames": len(seen), "follow": way}, "film.mp4")
         return made, calls
 
@@ -155,6 +155,13 @@ class FollowedTest(unittest.TestCase):
         self.assertEqual(calls, [("yolox_l.onnx", 8), ("None", 1), ("None", 1), ("yolox_l.onnx", 2)])
         with self.assertRaisesRegex(RuntimeError, "Nobody was detected in the video to follow"):
             self.read([False] * 3)
+
+    def test_outlines_are_dark_on_white(self):
+        """[VIDEO-170] As the model learned them: light lines on black came back as a glowing drawing."""
+        (lines, _), _ = self.read([True] * 9, way="lines")
+        (depth, _), _ = self.read([True] * 9, way="depth")
+        self.assertEqual([round(float(one.mean()), 1) for one in lines], [0.2] * 9)
+        self.assertEqual([round(float(one.mean()), 1) for one in depth], [0.8] * 9)
 
     def test_a_control_film_goes_in_as_it_is(self):
         """[VIDEO-157] With no preprocessor asked, and an empty film is an error in words."""

@@ -552,6 +552,8 @@ def _not_wan_yet(name, shape, header=None):
         # 32 channels of the film to enlarge, twice, and a mask; 65 for the models that make one.
         if patches[1] == 98:
             return "HunyuanVideo 1.5 super-resolution"
+        if shape("double_blocks.0.img_attn_q.weight") is not None:  # the queries, keys and values apart: the core reads them as one
+            return "HunyuanVideo 1.5 in the layout of LightX2V"
         return "" if hunyuan_kind(name, header) else "HunyuanVideo 1.5 whose name says neither t2v nor i2v"
     return ""
 
