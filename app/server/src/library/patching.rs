@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value};
 
 use super::adding::save;
 use super::{whole, Library, Rec, Trouble};
-use crate::lockfile::Held;
+use crate::lockfile::PATIENCE;
 
 /// What a picture's params get: a value, or None for one that goes.
 pub type Patch = BTreeMap<String, Option<Value>>;
@@ -56,7 +56,7 @@ impl Library {
 
     /// These values into these pictures, all in one transaction; how many there still were.
     pub fn patch<'a>(&self, run: &str, patches: impl Iterator<Item = (&'a String, &'a Patch)>) -> Result<usize, Trouble> {
-        let _held = Held::take(self.folder.join("library.db.lock"));
+        let _held = self.hold(PATIENCE)?;
         self.with(|state| {
             let rows: Vec<_> = patches
                 .filter_map(|(id, patch)| {
@@ -87,7 +87,7 @@ impl Library {
         })?;
         let mut back = 0;
         for part in ids.chunks(PART) {
-            let _held = Held::take(self.folder.join("library.db.lock"));
+            let _held = self.hold(PATIENCE)?;
             back += self.with(|state| {
                 let rows: Vec<_> = part
                     .iter()

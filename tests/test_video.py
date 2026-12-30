@@ -707,7 +707,8 @@ class LibraryTest(unittest.TestCase):
         self.assertIsNone(self.library.video_path("../" + record["id"]))
         with self.library._lock:
             self.library._drop([record["id"]])
-            self.library._save()
+            with self.library._lock:
+                self.library._save()
         self.assertFalse(os.path.exists(path))
 
     def test_an_old_sheet_of_films_stays(self):
@@ -934,7 +935,8 @@ class RoutesTest(unittest.TestCase):
             with mock.patch.object(works.queue, "submit", side_effect=lambda kind, request, total: jobs.append(Job(kind, request, total)) or {"id": ""}):
                 self.assertEqual(works.answer_video(asked)[0], 200)
             gone = asked[key][0] if key == "between" else asked[key]
-            works.library._drop([gone])
+            with works.library._lock:
+                works.library._drop([gone])
             host.asked = []
             with self.assertRaises(RuntimeError) as raised:
                 works._run_video(jobs[0])

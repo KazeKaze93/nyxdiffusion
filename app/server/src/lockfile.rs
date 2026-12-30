@@ -5,10 +5,13 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-/// Seconds after which a lock left by a program that died is taken over, and how long to wait
-/// for another program before going on regardless: as nyxdiffusion/shared.py.
-const STALE: Duration = Duration::from_secs(15);
-const PATIENCE: Duration = Duration::from_secs(10);
+/// Seconds after which a lock left by a program that died is taken over (on Windows one that lives keeps
+/// the file open and nobody can take it away, so the wait need not be long), and how long to wait for
+/// another program: as nyxdiffusion/shared.py. After that a write is refused (`Held::write`).
+const STALE: Duration = Duration::from_secs(if cfg!(windows) { 2 } else { 15 });
+pub const PATIENCE: Duration = Duration::from_secs(10);
+/// What was made in a long work and would be lost waits longer.
+pub const LONG: Duration = Duration::from_secs(60);
 /// On Windows a lock file another program is just taking away cannot be made for that moment
 /// (access denied): it is tried again for this long before the folder is taken as one that
 /// cannot be written to. Going on without the lock there lost writes (tests/test_looks_rust.py), and
@@ -18,7 +21,8 @@ const DENIED: Duration = Duration::from_secs(1);
 /// A lock held until it is dropped. None: there was nothing to guard with. The file is kept open:
 /// Windows then lets nobody take it away while its program lives, however long that holds it. One left
 /// by a program that died is open in none.
-pub struct Held(Option<(PathBuf, Option<std::fs::File>)>);
+/// The second: there was no folder to make it in.
+pub struct Held(Option<(PathBuf, Option<std::fs::File>)>, bool);
 
 /// The lock file made, only if it is not there, and open so that others cannot delete it.
 fn made(path: &std::path::Path) -> std::io::Result<Option<std::fs::File>> {
@@ -42,17 +46,41 @@ fn own(_path: &std::path::Path, _file: &std::fs::File) -> bool {
 
 impl Held {
     pub fn take(path: PathBuf) -> Held {
+        Held::take_within(path, PATIENCE)
+    }
+
+    pub fn take_within(path: PathBuf, patience: Duration) -> Held {
         let lock = path.clone();
-        Held::take_with(path, move || made(&lock))
+        Held::take_with(path, patience, move || made(&lock))
+    }
+
+    /// Whether there is a lock: without one another program's change would be lost by a write.
+    pub fn sure(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// The file this lock is for written whole (`py::write_whole`), refused without the lock.
+    pub fn write(&self, path: &std::path::Path, text: &str) -> std::io::Result<()> {
+        // The first thing kept there: the lock could not be made without its folder.
+        let first = path.parent().filter(|_| self.1).map(|folder| {
+            let _ = std::fs::create_dir_all(folder);
+            let mut lock = path.as_os_str().to_owned();
+            lock.push(".lock");
+            Held::take(PathBuf::from(lock))
+        });
+        if !first.as_ref().unwrap_or(self).sure() {
+            return Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "another program holds it"));
+        }
+        crate::py::write_whole(path, text)
     }
 
     /// `make` makes the lock file, only if it is not there.
-    fn take_with(path: PathBuf, mut make: impl FnMut() -> std::io::Result<Option<std::fs::File>>) -> Held {
-        let end = Instant::now() + PATIENCE;
+    fn take_with(path: PathBuf, patience: Duration, mut make: impl FnMut() -> std::io::Result<Option<std::fs::File>>) -> Held {
+        let end = Instant::now() + patience;
         let mut denied: Option<Instant> = None;
         loop {
             match make() {
-                Ok(file) => return Held(Some((path, file))),
+                Ok(file) => return Held(Some((path, file)), false),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                     denied = None; // it can be made here: the next refusal is counted anew
                     let stale = std::fs::metadata(&path)
@@ -67,13 +95,13 @@ impl Held {
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
                     if denied.get_or_insert_with(Instant::now).elapsed() > DENIED {
-                        return Held(None); // the folder cannot be written to: nothing to guard with
+                        return Held(None, false); // the folder cannot be written to: nothing to guard with
                     }
                 }
-                Err(_) => return Held(None), // the folder cannot be written to: nothing to guard with
+                Err(error) => return Held(None, error.kind() == std::io::ErrorKind::NotFound), // the folder cannot be written to: nothing to guard with
             }
             if Instant::now() > end {
-                return Held(None); // better to go on than to hang the page
+                return Held(None, false); // the page is not to hang
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -171,7 +199,7 @@ mod tests {
         let folder = crate::tests::scratch("lock-refused-twice");
         let started = Instant::now();
         let mut refused = 0;
-        let held = Held::take_with(folder.join("settings.json.lock"), || {
+        let held = Held::take_with(folder.join("settings.json.lock"), PATIENCE, || {
             if refused == 0 || (refused == 1 && started.elapsed() > DENIED + Duration::from_millis(200)) {
                 refused += 1;
                 return Err(std::io::ErrorKind::PermissionDenied.into());

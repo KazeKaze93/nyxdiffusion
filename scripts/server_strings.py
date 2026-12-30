@@ -99,7 +99,8 @@ def rust_errors():
         name = os.path.basename(path)
         if name.endswith(".rs"):
             with io.open(path, encoding="utf-8") as handle:
-                source = handle.read().split("#[cfg(test)]")[0]
+                # Up to its tests: a single line for them higher up ends nothing.
+                source = re.split(r"#\[cfg\(test\)\]\s*mod tests\b", handle.read())[0]
             source = "\n".join(line for line in source.split("\n") if "// told to a model" not in line)
             for text in RUST_SENTENCE.findall(source):
                 text = text.replace('\\"', '"')
