@@ -92,6 +92,12 @@ class ToldTest(unittest.TestCase):
         model, wanted = types.SimpleNamespace(single_blocks=[0] * 38), sampling.clean({"slg": True})["slg"]
         self.assertEqual(sampling.slg_blocks(model, "chroma", wanted), ("single_block", [3, 4, 5]))
 
+    def test_fit_what_is_around_takes_two_turns(self):
+        """[MODEL-196] With three, stripes came where the spot met the edge of the picture."""
+        from nyxdiffusion import around
+
+        self.assertEqual(around.TURNS.get("chroma"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
