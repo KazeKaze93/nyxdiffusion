@@ -253,6 +253,7 @@ def depth_of(tensors):
 
 # The "family" of the picture models ComfyUI's core knows and no family above does (nyxdiffusion.others).
 OTHER = "other"
+OTHER_MARK = "nyxdiffusion_other"  # in the options of such a model, for what gets the model alone
 OTHER_ONLY_DRAWS = "The model %s was not tried with NyxDiffusion: it only makes pictures from a prompt here. Choose another model for this."
 _TOLD = {}  # type: Dict[Any, Optional[str]]  # family_of() by (path, changed, size)
 
@@ -4684,6 +4685,8 @@ class ComfyHost(Host):
             clip, vae = clip or inner, vae or inner_vae
         else:
             model = comfy.sd.load_diffusion_model(path)
+        if hasattr(model, "model_options"):
+            model.model_options[OTHER_MARK] = True  # its copies carry it on: a LoRA is read for it otherwise
         self._parts_loaded = dict(chosen)
         return model, clip, vae
 
@@ -4742,6 +4745,10 @@ class ComfyHost(Host):
         key_map = comfy.lora.model_lora_keys_unet(model.model, {}) if model is not None else {}
         if clip is not None:
             key_map = comfy.lora.model_lora_keys_clip(clip.cond_stage_model, key_map)
+        if (getattr(model, "model_options", None) or {}).get(OTHER_MARK):
+            state = others.lora_names_for(state, key_map)
+            if not others.changes_something(state, key_map):
+                raise RuntimeError("The LoRA %s has no layer of this model: it would change nothing. Remove it from the prompt." % lora_name(file_name))
         found = lora_halves.parts(state, key_map)
         if len(found) > 1:
             logging.info("[NyxDiffusion] The LoRA %s changes some layers under two names: both are put on, added up (%d parts).", file_name, len(found))

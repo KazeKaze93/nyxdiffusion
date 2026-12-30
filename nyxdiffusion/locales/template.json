@@ -5745,6 +5745,7 @@
   "The look of the person in the picture.": "",
   "The LoRA {0} does not fit this checkpoint.": "",
   "The LoRA {0} fits no layer of this video model: it was made for another one. Take it out of the prompt.": "",
+  "The LoRA {0} has no layer of this model: it would change nothing. Remove it from the prompt.": "",
   "The LoRA {0} has weights by block: a video takes one weight for all of it.": "",
   "The LoRA {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Remove it from the prompt.": "",
   "The LoRA {0} is not here: left out.": "",

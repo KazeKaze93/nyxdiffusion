@@ -187,6 +187,28 @@ class CoreTest(Folder):
     """[MODEL-199] What the core itself says of a header: the model, its text encoder's module, its latent. In a process of
     its own: the core reads the command line and keeps the card."""
 
+    def test_a_lora_by_the_names_of_diffusers_and_one_with_nothing_for_the_model(self):
+        """The first LoRA tried on Lumina 2 changed no pixel: diffusers says `attn` where the core says `attention`."""
+        known = {"transformer.layers.0.attention.to_q": "q", "transformer.layers.0.attn.out": "o", "lora_unet_blocks_0": "b"}
+        state = {"transformer.layers.0.attn.to_q.lora_A.weight": 1, "transformer.layers.0.attn.out.lora_A.weight": 2, "lora_unet_blocks_0.alpha": 3, "transformer.x.attn.to_q.lora_A.weight": 4}
+        self.assertEqual(others.lora_names_for(state, known), {"transformer.layers.0.attention.to_q.lora_A.weight": 1, "transformer.layers.0.attn.out.lora_A.weight": 2,
+                                                               "lora_unet_blocks_0.alpha": 3, "transformer.x.attn.to_q.lora_A.weight": 4})
+        self.assertTrue(others.changes_something(state, known))
+        self.assertFalse(others.changes_something({"transformer.x.attn.to_q.lora_A.weight": 4}, known))
+        self.assertFalse(others.changes_something({}, known))
+
+    def test_a_lora_that_changes_nothing_is_refused_with_such_a_model_alone(self):
+        core = types.SimpleNamespace(model_lora_keys_unet=lambda model, keys: {"diffusion_model.a": "a"})
+        utils = types.SimpleNamespace(load_torch_file=lambda path, safe_load=True: {"diffusion_model.z.lora_A.weight": 1})
+        convert = types.SimpleNamespace(convert_lora=lambda state: state)
+        whole = types.SimpleNamespace(lora=core, utils=utils, lora_convert=convert)
+        paths = types.SimpleNamespace(get_full_path_or_raise=lambda kind, name: name)
+        with unittest.mock.patch.dict(sys.modules, {"comfy": whole, "comfy.lora": core, "comfy.utils": utils, "comfy.lora_convert": convert, "folder_paths": paths}):
+            ours, other = (types.SimpleNamespace(model=None, model_options=options) for options in ({}, {comfy.OTHER_MARK: True}))
+            self.assertEqual(len(comfy.ComfyHost._lora_parts("odd.safetensors", ours, None)), 1)
+            with self.assertRaisesRegex(RuntimeError, "The LoRA odd has no layer of this model"):
+                comfy.ComfyHost._lora_parts("odd.safetensors", other, None)
+
     def test_asked_of_the_core(self):
         import subprocess
 

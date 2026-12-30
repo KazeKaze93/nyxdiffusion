@@ -299,6 +299,30 @@ def vae_for(about, files):
     return part_named(files, VAES.get(about["latent"], (about["latent"].lower(),)))
 
 
+def lora_names_for(state, key_map):
+    # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
+    """A LoRA with its layers under the names the core knows (`key_map`): Lumina 2's come from diffusers, which
+    says `attn` where the core says `attention`. Names the core knows as they are stay."""
+    def named(key):
+        other = key.replace(".attn.", ".attention.")
+        return other if not _layer_of(key, key_map) and _layer_of(other, key_map) else key
+
+    return dict((named(key), value) for key, value in state.items())
+
+
+def _layer_of(key, key_map):
+    # type: (str, Dict[str, Any]) -> str
+    """The layer a key of a LoRA belongs to, of those the core knows; '' for none of them."""
+    parts = key.split(".")
+    return next((name for name in (".".join(parts[:end]) for end in range(len(parts), 0, -1)) if name in key_map), "")
+
+
+def changes_something(state, key_map):
+    # type: (Dict[str, Any], Dict[str, Any]) -> bool
+    """Whether a LoRA has a layer of the model at all: put on without one it does nothing, and nobody says so."""
+    return any(_layer_of(key, key_map) for key in state)
+
+
 def empty(model, count, width, height):
     # type: (Any, int, int, int) -> Dict[str, Any]
     """An empty latent of the kind the model says it draws in."""
