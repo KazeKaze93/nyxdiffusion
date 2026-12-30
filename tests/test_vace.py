@@ -50,7 +50,15 @@ class RequestTest(unittest.TestCase):
         for family in set(video.FAMILIES) - set(FAMILIES):
             made = video.clean(asked, family)
             self.assertFalse({"follow", "reference"} & set(made), family)
-        self.assertEqual((video.sampling_of(dict(made, family="wan_vace", fast=True), False)["cfg"], video.FAMILIES["wan_vace_small"]["fast"]), (1.0, None))
+        self.assertEqual(video.FAMILIES["wan_vace_small"]["fast"], None)
+
+    def test_the_guidance_and_the_shift_are_the_authors(self):
+        """[VIDEO-173] At the templates' 6 and 8 the films came out nearly black; the fast LoRA keeps its own."""
+        for family, fast, wanted in (("wan_vace", False, (5.0, 16.0)), ("wan_vace", True, (1.0, 8.0)), ("wan_vace_small", False, (5.0, 16.0))):
+            parts = video.sampling_of({"family": family, "fast": fast}, False)
+            self.assertEqual((parts["cfg"], parts["shift"]), wanted, (family, fast))
+        told = video.options(dict((family + ".safetensors", family) for family in FAMILIES), {}, {})["families"]
+        self.assertEqual([told[family]["referenceWeak"] for family in FAMILIES], [False, True])
 
     def test_the_length_is_that_of_the_film_followed(self):
         """[VIDEO-154] At the model's own rate, on its grid, never longer than the film: beyond its end the model makes things up."""

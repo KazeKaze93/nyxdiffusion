@@ -41,7 +41,8 @@ ORIGINAL_SHAPE = "comfy.gguf.orig_shape."  # what ComfyUI-GGUF writes for a tens
 _FORMATS = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
 # What the pack at COMMIT does not know by itself, as it names one: the architecture a file gives, and
 # the tensors that tell it in a file that gives none (those of stable-diffusion.cpp).
-TAUGHT = {"moss_image": ("shared_block_modulation.weight", "layers.0.proj.ffn_up_gate.weight")}
+TAUGHT = {"moss_image": ("shared_block_modulation.weight", "layers.0.proj.ffn_up_gate.weight"),
+          "flux3": ("content_mode_blocks.image.0.attn_out.weight", "single_stream_modulations.txt.lin.weight")}
 KINDS = ("diffusion_models", "unet", "checkpoints")  # the folders .gguf models are looked for in
 MOST_VALUES = 64 * 1024 * 1024  # a header that says more than this is not read
 

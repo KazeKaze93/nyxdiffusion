@@ -191,7 +191,7 @@ test('[GEN-071] a model that reads the reference itself has no weight, and the w
   await expect(panel.getByRole('slider')).toHaveCount(0)
   const skin = 'Dark skin of a drawn character can come out lighter: name its color in the prompt.'
   await expect(panel).toContainText(skin)
-  const others = 'To follow the face alone, use a FLUX.2 Klein, Qwen-Image 2.1 or Krea 2 model.'
+  const others = 'To follow the face alone, use a FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1 or Krea 2 model.'
   await expect(panel).not.toContainText(others)
   // A model with a Character way and none for the face says which models have one.
   ways = [{ kind: 'character', with: 'its own attention' }]
