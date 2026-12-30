@@ -81,6 +81,7 @@ FLUX1_TELL = [("double_blocks.0.img_attn.qkv.weight", None), ("single_blocks.0.m
 FLUX1_LACKS = ("double_stream_modulation_img.lin.weight", "distilled_guidance_layer.norms.0.scale")
 FLUX1_QUICK = [(word, {"steps": 8}) for word in ("turbo", "hyper", "8step", "8-step", "8_step")] \
     + [(word, {"steps": 4}) for word in ("schnell", "4step", "4-step", "4_step")]  # type: List[Any]
+QWEN25_VL = ("qwen_2.5_vl_7b", "qwen_25_vl_7b", "qwen2.5_vl_7b", "qwen2.5-vl-7b")
 FAMILIES = {
     "anima": {"tell": [("llm_adapter.blocks.0.cross_attn.q_proj.weight", None)],
               "encoder": ("qwen_3_06b",), "clip_type": "stable_diffusion", "vae": ("qwen_image_vae",),
@@ -116,6 +117,18 @@ FAMILIES = {
                     "encoder": ("qwen3vl_8b",), "clip_type": "qwen_image", "vae": ("qwen_image_2.1_vae",),
                     "defaults": {"steps": 25, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
                     "named": [("turbo", {"steps": 8, "cfg": 1.0})]},
+    # Qwen-Image, the first one and 2512 alike: 60 double blocks reading Qwen2.5-VL 7B, whose words go in
+    # through one norm (txt_norm). The two, and what is distilled from them, have the same tensors to the
+    # last one, so only the name tells them. Numbers of the templates: 20 steps for the first, 50 for 2512
+    # (as its authors have it), CFG 4 for both; CFG 1 and few steps for a distilled file. Told apart from
+    # Qwen-Image-Edit by edit_only_of, and from Layered, Edit 2511 and Lens by a tensor of theirs.
+    "qwenimage": {"tell": [("txt_norm.weight", (0, 3584)), ("img_in.weight", (1, 64)), ("transformer_blocks.0.img_mod.1.weight", None)],
+                  "lacks": ("time_text_embed.addition_t_embedding.weight", "__index_timestep_zero__", "transformer_blocks.0.img_mlp.w1.weight"),
+                  "encoder": QWEN25_VL, "clip_type": "qwen_image", "vae": ("qwen_image_vae",),
+                  "defaults": {"steps": 20, "cfg": 4.0, "sampler": "euler", "scheduler": "simple", "width": 1328, "height": 1328},
+                  "named": [("2512", {"steps": 50}), ("distill", {"steps": 15, "cfg": 1.0})]
+                  + [(word, {"steps": 8, "cfg": 1.0}) for word in ("lightning", "turbo", "8step", "8-step", "8_step")]
+                  + [(word, {"steps": 4, "cfg": 1.0}) for word in ("4step", "4-step", "4_step")]},
     # Krea 2: its words go in through a fusion of 12 layers of Qwen3-VL 4B (txtfusion). Turbo as its
     # template; most of what is made from Krea 2 is made from Turbo, so a file that does not say is
     # taken for it. Raw as its card, whose CFG of 3.5 is 4.5 here: Krea counts it from 0.
@@ -429,7 +442,7 @@ def lora_name(file_name):
 
 
 # The families whose joint attention parts of the frame are put on (_joint_regional).
-REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2", "mossimage", "flux1", "flux1schnell", "h3image")
+REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2", "mossimage", "flux1", "flux1schnell", "h3image", "qwenimage")
 # The families of models that change a picture as words say, the picture read as their reference
 # (ComfyUI's ReferenceLatent): FLUX.2 Klein; Qwen-Image 2.1 and MiniMax H3 Image, whose text encoder sees them too.
 EDIT_FAMILIES = ("flux2klein", "qwenimage21", "h3image")
@@ -437,7 +450,7 @@ EDIT_FAMILIES = ("flux2klein", "qwenimage21", "h3image")
 # attention: those, and Krea 2, which was not taught to and does it by a LoRA (KREA_LOOK).
 READING_FAMILIES = EDIT_FAMILIES + ("krea2",)
 # The families whose latent has cells of 16 pixels, not 8.
-WIDE_CELLS = READING_FAMILIES + ("mossimage", "flux1", "flux1schnell")
+WIDE_CELLS = READING_FAMILIES + ("mossimage", "flux1", "flux1schnell", "qwenimage")
 # The families with a guidance of their own beside CFG (FluxGuidance, "Distilled CFG" in Forge): a
 # request's "guidance", or the one the model is made for.
 GUIDED = ("flux1",)
@@ -455,8 +468,8 @@ KREA_SEEN = {"look": 768, "pose": 384}
 LOOK_WORDS = {1: "The person is the one in the reference image.", 2: "The person is the one in the reference images."}
 # The flow families a request's "shift" goes to, with the shift ComfyUI gives them (its
 # supported_models' sampling_settings). FLUX.2 has a schedule of its own by size instead.
-SHIFTS = {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0,  # Krea 2 and FLUX.1 dev: e to the 1.15 of their flow
-          "flux1": 3.16, "flux1schnell": 1.0}
+SHIFTS = {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0,  # Krea 2, FLUX.1 dev and Qwen-Image: e to the 1.15 of their flow
+          "qwenimage": 3.16, "flux1": 3.16, "flux1schnell": 1.0}
 # A request's "prediction", for an SD 1.x or SDXL checkpoint: ModelSamplingDiscrete's sampling
 # and zero terminal SNR.
 PREDICTIONS = {"eps": ("eps", False), "v": ("v_prediction", False), "vz": ("v_prediction", True)}
@@ -470,7 +483,7 @@ EDIT_AREA = 1024 * 1024
 #   FLUX.1 Kontext dev (ComfyUI's Kontext example): two text encoders, a guidance of 2.5 in place
 #   of CFG, the negative the positive zeroed out.
 EDIT_ONLY = {
-    "qwen_image_edit": {"encoder": ("qwen_2.5_vl_7b", "qwen_25_vl_7b", "qwen2.5_vl_7b"), "clip_type": "qwen_image",
+    "qwen_image_edit": {"encoder": QWEN25_VL, "clip_type": "qwen_image",
                         "vae": ("qwen_image_vae",), "shift": 3.1,
                         "defaults": {"steps": 20, "cfg": 4.0, "sampler": "euler", "scheduler": "simple"}},
     "flux_kontext": dict(FLUX1_PARTS, guidance=2.5, defaults={"steps": 20, "cfg": 1.0, "sampler": "euler", "scheduler": "simple"}),
@@ -583,6 +596,14 @@ def edit_only_of(name, tensors):
     if has("__index_timestep_zero__") or "edit" in named:
         return "qwen_image_edit"
     return None
+
+
+def drawing_family(name, path):
+    # type: (str, str) -> Optional[str]
+    """family_of() for a model to draw with: None for one that only edits and has the tensors of a
+    family that draws (FLUX.1 Kontext, the first Qwen-Image-Edits), which its name alone says."""
+    family = family_of(path)
+    return None if family in ("flux1", "qwenimage") and edit_only_of(name, tensors_of(path)) else family
 
 
 def edit_size(width, height):
@@ -1409,8 +1430,8 @@ class ComfyHost(Host):
             if name in whole:
                 continue
             path = folder_paths.get_full_path("diffusion_models", name) or ""
-            family = family_of(path)
-            if family and not (family == "flux1" and edit_only_of(name, tensors_of(path))):
+            family = drawing_family(name, path)
+            if family:
                 found[name] = family
         if self.gguf().installed():
             found.update(self._gguf_families())
@@ -1424,8 +1445,8 @@ class ComfyHost(Host):
         found = {}
         for name in gguf_models.files():
             path = gguf_models.path_of(name) or ""
-            family = family_of(path)
-            if family and not (family == "flux1" and edit_only_of(name, tensors_of(path))):
+            family = drawing_family(name, path)
+            if family:
                 found[name] = family
         return found
 
@@ -1443,8 +1464,8 @@ class ComfyHost(Host):
             if name is not None and one != name:
                 continue
             path = folder_paths.get_full_path("checkpoints", one) or ""
-            family = family_of(path)
-            if family and not (family == "flux1" and edit_only_of(one, tensors_of(path))):
+            family = drawing_family(one, path)
+            if family:
                 found[one] = family
         return found
 
@@ -4727,7 +4748,7 @@ class ComfyHost(Host):
 
         name = self._checkpoint_for(request.get("model"))
         if self.family(name) and self.family(name) not in REGION_FAMILIES:
-            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image and MiniMax H3 Image for now, not on %s." % name)
+            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, MiniMax H3 Image and Qwen-Image for now, not on %s." % name)
         _, clip, _ = self._models(name)
         from . import lora_steps
 

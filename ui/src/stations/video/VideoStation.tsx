@@ -198,7 +198,7 @@ function FilmTile({ film, chosen, onOpen, onLarge, onKeyDown }: { film: Picture;
       <span className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-[hsl(var(--canvas)/0.7)] px-2 py-1 text-left text-2xs text-foreground">
         <span className="flex-1 truncate">
           {[filmLabel(film), about && t('{0} s', about.seconds.toFixed(1))].filter(Boolean).join(' · ')}
-          {film.params.enlarged ? ` · ×${film.params.enlarged.scale}` : ''}
+          {film.params.enlarged ? ` · ×${Number(film.params.enlarged.scale.toFixed(2))}` : ''}
           {film.params.smoothed ? ` · ${film.params.smoothed.slow ? t('slowed ×{0}', film.params.smoothed.times) : t('smoother ×{0}', film.params.smoothed.times)}` : ''}
           {film.finished ? t(' · finished') : film.params.fast ? t(' · draft') : ''}
         </span>
