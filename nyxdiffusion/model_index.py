@@ -28,7 +28,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 9   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart
+CACHE_VERSION = 10   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: FLUX.3 told
 
 
 def read_safetensors_shapes(path):
@@ -110,6 +110,8 @@ BY_TENSORS = [
     (r"shared_block_modulation|(^|[._])layers[._]\d+[._]proj[._](ffn_up_gate|ffn_down|qkv|q|k|v|o)[._]", "MOSS-Image"),
     # HunyuanVideo's LoRAs: FLUX.1's blocks, one more of each, their layers called otherwise.
     (r"(^|[._])double_blocks[._]19[._]|(^|[._])single_transformer_blocks[._]3[89][._]attn[._]to_[qkv][._]|(^|[._])(double|single)_blocks[._]\d+[._](((img|txt)_mod|modulation)[._]linear|(img|txt)_mlp[._]fc[12])[._]", "Video"),
+    # FLUX.3, a whole model or a LoRA: before FLUX.2 and FLUX.1, whose blocks diffusers calls the same.
+    (r"(^|[._])(content_mode_blocks|txt_mode_blocks|mode_blocks[._]image(_cond)?)[._]|(^|[._])(early|single)_stream_modulations[._]|(^|[._])single_blocks[._]\d+[._]((q|k|v)_proj|qkv|attn_out|mlp_(in|out))[._]|(^|[._])single_transformer_blocks[._]\d+[._]ff[._]linear_(in|out)[._]", "FLUX.3"),
     # FLUX.2 and FLUX.1, a whole model or a LoRA (kohya, diffusers, ai-toolkit, XLabs). FLUX.1 has a modulation in
     # each block and 19 double blocks, FLUX.2 has 8 at most; where the names say neither, flux_line tells.
     (r"double_stream_modulation_img|(^|[._])single_transformer_blocks[._]\d+[._]attn[._]to_qkv_mlp_proj[._]|(^|[._])transformer_blocks[._]\d+[._]ff(_context)?[._]linear_(in|out)[._]", "FLUX.2"),
@@ -257,6 +259,7 @@ BASES = [
     (r"qwen.?image.?2([._-]?1)?($|[^0-9])", "Qwen-Image 2.1"),
     (r"qwen.?image", "Qwen-Image"),
     (r"chroma", "Chroma"),
+    (r"flux.?3", "FLUX.3"),
     (r"flux.?2", "FLUX.2"),
     (r"flux", "FLUX.1"),
     (r"z.?image", "Z-Image"),

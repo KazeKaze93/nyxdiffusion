@@ -45,7 +45,7 @@ FIELDS = {
             "it must match the model family (SDXL VAEs for SDXL, Pony, Illustrious, NoobAI)."),
     "cfg": ("How closely the picture follows the prompt.",
             "Low (3 to 5) is softer and more natural. High (7 to 10) follows the prompt more closely but may oversaturate colours. CFG++ needs about 1 to 2."),
-    "shift": ("How long a flow model (Anima, Z-Image, FLUX.1, Qwen-Image, Krea 2, MOSS-Image) stays on the large shapes before the details; empty uses the model's own.",
+    "shift": ("How long a flow model (Anima, Z-Image, FLUX.1, FLUX.3 Klein, Qwen-Image, Krea 2, MOSS-Image) stays on the large shapes before the details; empty uses the model's own.",
               "Higher spends more steps on composition and less on fine detail; lower the reverse. Most pictures need the model's own; "
               "try a little higher for large sizes."),
     "guidance": ("How closely FLUX.1 dev and Krea dev follow the prompt: the guidance they were distilled with, FluxGuidance in ComfyUI. Empty uses the model's own.",
