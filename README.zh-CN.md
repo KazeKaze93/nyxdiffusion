@@ -2,6 +2,8 @@
 
 [English](README.md) · [Русский](README.ru.md) · **简体中文**
 
+**[下载](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)** · [Wiki](https://github.com/KazeKaze93/nyxdiffusion/wiki) · **[路线图](ROADMAP.md)** · [讨论](https://github.com/KazeKaze93/nyxdiffusion/discussions)
+
 > 译自 [README.md](README.md)。如有出入，以英文为准。
 
 **一个围绕图片的制作过程、而不是围绕节点图来设计的图像生成界面。**
@@ -16,6 +18,8 @@
 
 **[观看实际操作,43 秒(YouTube)](https://youtu.be/SPy4vr-IcD0)**:36 张草稿,挑出三张做 Hires fix,其中一张用 inpaint 完成,画面上标有真实用时。
 
+> **本页介绍即将发布的 0.2.0。** 目前可下载的是 [0.1.1](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)，支持的模型较少，详见 [该版本的 README](https://github.com/KazeKaze93/nyxdiffusion/blob/v0.1.1/README.zh-CN.md)。
+>
 > **状态：开发中。** 每个页面在应用里都能用，下文按它们现在的样子描述。在重要的地方会说明试过什么、用的是哪些模型；还缺什么，列在 [限制](#限制) 中。接下来的计划见 [路线图](ROADMAP.md)（英文）。
 
 ## 目录

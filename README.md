@@ -2,6 +2,8 @@
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
+**[Download](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)** · [Wiki](https://github.com/KazeKaze93/nyxdiffusion/wiki) · **[Roadmap](ROADMAP.md)** · [Discussions](https://github.com/KazeKaze93/nyxdiffusion/discussions)
+
 **An interface for image generation built around the path of a picture, not around a node graph.**
 
 Generate cheap drafts, pick the best, and spend the expensive passes only on those: Hires fix and detailers, fixing what the model got wrong, colour grading, lettering. The whole way of working can be kept as a recipe and handed to someone else.
@@ -14,6 +16,8 @@ It is meant for any model family the engine can put together, not for one kind o
 
 **[Watch it at work, 43 seconds on YouTube](https://youtu.be/SPy4vr-IcD0)**: 36 drafts, three picked for Hires fix, one finished with inpaint, with the real times on screen.
 
+> **This page describes the coming 0.2.0.** The version to download is [0.1.1](https://github.com/KazeKaze93/nyxdiffusion/releases/latest), and it has fewer models: [its own README](https://github.com/KazeKaze93/nyxdiffusion/blob/v0.1.1/README.md) says which.
+>
 > **Status: in development.** Every station works in the app and is described below as it is today. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits). What is planned next is in the [roadmap](ROADMAP.md).
 
 ## Contents
@@ -107,7 +111,7 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 ## Quick start
 
 1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up.
-2. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`.
+2. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`. On another station, one notice says when all of it is ready and leads there.
 3. Click the ones worth keeping. They go to the tray at the bottom and stay there, also after a restart.
 4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The draft leaves the tray, and the result stands in its place under `Results`, marked `Hires fix`; click it to put it into the tray again.
 5. Point at a picture, in the tray or under `Results`, and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
