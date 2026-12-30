@@ -1302,6 +1302,7 @@ test('[LETTER-059] the first save of a page is not answered: saved again it take
   await expect(filled(page)).toHaveCount(1)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
   await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await page.waitForTimeout(1000)
   expect(await saved(page, 'Unheard_first')).toEqual([1])
 })
 
