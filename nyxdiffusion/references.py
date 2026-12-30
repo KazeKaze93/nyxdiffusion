@@ -97,6 +97,7 @@ class References(object):
         return os.path.join(self.folder, "%s%s" % (card_id, "-thumb.jpg" if thumb else ".png"))
 
     def _save(self):
+        self._lock.sure()
         temp = self.index_file + ".tmp"
         with io.open(temp, "w", encoding="utf-8") as handle:
             handle.write(json.dumps({"version": 1, "cards": list(self._cards.values())}, ensure_ascii=False))
@@ -188,12 +189,12 @@ class References(object):
         with self._lock:
             if self._cards.pop(card_id, None) is None:
                 return False
+            self._save()
             for thumb in (False, True):
                 try:
                     os.remove(self._file(card_id, thumb))
                 except OSError:
                     pass
-            self._save()
         return True
 
     def clean(self, given, kinds):

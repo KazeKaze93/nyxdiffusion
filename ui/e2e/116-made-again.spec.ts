@@ -65,7 +65,7 @@ test('[AUDIO-024] [UI-117] Audio stands in the rail, the search and Settings wit
   const form = soundForm(page)
   await form.getByRole('radio', { name: 'Sounds and music' }).click()
   await expect(form.getByRole('button', { name: 'Find it in Catalog' })).toBeVisible()
-  await expect(form.getByText('Sounds by words')).toBeVisible()
+  await expect(form.getByText('Sounds and music by words')).toBeVisible()
   await oneWay(form)
   await expect(page.getByRole('button', { name: 'Add a sound file' })).toBeEnabled()
   await form.getByRole('radio', { name: 'Speech' }).click()
