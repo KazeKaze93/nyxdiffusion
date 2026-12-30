@@ -2928,7 +2928,6 @@
   "Heavy rain on a tin roof, distant thunder.": "大雨打在铁皮屋顶上，远处雷声隆隆。",
   "Key": "调性",
   "Key is set": "已设密钥",
-  "Made here: Stable Audio Open for sounds and ambience, ACE-Step 1.5 for songs.": "这里支持：Stable Audio Open 生成音效和环境声，ACE-Step 1.5 生成歌曲。",
   "Parts in brackets: [verse], [chorus], [bridge]. Empty: an instrumental.": "用方括号标出段落：[verse]、[chorus]、[bridge]。留空：纯音乐。",
   "Paste": "粘贴",
   "Paste it here": "粘贴到这里",
@@ -7072,6 +7071,14 @@
   "Who in the video": "视频中的谁",
   "No figure was found in the picture. Choose one where the character is seen clearly.": "图片中未找到人物。请选择角色清晰可见的图片。",
   "Nobody was found in the video by the words \"{0}\".": "在视频中没有找到“{0}”。",
-  "Nobody was found in the video to copy the motion from. Say in words who it is.": "在动作来源视频中没有找到任何人。请用文字说明是谁。"
+  "Nobody was found in the video to copy the motion from. Say in words who it is.": "在动作来源视频中没有找到任何人。请用文字说明是谁。",
+  "Sounds and music by words": "按描述生成声音和音乐",
+  "Stable Audio 3, two small models: sounds, and music without a voice, up to 2 minutes, in a second or two. Companies earning over a million dollars a year need a licence of their own.": "Stable Audio 3，两个小模型：声音，以及无人声的音乐，最长 2 分钟，一两秒即可生成。年收入超过一百万美元的公司需要单独的许可。",
+  "Songs: MiniMax Music 3": "歌曲：MiniMax Music 3",
+  "Songs of up to 5 minutes from a description and their words. Companies earning over 20 million dollars a year need a licence of their own.": "根据描述和歌词生成最长 5 分钟的歌曲。年收入超过两千万美元的公司需要单独的许可。",
+  "Songs: YuE2": "歌曲：YuE2",
+  "Songs of up to 6 minutes in English and Chinese, composed as a score first. Not for commercial use.": "最长 6 分钟的英文和中文歌曲，先谱曲再生成。不可用于商业用途。",
+  "Made here: Stable Audio 3 and Open for sounds and music, ACE-Step 1.5, MiniMax Music 3 and YuE2 for songs.": "支持：Stable Audio 3 和 Open 用于声音和音乐，ACE-Step 1.5、MiniMax Music 3 和 YuE2 用于歌曲。",
+  "Sings best in: {0}.": "最擅长演唱的语言：{0}。"
  }
 }

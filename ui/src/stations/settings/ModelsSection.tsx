@@ -20,7 +20,7 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Video'), note: t('The sets of Wan and SCAIL-2 share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.'), ids: [...VIDEO_KITS, 'video-ltx23', 'video-hunyuan', 'video-hunyuan-picture', 'video-scail', 'video-larger', 'video-larger-4'] },
   { title: t('3D'), ids: [...MESH_KITS] },
   { title: t('Generation'), ids: ['flux1', 'flux1-schnell', 'moss', 'h3-image', 'control', 'transparent', 'krea-look', 'krea-pose'] },
-  { title: t('Audio'), ids: [...SPEECH_KITS, 'speech-words', 'sound-effects'] },
+  { title: t('Audio'), ids: [...SPEECH_KITS, 'speech-words', 'sound-stable', 'sound-effects', 'song-minimax', 'song-yue'] },
 ]
 /** How many of the three columns a group takes, so that two small ones stand side by side. */
 const WIDTH: Record<number, [string, string]> = { 1: ['xl:col-span-1', 'xl:grid-cols-1'], 2: ['xl:col-span-2', 'xl:grid-cols-2'], 3: ['xl:col-span-3', 'xl:grid-cols-3'] }

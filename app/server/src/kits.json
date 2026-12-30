@@ -1954,6 +1954,86 @@
   ]
  },
  {
+  "id": "sound-stable",
+  "name": "Stable Audio 3 Small",
+  "license": "Stability AI Community",
+  "memory": 4,
+  "files": [
+   {
+    "repo": "Comfy-Org/stable-audio-3",
+    "rev": "75aad8836271cb5a5123fb58304fae5d3bb4b0f9",
+    "path": "checkpoints/stable_audio_3_small_sfx.safetensors",
+    "folder": "checkpoints",
+    "size": 2270384940,
+    "sha256": "ed9cf1b6172f1a8c2921a9560c21109ff3239524563ced9dce6dcdef41e2f515"
+   },
+   {
+    "repo": "Comfy-Org/stable-audio-3",
+    "rev": "75aad8836271cb5a5123fb58304fae5d3bb4b0f9",
+    "path": "checkpoints/stable_audio_3_small_music.safetensors",
+    "folder": "checkpoints",
+    "size": 2270384940,
+    "sha256": "da85866b11b01d0694d990785f6abbd79c8064df1b0e6f8aea52935e0ef84b64"
+   },
+   {
+    "repo": "Comfy-Org/stable-audio-3",
+    "rev": "75aad8836271cb5a5123fb58304fae5d3bb4b0f9",
+    "path": "text_encoders/t5gemma_b_b_ul2.safetensors",
+    "folder": "text_encoders",
+    "size": 1187264003,
+    "sha256": "1e1eba25be8872edb0d3c6335c6658fd6388e7b14b60da6e454e404cfcd8150e"
+   }
+  ]
+ },
+ {
+  "id": "song-minimax",
+  "name": "MiniMax Music 3",
+  "license": "MiniMax-Music3 Community",
+  "memory": 12,
+  "files": [
+   {
+    "repo": "Comfy-Org/MiniMax-Music-3",
+    "rev": "9e364ccd290a401561091fb441ed19cd7de92550",
+    "path": "diffusion_models/minimax_music3_dit_int8_convrot.safetensors",
+    "folder": "diffusion_models",
+    "size": 2502161682,
+    "sha256": "d6b959633e69899f99f3a92d6741c0fe79f26958a30811e50e372ef978b24d5f"
+   },
+   {
+    "repo": "Comfy-Org/MiniMax-Music-3",
+    "rev": "9e364ccd290a401561091fb441ed19cd7de92550",
+    "path": "text_encoders/minimax_music3_text_encoder_pruned_int8_convrot.safetensors",
+    "folder": "text_encoders",
+    "size": 9196611886,
+    "sha256": "010b7416d2336a08c711bc22ee65849c9623069ddb7d89bec011a75699e52014"
+   },
+   {
+    "repo": "Comfy-Org/MiniMax-Music-3",
+    "rev": "9e364ccd290a401561091fb441ed19cd7de92550",
+    "path": "vae/minimax_music3_dav.safetensors",
+    "folder": "vae",
+    "size": 216696128,
+    "sha256": "2a32155b769be01445fcc2a8663b910fc9e1751e18dc1c3ec528064512d9ef0c"
+   }
+  ]
+ },
+ {
+  "id": "song-yue",
+  "name": "YuE2 3B",
+  "license": "CC-BY-NC-4.0",
+  "memory": 8,
+  "files": [
+   {
+    "repo": "Comfy-Org/YuE2",
+    "rev": "8be617d5d24ce2fc5bcc6e8951363d89fe3566f4",
+    "path": "checkpoints/yue2_3b_int8_convrot.safetensors",
+    "folder": "checkpoints",
+    "size": 3960938800,
+    "sha256": "96fe199377309001ed8cd26a944baeee8cc31a20ba7c36d1d3c0a7e1f4149db6"
+   }
+  ]
+ },
+ {
   "id": "speech-moss",
   "name": "MOSS-TTS-Local v1.5",
   "license": "Apache-2.0",
