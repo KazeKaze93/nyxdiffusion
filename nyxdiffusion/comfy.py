@@ -5931,6 +5931,8 @@ class ComfyHost(Host):
             if unit["preprocessor"] != controls.NO_PREPROCESSOR:
                 card = self._preprocessed(unit["preprocessor"], card, unit["resolution"], unit.get("settings")).resize(
                     (int(width), int(height)), Image.LANCZOS)
+                if family and files[unit["model"]].get("dark"):
+                    card = ImageOps.invert(card.convert("RGB"))
             elif family and unit["type"] == "recolor":
                 card = card.convert("L").convert("RGB")  # its guide is grey, and the picture itself is mostly not
             hint = torch.from_numpy(np.asarray(card).astype(np.float32) / 255.0)[None]

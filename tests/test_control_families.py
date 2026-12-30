@@ -154,6 +154,18 @@ class HostTest(Folder):
         with self.assertRaisesRegex(RuntimeError, "acts on the whole picture"):
             host._controlled("model", "p", "n", None, [self.unit("h3.safetensors", mask_image=Image.new("L", (32, 32)))], 32, 32)
 
+    def test_lines_are_given_dark_to_the_file_taught_so(self):
+        host, _ = self.host("anima")
+        for name in ("anima-lllite-lineart-1.safetensors", "anima-lllite-any-test-like-v2.safetensors"):
+            self.file(os.path.join("model_patches", name), {"lllite_conditioning1.conv1.weight": [32, 3, 4, 4]})
+        seen = []
+        host._patched_by = lambda model, vae, unit, about, hint, width, height: seen.append(float(hint.mean())) or model
+        host._preprocessed = lambda name, card, resolution, settings: Image.new("RGB", card.size)  # what a reader draws on: black
+        for name in ("anima-lllite-lineart-1.safetensors", "anima-lllite-any-test-like-v2.safetensors"):
+            host._controlled("model", "p", "n", None, [self.unit(name, type="lines", preprocessor="Canny", resolution=0)], 32, 32)
+        host._controlled("model", "p", "n", None, [self.unit("anima-lllite-lineart-1.safetensors", type="lines")], 32, 32)
+        self.assertEqual(seen, [1.0, 0.0, 0.0])  # a finished map of one's own goes in as it is
+
     def test_a_patch_is_read_from_the_folder_it_lies_in(self):
         host, paths = self.host()
         usual = paths.get_full_path_or_raise

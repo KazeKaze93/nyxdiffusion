@@ -265,7 +265,8 @@ def control_family(path):
     # type: (str) -> Dict[str, Any]
     """What a ControlNet file made for a model of a family of its own is, by its header: {"base": the name of
     its models, "way": how the engine puts it on ("net", ComfyUI's ControlNet; "patch", a model patch), "types":
-    the kinds of guide its maker names (nyxdiffusion.controls), none for a file that only fills a spot}. {} for the
+    the kinds of guide its maker names (nyxdiffusion.controls), none for a file that only fills a spot, "dark": its lines are
+    black on white}. {} for the
     files of SD and SDXL and for any other file. Several makers name their files alike or not at all
     (diffusion_pytorch_model), so the name only narrows what the header says."""
     from . import controls
@@ -283,7 +284,9 @@ def control_family(path):
 
     newest = "2602" in name  # the files of alibaba-pai of that month know more kinds
     if "lllite_conditioning1.conv1.weight" in shapes:
-        return told("Anima", "patch", () if side("lllite_conditioning1.conv1.weight", 1) == 4 else ("lines", "edges", "scribble"))
+        found = told("Anima", "patch", () if side("lllite_conditioning1.conv1.weight", 1) == 4 else ("lines", "edges", "scribble", "recolor"))
+        # kohya-ss taught the one for lines on black lines over white; the readers draw them white on black.
+        return dict(found, dark=True) if found["types"] == ("lines",) else found
     if "control_all_x_embedder.2-1.weight" in shapes:
         return told("Z-Image", "patch", ("pose", "edges", "softedge", "depth") + (("scribble",) if newest or "2601" in name else ())
                     + (("recolor",) if newest else ()))
