@@ -5695,6 +5695,8 @@ class ComfyHost(Host):
 
         from .tools.anatomy import passes as P
 
+        if self.family(self._checkpoint_for(checkpoint)) == OTHER:
+            raise RuntimeError(OTHER_ONLY_DRAWS % self._checkpoint_for(checkpoint))
         model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
         if self.family(self._checkpoint_for(checkpoint)) in READING_FAMILIES:
             looks = None  # read with the words
@@ -6439,7 +6441,7 @@ class ComfyHost(Host):
         # type: (BaseException) -> None
         """Says the error of a pass with the parts named for a model only the core knows: sizes that do not go
         together are its text encoder's or its VAE's. Any other error is left to the caller."""
-        name, text = self._checkpoint, str(error)
+        name, text = getattr(self, "_checkpoint", None), str(error)
         about = self._drawn_by_core(name) if name and re.search(r"shape|size of tensor|mat1|channels|dimension", text) else None
         if about is None or name in text:
             return
@@ -6876,8 +6878,6 @@ class ComfyHost(Host):
         area = np.asarray(mask.convert("L").resize(image.size)) > 127
         if not area.any():
             raise RuntimeError("Nothing is painted over: there is no spot to repaint.")
-        if self.family(self._checkpoint_for(params.get("model"))) == OTHER:
-            raise RuntimeError(OTHER_ONLY_DRAWS % self._checkpoint_for(params.get("model")))
 
         # Soft edges: the repaint fades in over how["blur"] pixels, through Differential Diffusion.
         soft = bool(how.get("soft"))

@@ -180,6 +180,16 @@ class HostTest(Folder):
         self.assertIsNone(host._say_parts(RuntimeError("the disk is full")))
         host._checkpoint = "gone.safetensors"
         self.assertIsNone(host._say_parts(RuntimeError("shape")))
+        self.assertIsNone(comfy.ComfyHost.__new__(comfy.ComfyHost)._say_parts(RuntimeError("shape")))  # before any model was loaded
+
+    def test_every_tool_that_repaints_refuses_it_before_loading(self):
+        """[MODEL-210] Only Repaint did: Anatomy went on to load it."""
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        host._checkpoint_for = lambda wanted: "lumina_2.safetensors"
+        host.family = lambda name: comfy.OTHER
+        host._conditioning = lambda *_: self.fail("it was loaded")
+        with self.assertRaisesRegex(RuntimeError, "lumina_2.safetensors was not tried"):
+            host._masked(None, None, "a", "", 0.5, 1, {}, 1024, 64)
 
 
 @unittest.skipUnless(os.path.isdir(CORE), "ComfyUI's core is not here")
