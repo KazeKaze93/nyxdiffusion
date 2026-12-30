@@ -1209,6 +1209,10 @@ export interface AudioFamily {
   hears: boolean
   told: boolean | 'alone'
   voices: string[]
+  /** The languages a song's words are best in, where its authors name few. */
+  sings: string[]
+  /** Whether it sings without words too, some of its own: no instrumental can be had of it. */
+  alwaysSings: boolean
   /** Whether what is said in a sample is of use to it, or needed; '' where it is not asked. */
   words: '' | 'may' | 'must'
   /** What a voice in words is made of, one of each list at most; empty where any words do. */
@@ -1592,7 +1596,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-scail' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-raw' | 'moss' | 'krea-look' | 'krea-pose'
+export type KitId = 'sound-stable' | 'song-minimax' | 'song-yue' | 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-scail' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-raw' | 'moss' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'

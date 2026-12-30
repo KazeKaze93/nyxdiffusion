@@ -3824,7 +3824,7 @@ class ComfyHost(Host):
                     header = tensors_of(folder_paths.get_full_path(kind, name) or "")
                 except Exception:  # not a .safetensors file, or not one whose header can be read
                     continue
-                family = audio.family_of_names(header, checkpoint=kind == "checkpoints")
+                family = audio.family_of(name, header, checkpoint=kind == "checkpoints")
                 if family and name not in found:
                     found[name] = family
         for family, parts in audio.FAMILIES.items():
@@ -4043,6 +4043,11 @@ class ComfyHost(Host):
             # The length the model is told is the length asked, as Stable Audio was trained.
             positive, negative = out(nodes_audio.ConditioningStableAudio.execute(positive, negative, 0.0, seconds))[:2]
             latent = out(nodes_audio.EmptyLatentAudio.execute(seconds, 1))[0]
+        elif parts["graph"] == "stable_audio3":
+            # The length is told by the latent itself.
+            encode = nodes.CLIPTextEncode()
+            positive, negative = encode.encode(clip, request["prompt"])[0], encode.encode(clip, "")[0]
+            latent = out(nodes_audio.EmptyLatentAudio.execute(seconds, 1))[0]
         elif parts["graph"] == "ace_music_flash":
             from comfy_extras import nodes_ace
 
@@ -4057,6 +4062,21 @@ class ComfyHost(Host):
                 plan_mode={"plan_mode": "use supplied plan", "plan": plan}, abc=score))[:2]
             negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
             latent = out(nodes_ace.EmptyAceMusicFlashLatentAudio.execute(length, 1))[0]
+        elif parts["graph"] == "minimax_music3":
+            from comfy_extras import nodes_minimax_music
+
+            # The song is as long as its text encoder wrote it, the length asked at most.
+            positive, length = out(nodes_minimax_music.MiniMaxMusic3TextEncode.execute(clip, request["prompt"], request["lyrics"], int(request["seed"]), seconds, parts["cfg"], 50))[:2]
+            negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
+            latent = out(nodes_minimax_music.EmptyMiniMaxMusic3LatentAudio.execute(length, 1))[0]
+        elif parts["graph"] == "yue2":
+            from comfy_extras import nodes_yue2
+
+            seed, words = int(request["seed"]), (request["prompt"], request["lyrics"])
+            score = out(nodes_yue2.YuE2GenerateABC.execute(clip, *words, seed, "full", 8192))[0]
+            positive, length = out(nodes_yue2.YuE2GenerateMusic.execute(clip, *words, seed, "full", seconds, 1.0, 0.95, 100, 1.2, abc=score))[:2]
+            negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
+            latent = out(nodes_yue2.EmptyYuE2LatentAudio.execute(length, 1))[0]
         else:  # ace_step15
             from comfy_extras import nodes_ace, nodes_model_advanced
 
@@ -4087,7 +4107,8 @@ class ComfyHost(Host):
         guider.set_cfg(parts["cfg"])
         sampler = comfy.samplers.sampler_object(parts["sampler"])
         sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], steps).cpu()
-        samples = comfy.sample.fix_empty_latent_channels(model, latent["samples"])
+        # The node of an empty sound counts its length for the first Stable Audio; without what it says of it a sound of the third is twice as long.
+        samples = comfy.sample.fix_empty_latent_channels(model, latent["samples"], latent.get("downscale_ratio_spacial"), latent.get("downscale_ratio_temporal"))
         noise = nodes_custom_sampler.Noise_RandomNoise(seed).generate_noise({"samples": samples})
         total = max(1, sigmas.shape[-1] - 1)
 
