@@ -28,7 +28,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 9   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: LoRAs of HunyuanVideo 1.5 have a line; 9: Qwen-Image told, and its Edit apart
+CACHE_VERSION = 10   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: LoRAs of HunyuanVideo 1.5 have a line
 
 
 def read_safetensors_shapes(path):
