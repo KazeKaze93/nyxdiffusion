@@ -1071,16 +1071,31 @@ def frame_at(path, seconds):
     PIL picture. Needs PyAV, which ComfyUI's Python and the A1111 family's have."""
     import av
 
-    with av.open(path) as film:
-        stream = film.streams.video[0]
-        found = None
-        for frame in film.decode(stream):
-            if found is not None and frame.time is not None and frame.time > float(seconds) + 1e-6:
-                break
-            found = frame
-        if found is None:
-            raise RuntimeError("The video has no frames.")
-        return found.to_image().convert("RGB")
+    at = float(seconds)
+    # From the whole picture before it, not from the beginning of the film. That place goes by the time
+    # of decoding, so it can lie past the frame: then from an earlier one, and last from the beginning.
+    for start in (at, at - 5, None):
+        if start is not None and start <= 0:
+            continue
+        with av.open(path) as film:
+            stream = film.streams.video[0]
+            if start is not None:
+                if not stream.time_base:
+                    continue
+                try:
+                    film.seek(int(start / stream.time_base), stream=stream, backward=True)
+                except av.FFmpegError:
+                    continue
+            found = None
+            for frame in film.decode(stream):
+                if found is None and start is not None and (frame.time is None or frame.time > at + 1e-6):
+                    break
+                if found is not None and frame.time is not None and frame.time > at + 1e-6:
+                    break
+                found = frame
+            if found is not None:
+                return found.to_image().convert("RGB")
+    raise RuntimeError("The video has no frames.")
 
 
 def write_film(pictures, fps, path):
@@ -1158,7 +1173,8 @@ def with_sound(film, sound, path):
         pictures = source.streams.video[0]
         copied = out.add_stream_from_template(pictures)
         heard_stream = heard.streams.audio[0]
-        voice = out.add_stream("aac", rate=heard_stream.rate)
+        # AAC ends at 96 kHz; the frames are made over to the stream's rate as they are written.
+        voice = out.add_stream("aac", rate=heard_stream.rate if heard_stream.rate <= 96000 else 48000)
         voice.layout = "stereo" if heard_stream.channels >= 2 else "mono"
         length = float(pictures.duration * pictures.time_base) if pictures.duration else float(source.duration or 0) / 1e6
         for packet in source.demux(pictures):

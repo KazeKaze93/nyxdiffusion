@@ -216,6 +216,8 @@ export interface ToDelete {
   picked: number
   busy: number
   forever: boolean
+  /** No copy for Undo can be laid aside either. */
+  lost: boolean
   /** The version that can go alone. */
   version: string | null
   /** The file it was brought in from, '' for one made here, and its seed. */
@@ -681,10 +683,10 @@ export const api = {
   /** The ids of all a search finds, the newest version of each picked one. */
   libraryIds: (query: LibraryQuery) => post<{ ids: string[]; total: number; /** The pictures themselves, in the same order. */ drafts: string[]; /** Places of the imported. */ imported: number[] }>('/library/search', { ...query, ids: true }),
   /** One video, sound or 3D model deleted. `ask`: what the user should know before; asked again with `sure`. */
-  deleteMade: (id: string, sure: boolean, forever: boolean) => post<Deleted>('/library/delete', { id, sure, forever }),
+  deleteMade: (id: string, sure: boolean, forever: boolean, lost: boolean) => post<Deleted>('/library/delete', { id, sure, forever, lost }),
   /** Pictures deleted, each with its versions, or `alone` the version named. `look`: only asked about. `forever`: for
    * good, where the bin does not take them. `undo`: of the part before, so that all have one Undo. */
-  deletePictures: (what: { ids: string[]; alone?: boolean; look?: boolean; sure?: boolean; forever?: boolean; undo?: string }) => post<Deleted>('/library/delete', what),
+  deletePictures: (what: { ids: string[]; alone?: boolean; look?: boolean; sure?: boolean; forever?: boolean; lost?: boolean; undo?: string }) => post<Deleted>('/library/delete', what),
   restoreMade: (undo: string) => post<{ restored: string[] }>('/library/restore', { undo }),
   /** The data of imported pictures read anew: a look at these, or at all; then what it found written. */
   reread: (ids?: string[]) => post<Rereading>('/library/reread', ids ? { ids } : {}),
@@ -807,6 +809,9 @@ export const api = {
   },
   /** The edit's music over the time of its film: how loud it is and what its effect does, in equal steps. */
   editMusic: (edit: FilmEdit) => post<MusicSeen>('/video/edit/music', { edit }),
+  /** The film written as a GIF or a WebM, to be fetched at `madeFilmUrl`; `take`: a token, as with `addFilm`. */
+  makeFilmFile: (body: { id: string; as: 'gif' | 'webm'; take: string; save: string }, signal: AbortSignal) => post<Record<string, never>>('/videos/made', body, { signal }),
+  madeFilmUrl: (take: string) => `${BASE}/videos/made/${take}`,
   /** The edit at its size, kept as a new film of the library. */
   editFilm: (edit: FilmEdit) => post<{ film: Picture }>('/video/edit', { edit }),
   makeVideo: (body: VideoAsked) => post<{ job: Job; sheet: string }>('/video', body),
@@ -823,7 +828,8 @@ export const api = {
     fetch(`${BASE}/videos/import?name=${encodeURIComponent(name)}&take=${take}${seconds ? `&seconds=${seconds}` : ''}`, { method: 'POST', body: file, signal })
       .then((response) => unwrap<{ film: Picture; short: number | null }>(response)),
   filmComing: (take: string) => get<{ copied: number; written: number }>(`/videos/import?take=${take}`),
-  stopFilm: (take: string) => post<Record<string, never>>('/videos/import/stop', { take }),
+  /** `late`: it is among the videos already. */
+  stopFilm: (take: string) => post<{ late?: boolean }>('/videos/import/stop', { take }),
   makePortrait: (body: { id: string; source: string; film: string; strength: number; sound: boolean }) =>
     post<{ job: Job; sheet: string }>('/portrait', body),
   soundUrl: (id: string) => `${BASE}/library/${id}/sound`,
@@ -832,7 +838,7 @@ export const api = {
     fetch(`${BASE}/sounds/import?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) => unwrap<{ sound: Picture }>(response)),
   sounds: () => get<{ sheets: Sheet[]; keep: number }>('/sounds'),
   /** What is said in a sound or a film of the library, as lines with their times. */
-  wordsIn: (id: string) => post<{ text: string; language: string; lines: SaidLine[] }>('/audio/words', { id }),
+  wordsIn: (id: string) => post<{ text: string; language: string; lines: SaidLine[]; upTo?: number }>('/audio/words', { id }),
   makeAudio: (body: AudioAsked) => post<{ job: Job; sheet: string }>('/audio', body),
   meshUrl: (id: string) => `${BASE}/library/${id}/mesh`,
   meshes: () => get<{ sheets: Sheet[]; keep: number }>('/meshes'),

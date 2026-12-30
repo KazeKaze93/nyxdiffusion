@@ -83,6 +83,11 @@ pub fn categories(text: &str) -> Vec<String> {
     token().captures_iter(text).map(|found| parse(&found[2]).0).filter(|category| !category.is_empty()).collect()
 }
 
+/// The wildcard lists named in a text, as they are written: "__hair__".
+pub fn lists(text: &str) -> Vec<String> {
+    wildcard().find_iter(text).map(|found| found.as_str().to_string()).collect()
+}
+
 /// Whether the words have a variant or a wildcard list to draw.
 pub fn has_variants(text: &str) -> bool {
     let chars: Vec<char> = text.chars().collect();

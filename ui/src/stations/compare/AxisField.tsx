@@ -5,7 +5,7 @@ import { SMALL_OUTLINE } from '@/components/ui/button'
 import { FIELD, Labeled } from '@/components/Sheet'
 import { Select, ToggleGroup } from '@/components/ui/controls'
 import { WordsField } from '@/components/WordsField'
-import { LORA_WEIGHTS, UNCHANGED, blocksProblem, numberProblem, settingProblem, settingValue, valuesOfAxis } from '@/lib/axes'
+import { EMOTIONS, LORA_WEIGHTS, UNCHANGED, blocksProblem, numberProblem, settingProblem, settingValue, valuesOfAxis } from '@/lib/axes'
 import { t } from '@/lib/i18n'
 import { axisChoice, listedOptions, numberSettings, samplingAxisProblem } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
@@ -21,22 +21,6 @@ const NO_OPTIONS: SamplingOption[] = []
 const NO_PRESETS: Known[] = []
 const SMALL = 'text-xs text-muted-foreground'
 const asKnown = (names: string[]): Known[] => names.map((name) => ({ value: name, label: name }))
-
-/** The emotions the server draws, in the page's words. */
-const EMOTIONS: Record<string, string> = {
-  neutral: t('neutral'),
-  happy: t('happy'),
-  laughing: t('laughing'),
-  sad: t('sad'),
-  crying: t('crying'),
-  angry: t('angry'),
-  surprised: t('surprised'),
-  scared: t('scared'),
-  embarrassed: t('embarrassed'),
-  smug: t('smug'),
-  thinking: t('thinking'),
-  sleepy: t('sleepy'),
-}
 
 /** The sampling options this model and host can take. */
 function useListed() {
@@ -334,7 +318,7 @@ function AxisValues({ which, label, cardTitles, allTitles }: { which: AxisKey; l
         values={values}
         onChange={put}
         numbers={{ step: { steps: 5, seed: 1, cfg: 1, guidance: 0.5 }[form.kind] ?? 0.2, limits, whole }}
-        problemOf={(value) => numberProblem(value, limits)}
+        problemOf={(value) => numberProblem(value, limits, [], whole)}
         placeholder={{ steps: '15, 25, 40', cfg: '3, 5, 7', guidance: '2.5, 3.5, 5', seed: t('-1: a random one') }[form.kind] ?? '0, 0.4, 0.8'}
       />
     </>

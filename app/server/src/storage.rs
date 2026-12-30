@@ -95,7 +95,7 @@ const CUT_OFF: std::time::Duration = std::time::Duration::from_secs(3600);
 /// What work that was cut off left: half-made films, sounds and meshes, and archives of an export
 /// in tmp/ (one that is being made, or that was just handed out, is younger).
 fn cut_off(data: &Path) -> Vec<PathBuf> {
-    let name = regex::Regex::new(r"^[0-9a-f]{32}\.(making\.(mp4|flac|glb)|taking)$").expect("a fixed pattern");
+    let name = regex::Regex::new(r"^[0-9a-f]{32}\.(making\.(mp4|flac|glb|gif|webm|png)|taking)$").expect("a fixed pattern");
     let half = std::fs::read_dir(data.join("images")).into_iter().flatten().flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()) && name.is_match(&entry.file_name().to_string_lossy())).map(|entry| entry.path());
     half.chain(files_in(&data.join("tmp").join("exports"), false))

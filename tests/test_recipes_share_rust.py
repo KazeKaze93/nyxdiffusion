@@ -322,6 +322,14 @@ class ShareTest(CivitaiRig):
         plain = a.keep(request={"prompt": "a mill {a|b}", "negative": ""})
         self.assertEqual(a.ask("/recipes/handout", {"id": plain})[1]["random"], [])
 
+    def test_wildcard_lists_are_named_before_the_file_is_saved(self):
+        """[RECIPE-032] The files of its wildcard lists stay here too, and nobody was told."""
+        a = self.side("a").start()
+        kept = a.keep(request={"prompt": "a mill, __Sky/day__, {2$$__trees__}, __trees__", "negative": "__bad*__", "seed": 4})
+        lists = lambda **more: a.ask("/recipes/handout", dict({"id": kept}, **more))[1]["lists"]  # noqa: E731
+        self.assertEqual(sorted(lists()), ["__Sky/day__", "__bad*__", "__trees__"])
+        self.assertEqual(lists(parts=["seed"]), [])
+
     def test_nothing_of_this_computer_goes_out(self):
         """[RECIPE-007] The names of the user's folders went out in a recipe's file."""
         a = self.side("a")

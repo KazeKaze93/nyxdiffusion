@@ -150,7 +150,7 @@ function Pixelating({ picture }: { picture: Picture }) {
       useStore.setState({ error: said(error) })
     }
   }
-  const history = useHistory(settings, setSettings, { of: source })
+  const history = useHistory(settings, setSettings, { of: source, tool: 'pixel' })
   useUnkept(t('Pixel art has unsaved changes'), canKeep && settings !== USUAL ? JSON.stringify(settings) : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),

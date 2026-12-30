@@ -128,7 +128,7 @@ class ApartTest(unittest.TestCase):
     def test_what_goes_wrong_is_said_and_the_engine_goes_on_where_it_can(self):
         speaker = self.speaker()
         self.assertTrue(speaker.ready(lambda: False))
-        for text, told in (("wrong", "cannot say it"), ("silent", "no sound for: silent")):
+        for text, told in (("wrong", "cannot say it"), ("silent", "no sound for this part: “silent”")):
             with self.assertRaisesRegex(RuntimeError, told):
                 speaker.say(self.ask(text), None, lambda: False)
             self.assertTrue(speaker.alive())

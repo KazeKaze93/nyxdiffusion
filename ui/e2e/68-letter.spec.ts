@@ -73,10 +73,13 @@ const frame = (page: Page) => page.locator('[data-frame]')
 const kept = async (page: Page, id: string) => ((await (await page.request.get(`/nyxdiffusion/letter/kept?id=${id}`)).json()) as { kept: { text: string; regions: { text: string }[]; settings: Record<string, unknown> } | null }).kept
 const keep = async (page: Page, id: string, at: number, what: unknown) => expect((await page.request.post('/nyxdiffusion/letter/kept', { data: { id, at, kept: what } })).ok()).toBe(true)
 /** The picture lettered here: the first of the tray. By its place there: the library names only its
- *  latest batches, and other files of the suite may have put older pictures into the tray. */
+ *  latest batches, and other files of the suite may have put older pictures into the tray. What is
+ *  seen there may be its larger version; the lettering is kept with the picture itself. */
 const lettered = async (page: Page) => {
   const src = await page.locator('footer').getByRole('button', { name: /^Seed \d+/ }).first().locator('img').first().getAttribute('src')
-  return /[0-9a-f]{32}/.exec(src!)![0]
+  const seen = /[0-9a-f]{32}/.exec(src!)![0]
+  const { tray } = (await (await page.request.get('/nyxdiffusion/library')).json()) as { tray: { id: string; final?: string }[] }
+  return tray.find((one) => one.final === seen)?.id ?? seen
 }
 /** What of Letter's pictures the browser still holds. */
 const inBrowser = (page: Page) => page.evaluate(`Object.keys(localStorage).filter((key) => key.startsWith('nyxdiffusion.letter.'))`) as Promise<string[]>

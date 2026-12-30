@@ -319,7 +319,8 @@ pub fn answer_use(recipes: &Recipes, looks: &Looks, body: &Map<String, Value>, h
         notes.push(format!("The VAE {} is not here: the checkpoint's own is used.", py_str(&given["vae"])));
     }
     notes.extend(extras_notes(&given, &cleaned));
-    if let Some(look @ Value::Object(_)) = recipe.get("look") {
+    // Kept with the way of finishing, as in the parts of a recipe (recipes.rs `only_parts`).
+    if let Some(look @ Value::Object(_)) = recipe.get("look").filter(|_| takes("finish")) {
         // The look goes into Adjust's Looks; it is not put on anything by itself.
         let name = if truthy(recipe.get("name")) { py_str(&recipe["name"]) } else { "Recipe".to_string() };
         if let Some(name) = looks.take_in(&name, look) {

@@ -65,7 +65,7 @@
 | **模型** | 大模型、LoRA 和嵌入，带预览、触发词、备注和收藏；大模型可有自己的设置；显示每个模型用过和挑中的次数。 |
 | **采样选项与 refiner** | Deep Shrink、HyperTile、FreeU、SAG、PAG、NAG、Detail Daemon、CFG Rescale、步数缓存等；第二个大模型可以混入，或接手最后几步。 |
 | **速度** | 步数过半就显示图片，其余在后台完成；同一大模型和尺寸的批次可用 Turbo（TensorRT）。 |
-| **参考图与 ControlNet** | 从参考图取姿势、人物或画风；最多四个 ControlNet 单元，每个都能看到模型所见。 |
+| **参考图与 ControlNet** | 从参考图取姿势、人物或面部，具体取决于所选模型；最多四个 ControlNet 单元，每个都能看到模型所见。 |
 | **Regional Prompter** | 二到四个人物各有自己的提示词：分列、分行、2 × 2 网格、手绘蒙版，或按姿势里的人物分区。 |
 | **修复** | 十五个工具：人体（[sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)）、图中文字（[sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)）、局部重绘、修饰、扩图、图生图、用文字说明修改、重新打光、上色、LivePortrait、色彩与影调、裁剪、动态、图钉变形和像素画。也可以在 Photoshop、Krita 或 GIMP 中打开，每次保存都会作为新版本回来。 |
 | **前后对比** | 图片的任一旧版本可与最新版并排，或放在同一条分割线下。 |
@@ -73,7 +73,7 @@
 | **视频** | 文生视频、图生视频、首尾帧、关键帧、会说话的图片、取自另一段视频的动作：MiniMax H3、Wan 2.1 和 2.2、Wan VACE、Wan Animate 2、SCAIL-2、HunyuanVideo 1.5、LTX-Video、带声音的 LTX-2.3 和 2.5。放大、插帧、循环、剪辑、导出到 Wallpaper Engine。 |
 | **音频** | 由文字生成声音和歌曲：Stable Audio 3 和 Open、ACE-Step 1.5、ACE Music V1 Flash、MiniMax Music 3、YuE2。用现成的声音或录音中的声音朗读：VoxCPM2、Qwen3-TTS、OmniVoice、Supertonic 3 等。 |
 | **3D** | 由一张图片生成物体模型：Hunyuan 3D 2.1、TRELLIS.2 和 Pixal3D，保存为 `.glb`。 |
-| **X/Y/Z plot** | 同一种子上最多三个轴：以表格显示、一起缩放、带标题存为一张 PNG。 |
+| **X/Y/Z plot** | 最多三个轴，除非种子本身是轴，否则使用同一种子：以表格显示、一起缩放、带标题存为一张 PNG。 |
 | **图库、配方、统计** | 挑中的图片都会保留，可按提示词、样式、模型和日期查找；整套设置存成一个 `.nyxd.json` 文件；哪些样式和设置常被挑中，哪些从未被挑中。 |
 | **模型库** | 在 Civitai 和 Hugging Face 上查找模型，下载到对应文件夹并保持更新；向 Civitai 发草稿帖。 |
 | **合并** | 按块合并大模型、烘焙 LoRA、提取 LoRA；保存前可在同一种子上比较。 |
@@ -173,7 +173,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 - **采样选项**，默认全部关闭：SAG、PAG、FreSca、APG、TCFG、Perp-Neg、Detail Daemon、NAG（CFG 1 的 FLUX.2 klein）、跳层引导（Anima、Z-Image、FLUX.1 dev、Chroma、FLUX.2 klein、Krea 2、MOSS-Image、ERNIE-Image）；CFG Rescale、Dynamic Thresholding、AutomaticCFG、Skimmed CFG；Deep Shrink、HyperTile、FreeU；Cutoff；Skip late CFG、DeepCache、EasyCache、LazyCache 和 Spectrum。模型不支持的不会提供。
 - Clip skip、自选 VAE、Anima、Z-Image、FLUX.1、Chroma、FLUX.3 klein、Qwen-Image、Krea 2、MOSS-Image 与 ERNIE-Image 的 Shift，FLUX.1 dev 与 Krea dev 的 Distilled CFG，以及文件中没有注明的 v-pred。
 - 生成过程中，图块会显示每一步的画面。`跳过这张` 可放弃不满意的一张，本批其余图片继续生成。Hires fix 和 ADetailer 会标出正在处理的位置。将鼠标横向移过成品图片可回放其步骤，关闭应用前一直保留。两项都可在设置的 `实时预览` 中关闭。
-- `生成一半时显示图片` 在步数过半时显示图片，并在后台完成。`Turbo（TensorRT）` 为每组大模型、LoRA 和尺寸构建一次引擎，此后每步约快 45%。
+- `生成一半时显示图片` 在步数过半时显示图片，并在后台完成。`Turbo（TensorRT）` 为每组大模型、LoRA 和尺寸构建一次引擎，此后每步耗时约减少 45%。
 - `透明背景`（LayerDiffuse，仅 SDXL）需要模型的 `layer_model` 文件夹中有 `layer_xl_transparent_attn.safetensors` 和 `vae_transparent_decoder.safetensors`。
 - `无缝贴图` 生成可无缝拼接的纹理，或可环视的 360° 全景（SD 1.5 和 SDXL，不能与 Turbo 同用）。
 
@@ -234,13 +234,13 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
   - 它按提示词出图，支持 ComfyUI 能读取的 LoRA 格式，图片可用高清修复。ControlNet、分区提示词、参考图、采样选项、ADetailer 以及修复工具对它关闭。
   - 不可能匹配的文本编码器或 VAE 会在加载前被拒绝，并给出文件名。
   - 这类模型中不按文字出图的文件（视频、声音、3D、仅用于编辑或重绘、放大）会在列表下方注明用途。这些系列的 GGUF 文件不会列出。
-- **只用于编辑的模型**，放在 `diffusion_models`：它们按文字修改图片（Fix › Change 和 Light 的收尾），不会出现在作画的模型列表中。每个都按 ComfyUI 自带的对应工作流组装。
+- **只用于编辑的模型**，放在 `diffusion_models`：它们按文字修改图片（`修复` 中的 `更改` 和 `重新打光`），不会出现在作画的模型列表中。每个都按 ComfyUI 自带的对应工作流组装。
 
   | 模型 | 识别方式 | 旁边需要 | 运行参数 |
   |---|---|---|---|
   | Qwen-Image-Edit（2511、2509、初版） | 文件头；2509 和初版靠文件名中的 `edit` | `text_encoders` 中的 `qwen_2.5_vl_7b...`，`vae` 中的 `qwen_image_vae...` | 20 步，CFG 4，`euler`，`simple`；编码器也会看图 |
   | FLUX.1 Kontext dev | FLUX.1 dev 的文件头加文件名中的 `kontext` | `text_encoders` 中的 `clip_l...` 和 `t5xxl...`，`vae` 中的 `ae` | 20 步，guidance 2.5（CFG 1），`euler`，`simple` |
-  | IC-Light（`iclight_sd15_fc`；`iclight_sd15_fbc` 按背景照亮），只用于 Light 的完成 | 文件头 | `checkpoints` 中的一个 SD 1.5 大模型：图片本身的大模型若是 SD 1.5 就用它，否则用第一个 | 25 步，CFG 2，`dpmpp_2m_sde`，`karras`；先约 512×640，再放大 1.5 倍 |
+  | IC-Light（`iclight_sd15_fc`；`iclight_sd15_fbc` 按背景照亮），仅用于 `重新打光` | 文件头 | `checkpoints` 中的一个 SD 1.5 大模型：图片本身的大模型若是 SD 1.5 就用它，否则用第一个 | 25 步，CFG 2，`dpmpp_2m_sde`，`karras`；先约 512×640，再放大 1.5 倍 |
 
   Chroma 用自然的英文写提示词，也支持负面提示词，而且有负面提示词时效果更好：没有它，画面偏暗，文字也可能散乱。Chroma 系列中的 Zeta-Chroma 会被识别，但不能运行；Chroma1-Radiance 在这里属于其他系列的模型（见上文），未试过。FLUX.1 的 LoRA 不适用于 Chroma，尽管其中大部分层对得上。
 
@@ -271,19 +271,18 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 | 姿势 | 身体的姿势。人物是谁、在哪里，由提示词决定 |
 | 人物 | 图中是谁：头发、脸、画法。场景由词决定 |
 | 面部 | 图中找到的脸和周围的头发。场景由提示词决定，写明衣服时衣服也由它决定。相似度很高，但不完全一致 |
-| 风格 | 配色和光线 |
 
 模型能跟随什么、靠什么实现：
 
-| | 姿势 | 人物 | 面部 | 风格 |
-|---|---|---|---|---|
-| SD 和 SDXL | DWPose 配 `openpose` ControlNet | 模型自身的注意力，无需模型 | 不提供 | 不提供 |
-| Anima | 参考图的轮廓，配 Anima 的控制补丁 | Anima 的 IP-Adapter 配 SigLIP2 | 不提供 | 不提供 |
-| FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1 和 MiniMax H3 Image | 不提供 | 模型自己读取图片 | 模型自己读取面部 | 不提供 |
-| Krea 2 | DWPose 配 LoRA `krea2_turbo_openpose_controlnet` | LoRA `krea2_identity_edit_v2_r64` | 同一个 LoRA，给它面部 | 不提供 |
-| Z-Image、FLUX.1、Chroma、Qwen-Image、MOSS-Image 和 ERNIE-Image | 不提供 | 不提供 | 不提供 | 不提供 |
+| | 姿势 | 人物 | 面部 |
+|---|---|---|---|
+| SD 和 SDXL | DWPose 配 `openpose` ControlNet | 大模型自身的注意力，无需额外模型 | 不提供 |
+| Anima | 参考图的轮廓，配 Anima 的控制补丁 | Anima 的 IP-Adapter 配 SigLIP2 | 不提供 |
+| FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1 和 MiniMax H3 Image | 不提供 | 模型自己读取图片 | 模型自己读取面部 |
+| Krea 2 | DWPose 配 LoRA `krea2_turbo_openpose_controlnet` | LoRA `krea2_identity_edit_v2_r64` | 同一个 LoRA，给它面部 |
+| Z-Image、FLUX.1、Chroma、Qwen-Image、MOSS-Image 和 ERNIE-Image | 不提供 | 不提供 | 不提供 |
 
-模型做不到的不会提供，页面会说明每张参考图是靠什么来跟随的。不会下载任何东西：模型必须已在磁盘上。需要哪些文件、放在哪里、每种组合试下来的效果，见 [docs/REFERENCES.md](docs/REFERENCES.md)（英文）。
+模型做不到的不会提供，页面会说明每张参考图是靠什么来跟随的。程序不会自行下载：模型必须已在磁盘上，其中一些（包括 Krea 2 的）可在 `设置` › `可选模型` 中安装。需要哪些文件、放在哪里、每种组合试下来的效果，见 [docs/REFERENCES.md](docs/REFERENCES.md)（英文）。
 
 参考图中有多张脸时，页面会显示出来由你选择一张。找不到脸时会说明，并提供使用整张图片。
 
@@ -345,7 +344,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 
 ![大图查看中并排的两张图片，一起缩放和移动](docs/images/viewer-compare.jpg)
 
-**前后对比。** 从工作区打开的图片可以与它的任一旧版本并排，两个窗格一起移动，或放在同一条分割线下。分割要求两张图形状相同。 版本列表中的 `将…设为当前版本` 会把旧版本作为新版本重新置顶，`保留` 之后提示中的 `撤销` 也是如此；不会删除任何内容。
+**前后对比。** 从工作区打开的图片可以与它的任一旧版本并排，两个窗格一起移动，或放在同一条分割线下。`分屏` 要求两张图片的宽高比一致。 版本列表中的 `将…设为当前版本` 会把旧版本作为新版本重新置顶，`保留` 之后提示中的 `撤销` 也是如此；不会删除任何内容。
 
 ![加了文字的图片与旧版本，在同一条分割线下](docs/images/before-after.jpg)
 
@@ -379,7 +378,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 | **修饰** | 用画笔修复斑点、不均色调和粗糙皮肤，无需模型：色调与纹理分开处理。 |
 | **Outpaint** | 任意一侧增加画面，每侧最多 1024 px，总边长最多 4096 px。 |
 | **img2img** | 按提示词重画整张图。约 0.4 保留原图而改变光线和色彩，约 0.75 重新绘制场景。 |
-| **更改** | 用平常的话（`make it night`）告诉编辑模型要改什么：FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1、Qwen-Image-Edit 或 FLUX.1 Kontext。提示词中还可以引用两张图，可以让人物穿上一张图中的衣服、摆出另一张图中的姿势，也可以画出角色设定图：四个方向、摊开的服装、主要颜色。 |
+| **更改** | 用平常的话（`make it night`）告诉编辑模型要改什么：FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1、MiniMax H3 Image、Qwen-Image-Edit 或 FLUX.1 Kontext。提示词中还可以引用两张图，可以让人物穿上一张图中的衣服、摆出另一张图中的姿势，也可以画出角色设定图：四个方向、摊开的服装、主要颜色。 |
 | **重新打光** | 在球面上设置最多三个光源，或手绘光线，立即可见；再由编辑模型或 IC-Light 使其自然。 |
 | **上色** | 用 DDColor 给黑白照片上色。线稿可用几笔颜色填充（无需模型），或由编辑模型参照另一张图片上色。 |
 | **调整** | 不用模型的色彩、影调和锐度，见[下文](#调整)。 |
@@ -451,7 +450,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
 | MiniMax H3 | `diffusion_models` 中的 `minimax_h3_...` | 文本编码器 `qwen3vl_32b_minimax...`；VAE `minimax_h3_video_vae...` 和 `minimax_h3_audio_vae...` | 带声音；可指定首帧和尾帧；20 步，用 turbo LoRA 时 8 步（文件名含 `minimax_h3` 和 `turbo`，放在 `loras` 或 `diffusion_models`） |
-| Wan 2.1 文生视频（1.3B、14B） | `diffusion_models` 中的 `wan2.1_t2v_...` | `umt5_xxl...`；`wan_2.1_vae` | 仅由文字生成；每秒 16 帧；30 步，CFG 6；开启 `EasyCache` 会跳过变化很小的步骤：1.3B 在默认阈值 0.1 下快 1.6 倍 |
+| Wan 2.1 文生视频（1.3B、14B） | `diffusion_models` 中的 `wan2.1_t2v_...` | `umt5_xxl...`；`wan_2.1_vae` | 仅由文字生成；每秒 16 帧；30 步，CFG 6；开启 `EasyCache` 会跳过变化很小的步骤：1.3B 在默认阈值 0.1 下速度约为原来的 1.6 倍 |
 | Wan 2.1 图生视频（14B，480p 或 720p） | `diffusion_models` 中的 `wan2.1_i2v_...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 由首帧图片生成；每秒 16 帧；20 步，CFG 5，配合 lightx2v 的 i2v LoRA（文件名含 `lightx2v` 和 `i2v`）为 6 步、CFG 1；带 `Voice` 的用法见下文 |
 | Wan 2.1 FLF2V（14B，720p） | `diffusion_models` 中的 `wan2.1_flf2v_...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 从首帧图片到尾帧图片，也可经过关键帧；每秒 16 帧；20 步，CFG 3 |
 | Wan VACE 2.1（14B、1.3B） | `diffusion_models` 中的 `wan2.1_vace_14B...` 或 `wan2.1_vace_1.3B...`，也可用 GGUF | `umt5_xxl...`；`wan_2.1_vae` | 由文字、首帧、尾帧或首尾帧生成，可加`参考图`（视频里的人或物；1.3B 几乎不会遵循），或跟随另一段视频（`要跟随的视频`）：取其姿势、深度或轮廓，视频本身已是这类画面时可原样使用；姿势和深度需要 ControlNet 预处理器文件；每秒 16 帧；20 步，CFG 5；14B 配合 Wan 2.1 的 lightx2v 文生视频 LoRA 为 6 步 |
@@ -488,20 +487,20 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 | ACE-Step 1.5 | `diffusion_models` 中的 `acestep_v1.5_...` | `text_encoders` 中的 `qwen_0.6b_ace15` 和 `qwen_1.7b_ace15`（或 `_4b_`）；`vae` 中的 `ace_1.5_vae`；`checkpoints` 中的 `ace_step_1.5_..._aio` 已全部包含，无需其他文件 | 带歌词或纯音乐的歌曲，10 到 240 秒；速度、调性、拍号和语言；8 步 |
 | ACE Music V1 Flash | `checkpoints` 中的 `ace_music_v1_flash_...`，文本编码器和 VAE 在其中 | 无 | 带歌词或纯音乐的歌曲，最长 10 分钟，48 kHz 立体声；模型根据风格描述自行决定速度、调性和语言（可在描述中写明），先写乐谱再生成音乐；长度是上限，歌曲可能提前结束；15 步 |
 | MiniMax Music 3 | `diffusion_models` 中的 `minimax_music3_dit...` | `text_encoders` 中的 `minimax_music3_text_encoder...`；`vae` 中的 `minimax_music3_dav...` | 带歌词或纯音乐的歌曲，最长 5 分钟，44.1 kHz 立体声；速度、调性和语言写在风格里；歌曲可能提前结束；30 步，CFG 1.7；生成用时略短于歌曲本身的长度，占用 15 GB 显存 |
-| YuE2（3B） | `checkpoints` 中的 `yue2_3b...`，全部在其中 | 无 | 最长 6 分钟的歌曲，48 kHz 立体声，英文和中文效果最好；它总会唱，没有歌词时会自己编；先写乐谱；歌曲可能提前结束；32 步；不可商用；一分钟音乐用 13 至 32 秒，占用 8 GB 显存 |
+| YuE2（3B） | `checkpoints` 中的 `yue2_3b...`，全部在其中 | 无 | 最长 6 分钟的歌曲，48 kHz 立体声，为英文和中文设计，其他语言也能唱（俄语试过一首，声音干净）；它总会唱，没有歌词时会自己编；先写乐谱；歌曲可能提前结束；32 步；不可商用；一分钟音乐用 13 至 32 秒，占用 8 GB 显存 |
 | VoxCPM2 | `voxcpm` 中的四个文件，5 GB；在 `设置` › `可选模型` › `音频` 或音频页下载 | 无 | 语音，48 kHz，长度随文字；10 步，CFG 2 |
 | Supertonic 3 | `speech` 中的文件，0.4 GB；同样下载 | 无 | 语音，44.1 kHz，十个现成声音，在处理器上运行；8 步 |
 | OmniVoice | `speech` 中的文件，3 GB；同样下载 | 无 | 语音，24 kHz，600 多种语言；权重不可用于商业用途；32 步 |
 | Qwen3-TTS 1.7B，现成声音 | `speech` 中的文件，4.2 GB；同样下载 | 无 | 语音，24 kHz，10 种语言，九个声音，可用文字说明怎么说 |
 | Qwen3-TTS 1.7B，样本声音 | `speech` 中的文件，4.2 GB；同样下载 | 无 | 语音，24 kHz，10 种语言 |
 | MOSS-SoundEffect v2 | `speech` 中的一个文件，4 GB；同样下载 | 无 | 由英文或中文文字生成声音，1 到 30 秒，48 kHz；50 步 |
-| KittenTTS 2 Mini、GigaEdge、Kokoro 82M、PocketTTS | `speech` 中的一个文件，0.3 到 1 GB；同样下载 | 无 | 语音，24 kHz，现成声音：依次为 16 种语言、俄语、7 种语言、英语 |
+| KittenTTS 2 Mini、GigaEdge、Kokoro 82M、PocketTTS | `speech` 中的一个文件，0.3 到 1 GB；同样下载 | 无 | 语音，24 kHz，现成声音：KittenTTS 2 Mini 支持 15 种语言，GigaEdge 支持俄语，Kokoro 82M 支持 7 种语言，PocketTTS 支持英语 |
 | Ming 3.0 TTS、Zonos 3 Mini、CosyVoice 3、Chatterbox、VibeVoice 1.5B、dots.tts、IndexTTS 2.5 | `speech` 中的一到三个文件，1.2 到 3.5 GB；同样下载 | 无 | 用样本的声音朗读；Ming 还能用文字描述的声音，dots.tts 还能自己选声音；IndexTTS 使用 bilibili 自己的许可 |
 | MOSS-TTS-Local v1.5 | `speech` 中的一个文件，7.5 GB；同样下载 | 无 | 17 种语言的语音，包括俄语，48 kHz，用样本的声音或模型自己选的声音 |
 | Higgs Audio v3、Fish Audio S2 Pro、Kitten TTS 2、Voxtral TTS、Breeze TTS 2 | `speech` 中的一个文件，3.3 到 6.3 GB；同样下载 | 无 | 用样本的声音朗读，前三个支持俄语；Kitten 还有 92 个现成声音，Voxtral 只有自带的 20 个，Breeze 还能用文字描述的声音。权重不可用于商业用途，Kitten 除外：年收入低于一百万美元时免费 |
 
 - `语音` 把文字读出来。VoxCPM2 会 30 种语言：用你描述的声音（`an old man, warm and slow`）、录音中的声音（`声音样本`，取前 30 秒），或模型按种子选的声音。长文字分段朗读，声音不变。模型没读完的句子会单独重读，仍未读完时会指出。Supertonic 3 会 31 种语言，不含中文，使用现成声音，不占用显卡。OmniVoice 按性别、年龄、音高和口音选声音，或用不超过 30 秒的样本，样本中的话需要告诉它（`识别所说内容` 可以代劳，与字幕用同一个下载）；Qwen3-TTS 知道这些话时模仿得更像。在这里生成的样本，其文字已经知道。
-- OmniVoice、Qwen3-TTS 和最后三行的引擎在自己的进程中运行，使用各自文件夹中的软件包；显卡要用于别的事情时该进程就会结束。最后三行基于 [audio.cpp](https://github.com/0xShug0/audio.cpp)，40 MB，随其中第一个一起下载：可用于任何支持 Vulkan 的显卡，Apple 显卡用 Metal。
+- OmniVoice、Qwen3-TTS 以及表中从 MOSS-SoundEffect v2 起往下的模型在自己的进程中运行，使用各自文件夹中的软件包；显卡要用于别的事情时该进程就会结束。从 MOSS-SoundEffect v2 起往下的模型基于 [audio.cpp](https://github.com/0xShug0/audio.cpp)，40 MB，随其中第一个一起下载：可用于任何支持 Vulkan 的显卡，Apple 显卡用 Metal。
 - 文字下方列出引擎适用的语言，也就是试听效果好的那些。引擎不认识的文字会被拒绝并说明原因。需要指明语言的引擎有 `语言` 一项；`根据文本` 会自动判断。
 - 写明想要的声音，歌曲则写歌词；然后是时长和种子，ACE-Step 还有速度、每小节拍数、调和语言。
 - 声音排成一行行，带播放器和波形，最新的在上，保存为 `.flac`。`添加音频文件` 加入你自己的文件，最大 256 MB。`生成方式` 显示模型、文字、速度和调性，并可 `使用其提示词和设置` 或 `复制全部元数据`。
@@ -531,9 +530,9 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 
 ![X/Y/Z plot：同一种子，每格对应轴上的位置](docs/images/compare.jpg)
 
-每张图的种子和设置都相同，只因在一个、两个或三个轴上的位置而不同：加到提示词的文字、Prompt S/R、逐个使用某分类的样式、依次去掉样式、表情、CFG、步数、采样器、调度器、种子、LoRA 的权重或分块、采样选项。
+每张图的设置都相同，只因在一个、两个或三个轴上的位置而不同；除非种子本身是轴，否则种子也相同：加到提示词的文字、Prompt S/R、逐个使用某分类的样式、依次去掉样式、表情、CFG、步数、采样器、调度器、种子、LoRA 的权重或分块、采样选项。
 
-- 数字可用 A1111 的范围写法（`3-9 (+2)`、`3-9 [4]`）、粘贴的列表，或带步长的 `从` 和 `截止`。`同时加入未更改的原图` 加入一张不变的图。
+- 数字可用 A1111 的范围写法（`3-9 (+2)`、`3-9 [4]`）、粘贴的列表，或 `起始值`、`终止值` 和 `步长`。`同时加入未更改的原图` 加入一张不变的图。
 - 生成前就能看到表格、图片数量和大致时间。
 - `全部缩放` 或在格子上按 `Ctrl` 加滚轮，让所有图片在同一位置放大；拖动时一起移动。
 - `A` 把格子的设置放进表单。表格可以换种子重做，中断的可以补完，任何一张都能带标题存为一张 PNG。
@@ -564,7 +563,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 - **Civitai**：输入文字或粘贴链接；基础模型、类型、时间段、作者、标签。未开启 `成人模型` 时隐藏成人模型和预览。模型页有版本、文件、触发词和示例；`使用这些设置` 填好表单。
 - **Hugging Face**：输入文字或 `owner/name`；列出模型的文件，每个放进对应的文件夹，并用 sha256 校验。
 - 此处无法组装的系列，会在 `可用，…` 的位置显示 `无法在此运行`，但仍可下载。对于分部件加载的模型，页面会写明需要的文本编码器和 VAE。下载后会读取文件头：属于其他类型的文件会放到对应类型的文件夹，无法运行的会在 `下载` 中注明。
-- **下载** 依次进入你的模型文件夹。中断的下载在你再次请求该文件时会从原处继续，重启后也可以，前提是最后能校验整个文件。未通过 Civitai 扫描的文件会标出。在这里用不上的语言模型会直接说明。
+- **下载** 同时进行两个，存入你的模型文件夹。中断的下载在你再次请求该文件时会从原处继续，重启后也可以，前提是最后能校验整个文件。未通过 Civitai 扫描的文件会标出。在这里用不上的语言模型会直接说明。
 - **更新**：只有在你按下 `检查新版本` 时，才会把文件哈希发送到 Civitai。
 - **密钥**：部分下载和发帖需要。在页面上粘贴，或在环境中设置 `CIVITAI_API_KEY` 和 `HF_TOKEN`；页面上粘贴的优先。密钥只通过 https 发送给它所属的网站；引擎和附加组件得不到它。
 - **发帖**：工作区菜单中的 `将帖子草稿上传到 Civitai…`。正式发布仍在 Civitai 网站上进行。
@@ -572,9 +571,9 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 ## 合并
 
 - **模型融合**：`加权求和` 或 `差值相加`，可用一个比例、各部分分别的比例（`按块`）或逐块比例；文本编码器单独设置；可烘焙 LoRA。写入前会说明新文件的架构、精度和大小。
-- **烘焙 LoRA**：把 LoRA 永久写进一个大模型。
+- **烘焙 LoRA**：生成一个并入了 LoRA 的新大模型，原文件保持不变。
 - **提取 LoRA**：训练后的大模型与训练前的差，rank 为 4 到 256。
-- **同一种子对比** 并排显示第一个模型、合并结果和第二个模型，或不同比例的结果，不写入任何文件。 整行是一个批次。
+- **同一种子对比** 并排显示第一个模型、合并结果和第二个模型，或不同比例的结果，不保存合并后的模型文件。整行是一个批次。
 
 文件写入来源模型旁的 `NyxDiffusion` 文件夹，并附上制作说明；不会覆盖任何文件。不同种类的大模型不能合并，分部件加载的模型（Anima、FLUX.2 klein、Z-Image）也不能。v-prediction 大模型可以与没有此标记的大模型合并，但程序会提醒：图片通常会发灰或损坏。
 
@@ -593,7 +592,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 - **声音**：默认关闭；可调音量，每个事件单独开关。
 - **更新**（在应用中）：是否检查新版本，以及当前版本的新内容。
 - **存储**：各类文件占用的空间、保存位置、用于整个图库的`移动到其他文件夹…`、`使用其他图库…`，以及用于程序可自行重新生成内容的`全部清除…`：图片的缩小副本、临时文件、字体样例。
-- **网络连接**：程序所有下载使用的代理：系统代理、自定义地址或不使用代理（GGUF 加载器和附加组件只使用系统代理）；`检查连接` 会说明是否可用。
+- **网络连接**：程序所有下载使用的代理：系统代理、自定义地址或不使用代理（GGUF 加载器、Turbo 和附加组件只使用系统代理）；`检查连接` 会说明是否可用。
 - **诊断**：程序的运行环境、`报告问题…` 和日志。
 
 ### 主题
@@ -646,7 +645,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 ## 限制
 
 - 这里不能编辑样式包。
-- 参考图：没有风格参考；单独参考面部仅限 FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1 和 Krea 2；Z-Image、FLUX.1、Chroma、Qwen-Image 和 MOSS-Image 除 ControlNet 外不支持，ERNIE-Image 则完全不支持；MiniMax H3 Image 不支持姿势，用它或 Chroma 扩展画面时接缝明显；Krea 2 使用姿势时不能同时使用区域和其他参考图；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
+- 参考图：没有风格参考；单独参考面部仅限 FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1、MiniMax H3 Image 和 Krea 2；Z-Image、FLUX.1、Chroma、Qwen-Image 和 MOSS-Image 除 ControlNet 外不支持，ERNIE-Image 则完全不支持；MiniMax H3 Image 不支持姿势，用它或 Chroma 扩展画面时接缝明显；Krea 2 使用姿势时不能同时使用区域和其他参考图；Anima 只支持公开发布的深度（28 个块）的模型。从 Anima 继续训练、块数不同的模型不提供任何参考方式。
 - 不组装以下模型：FLUX.1 的 Fill、Canny、Depth 和 Redux、Qwen-Image-Layered。它们不会被列出。FLUX.2 dev 作为其他系列的模型列出：需要自己选择文本编码器，而且没有实际运行过。
 - 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V、VACE（不能重绘视频的局部））、Wan 2.2 14B、5B 和 S2V、Wan Animate 2、SCAIL-2、HunyuanVideo 1.5、LTX-Video 0.9.x、LTX-2.3 以及 LTX-2.5 distilled；不支持 LTX-2（19B）、完整版 LTX-2.5（dev）、初代 HunyuanVideo、Wan Fun 和 AnimateDiff。视频放大仅支持 SeedVR2 和 RelayVSR。
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
@@ -665,10 +664,10 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 | 模型架上缺少某个 LoRA | 它是为与当前大模型不同的底模制作的：去末尾的折叠列表中找，或设定大模型的系列 |
 | 某种参考方式没有提供 | 模型无法跟随它，或者所需的文件不在磁盘上：见 [docs/REFERENCES.md](docs/REFERENCES.md) |
 | 某个采样选项没有提供 | 模型或请求无法接受它：FreeU、SAG 和 PAG 需要 UNet 模型，SAG 和 PAG 不能与分区同用 |
-| 大图视图中 `分屏` 是灰色的 | 两个版本的形状不同，例如 Outpaint 之后：它们会并排显示 |
+| 大图视图中 `分屏` 是灰色的 | 两个版本的宽高比不同，例如 Outpaint 之后：它们会并排显示 |
 | Civitai：下载或草稿帖被拒绝 | 需要 API 密钥：在模型库页粘贴一个 |
 | 任务提示缺少文本编码器或 VAE | 分部件加载的模型需要两者都在旁边：见 [模型](#模型) 下的表格 |
-| 使用代理时下载失败 | 程序会使用 Windows 的代理，以及变量 `HTTPS_PROXY`、`HTTP_PROXY`、`ALL_PROXY`、`NO_PROXY`。也可在设置 › `网络连接` 中另行填写，`检查连接` 会说明问题所在。不读取安装脚本（PAC），请手动填写地址。首次安装无法联网时，启动页面会直接询问代理：在那里填写后点击 `重新开始`。GGUF 加载器和附加组件只使用系统代理 |
+| 使用代理时下载失败 | 程序会使用 Windows 的代理，以及变量 `HTTPS_PROXY`、`HTTP_PROXY`、`ALL_PROXY`、`NO_PROXY`。也可在设置 › `网络连接` 中另行填写，`检查连接` 会说明问题所在。不读取安装脚本（PAC），请手动填写地址。首次安装无法联网时，启动页面会直接询问代理：在那里填写后点击 `重新开始`。GGUF 加载器、Turbo 和附加组件只使用系统代理 |
 | 其他问题 | `报告问题…`：在设置 › `诊断`、Ctrl+K、失败任务旁和托盘中。它会显示将要发送的内容（不含密钥），并打开 GitHub |
 
 ## 开发者文档

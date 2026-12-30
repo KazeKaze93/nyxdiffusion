@@ -62,7 +62,7 @@ class Served(Both):
         self.fail("nyxd-serve did not start again")
 
 
-ASK = {"pictures": 1, "versions": 0, "used": 0, "voiced": 0, "picked": 0, "busy": 0, "forever": False, "version": None}
+ASK = {"pictures": 1, "versions": 0, "used": 0, "voiced": 0, "picked": 0, "busy": 0, "forever": False, "lost": False, "version": None}
 
 
 class DeletingTest(Served):
@@ -437,6 +437,43 @@ class PicturesTest(Served):
                 self.assertEqual((answer["deleted"], answer["binned"], os.path.exists(self.bin)), ([one], False, False))
                 self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]})[0], 200)
                 os.environ.pop(env)
+
+    def test_nothing_goes_without_a_word_when_undo_has_no_copy(self):
+        """[LIB-049] With no bin and no room for the copies of Undo either, the page had promised that only
+        Undo brings it back, and the files went for good."""
+        ids = self.build()
+        os.environ.pop("NYXD_BIN")
+        os.environ["NYXD_NO_BIN"] = "1"
+        self.addCleanup(os.environ.pop, "NYXD_NO_BIN", None)
+        self.start()
+        tmp = os.path.join(self.server_folder, "tmp")
+        os.makedirs(tmp, exist_ok=True)
+        with open(os.path.join(tmp, "deleted"), "w"):
+            pass  # a file in the way of the folder: no copy can be laid there
+        one = ids["plain"].pop()
+        before = self.files(one)
+        self.assertEqual(self.ask("/library/delete", {"ids": [one], "sure": True, "forever": True}), (200, {"ask": dict(ASK, forever=True, lost=True)}))
+        self.assertEqual((self.files(one), self.found()["total"] > 0), (before, True))
+        self.assertTrue(self.ask("/library/delete", {"id": ids["mesh"], "sure": True, "forever": True})[1]["ask"]["lost"])
+        self.assertTrue(os.path.exists(self.image(ids["mesh"] + ".glb")))
+        answer = self.ask("/library/delete", {"ids": [one], "sure": True, "forever": True, "lost": True})[1]
+        self.assertEqual((answer["deleted"], answer["binned"], answer["undo"], self.files(one)), ([one], False, "", []))
+
+    def test_a_part_without_copies_leaves_the_undo_of_the_parts_before(self):
+        """[LIB-050] A second part whose copies could not be made took the first part's away with it, and went itself."""
+        first, second = self.build()["plain"][:2]
+        self.start()
+        undo = self.ask("/library/delete", {"ids": [first], "sure": True})[1]["undo"]
+        folder = os.path.join(self.server_folder, "tmp", "deleted", undo)
+        kept = sorted(os.listdir(folder))
+        blocked = sorted(self.files(second))[-1]
+        os.makedirs(os.path.join(folder, blocked))
+        there = self.files(second)
+        self.assertEqual(self.ask("/library/delete", {"ids": [second], "sure": True, "undo": undo})[0], 500)
+        self.assertEqual(self.files(second), there)  # one Undo is offered for all: what it could not bring back stays
+        self.assertEqual(sorted(os.listdir(folder)), sorted(kept + [blocked]))
+        os.rmdir(os.path.join(folder, blocked))
+        self.assertEqual(self.ask("/library/restore", {"undo": undo})[1]["restored"], [first])
 
     def test_many_a_part_at_a_time_are_counted_together(self):
         """[LIB-043] Each part fitted the bin alone, and the first were thrown out of it for good."""

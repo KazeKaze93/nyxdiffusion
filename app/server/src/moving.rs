@@ -896,6 +896,9 @@ pub fn choose(root: &Path, folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Opened, it would keep this version from starting, with no page to go back from.
+const NEWER: &str = "That library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed.";
+
 /// Another library opened in place of the one in use, which stays as it is and is offered again.
 /// Without `sure` nothing is changed: only the folder of it is told, or why it cannot be opened.
 pub fn open(root: &Path, folder: &Path, sure: bool) -> Result<PathBuf, String> {
@@ -909,6 +912,9 @@ pub fn open(root: &Path, folder: &Path, sure: bool) -> Result<PathBuf, String> {
     }
     if on_network(&to) {
         return Err("The library cannot be kept on another computer or a network drive: its database may be damaged there.".into());
+    }
+    if crate::library::is_newer(&to) {
+        return Err(NEWER.into());
     }
     if !sure {
         return Ok(to);

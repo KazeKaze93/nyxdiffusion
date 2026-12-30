@@ -56,17 +56,22 @@ pub fn id_ok(id: &str) -> bool {
     id.len() == 36 && id.chars().enumerate().all(|(at, c)| if [8, 13, 18, 23].contains(&at) { c == '-' } else { c.is_ascii_hexdigit() })
 }
 
-/// The picture (or the answer) at an address, up to `most` bytes, `wait` for its start and as long for the rest.
+/// The picture (or the answer) at an address, up to `most` bytes, `wait` for its start and for each piece of the rest.
 pub(crate) async fn fetch(url: String, site: &Site, most: usize, wait: std::time::Duration) -> Done<Vec<u8>> {
     let answer = civitai::open_at(url, None, site, wait, 0).await?;
-    let data = tokio::time::timeout(wait, Limited::new(answer.into_body(), most).collect())
-        .await
-        .map_err(|_| unreachable_at(&site.name, "timed out"))?
-        .map_err(|error| match error.downcast_ref::<http_body_util::LengthLimitError>() {
+    let mut body = Limited::new(answer.into_body(), most);
+    let mut data = Vec::new();
+    // The wait is for each piece: a large one over a slow way comes in as long as it comes.
+    while let Some(piece) = tokio::time::timeout(wait, body.frame()).await.map_err(|_| unreachable_at(&site.name, "timed out"))? {
+        let piece = piece.map_err(|error| match error.downcast_ref::<http_body_util::LengthLimitError>() {
             Some(_) => Trouble::Bad("That picture is too large to keep.".into()),
             None => unreachable_at(&site.name, error),
         })?;
-    Ok(data.to_bytes().to_vec())
+        if let Some(piece) = piece.data_ref() {
+            data.extend_from_slice(piece);
+        }
+    }
+    Ok(data)
 }
 
 async fn fetch_json(url: String) -> Done<Value> {
@@ -258,6 +263,34 @@ mod tests {
                              (b"RIFF\0\0\0\0WEBPVP8 ", Some("image/webp")), (b"RIFF\0\0\0\0WAVE", None), (b"<svg onload=1>", None), (b"<html>", None), (b"", None)] {
             assert_eq!(kind_of(data), kind, "{data:?}");
         }
+    }
+
+    /// [MODEL-226] The wait is for each piece: what keeps coming comes in whole, what stops is given up.
+    #[tokio::test]
+    async fn a_large_one_over_a_slow_way_comes_in_whole() {
+        use std::time::Duration;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = format!("http://{}/clip", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            // The second one stops after its first piece.
+            for pieces in [8, 1] {
+                let (mut line, _) = listener.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let _ = line.read(&mut [0; 4096]).await;
+                    line.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\n").await.unwrap();
+                    for _ in 0..pieces {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                        line.write_all(b"x").await.unwrap();
+                        line.flush().await.unwrap();
+                    }
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                });
+            }
+        });
+        let wait = Duration::from_millis(800);
+        assert_eq!(fetch(at.clone(), &site(false), 100, wait).await.ok(), Some(vec![b'x'; 8]));
+        assert!(fetch(at, &site(false), 100, wait).await.is_err());
     }
 
     #[test]

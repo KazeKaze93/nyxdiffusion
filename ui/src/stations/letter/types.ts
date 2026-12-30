@@ -235,6 +235,8 @@ export interface ComicPageEntry {
   project: string
   number: number
   mtime: number
+  /** Which copy of the page it is: the same after a move, another after a save. */
+  stands?: string
 }
 
 /** A page opened from a file: saved by the editor, or a page of a spec. */

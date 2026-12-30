@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, speech_apart, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -465,6 +465,7 @@ class Works(object):
         # The sampling options of the add-ons that are on, loaded now and whenever one is switched.
         self.addons.changed.append(self.load_addon_sampling)
         self.stopped_addons = self._leave_out_the_broken()
+        self.started_as = os.urandom(8).hex()  # this start of the engine, for a page that says a thing of it once
         self.load_addon_sampling()
         self._left_out = ""
         adjust.use_luts(self.luts)
@@ -667,7 +668,7 @@ class Works(object):
             return {}
         by_path = {}
         for entry in entries:
-            mine = self.model_notes.find("checkpoints", entry["file"], entry.get("sha256") or "")
+            mine = self.model_notes.find("checkpoints", entry["file"], entry.get("sha256") or "", entry.get("size") or 0)
             # Of one name in two folders the first is the one that is loaded.
             by_path.setdefault(entry["file"].replace("\\", "/").lower(), (entry, mine))
         if not by_path:
@@ -1665,7 +1666,7 @@ class Works(object):
     def _make_sheet(self, job, request, on_image):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None
         """The pictures of a sheet, a sheet like a picture or a sheet with axes."""
-        told = dict((key, request[key]) for key in ("gone", "alike", "other") if request.get(key))
+        told = dict((key, request[key]) for key in ("gone", "alike", "other", "lost", "without") if request.get(key))
         if told:
             job.notes.update(told)
             request = dict((key, value) for key, value in request.items() if key not in told)
@@ -2365,6 +2366,7 @@ class Works(object):
                      "fixAddons": self.fix_addons_table(),
                      # The add-ons this start left out, as the last one ended while loading them.
                      "stoppedAddons": self.stopped_addons,
+                     "startedAs": self.started_as,
                      # The wildcard lists for __name__ in the words, by name with their number of
                      # entries, and the folder the user puts their own .txt lists in.
                      "wildcards": {"folder": self.wildcard_folder,
@@ -2439,6 +2441,7 @@ class Works(object):
             if here is None and self.host.models():
                 request["gone"] = recipes.model_file(wanted)  # made with the one in use, which the job's notes say
             request.update(checkpoint_names.said(wanted, meant))
+            request.update(self._goes_without(base["params"], request))
         else:
             request, why = self._request_of(body.get("request"))
             if why:
@@ -2459,6 +2462,21 @@ class Works(object):
         request["sheet"] = uuid.uuid4().hex
         return 200, {"job": self.queue.submit("like" if like is not None else "sheet", request, count),
                      "sheet": request["sheet"]}
+
+    def _goes_without(self, params, request):
+        # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
+        """What a picture was made with and the request like it goes without, for the job's notes: "lost",
+        a reference or a ControlNet picture deleted since; "without", its VAE and its second checkpoint by name."""
+        told = {}  # type: Dict[str, Any]
+        cards = [pick.get(name) for key, name in (("refs", "id"), ("controls", "ref")) for pick in params.get(key) or [] if isinstance(pick, dict)]
+        if any(card and self.references.path(card) is None for card in cards):
+            told["lost"] = True
+        gone = [str(params["vae"])] if params.get("vae") and not request.get("vae") else []
+        gone += [str(params[key]["model"]) for key in ("mix", "switch")
+                 if isinstance(params.get(key), dict) and params[key].get("model") and not request.get(key)]
+        if gone:
+            told["without"] = [recipes.model_file(name) for name in gone]
+        return told
 
     def _request_of(self, given, remember=True):
         # type: (Any, bool) -> Tuple[Dict[str, Any], str]
@@ -2656,7 +2674,7 @@ class Works(object):
         use = recipes.model_use(self.library.records()).get(kind) if kind in ("checkpoints", "loras") else None
         found = []
         for entry in self._models_shown(kind, str(query.get("q") or "")):
-            entry = dict(entry, mine=self.model_notes.find(kind, entry["file"], entry.get("sha256") or ""))
+            entry = dict(entry, mine=self.model_notes.find(kind, entry["file"], entry.get("sha256") or "", entry.get("size") or 0))
             if use is not None:
                 key = recipes.lora_key(entry["name"]) if kind == "loras" else recipes.model_file(entry["file"]).lower()
                 entry["use"] = dict(use.get(key) or {"used": 0, "picked": 0, "last": 0})
@@ -2683,7 +2701,7 @@ class Works(object):
         if entry is None:
             return 404, {"error": "There is no such model here."}
         note = self.model_notes.change(kind, file, dict((field, body[field]) for field in model_notes.FIELDS if field in body),
-                                       entry.get("sha256") or "")
+                                       entry.get("sha256") or "", entry.get("size") or 0)
         return 200, {"kind": kind, "file": file, "mine": note}
 
     # ------------------------------------------------------------ Civitai
@@ -2939,7 +2957,8 @@ class Works(object):
         words and its cards when the picture has them apart, else its whole prompt; its
         settings and its seed; and how it was finished, when it was."""
         body = body or {}
-        record = self.library.get(str(body.get("id") or ""))
+        shown = str(body.get("id") or "")
+        record = self.library.get(shown)
         if record is not None and record.get("kind", "draft") != "draft":
             record = self.library.get(record.get("parent") or "")
         if record is None:
@@ -2960,7 +2979,7 @@ class Works(object):
         if params.get("model") and not certain:
             # As written: it is said when the recipe is used.
             recipe["request"]["model"] = checkpoint_names.with_hash(str(params["model"]), str(params.get(checkpoint_names.HASH) or ""))
-        final = self.library.final_of(record["id"])
+        final = self.library.finished_as(shown, record["id"])
         if final is not None:
             recipe["finish"] = self.clean_finish(final["params"].get("finish"))
         # The grade of its newest version without lettering, when Adjust made that one.
@@ -4297,10 +4316,11 @@ class Works(object):
 
     def answer_words(self, body):
         """What is said in a sound or a film of the library, body {"id"}: {"text", "language",
-        "lines": [{"from", "to", "text"}]}, the lines as subtitles (subtitles.py), in its seconds."""
+        "lines": [{"from", "to", "text"}]}, the lines as subtitles (subtitles.py), in its seconds.
+        "upTo": the seconds listened to, of one that is longer."""
         if not self.host.hears_words():
             return 400, {"error": "Nothing here can write down speech: install it in Settings › Optional models › Audio."}
-        path = self._voice_of(str((body or {}).get("id") or ""))[0]
+        path, seconds = self._voice_of(str((body or {}).get("id") or ""))
         if path is None:
             return 400, {"error": "This video has no sound, or it is no longer in the library."}
         try:
@@ -4310,7 +4330,10 @@ class Works(object):
         found = subtitles.lines(heard["text"], heard["words"])
         if not found:
             return 400, {"error": "Nothing is said in this sound."}
-        return 200, {"text": " ".join(heard["text"].split()), "language": heard["language"], "lines": found}
+        answer = {"text": " ".join(heard["text"].split()), "language": heard["language"], "lines": found}
+        if seconds > speech_apart.HEARS:
+            answer["upTo"] = speech_apart.HEARS
+        return 200, answer
 
     def _run_audio(self, job):
         # type: (Job) -> None

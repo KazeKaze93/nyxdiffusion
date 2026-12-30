@@ -137,11 +137,11 @@ function Hint({ step, inline }: { step: Step; inline: boolean }) {
   } else if (step === 'prompt') {
     title = t('Describe the picture')
     text = !example ? t('Change the words as you like, then go on.') : t('Type your own words in the prompt, or press the example to put it in.')
-    next = { label: t('Next'), run: toGenerate, off: !words }
+    next = { label: t('Next step'), run: toGenerate, off: !words }
   } else if (step === 'generate') {
     title = t('Generate the picture')
     text = t('The settings suit the model already. Press “{0}”.', t('Generate {0}', '').trim())
-    if (there) next = { label: t('Next'), run: toSave }
+    if (there) next = { label: t('Next step'), run: toSave }
   } else if (step === 'making') {
     target = `[data-sheet="${tour.sheet}"] [data-tour-live]`
     title = t('The picture is being made')

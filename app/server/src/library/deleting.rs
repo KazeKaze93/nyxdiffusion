@@ -152,13 +152,14 @@ fn voiced_by(state: &State, ids: &HashSet<&String>) -> usize {
 }
 
 impl Library {
-    /// POST /library/delete {"id" or "ids", "alone", "look", "sure", "forever", "undo"}: films, sounds, 3D
+    /// POST /library/delete {"id" or "ids", "alone", "look", "sure", "forever", "lost", "undo"}: films, sounds, 3D
     /// models or pictures, each with the versions made of it; "alone": only the version asked for.
     ///
     /// What the user should know before is asked back once (`ask`; always with "look"), and done with "sure": how many
     /// `pictures`, their `versions`, the films and 3D models that `use` them, the sounds `voiced` by them, how many are `picked`, how
     /// many are `busy` (`in_use`: what the jobs that wait or run take) and stay; `forever`: the bin does
-    /// not take them, and they go for good only with "forever". The page sends many a part at a time,
+    /// not take them, and they go for good only with "forever"; `lost`: no copy for "Undo" can be laid
+    /// aside either, and then only with "lost" too. The page sends many a part at a time,
     /// with the "undo" of the first, so that all come back together. Those that could not be deleted are
     /// `failed`, each whole as it was, with the reason and its name.
     pub fn answer_delete(&self, body: &Map<String, Value>, in_use: &HashSet<String>) -> Result<(u16, Value), Trouble> {
@@ -197,9 +198,12 @@ impl Library {
         let picked = going.iter().filter(|whole| whole.picked).count();
         let several = going.len() + busy.len() > 1;
         let tell = said("look") || versions > 0 || used > 0 || voiced > 0 || going.len() >= MANY || (several && (picked > 0 || !busy.is_empty()));
-        if !going.is_empty() && ((tell && !said("sure")) || (!binned && !said("forever"))) {
+        let ask = |lost: bool| {
             let version = going[0].version.as_ref().filter(|_| !several && !alone);
-            return Ok((200, json!({"ask": {"pictures": going.len(), "versions": versions, "used": used, "voiced": voiced, "picked": picked, "busy": busy.len(), "forever": !binned, "version": version, "name": going[0].name, "seed": going[0].seed}})));
+            (200, json!({"ask": {"pictures": going.len(), "versions": versions, "used": used, "voiced": voiced, "picked": picked, "busy": busy.len(), "forever": !binned, "lost": lost, "version": version, "name": going[0].name, "seed": going[0].seed}}))
+        };
+        if !going.is_empty() && ((tell && !said("sure")) || (!binned && !said("forever"))) {
+            return Ok(ask(false));
         }
 
         // The first part of many begins what Undo brings back; the next ones add to it.
@@ -207,7 +211,11 @@ impl Library {
         let undo = before.map_or_else(token, str::to_string);
         let folder = aside_of(&self.folder, &undo).filter(|folder| before.is_none() || folder.is_dir());
         let kept = folder.as_ref().is_some_and(|folder| put_aside(&files, folder));
-        if !kept && folder.is_some() && before.is_some() {
+        // Neither the bin nor "Undo" would have them: nothing goes before that is said.
+        if !kept && !binned && !going.is_empty() && !said("lost") {
+            return Ok(ask(true));
+        }
+        if !kept && folder.is_some() && before.is_some() && !said("lost") {
             // The page offers to bring all of them back: a part it could not bring back does not go.
             return Ok(py::not_saved());
         }

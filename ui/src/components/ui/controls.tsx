@@ -621,12 +621,15 @@ export function SliderField({
 /** A switch with its label beside it. */
 export function SwitchField({
   label,
+  name,
   hint,
   checked,
   onChange,
   disabled,
 }: {
   label: string
+  /** What is read out in place of the label, where several switches on the page have one label. */
+  name?: string
   hint?: string
   checked: boolean
   onChange: (value: boolean) => void
@@ -635,7 +638,7 @@ export function SwitchField({
   return (
     <label className="flex cursor-pointer items-center justify-between gap-3 text-xs" title={hint}>
       <span className="text-muted-foreground">{label}</span>
-      <Switch checked={checked} onCheckedChange={onChange} disabled={disabled} />
+      <Switch aria-label={name} checked={checked} onCheckedChange={onChange} disabled={disabled} />
     </label>
   )
 }

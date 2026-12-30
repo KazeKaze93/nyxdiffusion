@@ -796,6 +796,8 @@ export interface Options {
   fixAddons?: FixAddonTool[]
   /** The add-ons this start left out and switched off: the last one ended while loading them. */
   stoppedAddons?: string[]
+  /** The start of the engine this is of: another after each. */
+  startedAs?: string
   /** The wildcard lists for __name__ in the words: their number of entries by name, and the
    * folder the user's own .txt lists go in. */
   wildcards?: { folder: string; lists: Record<string, number> }
@@ -942,6 +944,8 @@ export interface Handout {
   example: { width: number; height: number; size: number } | null
   /** The categories its words draw styles from at random: they stay in the packs here. */
   random?: string[]
+  /** Its wildcard lists, as they are written: their files stay here too. */
+  lists?: string[]
   token?: string
 }
 export type RecipePart = 'prompt' | 'styles' | 'model' | 'settings' | 'seed' | 'finish' | 'axes'
@@ -1470,8 +1474,8 @@ export interface Job {
   /** A card-pictures run's mean seconds per picture so far; 0 before the first. */
   each?: number
   cards?: CardRef[]
-  /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `skipped`: its pictures left out while they were made. */
-  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; moved?: boolean; loras_gone?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
+  /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `without`: a VAE or a second checkpoint of the picture that is not here; `skipped`: its pictures left out while they were made. */
+  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; without?: string[]; moved?: boolean; loras_gone?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
   /** The words it was asked for with, as written; '' when it has none. */

@@ -295,7 +295,7 @@ export function LightStation() {
     setTouched(next.off.length > 0 || JSON.stringify(next.set) !== JSON.stringify(START))
     setShown(null)
     setEditing((place) => Math.min(place, next.set.more?.length ?? 0))
-  }, { of: source })
+  }, { of: source, tool: 'light' })
   useUnkept(t('Relight has unsaved changes'), touched ? asking : variants.length || running ? `${jobId}:${shown ?? ''}` : '', { job: touched || variants.length || former ? null : jobId })
   useToolBar({
     seed: String(picture?.params.seed ?? ''),

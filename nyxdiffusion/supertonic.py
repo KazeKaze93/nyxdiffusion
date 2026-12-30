@@ -125,7 +125,7 @@ class Speaker(object):
         parts = [(readable(part, self.knows), pause) for part, pause in pieces(text, SHORT if re.search(r"[\u3040-\u30ff\uac00-\ud7af]", text) else PIECE)]
         parts = [(part, pause) for part, pause in parts if re.search(r"\w", part)]
         if not parts:
-            raise RuntimeError("%s does not know the letters of this text." % NAME)
+            raise RuntimeError("The engine %s does not know the letters of this text: choose another one." % NAME)
         waves = []  # type: List[Any]
         whole, done = float(sum(len(part) for part, _pause in parts)), 0
         for index, (part, pause) in enumerate(parts):

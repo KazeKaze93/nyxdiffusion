@@ -319,7 +319,7 @@ export function Canvas({ onOpenFile }: { onOpenFile: () => void }) {
 
   const compare = useCompare(resultVersion !== null, {
     base: {
-      label: t('Lines'),
+      label: t('Text lines'),
       hint: t('The image as it is, with the outlines to click (O)'),
       on: view === 'image',
       choose: () => setView('image'),
