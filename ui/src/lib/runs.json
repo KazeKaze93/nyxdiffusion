@@ -22,6 +22,7 @@
   {"name": "Wan 2.1 VACE", "family": "wan_vace", "civitai": [], "hub": "wan.*vace", "needs": {"text_encoders": ["umt5_xxl"], "vae": ["wan_2.1_vae"]}},
   {"name": "Wan Fun", "civitai": [], "hub": "wan.*-fun(-|$)"},
   {"name": "HuMo", "civitai": [], "hub": "(^|[/-])humo(-|$)"},
+  {"name": "SCAIL-2", "family": "scail2", "civitai": [], "hub": "(^|[/_-])scail[-_]?2(?!\\d)", "needs": {"text_encoders": ["umt5_xxl"], "vae": ["wan_2.1_vae"], "clip_vision": ["clip_vision_h"], "checkpoints": ["sam3.1"]}},
   {"name": "SCAIL", "civitai": [], "hub": "(^|[/-])scail(-|$)"},
   {"name": "Wan Animate 2", "family": "wan_animate2", "civitai": [], "hub": "wan.*animate-?v?2(?!\\d)", "needs": {"text_encoders": ["umt5_xxl"], "vae": ["wan_2.1_vae"]}},
   {"name": "Wan Animate", "civitai": [], "hub": "wan.*animate"},

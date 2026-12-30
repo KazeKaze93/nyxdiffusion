@@ -2405,6 +2405,81 @@
   ]
  },
  {
+  "id": "video-scail",
+  "name": "SCAIL-2",
+  "license": "MIT, Apache-2.0, SAM",
+  "memory": 16,
+  "ram": 32,
+  "facts": {
+   "architecture": "Wan 2.1 14B, SCAIL-2",
+   "sizes": [
+    "480 × 864",
+    "864 × 480",
+    "768 × 1344"
+   ],
+   "loras": "Wan 14B",
+   "card": "https://huggingface.co/zai-org/SCAIL-2"
+  },
+  "files": [
+   {
+    "repo": "Comfy-Org/SCAIL-2",
+    "rev": "fe3c728bc793ba21ca674688f822afb709ad44fb",
+    "path": "diffusion_models/wan2.1_14B_SCAIL_2_int8_convrot.safetensors",
+    "folder": "diffusion_models",
+    "size": 16654506256,
+    "sha256": "a2114c18a811243185f103765cd5004b61652141aa55a9016d3bdceebceb5ac0"
+   },
+   {
+    "repo": "Comfy-Org/SCAIL-2",
+    "rev": "fe3c728bc793ba21ca674688f822afb709ad44fb",
+    "path": "loras/wan2.1_SCAIL_2_DPO_lora_bf16.safetensors",
+    "folder": "loras",
+    "size": 1226936552,
+    "sha256": "b106522036f64e50f5f8ae3b808973515ff442cc2fac27b65d875eafb95b89e2"
+   },
+   {
+    "repo": "lightx2v/Wan2.1-I2V-14B-480P-StepDistill-CfgDistill-Lightx2v",
+    "rev": "9bedb7ceaf40d43b47d892382612ff157ca15c52",
+    "path": "loras/Wan21_I2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors",
+    "folder": "loras",
+    "size": 739472104,
+    "sha256": "8833bd4fd7c8eabebf0bc8ee5cfaf47f4f310ce116928a02c1adf8941dd4b0f1"
+   },
+   {
+    "repo": "Comfy-Org/sam3.1",
+    "rev": "7bb8374780a725b4353ed31f3a9395c9742b5621",
+    "path": "checkpoints/sam3.1_multiplex_fp16.safetensors",
+    "folder": "checkpoints",
+    "size": 1745546848,
+    "sha256": "9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03"
+   },
+   {
+    "repo": "Comfy-Org/Wan-2.1",
+    "rev": "ddc3310a3aea914622253a6ef0f14b114ef62f3d",
+    "path": "split_files/clip_vision/clip_vision_h.safetensors",
+    "folder": "clip_vision",
+    "size": 1264219396,
+    "sha256": "64a7ef761bfccbadbaa3da77366aac4185a6c58fa5de5f589b42a65bcc21f161"
+   },
+   {
+    "repo": "Comfy-Org/Wan-2.2",
+    "rev": "5df3a4a3ed0628002308022198249dbbbd045d09",
+    "path": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+    "folder": "text_encoders",
+    "size": 6735906897,
+    "sha256": "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68"
+   },
+   {
+    "repo": "Comfy-Org/Wan-2.2",
+    "rev": "5df3a4a3ed0628002308022198249dbbbd045d09",
+    "path": "split_files/vae/wan_2.1_vae.safetensors",
+    "folder": "vae",
+    "size": 253815318,
+    "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"
+   }
+  ]
+ },
+ {
   "id": "video-larger",
   "name": "RelayVSR x2",
   "license": "Apache-2.0",

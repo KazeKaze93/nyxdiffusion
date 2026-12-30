@@ -7055,11 +7055,23 @@
   "Who or what is in the video": "视频中的人或物",
   "Videos of 5 seconds without sound; one model file in place of the two of Wan 2.2. The licence does not cover the EU, the UK and South Korea.": "5 秒无声视频；模型只有一个文件，不像 Wan 2.2 需要两个。许可证不适用于欧盟、英国和韩国。",
   "A picture comes to life in 8 steps, without sound. The licence does not cover the EU, the UK and South Korea.": "8 步让图片动起来，无声。许可证不适用于欧盟、英国和韩国。",
-  "The two sets of Wan share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.": "两个 Wan 套件共用文本编码器和 VAE，两个 HunyuanVideo 套件也是如此：只需下载一次。",
   "Describe the scene, the movement and the camera in full sentences.": "用完整的句子描述场景、动作和镜头。",
   "Say what moves and how: the picture itself is seen already.": "说明什么在动、怎么动：图片本身模型已经看到。",
   "Video from a picture: HunyuanVideo 1.5": "图片生成视频：HunyuanVideo 1.5",
   "Video from words: HunyuanVideo 1.5": "文字生成视频：HunyuanVideo 1.5",
-  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, HunyuanVideo 1.5, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "此处支持：带声音的 MiniMax H3、Wan 2.1、Wan 2.2、HunyuanVideo 1.5、LTX-Video，以及带声音的 LTX-2.3 和 LTX-2.5。"
+  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, HunyuanVideo 1.5, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "此处支持：带声音的 MiniMax H3、Wan 2.1、Wan 2.2、HunyuanVideo 1.5、LTX-Video，以及带声音的 LTX-2.3 和 LTX-2.5。",
+  "A character put into a video": "把角色放进视频",
+  "Describe the character and what they do, then the place.": "先描述角色和动作，再描述场景。",
+  "Move the picture": "让图片动起来",
+  "Only needed with several people or an animal. In English: woman in a red coat, dog.": "仅在有多人或是动物时需要。请用英文：woman in a red coat, dog。",
+  "Replace the person": "替换人物",
+  "SCAIL-2: the character of a picture moves as somebody in a video moves, or takes their place in it.": "SCAIL-2：图片中的角色模仿视频中人物的动作，或在视频中取代此人。",
+  "The place comes from the picture.": "场景取自图片。",
+  "The place, the light and the camera of the video stay.": "保留视频中的场景、光线和镜头。",
+  "The sets of Wan and SCAIL-2 share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.": "Wan 与 SCAIL-2 套件共用文本编码器和 VAE，两个 HunyuanVideo 套件也是如此：只需下载一次。",
+  "Who in the video": "视频中的谁",
+  "No figure was found in the picture. Choose one where the character is seen clearly.": "图片中未找到人物。请选择角色清晰可见的图片。",
+  "Nobody was found in the video by the words \"{0}\".": "在视频中没有找到“{0}”。",
+  "Nobody was found in the video to copy the motion from. Say in words who it is.": "在动作来源视频中没有找到任何人。请用文字说明是谁。"
  }
 }

@@ -55,6 +55,9 @@ interface Form {
   between: string[]
   /** The film whose motion the picture takes (Wan Animate). */
   motion: string
+  /** Whether the character goes into that film in place of somebody (SCAIL-2), and who that is, in words. */
+  replace: boolean
+  who: string
   /** What of that film is followed (Wan VACE). */
   follow: FollowWay
   /** A picture of what is to be seen (Wan VACE), '' for none. */
@@ -88,6 +91,8 @@ function startForm(video: VideoOptions): Form {
     speech: '',
     between: [],
     motion: '',
+    replace: false,
+    who: '',
     follow: 'pose',
     reference: '',
     voice: '',
@@ -427,6 +432,8 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
             </dd>
           </>
         )}
+        {film.params.replace !== undefined && <><dt>{t('What to make')}</dt><dd>{film.params.replace ? t('Replace the person') : t('Move the picture')}</dd></>}
+        {film.params.who && <><dt>{t('Who in the video')}</dt><dd>{film.params.who}</dd></>}
         {fast && lora && <><dt>{t('Fast LoRA')}</dt><dd>{lora}</dd></>}
         {(film.params.loras_on ?? []).map((one) => (
           <Fragment key={one.name}>
@@ -955,7 +962,7 @@ export function VideoStation() {
       ...(known ? { model: made.model } : {}), prompt: made.prompt ?? '', size: sizeKey(film.params.width ?? film.width, film.params.height ?? film.height),
       seconds: made.seconds ?? form.seconds, seed: made.seed ?? -1, fast: !!made.fast, cache: threshold !== undefined, ...(threshold !== undefined ? { threshold } : {}),
       sound: made.sound !== false, soundWords: made.sound_words ?? '', speech: made.speech ?? '', between: [],
-      motion: here(made.motion_from), ...(made.follow ? { follow: made.follow } : {}), reference: here(made.reference), voice: here(made.voice), voice2: here(made.voice2), firstSide: made.first_side === 'right' ? 'right' : 'left',
+      motion: here(made.motion_from), ...(made.replace !== undefined ? { replace: made.replace, who: made.who ?? '' } : {}), ...(made.follow ? { follow: made.follow } : {}), reference: here(made.reference), voice: here(made.voice), voice2: here(made.voice2), firstSide: made.first_side === 'right' ? 'right' : 'left',
     })
     setVideoFirst(here(made.first) || null)
     setVideoLast(here(made.last) || null)
@@ -1033,7 +1040,7 @@ export function VideoStation() {
         ...(family.firstFrame && !carried && first && crops[first] ? { first_crop: crops[first] } : {}), ...(family.lastFrame && last && crops[last] ? { last_crop: crops[last] } : {}),
         ...(family.sound ? { sound: form.sound, sound_words: form.soundWords, speech: form.speech } : {}),
         ...(cache ? { sampling: { easycache: { reuse_threshold: threshold } } } : {}),
-        between, after: carried ? after : '', motion_from: family.motion || following ? form.motion : '', ...(following ? { follow } : {}), ...(family.reference && form.reference ? { reference: form.reference } : {}), voice: talking ? form.voice : '',
+        between, after: carried ? after : '', motion_from: family.motion || following ? form.motion : '', ...(family.replaces ? { replace: form.replace, who: form.who } : {}), ...(following ? { follow } : {}), ...(family.reference && form.reference ? { reference: form.reference } : {}), voice: talking ? form.voice : '',
         ...(twoTalking ? { voice2: form.voice2, first_side: form.firstSide } : {}),
       })
       if (between.length) left.toJoin = [...left.toJoin, { sheet, films: count }]
@@ -1054,7 +1061,7 @@ export function VideoStation() {
   // How long the last one like it took: the same model, size, length and quality.
   const like = allFilms.find((one) => one.params.took && one.params.model === model.name && one.params.width === size.width && one.params.height === size.height
     && one.params.seconds === form.seconds && !!one.params.fast === fast && (one.params.skipped !== undefined) === cache)
-  const mode = family.motion ? t('Motion of a video to a picture') : following ? t('Following a video') : talking ? t('Picture that speaks') : carried ? (last ? t('Continues a video to a last frame') : t('Continues a video'))
+  const mode = family.replaces && form.replace ? t('A character put into a video') : family.motion ? t('Motion of a video to a picture') : following ? t('Following a video') : talking ? t('Picture that speaks') : carried ? (last ? t('Continues a video to a last frame') : t('Continues a video'))
     : first && family.firstFrame ? (between.length ? t('Through keyframes') : last && family.lastFrame ? t('First and last frame to video') : t('Image to video'))
     : last && family.lastFrame ? t('Video ending on a picture') : t('Text to video')
   const stage = (
@@ -1115,6 +1122,17 @@ export function VideoStation() {
             const like = film ? sizeLike(sizes, film.width, film.height, size) : size
             setForm({ motion: id, size: sizeKey(like.width, like.height) })
           }} />
+        )}
+        {family.replaces && (
+          <>
+            <Field label={t('What to make')} hint={form.replace ? t('The place, the light and the camera of the video stay.') : t('The place comes from the picture.')}>
+              <ToggleGroup label={t('What to make')} columns={2} value={form.replace ? 'replace' : 'move'} onValueChange={(way) => setForm({ replace: way === 'replace' })}
+                items={[{ value: 'move', label: t('Move the picture') }, { value: 'replace', label: t('Replace the person') }]} />
+            </Field>
+            <Field label={t('Who in the video')} hint={t('Only needed with several people or an animal. In English: woman in a red coat, dog.')}>
+              <Input aria-label={t('Who in the video')} value={form.who} maxLength={200} onChange={(event) => setForm({ who: event.target.value })} />
+            </Field>
+          </>
         )}
         {ways.length > 0 && (
           <>
@@ -1204,7 +1222,7 @@ export function VideoStation() {
             )}
           </>
         )}
-        {family.motion && (
+        {family.motion && !(family.replaces && form.replace) && (
           <p className="text-xs text-muted-foreground">{t('The character in the picture follows the people in the video, including face and hands. The result keeps the video\'s sound and is no longer than the source.')}</p>
         )}
         {talking && (
