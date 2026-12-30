@@ -87,6 +87,18 @@ fn is_own_kind(deb: bool, bytes: &[u8]) -> bool {
 /// How long after the start the app looks for a new version.
 pub const FIRST_LOOK: Duration = Duration::from_secs(20);
 
+/// How often it is asked whether another look is due.
+pub const STEP: Duration = Duration::from_secs(10 * 60);
+/// A window may stay open for days: a look a day, and one that failed is made again sooner.
+const AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
+const AGAIN_FAILED: Duration = Duration::from_secs(60 * 60);
+
+/// Whether the app looks by itself now: the option is on, and `last`, how long ago it looked and
+/// whether it got an answer, lies far enough back.
+pub fn is_due(auto: bool, last: Option<(Duration, bool)>) -> bool {
+    auto && last.map_or(true, |(ago, answered)| ago >= if answered { AGAIN } else { AGAIN_FAILED })
+}
+
 /// The longest a look may take, and how long a server may be silent while the installer comes:
 /// without them one that never answers holds the update for good.
 const LOOK_LIMIT: Duration = Duration::from_secs(30);
@@ -111,7 +123,7 @@ pub struct View {
     pub notes: String,
     /// Whether this build can update itself: it carries the key to check a release by.
     pub can: bool,
-    /// Whether it looks for a new version a little after the start.
+    /// Whether it looks for a new version a little after the start, and once a day after that.
     pub auto: bool,
     pub checking: bool,
     /// Whether it has looked at least once in this run.
@@ -455,6 +467,20 @@ fn run_installer<E>(before: impl FnOnce(), install: impl FnOnce() -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [SHELL-037] The app may stay open for days: a look a day while the option is on, sooner after one
+    /// that failed, none with it off.
+    #[test]
+    fn shell_037_a_look_is_due_once_a_day_and_only_with_the_option_on() {
+        let hours = |count: u64| Duration::from_secs(count * 60 * 60);
+        assert!(is_due(true, None));
+        assert!(!is_due(false, None));
+        assert!(!is_due(true, Some((hours(23), true))));
+        assert!(is_due(true, Some((hours(24), true))));
+        assert!(!is_due(false, Some((hours(240), true))));
+        assert!(!is_due(true, Some((STEP, false))));
+        assert!(is_due(true, Some((hours(1), false))));
+    }
 
     #[test]
     fn shell_007_a_look_that_failed_leaves_the_version_found_before() {

@@ -24,7 +24,7 @@ pub struct Settings {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct UpdateSettings {
-    /// Whether to look for a new version a little after the start (src/update.rs).
+    /// Whether to look for a new version a little after the start and once a day (src/update.rs).
     pub look: bool,
 }
 

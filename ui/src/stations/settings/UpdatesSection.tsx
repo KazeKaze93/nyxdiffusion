@@ -98,7 +98,7 @@ export function UpdatesSection() {
           <>
             <p className="text-xs text-muted-foreground">
               {t('Your models, pictures and settings stay as they are. Only versions signed by the author of NyxDiffusion are installed.')}</p>
-            <SwitchField label={t('Look for a new version when the app starts')} checked={view.auto} onChange={(on) => void askUpdate('update_auto', { on })} />
+            <SwitchField label={t('Look for a new version at the start and once a day')} checked={view.auto} onChange={(on) => void askUpdate('update_auto', { on })} />
             <div className="flex items-center gap-3">
               <Button variant="outline" className="h-8 w-fit" disabled={moving} onClick={() => void askUpdate('update_check')}>
                 {t('Look now')}</Button>
@@ -124,7 +124,7 @@ export function UpdatesSection() {
         )}
       </section>
       {view.can && view.found && (
-        <section className="flex flex-col gap-2" aria-label={t('The new version')}>
+        <section data-setting="version" className="flex flex-col gap-2 rounded-md" aria-label={t('The new version')}>
           <h3 className="text-sm font-medium">
             {view.found.date ? t('NyxDiffusion {0}, {1}', view.found.version, view.found.date) : t('NyxDiffusion {0}', view.found.version)}
           </h3>

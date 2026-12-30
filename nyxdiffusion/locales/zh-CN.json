@@ -3337,7 +3337,6 @@
   "Install one from the Catalog.": "请从模型库安装一个。",
   "Install the new version?": "安装新版本？",
   "Later": "稍后",
-  "Look for a new version when the app starts": "启动时检查新版本",
   "Look now": "立即检查",
   "NyxDiffusion {0}": "NyxDiffusion {0}",
   "NyxDiffusion {0}, {1}": "NyxDiffusion {0}，{1}",
@@ -7128,6 +7127,9 @@
   "without its settings": "不含生成设置",
   "Opened {0} pictures: they are one batch in Results. Pick the ones to work on.": "已打开 {0} 张图片：它们作为一批放在“结果”中。请挑选要处理的图片。",
   "Pick all": "全部挑选",
-  "Take all but the drafts off": "移出草稿以外的全部图片"
+  "Take all but the drafts off": "移出草稿以外的全部图片",
+  "Look for a new version at the start and once a day": "启动时和每天检查一次新版本",
+  "NyxDiffusion {0} is out.": "NyxDiffusion {0} 已发布。",
+  "Hires fix is ready: {0} {0|picture|pictures} in Results.": "高清修复已完成：{0} 张图片，在结果中。"
  }
 }

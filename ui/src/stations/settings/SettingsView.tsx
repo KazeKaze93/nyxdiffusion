@@ -34,6 +34,7 @@ import { InsertLine, useOrdering } from '@/lib/ordering'
 import { foundOf } from '@/lib/found'
 import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
+import { newVersion, useUpdate } from '@/lib/update'
 
 const AREA =
   'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
@@ -542,6 +543,7 @@ export function SettingsView() {
   const [words, setWords] = useState('')
   const [target, setTarget] = useState('')
   const setup = useStore((state) => state.options?.setup)
+  const newer = useUpdate(newVersion)
   const area = useRef<HTMLElement>(null)
   const groups = sectionGroups()
   const sections = groups.flatMap(([, list]) => list)
@@ -624,6 +626,7 @@ export function SettingsView() {
                   )}
                 >
                   {label}
+                  {id === 'updates' && !!newer && <span aria-label={t('NyxDiffusion {0} is out.', newer)} title={t('NyxDiffusion {0} is out.', newer)} className="ml-auto size-1.5 shrink-0 rounded-full bg-progress" />}
                 </button>
               ))}
             </div>

@@ -3337,7 +3337,6 @@
   "Install one from the Catalog.": "Установите её из «Каталога».",
   "Install the new version?": "Установить новую версию?",
   "Later": "Позже",
-  "Look for a new version when the app starts": "Искать новую версию при запуске",
   "Look now": "Проверить сейчас",
   "NyxDiffusion {0}": "NyxDiffusion {0}",
   "NyxDiffusion {0}, {1}": "NyxDiffusion {0}, {1}",
@@ -7128,6 +7127,9 @@
   "without its settings": "без настроек генерации",
   "Opened {0} pictures: they are one batch in Results. Pick the ones to work on.": "Открыто картинок: {0}. Они одним батчем в «Результатах»: выберите, какие взять в работу.",
   "Pick all": "Выбрать все",
-  "Take all but the drafts off": "Убрать всё, кроме черновиков"
+  "Take all but the drafts off": "Убрать всё, кроме черновиков",
+  "Look for a new version at the start and once a day": "Искать новую версию при запуске и раз в день",
+  "NyxDiffusion {0} is out.": "Вышел NyxDiffusion {0}.",
+  "Hires fix is ready: {0} {0|picture|pictures} in Results.": "Hires fix готов: {0} {0|картинка|картинки|картинок} в результатах."
  }
 }
