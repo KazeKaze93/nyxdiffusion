@@ -111,7 +111,7 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up.
 2. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`. On another station, one notice says when all of it is ready and leads there.
 3. Click the ones worth keeping. They go to the tray at the bottom and stay there, also after a restart.
-4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The draft leaves the tray, and the result stands in its place under `Results`, marked `Hires fix`; click it to put it into the tray again.
+4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The result stands in the draft's place, in the tray and under `Results`, marked `Hires fix`, until you take it off; pressing `Hires fix` again leaves it alone.
 5. Point at a picture, in the tray or under `Results`, and send it to `Fix`, or to `Letter` for a comic. `Keep` in the top bar puts the result back into the tray.
 
 Settings you want to keep can be pinned: point at the model, size, steps, CFG, sampler, schedule type, seed or batch count in `Generation settings` and press the pin over it. A recipe, a picture's settings, a Civitai example or another model then leave it as it is, and the notice says which were left. You can still change it by hand. VAE, clip skip and the other settings of the model go with the pinned model.
@@ -151,7 +151,7 @@ Packs are read from `Library/style_grid` (the copy made on the first start) and 
 - **Random styles**: `{sg:lighting}` draws a style of that category for each picture, `{sgd:lighting}` deals them so that none comes twice before every one has come.
 - **Variants and wildcards** as Dynamic Prompts writes them: `{red|blue|green}`, `{2$$hat|scarf|gloves}`, `{0.2::rare|common}`, `__places__` for a line of `wildcards/places.txt`.
 - `Write it out` expands a short prompt with a TIPO model, when one is on disk (`config.json`, `model.safetensors`, `tokenizer.model`, `added_tokens.json` in a `TIPO` folder beside the model folders). It runs on the processor. TIPO-100M is Apache-2.0, the others are under the Kohaku License.
-- `Open a picture…` in the tray, `Ctrl+O` or `Ctrl+V` puts a picture of your own to work: into the library and the tray, where `Fix` and `Letter` take it.
+- `Open a picture…` in the tray, `Ctrl+O` or `Ctrl+V` puts a picture of your own to work: into the library and the tray, where `Fix` and `Letter` take it. Several at once come in as one batch under `Results` with none picked; dropped on the tray they go into it.
 - A picture dropped on the prompt offers its tags; dropped on the tray, it goes to work; dropped on the page, it opens `What this file says`: the settings of an A1111, ComfyUI or NyxDiffusion file, to take whole or line by line. A file saved from here leads back to its picture, renamed, exported as a JPEG or without its settings all the same; one that was changed or saved again elsewhere is not recognised, and neither is one saved before 0.2.0. The checksums stay on this computer.
 
 ### Generation settings
@@ -290,7 +290,7 @@ The preprocessors are NyxDiffusion's copies of those of `comfyui_controlnet_aux`
 
 ![A picture large: one bar under it, and how it was made](docs/images/viewer.jpg)
 
-The tray holds the pictures in work, grouped by how far they have come: drafts, Hires fix, fixed. Pointing at one offers `Fix`, `Letter`, `Animate`, `Make 3D` and `Remove from tray`. The menu `With these` makes a comic page, a collage or a draft post on Civitai.
+The tray holds the pictures in work, grouped by how far they have come: drafts, Hires fix, fixed. A picture stays there until you take it off; the eraser takes off the drafts, all but the drafts, or everything, with `Undo`. Pointing at one offers `Fix`, `Letter`, `Animate`, `Make 3D` and `Remove from tray`. The menu `With these` makes a comic page, a collage or a draft post on Civitai.
 
 The large view: the wheel zooms, a drag moves, `0` fits. A click beside the picture or `Esc` closes it.
 

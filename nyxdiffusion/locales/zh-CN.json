@@ -7125,6 +7125,9 @@
   "watermark “{0}”": "水印“{0}”",
   "with a watermark": "带水印",
   "without its background": "去除背景",
-  "without its settings": "不含生成设置"
+  "without its settings": "不含生成设置",
+  "Opened {0} pictures: they are one batch in Results. Pick the ones to work on.": "已打开 {0} 张图片：它们作为一批放在“结果”中。请挑选要处理的图片。",
+  "Pick all": "全部挑选",
+  "Take all but the drafts off": "移出草稿以外的全部图片"
  }
 }

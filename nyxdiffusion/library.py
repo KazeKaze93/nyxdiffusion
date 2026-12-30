@@ -862,26 +862,25 @@ class Library(object):
                     if key == "station" and changes[key] not in STATIONS:
                         continue
                     record[key] = changes[key]
-                    if key != "station":
-                        record.pop("chosen", None)  # the user's own word stands over what Hires fix kept
             if changes.get("picked") is True:
                 record["rejected"] = False
             if changes.get("rejected") is True:
                 record["picked"] = False
+                record.pop("chosen", None)  # the user's own word stands over what Hires fix kept
             self._touch(picture_id)
             self._save()
             return dict(record)
 
     def finished(self, picture_id):
         # type: (str) -> None
-        """Hires fix of a picture is done: it goes off the tray by itself, on to the next
-        station. That it was chosen is kept, for the statistics and the library."""
+        """Hires fix of a picture is done: it goes on to the next station, and stays in the tray until
+        the user takes it off. That it was chosen is kept beyond that, for the statistics and the library."""
         with self._lock:
             record = self._live(picture_id)
             if record is None:
                 return
             if record.get("picked"):
-                record["picked"], record["chosen"] = False, True
+                record["chosen"] = True
             record["station"] = "fix"
             self._touch(picture_id)
             self._save()

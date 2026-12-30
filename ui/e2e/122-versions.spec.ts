@@ -95,7 +95,10 @@ test('[FIX-043] Hires fix again from the menu: with the settings of now, from th
   const { finish } = await (await request.get('/nyxdiffusion/options')).json()
   await press('Hires fix…', '2')
   await expect.poll(async () => (await versionsOf(request, id)).length).toBe(2)
-  // Off the tray by now, and the tray empty: the settings are to be had all the same.
+  // Off the tray, and the tray empty: the settings are to be had all the same.
+  await request.post('/nyxdiffusion/mark', { data: { id, picked: false } })
+  await page.reload()
+  await results(page)
   await expect(page.getByRole('button', { name: /^Hires fix: / })).toHaveCount(0)
   await press('Hires fix again…', '1.5')
   await expect.poll(async () => (await versionsOf(request, id)).length).toBe(3)

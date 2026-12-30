@@ -401,6 +401,8 @@ name`. */
   finishAgain: (id: string) => Promise<void>
   /** The picture the settings of Hires fix are open for, '' for those picked; and them opened for one. */
   finishFor: string
+  /** The jobs of Hires fix asked for on this page, each with its pictures. */
+  finishAsked: Record<string, string[]>
   openFinish: (id: string) => void
   /** Finish every picture of a folder on the host's machine with the panel's settings; '' when
    * the job started, else the server's sentence. */
@@ -419,7 +421,7 @@ name`. */
   addReadToLibrary: (all: boolean) => Promise<void>
   /** Pictures from outside into the library and straight into the tray, to be worked on. */
   /** Whether all of them were taken in. */
-  openPictures: (files: File[]) => Promise<boolean>
+  openPictures: (files: File[], toTray?: boolean) => Promise<boolean>
   /** Pictures are being taken in. */
   opening: boolean
   /** A file is being dragged over the page. */
@@ -1067,17 +1069,6 @@ export const useStore = create<State>((write, get, store) => {
       })
   }
 
-  /** Hires fix takes a picture off the tray as it ends. One open in Fix or Letter at that moment stays there. */
-  const keepInHand = (library: { sheets: Sheet[]; tray: Picture[] }) => {
-    const { station, fixing, tray } = get()
-    if ((station !== 'fix' && station !== 'letter') || !fixing || library.tray.some((picture) => picture.id === fixing)) return
-    const was = tray.find((picture) => picture.id === fixing)
-    const now = library.sheets.flatMap((sheet) => sheet.pictures).find((picture) => picture.id === fixing)
-    if (!was || !now) return
-    library.tray = [...library.tray, { ...was, final: now.final, last: now.last, clean: now.final || was.clean }]
-    void get().mark(fixing, { picked: true })
-  }
-
   /** Ask how the jobs are getting on while any is waiting or running; the sheets are read
    * again each time a picture is finished, and once more when the last job ends. */
   let unanswered = 0
@@ -1114,7 +1105,6 @@ export const useStore = create<State>((write, get, store) => {
         // A job asked for meanwhile is on the page already and not in this answer.
         const known = new Set([...before, ...jobs].map((job) => job.id))
         jobs.push(...get().jobs.filter((job) => !known.has(job.id)))
-        if (library) keepInHand(library)
         const viewed = library && newerViewed(get().viewing, get().sheets, library.sheets)
         set({ jobs, ...stamp, ...library, ...(viewed ? { viewing: viewed, versions: {} } : {}), ...(options && typeof model === 'string' && model !== options.model ? { options: { ...(get().options ?? options), model } } : {}) })
         if (unread) throw unread
@@ -2435,17 +2425,20 @@ ${one.name}`, one])) } }))
     },
 
     finishPicked: async () => {
-      const { tray, finish } = get()
-      // What is finished already is not finished again by this button.
-      const ids = tray.filter(unfinished).map((picture) => picture.id)
+      const { finish } = get()
+      // What is finished already, or waits for it, is not finished again by this button.
+      const ids = toFinish(get()).map((picture) => picture.id)
       if (!finish || !ids.length) return
       try {
-        started((await api.finish(ids, finish, get().turbo)).job)
+        const { job } = await api.finish(ids, finish, get().turbo)
+        set({ finishAsked: { ...get().finishAsked, [job.id]: ids } })
+        started(job)
       } catch (error) {
         fail(error)
       }
     },
 
+    finishAsked: {},
     finishFor: '',
     openFinish: (id) => set({ finishFor: id, openPanel: 'finish' }),
     finishAgain: async (id) => {
@@ -2454,9 +2447,10 @@ ${one.name}`, one])) } }))
       if (!finish) return
       get().setOpenPanel('finish', false)
       try {
-        // A draft goes the usual way: finished, it leaves the tray.
         const again = !picture || !unfinished(picture)
-        started((await api.finish([id], finish, turbo, again)).job)
+        const { job } = await api.finish([id], finish, turbo, again)
+        set({ finishAsked: { ...get().finishAsked, [job.id]: [id] } })
+        started(job)
       } catch (error) {
         fail(error)
       }
@@ -2674,7 +2668,7 @@ ${one.name}`, one])) } }))
     },
 
     opening: false,
-    openPictures: async (given) => {
+    openPictures: async (given, toTray = false) => {
       const files = given.filter((file) => file.type.startsWith('image/'))
       if (!files.length) {
         if (given.length) set({ error: t('There is no picture among these files.') })
@@ -2701,6 +2695,18 @@ ${one.name}`, one])) } }))
         if (taken.length) await loadLibrary()
       } catch (error) {
         wrong ||= error instanceof Error ? error.message : String(error)
+      }
+      // Several are looked through first, as any batch is; dropped on the tray itself they go into it.
+      if (taken.length > 1 && !toTray) {
+        const ids = taken.map(({ id }) => id)
+        const notice = t('Opened {0} pictures: they are one batch in Results. Pick the ones to work on.', ids.length) + notKnown(unknown)
+        const run = () => {
+          set({ notice: '', noticeUndo: null })
+          void markAll(ids, true)
+        }
+        get().showResults()
+        set({ opening: false, toSheet: sheet, error: wrong, notice, noticeUndo: { notice, label: t('Pick all'), run, aside: true } })
+        return taken.length === files.length
       }
       for (const { id } of taken) await get().mark(id, { picked: true })
       const there = new Set(get().tray.map((picture) => picture.id))
@@ -3050,6 +3056,12 @@ export const fail = (error: unknown) => useStore.setState({ notice: '', error: e
 
 /** Whether Hires fix is still to be made of a picture in the tray: nothing was made of it, or the picture itself is on top again. */
 export const unfinished = (picture: Picture) => !picture.final || picture.last === 'draft'
+
+/** The pictures of the tray that `Hires fix` takes: those without it that no job asked for here is still to make. */
+export function toFinish({ tray, jobs, finishAsked }: { tray: Picture[]; jobs: Job[]; finishAsked: Record<string, string[]> }) {
+  const asked = new Set(jobs.filter((job) => finishAsked[job.id] && (job.state === 'waiting' || job.state === 'running' || job.state === 'paused')).flatMap((job) => finishAsked[job.id]))
+  return tray.filter((picture) => unfinished(picture) && !asked.has(picture.id))
+}
 
 /** What the page is told once an edit of `was` (its state before) is kept: the notice can put the version before back on top. */
 export function keptAs(was: Picture | undefined, tray: Picture[], notice: string = t('Kept.')) {

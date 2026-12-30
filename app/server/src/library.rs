@@ -218,7 +218,7 @@ struct Rec {
     /// Deleted by the user, who may bring it back, and not with its old batch.
     binned: bool,
     picked: bool,
-    /// Picked, or picked once and taken off the tray by its own Hires fix: the choice counted.
+    /// Picked, or picked when its Hires fix was made, and off the tray since: the choice counted.
     chosen: bool,
     rejected: bool,
     medium: &'static str,
@@ -896,8 +896,6 @@ fn with_mark(rec: &Rec, body: &Map<String, Value>) -> Map<String, Value> {
     for key in ["picked", "rejected"] {
         if let Some(Value::Bool(one)) = body.get(key) {
             record.insert(key.into(), Value::Bool(*one));
-            // The user's own word stands over what Hires fix kept of the choice.
-            record.remove("chosen");
         }
     }
     if let Some(Value::String(station)) = body.get("station") {
@@ -910,6 +908,8 @@ fn with_mark(rec: &Rec, body: &Map<String, Value>) -> Map<String, Value> {
     }
     if body.get("rejected") == Some(&Value::Bool(true)) {
         record.insert("picked".into(), Value::Bool(false));
+        // The user's own word stands over what Hires fix kept of the choice.
+        record.remove("chosen");
     }
     record
 }

@@ -7125,6 +7125,9 @@
   "watermark “{0}”": "водяной знак «{0}»",
   "with a watermark": "с водяным знаком",
   "without its background": "без фона",
-  "without its settings": "без настроек генерации"
+  "without its settings": "без настроек генерации",
+  "Opened {0} pictures: they are one batch in Results. Pick the ones to work on.": "Открыто картинок: {0}. Они одним батчем в «Результатах»: выберите, какие взять в работу.",
+  "Pick all": "Выбрать все",
+  "Take all but the drafts off": "Убрать всё, кроме черновиков"
  }
 }
