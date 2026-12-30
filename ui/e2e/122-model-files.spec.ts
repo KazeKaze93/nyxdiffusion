@@ -295,7 +295,7 @@ test('[MODEL-084] Hugging Face: a family that runs names the parts the repositor
 })
 
 test('[MODEL-084] Hugging Face: a file with every part inside, of a family not put together from parts, may run', async ({ page }) => {
-  const whole = await hub(page, 'someone/Chroma1-HD-aio', [['chroma1-hd-aio.safetensors', 6, 'checkpoints']])
+  const whole = await hub(page, 'someone/Lumina-2-aio', [['lumina-2-aio.safetensors', 6, 'checkpoints']])
   await expect(whole.getByText('May not run here', { exact: true })).toBeVisible()
   await expect(whole.getByRole('note')).toContainText('Only a single file with its text encoder and VAE inside may work.')
 })

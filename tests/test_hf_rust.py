@@ -98,7 +98,7 @@ class HubTest(CivitaiRig):
         os.makedirs(whole)
         folders = self.works.host.model_folders
         self.works.host.model_folders = lambda: dict(folders(), checkpoints=[whole])
-        anima, chroma = made("llm_adapter.blocks.0.cross_attn.q_proj.weight"), made("double_blocks.0.img_attn.qkv.weight", "distilled_guidance_layer.norms.0.scale")
+        anima, chroma = made("llm_adapter.blocks.0.cross_attn.q_proj.weight"), made("double_blocks.0.img_attn.qkv.weight", "distilled_guidance_layer.norms.0.scale", "nerf_blocks.0.norm.scale")
         files = {"first.safetensors": anima, "second.safetensors": chroma, "third.safetensors": made("nobody.knows"), "there.safetensors": anima}
         Stand.script[("GET", "/api/models/maker/look")] = ok(listing(siblings=[{"rfilename": name, "size": len(data)} for name, data in files.items()]))
         for name, data in files.items():
@@ -111,7 +111,7 @@ class HubTest(CivitaiRig):
             self.assertEqual(job["state"], "done", job)
             return job["kind"], job.get("takenFor"), job.get("unfit"), os.path.relpath(job["path"], os.path.join(self.root, "models")).replace("\\", "/")
         self.assertEqual(take("first.safetensors"), ("diffusion_models", "checkpoints", None, "diffusion_models/first.safetensors"))
-        self.assertEqual(take("second.safetensors"), ("diffusion_models", "checkpoints", "Chroma", "diffusion_models/second.safetensors"))
+        self.assertEqual(take("second.safetensors"), ("diffusion_models", "checkpoints", "Chroma1-Radiance", "diffusion_models/second.safetensors"))
         self.assertEqual(take("third.safetensors"), ("checkpoints", None, None, "whole/third.safetensors"))
         self.assertEqual(take("there.safetensors"), ("checkpoints", None, None, "whole/there.safetensors"))
         self.assertEqual(self.on_disk(self.parts), {"first.safetensors": anima, "second.safetensors": chroma, "there.safetensors": b"mine"})
