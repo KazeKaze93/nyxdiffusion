@@ -7058,8 +7058,9 @@
   "What to follow": "跟随什么",
   "Who or what is in the video": "视频中的人或物",
   "Video that follows a video": "跟随另一段视频",
-  "Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or puts a person or thing from a picture into a new one.": "小型 Wan VACE 2.1：复现另一段视频的姿势、深度或轮廓，或把图片中的人或物放进新视频。",
   "Describe the whole scene in plain words, also what stays as it is in the video it follows.": "用平常的文字描述整个场景，包括与所跟随的视频保持一致的部分。",
-  "The sets of Wan share a text encoder and a VAE, which are downloaded once.": "Wan 的各套文件共用一个文本编码器和一个 VAE，只需下载一次。"
+  "The sets of Wan share a text encoder and a VAE, which are downloaded once.": "Wan 的各套文件共用一个文本编码器和一个 VAE，只需下载一次。",
+  "This small model hardly follows it, the 14B does": "这个小模型几乎不会遵循它，14B 会",
+  "Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or starts and ends on your pictures. To put a person from a picture into a video, take the 14B model.": "小型 Wan VACE 2.1：复现另一段视频的姿势、深度或轮廓，或以您的图片开始和结束视频。要把图片中的人放进视频，请使用 14B 模型。"
  }
 }

@@ -1140,6 +1140,8 @@ export interface VideoFamily {
   follow?: FollowWay[]
   /** It takes a picture of what is to be seen in the film (Wan VACE). */
   reference?: boolean
+  /** The model takes a reference but hardly follows it (Wan VACE 1.3B). */
+  referenceWeak?: boolean
   /** The family can make a picture speak a voice here (InfiniteTalk on disk). */
   talk: boolean
   /** Two people can speak, a voice each (InfiniteTalk multi). */

@@ -7058,8 +7058,9 @@
   "What to follow": "Что повторять",
   "Who or what is in the video": "Кто или что в видео",
   "Video that follows a video": "Видео вслед за другим видео",
-  "Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or puts a person or thing from a picture into a new one.": "Маленькая Wan VACE 2.1: повторяет позы, глубину или контуры другого видео либо переносит человека или предмет с картинки в новое.",
   "Describe the whole scene in plain words, also what stays as it is in the video it follows.": "Опишите обычными словами всю сцену, в том числе то, что остаётся как в исходном видео.",
-  "The sets of Wan share a text encoder and a VAE, which are downloaded once.": "У наборов Wan общие текстовый энкодер и VAE, они скачиваются один раз."
+  "The sets of Wan share a text encoder and a VAE, which are downloaded once.": "У наборов Wan общие текстовый энкодер и VAE, они скачиваются один раз.",
+  "This small model hardly follows it, the 14B does": "Эта маленькая модель его почти не держится, 14B держится",
+  "Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or starts and ends on your pictures. To put a person from a picture into a video, take the 14B model.": "Маленькая Wan VACE 2.1: повторяет позы, глубину или контуры другого видео либо начинает и заканчивает видео вашими картинками. Чтобы перенести в видео человека с картинки, возьмите модель 14B."
  }
 }

@@ -1083,7 +1083,7 @@ export function VideoStation() {
           <FrameSlot key="last" shape={shape} label={t('Last frame')} value={last} onChange={(id) => setVideoLast(id || null)} {...cropped(last)} />
         ),
         family.reference && (
-          <FrameSlot key="reference" shape={shape} label={t('Reference')} note={t('Who or what is in the video')} value={form.reference} whole onChange={(id) => setForm({ reference: id })} />
+          <FrameSlot key="reference" shape={shape} label={t('Reference')} note={family.referenceWeak ? t('This small model hardly follows it, the 14B does') : t('Who or what is in the video')} value={form.reference} whole onChange={(id) => setForm({ reference: id })} />
         ),
       ]}
       between={keyed ? form.between.map((id, place) => (
