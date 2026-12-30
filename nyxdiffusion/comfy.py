@@ -5323,18 +5323,29 @@ class ComfyHost(Host):
 
     def _control_patch(self, name, folder):
         """A ControlNet that ComfyUI reads as a model patch, whichever folder it lies in: Civitai's and
-        the makers' pages send people to controlnet, ComfyUI looks into model_patches alone."""
+        the makers' pages send people to controlnet, ComfyUI looks into model_patches alone. A file that says
+        in its metadata how its layers were made small (w4a8) is told so in its tensors, as ComfyUI does for
+        models and does not for patches."""
+        import comfy.utils
         import folder_paths
         from comfy_extras.nodes_model_patch import ModelPatchLoader
 
         if self._patch is None or self._patch[0] != name:
             self._patch = None
-            loader, usual = ModelPatchLoader(), folder_paths.get_full_path_or_raise
+            loader, usual, read = ModelPatchLoader(), folder_paths.get_full_path_or_raise, comfy.utils.load_torch_file
+
+            def told(*args, **more):
+                made = read(*args, **more)
+                if isinstance(made, tuple) and "_quantization_metadata" in (made[1] or {}):
+                    return comfy.utils.convert_old_quants(made[0], "", metadata=made[1])
+                return made
+
             folder_paths.get_full_path_or_raise = lambda kind, file: usual(folder if kind == "model_patches" else kind, file)
+            comfy.utils.load_torch_file = told
             try:
                 self._patch = (name, loader.load_model_patch(name)[0])
             finally:
-                folder_paths.get_full_path_or_raise = usual
+                folder_paths.get_full_path_or_raise, comfy.utils.load_torch_file = usual, read
         return self._patch[1]
 
     def _control(self, name, kind):

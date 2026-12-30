@@ -183,17 +183,28 @@ class HostTest(Folder):
                 read.append(paths.get_full_path_or_raise("model_patches", name))
                 if "bad" in name:
                     raise ValueError(name)
+                told.append(utils.load_torch_file(name, return_metadata=True))
                 return (name,)
 
-        with unittest.mock.patch.dict(sys.modules, {"comfy_extras": types.ModuleType("comfy_extras"),
+        def load(name, return_metadata=False):
+            return {"a.weight": 1}, dict({"_quantization_metadata": "{}"} if "w4a8" in name else {}, format="pt")
+
+        told = []
+        utils = types.SimpleNamespace(load_torch_file=load, convert_old_quants=lambda state, prefix, metadata: (dict(state, **{"a.comfy_quant": 2}), metadata))
+        comfy_ = types.SimpleNamespace(utils=utils)
+        with unittest.mock.patch.dict(sys.modules, {"comfy": comfy_, "comfy.utils": utils, "comfy_extras": types.ModuleType("comfy_extras"),
                                                     "comfy_extras.nodes_model_patch": types.SimpleNamespace(ModelPatchLoader=Loader)}):
             self.assertEqual(host._control_patch("z-union-2602.safetensors", "controlnet"), "z-union-2602.safetensors")
             self.assertEqual(host._control_patch("z-union-2602.safetensors", "controlnet"), "z-union-2602.safetensors")  # kept, not read twice
             with self.assertRaises(ValueError):
                 host._control_patch("bad", "controlnet")
-        self.assertEqual(read, [os.path.join(self.folder, "controlnet", "z-union-2602.safetensors"), None])
+            host._control_patch("h3-w4a8.safetensors", "model_patches")
+        self.assertEqual(read[:2], [os.path.join(self.folder, "controlnet", "z-union-2602.safetensors"), None])
+        # How the layers of a file were made small is told where only its metadata says it, and any other file is left as it is.
+        self.assertEqual([sorted(state) for state, _ in told], [["a.weight"], ["a.comfy_quant", "a.weight"]])
+        self.assertIs(utils.load_torch_file, load)
         self.assertIs(paths.get_full_path_or_raise, usual)  # put back, after an error too
-        self.assertIsNone(host._patch)
+        self.assertEqual(host._patch[0], "h3-w4a8.safetensors")
 
     def test_a_control_lora_goes_alone_and_not_with_regions(self):
         host, _ = self.host("mossimage")
