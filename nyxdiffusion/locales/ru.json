@@ -7082,6 +7082,6 @@
   "Show results": "Показать результаты",
   "The pictures of Merge are ready.": "Картинки «Слияния» готовы.",
   "The X/Y/Z plot is ready.": "X/Y/Z plot готов.",
-  "{0} {0|picture was|pictures were} deleted meanwhile and could not come back to the tray.": "{0} {0|картинка тем временем удалена и не вернулась|картинки тем временем удалены и не вернулись|картинок тем временем удалены и не вернулись} в лоток."
+  "{0} {0|picture was|pictures were} deleted meanwhile and could not come back to the tray.": "{0} {0|картинка тем временем удалена и не вернулась|картинки тем временем удалены и не вернулись|картинок тем временем удалены и не вернулись} в список «В работе»."
  }
 }
