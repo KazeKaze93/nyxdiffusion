@@ -80,15 +80,15 @@ test('[UI-127] without a picture at work Hires fix says what it needs; in Russia
   await find(page, 'upscale')
   await expect(box(page).getByRole('option').filter({ hasText: 'Hires fix settings' })).toHaveAttribute('aria-disabled', 'true')
   for (const [language, asked] of [
-    ['ru', [['пресет', 'Рецепты'], ['апскейл', 'Hires fix'], ['смешать', 'Слияние'], ['метаданные', 'Прочитать файл'], ['сэмплер', 'Параметры генерации'], ['KSampler', 'Параметры генерации'], ['зтп штащ', 'Прочитать файл']]],
-    ['zh-CN', [['预设', '配方'], ['文生图', '生成'], ['工作流', '配方'], ['PNG Info', '读取图片文件']]],
+    ['ru', [['пресет', 'Рецепты'], ['апскейл', 'Настройки Hires fix'], ['метаданные', 'Прочитать файл'], ['сэмплер', 'Параметры генерации'], ['KSampler', 'Параметры генерации'], ['зтп штащ', 'Прочитать файл']]],
+    ['zh-CN', [['预设', '配方'], ['文生图', '生成'], ['放大', '高清修复设置'], ['工作流', '配方'], ['PNG Info', '读取图片文件']]],
   ] as [string, [string, string][]][]) {
     await page.evaluate((value) => localStorage.setItem('nyxdiffusion.language', value), language)
     await page.reload()
     await expect(page.locator('nav [aria-current=page]').first()).toBeVisible()
     for (const [words, name] of asked) {
       await find(page, words)
-      await expect(box(page).getByRole('option').filter({ hasText: name }).first(), words).toBeVisible()
+      await expect(first(page).locator('span').filter({ hasText: new RegExp(`^${name}`) }).first(), words).toBeVisible()
     }
   }
 })

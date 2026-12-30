@@ -52,7 +52,7 @@ function worth(label: string, note: string, asked: string[]): number | null {
 
 /** A name of another program is worth less than our own, more than a line that only mentions the word. */
 const OTHER = 3
-/** Fewer letters than this are in the names of everything. */
+/** Fewer Latin or Russian letters than this are in the names of everything; two signs of Chinese are a word. */
 const LEAST_OTHER = 3
 
 /** Those of the entries that hold every word asked for, the best first; equally good ones keep their
@@ -64,7 +64,7 @@ export function foundOf<T extends { label: string; note: string; also?: OtherNam
     return entries
       .map((entry) => {
         let best = { entry, sum: worth(entry.label, entry.note, asked) }
-        for (const other of asked.join('').length < LEAST_OTHER ? [] : (entry.also ?? [])) {
+        for (const other of asked.join('').length < (/\p{Script=Han}/u.test(text) ? 2 : LEAST_OTHER) ? [] : (entry.also ?? [])) {
           const sum = worth(other.name, '', asked)
           if (sum !== null && (best.sum === null || sum + OTHER < best.sum)) best = { entry: { ...entry, note: foundAs(other, entry.note) }, sum: sum + OTHER }
         }
