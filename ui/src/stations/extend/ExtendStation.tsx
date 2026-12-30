@@ -479,7 +479,7 @@ export function ExtendStation() {
             <span className="flex min-w-0 flex-col">
               <span className="text-sm">{t('Fit what is around')}</span>
               <span className="break-words text-xs leading-snug text-muted-foreground" title={fitWay === 'control' ? fitModel : undefined}>
-                {fitWay === 'control' ? t('{0}: the new margins extend the picture at its edges.', modelName(fitModel)) : t('The new margins take the light and the lines at the edges. It takes two to three times as long.')}</span>
+                {fitWay === 'control' ? t('{0}: the new margins extend the picture at its edges.', modelName(fitModel)) : t('The new margins take the light and the lines at the edges. It takes two to four times as long.')}</span>
             </span>
             <Switch className="mt-0.5" checked={inpaint} onCheckedChange={setInpaint} />
           </label>

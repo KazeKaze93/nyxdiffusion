@@ -8,12 +8,13 @@ import tempfile
 import types
 import unittest
 from unittest import mock
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch  # noqa: E402
 
-from nyxdiffusion import comfy, flux1, model_index, regions, what_model  # noqa: E402
+from nyxdiffusion import around, comfy, flux1, model_index, regions, what_model  # noqa: E402
 
 WIDE = 3072
 MODEL = {"txt_norm.weight": [3584], "img_in.weight": [WIDE, 64], "txt_in.weight": [WIDE, 3584], "proj_out.weight": [64, WIDE],
@@ -170,6 +171,15 @@ class RegionsTest(unittest.TestCase):
         host.family = lambda name: "qwenimage"
         with self.assertRaisesRegex(RuntimeError, "qwen_image.safetensors is not one"):
             host._check_sampling({"model": "", "sampling": {"slg": {}}})
+
+    def test_a_spot_can_fit_what_is_around(self):
+        """[MODEL-172] Fit what is around goes by turns with it; 2.1 was not tried and has none."""
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        host._checkpoint_for = lambda wanted: wanted
+        host.family = lambda name: "qwenimage"
+        with mock.patch.dict(sys.modules, {"folder_paths": types.ModuleType("folder_paths")}):
+            self.assertEqual(host.fit_way("qwen.safetensors")[0], "turns")
+        self.assertNotIn("qwenimage21", around.TURNS)
 
 
 if __name__ == "__main__":

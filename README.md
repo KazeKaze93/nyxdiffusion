@@ -358,7 +358,7 @@ A tool whose model is missing offers to install it: the size, the licence, the f
 - Inpaint, and Outpaint once words of its own are typed, draw with the LoRAs the picture was made with: a switch with their names, on at first. One that is gone is named. `Remove it` goes without them.
 - img2img of a picture much larger than its model draws (over about four times the area) works at the model's size and brings the result back to the picture's. `Working resolution` switches it to the full size.
 - `Another face` (SD 1.5 and SDXL) puts the face of a reference image into the painted spot.
-- `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima, FLUX.1 dev, FLUX.2 Klein, Krea 2 and MOSS-Image by extra steps, in two to three times the time. It is shown only where it works. `Feather` softens the edge.
+- `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima, FLUX.1 dev, FLUX.2 Klein, Krea 2, MOSS-Image and Qwen-Image by extra steps, in two to four times the time. It is shown only where it works. `Feather` softens the edge.
 
 **Also in the large view:** `Save without background` (a BiRefNet file in `background_removal`), and `Put on a mock-up…`: a poster, a frame, a phone, a book, a mug.
 
