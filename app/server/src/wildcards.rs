@@ -799,6 +799,29 @@ mod tests {
         assert!(has_variants("{a|b}") && !has_variants("\\{a} {sg:x}") && has_variants("__a__"));
     }
 
+    /// [SPEED-006] [SPEED-007] A list that did not change is the one read before; one changed, new or gone is
+    /// seen at once. A list over 2 MB is read, one over the limit is not.
+    #[test]
+    fn a_list_that_did_not_change_is_not_read_again() {
+        let folder = crate::tests::scratch("lists-kept");
+        let put = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+        put("a.txt", "one\ntwo\n");
+        put("b.txt", "three\n");
+        put("large.txt", &"a line of a large list\n".repeat(130_000));
+        std::fs::File::create(folder.join("huge.txt")).unwrap().set_len(MAX_LIST_BYTES + 1).unwrap();
+        // Another test may read other lists in between: then all are read anew, so it is tried again.
+        let (first, second) = (0..20).map(|_| (read_lists(Some(&folder), &[]), read_lists(Some(&folder), &[]))).find(|(one, two)| Arc::ptr_eq(&one["a"], &two["a"])).expect("read each time");
+        assert!(["a", "b", "large"].iter().all(|name| Arc::ptr_eq(&first[*name], &second[*name])));
+        assert_eq!((first["large"].len(), first.contains_key("huge")), (130_000, false));
+        put("a.txt", "one\ntwo\nfour\n");
+        put("c.txt", "five");
+        std::fs::remove_file(folder.join("b.txt")).unwrap();
+        let third = read_lists(Some(&folder), &[]);
+        assert_eq!(third.keys().collect::<Vec<_>>(), ["a", "c", "large"]);
+        assert_eq!(*third["a"], ["one", "two", "four"]);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
     #[test]
     fn a_token_draws_a_card_and_the_negative_takes_it() {
         let by_category: ByCategory = [("scene".to_string(), vec![card("SCENE_Night", "night"), card("SCENE_Day", "day")])].into_iter().collect();

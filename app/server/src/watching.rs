@@ -1180,6 +1180,34 @@ mod tests {
         (state.into(), why.into())
     }
 
+    /// [SPEED-009] A folder that stands still: its files are not asked one by one at every look, only now and
+    /// then. A new one and a changed one are still taken, once they stand still.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_that_stands_still_costs_its_list_and_no_more() {
+        let place = Place::new("still");
+        for n in 0..40 {
+            place.put(&format!("old{n}.png"), n);
+        }
+        let (watching, world) = place.begun(false);
+        place.looks(&watching, &world, 1);
+        let asked = || ASKED.with(|times| times.replace(0));
+        asked();
+        place.looks(&watching, &world, 10);
+        assert_eq!(asked(), 0, "ten looks at a folder where nothing happens");
+        place.looks(&watching, &world, 30);
+        assert_eq!(asked(), 40, "each once a minute all the same");
+        std::fs::write(place.folder.join("new.png"), png(99)).unwrap();
+        std::fs::write(place.folder.join("old3.png"), png(98)).unwrap();
+        place.looks(&watching, &world, 4);
+        assert!((1..30).contains(&asked()), "only those that are not as they were");
+        world.finish(b"made of it");
+        place.looks(&watching, &world, 3);
+        let mut taken = world.taken.borrow().clone();
+        taken.sort();
+        assert_eq!(taken, ["new.png", "old3.png"]);
+    }
+
     #[test]
     fn only_new_ones_go_one_after_another_and_the_original_is_not_touched() {
         let place = Place::new("new");
