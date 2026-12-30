@@ -7069,7 +7069,6 @@
   "Video from a picture: HunyuanVideo 1.5": "图片生成视频：HunyuanVideo 1.5",
   "Video from words: HunyuanVideo 1.5": "文字生成视频：HunyuanVideo 1.5",
   "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, HunyuanVideo 1.5, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "此处支持：带声音的 MiniMax H3、Wan 2.1、Wan 2.2、HunyuanVideo 1.5、LTX-Video，以及带声音的 LTX-2.3 和 LTX-2.5。",
-  "The sets of Wan share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.": "Wan 的各套文件共用一个文本编码器和一个 VAE，HunyuanVideo 的两套也是如此：只需下载一次。",
   "The last one open": "上次打开的功能区",
   "The station shown at startup": "程序启动时显示的功能区",
 

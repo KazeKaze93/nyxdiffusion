@@ -7069,7 +7069,6 @@
   "Video from a picture: HunyuanVideo 1.5": "Видео из картинки: HunyuanVideo 1.5",
   "Video from words: HunyuanVideo 1.5": "Видео по описанию: HunyuanVideo 1.5",
   "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, HunyuanVideo 1.5, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "Здесь работают: MiniMax H3 со звуком, Wan 2.1, Wan 2.2, HunyuanVideo 1.5, LTX-Video, а также LTX-2.3 и LTX-2.5 со звуком.",
-  "The sets of Wan share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.": "У наборов Wan общие текстовый энкодер и VAE, у двух наборов HunyuanVideo тоже: они скачиваются один раз.",
   "The last one open": "Последний открытый",
   "The station shown at startup": "Раздел, который программа показывает при старте",
 
