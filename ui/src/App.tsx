@@ -54,6 +54,7 @@ import { followEnded } from './lib/endedElsewhere'
 import { followSounds } from './lib/soundEvents'
 import { choosePictures, windowOpen } from './lib/openPictures'
 import { sayLibraryMoved } from './lib/libraryPlace'
+import { lookRestored } from './lib/restored'
 import { followSaves } from './lib/saving'
 import { sayWhatIsNew } from './lib/releaseNotes'
 import { followUpdate } from './lib/update'
@@ -101,6 +102,10 @@ export default function App() {
       update()
     }
   }, [])
+  // Once the engine is there: it is the one that puts a damaged library right.
+  useEffect(() => {
+    if (ready) lookRestored()
+  }, [ready])
   useEffect(() => keepOwnMenus('__TAURI__' in window), [])
 
   // Back from the folders, where a model may have been put meanwhile.

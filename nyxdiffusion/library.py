@@ -126,6 +126,20 @@ def kept_sheets(folder):
     return max(KEEP_SHEETS, batches)
 
 
+def restored_at(folder):
+    # type: (str) -> float
+    """When the base was last put back from a copy (Library._note_restored()), 0 for never: of a note that
+    cannot be read, when it was written. As `at` of app/server/src/restored.rs."""
+    path = os.path.join(folder, "restored.json")
+    try:
+        with io.open(path, encoding="utf-8") as file:
+            return float(json.load(file)["at"])
+    except FileNotFoundError:
+        return 0.0
+    except (OSError, ValueError, KeyError, TypeError):
+        return os.path.getmtime(path) if os.path.exists(path) else 0.0
+
+
 def pinned_sheet(folder):
     # type: (str) -> str
     """The sheet pinned in Results, "" for none: "pinned" of the same storage.json. Its drafts are
@@ -247,12 +261,30 @@ class Library(object):
             if not self._records_in(fresh):
                 raise OSError("The library's daily copy %s could not be copied whole." % os.path.basename(copy))
             print("library.db was damaged or gone: %s is taken in its place" % os.path.basename(copy), flush=True)
+        self._note_restored(copy)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         for end in ("-wal", "-shm", ""):
             if os.path.exists(self.index_file + end):
                 os.replace(self.index_file + end, "%s.damaged-%s%s" % (self.index_file, stamp, end))
         if copy is not None:
             os.replace(fresh, self.index_file)
+
+    def _note_restored(self, copy):
+        # type: (Optional[str]) -> None
+        """Say in restored.json of which day the copy is, "" for none: pictures made after it may lie in images/
+        without a record, and what was picked since is not picked in it. The app's server tells the page and
+        brings them back (app/server/src/restored.rs). A first start has no pictures and nothing to say."""
+        if copy is None and not any(re.match(r"^[0-9a-f]{32}\.png$", name) for name in os.listdir(self.images)):
+            return
+        day = re.search(r"(\d{4})(\d{2})(\d{2})\.db$", copy) if copy else None
+        path = os.path.join(self.folder, "restored.json")
+        try:
+            with io.open(path + ".tmp", "w", encoding="utf-8") as handle:
+                handle.write(json.dumps({"day": "-".join(day.groups()) if day else "", "at": time.time(), "seen": False}))
+                settled(handle)
+            os.replace(path + ".tmp", path)
+        except OSError as error:  # no reason to stay without the library
+            print("That the library was put back could not be noted: %s" % error, flush=True)
 
     @staticmethod
     def _rows(db):
@@ -530,9 +562,10 @@ class Library(object):
                     if medium_of(record) == "sound" and (record.get("params") or {}).get("sample"))
         return made
 
-    def _survives(self, record, parents):
-        """survives_pruning(), or a person lettered it in Letter."""
-        return survives_pruning(record, parents) or any(
+    def _survives(self, record, parents, since):
+        """survives_pruning(), or it is from before the base was put back from a copy (`since`, restored_at():
+        what was picked after that copy, or made from one, is not in it), or a person lettered it in Letter."""
+        return survives_pruning(record, parents) or record["created"] <= since or any(
             os.path.isfile(os.path.join(self.images, record["id"] + end)) for end in (".letter.json", ".letter-damaged.json"))
 
     def _leave(self, record, drop):
@@ -612,11 +645,11 @@ class Library(object):
                  if not pinned or sheet != pinned]
         if not older:
             return []
-        parents, needed = self._parents(), self.needed()
+        parents, needed, since = self._parents(), self.needed(), restored_at(self.folder)
         thrown = []
         for pictures in older:
             for record in pictures:
-                if self._survives(record, parents) or record["id"] in needed or record["sheet"] in needed:
+                if self._survives(record, parents, since) or record["id"] in needed or record["sheet"] in needed:
                     continue  # what a job waits with is left for a later time
                 self._leave(record, False)
                 thrown.append(record["id"])
@@ -1084,7 +1117,7 @@ class Library(object):
         with self._lock:
             records = [dict(record) for record in self._records.values()
                        if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and medium_of(record) == medium]
-            parents = self._parents()
+            parents, since = self._parents(), restored_at(self.folder)
             lost = {}  # type: Dict[str, List[List[int]]]
             for record in self._records.values():
                 if record.get("kind", "draft") == "draft" and record.get("gone") and trial(record):
@@ -1113,7 +1146,7 @@ class Library(object):
         held = lambda sheet: bool(pinned) and sheet == pinned  # nothing of it is thrown away
         found = []
         for sheet, pictures, of in latest:
-            deletes = [picture["id"] for picture in pictures if not (medium != "picture" or held(sheet) or taken(picture) or self._survives(picture, parents))]
+            deletes = [picture["id"] for picture in pictures if not (medium != "picture" or held(sheet) or taken(picture) or self._survives(picture, parents, since))]
             found.append({"id": sheet, "created": pictures[0]["created"], "pictures": pictures, "deletable": len(deletes), "deletes": deletes})
             if of:
                 found[-1][of] = True

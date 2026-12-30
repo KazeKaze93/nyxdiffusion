@@ -558,8 +558,10 @@ pub fn picture_file(folder: &Path, id: &str, thumb: bool) -> PathBuf {
 
 /// Whether a draft stays when its batch is cleared by itself: it is picked, something was made from it
 /// (`State::parents`), or a person lettered it. The one rule the clearing and the page's count go by.
-fn stays(folder: &Path, id: &str, rec: &Rec, parents: &HashSet<String>) -> bool {
-    rec.picked || parents.contains(id) || crate::lettered::there(folder, id)
+/// So does every one from before the base was put back from a copy (`since`, restored.rs): what was picked
+/// after that copy, or made from one, is not in it.
+fn stays(folder: &Path, id: &str, rec: &Rec, parents: &HashSet<String>, since: f64) -> bool {
+    rec.picked || rec.created <= since || parents.contains(id) || crate::lettered::there(folder, id)
 }
 
 /// The counter one on, for a write by what is known up to `seen`. Refused when another program wrote
@@ -973,7 +975,7 @@ fn newest_first<'a>(drafts: Vec<(&'a String, &'a Rec)>) -> Vec<(Value, Vec<(&'a 
 /// those brought in are never deleted by themselves. The pinned one after them where it is older.
 fn sheets(state: &State, folder: &Path, limit: usize, medium: &str, pinned: &str) -> Vec<Value> {
     let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
-    let parents = state.parents();
+    let (parents, since) = (state.parents(), crate::restored::at(folder));
     let mut finished: HashMap<&str, (&str, &str, &Rec)> = HashMap::new();
     for (id, rec) in state.in_order() {
         if rec.kind == "final" && rec.medium == medium && !rec.parent.is_empty() && !rec.gone {
@@ -998,7 +1000,7 @@ fn sheets(state: &State, folder: &Path, limit: usize, medium: &str, pinned: &str
         })
         .filter(|(near, held, ..)| *near || *held)
         .map(|(_, held, (taken, trial), sheet, pictures)| {
-            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || medium != "picture" || rec.is_taken() || stays(folder, id, rec, &parents))).map(|(id, _)| *id).collect();
+            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || medium != "picture" || rec.is_taken() || stays(folder, id, rec, &parents, since))).map(|(id, _)| *id).collect();
             let created = pictures[0].1.body.as_ref().and_then(|body| body.get("created")).cloned().unwrap_or(Value::Null);
             let listed: Vec<Value> = pictures
                 .iter()
@@ -1410,6 +1412,13 @@ fn matches(rec: &Rec, query: &Query, worded: Option<&HashSet<String>>, id: &str,
     }
 }
 
+/// The size of every picture's file, from the list of the folder: asked of each file by itself, 50 000 held
+/// the library for a second and a half.
+fn sizes_of(folder: &Path) -> HashMap<String, u64> {
+    let entries = std::fs::read_dir(folder.join("images")).into_iter().flatten().flatten();
+    entries.filter_map(|entry| Some((entry.file_name().to_str()?.strip_suffix(".png").filter(|id| !id.contains('.'))?.to_string(), entry.metadata().ok()?.len()))).collect()
+}
+
 fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &HashMap<(String, String), std::sync::Arc<Known>>, names: &Names) -> Result<Value, Trouble> {
     let query = clean(given);
     // Pictures only: films, sounds and meshes are not searched (Works.answer_library_search).
@@ -1470,7 +1479,10 @@ fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &Has
         "oldest" => found.reverse(),
         "model" => found.sort_by_cached_key(|(_, rec)| rec.model.as_ref().map(|model| model_file(&py_str(model)).to_lowercase()).unwrap_or_default()),
         "resolution" => found.sort_by(|a, b| (b.1.width * b.1.height).total_cmp(&(a.1.width * a.1.height))),
-        "size" => found.sort_by_cached_key(|(id, _)| std::cmp::Reverse(std::fs::metadata(picture_file(folder, id, false)).map_or(0, |meta| meta.len()))),
+        "size" => {
+            let sizes = sizes_of(folder);
+            found.sort_by_key(|(id, _)| std::cmp::Reverse(sizes.get(id.as_str()).copied().unwrap_or(0)));
+        }
         "edited" => {
             let at = |one: &(&String, &Rec)| made.get(one.0.as_str()).map_or(one.1.created, |found| found.1.max(one.1.created));
             found.sort_by(|a, b| at(b).total_cmp(&at(a)));

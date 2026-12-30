@@ -1053,6 +1053,7 @@
  "The library cannot be kept on another computer or a network drive: its database may be damaged there.",
  "The library changed while it was copied: another program uses it. Close that program and try again.",
  "The library could not be read or written. The pictures done so far keep their new values.",
+ "The library could not be written. The pictures brought back so far are in it, the rest are still on the disk: try again.",
  "The library holds a link to another place, {0}. Put the files themselves there first.",
  "The library in this folder is open already.",
  "The library is being moved already.",

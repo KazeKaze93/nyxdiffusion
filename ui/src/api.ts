@@ -79,7 +79,7 @@ import type {
   SheetRequest,
   Stats,
   LibraryFound,
-  Rereading,
+  Rereading, Restored,
   LibraryQuery,
   MusicSeen,
   Stroke,
@@ -692,6 +692,11 @@ export const api = {
   rereadWrite: (run: string) => post<Rereading>('/library/reread/write', { run }),
   rereadStop: () => post<Rereading>('/library/reread/stop', {}),
   rereadBack: (run: string) => post<{ back: number }>('/library/reread/back', { run }),
+  /** The library put back from a copy, and the pictures it does not have since. */
+  restored: () => get<Restored>('/library/restored'),
+  restoredSeen: () => post<Record<string, never>>('/library/restored/seen', {}),
+  restoredStop: () => post<Restored>('/library/restored/stop', {}),
+  restoredReturn: () => post<Restored>('/library/restored/return', {}),
   /** Open the data folder on the host's machine: only from that machine, and only where the host allows it. */
   openFolder: () => post<Record<string, never>>('/folder/open', {}),
   /** One of the data folder's own: made first when there is none. */

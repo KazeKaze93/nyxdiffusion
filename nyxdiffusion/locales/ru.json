@@ -7172,6 +7172,23 @@
   "{0} small {0|copy|copies} stayed: the {0|picture|pictures} behind {0|it|them} {0|is|are} damaged.": "{0} {0|уменьшенная копия осталась|уменьшенные копии остались|уменьшенных копий осталось}: {0|её картинка повреждена|их картинки повреждены|их картинки повреждены}.",
   "An export is still running. Installing stops it: the files it has saved stay, the others are not made.": "Экспорт ещё идёт. Установка прервёт его: сохранённые файлы останутся, остальные не появятся.",
   "An export is still running. Quitting stops it: the files it has saved stay, the others are not made.": "Экспорт ещё идёт. Выход прервёт его: сохранённые файлы останутся, остальные не появятся.",
-  "An export is still running. Wait until it ends.": "Экспорт ещё идёт. Дождитесь конца."
+  "An export is still running. Wait until it ends.": "Экспорт ещё идёт. Дождитесь конца.",
+  "The library could not be written. The pictures brought back so far are in it, the rest are still on the disk: try again.": "Не удалось записать в библиотеку. Уже возвращённые картинки в ней, остальные по-прежнему на диске: попробуйте ещё раз.",
+  "{0} could not be read and {0|stays|stay} on the disk.": "Не удалось прочитать: {0}. {0|Файл остался|Файла остались|Файлов остались} на диске.",
+  "{0} {0|picture is|pictures are} back in the library.": "Снова в библиотеке: {0} {0|картинка|картинки|картинок}.",
+  "Open Library": "Открыть библиотеку",
+  "{0} {0|picture, video, sound or 3D model|pictures, videos, sounds and 3D models} it does not have {0|was|were} found on the disk.": "На диске {0|нашёлся|нашлись|нашлось} {0} {0|файл|файла|файлов}, которых в ней нет: картинки, видео, звуки и 3D-модели.",
+  "{0} {0|picture|pictures} it does not have {0|was|were} found on the disk.": "На диске {0|нашлась|нашлись|нашлось} {0} {0|картинка, которой|картинки, которых|картинок, которых} в ней нет.",
+  "They come back as pictures you added: which were picked, their batches and versions are not written in the files. Nothing is deleted.": "Они вернутся как добавленные картинки: что было отобрано, пачки и версии в файлах не записаны. Ничего не удаляется.",
+  "Brought back {0} of {1}": "Возвращено {0} из {1}",
+  "Bring them back": "Вернуть в библиотеку",
+  "The library was put back": "Библиотека восстановлена",
+  "The file of the library was damaged or gone: the copy of {0} is in its place.": "Файл библиотеки был повреждён или пропал: вместо него взята копия от {0}.",
+  "The file of the library was damaged or gone, and there was no copy of it: a new one was begun.": "Файл библиотеки был повреждён или пропал, а копии не нашлось: начата новая.",
+  "What you picked or changed after that is not in it.": "Того, что вы отобрали или изменили позже, в ней нет.",
+  "Brought back from the disk": "Возвращено с диска",
+  "Not in the library": "Нет в библиотеке",
+  "{0} {0|picture, video, sound or 3D model|pictures, videos, sounds and 3D models}": "{0} {0|файл|файла|файлов}: картинки, видео, звуки и 3D-модели",
+  "Found on the disk after the library was put back from a copy.": "Нашлись на диске после восстановления библиотеки из копии."
  }
 }
