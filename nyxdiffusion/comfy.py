@@ -5688,6 +5688,8 @@ class ComfyHost(Host):
         turns    how many times before each step the spot and what is around it are brought to
                  agree (nyxdiffusion.around); 0: the ordinary pass
         Returns the whole picture, RGB uint8."""
+        if self.family(self._checkpoint_for(checkpoint)) == OTHER:
+            raise RuntimeError(OTHER_ONLY_DRAWS % self._checkpoint_for(checkpoint))
         import cv2
         import nodes
         import numpy as np
@@ -5695,8 +5697,6 @@ class ComfyHost(Host):
 
         from .tools.anatomy import passes as P
 
-        if self.family(self._checkpoint_for(checkpoint)) == OTHER:
-            raise RuntimeError(OTHER_ONLY_DRAWS % self._checkpoint_for(checkpoint))
         model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
         if self.family(self._checkpoint_for(checkpoint)) in READING_FAMILIES:
             looks = None  # read with the words
