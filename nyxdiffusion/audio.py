@@ -41,6 +41,8 @@ A family:
   tune       it is told the beats a minute, key, language and meter (else it plans them itself)
   instrumental
              the words that make a song of it without singing
+  always_sings
+             no words make it an instrumental: without them it sings some of its own
   seconds    the shortest and longest sound it makes
   sampler, scheduler, cfg, shift
              of ComfyUI's workflow; shift is ModelSamplingAuraFlow's
@@ -97,9 +99,10 @@ FAMILIES = {
                        "defaults": {"steps": 30, "seconds": 60.0}},
     # YuE2 (3B): a song from its style and words, 48 kHz stereo; it writes a score with melody and chords
     # first, as its authors do by default, and may end the song before the length asked. One checkpoint
-    # with all inside; dpm_2/sgm_uniform, 32 steps, no guidance, as ComfyUI's template.
+    # with all inside; dpm_2/sgm_uniform, 32 steps, no guidance, as ComfyUI's template. Asked for an
+    # instrumental in five ways and seeds it sang each time, words of its own or a vocalise.
     "yue2": {"graph": "yue2", "tell": [("vae2llm.weight", "llm2vae.weight", "latent_pos_embed.pe")], "checkpoint": True, "encoders": [],
-             "lyrics": True, "tune": False, "instrumental": "[Instrumental]", "sings": ["en", "zh"], "seconds": (10.0, 360.0), "sampler": "dpm_2", "scheduler": "sgm_uniform", "cfg": 1.0,
+             "lyrics": True, "tune": False, "instrumental": "[Instrumental]", "always_sings": True, "sings": ["en", "zh"], "seconds": (10.0, 360.0), "sampler": "dpm_2", "scheduler": "sgm_uniform", "cfg": 1.0,
              "defaults": {"steps": 32, "seconds": 60.0}},
     # VoxCPM2: a text said aloud, in a voice told in words or taken from a sample, 48 kHz, as long
     # as the text.
@@ -398,7 +401,7 @@ def options(models, hearing=False):
         families[family] = {"speech": bool(parts.get("speech")), "hears": bool(parts.get("hears")), "told": parts.get("told") or False,
                             "words": parts.get("words") or "", "traits": list(parts.get("traits") or []), "needs": bool(parts.get("speech")) and needs_sample(family),
                             "speaks": list(parts.get("languages") or []), "named": bool(parts.get("named")), "tongues": dict(parts.get("tongues") or {}),
-                            "voices": list(parts.get("voices") or []), "sings": list(parts.get("sings") or []), "lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
+                            "voices": list(parts.get("voices") or []), "sings": list(parts.get("sings") or []), "alwaysSings": bool(parts.get("always_sings")), "lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT, "hearing": hearing,
             "mostSpeech": MAX_SPEECH, "mostText": MAX_TEXT}

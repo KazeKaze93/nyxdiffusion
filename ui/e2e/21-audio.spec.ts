@@ -57,7 +57,7 @@ test('[AUDIO-030] a song model tells which languages it sings best in, one that 
     const response = await route.fetch()
     const body = await response.json()
     const song = body.audio.families.ace_step15
-    body.audio.families.yue2 = { ...song, tune: false, sings: ['en', 'zh'], seconds: [10, 360] }
+    body.audio.families.yue2 = { ...song, tune: false, sings: ['en', 'zh'], alwaysSings: true, seconds: [10, 360] }
     body.audio.models = [{ name: 'yue2.safetensors', family: 'yue2' }, ...body.audio.models]
     await route.fulfill({ response, json: body })
   })
@@ -68,10 +68,15 @@ test('[AUDIO-030] a song model tells which languages it sings best in, one that 
   await form.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'yue2.safetensors' }).click()
   await expect(form.getByTitle('Sings best in: English, Chinese.')).toBeVisible()
+  // [AUDIO-035] No instrumental is promised where the model gives none.
+  await expect(form.getByText('This model always sings: without words it makes up its own.')).toBeVisible()
+  await expect(form.getByTitle('Empty: an instrumental.')).toHaveCount(0)
   await expect(form.getByText('Beats per minute')).toHaveCount(0)
   await form.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'fake-song.safetensors' }).click()
   await expect(form.getByTitle('Sings best in')).toHaveCount(0)
+  await expect(form.getByText('This model always sings')).toHaveCount(0)
+  await expect(form.getByTitle('Empty: an instrumental.')).toBeVisible()
   await expect(form.getByText('Beats per minute')).toBeVisible()
 })
 

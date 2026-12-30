@@ -104,6 +104,11 @@ class FamiliesTest(unittest.TestCase):
         shown = audio.options({"y": "yue2", "m": "minimax_music3"})["families"]
         self.assertEqual((shown["yue2"]["sings"], shown["minimax_music3"]["sings"], shown["yue2"]["speaks"]), (["en", "zh"], [], []))
 
+    def test_only_the_model_that_sings_without_words_says_so(self):
+        """[AUDIO-035] YuE2 asked for an instrumental sang words of its own each time, and the page promised one."""
+        shown = audio.options({"y": "yue2", "m": "minimax_music3", "a": "ace_step15"})["families"]
+        self.assertEqual([name for name, family in sorted(shown.items()) if family["alwaysSings"]], ["yue2"])
+
 
 class RequestTest(unittest.TestCase):
     def test_a_song_is_brought_into_range_and_sung_without_words_when_there_are_none(self):

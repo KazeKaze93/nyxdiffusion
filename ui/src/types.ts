@@ -1211,6 +1211,8 @@ export interface AudioFamily {
   voices: string[]
   /** The languages a song's words are best in, where its authors name few. */
   sings: string[]
+  /** Whether it sings without words too, some of its own: no instrumental can be had of it. */
+  alwaysSings: boolean
   /** Whether what is said in a sample is of use to it, or needed; '' where it is not asked. */
   words: '' | 'may' | 'must'
   /** What a voice in words is made of, one of each list at most; empty where any words do. */

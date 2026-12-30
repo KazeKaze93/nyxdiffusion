@@ -110,7 +110,7 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 
 ## Quick start
 
-1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up.
+1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up. It opens on Generate; `Opens on` in Settings › Appearance chooses another station or the last one open.
 2. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`. On another station, one notice says when all of it is ready and leads there.
 3. Click the ones worth keeping. They go to the tray at the bottom and stay there, also after a restart.
 4. Press `Hires fix` in the tray. Each picked draft is enlarged and detailed. The draft leaves the tray, and the result stands in its place under `Results`, marked `Hires fix`; click it to put it into the tray again.
@@ -456,7 +456,7 @@ The Audio station makes sounds and songs from words with an audio model of Comfy
 | ACE-Step 1.5 | `acestep_v1.5_...` in `diffusion_models` | `qwen_0.6b_ace15` and `qwen_1.7b_ace15` (or `_4b_`) in `text_encoders`; `ace_1.5_vae` in `vae`; nothing beside `ace_step_1.5_..._aio` in `checkpoints`, which has them inside | songs with words, or instrumentals, 10 to 240 seconds; tempo, key, metre and language; 8 steps |
 | ACE Music V1 Flash | `ace_music_v1_flash_...` in `checkpoints`, its text encoders and VAE inside | nothing | songs with words, or instrumentals, up to 10 minutes, 48 kHz stereo; it plans tempo, key and language itself from the style (name them there), writes a score, then the music; the length is a ceiling, the song may end sooner; 15 steps |
 | MiniMax Music 3 | `minimax_music3_dit...` in `diffusion_models` | `minimax_music3_text_encoder...` in `text_encoders`; `minimax_music3_dav...` in `vae` | songs with words, or instrumentals, up to 5 minutes, 44.1 kHz stereo; tempo, key and language are said in the style; the song may end sooner; 30 steps, CFG 1.7; about as long to make as the song itself, a little less, with 15 GB of the card |
-| YuE2 (3B) | `yue2_3b...` in `checkpoints`, all inside | nothing | songs with words, or instrumentals, up to 6 minutes, 48 kHz stereo, best in English and Chinese; it writes a score first; the song may end sooner; 32 steps; not for commercial use; a minute in 13 to 32 s, with 8 GB of the card |
+| YuE2 (3B) | `yue2_3b...` in `checkpoints`, all inside | nothing | songs up to 6 minutes, 48 kHz stereo, best in English and Chinese; it always sings, without words it makes up its own; it writes a score first; the song may end sooner; 32 steps; not for commercial use; a minute in 13 to 32 s, with 8 GB of the card |
 | VoxCPM2 | its four files in `voxcpm`, 5 GB; `Settings › Optional models › Audio` or the Audio station downloads them | nothing | speech, 48 kHz, as long as the text; 10 steps, CFG 2 |
 | Supertonic 3 | its files in `speech`, 0.4 GB; downloaded the same way | nothing | speech, 44.1 kHz, in ten ready voices, on the processor; 8 steps |
 | OmniVoice | its files in `speech`, 3 GB; downloaded the same way | nothing | speech, 24 kHz, over 600 languages; the weights are not for commercial use; 32 steps |
