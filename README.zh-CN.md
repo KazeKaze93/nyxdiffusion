@@ -10,7 +10,7 @@
 
 它是一个 Windows 桌面应用，带自己的引擎：一份固定版本的 ComfyUI 核心作为库运行，没有节点图，也不加载节点包。
 
-它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image、FLUX.1、FLUX.2 klein、Qwen-Image、Qwen-Image 2.1、Krea 2、MiniMax H3 Image、MOSS-Image 和 Ming-Image。
+它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image、FLUX.1、FLUX.2 klein、FLUX.3 klein、Qwen-Image、Qwen-Image 2.1、Krea 2、MiniMax H3 Image、MOSS-Image 和 Ming-Image。
 
 ![三步完成：一批草稿，挑中几张，挑中的一张做高清修复，再加上文字](docs/images/hero.jpg)
 
@@ -79,11 +79,11 @@
 |---|---|
 | 系统 | Windows 10 或 11，64 位。Linux x64（glibc、WebKitGTK 4.1，Ubuntu 22.04 或更新）：安装包尚未在真实机器上测试，见[安装](#安装)。没有 macOS 应用 |
 | 显卡 | NVIDIA，GTX 16xx / RTX 20xx 或更新（CUDA 13 已不支持 GTX 10xx 及更早的显卡）。暂不支持 AMD 和 Intel 显卡。没有 NVIDIA 显卡时全部由处理器运行，速度较慢：在 12 核 Ryzen 9 9900X 上，一张 SD 1.5 图片（512 × 512，20 步）约 50 秒，一张 SDXL 图片（832 × 1216，25 步）约 6 分钟 |
-| 显存 | SD 1.5 约 4 GB，SDXL 约 8 GB；Anima、Z-Image、FLUX.1、FLUX.2 klein、Qwen-Image 2.1 和 MOSS-Image 最好有 12 GB 或更多，Krea 2、Qwen-Image 和 MiniMax H3 Image 需要 16 GB（后两者还需要 32 GB 内存），用它们的 `.gguf` 文件可以更少 |
+| 显存 | SD 1.5 约 4 GB，SDXL 约 8 GB；Anima、Z-Image、FLUX.1、FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1 和 MOSS-Image 最好有 12 GB 或更多，Krea 2、Qwen-Image 和 MiniMax H3 Image 需要 16 GB（后两者还需要 32 GB 内存），用它们的 `.gguf` 文件可以更少 |
 | 驱动 | NVIDIA 580 分支或更新的驱动；仅用处理器时不需要 |
 | 内存 | 16 GB；较大的模型最好 32 GB。用处理器运行时，SDXL 最多占用 34 GB，SD 1.5 最多 10 GB：内存不足时请用 SD 1.5 |
 | 磁盘 | 程序旁约 5 GB：程序本身约 150 MB，它自己的 Python 约 4.5 GB。模型在原处读取，不会复制 |
-| 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image、FLUX.1（dev、schnell、Krea dev）、FLUX.2 klein 4B 与 9B、Qwen-Image（第一版和 2512）、Qwen-Image 2.1、Krea 2、MiniMax H3 Image、MOSS-Image 和 Ming-Image，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
+| 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image、FLUX.1（dev、schnell、Krea dev）、FLUX.2 klein 4B 与 9B、FLUX.3 klein、Qwen-Image（第一版和 2512）、Qwen-Image 2.1、Krea 2、MiniMax H3 Image、MOSS-Image 和 Ming-Image，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
 | Python | 不需要事先安装。应用第一次启动时会安装自己的 Python 3.12，所有包都是测试过的版本 |
 | Node.js | 不需要。页面以构建好的形式发布 |
 | 可选 | 模型的 `ultralytics` 文件夹中的检测模型（YOLO），用于高清修复中的细节修复。文字工具的检测模型，没有它们时只凭外观查找文字。磁盘上的 WD 打标器，用于从图片读取标签和检查分区 |
@@ -200,6 +200,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
   | FLUX.1 dev 和 Krea dev | `clip_l...` 和 `t5xxl...` | `ae` | 20 步，CFG 1，Distilled CFG 3.5，`euler`，`simple`；文件名含 `krea` 时：28 步，Distilled CFG 4.5；含 `turbo`、`hyper` 或 `8step` 时：8 步 |
   | FLUX.1 schnell | 同上 | `ae` | 4 步，CFG 1，`euler`，`simple`；它没有 Distilled CFG |
   | FLUX.2 klein 4B 与 9B | 4B 用 `qwen_3_4b...`，9B 用 `qwen_3_8b...`（按文件头区分） | `flux2-vae...` | 4 步，CFG 1，`euler`；文件名含 `base` 时：20 步，CFG 5 |
+  | FLUX.3 klein 及其 base | `qwen3vl_4b...` | `flux2-vae...` | 16 步，CFG 1，`euler`，`simple`；base（按文件头识别）：50 步，CFG 4 |
   | Qwen-Image（第一版、2512） | `qwen_2.5_vl_7b...` | `qwen_image_vae...` | 1328 × 1328，20 步，CFG 4，`euler`，`simple`；文件名含 `2512` 时：50 步；含 `distill` 时：15 步，CFG 1；含 `lightning`、`turbo` 或 `8step` 时：8 步，CFG 1；含 `4step` 时：4 步 |
   | Qwen-Image 2.1 | `qwen3vl_8b...` | `qwen_image_2.1_vae...` | 25 步，CFG 1，`euler`，`simple`；文件名含 `turbo` 时：8 步 |
   | Krea 2（Turbo、Raw） | `qwen3vl_4b...` | `qwen_image_vae...` | 8 步，CFG 1，`euler`，`simple`；文件名含 `raw` 时：52 步，CFG 4.5 |
@@ -220,6 +221,8 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
   | Qwen-Image-Edit（2511、2509、初版） | 文件头；2509 和初版靠文件名中的 `edit` | `text_encoders` 中的 `qwen_2.5_vl_7b...`，`vae` 中的 `qwen_image_vae...` | 20 步，CFG 4，`euler`，`simple`；编码器也会看图 |
   | FLUX.1 Kontext dev | FLUX.1 dev 的文件头加文件名中的 `kontext` | `text_encoders` 中的 `clip_l...` 和 `t5xxl...`，`vae` 中的 `ae` | 20 步，guidance 2.5（CFG 1），`euler`，`simple` |
   | IC-Light（`iclight_sd15_fc`；`iclight_sd15_fbc` 按背景照亮），只用于 Light 的完成 | 文件头 | `checkpoints` 中的一个 SD 1.5 大模型：图片本身的大模型若是 SD 1.5 就用它，否则用第一个 | 25 步，CFG 2，`dpmpp_2m_sde`，`karras`；先约 512×640，再放大 1.5 倍 |
+
+  FLUX.3 klein 需要用自然的英文写出细节：描述太短，画面会很普通。FLUX.3 中只有 klein 能在这里出图；视频模型和提示词扩写模型（`pup`）会被识别，但不能运行。文件采用 FLUX Kommunity License，限制商业用途，在 Hugging Face 上接受许可后才能下载。为 base 制作的 LoRA 也能用在普通文件上。需要专用采样器的 LoRA（PDD）会被拒绝并说明原因。
 
   FLUX.2 klein 9B、FLUX.1 dev、Krea dev 和 Kontext dev 采用 Black Forest Labs 的非商业许可：在 Hugging Face 上接受许可后才能下载它们的文件。
 
@@ -252,7 +255,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 |---|---|---|---|---|
 | SD 和 SDXL | DWPose 配 `openpose` ControlNet | 模型自身的注意力，无需模型 | 不提供 | 不提供 |
 | Anima | 参考图的轮廓，配 Anima 的控制补丁 | Anima 的 IP-Adapter 配 SigLIP2 | 不提供 | 不提供 |
-| FLUX.2 klein、Qwen-Image 2.1 和 MiniMax H3 Image | 不提供 | 模型自己读取图片 | 模型自己读取面部 | 不提供 |
+| FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1 和 MiniMax H3 Image | 不提供 | 模型自己读取图片 | 模型自己读取面部 | 不提供 |
 | Krea 2 | DWPose 配 LoRA `krea2_turbo_openpose_controlnet` | LoRA `krea2_identity_edit_v2_r64` | 同一个 LoRA，给它面部 | 不提供 |
 | Z-Image、FLUX.1、Qwen-Image 和 MOSS-Image | 不提供 | 不提供 | 不提供 | 不提供 |
 
@@ -337,7 +340,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 | **修饰** | 用画笔修复斑点、不均色调和粗糙皮肤，无需模型：色调与纹理分开处理。 |
 | **Outpaint** | 任意一侧增加画面，每侧最多 1024 px，总边长最多 4096 px。 |
 | **img2img** | 按提示词重画整张图。约 0.4 保留原图而改变光线和色彩，约 0.75 重新绘制场景。 |
-| **更改** | 用平常的话（`make it night`）告诉编辑模型要改什么：FLUX.2 klein、Qwen-Image 2.1、Qwen-Image-Edit 或 FLUX.1 Kontext。提示词中还可以引用两张图，可以让人物穿上一张图中的衣服、摆出另一张图中的姿势，也可以画出角色设定图：四个方向、摊开的服装、主要颜色。 |
+| **更改** | 用平常的话（`make it night`）告诉编辑模型要改什么：FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1、Qwen-Image-Edit 或 FLUX.1 Kontext。提示词中还可以引用两张图，可以让人物穿上一张图中的衣服、摆出另一张图中的姿势，也可以画出角色设定图：四个方向、摊开的服装、主要颜色。 |
 | **重新打光** | 在球面上设置最多三个光源，或手绘光线，立即可见；再由编辑模型或 IC-Light 使其自然。 |
 | **上色** | 用 DDColor 给黑白照片上色。线稿可用几笔颜色填充（无需模型），或由编辑模型参照另一张图片上色。 |
 | **调整** | 不用模型的色彩、影调和锐度，见[下文](#调整)。 |

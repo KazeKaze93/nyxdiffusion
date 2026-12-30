@@ -8,7 +8,7 @@ Generate cheap drafts, pick the best, and spend the expensive passes only on tho
 
 It is a desktop app for Windows with an engine of its own: a pinned copy of ComfyUI's core run as a library, with no node graph and no node packs.
 
-It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image, FLUX.2 klein, FLUX.1, Qwen-Image, Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image and Ming-Image today.
+It is meant for any model family the engine can put together, not for one kind of picture: SD 1.5, SDXL and its v-pred models, Anima, Z-Image, FLUX.3 klein, FLUX.2 klein, FLUX.1, Qwen-Image, Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image and Ming-Image today.
 
 ![The way of work in three steps: a batch of drafts with some picked, a picked one after Hires fix, then lettered](docs/images/hero.jpg)
 
@@ -77,11 +77,11 @@ It is meant for any model family the engine can put together, not for one kind o
 |---|---|
 | System | Windows 10 or 11, 64-bit. Linux x64 (glibc, WebKitGTK 4.1; Ubuntu 22.04 or newer): packages untested on a real machine, see [Install](#install). There is no macOS app |
 | Graphics card | NVIDIA, GTX 16xx / RTX 20xx or newer (CUDA 13 no longer runs on GTX 10xx and older). AMD and Intel cards are not supported yet. Without an NVIDIA card everything runs on the processor, slowly: on a 12-core Ryzen 9 9900X an SD 1.5 picture (512 × 512, 20 steps) takes about 50 seconds, an SDXL one (832 × 1216, 25 steps) about 6 minutes |
-| Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image, FLUX.1, FLUX.2 klein, Qwen-Image 2.1 and MOSS-Image, 16 GB for Krea 2, Qwen-Image and MiniMax H3 Image (the last two also want 32 GB of RAM), less with their `.gguf` files |
+| Video memory | About 4 GB for SD 1.5 and 8 GB for SDXL; 12 GB or more is better for Anima, Z-Image, FLUX.1, FLUX.2 klein, FLUX.3 klein, Qwen-Image 2.1 and MOSS-Image, 16 GB for Krea 2, Qwen-Image and MiniMax H3 Image (the last two also want 32 GB of RAM), less with their `.gguf` files |
 | Driver | NVIDIA's 580 driver branch or newer; none for the processor |
 | Memory | 16 GB; 32 GB is better for the larger models. On the processor SDXL took up to 34 GB and SD 1.5 up to 10 GB: with less memory than that, use SD 1.5 |
 | Disk | About 5 GB beside the program: the program about 150 MB, its own Python about 4.5 GB. Models are read where they are and not copied |
-| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image, FLUX.1 (dev, schnell, Krea dev), FLUX.2 klein 4B and 9B, Qwen-Image (the first and 2512), Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image and Ming-Image, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
+| Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image, FLUX.1 (dev, schnell, Krea dev), FLUX.2 klein 4B and 9B, FLUX.3 klein, Qwen-Image (the first and 2512), Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image and Ming-Image, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
 | Python | Not needed beforehand. The app installs its own Python 3.12, with every package at a tested version, on the first start |
 | Node.js | Not needed. The page is shipped built |
 | Optional | Detector models (YOLO) in the `ultralytics` folders of the models, for the detailers of Hires fix. The text tool's detector models, without which it finds text by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |
@@ -198,6 +198,7 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
   | FLUX.1 dev and Krea dev | `clip_l...` and `t5xxl...` | `ae` | 20 steps, CFG 1, Distilled CFG 3.5, `euler`, `simple`; a file with `krea` in its name: 28 steps, Distilled CFG 4.5; with `turbo`, `hyper` or `8step`: 8 steps |
   | FLUX.1 schnell | the same | `ae` | 4 steps, CFG 1, `euler`, `simple`; it has no Distilled CFG |
   | FLUX.2 klein 4B and 9B | `qwen_3_4b...` for 4B, `qwen_3_8b...` for 9B (told by the header) | `flux2-vae...` | 4 steps, CFG 1, `euler`; a file with `base` in its name: 20 steps, CFG 5 |
+  | FLUX.3 klein and its base | `qwen3vl_4b...` | `flux2-vae...` | 16 steps, CFG 1, `euler`, `simple`; the base, told by its header: 50 steps, CFG 4 |
   | Qwen-Image (the first, 2512) | `qwen_2.5_vl_7b...` | `qwen_image_vae...` | 1328 by 1328, 20 steps, CFG 4, `euler`, `simple`; a file with `2512` in its name: 50 steps; with `distill`: 15 steps, CFG 1; with `lightning`, `turbo` or `8step`: 8 steps, CFG 1; with `4step`: 4 steps |
   | Qwen-Image 2.1 | `qwen3vl_8b...` | `qwen_image_2.1_vae...` | 25 steps, CFG 1, `euler`, `simple`; a file with `turbo` in its name: 8 steps |
   | Krea 2 (Turbo, Raw) | `qwen3vl_4b...` | `qwen_image_vae...` | 8 steps, CFG 1, `euler`, `simple`; a file with `raw` in its name: 52 steps, CFG 4.5 |
@@ -218,6 +219,8 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
   | Qwen-Image-Edit (2511, 2509, the first) | its header; 2509 and the first by `edit` in the name | `qwen_2.5_vl_7b...` in `text_encoders`, `qwen_image_vae...` in `vae` | 20 steps, CFG 4, `euler`, `simple`; the encoder sees the picture too |
   | FLUX.1 Kontext dev | FLUX.1 dev's header and `kontext` in the name | `clip_l...` and `t5xxl...` in `text_encoders`, `ae` in `vae` | 20 steps, guidance 2.5 (CFG 1), `euler`, `simple` |
   | IC-Light (`iclight_sd15_fc`; `iclight_sd15_fbc` lights by a background), Relight only | its header | an SD 1.5 checkpoint in `checkpoints`: the picture's own when it is SD 1.5, else the first | 25 steps, CFG 2, `dpmpp_2m_sde`, `karras`; at about 512 by 640, then 1.5 times larger |
+
+  FLUX.3 klein wants a prompt in plain English with the details said: a few words give a plain picture. Of FLUX.3 only klein draws here; the video model and the prompt expander (`pup`) are named and do not run. The files are under the FLUX Kommunity License, which limits commercial use, and open on Hugging Face after it is accepted there. LoRAs made for the base also load on the usual file. A LoRA that needs a sampler of its own (PDD) is refused with the reason.
 
   FLUX.2 klein 9B, FLUX.1 dev, Krea dev and Kontext dev are under Black Forest Labs' non-commercial licence: their files on Hugging Face open after it is accepted there.
 
@@ -250,7 +253,7 @@ What a model can follow, and with what:
 |---|---|---|---|---|
 | SD and SDXL | DWPose with an `openpose` ControlNet | The model's own attention, needs no model | Not offered | Not offered |
 | Anima | The outlines of the reference, with Anima's control patch | Anima's IP-Adapter with SigLIP2 | Not offered | Not offered |
-| FLUX.2 Klein, Qwen-Image 2.1 and MiniMax H3 Image | Not offered | The model reads the picture itself | The model reads the face itself | Not offered |
+| FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1 and MiniMax H3 Image | Not offered | The model reads the picture itself | The model reads the face itself | Not offered |
 | Krea 2 | DWPose with the LoRA `krea2_turbo_openpose_controlnet` | The LoRA `krea2_identity_edit_v2_r64` | The same LoRA, given the face | Not offered |
 | Z-Image, FLUX.1, Qwen-Image and MOSS-Image | Not offered | Not offered | Not offered | Not offered |
 
@@ -335,7 +338,7 @@ Send a picked picture to `Fix` from the tray. The tools stand at the left in fou
 | **Retouch** | Spots, blotches and rough skin mended by brush with no model: tones and texture are treated apart. |
 | **Outpaint** | New margins on any side, up to 1024 px each and 4096 px in all. |
 | **img2img** | The whole picture redrawn by a prompt. About 0.4 keeps it with new light and colours, about 0.75 draws the scene anew. |
-| **Change** | Say what to change in plain words (`make it night`) to an edit model: FLUX.2 klein, Qwen-Image 2.1, Qwen-Image-Edit or FLUX.1 Kontext. Up to two more pictures can be named in the prompt, the person can be put into the clothes of one picture and the pose of another, and a character sheet is drawn: four sides, the clothes laid out, the main colours. |
+| **Change** | Say what to change in plain words (`make it night`) to an edit model: FLUX.2 klein, FLUX.3 klein, Qwen-Image 2.1, Qwen-Image-Edit or FLUX.1 Kontext. Up to two more pictures can be named in the prompt, the person can be put into the clothes of one picture and the pose of another, and a character sheet is drawn: four sides, the clothes laid out, the main colours. |
 | **Relight** | Up to three lights set on a sphere, or light painted by hand, shown at once; an edit model or IC-Light then makes it believable. |
 | **Colorize** | Colour for a black and white photo by DDColor. Line art coloured by a few strokes, with no model, or after another picture by an edit model. |
 | **Adjust** | Colour, tone and sharpness with no model, see [below](#adjust). |
