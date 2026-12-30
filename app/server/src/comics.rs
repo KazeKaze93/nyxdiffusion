@@ -327,6 +327,11 @@ impl Comic {
         Ok((number, moved))
     }
 
+    /// Which copy of its picture a page has (`stands`), "" for none: the strip's small one is kept by it.
+    pub fn drawn(&self, number: i64) -> String {
+        stands(&self.picture(number))
+    }
+
     /// A page's picture for the strip, or None where there is none that can be read.
     pub fn thumb(&self, number: i64) -> Option<Vec<u8>> {
         let opened = pictures::open(&std::fs::read(self.picture(number)).ok()?)?;

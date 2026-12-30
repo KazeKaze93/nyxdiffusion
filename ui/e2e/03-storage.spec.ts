@@ -60,7 +60,10 @@ test('picking on the oldest sheet lowers the count, and the next generation dele
   await makeSheet(request, 'the batch that goes', 4)
   const [own] = await sheets(request)
   const parent = own.pictures[0].id
+  const { finish } = await (await request.get('/nyxdiffusion/options')).json()
   expect((await request.post('/nyxdiffusion/finish', { data: { ids: [parent], how: { scale: 2, enlarge_only: true, detail: false } } })).ok()).toBe(true)
+  // Hires fix keeps the settings it was last pressed with: back to those before, for the files after this one.
+  await request.post('/nyxdiffusion/finish/settings', { data: { how: finish } })
   await settled(request)
   await full(request, own.id)
   await open(page)

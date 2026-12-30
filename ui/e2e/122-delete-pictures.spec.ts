@@ -209,8 +209,11 @@ test('[LIB-035] the menu of a picture deletes in Results and in the library; tha
 
 test('[SAFE-026] a version made while the question stood is asked about before it goes too', async ({ page, request }) => {
   const [id] = await pictures(request, 1, 'newer')
+  const { finish } = await (await request.get('/nyxdiffusion/options')).json()
   const version = async () => {
     expect((await request.post('/nyxdiffusion/finish', { data: { ids: [id], how: { scale: 2, enlarge_only: true, detail: false } } })).ok()).toBe(true)
+    // Hires fix keeps the settings it was last pressed with: back to those before, for the files after this one.
+    await request.post('/nyxdiffusion/finish/settings', { data: { how: finish } })
     await settled(request)
   }
   await version()

@@ -1366,7 +1366,7 @@ export function ComposeStation() {
     return tokenLine(token, !!known || !packs, count, known?.shown ?? category)
   })
   // And one for each variant, {a|b}, and wildcard list, __name__.
-  for (const variant of variants) tokenLines.push(variantLine(variant, wildcardLists?.lists ?? null, wildcardLists?.folder ?? ''))
+  for (const variant of variants) tokenLines.push(variantLine(variant, wildcardLists ?? null))
   const skipped = tokenLines.filter((line) => line.skipped)
   /** What the chip of a random style says: its category, and in the tooltip what it draws from. */
   const randomOf = (text: string) => {

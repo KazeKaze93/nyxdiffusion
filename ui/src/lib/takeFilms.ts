@@ -63,7 +63,7 @@ async function take(token: string, file: File, then?: (film: Picture) => void, a
   try {
     const { film, short } = await api.addFilm(file, file.name, { take: token, signal: abort.signal })
     useTakeFilms.setState({ added: film })
-    useMade.setState((state) => ({ changed: state.changed + 1 }))
+    useMade.setState((state) => ({ changed: state.changed + 1, back: false, gone: [] }))
     useStore.setState({
       error: '', noticeUndo: null,
       notice: cancelled ? t('It was among the videos before it could be cancelled: {0}.', file.name) : short ? t('Added to the videos: {0}. The file is damaged, only its first {1} s could be read.', file.name, short.toFixed(1)) : t('Added to the videos: {0}.', file.name),
