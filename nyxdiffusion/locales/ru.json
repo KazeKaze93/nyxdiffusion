@@ -7236,6 +7236,7 @@
   "{0} small {0|copy|copies} stayed: the {0|picture|pictures} behind {0|it|them} {0|is|are} damaged.": "{0} {0|уменьшенная копия осталась|уменьшенные копии остались|уменьшенных копий осталось}: {0|её картинка повреждена|их картинки повреждены|их картинки повреждены}.",
   "An export is still running. Installing stops it: the files it has saved stay, the others are not made.": "Экспорт ещё идёт. Установка прервёт его: сохранённые файлы останутся, остальные не появятся.",
   "An export is still running. Quitting stops it: the files it has saved stay, the others are not made.": "Экспорт ещё идёт. Выход прервёт его: сохранённые файлы останутся, остальные не появятся.",
-  "An export is still running. Wait until it ends.": "Экспорт ещё идёт. Дождитесь конца."
+  "An export is still running. Wait until it ends.": "Экспорт ещё идёт. Дождитесь конца.",
+  "Words that change over the steps do not go together with regions on Ideogram 4: remove one of the two.": "Слова, которые меняются по шагам, не работают вместе с областями на Ideogram 4: уберите одно из двух."
  }
 }

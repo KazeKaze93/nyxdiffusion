@@ -5146,6 +5146,20 @@ class ComfyHost(Host):
         made = self._captions.get((name, words))
         return made if made != words else None
 
+    def _laid_out(self, name, request, width, height):
+        # type: (str, Dict[str, Any], int, int) -> str
+        """The caption of a request with regions (ideogram.with_regions)."""
+        from . import prompt_syntax, regions
+
+        given, steps = request["regions"], int(request.get("steps") or 25)
+        prompt = split_loras(str(request.get("prompt") or ""))[0].strip()
+        if any(len(prompt_syntax.ranges(text, steps)) > 1 for text in [prompt] + list(given["prompts"]) if not ideogram.is_caption(text)):
+            raise RuntimeError("Words that change over the steps do not go together with regions on Ideogram 4: remove one of the two.")
+        words = prompt if ideogram.is_caption(prompt) else ideogram.bare(prompt_syntax._plain(prompt))
+        places = ideogram.boxes(regions.hard_masks(given, max(1, width // 8), max(1, height // 8)))
+        caption = None if self._as_written else self.caption_of(name, prompt)
+        return ideogram.with_regions(words, caption, [ideogram.bare(prompt_syntax._plain(text)) for text in given["prompts"]], places)
+
     def _captioned(self, name, clip, prompt, steps):
         # type: (str, Any, str, int) -> str
         """The prompt with its plain words written out as a caption (ideogram.write_caption), its LoRA tags kept.
@@ -5157,7 +5171,7 @@ class ComfyHost(Host):
         if not words or ideogram.is_caption(words) or len(prompt_syntax.ranges(words, steps)) > 1:
             return prompt
         if (name, words) not in self._captions:
-            made = ideogram.write_caption(clip, prompt_syntax._plain(words))
+            made = ideogram.write_caption(clip, ideogram.bare(prompt_syntax._plain(words)))
             if len(self._captions) > 200:
                 self._captions.clear()
             self._captions[(name, words)] = made or words
@@ -5270,6 +5284,8 @@ class ComfyHost(Host):
         if family:
             if wanted:
                 raise RuntimeError("A LoRA for one region works on UNet models (SDXL and the like) for now, not on %s." % family)
+            if family in ideogram.CAPTIONED:  # its own way to lay a picture out: no attention is touched
+                return model, conditioning(self._laid_out(name, request, width, height)), negative
             return self._joint_regional(family, model, positive, negative, given, width, height, conditioning)
 
         def encoded(text, found=None):
@@ -6563,7 +6579,12 @@ class ComfyHost(Host):
                 if guidance is not None:
                     params["guidance"] = guidance  # what it was made with, the model's own said too
                 params.pop("caption", None)
-                caption = None if request.get("asWritten") else self.caption_of(made[1], str(request.get("prompt") or ""))
+                caption = None
+                if self.family(made[1]) in ideogram.CAPTIONED:
+                    if request.get("regions"):
+                        caption = self._laid_out(made[1], request, int(params["width"]), int(params["height"]))
+                    elif not request.get("asWritten"):
+                        caption = self.caption_of(made[1], str(request.get("prompt") or ""))
                 if caption:
                     params["caption"] = caption  # what the model read in place of the prompt
                 step = size_step(self.family(made[1]))

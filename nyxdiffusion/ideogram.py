@@ -6,6 +6,7 @@ caption: caption() makes one of a plain prompt, and one that is written by hand 
 import json
 import math
 import os
+import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 FAMILY = "ideogram4"
@@ -145,6 +146,51 @@ def is_caption(text):
         return isinstance(json.loads(text), dict)
     except ValueError:
         return False
+
+
+def bare(text):
+    # type: (str) -> str
+    """Words without their weights, "(cat:1.2)" as "cat": in a caption they would be lettering."""
+    before = None
+    while text != before:
+        before, text = text, re.sub(r"\(([^()]*):\s*-?\d*\.?\d+\s*\)", r"\1", text)
+    return text
+
+
+MARGIN = 0.08  # of a region, left free on each side of its box: a box to the very edge cuts the heads off
+
+
+def boxes(shapes):
+    # type: (Any) -> List[List[int]]
+    """The box of each region, as captions give one: top, left, bottom, right in thousandths of the frame. `shapes`:
+    a tensor (regions, height, width), true where the region is. One that is nowhere has the whole frame."""
+    found = []
+    for shape in shapes:
+        sides = []
+        for along in (shape.any(1), shape.any(0)):
+            places = along.nonzero().flatten().tolist() or [0, len(along) - 1]
+            first, last = places[0] / float(len(along)), (places[-1] + 1) / float(len(along))
+            free = (last - first) * MARGIN
+            sides.append((int(round((first + free) * 1000)), int(round((last - free) * 1000))))
+        found.append([sides[0][0], sides[1][0], sides[0][1], sides[1][1]])
+    return found
+
+
+def with_regions(words, caption, prompts, places):
+    # type: (str, Optional[str], Sequence[str], Sequence[Sequence[int]]) -> str
+    """The caption of a picture whose parts have words of their own: each an object with its box, as the models were
+    taught to lay a picture out. Of `caption`, the one written of the prompt's `words`, the place and the lettering
+    stay and its own guesses at the subjects do not; a caption the user wrote stays whole."""
+    own = is_caption(words)
+    made = json.loads(words) if own else json.loads(caption) if caption and is_caption(caption) else {}
+    parts = made.get("compositional_deconstruction")
+    parts = dict(parts) if isinstance(parts, dict) else {}
+    kept = [one for one in parts.get("elements") or [] if own or (isinstance(one, dict) and one.get("type") == "text")] if isinstance(parts.get("elements"), list) else []
+    mine = [{"type": "obj", "bbox": list(place), "desc": text.strip()} for text, place in zip(prompts, places) if text.strip()]
+    if not own:
+        made["high_level_description"] = words or ", ".join(one["desc"] for one in mine)
+    made["compositional_deconstruction"] = dict(parts, background=parts.get("background") or ("" if own else words), elements=mine + kept)
+    return json.dumps(made, ensure_ascii=False, separators=(",", ":"))
 
 
 # What the text encoder, a model that can also write, is told to make of a prompt in plain words. The two models
