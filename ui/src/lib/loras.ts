@@ -156,7 +156,7 @@ const lineGroup = (line: string) => (line === 'NoobAI' ? t('Illustrious') : line
 export const sameLine = (a: string, b: string) => lineGroup(a) === lineGroup(b)
 
 /** The kind of model a family of ComfyUI's own is, as the index names bases. */
-const FAMILY_BASES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2', qwenimage21: 'Qwen-Image 2.1', krea2: 'Krea 2', mossimage: 'MOSS-Image', flux1: 'FLUX.1', flux1schnell: 'FLUX.1', h3image: 'MiniMax H3 Image' }
+const FAMILY_BASES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2', qwenimage21: 'Qwen-Image 2.1', krea2: 'Krea 2', mossimage: 'MOSS-Image', flux1: 'FLUX.1', flux1schnell: 'FLUX.1', h3image: 'MiniMax H3 Image', qwenimage: 'Qwen-Image' }
 
 /** What the model of the next sheet is made for: its base (SDXL, Anima...) and its line. */
 export function madeFor(options: Options | null, model: string, checkpoints: ModelEntry[]): { base: string; line: string } {
@@ -218,9 +218,11 @@ export function otherBase(entry: Pick<ModelEntry, 'kind' | 'base' | 'line'>, aga
 export type Fit = 'family' | 'architecture' | 'no' | ''
 /** MiniMax H3 Image is MiniMax H3, the video model, trained on for pictures: the same layers, so a LoRA of one loads on the other. */
 const isH3 = (one: { base: string; line: string }) => one.base === 'MiniMax H3 Image' || (one.base === 'Video' && one.line === 'MiniMax H3')
+/** Qwen-Image, its Edit and its Layered have the same layers too. */
+const isQwen = (one: { base: string }) => ['Qwen-Image', 'Qwen-Image-Edit', 'Qwen-Image-Layered'].includes(one.base)
 export function fitOf(own: { base: string; line: string }, against: { base: string; line: string }): Fit {
   if (!own.base || !against.base) return ''
-  if (own.base !== against.base) return isH3(own) && isH3(against) ? 'architecture' : 'no'
+  if (own.base !== against.base) return (isH3(own) && isH3(against)) || (isQwen(own) && isQwen(against)) ? 'architecture' : 'no'
   // Video models part by what their layers are: a LoRA of one does nothing on another.
   if (own.base === 'Video') return !own.line || !against.line ? '' : own.line === against.line ? 'family' : 'no'
   return own.base !== 'SDXL' || (!!own.line && !!against.line && sameLine(own.line, against.line)) ? 'family' : 'architecture'
