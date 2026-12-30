@@ -8,6 +8,17 @@ Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/
 
 The routes keep the names of the code: a sheet is a batch, a card a style, a reference card a reference image, a guide a ControlNet unit, to finish is Hires fix. The whole list is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
+```mermaid
+flowchart LR
+  page["The page, or a program<br/>on this computer"] --> check{"Host and Origin<br/>of this computer?"}
+  check -- "no" --> refused["403"]
+  check -- "yes" --> server["Server (Rust)"]
+  server -- "routes marked server" --> own["answered at once:<br/>library, models, recipes,<br/>settings, export"]
+  server -- "the other routes" --> up{"Engine running?"}
+  up -- "no" --> wait["503"]
+  up -- "yes" --> engine["Engine (Python):<br/>generation, Hires fix,<br/>video, audio, 3D"]
+```
+
 ## The page
 
 | Route | Query | What it gives |
