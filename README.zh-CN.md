@@ -2,6 +2,8 @@
 
 [English](README.md) · [Русский](README.ru.md) · **简体中文**
 
+**[下载](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)** · [Wiki](https://github.com/KazeKaze93/nyxdiffusion/wiki) · **[路线图](ROADMAP.md)** · [讨论](https://github.com/KazeKaze93/nyxdiffusion/discussions)
+
 > 译自 [README.md](README.md)。如有出入，以英文为准。
 
 **一个围绕图片的制作过程、而不是围绕节点图来设计的图像生成界面。**
