@@ -208,7 +208,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
   全部为 1024 × 1024。FLUX.2 有自己的调度，由图片尺寸决定，所以不使用表单里的调度器。
 
   FLUX.1 dev 和 Krea dev 的内部结构一样，因此靠文件名认出 Krea：文件叫别的名字时，自己设好 Distilled CFG 和步数，再按“将表单设置保存为”存给它。CFG 为 1 时负面提示词不起作用，表单会说明。NF4（bitsandbytes）文件，以及 Fill、Canny、Depth 和 Redux 会被认出并说明，但不能运行。
-- **GGUF 模型。** 这些系列的模型也可以是 `diffusion_models` 中量化的 `.gguf` 文件（Q8_0、Q4_K 等），同样由文件头判断系列，文本编码器和 VAE 也相同。它由 city96 的 ComfyUI-GGUF 加载：表单会提供安装这个加载器（约 1 MB，装到 `Engine/gguf`），装好后 GGUF 模型就会出现在列表中。GGUF 模型在磁盘和内存中更小，但不更快。
+- **GGUF 模型。** 这些系列的模型也可以是 `diffusion_models` 中量化的 `.gguf` 文件（Q8_0、Q4_K 等），同样由文件头判断系列，文本编码器和 VAE 也相同。它由 city96 的 ComfyUI-GGUF 加载：表单会提供安装这个加载器（约 1 MB，装到 `Engine/gguf`），装好后 GGUF 模型就会出现在列表中。在 NVIDIA 显卡上，只要显存放得下，程序就把这种模型连同 LoRA 一起以解包后的形式保留在显存中，此时出图速度与 bf16 文件相近；放不下时，Q4_K 一类的文件每步耗时更长。如果模型有 int8 文件，它比任何 GGUF 都快。因此，在磁盘空间或内存不足，或没有 int8、fp8 文件时，才值得选用 GGUF。
 - **只用于编辑的模型**，放在 `diffusion_models`：它们按文字修改图片（Fix › Change 和 Light 的收尾），不会出现在作画的模型列表中。每个都按 ComfyUI 自带的对应工作流组装。
 
   | 模型 | 识别方式 | 旁边需要 | 运行参数 |
@@ -596,7 +596,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 - 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V）、Wan 2.2 14B、5B 和 S2V、Wan Animate 2、LTX-Video 0.9.x 以及 LTX-2.5 distilled；不支持 LTX-2、完整版 LTX-2.5（dev）、HunyuanVideo、Wan VACE、Wan Fun 和 AnimateDiff。SeedVR2 是唯一的视频放大器。
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
 - 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
-- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.1 dev、schnell 和 Krea dev（fp8，16 GB 上 1024 尺寸每张约 19、6 和 17 秒；schnell 的 Q8_0 GGUF 也能出图，约 24 秒；bf16 文件未试过）、FLUX.2 klein 4B 与 9B、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw 未试过）、MOSS-Image SFT（int8：16 GB 上 1024 尺寸每张约 13 秒，第一张含加载约 30 秒；Q8_0 GGUF 也能出图，约 50 秒；Base 和 Turbo 文件未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
+- 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.1 dev、schnell 和 Krea dev（fp8，16 GB 上 1024 尺寸每张约 19、6 和 17 秒；schnell 的 Q8_0 GGUF 也能出图；bf16 文件未试过）、FLUX.2 klein 4B 与 9B、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw 未试过）、MOSS-Image SFT（int8：16 GB 上 1024 尺寸每张约 13 秒，第一张含加载约 30 秒；Q8_0 GGUF 也能出图；Base 和 Turbo 文件未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
 - Linux 安装包尚未在真实机器上测试：用显卡只在 WSL 2 的 Ubuntu 26.04 中试过。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
 
 ## 常见问题
