@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use md5::Digest;
 use serde_json::{json, Value};
 
+use crate::lockfile::Held;
 use crate::{library::token, pictures, recycle};
 
 /// The most pages of a comic: the numbers the engine takes.
@@ -62,6 +63,8 @@ const KEPT_ASIDE: usize = 5;
 
 pub struct Comic {
     folder: PathBuf,
+    /// The library's pictures of its pages, by the page's number: they follow when pages move.
+    pictures: Vec<(String, i64)>,
 }
 
 /// The paper of a page made for print: what it is cut to and how far the picture goes past the
@@ -102,7 +105,24 @@ pub type Moved = BTreeMap<i64, i64>;
 impl Comic {
     /// `root`: <data>/letter; `name`: the comic as the user calls it.
     pub fn new(root: &Path, name: &str) -> Comic {
-        Comic { folder: root.join("comic-pages").join(slug(name)) }
+        Comic::at(root.join("comic-pages").join(slug(name)))
+    }
+
+    fn at(folder: PathBuf) -> Comic {
+        Comic { folder, pictures: Vec::new() }
+    }
+
+    pub fn with(self, pictures: Vec<(String, i64)>) -> Comic {
+        Comic { pictures, ..self }
+    }
+
+    /// <data>/letter.
+    fn root(&self) -> &Path {
+        self.folder.parent().and_then(Path::parent).unwrap_or(&self.folder)
+    }
+
+    fn name(&self) -> String {
+        self.folder.file_name().unwrap_or_default().to_string_lossy().into_owned()
     }
 
     fn picture(&self, number: i64) -> PathBuf {
@@ -127,6 +147,20 @@ impl Comic {
             })
             .collect();
         found.into_iter().collect()
+    }
+
+    /// The numbers under which only a picture is left: what opened the page again is lost. It is all
+    /// there is of that page, so no other page takes its number.
+    fn alone(&self) -> BTreeSet<i64> {
+        let pages = self.numbers();
+        let number = |name: &String| name.strip_prefix("page_")?.strip_suffix(".png")?.parse::<i64>().ok();
+        names_in(&self.folder).iter().filter_map(number).filter(|number| !pages.contains(number)).collect()
+    }
+
+    /// The number after the last page, a picture alone counted too.
+    fn free(&self) -> Result<i64, Refused> {
+        let last = self.numbers().into_iter().chain(self.alone()).max().unwrap_or(0);
+        if last < MOST { Ok(last + 1) } else { Err(FULL) }
     }
 
     /// Every file of a page, and the same file under another number.
@@ -154,31 +188,76 @@ impl Comic {
         if sorted != self.numbers() {
             return Err(CHANGED);
         }
-        let moved: Moved = order.iter().enumerate().map(|(at, number)| (*number, at as i64 + 1)).filter(|(old, new)| old != new).collect();
-        rename_all(&moved.iter().flat_map(|(old, new)| self.renames(*old, *new)).collect::<Vec<_>>())?;
+        let (moved, renames) = self.numbered(order)?;
+        self.change(renames, &moved, self.links(&moved, None))?;
         Ok(moved)
+    }
+
+    /// These pages numbered from 1 on: what becomes of the numbers, and of the files.
+    fn numbered(&self, order: &[i64]) -> Result<(Moved, Vec<(PathBuf, PathBuf)>), Refused> {
+        let alone = self.alone();
+        let next: Vec<i64> = (1..=MOST).filter(|number| !alone.contains(number)).take(order.len()).collect();
+        if next.len() < order.len() {
+            return Err(FULL);
+        }
+        let moved: Moved = order.iter().copied().zip(next).filter(|(old, new)| old != new).collect();
+        let renames = moved.iter().flat_map(|(old, new)| self.renames(*old, *new)).collect();
+        Ok((moved, renames))
+    }
+
+    /// The library's pictures whose page has another number now; those of `gone` are of none.
+    fn links(&self, moved: &Moved, gone: Option<i64>) -> PagePictures {
+        self.pictures.iter().filter_map(|(id, number)| if Some(*number) == gone { Some((id.clone(), None)) } else { moved.get(number).map(|next| (id.clone(), Some(*next))) }).collect()
+    }
+
+    /// The files renamed, all or none, and the pictures of the library that are to follow them
+    /// written down first: a program stopped in between is caught up with by `settle`.
+    fn change(&self, renames: Vec<(PathBuf, PathBuf)>, moved: &Moved, links: PagePictures) -> Result<(), Refused> {
+        if renames.is_empty() && links.is_empty() {
+            return Ok(());
+        }
+        let debug = self.folder.join("_debug");
+        let taken = |to: &PathBuf| !to.starts_with(&debug) && to.exists() && !renames.iter().any(|(from, _)| from == to);
+        if renames.iter().any(|(_, to)| taken(to)) {
+            return Err(CHANGED);
+        }
+        debug_assert!(moved.values().all(|number| (1..=MOST).contains(number)));
+        let root = self.root();
+        let inside = |file: &PathBuf| file.strip_prefix(root).unwrap_or(file).to_string_lossy().into_owned();
+        let moves: Vec<(String, String)> = renames.iter().map(|(from, to)| (inside(from), inside(to))).collect();
+        begin(root, &json!({"project": self.name(), "links": links, "moves": moves, "mark": mark(&renames)}))?;
+        stop_here("written");
+        let done = rename_all(&renames);
+        if done.is_ok() {
+            // Said, not worked out from the files: two pages may be the same to the last letter.
+            let _ = begin(root, &json!({"project": self.name(), "links": links}));
+        }
+        if done.is_err() && !renames.iter().any(|(from, _)| aside_name(from).is_file()) {
+            let _ = std::fs::remove_file(root.join(MOVING));
+        }
+        done
     }
 
     /// A copy of a page, put right after it: the copy's number, and what moved.
     pub fn duplicate(&self, number: i64) -> Result<(i64, Moved), Refused> {
         let numbers = self.numbers();
         let place = numbers.iter().position(|one| *one == number).ok_or(NO_PAGE)?;
-        let free = numbers.last().copied().unwrap_or(0) + 1;
-        if free > MOST {
-            return Err(FULL);
-        }
+        let free = self.free()?;
         let copied = [(self.picture(number), self.picture(free)), (self.edit(number), self.edit(free))];
+        let away = |why: Refused| {
+            for (_, made) in &copied {
+                let _ = std::fs::remove_file(made);
+            }
+            why
+        };
         for (file, copy) in &copied {
             if file.is_file() && std::fs::copy(file, copy).is_err() {
-                for (_, made) in &copied {
-                    let _ = std::fs::remove_file(made);
-                }
-                return Err(NOT_WRITTEN);
+                return Err(away(NOT_WRITTEN));
             }
         }
         let mut order = numbers;
         order.insert(place + 1, free);
-        let mut moved = self.arrange(&order)?;
+        let mut moved = self.arrange(&order).map_err(away)?;
         let copy = moved.remove(&free).unwrap_or(free);
         Ok((copy, moved))
     }
@@ -189,9 +268,8 @@ impl Comic {
     }
 
     /// A page taken out of the comic. The page deleted last is kept aside and can be brought back.
-    /// `pictures`: the library's pictures of that page, written down with it.
-    pub fn delete(&self, number: i64, pictures: &[String]) -> Result<Moved, Refused> {
-        let numbers = self.numbers();
+    pub fn delete(&self, number: i64) -> Result<Moved, Refused> {
+        let mut numbers = self.numbers();
         if !numbers.contains(&number) {
             return Err(NO_PAGE);
         }
@@ -200,6 +278,7 @@ impl Comic {
             return Err(NOT_WRITTEN);
         }
         let place = numbers.iter().position(|one| *one == number).unwrap_or(0) as i64 + 1;
+        let pictures: Vec<&String> = self.pictures.iter().filter(|(_, of)| *of == number).map(|(id, _)| id).collect();
         let note = json!({"number": place, "pictures": pictures}).to_string();
         if std::fs::create_dir_all(&aside).is_err() || std::fs::write(aside.join("page.txt"), note).is_err() {
             return Err(NOT_WRITTEN);
@@ -208,39 +287,44 @@ impl Comic {
         if self.picture(number).is_file() {
             away.push((self.picture(number), aside.join("page.png")));
         }
-        rename_all(&away)?;
+        let pages = away.iter().map(|(from, _)| from.clone()).collect::<Vec<_>>();
         for (file, _) in self.renames(number, number) {
-            let _ = std::fs::remove_file(file); // what is left of it is for developers
+            if !pages.contains(&file) {
+                let _ = std::fs::remove_file(file); // what is left of it is for developers
+            }
         }
-        self.arrange(&self.numbers())
+        numbers.retain(|one| *one != number);
+        let (moved, renames) = self.numbered(&numbers)?;
+        away.extend(renames);
+        self.change(away, &moved, self.links(&moved, Some(number)))?;
+        Ok(moved)
     }
 
-    /// The page deleted last, back where it was: its number, what moved, its library pictures.
-    pub fn restore(&self) -> Result<(i64, Moved, Vec<String>), Refused> {
+    /// The page deleted last, back where it was: its number, and what moved.
+    pub fn restore(&self) -> Result<(i64, Moved), Refused> {
         const NOTHING: Refused = (404, "There is no deleted page to bring back.");
         let aside = self.deleted();
         let note: Value = std::fs::read_to_string(aside.join("page.txt")).ok().and_then(|text| serde_json::from_str(&text).ok()).ok_or(NOTHING)?;
         if !aside.join("page.json").is_file() {
             return Err(NOTHING);
         }
-        let numbers = self.numbers();
-        let free = numbers.last().copied().unwrap_or(0) + 1;
-        if free > MOST {
-            return Err(FULL);
-        }
-        let mut back = vec![(aside.join("page.json"), self.edit(free))];
+        let mut order = self.numbers();
+        let place = (note["number"].as_i64().unwrap_or(MOST).max(1) as usize - 1).min(order.len());
+        order.insert(place, 0); // the page that comes, which has no number yet
+        let (mut moved, renames) = self.numbered(&order)?;
+        let number = moved.remove(&0).unwrap_or(1);
+        let mut back = vec![(aside.join("page.json"), self.edit(number))];
         if aside.join("page.png").is_file() {
-            back.push((aside.join("page.png"), self.picture(free)));
+            back.push((aside.join("page.png"), self.picture(number)));
         }
-        rename_all(&back)?;
+        back.extend(renames);
+        let pictures: Vec<String> = note["pictures"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+        let mut links = self.links(&moved, None);
+        links.retain(|(id, _)| !pictures.contains(id));
+        links.extend(pictures.into_iter().map(|id| (id, Some(number))));
+        self.change(back, &moved, links)?;
         let _ = std::fs::remove_dir_all(&aside);
-        let place = (note["number"].as_i64().unwrap_or(free).max(1) as usize - 1).min(numbers.len());
-        let mut order = numbers;
-        order.insert(place, free);
-        let mut moved = self.arrange(&order)?;
-        let number = moved.remove(&free).unwrap_or(free);
-        let pictures = note["pictures"].as_array().map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
-        Ok((number, moved, pictures))
+        Ok((number, moved))
     }
 
     /// A page's picture for the strip, or None where there is none that can be read.
@@ -355,7 +439,7 @@ impl Comic {
     /// Whether a comic can have this name. What is left in a folder of it with no pages goes to the bin.
     fn make_room(&self, name: &str) -> Result<(), Refused> {
         let Some(there) = self.known(name) else { return Ok(()) };
-        let other = Comic { folder: self.beside(&there) };
+        let other = Comic::at(self.beside(&there));
         if !other.numbers().is_empty() {
             return Err(TAKEN);
         }
@@ -369,7 +453,7 @@ impl Comic {
     /// The first name no comic has: `name`, then with 2, 3 and on after it.
     fn free_name(&self, name: &str) -> String {
         let whole = |end: &str| name.chars().take(60 - end.len()).chain(end.chars()).collect::<String>();
-        let taken = |name: &String| self.known(name).is_some_and(|there| !Comic { folder: self.beside(&there) }.numbers().is_empty());
+        let taken = |name: &String| self.known(name).is_some_and(|there| !Comic::at(self.beside(&there)).numbers().is_empty());
         std::iter::once(whole("")).chain((2..).map(|number| whole(&format!("_{number}")))).find(|name| !taken(name)).unwrap_or_default()
     }
 
@@ -378,13 +462,14 @@ impl Comic {
         if self.numbers().is_empty() {
             return Err(NO_COMIC);
         }
-        let now = self.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let now = self.name();
         let next = slug(name);
         if self.known(&next).is_some_and(|there| there != now) {
             self.make_room(&next)?;
         }
         if next != now {
-            std::fs::rename(&self.folder, self.beside(&next)).map_err(|_| STUCK)?;
+            let links = self.pictures.iter().map(|(id, number)| (id.clone(), Some(*number))).collect();
+            whole(self.root(), &next, links, Some(&now), Some(&next), || std::fs::rename(&self.folder, self.beside(&next)).map_err(|_| STUCK))?;
         }
         Ok(next)
     }
@@ -394,7 +479,7 @@ impl Comic {
         if self.numbers().is_empty() {
             return Err(NO_COMIC);
         }
-        let now = self.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let now = self.name();
         let name = self.free_name(&format!("{}_copy", now.chars().take(55).collect::<String>()));
         // Written beside the comics and put among them whole.
         let part = self.folder.parent().map(|comics| comics.with_file_name(format!("{}.part", token()))).ok_or(NOT_WRITTEN)?;
@@ -416,25 +501,32 @@ impl Comic {
 
     /// The comic deleted with all its files, into the Recycle Bin with `binned`, else for good: what
     /// brings it back on the page. As with a video (library/deleting.rs), a second name of each file
-    /// stays aside for that. `pictures`: the library's pictures of its pages, written down with it.
-    pub fn bin(&self, pictures: &[(String, i64)], binned: bool) -> Result<String, Refused> {
+    /// stays aside for that, and the library's pictures of its pages are written down with it.
+    pub fn bin(&self, binned: bool) -> Result<String, Refused> {
         if self.numbers().is_empty() {
             return Err(NO_COMIC);
         }
         let undo = token();
         let place = aside(self.folder.parent().and_then(Path::parent).ok_or(NOT_WRITTEN)?).join(&undo);
         let files = tree(&self.folder, Path::new(""));
-        let note = json!({"name": self.folder.file_name().unwrap_or_default().to_string_lossy(), "pictures": pictures}).to_string();
+        let note = json!({"name": self.name(), "pictures": self.pictures}).to_string();
         let kept = std::fs::create_dir_all(&place).is_ok() && std::fs::write(place.join("comic.txt"), note).is_ok() && linked(&files, &self.folder, &place.join("comic"));
         if !kept {
             let _ = std::fs::remove_dir_all(&place);
             return Err(NOT_WRITTEN);
         }
-        if !recycle::delete_folder(&self.folder, binned) {
+        let links = self.pictures.iter().map(|(id, _)| (id.clone(), None)).collect();
+        let gone = whole(self.root(), &self.name(), links, Some(&self.name()), None, || {
+            if recycle::delete_folder(&self.folder, binned) {
+                return Ok(());
+            }
             // Another program holds a part of it: whole again.
             linked(&files, &place.join("comic"), &self.folder);
+            Err(STUCK)
+        });
+        if gone.is_err() {
             let _ = std::fs::remove_dir_all(&place);
-            return Err(STUCK);
+            return gone.map(|()| undo);
         }
         let_go(place.parent().unwrap_or(&place));
         Ok(undo)
@@ -462,8 +554,8 @@ impl Comic {
 pub type PagePictures = Vec<(String, Option<i64>)>;
 
 /// A comic deleted, back in its place, or under a free name when another has taken its own: its
-/// name, and the library's pictures of its pages.
-pub fn unbin(root: &Path, undo: &str) -> Result<(String, PagePictures), Refused> {
+/// name. The library's pictures of its pages are of them again.
+pub fn unbin(root: &Path, undo: &str) -> Result<String, Refused> {
     const NOTHING: Refused = (404, "It can no longer be brought back here. Look in the Recycle Bin.");
     if undo.len() != 32 || !undo.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(NOTHING);
@@ -474,10 +566,154 @@ pub fn unbin(root: &Path, undo: &str) -> Result<(String, PagePictures), Refused>
     let name = was.free_name(note["name"].as_str().unwrap_or("comic"));
     was.make_room(&name)?;
     std::fs::create_dir_all(root.join("comic-pages")).map_err(|_| NOT_WRITTEN)?;
-    std::fs::rename(place.join("comic"), was.beside(&name)).map_err(|_| NOT_WRITTEN)?;
+    let links = note["pictures"].as_array().into_iter().flatten().filter_map(|one| Some((one[0].as_str()?.to_string(), one[1].as_i64()))).collect();
+    whole(root, &name, links, None, Some(&name), || std::fs::rename(place.join("comic"), was.beside(&name)).map_err(|_| NOT_WRITTEN))?;
     let _ = std::fs::remove_dir_all(&place);
-    let pictures = note["pictures"].as_array().into_iter().flatten().filter_map(|one| Some((one[0].as_str()?.to_string(), one[1].as_i64()))).collect();
-    Ok((name, pictures))
+    Ok(name)
+}
+
+// ------------------------------------------------------------------ a change that was cut off
+
+/// A change of a comic under way, in <data>/letter: written before the first file moves, taken away
+/// when the library's pictures have followed. The engine looks whether it is there (comic_pages.py).
+const MOVING: &str = "comics-moving.json";
+/// The files of a page the engine is putting in their places, [[from, to], ...] (comic_pages.py).
+const SAVING: &str = "comic-saving/ready.json";
+
+/// Where a test ends the program in the middle of a change (NYXD_DIE_AT: the step's name).
+#[cfg(test)]
+fn stop_here(step: &str) {
+    if std::env::var("NYXD_DIE_AT").is_ok_and(|at| at == step) {
+        std::process::exit(77);
+    }
+}
+#[cfg(not(test))]
+fn stop_here(_step: &str) {}
+
+/// The lock both programs hold while files of comics take their places: the engine when it puts a
+/// saved page in, this one for every change. `root`: <data>/letter.
+pub fn held(root: &Path) -> Result<Held, Refused> {
+    let _ = std::fs::create_dir_all(root);
+    let held = Held::take(root.join("comics.lock"));
+    if held.sure() { Ok(held) } else { Err(STUCK) }
+}
+
+fn begin(root: &Path, change: &Value) -> Result<(), Refused> {
+    crate::py::write_whole(&root.join(MOVING), &change.to_string()).map_err(|_| NOT_WRITTEN)
+}
+
+/// A whole comic changed by `work`: done when the folder `gone` is not there any more and `there` is.
+fn whole(root: &Path, project: &str, links: PagePictures, gone: Option<&str>, there: Option<&str>, work: impl FnOnce() -> Result<(), Refused>) -> Result<(), Refused> {
+    begin(root, &json!({"project": project, "links": links, "gone": gone, "there": there}))?;
+    let done = work();
+    if done.is_err() {
+        let _ = std::fs::remove_file(root.join(MOVING));
+    }
+    done
+}
+
+/// Which page stands where the first one of these goes from: a sum of what opens it again.
+fn mark(renames: &[(PathBuf, PathBuf)]) -> Option<String> {
+    let (page, _) = renames.iter().find(|(from, _)| from.extension().is_some_and(|ending| ending == "json"))?;
+    Some(format!("{:x}", md5::Md5::digest(std::fs::read(page).ok()?)))
+}
+
+/// The files of pages a program that stopped left under the names they have in between.
+fn stray(root: &Path) -> Vec<(PathBuf, i64)> {
+    let mut found = Vec::new();
+    for name in names_in(&root.join("comic-pages")) {
+        let comic = root.join("comic-pages").join(name);
+        for (folder, ending) in [(comic.clone(), ".png"), (comic.join("_edit"), ".json")] {
+            for name in names_in(&folder) {
+                let number = name.strip_prefix("~page_").and_then(|rest| rest.strip_suffix(ending)).and_then(|number| number.parse().ok());
+                if let Some(number) = number.filter(|_| folder.join(&name).is_file()) {
+                    found.push((comic.clone(), number));
+                }
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// Whether a change was cut off.
+pub fn unsettled(root: &Path) -> bool {
+    root.join(MOVING).is_file() || root.join(SAVING).is_file() || !stray(root).is_empty()
+}
+
+/// What a change left to be done: the files of a saved page and of pages that were moving are put in
+/// their places, and `link` tells the library which page of the comic its pictures are of. Asked
+/// before every change and after it, with the lock held (`held`).
+pub fn settle(root: &Path, link: &mut dyn FnMut(&str, &PagePictures) -> bool) -> Result<(), Refused> {
+    if let Some(ready) = read(&root.join(SAVING)) {
+        for (from, to) in pairs(root, &ready["files"]) {
+            if from.is_file() {
+                std::fs::create_dir_all(to.parent().unwrap_or(root)).and_then(|()| std::fs::rename(&from, &to)).map_err(|_| STUCK)?;
+            }
+        }
+        let _ = std::fs::remove_file(root.join(SAVING));
+        let _ = std::fs::remove_dir_all(root.join("comic-saving"));
+    }
+    let path = root.join(MOVING);
+    if let Some(change) = read(&path) {
+        let done = match change.get("moves") {
+            Some(moves) => go_on(&pairs(root, moves), change["mark"].as_str())?,
+            None => {
+                let there = names_in(&root.join("comic-pages"));
+                let stands = |key: &str| change[key].as_str().map(|name| there.iter().any(|one| one == name));
+                stands("gone") != Some(true) && stands("there") != Some(false)
+            }
+        };
+        let links: PagePictures = change["links"].as_array().into_iter().flatten().filter_map(|one| Some((one[0].as_str()?.to_string(), one[1].as_i64()))).collect();
+        if done && !links.is_empty() && !link(change["project"].as_str().unwrap_or(""), &links) {
+            return Err(STUCK);
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+    // Left by a version that did not write down what it was doing.
+    for (folder, number) in stray(root) {
+        let comic = Comic::at(folder);
+        let waiting = |file: PathBuf| aside_name(&file).is_file().then(|| (aside_name(&file), file));
+        let files = [waiting(comic.picture(number)), waiting(comic.edit(number))];
+        let taken = files.iter().flatten().any(|(_, home)| home.exists());
+        let place = if taken { comic.free().ok() } else { Some(number) };
+        let Some(place) = place else { continue };
+        for ((from, _), to) in files.iter().zip([comic.picture(place), comic.edit(place)]).filter_map(|(file, to)| Some((file.as_ref()?, to))) {
+            let _ = std::fs::rename(from, to);
+        }
+    }
+    Ok(())
+}
+
+/// The rest of `rename_all`, cut off at any place: whether anything of it was done.
+fn go_on(renames: &[(PathBuf, PathBuf)], begun: Option<&str>) -> Result<bool, Refused> {
+    let waits: Vec<bool> = renames.iter().map(|(from, _)| aside_name(from).is_file()).collect();
+    if !waits.contains(&true) {
+        // All of it, or nothing: the first page still stands under its old number.
+        return Ok(begun.is_none() || mark(renames).as_deref() != begun);
+    }
+    if waits[0] {
+        for ((from, _), _) in renames.iter().zip(&waits).filter(|(_, waits)| !**waits) {
+            std::fs::rename(from, aside_name(from)).map_err(|_| STUCK)?;
+        }
+    }
+    for (from, to) in renames {
+        if aside_name(from).is_file() {
+            std::fs::rename(aside_name(from), to).map_err(|_| STUCK)?;
+        }
+    }
+    Ok(true)
+}
+
+fn read(path: &Path) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+/// [[from, to], ...] of a file in `root`, both within it.
+fn pairs(root: &Path, listed: &Value) -> Vec<(PathBuf, PathBuf)> {
+    let file = |name: &Value| name.as_str().map(|name| root.join(name)).filter(|file| !file.components().any(|part| part == std::path::Component::ParentDir));
+    listed.as_array().into_iter().flatten().filter_map(|pair| Some((file(&pair[0])?, file(&pair[1])?))).collect()
 }
 
 /// Where the deleted comics stay for Undo; `root`: <data>/letter.
@@ -525,14 +761,18 @@ fn names_in(folder: &Path) -> Vec<String> {
     std::fs::read_dir(folder).map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
 }
 
+/// The name a file has between its old one and its new one.
+fn aside_name(file: &Path) -> PathBuf {
+    file.with_file_name(format!("~{}", file.file_name().unwrap_or_default().to_string_lossy()))
+}
+
 /// Renames all of them or none: first aside, so that two pages can change places, then to their
 /// new names. What was done is taken back when one fails.
 fn rename_all(pairs: &[(PathBuf, PathBuf)]) -> Result<(), Refused> {
-    let aside = |file: &Path| file.with_file_name(format!("~{}", file.file_name().unwrap_or_default().to_string_lossy()));
     let steps: Vec<(PathBuf, PathBuf)> = pairs
         .iter()
-        .map(|(from, _)| (from.clone(), aside(from)))
-        .chain(pairs.iter().map(|(from, to)| (aside(from), to.clone())))
+        .map(|(from, _)| (from.clone(), aside_name(from)))
+        .chain(pairs.iter().map(|(from, to)| (aside_name(from), to.clone())))
         .collect();
     for (at, (from, to)) in steps.iter().enumerate() {
         if std::fs::rename(from, to).is_err() {
@@ -541,6 +781,7 @@ fn rename_all(pairs: &[(PathBuf, PathBuf)]) -> Result<(), Refused> {
             }
             return Err(NOT_WRITTEN);
         }
+        stop_here(&format!("step {}", at + 1));
     }
     Ok(())
 }
@@ -673,6 +914,200 @@ mod tests {
             .collect()
     }
 
+    /// What the library is told after a change.
+    fn links(comic: &Comic) -> PagePictures {
+        let mut told = Vec::new();
+        settle(comic.root(), &mut |project, links| {
+            assert_eq!(project, comic.name());
+            told.extend(links.iter().cloned());
+            true
+        })
+        .unwrap();
+        assert!(!unsettled(comic.root()));
+        told
+    }
+
+    /// [SAFE-009] A page of which only the picture was left was written over by a copy of another one.
+    #[test]
+    fn a_picture_left_alone_is_no_ones_place() {
+        let (_kept, comic) = comic("alone", &[1, 2, 3]);
+        std::fs::remove_file(comic.edit(2)).unwrap();
+        let alone = || std::fs::read_to_string(comic.picture(2)).unwrap();
+        assert_eq!(comic.duplicate(1).unwrap(), (3, Moved::from([(3, 4)])));
+        assert_eq!((reads(&comic), alone()), (vec!["1".to_string(), "1".into(), "3".into()], "2".to_string()));
+        assert_eq!(comic.arrange(&[4, 3, 1]).unwrap(), Moved::from([(4, 1), (1, 4)]));
+        assert_eq!((reads(&comic), alone()), (vec!["3".to_string(), "1".into(), "1".into()], "2".to_string()));
+        comic.delete(1).unwrap();
+        comic.restore().unwrap();
+        assert_eq!((reads(&comic), alone()), (vec!["3".to_string(), "1".into(), "1".into()], "2".to_string()));
+    }
+
+    const CHANGES: [&str; 4] = ["arrange", "delete", "restore", "duplicate"];
+
+    /// Three pages, the third brought in for "restore" from what was deleted last.
+    fn begun(name: &str, what: &str) -> (Kept, Comic) {
+        let (kept, comic) = comic(name, &[1, 2, 3]);
+        if what == "restore" {
+            comic.delete(1).unwrap();
+            settle(comic.root(), &mut |_, _| true).unwrap();
+        }
+        (kept, comic)
+    }
+
+    /// Each picture is of the page that holds its name.
+    fn followed(comic: Comic) -> Comic {
+        let pictures = comic.numbers().into_iter().map(|number| (std::fs::read_to_string(comic.edit(number)).unwrap(), number)).collect();
+        comic.with(pictures)
+    }
+
+    fn changed(comic: &Comic, what: &str) {
+        match what {
+            "arrange" => comic.arrange(&[3, 1, 2]).map(|_| ()),
+            "delete" => comic.delete(1).map(|_| ()),
+            "restore" => comic.restore().map(|_| ()),
+            _ => comic.duplicate(1).map(|_| ()),
+        }
+        .unwrap();
+    }
+
+    /// Not a test by itself: the program that is stopped (`a_change_cut_off_at_any_step_is_finished`).
+    #[test]
+    #[ignore]
+    fn change_and_stop() {
+        let Ok(folder) = std::env::var("NYXD_COMIC") else { return };
+        changed(&followed(Comic::at(PathBuf::from(folder))), &std::env::var("NYXD_CHANGE").unwrap());
+    }
+
+    fn stopped(comic: &Comic, what: &str, step: &str) -> bool {
+        let done = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "comics::tests::change_and_stop", "--ignored"])
+            .envs([("NYXD_COMIC", comic.folder.as_os_str()), ("NYXD_CHANGE", what.as_ref()), ("NYXD_DIE_AT", step.as_ref())])
+            .output()
+            .unwrap();
+        assert!(matches!(done.status.code(), Some(0 | 77)), "{}", String::from_utf8_lossy(&done.stdout));
+        done.status.code() == Some(77)
+    }
+
+    /// [SAFE-017] A program that stopped while pages changed places left them under names in between,
+    /// out of the comic, and the library's pictures with the numbers of before.
+    #[test]
+    fn a_change_cut_off_at_any_step_is_finished() {
+        std::thread::scope(|scope| {
+            for what in CHANGES {
+                scope.spawn(move || {
+                    for step in (0..).map(|at| if at == 0 { "written".to_string() } else { format!("step {at}") }) {
+                        let (_kept, comic) = begun(&format!("cut-{what}"), what);
+                        let comic = followed(comic);
+                        let was = comic.pictures.clone();
+                        if !stopped(&comic, what, &step) {
+                            assert!(step.len() == 6 && step.as_str() > "step 4" || step.len() > 6, "{what}: {step}");
+                            break;
+                        }
+                        let mut now: BTreeMap<String, Option<i64>> = was.iter().map(|(id, number)| (id.clone(), Some(*number))).collect();
+                        now.extend(links(&comic));
+                        let wanted: &[&str] = match (what, step.as_str()) {
+                            ("arrange", "written") => &["1", "2", "3"],
+                            ("restore", "written") => &["2", "3"],
+                            ("duplicate", "written") => &["1", "2", "3", "1"], // the copy is there, at the end
+                            ("arrange", _) => &["3", "1", "2"],
+                            ("delete", _) if step != "written" => &["2", "3"],
+                            ("duplicate", _) => &["1", "1", "2", "3"],
+                            _ => &["1", "2", "3"],
+                        };
+                        assert_eq!(reads(&comic), wanted, "{what}: {step}");
+                        for (id, number) in now {
+                            match number {
+                                Some(number) => assert_eq!(std::fs::read_to_string(comic.edit(number)).unwrap(), id, "{what}: {step}"),
+                                None => assert!(!wanted.contains(&id.as_str()), "{what}: {step}"),
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    /// [SAFE-017] A page and its copy cannot be told apart, and the pictures follow all the same.
+    #[test]
+    fn the_same_page_twice_changes_places_with_its_pictures() {
+        let (_kept, comic) = comic("twins", &[1]);
+        comic.duplicate(1).unwrap();
+        assert!(links(&comic).is_empty());
+        let comic = comic.with(vec![("a".into(), 1), ("b".into(), 2)]);
+        comic.arrange(&[2, 1]).unwrap();
+        assert_eq!(links(&comic), [("a".into(), Some(2)), ("b".into(), Some(1))]);
+    }
+
+    /// [SAFE-017] As 0.1.1 left it, with nothing written down: no page is lost and none written over.
+    #[test]
+    fn pages_an_older_version_left_half_way_are_in_the_comic_again() {
+        for at in 1..=12 {
+            let (_kept, comic) = comic("older", &[1, 2, 3]);
+            assert!(stopped(&comic, "arrange", &format!("step {at}")));
+            std::fs::remove_file(comic.root().join(MOVING)).unwrap();
+            assert!(links(&comic).is_empty());
+            let read = |file: PathBuf| std::fs::read_to_string(file).ok();
+            let (mut pages, mut pictures): (Vec<_>, Vec<_>) = (1..9).map(|number| (read(comic.edit(number)), read(comic.picture(number)))).unzip();
+            pages.sort();
+            pictures.sort();
+            let all = ["1", "2", "3"].map(|text| Some(text.to_string()));
+            assert_eq!((&pages[5..], &pictures[5..]), (&all[..], &all[..]), "step {at}");
+        }
+    }
+
+    /// [SAFE-017] The library could not be written: the numbers it had stayed with it for good.
+    #[test]
+    fn a_library_that_cannot_be_written_is_told_later() {
+        let (_kept, book) = comic("later", &[1, 2]);
+        let book = book.with(vec![("a".into(), 1)]);
+        book.arrange(&[2, 1]).unwrap();
+        assert_eq!(settle(book.root(), &mut |_, _| false).unwrap_err(), STUCK);
+        assert!(unsettled(book.root()));
+        assert_eq!(links(&book), [("a".into(), Some(2))]);
+        // The whole comic too, whatever was done with it.
+        let book = book.with(vec![("a".into(), 2)]);
+        for to in ["my BOOK", "Other"] {
+            let from = Comic::at(book.beside(&names_in(book.folder.parent().unwrap())[0])).with(book.pictures.clone());
+            let next = Comic::at(book.beside(&from.rename(to).unwrap()));
+            assert!(settle(next.root(), &mut |_, _| false).is_err());
+            assert_eq!(links(&next), [("a".into(), Some(2))]);
+        }
+        let other = Comic::at(book.beside("Other")).with(book.pictures.clone());
+        let undo = other.bin(false).unwrap();
+        assert_eq!(links(&other), [("a".into(), None)]);
+        assert_eq!(unbin(other.root(), &undo).unwrap(), "Other");
+        assert_eq!(links(&other), [("a".into(), Some(2))]);
+        // Written down, and stopped before anything was done: nothing is told.
+        begin(other.root(), &json!({"project": "New", "links": [["a", 1]], "gone": "Other", "there": "New"})).unwrap();
+        assert!(links(&other).is_empty());
+        // The engine stopped while it put a saved page in its place.
+        let ready = other.root().join("comic-saving");
+        std::fs::create_dir_all(&ready).unwrap();
+        for (name, text) in [("a.png", "new"), ("a.json", "new")] {
+            std::fs::write(ready.join(name), text).unwrap();
+        }
+        let files = json!([["comic-saving/gone.png", "comic-pages/Other/page_09.png"], ["comic-saving/a.png", "comic-pages/Other/page_01.png"], ["comic-saving/a.json", "comic-pages/Other/_edit/page_01.json"], ["comic-saving/a.json", "../../up"]]);
+        std::fs::write(ready.join("ready.json"), json!({"files": files}).to_string()).unwrap();
+        assert!(links(&other).is_empty());
+        assert_eq!(reads(&other)[0], "new");
+        assert!(!ready.exists());
+    }
+
+    /// [SAFE-001] No page moves while the engine puts one in its place, and the other way round.
+    #[test]
+    fn one_program_at_a_time_changes_a_comic() {
+        let (_kept, book) = comic("held", &[1]);
+        let mine = held(book.root()).unwrap();
+        let root = book.root().to_path_buf();
+        let other = std::thread::spawn(move || {
+            let waited = std::time::Instant::now();
+            held(&root).map(|_| waited.elapsed().as_millis() >= 150)
+        });
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        drop(mine);
+        assert_eq!(other.join().unwrap(), Ok(true));
+    }
+
     #[test]
     fn a_comic_is_named_as_the_engine_names_it() {
         for (name, folder) in [("My book!", "My_book"), ("", "comic"), ("  ", "comic"), ("../../up", "up"), ("a -- b", "a_--_b"), ("Книга 2", "Книга_2"), ("漫画 é²", "漫画_é²"), ("a__b", "a__b")] {
@@ -729,17 +1164,21 @@ mod tests {
         let (_kept, comic) = comic("deleted", &[1, 2, 4]);
         assert_eq!(comic.restore().unwrap_err().0, 404);
         std::fs::write(comic.folder.join("_debug").join("page_02_grid.png"), "2").unwrap();
-        assert_eq!(comic.delete(1, &[]).unwrap(), Moved::from([(2, 1), (4, 2)]));
-        assert_eq!(comic.delete(1, &["a".into(), "b".into()]).unwrap(), Moved::from([(2, 1)]));
+        assert_eq!(comic.delete(1).unwrap(), Moved::from([(2, 1), (4, 2)]));
+        let comic = comic.with(vec![("a".into(), 1), ("b".into(), 1), ("c".into(), 2)]);
+        assert_eq!(comic.delete(1).unwrap(), Moved::from([(2, 1)]));
+        assert_eq!(links(&comic), [("a".into(), None), ("b".into(), None), ("c".into(), Some(1))]);
+        let comic = comic.with(vec![("c".into(), 1)]);
         assert_eq!(reads(&comic), ["4"]);
         assert_eq!(names_in(&comic.folder.join("_debug")).len(), 0);
-        assert_eq!(comic.restore().unwrap(), (1, Moved::from([(1, 2)]), vec!["a".to_string(), "b".to_string()]));
+        assert_eq!(comic.restore().unwrap(), (1, Moved::from([(1, 2)])));
+        assert_eq!(links(&comic), [("c".into(), Some(2)), ("a".into(), Some(1)), ("b".into(), Some(1))]);
         assert_eq!(reads(&comic), ["2", "4"]);
         assert_eq!(comic.restore().unwrap_err().0, 404); // only the last one is kept
-        assert_eq!(comic.delete(7, &[]).unwrap_err().0, 404);
+        assert_eq!(comic.delete(7).unwrap_err().0, 404);
         // The last page of a comic goes and comes back too.
-        comic.delete(1, &[]).unwrap();
-        comic.delete(1, &[]).unwrap();
+        comic.delete(1).unwrap();
+        comic.delete(1).unwrap();
         assert!(comic.numbers().is_empty());
         assert_eq!(comic.restore().unwrap().0, 1);
         assert_eq!(reads(&comic), ["4"]);
@@ -748,7 +1187,7 @@ mod tests {
     #[test]
     fn a_comic_takes_another_name_and_never_the_place_of_another() {
         let (_kept, comic) = comic("rename", &[1, 2]);
-        let other = Comic { folder: comic.beside("Other") };
+        let other = Comic::at(comic.beside("Other"));
         std::fs::create_dir_all(other.folder.join("_edit")).unwrap();
         std::fs::write(other.edit(1), "other").unwrap();
         for taken in ["Other", "other", "OTHER!"] {
@@ -758,10 +1197,10 @@ mod tests {
         // By the case alone, also where both are one folder.
         assert_eq!(comic.rename("my BOOK").unwrap(), "my_BOOK");
         assert!(names_in(comic.folder.parent().unwrap()).contains(&"my_BOOK".to_string()));
-        let comic = Comic { folder: comic.beside("my_BOOK") };
+        let comic = Comic::at(comic.beside("my_BOOK"));
         assert_eq!(comic.rename("Книга 2").unwrap(), "Книга_2");
         assert_eq!(comic.rename("Again").unwrap_err(), NO_COMIC);
-        assert_eq!(reads(&Comic { folder: comic.beside("Книга_2") }), ["1", "2"]);
+        assert_eq!(reads(&Comic::at(comic.beside("Книга_2"))), ["1", "2"]);
         assert_eq!(std::fs::read_to_string(other.edit(1)).unwrap(), "other");
     }
 
@@ -770,17 +1209,18 @@ mod tests {
         let (_kept, comic) = comic("whole", &[1, 2, 3]);
         std::fs::create_dir_all(comic.folder.join("_edit").join("sources")).unwrap();
         std::fs::write(comic.folder.join("_edit").join("sources").join("a.png"), "a").unwrap();
-        comic.delete(3, &[]).unwrap();
+        comic.delete(3).unwrap();
+        assert!(links(&comic).is_empty());
         assert_eq!(comic.copy().unwrap(), "My_book_copy");
         assert_eq!(comic.copy().unwrap(), "My_book_copy_2");
-        let copy = Comic { folder: comic.beside("My_book_copy") };
+        let copy = Comic::at(comic.beside("My_book_copy"));
         assert_eq!(reads(&copy), ["1", "2"]);
         assert_eq!(std::fs::read_to_string(copy.folder.join("_edit").join("sources").join("a.png")).unwrap(), "a");
         assert!(!copy.deleted().exists());
         std::fs::write(copy.edit(1), "changed").unwrap();
         assert_eq!(std::fs::read_to_string(comic.edit(1)).unwrap(), "1");
-        assert_eq!(Comic { folder: comic.beside("None") }.copy().unwrap_err(), NO_COMIC);
-        let long = Comic { folder: comic.beside(&"x".repeat(60)) };
+        assert_eq!(Comic::at(comic.beside("None")).copy().unwrap_err(), NO_COMIC);
+        let long = Comic::at(comic.beside(&"x".repeat(60)));
         std::fs::rename(&copy.folder, &long.folder).unwrap();
         assert_eq!(long.copy().unwrap().len(), 60);
         assert_eq!(names_in(comic.folder.parent().unwrap().parent().unwrap()), ["comic-pages"]); // nothing left beside
@@ -789,7 +1229,7 @@ mod tests {
     #[test]
     fn only_the_first_comic_with_nothing_in_it_is_blank() {
         let (_kept, book) = comic("blank", &[]);
-        let first = Comic { folder: book.beside("comic") };
+        let first = Comic::at(book.beside("comic"));
         std::fs::create_dir_all(first.folder.join("_edit")).unwrap();
         assert!(!first.blank()); // no pages: nothing to take away
         let empty = json!({"page": {"size": [10, 20], "panels": {}}, "lettering": {"pins": {}, "regions": [], "texts": {"text": "", "caption": "", "sfx": ""}, "settings": {"font": "A"}}});

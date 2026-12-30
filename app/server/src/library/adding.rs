@@ -920,38 +920,6 @@ impl Library {
         })
     }
 
-    /// The pictures kept from a page of a comic (params["page"]).
-    pub fn of_page(&self, comic: &str, number: i64) -> Result<Vec<String>, Trouble> {
-        self.with(|state| Ok(state.in_order().filter(|(_, rec)| page_of(rec) == Some((comic, number))).map(|(id, _)| id.clone()).collect()))
-    }
-
-    /// The pictures kept from pages of a comic after the pages were numbered anew: `moved` old to
-    /// new, None for a page that is gone; `back` the pictures of a page that came back.
-    pub fn renumber_pages(&self, comic: &str, moved: &std::collections::BTreeMap<i64, Option<i64>>, back: Option<(i64, &[String])>) -> Result<(), Trouble> {
-        let _held = self.hold(PATIENCE)?;
-        self.with(|state| {
-            let rows: Vec<(String, i64, Map<String, Value>)> = state
-                .in_order()
-                .filter_map(|(id, rec)| {
-                    let next = match back {
-                        Some((number, ids)) if ids.contains(id) => Some(number),
-                        _ => {
-                            let (named, number) = page_of(rec)?;
-                            if named != comic {
-                                return None;
-                            }
-                            *moved.get(&number)?
-                        }
-                    };
-                    let mut record = whole(rec);
-                    record.get_mut("params")?.as_object_mut()?.insert("page".into(), json!({"project": comic, "number": next}));
-                    Some((id.clone(), rec.seq, record))
-                })
-                .collect();
-            if rows.is_empty() { Ok(()) } else { save(state, rows, &[]) }
-        })
-    }
-
     /// The pictures kept from the pages of a comic, each with its page's number.
     pub fn of_comic(&self, comic: &str) -> Result<Vec<(String, i64)>, Trouble> {
         self.with(|state| Ok(state.in_order().filter_map(|(id, rec)| page_of(rec).filter(|(named, _)| *named == comic).map(|(_, number)| (id.clone(), number))).collect()))
