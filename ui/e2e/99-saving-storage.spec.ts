@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -326,5 +326,76 @@ test('[UI-054] with no presets, those of the WebUI and of its backups are brough
     expect(readdirSync(join(webui, 'style_grid'))).toEqual(['backups', 'presets.json'])
   } finally {
     rmSync(webui, { recursive: true, force: true })
+  }
+})
+
+const dataFolder = async (page: Page) => (await (await page.request.get('/nyxdiffusion/stats')).json()).disk.folder as string
+const restoredOf = async (page: Page) => (await page.request.get('/nyxdiffusion/library/restored')).json()
+/** The engine's note of a base put back from a copy, and pictures on the disk that it does not know. */
+async function putBack(page: Page, many: number) {
+  const data = await dataFolder(page)
+  const [first] = (await sheets(page.request)).flatMap((sheet) => sheet.pictures)
+  const ids = Array.from({ length: many }, (_, at) => `${'5afe'.repeat(7)}${String(at).padStart(4, '0')}`)
+  for (const id of ids) copyFileSync(join(data, 'images', `${first.id}.png`), join(data, 'images', `${id}.png`))
+  writeFileSync(join(data, 'restored.json'), JSON.stringify({ day: '2026-12-29', at: Date.now() / 1000 + 1, seen: false }))
+  return { data, ids }
+}
+
+test('[SAFE-025] a library put back from a copy says so until it is read, and brings back what it lost', async ({ page, request }) => {
+  await makeSheet(request, 'a red lamp by the window', 1)
+  const { data, ids } = await putBack(page, 3)
+  try {
+    await open(page)
+    const says = page.getByRole('status', { name: 'The library was put back' })
+    await expect(says).toContainText('the copy of December 29, 2026')
+    await expect(says).toContainText('3 pictures it does not have were found on the disk.')
+    // Longer than a notice stays, on another station and after the page is loaded anew.
+    await page.waitForTimeout(5500)
+    await goTo(page, 'Library')
+    await expect(says).toBeVisible()
+    await page.reload()
+    await expect(says).toBeVisible()
+
+    await says.getByRole('button', { name: 'Bring them back' }).click()
+    await expect(notice(page)).toContainText('3 pictures are back in the library.')
+    await expect(says).toHaveCount(0)
+    const found = (await sheets(request)).find((sheet) => sheet.pictures.some((one) => one.id === ids[0]))
+    expect(found?.pictures.map((one) => one.id).sort()).toEqual(ids)
+    const all = (await (await request.get('/nyxdiffusion/library')).json()).sheets.flatMap((sheet: { pictures: { id: string; params: { prompt: string } }[] }) => sheet.pictures)
+    expect(all.find((one: { id: string }) => one.id === ids[0]).params.prompt).toContain('a red lamp by the window')
+    expect(await restoredOf(page)).toMatchObject({ found: 0, seen: true })
+    await page.reload()
+    await expect(page.getByRole('navigation', { name: 'Stations' })).toBeVisible()
+    await expect(says).toHaveCount(0)
+  } finally {
+    rmSync(join(data, 'restored.json'))
+  }
+})
+
+test('[SAFE-025] closed without a return, Storage still has them; a file that cannot be read stays', async ({ page, request }) => {
+  await makeSheet(request, 'a blue lamp', 1)
+  const { data } = await putBack(page, 0)
+  const broken = join(data, 'images', `${'bad0'.repeat(8)}.png`)
+  const whole = join(data, 'images', `${'c0de'.repeat(8)}.png`)
+  const [first] = (await sheets(request)).flatMap((sheet) => sheet.pictures)
+  writeFileSync(broken, 'no picture')
+  copyFileSync(join(data, 'images', `${first.id}.png`), whole)
+  try {
+    await open(page)
+    const says = page.getByRole('status', { name: 'The library was put back' })
+    await says.getByRole('button', { name: 'Close the message' }).click()
+    await expect(says).toHaveCount(0)
+    await expect.poll(async () => (await restoredOf(page)).seen).toBe(true)
+    await page.reload()
+    await settings(page, 'Storage')
+    await expect(says).toHaveCount(0)
+    await expect(main(page)).toContainText('Not in the library')
+    await main(page).getByRole('button', { name: 'Bring them back' }).click()
+    await expect(notice(page)).toContainText('1 picture is back in the library. 1 could not be read and stays on the disk.')
+    expect(existsSync(broken)).toBe(true)
+    await expect(main(page)).toContainText('1 picture')
+  } finally {
+    rmSync(join(data, 'restored.json'))
+    rmSync(broken)
   }
 })

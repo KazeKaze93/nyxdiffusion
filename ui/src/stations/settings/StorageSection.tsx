@@ -3,9 +3,11 @@ import { Copy, FolderOpen, Trash2 } from 'lucide-react'
 
 import { Button, ICON_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { Choices } from '@/components/ui/controls'
+import { BringBack } from '@/components/RestoredMessage'
 import { api } from '@/api'
 import { fileSize } from '@/lib/fileSize'
 import { t } from '@/lib/i18n'
+import { HOW_BACK, useRestored } from '@/lib/restored'
 import { cn } from '@/lib/utils'
 import { fail, useStore } from '@/store'
 import type { Disk, StoragePart, StorageState } from '@/types'
@@ -219,6 +221,7 @@ export function StorageSection() {
   const [asked, setAsked] = useState<StoragePart | null>(null)
   const [clearing, setClearing] = useState(false)
   const path = useRef<HTMLSpanElement>(null)
+  const lost = useRestored((state) => state.told)
   const read = () => {
     setFailed('')
     api.storage().then(setState, (error: Error) => setFailed(error.message))
@@ -227,7 +230,8 @@ export function StorageSection() {
       .then((stats) => (stats.disk ? setDisk(stats.disk) : setFailed(t('The folder could not be read.'))))
       .catch((error: Error) => setFailed(error.message))
   }
-  useEffect(read, [])
+  // Brought back, they count again.
+  useEffect(read, [lost?.found])
   if (failed) {
     return (
       <div className="flex flex-col items-start gap-3">
@@ -292,6 +296,18 @@ export function StorageSection() {
               {t('Open folder')}</button>
           )}
         </dd>
+        {lost && (lost.found > 0 || lost.state === 'returning') && (
+          <>
+            <dt className="text-muted-foreground">{t('Not in the library')}</dt>
+            <dd className="flex flex-col items-start gap-1">
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
+                {lost.found > 0 && (lost.others ? t('{0} {0|picture, video, sound or 3D model|pictures, videos, sounds and 3D models}', lost.found) : t('{0} {0|picture|pictures}', lost.found))}
+                <BringBack />
+              </span>
+              <span className="text-xs leading-snug text-muted-foreground">{t('Found on the disk after the library was put back from a copy.')} {HOW_BACK}</span>
+            </dd>
+          </>
+        )}
         {disk.gone > 0 && (
           <>
             <dt className="text-muted-foreground">{t('Deleted so far')}</dt>

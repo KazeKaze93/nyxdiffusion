@@ -1002,6 +1002,22 @@ export interface Rereading {
   former: number
 }
 
+/** The library put back from a daily copy, and the bringing back of what it lost (app/server/src/restored.rs). */
+export interface Restored {
+  /** The day of the copy, '' when there was none, null when the library was never put back. */
+  day: string | null
+  seen: boolean
+  /** Those on the disk without a record, and how many of them are no pictures. */
+  found: number
+  others: number
+  state: '' | 'returning' | 'done' | 'failed'
+  done: number
+  total: number
+  back: number
+  unread: number
+  error: string
+}
+
 /** What a search over the library found: a page of pictures, the newest first. */
 export interface LibraryFound {
   /** Each the picture of its sheet; `final` the newest version made of a picked one, or ''. */
@@ -1113,6 +1129,8 @@ export interface Picture {
     /** A film made by Fix's Face: the picture (and its version) whose face moves as the film's does. */
     portrait?: { picture: string; source: string; film: string; strength: number }
   }
+  /** Brought back from the disk after the library was put back from a copy. */
+  found?: boolean
   picked: boolean
   rejected: boolean
   station: Station

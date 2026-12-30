@@ -296,3 +296,54 @@ fn a_part_that_cannot_be_kept_for_undo_leaves_the_first() {
     assert!(ids.iter().all(|id| picture_file(&folder, id, false).is_file()));
     let _ = fs::remove_dir_all(folder);
 }
+
+/// The base put back from an older copy, as nyxdiffusion/library.py does it: these pictures are on the
+/// disk, and it never heard of them.
+pub(crate) fn put_back_without(folder: &Path, ids: &[String]) {
+    let db = base(folder);
+    for id in ids {
+        db.execute("DELETE FROM records WHERE id = ?1", [id]).unwrap();
+        db.execute("DELETE FROM removed WHERE id = ?1", [id]).unwrap();
+    }
+    db.execute_batch("UPDATE counter SET rev = 0").unwrap();
+    fs::write(folder.join("restored.json"), json!({"day": "2026-12-29", "at": crate::py::seconds_now() + 0.01, "seen": false}).to_string()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+}
+
+/// [SAFE-020] Nothing done unasked touches a picture the base does not know: neither a new one, nor the
+/// pruning, nor what a start clears.
+#[test]
+fn files_without_a_record_are_left_alone() {
+    let (folder, library) = begun("safe-unknown");
+    let lost = add(&library, "after the copy", "draft", "").unwrap();
+    let images = folder.join("images");
+    let ends = [".png", "-thumb.jpg", ".letter.json", ".mp4", ".flac", ".glb", ".depth.png", ".early"];
+    for end in &ends[2..] {
+        fs::write(images.join(format!("{lost}{end}")), "mine").unwrap();
+    }
+    put_back_without(&folder, std::slice::from_ref(&lost));
+    let was: Vec<Vec<u8>> = ends.iter().map(|end| fs::read(images.join(format!("{lost}{end}"))).unwrap()).collect();
+    let library = Library::new(folder.clone());
+    library.answer_library().unwrap();
+    for n in 0..KEEP_SHEETS + 3 {
+        assert_ne!(add(&library, &format!("new{n}"), "draft", "").unwrap(), lost);
+    }
+    library.clear_up().unwrap();
+    let now: Vec<Vec<u8>> = ends.iter().map(|end| fs::read(images.join(format!("{lost}{end}"))).unwrap()).collect();
+    assert_eq!(now, was);
+}
+
+/// [SAFE-021] What was picked after the copy is not picked in it: the next batches threw such drafts away.
+#[test]
+fn drafts_of_a_base_put_back_are_not_pruned() {
+    let (folder, library) = begun("safe-unpicked");
+    let old = full(&library);
+    put_back_without(&folder, &[]);
+    let library = Library::new(folder.clone());
+    let new: Vec<String> = (0..KEEP_SHEETS + 1).map(|n| add(&library, &format!("new{n}"), "draft", "").unwrap()).collect();
+    for id in &old {
+        assert!(picture_file(&folder, id, false).is_file() && library.record(id).unwrap().is_some());
+    }
+    assert!(library.record(&new[0]).unwrap().is_none(), "those made since go as ever");
+    assert_eq!(library.outside(&[1]).unwrap()[0].0, KEEP_SHEETS - 1, "and the count of Storage says so");
+}

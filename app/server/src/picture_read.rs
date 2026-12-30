@@ -769,6 +769,19 @@ pub fn read(data: &[u8]) -> Result<Map<String, Value>, &'static str> {
     Ok(found)
 }
 
+/// The words as written, the styles and the regions of a picture made here, from the program's own text in it,
+/// as its record has them.
+pub fn own_of(texts: &crate::png_read::Texts) -> Map<String, Value> {
+    let mut own = Map::new();
+    let Some(Ok(Value::Object(kept))) = texts.get(CHUNK).filter(|mine| !mine.is_empty()).map(read_json) else { return own };
+    own.insert("own".into(), json!({"prompt": text_of(kept.get("words")), "negative": text_of(kept.get("negative"))}));
+    if let Some(Value::Array(cards)) = kept.get("cards") {
+        let named = cards.iter().filter(|card| card.get("name").is_some_and(Value::is_string));
+        own.insert("cards".into(), named.map(|card| json!({"source": text_of(card.get("source")), "name": card["name"]})).collect());
+    }
+    own
+}
+
 // ------------------------------------------------------------------ judged against this host
 
 /// A model by its file without the ending: the A1111 family's text writes none.

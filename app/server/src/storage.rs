@@ -140,10 +140,13 @@ fn ours(path: &Path) -> bool {
 
 /// What the library's own folder holds, in the order of MADE. All the files of one picture go
 /// together: the cover of a video is the video's, its thumbnail too.
-fn made(data: &Path) -> [Vec<PathBuf>; 4] {
+/// Not those the base does not know since it was put back (`lost`): they are not the library's yet, and
+/// nobody was told that they would go (restored.rs).
+fn made(data: &Path, lost: &HashSet<String>) -> [Vec<PathBuf>; 4] {
     let files: Vec<(String, PathBuf)> = std::fs::read_dir(data.join("images")).into_iter().flatten().flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()) && ours(&entry.path()))
-        .map(|entry| (entry.file_name().to_string_lossy().to_lowercase(), entry.path())).collect();
+        .map(|entry| (entry.file_name().to_string_lossy().to_lowercase(), entry.path()))
+        .filter(|(name, _)| !lost.contains(&name[..32])).collect();
     let id_of = |name: &str| name.split(['.', '-']).next().unwrap_or_default().to_string();
     let kind_of = |name: &str| match name.rsplit('.').next().unwrap_or("") {
         "mp4" | "webm" | "gif" => 1,
@@ -196,9 +199,9 @@ struct Part {
     folders: Vec<String>,
 }
 
-fn parts(data: &Path, facts: Option<&Value>) -> Vec<Part> {
+fn parts(data: &Path, facts: Option<&Value>, lost: &HashSet<String>) -> Vec<Part> {
     let text = |path: PathBuf| path.to_string_lossy().into_owned();
-    let made = made(data);
+    let made = made(data, lost);
     let small = small(&made.concat());
     let mut found: Vec<Part> = made.into_iter().enumerate()
         .map(|(at, files)| Part { id: MADE[at].0.into(), count: things(at, &files), files, folders: vec![text(data.join("images"))] }).collect();
@@ -319,11 +322,15 @@ pub fn free_space(path: &Path) -> Option<u64> {
     }
 }
 
+fn lost_ids(library: &Library, data: &Path) -> Result<HashSet<String>, Trouble> {
+    Ok(crate::restored::lost(library, data)?.into_iter().map(|one| one.id).collect())
+}
+
 /// GET /storage. `facts`: what the engine said of its folders, None while it is away: then the
 /// models are not counted, and "models" says so.
 pub fn answer(library: &Library, root: &Path, data: &Path, facts: Option<&Value>) -> Result<Value, Trouble> {
     library.come_back()?;
-    let parts: Vec<Value> = parts(data, facts).iter()
+    let parts: Vec<Value> = parts(data, facts, &lost_ids(library, data)?).iter()
         .map(|part| (part, state_of(&part.files)))
         .map(|(part, (bytes, stamp))| json!({"id": part.id, "files": part.count, "bytes": bytes, "stamp": stamp, "folder": part.folders.first().cloned().unwrap_or_default(),
                            "folders": folders_with(part), "again": AGAIN.contains(&part.id.as_str()), "shared": facts.is_some() && !part.files.is_empty() && shared(root, data, part)}))
@@ -346,7 +353,7 @@ fn folders_with(part: &Part) -> Vec<&String> {
 /// made keeps its records for the statistics, marked gone, as drafts deleted by themselves are.
 pub fn answer_delete(library: &Library, data: &Path, facts: Option<&Value>, body: &Map<String, Value>) -> Result<(u16, Value), Trouble> {
     let id = body.get("id").and_then(Value::as_str).unwrap_or_default();
-    let Some(mut part) = parts(data, facts).into_iter().find(|part| part.id == id) else {
+    let Some(mut part) = parts(data, facts, &lost_ids(library, data)?).into_iter().find(|part| part.id == id) else {
         return Ok((404, json!({"error": "No such part of the storage."})));
     };
     let again = AGAIN.contains(&id);
@@ -503,7 +510,7 @@ mod tests {
 
     /// A yes to what the page shows now.
     fn yes(data: &Path, facts: Option<&Value>, id: &str) -> Value {
-        let part = parts(data, facts).into_iter().find(|part| part.id == id).unwrap();
+        let part = parts(data, facts, &HashSet::new()).into_iter().find(|part| part.id == id).unwrap();
         json!({"id": id, "files": part.count, "stamp": state_of(&part.files).1})
     }
 
@@ -519,7 +526,7 @@ mod tests {
         put(&data, &[&format!("references/{}", own("d", ".png")), &format!("references/{}", own("d", "-thumb.jpg")), "references/index.json", "card_pictures/e.made.webp", "card_pictures/card_pictures.json"]);
         // Somebody's own, put beside them.
         put(&data, &["images/notes.txt", "images/fox.png", "images/0123.png", "references/plan.txt"]);
-        let found = parts(&data, None);
+        let found = parts(&data, None, &HashSet::new());
         let of = |id: &str| found.iter().find(|part| part.id == id).map(|part| (part.count, part.files.len())).unwrap();
         assert_eq!(of("pictures"), (2, 3));
         assert_eq!(of("films"), (1, 3), "with its cover");
@@ -662,7 +669,7 @@ mod tests {
         for name in [&old, "tmp/exports/old.zip", "tmp/exports/model.safetensors.part"] {
             std::fs::File::options().write(true).open(data.join(name)).unwrap().set_modified(long_ago).unwrap();
         }
-        let of = |id: &str| parts(&data, None).into_iter().find(|part| part.id == id).unwrap().count;
+        let of = |id: &str| parts(&data, None, &HashSet::new()).into_iter().find(|part| part.id == id).unwrap().count;
         assert_eq!((of("small"), of("temporary"), of("cache")), (1, 2, 1));
         let ask = |asked: Value| answer_clear(&library, &data, None, asked.as_object().unwrap()).ok().unwrap();
         for wrong in [json!({}), json!({"parts": {}}), json!({"parts": {"pictures": 3}}), json!({"parts": {"cache": 1, "backups": 1}})] {
@@ -756,5 +763,28 @@ mod tests {
         assert!(free_space(&data).is_some_and(|free| free > 0));
         assert!(free_space(&data.join("not").join("made")).is_some());
         std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    /// [SAFE-022] Pictures the base put back does not know were counted among those of the library and went with them.
+    #[test]
+    fn pictures_without_a_record_are_not_deleted_with_the_others() {
+        use crate::library::safety::{add, begun, put_back_without};
+        let (data, library) = begun("storage-unknown");
+        let ids: Vec<String> = (0..3).map(|_| add(&library, "s", "draft", "").unwrap()).collect();
+        let images = data.join("images");
+        std::fs::write(images.join(format!("{}.mp4", ids[2])), "film").unwrap();
+        put_back_without(&data, &ids[1..]);
+        let library = Library::new(data.clone());
+        for (id, files) in [("pictures", 1), ("films", 0)] {
+            let answer = answer(&library, &data, &data, None).unwrap();
+            let part = answer["parts"].as_array().unwrap().iter().find(|part| part["id"] == id).unwrap().clone();
+            assert_eq!(part["files"], files, "{id}");
+            let asked = json!({"id": id, "files": part["files"], "stamp": part["stamp"]});
+            assert_eq!(answer_delete(&library, &data, None, asked.as_object().unwrap()).unwrap().0, 200);
+        }
+        assert!(!images.join(format!("{}.png", ids[0])).exists());
+        for name in [format!("{}.png", ids[1]), format!("{}-thumb.jpg", ids[1]), format!("{}.png", ids[2]), format!("{}.mp4", ids[2])] {
+            assert!(images.join(&name).is_file(), "{name}");
+        }
     }
 }
