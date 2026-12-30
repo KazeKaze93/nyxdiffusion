@@ -28,7 +28,7 @@ MOST_TRIGGER = 200
 MOST_NOTE = 2000
 MOST_NAME = 80
 MOST_LINE = 40
-DEFAULT_LIMITS = {"steps": (1, 150), "cfg": (1.0, 30.0), "width": (256, 2048), "height": (256, 2048),
+DEFAULT_LIMITS = {"steps": (1, 150), "cfg": (1.0, 30.0), "guidance": (0.1, 30.0), "width": (256, 2048), "height": (256, 2048),
                   "scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
 FIELDS = ("favourite", "weight", "triggers", "note", "defaults")
 
@@ -53,7 +53,7 @@ def clean_defaults(given):
         if value is None:
             continue
         value = max(low, min(high, value))
-        if key in ("cfg", "scale", "denoise"):
+        if key in ("cfg", "guidance", "scale", "denoise"):
             made[key] = round(float(value), 2)
         elif key in ("width", "height"):
             made[key] = max(low, int(round(value / 8.0)) * 8)

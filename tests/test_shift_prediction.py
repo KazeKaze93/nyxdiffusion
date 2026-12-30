@@ -43,13 +43,13 @@ class RequestTest(unittest.TestCase):
     def test_the_page_is_told_what_the_engine_takes(self):
         answer = self.works.answer_options()
         options = answer[1] if isinstance(answer, tuple) else answer
-        self.assertEqual(options["sampledAs"], {"shifts": {}, "prediction": True})
+        self.assertEqual(options["sampledAs"], {"shifts": {}, "prediction": True, "guided": []})
         host = comfy.ComfyHost.__new__(comfy.ComfyHost)
-        self.assertEqual(host.sample_settings(), {"shifts": {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0}, "prediction": True})
+        self.assertEqual(host.sample_settings(), {"shifts": {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0, "flux1": 3.16, "flux1schnell": 1.0}, "prediction": True, "guided": ["flux1"]})
         host.sample_settings()["shifts"]["anima"] = 9  # a copy: the engine's own is not changed
         self.assertEqual(comfy.SHIFTS["anima"], 3.0)
         from nyxdiffusion.host import Host
-        self.assertEqual(Host.sample_settings(host), {"shifts": {}, "prediction": False})
+        self.assertEqual(Host.sample_settings(host), {"shifts": {}, "prediction": False, "guided": []})
 
     def test_a_recipe_keeps_them(self):
         made = recipes.clean({"kind": recipes.MARK, "name": "r", "request": {"prompt": "a", "shift": 4.5, "prediction": "vz"}})
@@ -101,7 +101,7 @@ class SampledAsTest(unittest.TestCase):
             self.assertEqual(comfy.sampled_as("m", family, 6.0, ""), "m", family)
         self.assertEqual(comfy.sampled_as("m", "anima", 0.0, ""), "m")
         self.assertEqual(self.done, [])
-        self.assertEqual(sorted(comfy.SHIFTS), ["anima", "krea2", "mossimage", "zimage"])
+        self.assertEqual(sorted(comfy.SHIFTS), ["anima", "flux1", "flux1schnell", "krea2", "mossimage", "zimage"])
 
     def test_a_prediction_goes_to_a_checkpoint_alone(self):
         self.assertEqual(comfy.sampled_as("m", None, 0.0, "eps"), "m+discrete")

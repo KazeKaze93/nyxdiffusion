@@ -653,20 +653,20 @@ class EditOnlyTest(unittest.TestCase):
         host = object.__new__(comfy.ComfyHost)
         host._lock, host._loaded, host._video, host._sound, host._mesh = threading.Lock(), ("old", 1, 2, 3), "v", "s", "m"
         self.assertEqual(host._edit_parts("kontext.safetensors", comfy.EDIT_ONLY["flux_kontext"]), ("UNETLoader", "DualCLIPLoader", "VAELoader"))
-        self.assertEqual(made, [("VAELoader", "load_vae", "ae.safetensors"), ("UNETLoader", "load_unet", "kontext.safetensors", "default"),
-                                ("DualCLIPLoader", "load_clip", "clip_l.safetensors", "t5xxl_fp16.safetensors", "flux", "default")])
+        self.assertEqual(made, [("UNETLoader", "load_unet", "kontext.safetensors", "default"),
+                                ("DualCLIPLoader", "load_clip", "clip_l.safetensors", "t5xxl_fp16.safetensors", "flux", "default"), ("VAELoader", "load_vae", "ae.safetensors")])
         self.assertEqual((host._loaded[0], host._video, host._sound, host._mesh), ("kontext.safetensors", None, None, None))
         # Kept: the same one again loads nothing.
         del made[:]
         host._edit_parts("kontext.safetensors", comfy.EDIT_ONLY["flux_kontext"])
         self.assertEqual(made, [])
         host._edit_parts("qwen-edit.safetensors", comfy.EDIT_ONLY["qwen_image_edit"])
-        self.assertEqual(made, [("VAELoader", "load_vae", "qwen_image_vae.safetensors"), ("UNETLoader", "load_unet", "qwen-edit.safetensors", "default"),
-                                ("CLIPLoader", "load_clip", "qwen_2.5_vl_7b_fp8_scaled.safetensors", "qwen_image", "default")])
+        self.assertEqual(made, [("UNETLoader", "load_unet", "qwen-edit.safetensors", "default"),
+                                ("CLIPLoader", "load_clip", "qwen_2.5_vl_7b_fp8_scaled.safetensors", "qwen_image", "default"), ("VAELoader", "load_vae", "qwen_image_vae.safetensors")])
         files["text_encoders"] = ["t5xxl_fp16.safetensors"]
         with self.assertRaises(RuntimeError) as raised:
             host._edit_parts("kontext.safetensors", comfy.EDIT_ONLY["flux_kontext"])
-        self.assertEqual(str(raised.exception), "The edit model kontext.safetensors needs a text encoder named clip_l, in the text_encoders folder.")
+        self.assertEqual(str(raised.exception), "The edit model kontext.safetensors needs a text encoder named clip_l or clip-l or vit-l-14, in the text_encoders folder.")
 
 
 class ComfyEditOnlyTest(unittest.TestCase):

@@ -8,7 +8,7 @@ and that are not put together. The page's table of the names sites use is ui/src
 import os
 from typing import Any, Dict
 
-from . import audio, comfy, mesh, video
+from . import audio, comfy, flux1, mesh, video
 from .shared import tensors_of
 
 # (what it is called, tensors it has, tensors it has not), the more certain first.
@@ -16,7 +16,6 @@ NOT_HERE = [
     ("FLUX.3", ("content_mode_blocks.image.0.attn_out.weight", "single_stream_modulations.txt.lin.weight"), ()),
     ("FLUX.2 dev", ("double_stream_modulation_img.lin.weight",), ()),
     ("Chroma", ("distilled_guidance_layer.",), ()),
-    ("FLUX.1", ("double_blocks.0.img_attn.qkv.weight", "single_blocks.0.modulation.lin.weight"), ("txt_in.individual_token_refiner.blocks.0.norm1.weight", "distilled_guidance_layer.")),
     ("Stable Diffusion 3", ("joint_blocks.0.context_block.attn.qkv.weight",), ()),
     ("AuraFlow", ("double_layers.0.attn.w1q.weight",), ()),
     ("HunyuanDiT", ("mlp_t5.0.weight",), ()),
@@ -58,8 +57,13 @@ def what(path, kind=""):
     if any(end in name for name in names[:50] for end in (".lora_down.", ".lora_up.", ".lora_A.", ".lora_B.")):
         return found("loras")
     inside = [one for one in INSIDE if any(name.startswith(one) for name in names)]
+    if flux1.in_bits(header):
+        return found("checkpoints" if inside else "diffusion_models", False, "NF4 (bitsandbytes)")
+    tool = flux1.tool(file, header)
+    if tool:
+        return found("" if "Redux" in tool else "checkpoints" if inside else "diffusion_models", False, tool)
     if comfy.told_by(header) or comfy.edit_only_of(file, header):
-        return found("checkpoints" if inside else "diffusion_models", True if not inside else None)
+        return found("checkpoints" if inside else "diffusion_models", True)
     called = video.not_yet(file, header)
     if called:
         return found("" if inside else "diffusion_models", False, called)

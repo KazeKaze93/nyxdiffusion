@@ -1114,6 +1114,10 @@ fn settings_of(meta: &Value) -> Value {
             made.insert(name.into(), number.clone());
         }
     }
+    // Forge's word for the guidance of FLUX.1; the site keeps what it does not know as text.
+    if let Some(guidance) = meta.get("Distilled CFG Scale").and_then(|said| said.as_f64().or_else(|| py::float(py::strip(said.as_str()?)))).and_then(serde_json::Number::from_f64) {
+        made.insert("guidance".into(), Value::Number(guidance));
+    }
     for (key, name) in [("sampler", "sampler"), ("Schedule type", "scheduler")] {
         if let Some(Value::String(said)) = meta.get(key) {
             made.insert(name.into(), json!(said));

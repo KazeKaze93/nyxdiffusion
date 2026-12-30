@@ -37,7 +37,7 @@ REPO_FILE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9 ._-]*(/[A-Za-z0-9_-][A-Za-z0-9
 SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
 MAX_NAME, MAX_NOTE, MAX_TEXT, MAX_FIELD = 80, 600, 20000, 200
 MAX_CARDS = 200
-NUMBERS = ("width", "height", "steps", "cfg", "seed", "count", "shift")
+NUMBERS = ("width", "height", "steps", "cfg", "seed", "count", "shift", "guidance")
 NAMES = ("sampler", "scheduler", "model", "prediction")
 # How pictures are made besides, kept only when it is set: a recipe without them is made the plain way.
 SET = ("clipSkip", "vae", "transparent", "seamless")

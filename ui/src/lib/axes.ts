@@ -183,7 +183,7 @@ export function requestAt(request: SheetRequest, matrix: Matrix, newLora: (name:
     made.loras = at < 0 ? [...chips, { ...newLora(name), triggers: [], weight: 1, ...change }] : chips.map((one, index) => (index === at ? { ...one, ...change } : one))
   }
   for (const change of matrix.set ?? []) {
-    for (const key of ['seed', 'cfg', 'steps', 'sampler', 'scheduler', 'model'] as const) {
+    for (const key of ['seed', 'cfg', 'guidance', 'steps', 'sampler', 'scheduler', 'model'] as const) {
       const value = change[key]
       if (value !== undefined) Object.assign(made, { [key]: value })
     }

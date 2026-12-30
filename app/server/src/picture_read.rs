@@ -479,6 +479,21 @@ fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize, left: 
     Err(kind)
 }
 
+/// The guidance of FLUX.1 the words go to a sampler with: the last FluxGuidance or CLIPTextEncodeFlux
+/// before it, through the nodes that pass one conditioning on.
+fn guidance(graph: &Map<String, Value>, node_id: Option<String>) -> Option<Value> {
+    let mut node_id = node_id;
+    for _ in 0..20 {
+        let node = graph.get(&node_id?)?.as_object()?;
+        let (kind, inputs) = (kind_of(node), inputs_of(node));
+        if kind == "FluxGuidance" || kind == "CLIPTextEncodeFlux" {
+            return Some(said(graph, inputs.get("guidance"))).filter(Value::is_number);
+        }
+        node_id = link(Some(&said(graph, inputs.get("conditioning"))));
+    }
+    None
+}
+
 /// `_model`: the checkpoint a sampler's model comes from, through LoRA loaders, and those
 /// LoRAs from the checkpoint out.
 fn model(graph: &Map<String, Value>, node_id: Option<String>) -> (Option<String>, Vec<Value>) {
@@ -575,6 +590,9 @@ fn read_graph(graph: &Map<String, Value>, found: &mut Map<String, Value>) {
     if let Some(checkpoint) = checkpoint.filter(|name| !name.is_empty()) {
         settings.insert("model".into(), json!(checkpoint));
     }
+    if let Some(guidance) = guidance(graph, link(inputs.get("positive"))) {
+        settings.insert("guidance".into(), guidance);
+    }
     found.insert("settings".into(), Value::Object(settings));
     found.insert("loras".into(), Value::Array(loras));
     let mut whys = Vec::new();
@@ -649,7 +667,7 @@ pub fn params_of_graph(text: &str, named: &dyn Fn(&str, &Value) -> Option<String
             "model" => Some(value.clone()),
             "seed" => value.as_u64().map(Value::from),
             "steps" | "width" | "height" if value.as_u64().is_some_and(|number| number > 0) => Some(value.clone()),
-            "cfg" if value.as_f64().is_some_and(|number| number > 0.0) => Some(value.clone()),
+            "cfg" | "guidance" if value.as_f64().is_some_and(|number| number > 0.0) => Some(value.clone()),
             _ => None,
         };
         if let Some(value) = known {
@@ -723,7 +741,7 @@ pub fn read(data: &[u8]) -> Result<Map<String, Value>, &'static str> {
         found.insert("raw".into(), json!(text));
         found.insert("loras".into(), Value::Array(loras_in(&prompt)));
         let mut settings = Map::new();
-        for key in ["width", "height", "steps", "sampler", "scheduler", "cfg", "seed", "model", "clipSkip", "vae"] {
+        for key in ["width", "height", "steps", "sampler", "scheduler", "cfg", "guidance", "seed", "model", "clipSkip", "vae"] {
             if let Some(value) = params.get(key) {
                 settings.insert(key.into(), value.clone());
             }
@@ -927,7 +945,7 @@ pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Pat
             }
         }
     }
-    for key in ["width", "height", "steps", "cfg", "seed", "clipSkip"] {
+    for key in ["width", "height", "steps", "cfg", "guidance", "seed", "clipSkip"] {
         if is_number(settings.get(key)) {
             take.insert(key.into(), settings[key].clone());
         }
@@ -994,5 +1012,22 @@ mod tests {
         assert_eq!(user_comment(Some(&tiff(b"ASCII\0\0\0hi\0"))), ("hi".to_string(), "ASCII".to_string()));
         assert_eq!(user_comment(Some(&tiff(b"\0\0\0\0\0\0\0\0ok"))), ("ok".to_string(), "undefined".to_string()));
         assert_eq!(user_comment(None), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn a_graph_of_flux1_says_its_guidance() {
+        // [GEN-125] Through FluxGuidance, and from the words' own node; a graph without either says nothing of it.
+        let graph = |positive: Value, inputs: Value| {
+            json!({"1": {"class_type": "KSampler", "inputs": {"seed": 7, "steps": 20, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0, "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0]}},
+                   "4": {"class_type": "EmptySD3LatentImage", "inputs": {"width": 1024, "height": 1024, "batch_size": 1}},
+                   "2": {"class_type": positive, "inputs": inputs}, "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "a cat"}}})
+                .to_string()
+        };
+        let read = |text: &str| params_of_graph(text, &|_, _| None).0;
+        let found = read(&graph(json!("FluxGuidance"), json!({"guidance": 2.5, "conditioning": ["3", 0]})));
+        assert_eq!((found["guidance"].as_f64(), found["prompt"].as_str()), (Some(2.5), Some("a cat")));
+        let found = read(&graph(json!("CLIPTextEncodeFlux"), json!({"guidance": 4.0, "clip_l": "a cat", "t5xxl": "a cat"})));
+        assert_eq!(found["guidance"].as_f64(), Some(4.0));
+        assert!(!read(&graph(json!("CLIPTextEncode"), json!({"text": "a cat"}))).contains_key("guidance"));
     }
 }

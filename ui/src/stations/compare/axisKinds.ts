@@ -10,6 +10,7 @@ export const KIND_LABELS: Record<string, string> = {
   emotions: t('Emotions of one character'),
   seed: t('Seed'),
   cfg: 'CFG',
+  guidance: 'Distilled CFG',
   steps: t('Steps'),
   sampler: t('Sampler'),
   scheduler: t('Schedule type'),
@@ -20,7 +21,7 @@ export const KIND_LABELS: Record<string, string> = {
 }
 
 /** The kinds to choose from. What cannot be chosen yet stays in the list and says why. */
-export function kindItems(can: { optional: boolean; categories: { name: string; count: number }[]; styles: number; blocks: boolean; sampling: boolean }): SelectItem[] {
+export function kindItems(can: { optional: boolean; categories: { name: string; count: number }[]; styles: number; blocks: boolean; sampling: boolean; guided: boolean }): SelectItem[] {
   const [content, generation, lora] = [t('Prompt'), t('Generation'), 'LoRA']
   const of = (group: string, ...kinds: string[]) => kinds.map((kind) => ({ value: kind, label: KIND_LABELS[kind], group }))
   return [
@@ -32,7 +33,7 @@ export function kindItems(can: { optional: boolean; categories: { name: string; 
     can.styles > 1
       ? { value: 'without', label: KIND_LABELS.without, group: content }
       : { value: 'without', label: t('Styles left out in turn: choose two or more'), disabled: true, group: content },
-    ...of(generation, 'seed', 'cfg', 'steps', 'sampler', 'scheduler', 'model', ...(can.sampling ? ['sampling'] : [])),
+    ...of(generation, 'seed', 'cfg', ...(can.guided ? ['guidance'] : []), 'steps', 'sampler', 'scheduler', 'model', ...(can.sampling ? ['sampling'] : [])),
     ...of(lora, 'lora', ...(can.blocks ? ['lora_blocks'] : [])),
   ]
 }

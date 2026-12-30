@@ -260,8 +260,9 @@ class Host(object):
         # type: () -> Dict[str, Any]
         """How a request may set the way the model is sampled, beside its CFG: {"shifts":
         {family: the shift ComfyUI gives it}, "prediction": whether an SD 1.x or SDXL checkpoint
-        can be sampled as eps or v-pred whatever its file says}."""
-        return {"shifts": {}, "prediction": False}
+        can be sampled as eps or v-pred whatever its file says, "guided": the families with a
+        guidance of their own beside CFG}."""
+        return {"shifts": {}, "prediction": False, "guided": []}
 
     def transparent(self):
         # type: () -> bool
@@ -782,7 +783,7 @@ class FakeHost(Host):
 
     def sample_settings(self):
         # Its models are checkpoints, as an SD or SDXL one.
-        return {"shifts": {}, "prediction": True}
+        return {"shifts": {}, "prediction": True, "guided": []}
 
     def references(self, model=None):
         return [{"kind": "pose", "with": "fake"}, {"kind": "character", "with": "fake"}, {"kind": "style", "with": "fake"},

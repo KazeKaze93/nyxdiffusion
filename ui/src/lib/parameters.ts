@@ -12,6 +12,7 @@ export function parametersOf(picture: Pick<Picture, 'params' | 'width' | 'height
     ['Sampler', params.sampler],
     ['Schedule type', params.scheduler],
     ['CFG scale', params.cfg],
+    ['Distilled CFG Scale', params.guidance],
     ['Seed', params.seed],
     ['Size', `${picture.width}x${picture.height}`],
     ['Model', params.model],

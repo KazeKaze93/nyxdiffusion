@@ -560,6 +560,7 @@ export const hiddenInUse = (state: State): string => {
     scheduler: request.scheduler !== options.defaults.scheduler,
     seed: request.seed !== -1,
     shift: request.shift !== undefined,
+    guidance: request.guidance !== undefined,
     prediction: !!request.prediction,
     clipSkip: !!request.clipSkip,
     sampling: Object.keys(request.sampling ?? {}).length > 0,
@@ -581,7 +582,7 @@ export const resetHidden = () => {
   const { request, options, early, turbo, likeness } = state
   if (!ids.length || !request || !options) return
   const usual: Partial<SheetRequest> = {
-    vae: '', transparent: false, seamless: false, scheduler: options.defaults.scheduler, seed: -1, shift: undefined, prediction: undefined, clipSkip: 0, sampling: undefined,
+    vae: '', transparent: false, seamless: false, scheduler: options.defaults.scheduler, seed: -1, shift: undefined, guidance: undefined, prediction: undefined, clipSkip: 0, sampling: undefined,
   }
   const mine = Object.keys(usual).filter((id) => ids.includes(id)) as (keyof SheetRequest)[]
   const pick = (from: Partial<SheetRequest>) => Object.fromEntries(mine.map((id) => [id, from[id]])) as Partial<SheetRequest>
@@ -1209,7 +1210,7 @@ export const useStore = create<State>((write, get, store) => {
     // References that took turns: each picture has its own one, the batch had them all.
     params.refs = [...new Map(sheet.pictures.flatMap((picture) => picture.params.refs ?? []).map((pick) => [pick.id, pick])).values()]
     const words = own ?? { prompt: params.prompt, negative: params.negative }
-    const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, prediction: undefined, vae: '', clipSkip: 0, transparent: false, seamless: false, batch: 1 }
+    const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, guidance: undefined, prediction: undefined, vae: '', clipSkip: 0, transparent: false, seamless: false, batch: 1 }
     const regions = params.regions?.own ? { ...params.regions, ...params.regions.own, own: undefined } : params.regions
     const made = await putBack({ ...params, ...words, regions, width: first.width, height: first.height, count: sheet.pictures.length } as Record<string, unknown>, empty, options)
     // A merge that was only tried is no part of the form.
@@ -2836,7 +2837,7 @@ ${one.name}`, one])) } }))
       // From weakest to strongest (§5.2): the usual settings, the family's, the checkpoint's own.
       // The first two only where the kind of model changes, as before.
       if (family) {
-        const { family: name, ...rest } = family
+        const { family: name, guidance: _own, ...rest } = family // its guidance stays the field's empty one
         values = rest
         source = t('{0}’s settings', familyName(name))
       } else if (before) {
@@ -2862,7 +2863,7 @@ ${one.name}`, one])) } }))
         values = ownFormValues(recommendedOf(options, next).values, options)
         source ||= t('The usual settings')
       }
-      let after: SheetRequest = { ...request, ...values, model }
+      let after: SheetRequest = { ...request, guidance: undefined, ...values, model }
       // A shift or a prediction the model picked does not take is left behind with the model before.
       if (options.sampledAs?.shifts[family?.family ?? ''] === undefined) delete after.shift
       if (family) delete after.prediction
@@ -2902,6 +2903,7 @@ ${one.name}`, one])) } }))
           mix: request.mix,
           sampling: request.sampling,
           shift: request.shift,
+          guidance: request.guidance,
           prediction: request.prediction,
         })
         set({ notice: '', noticeUndo: null })

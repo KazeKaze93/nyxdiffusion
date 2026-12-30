@@ -369,12 +369,12 @@ function ListField({ name, label, choices }: { name: 'sampler' | 'scheduler'; la
 }
 
 /** What the model in the form is: its family ('' a checkpoint) and the shift it has of its own,
- * where a request can set one (options.sampledAs). */
+ * where a request can set one (options.sampledAs), its own guidance likewise. */
 function useSampledAs() {
   const model = useStore((state) => state.request?.model || state.options?.model || '')
   const options = useStore((state) => state.options)
   const family = options?.modelDefaults?.[model]?.family ?? ''
-  return { family, own: options?.sampledAs?.shifts[family], prediction: !family && !!options?.sampledAs?.prediction }
+  return { family, own: options?.sampledAs?.shifts[family], guidance: options?.sampledAs?.guided?.includes(family) ? options.modelDefaults[model]?.guidance : undefined, prediction: !family && !!options?.sampledAs?.prediction }
 }
 
 /** The seed: random, or a number; the last picture's own is one press away. */
@@ -403,6 +403,25 @@ function ShiftField() {
       {(id) => (
         <NumberStepper id={id} label={label} value={value ?? undefined} start={own} placeholder={String(own)} min={0} max={20} step={0.25}
           onClear={() => setRequest({ shift: undefined })} onChange={(shift) => setRequest({ shift: Math.max(0.01, shift) })} />
+      )}
+    </Labeled>
+  )
+}
+
+/** The guidance of FLUX.1 dev, which stands in place of CFG: empty is the model's own, shown in the
+ * field. Forge calls it Distilled CFG, ComfyUI FluxGuidance. */
+function GuidanceField() {
+  const value = useStore((state) => state.request?.guidance)
+  const setRequest = useStore((state) => state.setRequest)
+  const entry = useField('guidance')
+  const { guidance: own } = useSampledAs()
+  if (own === undefined) return null
+  const label = 'Distilled CFG'
+  return (
+    <Labeled label={label} describe={{ name: 'Distilled CFG', value: String(value ?? own), entry }}>
+      {(id) => (
+        <NumberStepper id={id} label={label} value={value ?? undefined} start={own} placeholder={String(own)} min={0} max={30} step={0.5}
+          onClear={() => setRequest({ guidance: undefined })} onChange={(guidance) => setRequest({ guidance: Math.max(0.1, guidance) })} />
       )}
     </Labeled>
   )
@@ -526,7 +545,7 @@ const foldedGroups = (): string[] => {
 const changedOf = (ids: string[], request: SheetRequest, usual: SheetRequest) =>
   ids.reduce((sum, id) => {
     if (id === 'sampling') return sum + Object.keys(request.sampling ?? {}).length
-    if (!['vae', 'shift', 'prediction', 'clipSkip', 'batch', 'transparent', 'seamless', 'sampler', 'scheduler', 'steps', 'cfg', 'width', 'height', 'count'].includes(id)) return sum
+    if (!['vae', 'shift', 'guidance', 'prediction', 'clipSkip', 'batch', 'transparent', 'seamless', 'sampler', 'scheduler', 'steps', 'cfg', 'width', 'height', 'count'].includes(id)) return sum
     const [now, was] = [request[id as keyof SheetRequest], usual[id as keyof SheetRequest]]
     // Off, absent and "the model's own" are one and the same.
     return sum + ((now || '') === (was || '') || (id === 'batch' && (now ?? 1) === (was ?? 1)) ? 0 : 1)
@@ -573,6 +592,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
     height: <NumberField name="height" label={t('Height')} step={8} field="size" />,
     steps: <NumberField name="steps" label={t('Steps')} field="steps" />,
     cfg: <NumberField name="cfg" label="CFG" step={0.5} field="cfg" />,
+    guidance: <GuidanceField />,
     shift: <ShiftField />,
     prediction: <PredictionField />,
     sampler: <ListField name="sampler" label={t('Sampler')} choices={options.samplers} />,
@@ -693,6 +713,7 @@ const HIDDEN_NAMES = (): Record<string, string> => ({
   scheduler: t('Schedule type'),
   seed: t('Seed'),
   shift: t('Shift'),
+  guidance: 'Distilled CFG',
   prediction: t('Prediction'),
   clipSkip: t('Clip skip'),
   sampling: t('Sampling options'),

@@ -84,7 +84,7 @@ export const cardsOf = (kept: Record<string, unknown>): CardRef[] => {
 }
 
 /** The fields that are simply absent while they are off. */
-const EXTRAS = ['regions', 'loras', 'sampling', 'shift', 'prediction', 'switch', 'mix', 'transparent', 'seamless', 'merge'] as const
+const EXTRAS = ['regions', 'loras', 'sampling', 'shift', 'guidance', 'prediction', 'switch', 'mix', 'transparent', 'seamless', 'merge'] as const
 
 /** A form without them. A start takes its settings from the last batch, and what a person has
  * since taken off must not come back with those. */
@@ -131,6 +131,7 @@ export function restored(kept: Record<string, unknown>, base: SheetRequest, here
   // What goes with one model only comes back with that model.
   if (sameModel) {
     if (typeof kept.shift === 'number' && Number.isFinite(kept.shift)) request.shift = kept.shift
+    if (typeof kept.guidance === 'number' && Number.isFinite(kept.guidance)) request.guidance = kept.guidance
     if (kept.prediction === 'eps' || kept.prediction === 'v' || kept.prediction === 'vz') request.prediction = kept.prediction
     if (isObject(kept.sampling)) request.sampling = kept.sampling as SheetRequest['sampling']
     for (const [key, share] of [['switch', 'at'], ['mix', 'ratio']] as const) {

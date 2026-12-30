@@ -39,6 +39,9 @@ class Host(FakeHost):
     def family(self, name):
         return None
 
+    def _check_file(self, name):
+        pass
+
     def _skipped(self, clip):
         return clip
 

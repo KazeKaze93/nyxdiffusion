@@ -41,7 +41,7 @@ export const PARTS: Record<PlaceName, readonly string[]> = {
   fixTools: ['anatomy', 'text', 'repaint', 'retouch', 'extend', 'redraw', 'instruct', 'light', 'colour', 'adjust', 'frame', 'pixel', 'motion', 'warp', 'face'] satisfies ToolId[],
   compose: ['words', 'negative', 'cards', 'references', 'guides', 'regions', 'prompt'],
   fixPanel: ['tool', 'guide', 'draft', 'strength', 'run'],
-  request: ['model', 'vae', 'width', 'height', 'count', 'batch', 'transparent', 'seamless', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'early', 'turbo'],
+  request: ['model', 'vae', 'width', 'height', 'count', 'batch', 'transparent', 'seamless', 'steps', 'cfg', 'guidance', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'early', 'turbo'],
 }
 /** The groups of the generation settings, in their order. A field moves only inside its group. */
 export type RequestGroup = 'model' | 'picture' | 'sampling' | 'more' | 'speed'
@@ -49,12 +49,12 @@ export const REQUEST_GROUPS: readonly RequestGroup[] = ['model', 'picture', 'sam
 export const REQUEST_GROUP: Record<string, RequestGroup> = {
   model: 'model', vae: 'model',
   width: 'picture', height: 'picture', count: 'picture', batch: 'picture', transparent: 'picture', seamless: 'picture',
-  steps: 'sampling', cfg: 'sampling', sampler: 'sampling', scheduler: 'sampling', seed: 'sampling', shift: 'sampling', prediction: 'sampling',
+  steps: 'sampling', cfg: 'sampling', guidance: 'sampling', sampler: 'sampling', scheduler: 'sampling', seed: 'sampling', shift: 'sampling', prediction: 'sampling',
   clipSkip: 'more', likeness: 'more', sampling: 'more',
   early: 'speed', turbo: 'speed',
 }
 /** The fields short enough to stand two in a row, unless the setup says one column. */
-export const REQUEST_HALF: readonly string[] = ['width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed', 'shift', 'count', 'batch']
+export const REQUEST_HALF: readonly string[] = ['width', 'height', 'steps', 'cfg', 'guidance', 'sampler', 'scheduler', 'seed', 'shift', 'count', 'batch']
 /** The parts that are always shown. Compose is where every way back leads; Fix is where a picture's
  * own buttons lead. */
 export const FIXED: Record<PlaceName, readonly string[]> = { stations: ['compose', 'fix'], fixTools: [], request: ['model'], compose: ['cards'], fixPanel: ['tool'] }

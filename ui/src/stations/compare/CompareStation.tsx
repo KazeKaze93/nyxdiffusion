@@ -62,7 +62,7 @@ function axisProblem(form: AxisForm, options: Options, family: string, kinds: st
   if (kind === 'model') return values.filter((value) => !options.models.includes(value)).map((value) => t('“{0}” is not here.', value))[0] ?? ''
   if (form.kind === 'lora_blocks') return values.map((value) => blocksProblem(value, presetsOf(options))).find(Boolean) ?? ''
   if (form.kind === 'replace' && values.length === 1) return t('Prompt S/R: say what takes its place.')
-  if (['cfg', 'steps', 'seed', 'lora'].includes(form.kind)) {
+  if (['cfg', 'guidance', 'steps', 'seed', 'lora'].includes(form.kind)) {
     const limits = form.kind === 'lora' ? LORA_WEIGHTS : (options.limits[form.kind] as [number, number] | undefined)
     return values.map((value) => numberProblem(value, limits)).find(Boolean) ?? ''
   }
@@ -167,7 +167,7 @@ export function CompareStation() {
           ? `Blocks of ${form.lora ?? ''}`
           : form.kind === 'sampling'
             ? samplingAxisName(form, listed)
-            : ({ text: 'Text', replace: 'Prompt S/R', emotions: 'Emotion', seed: 'Seed', cfg: 'CFG', steps: 'Steps', sampler: 'Sampler', scheduler: 'Schedule type', model: 'Checkpoint' }[form.kind] ?? form.kind)
+            : ({ text: 'Text', replace: 'Prompt S/R', emotions: 'Emotion', seed: 'Seed', cfg: 'CFG', guidance: 'Distilled CFG', steps: 'Steps', sampler: 'Sampler', scheduler: 'Schedule type', model: 'Checkpoint' }[form.kind] ?? form.kind)
     return { name, values }
   }
   const forms = [axisX, axisY, axisZ].filter((form) => form.kind !== 'none')

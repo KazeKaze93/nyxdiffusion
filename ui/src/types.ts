@@ -82,6 +82,8 @@ export interface SheetRequest {
   vae?: string
   /** The shift of a flow model of `options.sampledAs.shifts`; absent: the model's own. */
   shift?: number
+  /** The guidance of a model of `options.sampledAs.guided` (FLUX.1 dev); absent: the model's own. */
+  guidance?: number
   /** How an SD 1.x or SDXL checkpoint is sampled (v with zero terminal SNR: 'vz'); absent: as its file says. */
   prediction?: 'eps' | 'v' | 'vz'
   /** The pictures with a transparent background (LayerDiffuse, SDXL): only where options.transparent. */
@@ -227,6 +229,7 @@ export interface ModelNote {
 export interface CheckpointDefaults {
   steps?: number
   cfg?: number
+  guidance?: number
   sampler?: string
   scheduler?: string
   width?: number
@@ -669,11 +672,11 @@ export interface Options {
   model: string
   models: string[]
   /** For the models not made for the usual values of a request: what each of them is made for. */
-  modelDefaults: Record<string, { family: string; steps: number; cfg: number; sampler: string; scheduler: string; width: number; height: number }>
+  modelDefaults: Record<string, { family: string; steps: number; cfg: number; sampler: string; scheduler: string; width: number; height: number; guidance?: number }>
   /** The size of a picture for the checkpoints made for a smaller one than SDXL's. */
   usualSizes?: Record<string, { width: number; height: number }>
-  /** The families whose shift a request can set, with the model's own, and whether a checkpoint's prediction can be set. */
-  sampledAs?: { shifts: Record<string, number>; prediction: boolean }
+  /** The families whose shift a request can set, with the model's own, those with a guidance of their own, and whether a checkpoint's prediction can be set. */
+  sampledAs?: { shifts: Record<string, number>; prediction: boolean; guided?: string[] }
   /** A checkpoint's own settings from its note, under the host's name for it. */
   checkpointDefaults?: Record<string, CheckpointDefaults>
   /** The line of models each checkpoint belongs to, where its note or its files say it. */
@@ -786,6 +789,7 @@ export interface AxisChange {
   without?: CardRef
   seed?: Seed
   cfg?: number
+  guidance?: number
   steps?: number
   sampler?: string
   scheduler?: string
@@ -1488,7 +1492,7 @@ export interface CivitaiPicture {
   width: number | null
   height: number | null
   nsfwLevel: number | null
-  settings: Partial<Pick<SheetRequest, 'prompt' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'width' | 'height' | 'clipSkip' | 'vae'>> & { negative?: string }
+  settings: Partial<Pick<SheetRequest, 'prompt' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'width' | 'height' | 'clipSkip' | 'vae' | 'guidance'>> & { negative?: string }
 }
 
 export interface CivitaiVersion {
@@ -1562,7 +1566,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'moss' | 'krea-look' | 'krea-pose'
+export type KitId = 'flux1' | 'flux1-schnell' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'moss' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'
@@ -1838,7 +1842,7 @@ export interface FileRead {
   height: number
   words: string | null
   negative: string | null
-  settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; seed?: Seed | null; model?: string | null; clipSkip?: number | null; vae?: string | null }
+  settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; guidance?: number | null; seed?: Seed | null; model?: string | null; clipSkip?: number | null; vae?: string | null }
   /** NyxDiffusion pictures only: the cards it was made with, and whether each is in the packs here. */
   cards: (CardRef & { title: string; here: boolean })[]
   own_words: string | null
@@ -1850,7 +1854,7 @@ export interface FileRead {
   raw: string | null
   comfy: { samplers: number; read_from: string | null; why: string | null } | null
   /** The file's values in this host's terms, only those that can be taken. */
-  take: Partial<Pick<SheetRequest, 'prompt' | 'negative' | 'width' | 'height' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'model' | 'cards' | 'regions' | 'clipSkip' | 'vae'>>
+  take: Partial<Pick<SheetRequest, 'prompt' | 'negative' | 'width' | 'height' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'model' | 'cards' | 'regions' | 'clipSkip' | 'vae' | 'guidance'>>
 }
 
 /** Turbo (TensorRT) as the engine has it; `for`: what it does for a sheet of the request asked about. */

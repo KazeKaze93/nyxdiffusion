@@ -1928,6 +1928,9 @@ export function ComposeStation() {
                     spellCheck={false}
                     onChange={(text) => setRequest({ negative: text })}
                   />
+                  {request.cfg <= 1 && !request.sampling?.nag && !!request.negative.trim() && (
+                    <p className="text-xs leading-snug text-muted-foreground">{t('At CFG 1 the negative prompt does nothing.')}</p>
+                  )}
                 </div>
               ),
               prompt: (
