@@ -123,8 +123,8 @@ class FilmImportTest(motion_base.Served):
     def test_a_video_on_its_way_is_told_and_stopped(self):
         """[VIDEO-076] By its token; a page that closed stops its own."""
         asked = self.begun("one")
-        self.until(lambda: self.call("GET", "/videos/import?take=one")[1]["copied"] > 0)
-        self.assertEqual(self.call("GET", "/videos/import?take=one")[1], {"copied": 0.001, "written": 0.0})
+        # What was sent comes in pieces.
+        self.until(lambda: self.call("GET", "/videos/import?take=one")[1] == {"copied": 0.001, "written": 0.0})
         self.assertEqual(len(self.left()), 1)
         self.assertEqual(self.call("POST", "/videos/import/stop", json.dumps({"take": "one"}))[0], 200)
         asked.send(b"x" * 1000)

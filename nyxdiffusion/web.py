@@ -2225,8 +2225,7 @@ class Works(object):
         if job.stop or self.live.end():
             return
         final = self.library.add(self._as_clear(out, source), params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=source)
-        # A finished picture goes on to the next station, and off the tray: nothing is left to do there.
-        # Made again it is being tried: it stays where it is.
+        # A finished picture goes on to the next station. Made again it is being tried: it stays where it is.
         if not job.request.get("sources"):
             self.library.finished(picture_id)
         job.pictures.append(final["id"])

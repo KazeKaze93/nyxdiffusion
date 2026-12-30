@@ -29,6 +29,7 @@ pub mod danbooru;
 pub mod fontjoin;
 pub mod fontsource;
 pub mod export;
+pub mod saved;
 pub mod film;
 pub mod film_import;
 pub mod frame;
@@ -364,6 +365,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
             &format!("{PREFIX}/picture/read"),
             axum::routing::post(picture_read).layer(axum::extract::DefaultBodyLimit::max(picture_read::MAX_READ + 1024 * 1024)),
         )
+        .route(&format!("{PREFIX}/saved/find"), get(saved_maybe).post(saved_find).layer(axum::extract::DefaultBodyLimit::disable()))
+        .route(&format!("{PREFIX}/saved/keep"), axum::routing::post(saved_keep))
         .route(&format!("{PREFIX}/picture/versions"), get(library_versions))
         .route(&format!("{PREFIX}/picture/qr"), get(picture_qr))
         .route(&format!("{PREFIX}/library/search"), axum::routing::post(library_search))
@@ -4322,8 +4325,8 @@ async fn export_start(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         export::Destination::Download(_) => None,
     };
     let run = shared.exports.start(&id, items.len(), folder);
-    let exports = shared.exports.clone();
-    tokio::task::spawn_blocking(move || export::run(&exports, &id, &items, &settings, &material, &destination));
+    let (exports, data) = (shared.exports.clone(), shared.config.data.clone());
+    tokio::task::spawn_blocking(move || export::run(&exports, &id, &items, &settings, &material, &destination, &data));
     answered(200, json!({"run": run.describe()}))
 }
 
@@ -5585,19 +5588,24 @@ async fn video_edit(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
 
 /// GET /library/{id}/webm: the film as a WebM (VP9 pictures, Opus sound), named by the
 /// picture's seed.
-async fn library_webm(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
-    let found = ask_library(&shared, move |library, _| film_of(library, &id)).await;
+async fn library_webm(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>, request: Request) -> Response {
+    let asked = id.clone();
+    let found = ask_library(&shared, move |library, _| film_of(library, &asked)).await;
     let (film, record) = match found {
         Ok(Ok((film, record, _, _))) => (film, record),
         Ok(Err(_)) => return not_here(),
         Err(response) => return response,
     };
     let code = shared.config.code.clone();
+    let (saving, data) = (saved_as(&request), shared.config.data.clone());
     let made = on_files(move || {
         let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
         let out = std::env::temp_dir().join(format!("nyxd-webm-{}.webm", library::token()));
         let done = cutting::webm(&ffmpeg, &film, &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
         let _ = std::fs::remove_file(&out);
+        if let (Ok(made), Some(name)) = (&done, saving) {
+            saved::keep(&data, &saved::sha_of(made), made.len() as u64, &id, &name, &json!({"kind": "webm"}));
+        }
         done
     })
     .await;
@@ -5614,19 +5622,24 @@ async fn library_webm(State(shared): State<Shared>, axum::extract::Path(id): axu
 
 /// GET /library/{id}/gif: the film as a looping GIF for an avatar or a preview, 480 pixels on
 /// its long side at most, 15 frames a second, named by the picture's seed.
-async fn library_gif(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
-    let found = ask_library(&shared, move |library, _| film_of(library, &id)).await;
+async fn library_gif(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>, request: Request) -> Response {
+    let asked = id.clone();
+    let found = ask_library(&shared, move |library, _| film_of(library, &asked)).await;
     let (film, record) = match found {
         Ok(Ok((film, record, _, _))) => (film, record),
         Ok(Err(_)) => return not_here(),
         Err(response) => return response,
     };
     let code = shared.config.code.clone();
+    let (saving, data) = (saved_as(&request), shared.config.data.clone());
     let made = on_files(move || {
         let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
         let out = std::env::temp_dir().join(format!("nyxd-gif-{}.gif", library::token()));
         let done = film::gif(&ffmpeg, &film, &out, 480, 15, None).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
         let _ = std::fs::remove_file(&out);
+        if let (Ok(made), Some(name)) = (&done, saving) {
+            saved::keep(&data, &saved::sha_of(made), made.len() as u64, &id, &name, &json!({"kind": "gif"}));
+        }
         done
     })
     .await;
@@ -6385,14 +6398,93 @@ async fn send_file(path: PathBuf, kind: &'static str, cache: &'static str, reque
     }
 }
 
+/// The name a file is being saved under, when the page asks for it to be saved: `?save=`.
+fn saved_as(request: &Request) -> Option<String> {
+    let pairs: Vec<(String, String)> = Query::try_from_uri(request.uri()).map(|Query(pairs)| pairs).unwrap_or_default();
+    pairs.into_iter().find(|(key, _)| key == "save").map(|(_, name)| name)
+}
+
+/// The file at `path` is being saved as `name`: kept in the list of saved files (saved.rs).
+async fn keep_saved(shared: &Shared, id: String, name: String, path: PathBuf) {
+    let data = shared.config.data.clone();
+    on_files(move || {
+        if let (Ok(sha), Ok(about)) = (hashes::sha256_of(&path), std::fs::metadata(&path)) {
+            saved::keep(&data, &sha, about.len(), &id, &name, &json!({"kind": "download"}));
+        }
+    })
+    .await;
+}
+
+/// GET /saved/find?size=&name=: whether a file of that size and name can be one saved from here,
+/// so that a large one is not read for nothing: {"maybe"}.
+async fn saved_maybe(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>) -> Response {
+    let size = query.get("size").and_then(|size| size.parse().ok()).unwrap_or(0);
+    let name = query.get("name").cloned().unwrap_or_default();
+    let maybe = on_files(move || saved::maybe(&shared.config.data, size, &name)).await;
+    answered(200, json!({"maybe": maybe}))
+}
+
+/// POST /saved/find?name=, the file as the body, of any size: the version it was saved from, by the
+/// checksum: {"saved": null | {"id", "name", "how", "at", "record": the version, or null when it is
+/// not in the library any more}}. The file is only read.
+async fn saved_find(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>, body: Body) -> Response {
+    use http_body_util::BodyExt;
+    use sha2::Digest;
+    let mut body = body;
+    let mut digest = sha2::Sha256::new();
+    while let Some(frame) = body.frame().await {
+        match frame.map(|frame| frame.into_data()) {
+            Ok(Ok(data)) => digest.update(&data),
+            Ok(Err(_)) => {}
+            Err(_) => return answered(400, json!({"error": film_import::CUT_SHORT})),
+        }
+    }
+    let sha = saved::hex(&digest.finalize());
+    let name = query.get("name").cloned().unwrap_or_default();
+    let found = ask_library(&shared, move |library, _| {
+        // The library is asked first: an answer it cannot give is no "deleted".
+        library.record("")?;
+        let Some(found) = saved::find(library.folder(), &sha, &name, |id| library.record(id).ok().flatten().is_some()) else { return Ok(Value::Null) };
+        let record = library.record(&found.id)?;
+        Ok(json!({"id": found.id, "name": found.name, "how": found.how, "at": found.at, "record": record}))
+    })
+    .await;
+    match found {
+        Ok(found) => answered(200, json!({"saved": found})),
+        Err(response) => response,
+    }
+}
+
+/// POST /saved/keep {sha, size, id, name, how}: a file the page made itself of the version `id` (a
+/// grid, a mock-up) and is saving.
+async fn saved_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let text = |key: &str| importing::text_or_empty(given.get(key));
+    let (sha, id, name, size) = (text("sha"), text("id"), text("name"), given.get("size").and_then(Value::as_u64).unwrap_or(0));
+    let how = json!({"kind": text("how").chars().take(40).collect::<String>()});
+    if !saved::sha_ok(&sha) || size == 0 {
+        return answered(400, json!({"error": "That is no checksum of a file."}));
+    }
+    match ask_library(&shared, move |library, _| Ok(library.record(&id)?.is_some() && saved::keep(library.folder(), &sha, size, &id, &name, &how))).await {
+        Ok(kept) => answered(200, json!({"kept": kept})),
+        Err(response) => response,
+    }
+}
+
 async fn library_image(
     State(shared): State<Shared>,
     axum::extract::Path((id, size)): axum::extract::Path<(String, String)>,
     request: Request,
 ) -> Response {
     let thumb = size == "thumb";
-    match ask_library(&shared, move |library, _| library.image(&id, &size)).await {
+    let asked = id.clone();
+    match ask_library(&shared, move |library, _| library.image(&asked, &size)).await {
         Ok(Some((path, kept))) => {
+            // A picture shown half-way is no version yet.
+            if let Some(name) = saved_as(&request).filter(|_| kept && !thumb) {
+                keep_saved(&shared, id, name, path.clone()).await;
+                return send_file(path, "image/png", "no-store", request).await;
+            }
             send_file(path, if thumb { "image/jpeg" } else { "image/png" }, if kept { FOREVER } else { "no-store" }, request).await
         }
         Ok(None) => not_here(),
@@ -6406,8 +6498,14 @@ async fn library_beside(shared: State<Shared>, axum::extract::Path(id): axum::ex
         "audio" => "audio/flac",
         _ => "model/gltf-binary",
     };
-    match ask_library(&shared.0, move |library, _| library.beside(&id, key)).await {
-        Ok(Some(path)) => send_file(path, kind, "no-cache", request).await,
+    let asked = id.clone();
+    match ask_library(&shared.0, move |library, _| library.beside(&asked, key)).await {
+        Ok(Some(path)) => {
+            if let Some(name) = saved_as(&request) {
+                keep_saved(&shared.0, id, name, path.clone()).await;
+            }
+            send_file(path, kind, "no-cache", request).await
+        }
         Ok(None) => not_here(),
         Err(response) => response,
     }

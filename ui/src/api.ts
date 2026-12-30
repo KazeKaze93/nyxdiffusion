@@ -5,6 +5,7 @@ import { keptPost } from '@/lib/keptSoon'
 import { readJson, writeJson, type Seed } from '@/lib/seeds'
 import type { SaidLine } from '@/lib/subtitles'
 import type { Theme } from '@/lib/theme'
+import type { SavedFrom } from '@/types'
 import type { Box, Outfit } from '@/types'
 import type {
   EngineAbout,
@@ -773,6 +774,12 @@ export const api = {
   removePack: (source: string) => post<{ source: string }>('/cards/packs/remove', { source }),
   /** A picture shown half-way (early) has an address of its own, so the whole one is loaded anew once it is there. */
   imageUrl: (id: string, size: 'thumb' | 'full', early = false) => `${BASE}/image/${id}/${size}${early ? '?early=1' : ''}`,
+  /** The same address, asked for to be saved as `name`: the server keeps what the file is of. */
+  toSave: (url: string, name: string) => `${url}?save=${encodeURIComponent(name)}`,
+  savedMaybe: (size: number, name: string) => get<{ maybe: boolean }>(`/saved/find?size=${size}&name=${encodeURIComponent(name)}`),
+  savedFind: (file: Blob, name: string) =>
+    fetch(`${BASE}/saved/find?name=${encodeURIComponent(name)}`, { method: 'POST', body: file }).then((response) => unwrap<{ saved: SavedFrom | null }>(response)),
+  savedKeep: (body: { sha: string; size: number; id: string; name: string; how: string }) => post<{ kept: boolean }>('/saved/keep', body),
   videoUrl: (id: string) => `${BASE}/library/${id}/video`,
   wallpaperUrl: (id: string) => `${BASE}/library/${id}/wallpaper`,
   /** The picture `id` as a Wallpaper Engine scene cut into layers by its depth (a zip); the depth

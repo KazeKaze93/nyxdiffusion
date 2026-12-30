@@ -97,7 +97,7 @@ test('[GEN-014] where a file was saved is said, and shown on a press; an Undo sa
   await expect(tile(page)).toBeVisible()
 })
 
-test('[GEN-015] after Hires fix the tile, the large view and a download give the finished picture, which is off the tray', async ({ page }) => {
+test('[GEN-015] after Hires fix the tile, the large view and a download give the finished picture, which stands in the tray in its place', async ({ page }) => {
   const [first, second] = await batch(page, 2, 1)
   await open(page)
   await results(page)
@@ -106,14 +106,14 @@ test('[GEN-015] after Hires fix the tile, the large view and a download give the
   await expect(tile(page).locator('[data-made="finished"]')).toHaveText('Hires fix', { timeout: 30_000 })
   await settled(page.request)
   const [done, other] = await known(page)
-  expect(done).toMatchObject({ id: first, picked: false, last: 'finished' })
+  expect(done).toMatchObject({ id: first, picked: true, last: 'finished' })
   expect(done.final).not.toBe('')
   expect(other).toMatchObject({ id: second, final: '' })
 
-  // Its own version on the tile, no tick, nothing in work; the other picture as it was.
+  // Its own version on the tile and in the tray, still picked; the other picture as it was.
   await expect(tile(page).locator('img')).toHaveAttribute('src', new RegExp(done.final))
-  await expect(tile(page).locator('[data-tile]')).toHaveAttribute('aria-pressed', 'false')
-  await expect(tray(page).getByRole('button', { name: /^Seed / })).toHaveCount(0)
+  await expect(tile(page).locator('[data-tile]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(tray(page).getByRole('group', { name: 'hires fix' }).getByRole('button', { name: /^Seed / }).locator('img')).toHaveAttribute('src', new RegExp(done.final))
   await expect(tile(page, 1).locator('img')).toHaveAttribute('src', new RegExp(second))
   await expect(tile(page, 1).locator('[data-made]')).toHaveCount(0)
 
@@ -129,14 +129,15 @@ test('[GEN-015] after Hires fix the tile, the large view and a download give the
   await expect(viewer(page).locator('img').first()).toHaveAttribute('src', new RegExp(second))
   await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('KeyP')
-  await expect.poll(async () => (await known(page))[0].picked).toBe(true)
-  await page.keyboard.press('KeyP')
   await expect.poll(async () => (await known(page))[0].picked).toBe(false)
+  await page.keyboard.press('KeyP')
+  await expect.poll(async () => (await known(page))[0].picked).toBe(true)
 
   // The same after a start.
   await page.keyboard.press('Escape')
   await page.reload()
   await results(page)
+  await expect(tray(page).getByRole('group', { name: 'hires fix' }).getByRole('button', { name: /^Seed / })).toHaveCount(1)
   await expect(tile(page).locator('img')).toHaveAttribute('src', new RegExp(done.final))
 })
 

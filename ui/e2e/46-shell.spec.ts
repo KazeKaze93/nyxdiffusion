@@ -447,9 +447,7 @@ test('a finished picture opened in Fix or Letter has its own size in the top bar
   // Finished, larger: the bar says the finished size in every tool.
   await page.getByRole('button', { name: /^Hires fix \d+$/ }).click()
   await expect(page.locator('main [data-made="finished"]').first()).toBeVisible({ timeout: 30_000 })
-  // Done, it left the tray; taken into work again, it is there as finished.
-  await expect(tray).toContainText('Tray0')
-  await page.getByRole('button', { name: 'Seed 515151: press to pick' }).first().click()
+  // Done, it stands in the tray as finished.
   await expect(tray.getByRole('group', { name: 'hires fix' }).getByRole('button', { name: /^Seed 515151,/ })).toHaveCount(1)
   const finished = await page.evaluate("(async () => { const image = new Image(); image.src = document.querySelector('footer [aria-label=\"hires fix\"] img').src.replace('/thumb', '/full'); await image.decode(); return image.naturalWidth + ' × ' + image.naturalHeight })()")
   expect(finished).not.toBe('512 × 512')

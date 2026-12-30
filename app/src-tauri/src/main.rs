@@ -1003,12 +1003,21 @@ fn main() {
                 places.note(&format!("update: the install of {version} did not get to its end"));
             }
             app.manage(update::Updates::new(&app.package_info().version.to_string(), can, saved.updates.look, unfinished.is_some()));
-            if can && saved.updates.look && usual {
-                // A little after the start, so the engine and the page come first.
+            if can && usual {
+                // A little after the start, so the engine and the page come first; the option may be
+                // switched on or off meanwhile.
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
+                    let mut last: Option<(std::time::Instant, bool)> = None;
                     std::thread::sleep(update::FIRST_LOOK);
-                    tauri::async_runtime::block_on(look_for_update(&handle));
+                    loop {
+                        let auto = handle.state::<update::Updates>().view().auto;
+                        if update::is_due(auto, last.map(|(at, answered)| (at.elapsed(), answered))) {
+                            let view = tauri::async_runtime::block_on(look_for_update(&handle));
+                            last = Some((std::time::Instant::now(), view.error.is_empty()));
+                        }
+                        std::thread::sleep(update::STEP);
+                    }
                 });
             }
             // Nothing opens a library that is moved or gone: the page's address is not taken either,
