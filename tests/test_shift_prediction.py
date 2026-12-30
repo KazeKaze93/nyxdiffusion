@@ -45,7 +45,7 @@ class RequestTest(unittest.TestCase):
         options = answer[1] if isinstance(answer, tuple) else answer
         self.assertEqual(options["sampledAs"], {"shifts": {}, "prediction": True, "guided": []})
         host = comfy.ComfyHost.__new__(comfy.ComfyHost)
-        self.assertEqual(host.sample_settings(), {"shifts": {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0, "qwenimage": 3.16, "flux1": 3.16, "flux1schnell": 1.0, "flux3klein": 16.0, "flux3kleinbase": 16.0, "chroma": 1.0}, "prediction": True, "guided": ["flux1"]})
+        self.assertEqual(host.sample_settings(), {"shifts": {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0, "qwenimage": 3.16, "flux1": 3.16, "flux1schnell": 1.0, "flux3klein": 16.0, "flux3kleinbase": 16.0, "chroma": 1.0, "ernie": 3.0}, "prediction": True, "guided": ["flux1"]})
         host.sample_settings()["shifts"]["anima"] = 9  # a copy: the engine's own is not changed
         self.assertEqual(comfy.SHIFTS["anima"], 3.0)
         from nyxdiffusion.host import Host
@@ -101,7 +101,7 @@ class SampledAsTest(unittest.TestCase):
             self.assertEqual(comfy.sampled_as("m", family, 6.0, ""), "m", family)
         self.assertEqual(comfy.sampled_as("m", "anima", 0.0, ""), "m")
         self.assertEqual(self.done, [])
-        self.assertEqual(sorted(comfy.SHIFTS), ["anima", "chroma", "flux1", "flux1schnell", "flux3klein", "flux3kleinbase", "krea2", "mossimage", "qwenimage", "zimage"])
+        self.assertEqual(sorted(comfy.SHIFTS), ["anima", "chroma", "ernie", "flux1", "flux1schnell", "flux3klein", "flux3kleinbase", "krea2", "mossimage", "qwenimage", "zimage"])
 
     def test_a_prediction_goes_to_a_checkpoint_alone(self):
         self.assertEqual(comfy.sampled_as("m", None, 0.0, "eps"), "m+discrete")

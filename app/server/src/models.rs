@@ -42,7 +42,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 12.0;
+const CACHE_VERSION: f64 = 13.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -255,6 +255,8 @@ fn base_by_tensors(names: &[String]) -> &'static str {
             (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
             // MOSS-Image, a whole model or a LoRA: its q, k, v and o stand under "proj".
             (r"shared_block_modulation|(^|[._])layers[._]\d+[._]proj[._](ffn_up_gate|ffn_down|qkv|q|k|v|o)[._]", "MOSS-Image"),
+            // ERNIE-Image, a whole model or a LoRA.
+            (r"(^|[._])layers[._]\d+[._](self_attention[._]to_(q|k|v|out)|mlp[._]linear_fc2)[._]", "ERNIE-Image"),
             // HunyuanVideo's LoRAs: FLUX.1's blocks, one more of each, their layers called otherwise.
             (r"(^|[._])double_blocks[._]19[._]|(^|[._])single_transformer_blocks[._]3[89][._]attn[._]to_[qkv][._]|(^|[._])(double|single)_blocks[._]\d+[._](((img|txt)_mod|modulation)[._]linear|(img|txt)_mlp[._]fc[12])[._]", "Video"),
             // FLUX.3, a whole model or a LoRA: before FLUX.2 and FLUX.1, whose blocks diffusers calls the same.
@@ -406,6 +408,7 @@ fn base_of(meta: &Map<String, Value>) -> &'static str {
             (VIDEO, "Video"),
             (r"krea.?2", "Krea 2"),
             (r"moss.?image", "MOSS-Image"),
+            (r"ernie.?image|(^|[^a-z])ernie([^a-z]|$)", "ERNIE-Image"),
             (r"h3.?image", H3_IMAGE),
             (r"qwen.?image.?2([._-]?1)?($|[^0-9])", "Qwen-Image 2.1"),
             (r"qwen.?image", "Qwen-Image"),
@@ -1340,6 +1343,16 @@ mod tests {
             assert_ne!(base(&[other]), "MOSS-Image", "{other}");
         }
         assert_eq!(said("ss_base_model_version", "moss_image"), "MOSS-Image");
+        // [MODEL-206] ERNIE-Image, a whole model or a LoRA; Z-Image's and MOSS-Image's rows and an encoder's are others.
+        for ernie in ["layers.0.mlp.linear_fc2.weight", "diffusion_model.layers.0.self_attention.to_q.lora_A.weight", "transformer.layers.35.mlp.linear_fc2.lora_B.weight",
+                      "lora_unet_layers_0_self_attention_to_out_0.lora_down.weight"] {
+            assert_eq!(base(&[ernie]), "ERNIE-Image", "{ernie}");
+        }
+        for other in ["diffusion_model.layers.0.attention.to_q.lora_A.weight", "model.layers.0.mlp.gate_proj.weight", "model.layers.0.self_attn.q_proj.weight"] {
+            assert_ne!(base(&[other]), "ERNIE-Image", "{other}");
+        }
+        assert_eq!(said("ss_base_model_version", "ernie_image"), "ERNIE-Image");
+        assert_eq!(said("ss_sd_model_name", "bernie_sdxl.safetensors"), "SDXL", "a word that only holds it");
         // [MODEL-155] MiniMax H3 Image and the video model have the same layers: the whole file by its heads, a LoRA by what is said of it.
         let h3 = |tensors: Value, said: &[&str]| super::h3_image(tensors.as_object().unwrap(), said);
         let head = |side: u64| json!({"final_layer.video_out.weight": {"shape": [side, 7168]}});

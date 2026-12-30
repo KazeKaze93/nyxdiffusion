@@ -7005,18 +7005,18 @@
   "The model {0} is {1}: it works from a second picture, which NyxDiffusion cannot give it yet. Choose FLUX.1 dev, schnell or Krea dev.": "模型 {0} 是 {1}：它需要第二张图片，NyxDiffusion 目前还不能提供。请选择 FLUX.1 dev、schnell 或 Krea dev。",
   "The model {0} is stored as NF4 (bitsandbytes), which NyxDiffusion cannot read. Take the fp8 or the GGUF file of the same model.": "模型 {0} 以 NF4（bitsandbytes）保存，NyxDiffusion 读不了。请改用同一模型的 fp8 或 GGUF 文件。",
   "Distilled CFG side by side, for FLUX.1 dev and Krea dev; CFG does little there.": "并排比较 Distilled CFG：用于 FLUX.1 dev 和 Krea dev，它们的 CFG 几乎不起作用。",
-  "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Chroma, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces.": "另一种引导方式，不是人体结构修复：Anima 下画面更清晰，Z-Image 下动漫画面更平面化。相关步骤速度较慢。仅限 Anima、Z-Image、FLUX.1 dev、FLUX.2 Klein、Chroma、Krea 2 和 MOSS-Image。MOSS-Image 在负面提示词上自带较柔和的同类引导，启用此项会取代它。",
+  "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Chroma, ERNIE-Image, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces.": "另一种引导方式，不是人体结构修复：Anima 下画面更清晰，Z-Image 下动漫画面更平面化。相关步骤速度较慢。仅限 Anima、Z-Image、FLUX.1 dev、FLUX.2 Klein、Chroma、ERNIE-Image、Krea 2 和 MOSS-Image。MOSS-Image 在负面提示词上自带较柔和的同类引导，启用此项会取代它。",
   "Describe the picture in plain words, in detail. Lettering goes in quotation marks. A negative prompt does nothing.": "用自然语言详细描述画面。画面中的文字请放在引号里。负面提示词不起作用。",
   "MiniMax H3 Image: large pictures": "MiniMax H3 Image：大尺寸图片",
   "Pictures of 2048 × 2048 in 6 steps, also from up to three reference images. The licence does not cover the EU, the UK, South Korea and the USA.": "6 步生成 2048 × 2048 的图片，也可参考最多三张图片。许可证不适用于欧盟、英国、韩国和美国。",
   "Same architecture as the video model in use, but another family: it will load, the result is not guaranteed.": "与当前视频模型架构相同，但属于另一系列：可以加载，但不保证效果。",
   "This model makes one picture at a time.": "此模型一次只能生成一张图片。",
-  "How long a flow model (Anima, Z-Image, FLUX.1, FLUX.3 Klein, Chroma, Qwen-Image, Krea 2, MOSS-Image) stays on the large shapes before the details; empty uses the model's own.": "流模型（Anima、Z-Image、FLUX.1、FLUX.3 Klein、Chroma、Qwen-Image、Krea 2、MOSS-Image）在进入细节之前，在大形体上停留多久；留空则用模型自己的值。",
-  "Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, MiniMax H3 Image, Chroma and Qwen-Image for now, not on {0}.": "画面分区目前支持 SDXL、Anima、Z-Image、FLUX.1、FLUX.2 Klein、FLUX.3 Klein、Krea 2、MOSS-Image、MiniMax H3 Image、Chroma 和 Qwen-Image，不支持 {0}。",
+  "How long a flow model (Anima, Z-Image, FLUX.1, FLUX.3 Klein, Chroma, ERNIE-Image, Qwen-Image, Krea 2, MOSS-Image) stays on the large shapes before the details; empty uses the model's own.": "流模型（Anima、Z-Image、FLUX.1、FLUX.3 Klein、Chroma、ERNIE-Image、Qwen-Image、Krea 2、MOSS-Image）在进入细节之前，在大形体上停留多久；留空则用模型自己的值。",
+  "Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, MiniMax H3 Image, Chroma, ERNIE-Image and Qwen-Image for now, not on {0}.": "画面分区目前支持 SDXL、Anima、Z-Image、FLUX.1、FLUX.2 Klein、FLUX.3 Klein、Krea 2、MOSS-Image、MiniMax H3 Image、Chroma、ERNIE-Image 和 Qwen-Image，不支持 {0}。",
   "Qwen-Image 2512: pictures from words": "Qwen-Image 2512：文字生成图片",
   "Follows long descriptions closely, lifelike or drawn, with English and Chinese lettering. Slow: 50 steps, or 4 to 8 with a Lightning LoRA.": "能准确遵循长描述，写实或绘画均可，可写英文和中文文字。较慢：50 步，配合 Lightning LoRA 为 4 至 8 步。",
   "Describe the picture in plain words, in detail, in English or Chinese. Lettering goes in quotation marks. A negative prompt works.": "用普通文字详细描述画面，英文或中文均可。画面中的文字放在引号里。负面提示词有效。",
-  "Anima, Z-Image, FLUX.1, FLUX.3 Klein, Chroma, Qwen-Image, Krea 2 and MOSS-Image": "Anima、Z-Image、FLUX.1、FLUX.3 Klein、Chroma、Qwen-Image、Krea 2 和 MOSS-Image",
+  "Anima, Z-Image, FLUX.1, FLUX.3 Klein, Chroma, ERNIE-Image, Qwen-Image, Krea 2 and MOSS-Image": "Anima、Z-Image、FLUX.1、FLUX.3 Klein、Chroma、ERNIE-Image、Qwen-Image、Krea 2 和 MOSS-Image",
   "Describe the picture in plain English and in detail: a few words give a plain picture. Lettering goes in quotation marks. A negative prompt does nothing.": "请用自然的英文详细描述画面：描述太短，画面会很普通。要写的文字放在引号里。负面提示词不起作用。",
   "Draws and also edits: give it a picture and say what to change. Lifelike or drawn, with English lettering. The licence limits commercial use.": "既能生成也能编辑：给它一张图片并说明要改什么。写实或绘画风格，可写英文文字。许可证限制商业用途。",
   "FLUX.3 klein: pictures from words, and changes to them": "FLUX.3 klein：文字生成图片并编辑图片",
@@ -7147,6 +7147,9 @@
   "Who in the video": "视频中的谁",
   "No figure was found in the picture. Choose one where the character is seen clearly.": "图片中未找到人物。请选择角色清晰可见的图片。",
   "Nobody was found in the video by the words \"{0}\".": "在视频中没有找到“{0}”。",
-  "Nobody was found in the video to copy the motion from. Say in words who it is.": "在动作来源视频中没有找到任何人。请用文字说明是谁。"
+  "Nobody was found in the video to copy the motion from. Say in words who it is.": "在动作来源视频中没有找到任何人。请用文字说明是谁。",
+  "A picture in 8 steps, photographed or drawn, strong at posters and long lettering in English and Chinese. Free licence.": "8 步出图，照片或插画风格，擅长海报和中英文长段文字。许可证自由。",
+  "Describe the picture in plain words, in detail, in English or Chinese: a few words give a plain picture. Lettering goes in quotation marks. A negative prompt does nothing.": "用自然语言详细描述画面，中英文均可：描述太短，画面也会很简单。要写的文字放在引号里。负面提示词不起作用。",
+  "ERNIE-Image Turbo: pictures from words": "ERNIE-Image Turbo：文字生成图片"
  }
 }

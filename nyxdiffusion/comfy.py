@@ -178,6 +178,14 @@ FAMILIES = {
                "encoder": ("t5xxl", "t5_xxl", "t5-v1_1-xxl", "t5-xxl"), "clip_type": "chroma", "vae": ("ae", "flux_vae", "flux-vae"), "shift": 1.0,
                "defaults": {"steps": 26, "cfg": 3.5, "sampler": "euler", "scheduler": "beta", "width": 1024, "height": 1024},
                "named": [("flash", {"steps": 8, "cfg": 1.0, "sampler": "heun"})]},
+    # ERNIE-Image and its Turbo: one row of 36 blocks, the picture first and the words after it, read by Ministral 3 3B,
+    # FLUX.2's VAE. The two have the same tensors to the last one, so only the name tells them; what is made from
+    # it is mostly made from Turbo, so a file that does not say is taken for that. Numbers of the templates (the
+    # authors' own for the first are 50 steps).
+    "ernie": {"tell": [("layers.0.mlp.linear_fc2.weight", None), ("layers.0.self_attention.to_q.weight", None), ("text_proj.weight", (1, 3072))],
+              "encoder": ("ministral-3-3b", "ministral_3_3b", "ministral3_3b"), "clip_type": "flux2", "vae": ("flux2-vae", "flux2_vae"),
+              "defaults": {"steps": 8, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
+              "named": [(word, {"steps": 20, "cfg": 4.0}) for word in ("ernie-image", "ernie_image", "ernie image")] + [("turbo", {"steps": 8, "cfg": 1.0})]},
     # MiniMax H3 Image: the video model's layers without its sound, and six output heads, one for each of
     # its 6 steps (24 channels x 4 x 6 = 576), where p-h3-image, another model on the same layers, has one.
     # The video model's own text encoder, a VAE of its own; as its template: 6 steps, CFG 1. It is made for
@@ -480,7 +488,7 @@ def lora_name(file_name):
 
 # The families whose joint attention parts of the frame are put on (_joint_regional).
 REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2", "mossimage", "flux1", "flux1schnell", "h3image", "qwenimage", "flux3klein", "flux3kleinbase",
-                   "chroma")
+                   "chroma", "ernie")
 # The families of models that change a picture as words say, the picture read as their reference
 # (ComfyUI's ReferenceLatent): FLUX.2 Klein and FLUX.3 Klein; Qwen-Image 2.1 and MiniMax H3 Image, whose text encoder sees them too.
 EDIT_FAMILIES = ("flux2klein", "flux3klein", "flux3kleinbase", "qwenimage21", "h3image")
@@ -488,7 +496,7 @@ EDIT_FAMILIES = ("flux2klein", "flux3klein", "flux3kleinbase", "qwenimage21", "h
 # attention: those, and Krea 2, which was not taught to and does it by a LoRA (KREA_LOOK).
 READING_FAMILIES = EDIT_FAMILIES + ("krea2",)
 # The families whose latent has cells of 16 pixels, not 8.
-WIDE_CELLS = READING_FAMILIES + ("mossimage", "flux1", "flux1schnell", "qwenimage", "chroma")
+WIDE_CELLS = READING_FAMILIES + ("mossimage", "flux1", "flux1schnell", "qwenimage", "chroma", "ernie")
 # The families with a guidance of their own beside CFG (FluxGuidance, "Distilled CFG" in Forge): a
 # request's "guidance", or the one the model is made for.
 GUIDED = ("flux1",)
@@ -522,7 +530,7 @@ def noise_apart(seed, looks):
 # The flow families a request's "shift" goes to, with the shift ComfyUI gives them (its
 # supported_models' sampling_settings) or, for a family with a "shift", its authors do. FLUX.2 has a schedule of its own by size instead.
 SHIFTS = {"anima": 3.0, "zimage": 3.0, "krea2": 3.16, "mossimage": 5.0,  # Krea 2, FLUX.1 dev and Qwen-Image: e to the 1.15 of their flow
-          "qwenimage": 3.16, "flux1": 3.16, "flux1schnell": 1.0, "flux3klein": 16.0, "flux3kleinbase": 16.0, "chroma": 1.0}
+          "qwenimage": 3.16, "flux1": 3.16, "flux1schnell": 1.0, "flux3klein": 16.0, "flux3kleinbase": 16.0, "chroma": 1.0, "ernie": 3.0}
 # A request's "prediction", for an SD 1.x or SDXL checkpoint: ModelSamplingDiscrete's sampling
 # and zero terminal SNR.
 PREDICTIONS = {"eps": ("eps", False), "v": ("v_prediction", False), "vz": ("v_prediction", True)}
@@ -5112,7 +5120,7 @@ class ComfyHost(Host):
 
         name = self._checkpoint_for(request.get("model"))
         if self.family(name) and self.family(name) not in REGION_FAMILIES:
-            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, MiniMax H3 Image, Chroma and Qwen-Image for now, not on %s." % name)
+            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, MiniMax H3 Image, Chroma, ERNIE-Image and Qwen-Image for now, not on %s." % name)
         _, clip, _ = self._models(name)
         from . import lora_steps
 
@@ -5328,9 +5336,9 @@ class ComfyHost(Host):
         # where FLUX.2 and Z-Image take it well. It is not used with Anima, as `bound` is not.
         strength = 0.0 if family == "anima" else given["strength"]
         made = regions.JointRegions(regions.masks(given, columns, rows),
-                                    owners, picture_tokens=tokens, strength=strength, picture_first=flux_3 or family == "mossimage")
+                                    owners, picture_tokens=tokens, strength=strength, picture_first=flux_3 or family in ("mossimage", "ernie"))
         patched = model.clone()
-        made.apply(patched)
+        (made.apply_by_mask if family == "ernie" else made.apply)(patched)
         if flux_3:
             flux3.ApartWords(apart).apply(patched)
         if len(owners) > 2:

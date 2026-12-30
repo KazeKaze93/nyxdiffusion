@@ -3064,6 +3064,54 @@
   ]
  },
  {
+  "id": "ernie",
+  "name": "ERNIE-Image Turbo",
+  "license": "Apache-2.0",
+  "license_url": "https://huggingface.co/baidu/ERNIE-Image-Turbo",
+  "memory": 12,
+  "facts": {
+   "architecture": "ERNIE-Image, DiT, 8B, distilled",
+   "sizes": [
+    "1024 × 1024",
+    "1264 × 848",
+    "848 × 1264",
+    "1376 × 768",
+    "768 × 1376"
+   ],
+   "loras": "ERNIE-Image",
+   "card": "https://huggingface.co/baidu/ERNIE-Image-Turbo"
+  },
+  "files": [
+   {
+    "repo": "Bedovyy/ERNIE-Image-Quantized",
+    "rev": "3153fa8a70ee654c6810803b578577f3c8ce3205",
+    "path": "ernie-image-turbo-int8rowwise.safetensors",
+    "folder": "diffusion_models",
+    "size": 8221819048,
+    "sha256": "6be73c7e0e7b8e32e6d3a6b428890869e06df027b49073a69944a9b914f57ffa"
+   },
+   {
+    "repo": "Comfy-Org/ERNIE-Image",
+    "rev": "50509a88bc4fb9e89583a98605f4c81dc221eb8c",
+    "path": "text_encoders/ministral-3-3b.safetensors",
+    "folder": "text_encoders",
+    "size": 7717637511,
+    "sha256": "49a750a128863854eac7d85e1a277a7b44bf6ec3646405b84686dfeeca3708ca"
+   },
+   {
+    "repo": "Comfy-Org/ERNIE-Image",
+    "rev": "50509a88bc4fb9e89583a98605f4c81dc221eb8c",
+    "path": "vae/flux2-vae.safetensors",
+    "folder": "vae",
+    "size": 336213556,
+    "sha256": "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5",
+    "also": [
+     336211292
+    ]
+   }
+  ]
+ },
+ {
   "id": "flux3-klein",
   "name": "FLUX.3 klein",
   "license": "FLUX Kommunity",

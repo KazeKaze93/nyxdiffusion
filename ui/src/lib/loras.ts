@@ -156,7 +156,7 @@ const lineGroup = (line: string) => (line === 'NoobAI' ? t('Illustrious') : line
 export const sameLine = (a: string, b: string) => lineGroup(a) === lineGroup(b)
 
 /** The kind of model a family of ComfyUI's own is, as the index names bases. */
-const FAMILY_BASES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2', qwenimage21: 'Qwen-Image 2.1', krea2: 'Krea 2', mossimage: 'MOSS-Image', flux1: 'FLUX.1', flux1schnell: 'FLUX.1', h3image: 'MiniMax H3 Image', qwenimage: 'Qwen-Image', flux3klein: 'FLUX.3', flux3kleinbase: 'FLUX.3', chroma: 'Chroma' }
+const FAMILY_BASES: Record<string, string> = { anima: 'Anima', zimage: 'Z-Image', flux2klein: 'FLUX.2', qwenimage21: 'Qwen-Image 2.1', krea2: 'Krea 2', mossimage: 'MOSS-Image', flux1: 'FLUX.1', flux1schnell: 'FLUX.1', h3image: 'MiniMax H3 Image', qwenimage: 'Qwen-Image', flux3klein: 'FLUX.3', flux3kleinbase: 'FLUX.3', chroma: 'Chroma', ernie: 'ERNIE-Image' }
 
 /** What the model of the next sheet is made for: its base (SDXL, Anima...) and its line. */
 export function madeFor(options: Options | null, model: string, checkpoints: ModelEntry[]): { base: string; line: string } {
