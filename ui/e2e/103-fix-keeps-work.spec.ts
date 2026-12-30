@@ -836,7 +836,7 @@ for (const [at, name] of (['Inpaint', 'Outpaint'] as const).entries()) {
     await top(page, 'Redo').click()
     await done()
   })
-  test(`[FIX-061] ${name}: what the variants were made of is taken back by Undo, and leaving still asks about them`, async ({ page, request }) => {
+  test(`[FIX-063] ${name}: what the variants were made of is taken back by Undo, and leaving still asks about them`, async ({ page, request }) => {
     await two(page, request, 1030401 + at * 10, name)
     if (name === 'Inpaint') {
       await page.getByRole('radio', { name: 'Brush', exact: true }).click()
