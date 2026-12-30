@@ -71,6 +71,8 @@ def what(path, kind=""):
         return found("" if inside else "diffusion_models", False, called)
     if video.half_family(file, header):
         return found("diffusion_models", True)
+    if video.hunyuan_kind(file, header):
+        return found("diffusion_models", True)
     for family in (video, audio, mesh):
         if family.family_of_names(header, checkpoint=True):
             return found("checkpoints", True)

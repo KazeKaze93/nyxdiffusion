@@ -3948,7 +3948,6 @@
   "The current step could not be detected, so a LoRA's weight over the steps cannot be set.": "Не удалось определить шаг прохода, поэтому вес LoRA по шагам задать нельзя.",
   "The text fits the area like a speech bubble; the fill setting decides whether to paint a bubble first.": "Текст вписывается в область как в облачко. От заливки зависит, будет ли сначала нарисовано облачко.",
   "The two checkpoints are the same: there is no difference to extract.": "Оба чекпоинта одинаковые: извлекать нечего.",
-  "The two sets of Wan share a text encoder and a VAE, which are downloaded once.": "У двух наборов Wan общие текстовый энкодер и VAE, они скачиваются один раз.",
   "Only the upscaler runs, without a model pass: it takes seconds and preserves the picture. Details still run.": "Работает только апскейлер, без повторного прохода модели: несколько секунд, содержимое картинки сохраняется. Обработка деталей всё равно применяется.",
   "Save the current setup as files to reuse or share": "Настройки работы сохраняются в файлах для повторного использования и передачи другим",
   "There are no pictures in the tray.": "В работе нет картинок.",
@@ -7034,7 +7033,6 @@
   "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "Апскейлеру видео {0} нужен его декодер relayvsr_flash_vae_x{1}_fp32.safetensors в папке vae.",
   "Video with sound: LTX-2.3": "Видео со звуком: LTX-2.3",
   "LTX-2.3: videos of up to 15 seconds with sound and speech, from words or from a picture. Open to download without an account.": "LTX-2.3: видео до 15 секунд со звуком и речью, по словам или из картинки. Скачивается без учётной записи.",
-  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "Здесь работают: MiniMax H3 со звуком, Wan 2.1, Wan 2.2, LTX-Video, а также LTX-2.3 и LTX-2.5 со звуком.",
   "Following a pose needs the DWPose files yolox_l.onnx and dw-ll_ucoco_384_bs5.torchscript.pt in the engine's preprocessors folder. Without them, follow the outlines.": "Чтобы повторять позу, нужны файлы DWPose yolox_l.onnx и dw-ll_ucoco_384_bs5.torchscript.pt в папке движка preprocessors. Без них можно повторять контуры.",
   "Following a video": "По другому видео",
   "Following the depth needs a Depth Anything V2 file in the engine's preprocessors folder. Without it, follow the outlines.": "Чтобы повторять глубину, нужен файл Depth Anything V2 в папке движка preprocessors. Без него можно повторять контуры.",
@@ -7054,6 +7052,14 @@
   "This way of following a video is not available here.": "Так повторять видео здесь нельзя.",
   "Video to follow": "Какое видео повторить",
   "What to follow": "Что повторять",
-  "Who or what is in the video": "Кто или что в видео"
+  "Who or what is in the video": "Кто или что в видео",
+  "Videos of 5 seconds without sound; one model file in place of the two of Wan 2.2. The licence does not cover the EU, the UK and South Korea.": "Видео по 5 секунд без звука; один файл модели вместо двух, как у Wan 2.2. Лицензия не действует в ЕС, Великобритании и Южной Корее.",
+  "A picture comes to life in 8 steps, without sound. The licence does not cover the EU, the UK and South Korea.": "Картинка оживает за 8 шагов, без звука. Лицензия не действует в ЕС, Великобритании и Южной Корее.",
+  "The two sets of Wan share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.": "У двух наборов Wan общие текстовый энкодер и VAE, у двух наборов HunyuanVideo тоже: они скачиваются один раз.",
+  "Describe the scene, the movement and the camera in full sentences.": "Опишите сцену, движение и камеру полными предложениями.",
+  "Say what moves and how: the picture itself is seen already.": "Напишите, что и как движется: саму картинку модель уже видит.",
+  "Video from a picture: HunyuanVideo 1.5": "Видео из картинки: HunyuanVideo 1.5",
+  "Video from words: HunyuanVideo 1.5": "Видео по описанию: HunyuanVideo 1.5",
+  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, HunyuanVideo 1.5, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "Здесь работают: MiniMax H3 со звуком, Wan 2.1, Wan 2.2, HunyuanVideo 1.5, LTX-Video, а также LTX-2.3 и LTX-2.5 со звуком."
  }
 }
