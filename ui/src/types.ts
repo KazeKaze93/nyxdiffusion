@@ -1248,7 +1248,7 @@ export interface AudioOptions {
 
 export interface MeshOptions {
   models: { name: string; family: string }[]
-  families: Record<string, { defaults: { steps: number; detail: number; faces: number }; details: number[]; texture: boolean }>
+  families: Record<string, { defaults: { steps: number; detail: number; faces: number }; details: number[]; texture: boolean; views: ('left' | 'back' | 'right')[] }>
   mostFaces: number
   most: number
   /** The background of a picture can be cut away first (a background removal model is here). */
@@ -1260,6 +1260,10 @@ export interface MeshOptions {
 export interface MeshAsked {
   model: string
   image: string
+  /** The other sides of the object, for a model that takes them (Pixal3D's multi-view file). */
+  left?: string
+  back?: string
+  right?: string
   detail: number
   faces: number
   cut: boolean
@@ -1596,7 +1600,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'sound-stable' | 'song-minimax' | 'song-yue' | 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-scail' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-raw' | 'moss' | 'krea-look' | 'krea-pose'
+export type KitId = 'mesh-pixal' | 'sound-stable' | 'song-minimax' | 'song-yue' | 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-scail' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-raw' | 'moss' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'

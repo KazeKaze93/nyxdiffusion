@@ -53,6 +53,7 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'video-control': { title: t('Video that follows a video'), about: t('Wan VACE 2.1, the small one: repeats the poses, depth or outlines of another video, or starts and ends on your pictures. To put a person from a picture into a video, take the 14B model.') },
   'video-larger': { title: t('Enlarge a video ×2'), about: t('For Video › Enlarge video: every frame twice as large and sharper, without flicker between frames.') },
   'video-larger-4': { title: t('Enlarge a video ×4'), about: t('For Video › Enlarge video: small videos four times as large.') },
+  'mesh-pixal': { title: t('3D model with colours'), about: t('Pixal3D: the shape and its colours, close to the picture, and the cut of its background.') },
   'mesh-picture': { title: t('3D model from a picture'), about: t('Hunyuan 3D 2.1: the shape of an object from one picture of it, without colours, and the cut of its background. The licence does not cover the EU, the UK and South Korea.') },
   anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
   photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
@@ -80,7 +81,7 @@ export const SPEECH_KITS = ['speech', 'speech-supertonic', 'speech-omnivoice', '
 export const VIDEO_KITS = ['video-words', 'video-picture', 'video-ltx'] as const satisfies readonly KitId[]
 
 /** The model offered in the 3D station while there is none. */
-export const MESH_KITS = ['mesh-picture'] as const satisfies readonly KitId[]
+export const MESH_KITS = ['mesh-picture', 'mesh-pixal'] as const satisfies readonly KitId[]
 
 /** The models offered while there is none, in this order (Compose, Starters). */
 export const STARTERS = ['anime', 'photo', 'krea', 'edit', 'light'] as const satisfies readonly KitId[]
