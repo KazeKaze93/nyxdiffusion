@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 import numpy as np
 from PIL import Image
@@ -51,7 +52,7 @@ class FamiliesTest(unittest.TestCase):
 
 
     def test_stable_audio_3_is_told_from_open_and_by_its_size(self):
-        """[AUDIO-026] It has every tensor Open is told by: it passed for it, and would have made noise. A size not known is not guessed."""
+        """[AUDIO-031] It has every tensor Open is told by: it passed for it, and would have made noise. A size not known is not guessed."""
         def header(wide):
             return dict([(name, {"shape": [wide, 768]}) for name in STABLE_AUDIO] + [("model.model.transformer.global_cond_embedder.0.weight", {"shape": [wide, wide]})])
         for name, wide, family in (("stable_audio_3_medium.safetensors", 1536, "stable_audio3"), ("sub/stable_audio_3_medium_base.safetensors", 1536, "stable_audio3_base"),
@@ -61,20 +62,38 @@ class FamiliesTest(unittest.TestCase):
         self.assertEqual(audio.family_of("stable_audio_open_base.safetensors", STABLE_AUDIO, checkpoint=True), "stable_audio")
 
     def test_the_base_of_stable_audio_3_is_guided(self):
-        """[AUDIO-027] 8 steps without guidance for the distilled, 50 with CFG 7 for the Base; the length each was made for."""
+        """[AUDIO-032] 8 steps without guidance for the distilled, 50 with CFG 7 for the Base; the length each was made for."""
         for family, steps, cfg, longest in (("stable_audio3", 8, 1.0, 380.0), ("stable_audio3_base", 50, 7.0, 380.0), ("stable_audio3_small", 8, 1.0, 120.0), ("stable_audio3_small_base", 50, 7.0, 120.0)):
             made = audio.clean({"prompt": "rain", "seconds": 9999, "lyrics": "la"}, family, seed=1)
             self.assertEqual((made["steps"], audio.FAMILIES[family]["cfg"], made["seconds"], "lyrics" in made), (steps, cfg, longest, False), family)
 
 
     def test_the_song_models_are_told_where_they_lie(self):
-        """[AUDIO-028] MiniMax Music 3 is a diffusion model with parts beside it, YuE2 one checkpoint with all inside; a part of either is not a model."""
+        """[AUDIO-033] MiniMax Music 3 is a diffusion model with parts beside it, YuE2 one checkpoint with all inside; a part of either is not a model."""
         minimax = ["cond_layer_logits", "latent_conditioners.0.weight", "diffusion_transformer.transformer.project_in.weight"]
         yue = ["model.diffusion_model." + name for name in ("vae2llm.weight", "llm2vae.weight", "latent_pos_embed.pe")]
         for names, checkpoint, family in ((minimax, False, "minimax_music3"), (yue, True, "yue2")):
             self.assertEqual((audio.family_of("x.safetensors", names, checkpoint), audio.family_of("x.safetensors", names, not checkpoint)), (family, None))
             for lacking in range(len(names)):
                 self.assertIsNone(audio.family_of("x.safetensors", names[:lacking] + names[lacking + 1:], checkpoint))
+
+    def test_a_sound_is_as_long_as_asked(self):
+        """[AUDIO-034] The empty sound says for which model its length is counted; not passed on, a sound of Stable Audio 3 came out twice as long."""
+        from nyxdiffusion import comfy
+
+        for more, wanted in (({"downscale_ratio_temporal": 2048}, (None, 2048)), ({}, (None, None)), ({"downscale_ratio_spacial": 8}, (8, None))):
+            seen, core, extras = [], mock.MagicMock(), mock.MagicMock()
+
+            def fitted(_model, samples, spacial=None, temporal=None):
+                seen.append((spacial, temporal))
+                return samples
+
+            core.sample.fix_empty_latent_channels = fitted
+            with mock.patch.dict(sys.modules, {"comfy": core, "comfy.sample": core.sample, "comfy.samplers": core.samplers, "comfy.model_management": core.model_management,
+                                               "comfy_extras": extras, "comfy_extras.nodes_custom_sampler": extras.nodes_custom_sampler}):
+                core.samplers.calculate_sigmas().cpu().shape = (9,)
+                made = object.__new__(comfy.ComfyHost)._sampled(mock.MagicMock(), [], [], dict({"samples": mock.MagicMock(), "type": "audio"}, **more), {"cfg": 1.0, "sampler": "lcm", "scheduler": "simple"}, 8, 1)
+            self.assertEqual((seen, made["type"]), ([wanted], "audio"))
 
     def test_songs_without_words_and_in_other_languages(self):
         """[AUDIO-029] No words: an instrumental, told by its tag. Words and a style in a language not named by the authors are taken as they are."""

@@ -4098,7 +4098,8 @@ class ComfyHost(Host):
         guider.set_cfg(parts["cfg"])
         sampler = comfy.samplers.sampler_object(parts["sampler"])
         sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), parts["scheduler"], steps).cpu()
-        samples = comfy.sample.fix_empty_latent_channels(model, latent["samples"])
+        # The node of an empty sound counts its length for the first Stable Audio; without what it says of it a sound of the third is twice as long.
+        samples = comfy.sample.fix_empty_latent_channels(model, latent["samples"], latent.get("downscale_ratio_spacial"), latent.get("downscale_ratio_temporal"))
         noise = nodes_custom_sampler.Noise_RandomNoise(seed).generate_noise({"samples": samples})
         total = max(1, sigmas.shape[-1] - 1)
 
