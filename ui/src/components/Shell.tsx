@@ -31,7 +31,7 @@ import { nameOf, QueuePill } from '@/components/Queue'
 import { DownloadsPill } from '@/stations/civitai/LeftParts'
 import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonStationView'
 import type { ToolId } from '@/lib/layout'
-import { fail, modelOf, unfinished, useStore } from '@/store'
+import { fail, modelOf, toFinish, unfinished, useStore } from '@/store'
 import { useStore as useLetter } from '@/stations/letter/store'
 import type { DetailStep, Job, Picture } from '@/types'
 import { menuOf } from '@/components/PictureMenu'
@@ -378,6 +378,8 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
   const posable = useStore((state) => !!state.options?.controls?.types.pose)
   const finish = useStore((state) => state.finish)
   const tray = useStore((state) => state.tray)
+  const jobs = useStore((state) => state.jobs)
+  const finishAsked = useStore((state) => state.finishAsked)
   // Opened for one picture from its menu, whatever was made of it already.
   const one = useStore((state) => (state.finishFor ? (state.tray.find((entry) => entry.id === state.finishFor) ?? state.find(state.finishFor)) : undefined))
   const again = !!one && !unfinished(one)
@@ -419,7 +421,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
   )
   // The size they come out at: of the picked pictures when they are of one size, of the next
   // generation while nothing waits; pictures of several sizes have no one answer.
-  const going = one ? [one] : tray.filter(unfinished)
+  const going = one ? [one] : toFinish({ tray, jobs, finishAsked })
   const sizes = again && plainly !== one.id ? ['0x0'] : [...new Set(going.map((picture) => `${picture.width}x${picture.height}`))]
   const [width, height] = sizes.length === 1 ? sizes[0].split('x').map(Number) : sizes.length ? [0, 0] : [asked.width, asked.height]
   const becomes = width > 0 && height > 0 ? `${enlarged(width, finish.scale)} × ${enlarged(height, finish.scale)}` : ''
@@ -1065,9 +1067,10 @@ function TrayMore({ label, pictures, hidden, small, open, setOpen }: { label: st
 
 const MENU_ROW = 'flex cursor-default select-none flex-col rounded-md px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-accent'
 
-/** Taking pictures off the tray: its drafts, or all of them. */
+/** Taking pictures off the tray: its drafts, what is past them, or all of them. */
 function TrayClear({ tray }: { tray: Picture[] }) {
   const drafts = tray.filter((picture) => stateOf(picture) === 'draft')
+  const further = tray.filter((picture) => stateOf(picture) !== 'draft')
   const keep = useStore((state) => state.keep)
   const { clearTray } = useStore.getState()
   const row = (label: string, pictures: Picture[]) => (
@@ -1085,7 +1088,8 @@ function TrayClear({ tray }: { tray: Picture[] }) {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content side="top" align="start" sideOffset={6} collisionPadding={8} className="z-50 flex w-72 flex-col rounded-panel border bg-popover p-1 shadow-elevation-3 outline-none">
-          {drafts.length > 0 && drafts.length < tray.length && row(t('Take the drafts off'), drafts)}
+          {drafts.length > 0 && further.length > 0 && row(t('Take the drafts off'), drafts)}
+          {drafts.length > 0 && further.length > 0 && row(t('Take all but the drafts off'), further)}
           {row(drafts.length === tray.length ? t('Take the drafts off') : t('Take everything off'), tray)}
           {/* What becomes of the files, by the rule of Settings, Storage. */}
           {keep > 0 && drafts.length > 0 && (
@@ -1102,7 +1106,7 @@ function TrayClear({ tray }: { tray: Picture[] }) {
 function OpenPicture({ words }: { words: string }) {
   const opening = useStore((state) => state.opening)
   return (
-    <button type="button" aria-label={t('Open a picture…')} title={t('Open a picture from the disk (Ctrl+O). One copied is pasted with Ctrl+V.')} disabled={opening} onClick={choosePictures} className={cn('flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50', FOCUS)}>
+    <button type="button" aria-label={t('Open a picture…')} title={t('Open a picture from the disk (Ctrl+O). One copied is pasted with Ctrl+V.')} disabled={opening} onClick={() => choosePictures()} className={cn('flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50', FOCUS)}>
       {opening ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <ImagePlus className="size-3.5" aria-hidden />}
       <span className={words}>{t('Open a picture…')}</span>
     </button>
@@ -1110,7 +1114,7 @@ function OpenPicture({ words }: { words: string }) {
 }
 
 export function Tray() {
-  const [over, drop] = useDroppedPictures({ onFiles: (files) => void useStore.getState().openPictures(files) })
+  const [over, drop] = useDroppedPictures({ onFiles: (files) => void useStore.getState().openPictures(files, true) })
   const tray = useStore((state) => state.tray)
   const inTool = useStore((state) => state.station === 'fix' || state.station === 'letter')
   // Enlarging and detail belong where pictures are made and chosen; a video, a sound or a 3D model has its own.
@@ -1122,7 +1126,7 @@ export function Tray() {
   const labels = useRef<(HTMLSpanElement | null)[]>([])
   const [width, setWidth] = useState<number | null>(null)
   const [labelWidths, setLabelWidths] = useState<number[]>([])
-  const waiting = tray.filter(unfinished).length
+  const waiting = useStore((state) => toFinish(state).length)
   const stages = STATES.map((state) => ({ name: STATE_WORDS[state], pictures: tray.filter((picture) => stateOf(picture) === state) })).filter((group) => group.pictures.length)
   // The room of the groups and the width of their names, measured once per change: what fits is
   // worked out from them, never by laying out a long row to see where it is cut.

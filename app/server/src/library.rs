@@ -18,12 +18,14 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde_json::{json, Map, Value};
 
 use crate::cards::{self, Cards, Known};
-use crate::lockfile::Held;
+use crate::lockfile::{Held, PATIENCE};
 use crate::words::{plain, Words};
 
 mod adding;
 mod deleting;
 mod patching;
+#[cfg(test)]
+pub(crate) mod safety;
 pub use patching::Patch;
 pub use deleting::clear_aside;
 pub use adding::{can_remake, beside_ending, Beside, chunk_of, describe, read_parameters, read_parameters_with_other, token, unquoted, CardOf, Keep, Made, CHUNK, THUMB_SIDE};
@@ -42,6 +44,9 @@ pub fn is_newer(data: &Path) -> bool {
     matches!(State::connect(&data.join("library.db")), Err(Trouble::Newer))
 }
 
+/// What the page says of a change refused because another program holds the library (shared.Busy).
+pub const BUSY: &str = "The library is busy: another program is changing it, or its folder cannot be written to. Nothing was changed. Try again in a moment.";
+
 /// Why the library cannot answer.
 #[derive(Debug)]
 pub enum Trouble {
@@ -49,12 +54,17 @@ pub enum Trouble {
     NotOpen,
     /// Kept by a newer version, whose rows this one would read and write wrongly.
     Newer,
+    /// Another program is changing the library, or its folder cannot be written to: nothing was changed.
+    Busy,
     Database(String),
 }
 
 impl From<rusqlite::Error> for Trouble {
     fn from(error: rusqlite::Error) -> Trouble {
-        Trouble::Database(error.to_string())
+        match error.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => Trouble::Busy,
+            _ => Trouble::Database(error.to_string()),
+        }
     }
 }
 
@@ -217,8 +227,10 @@ struct Rec {
     gone: bool,
     /// Deleted by the user, who may bring it back, and not with its old batch.
     binned: bool,
+    /// Marked gone, and its files not deleted yet (`LEAVING`).
+    leaving: bool,
     picked: bool,
-    /// Picked, or picked once and taken off the tray by its own Hires fix: the choice counted.
+    /// Picked, or picked when its Hires fix was made, and off the tray since: the choice counted.
     chosen: bool,
     rejected: bool,
     medium: &'static str,
@@ -328,6 +340,7 @@ impl Rec {
             created: float_of(record.get("created")),
             gone,
             binned: record.get("binned").is_some_and(Value::is_object),
+            leaving: record.contains_key(adding::LEAVING),
             picked: truthy(record.get("picked")),
             chosen: truthy(record.get("picked")) || truthy(record.get("chosen")),
             rejected: truthy(record.get("rejected")),
@@ -549,6 +562,14 @@ fn stays(folder: &Path, id: &str, rec: &Rec, parents: &HashSet<String>) -> bool 
     rec.picked || parents.contains(id) || crate::lettered::there(folder, id)
 }
 
+/// The counter one on, for a write by what is known up to `seen`. Refused when another program wrote
+/// meanwhile without the lock: its change would be overwritten.
+fn next_rev(transaction: &rusqlite::Transaction, seen: i64) -> Result<i64, Trouble> {
+    transaction.execute("UPDATE counter SET rev = rev + 1", [])?;
+    let rev: i64 = transaction.query_row("SELECT rev FROM counter", [], |row| row.get(0))?;
+    if rev == seen + 1 { Ok(rev) } else { Err(Trouble::Busy) }
+}
+
 fn whole(rec: &Rec) -> Map<String, Value> {
     rec.body.clone().unwrap_or_default()
 }
@@ -572,6 +593,12 @@ impl Library {
         &self.folder
     }
 
+    /// The lock every program holds while it writes the library; without it nothing is written.
+    fn hold(&self, patience: Duration) -> Result<Held, Trouble> {
+        let held = Held::take_within(self.folder.join("library.db.lock"), patience);
+        if held.sure() { Ok(held) } else { Err(Trouble::Busy) }
+    }
+
     /// Runs `work` on the records as they are now. A database that fails is let go, so the next
     /// question opens it again (the engine may have put a damaged one aside meanwhile).
     fn with<T>(&self, work: impl FnOnce(&mut State) -> Result<T, Trouble>) -> Result<T, Trouble> {
@@ -580,7 +607,7 @@ impl Library {
         state.db = Some(State::connect(&self.folder.join("library.db"))?);
         let done = state.catch_up(&self.folder).and_then(|()| work(state));
         state.db = None;
-        if let Err(Trouble::Database(_)) = &done {
+        if let Err(Trouble::Database(_) | Trouble::Busy) = &done {
             *held = None; // read whole again next time
         }
         done
@@ -728,6 +755,8 @@ impl Library {
     pub fn answer_library(&self) -> Result<Value, Trouble> {
         if !self.looked.swap(true, std::sync::atomic::Ordering::Relaxed) {
             self.come_back()?;
+            // Not worth an error of the page: the next pruning comes to it.
+            let _ = self.clear_up();
         }
         let pinned = crate::storage::pinned(&self.folder);
         self.with(|state| {
@@ -745,7 +774,7 @@ impl Library {
             return Ok((400, json!({"error": "Say which batch to pin."})));
         };
         // Under the lock of the library: the pruning reads the pin under it too.
-        let _held = Held::take(self.folder.join("library.db.lock"));
+        let _held = self.hold(PATIENCE)?;
         if !sheet.is_empty() && !self.with(|state| Ok(state.in_order().any(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == "picture" && rec.sheet.as_str() == Some(sheet))))? {
             return Ok((404, json!({"error": "That batch is no longer here."})));
         }
@@ -772,7 +801,7 @@ impl Library {
             return self.answer_mark_many(ids, body);
         }
         let id = text_or_empty(body.get("id"));
-        let _held = Held::take(self.folder.join("library.db.lock"));
+        let _held = self.hold(PATIENCE)?;
         let pinned = crate::storage::pinned(&self.folder);
         self.with(|state| {
             let Some(rec) = state.live(&id) else {
@@ -785,15 +814,10 @@ impl Library {
             let seq = rec.seq;
             let db = state.db.as_mut().expect("open while a question is answered");
             let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            transaction.execute("UPDATE counter SET rev = rev + 1", [])?;
-            let rev: i64 = transaction.query_row("SELECT rev FROM counter", [], |row| row.get(0))?;
+            let rev = next_rev(&transaction, state.rev)?;
             write_mark(&transaction, &id, &record, rev)?;
             transaction.commit()?;
-            // Nobody else wrote meanwhile (the lock is held): what is in memory is up to `rev`.
-            // Else (the lock was waited out) the next question reads what came between.
-            if rev == state.rev + 1 {
-                state.rev = rev;
-            }
+            state.rev = rev;
             state.put(id.clone(), Rec::of(seq, record.clone()));
             Ok((200, json!({"picture": record, "sheets": sheets(state, &self.folder, KEEP_SHEETS, "picture", &pinned), "tray": tray(state)})))
         })
@@ -802,7 +826,7 @@ impl Library {
     /// The same mark for many pictures, all of them or, when it cannot be written, none. Those
     /// that are not here any more are left out: `marked` names the others.
     fn answer_mark_many(&self, ids: &[Value], body: &Map<String, Value>) -> Result<(u16, Value), Trouble> {
-        let _held = Held::take(self.folder.join("library.db.lock"));
+        let _held = self.hold(PATIENCE)?;
         let pinned = crate::storage::pinned(&self.folder);
         self.with(|state| {
             let mut seen = HashSet::new();
@@ -815,16 +839,12 @@ impl Library {
             if !changed.is_empty() {
                 let db = state.db.as_mut().expect("open while a question is answered");
                 let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                transaction.execute("UPDATE counter SET rev = rev + 1", [])?;
-                let rev: i64 = transaction.query_row("SELECT rev FROM counter", [], |row| row.get(0))?;
+                let rev = next_rev(&transaction, state.rev)?;
                 for (id, _, record) in &changed {
                     write_mark(&transaction, id, record, rev)?;
                 }
                 transaction.commit()?;
-                // As for one: written by nobody else meanwhile, what is in memory is up to `rev`.
-                if rev == state.rev + 1 {
-                    state.rev = rev;
-                }
+                state.rev = rev;
             }
             let mut marked = Vec::with_capacity(changed.len());
             for (id, seq, record) in changed {
@@ -896,8 +916,6 @@ fn with_mark(rec: &Rec, body: &Map<String, Value>) -> Map<String, Value> {
     for key in ["picked", "rejected"] {
         if let Some(Value::Bool(one)) = body.get(key) {
             record.insert(key.into(), Value::Bool(*one));
-            // The user's own word stands over what Hires fix kept of the choice.
-            record.remove("chosen");
         }
     }
     if let Some(Value::String(station)) = body.get("station") {
@@ -910,6 +928,8 @@ fn with_mark(rec: &Rec, body: &Map<String, Value>) -> Map<String, Value> {
     }
     if body.get("rejected") == Some(&Value::Bool(true)) {
         record.insert("picked".into(), Value::Bool(false));
+        // The user's own word stands over what Hires fix kept of the choice.
+        record.remove("chosen");
     }
     record
 }

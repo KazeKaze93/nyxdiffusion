@@ -206,7 +206,8 @@ class Folders(unittest.TestCase):
             gone = library.add(Image.new("RGB", (8, 8)), {"prompt": "gone", "cards": [ink]}, "sheet")["id"]
             library._records[gone]["gone"] = True
             library._touch(gone)
-            library._save()
+            with library._lock:
+                library._save()
             for number in range(26):
                 library.add(Image.new("RGB", (8, 8)), {"prompt": "many", "cards": [{"source": "big.csv", "name": "Card_010"}]}, "many")
         finally:

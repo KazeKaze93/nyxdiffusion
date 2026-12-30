@@ -1476,6 +1476,7 @@ class Works(object):
             if finish is not None:
                 saved["finish"] = dict(finish)
             try:
+                self._settings_guard.sure()
                 temp = self._settings_file + ".tmp"
                 with io.open(temp, "w", encoding="utf-8") as handle:
                     handle.write(json.dumps(saved, ensure_ascii=False, indent=2))
@@ -2231,8 +2232,7 @@ class Works(object):
         if job.stop or self.live.end():
             return
         final = self.library.add(self._as_clear(out, source), params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=source)
-        # A finished picture goes on to the next station, and off the tray: nothing is left to do there.
-        # Made again it is being tried: it stays where it is.
+        # A finished picture goes on to the next station. Made again it is being tried: it stays where it is.
         if not job.request.get("sources"):
             self.library.finished(picture_id)
         job.pictures.append(final["id"])

@@ -531,7 +531,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
                   [api.webmUrl(made.id), 'webm', t('Save as WebM'), t('VP9 with Opus audio: smaller files for the web')],
                   [api.gifUrl(made.id), 'gif', t('Save as GIF'), t('A looping GIF without sound, 480 pixels at most on its long side')],
                 ].map(([href, ending, label, hint]) => (
-                  <a key={ending} href={href} download={`film-edit.${ending}`} title={hint}
+                  <a key={ending} href={api.toSave(href, `film-edit.${ending}`)} download={`film-edit.${ending}`} title={hint}
                     className="inline-flex h-7 items-center rounded-md border px-2.5 text-xs font-medium outline-none hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                     {label}
                   </a>

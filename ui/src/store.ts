@@ -21,10 +21,11 @@ import { familyName, regionsBlock, regionsToSend } from './lib/regions'
 import { exampleRequest } from './lib/civitai'
 import { movedChip, unwritten, withoutRandom } from './lib/pieces'
 import { keeper, knownWords, ownNegative, ownWords } from './lib/requestWords'
-import { readLines, takeLines, type ReadKey } from './lib/fileRead'
+import { freeLines, readLines, takeLines, type ReadKey } from './lib/fileRead'
 import { isSentences, joinWords, says } from './lib/words'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
 import { partsOf, RECIPE_PARTS } from '@/lib/recipeParts'
+import { asPins, heldBack, leftWords, type Pin } from '@/lib/pins'
 import type { Held } from '@/lib/sizes'
 import type {
   Kit,
@@ -35,6 +36,7 @@ import type {
   CivitaiDownload,
   CivitaiPicture,
   FileRead,
+  SavedFrom,
   FinishHow,
   Guide,
   Job,
@@ -67,6 +69,7 @@ import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedResto
 import { type Seed } from '@/lib/seeds'
 import { basesBlock, canControl } from '@/lib/controls'
 import { t } from '@/lib/i18n'
+import { savedFrom } from '@/lib/savedFrom'
 import { placeWords, requestAt, valuesOfAxis } from '@/lib/axes'
 import { play } from '@/lib/sounds'
 import { keptSoon } from '@/lib/keptSoon'
@@ -201,6 +204,9 @@ interface State {
   samplingOpen: boolean
   /** The shape held while a side of the size is changed (lib/sizes.ts), or null. */
   heldSize: Held | null
+  /** The fields of Generate that nothing but the user's own hand changes (lib/pins.ts). */
+  pins: Pin[]
+  togglePin: (pin: Pin) => void
   /** Whether the request form shows the fields the setup hides: for this page's life only. */
   formAll: boolean
   setFormAll: (all: boolean) => void
@@ -216,10 +222,12 @@ interface State {
   settingsAt: string
   showSettings: (section: string, at?: string) => void
   recipes: Recipe[]
+  /** Whether the list was read since the page was loaded. */
+  recipesRead: boolean
   loadRecipes: () => Promise<void>
   /** Keep the way of working the page has now as a recipe. */
-  /** Kept with the `parts` chosen; with `id`, in place of that recipe. */
-  saveRecipe: (name: string, note: string, parts: RecipePart[], id?: string) => Promise<boolean>
+  /** Kept with the `parts` chosen; with `id`, in place of that recipe. Gives its id, '' when it was not kept. */
+  saveRecipe: (name: string, note: string, parts: RecipePart[], id?: string) => Promise<string>
   copyRecipe: (recipe: Recipe) => Promise<void>
   /** A checkpoint a recipe names, changed to one that is here. */
   recipeModel: (id: string, from: string, to: string) => Promise<void>
@@ -395,13 +403,15 @@ name`. */
   finishAgain: (id: string) => Promise<void>
   /** The picture the settings of Hires fix are open for, '' for those picked; and them opened for one. */
   finishFor: string
+  /** The jobs of Hires fix asked for on this page, each with its pictures. */
+  finishAsked: Record<string, string[]>
   openFinish: (id: string) => void
   /** Finish every picture of a folder on the host's machine with the panel's settings; '' when
    * the job started, else the server's sentence. */
   finishFolder: (folder: string, prompt: string) => Promise<string>
   /** The picture files of a drop, read one at a time for what they say of how they were made
    *; a read is the answer, a sentence when it failed, undefined while it is read. */
-  reading: { files: File[]; at: number; reads: (FileRead | string | undefined)[] } | null
+  reading: { files: File[]; at: number; reads: (FileRead | string | undefined)[]; from: (SavedFrom | null | undefined)[] } | null
   readFiles: (files: File[]) => Promise<void>
   readAt: (at: number) => void
   closeReading: () => void
@@ -413,7 +423,7 @@ name`. */
   addReadToLibrary: (all: boolean) => Promise<void>
   /** Pictures from outside into the library and straight into the tray, to be worked on. */
   /** Whether all of them were taken in. */
-  openPictures: (files: File[]) => Promise<boolean>
+  openPictures: (files: File[], toTray?: boolean) => Promise<boolean>
   /** Pictures are being taken in. */
   opening: boolean
   /** A file is being dragged over the page. */
@@ -1091,17 +1101,6 @@ export const useStore = create<State>((write, get, store) => {
       })
   }
 
-  /** Hires fix takes a picture off the tray as it ends. One open in Fix or Letter at that moment stays there. */
-  const keepInHand = (library: { sheets: Sheet[]; tray: Picture[] }) => {
-    const { station, fixing, tray } = get()
-    if ((station !== 'fix' && station !== 'letter') || !fixing || library.tray.some((picture) => picture.id === fixing)) return
-    const was = tray.find((picture) => picture.id === fixing)
-    const now = library.sheets.flatMap((sheet) => sheet.pictures).find((picture) => picture.id === fixing)
-    if (!was || !now) return
-    library.tray = [...library.tray, { ...was, final: now.final, last: now.last, clean: now.final || was.clean }]
-    void get().mark(fixing, { picked: true })
-  }
-
   /** Ask how the jobs are getting on while any is waiting or running; the sheets are read
    * again each time a picture is finished, and once more when the last job ends. */
   let unanswered = 0
@@ -1138,7 +1137,6 @@ export const useStore = create<State>((write, get, store) => {
         // A job asked for meanwhile is on the page already and not in this answer.
         const known = new Set([...before, ...jobs].map((job) => job.id))
         jobs.push(...get().jobs.filter((job) => !known.has(job.id)))
-        if (library) keepInHand(library)
         const viewed = library && newerViewed(get().viewing, get().sheets, library.sheets)
         set({ jobs, ...stamp, ...library, ...(viewed ? { viewing: viewed, versions: {} } : {}), ...(options && typeof model === 'string' && model !== options.model ? { options: { ...(get().options ?? options), model } } : {}) })
         if (unread) throw unread
@@ -1239,6 +1237,12 @@ export const useStore = create<State>((write, get, store) => {
   const undoing = (was: SheetRequest, made: SheetRequest) => () => {
     const now = get().request
     if (now) set({ request: takenBack(now, was, kept.get(made) ?? made), notice: '', noticeUndo: null })
+  }
+
+  /** The form `made` with what is pinned left as it is, and what a notice says of that. */
+  const pinned = (was: SheetRequest, made: SheetRequest, pins = get().pins) => {
+    const { request, left } = heldBack(was, made, pins, get().options)
+    return { request, left, said: leftWords(left) }
   }
 
   /** A job was asked for: show it at once and start watching. */
@@ -1438,8 +1442,10 @@ ${one.name}`, one])) } }))
     useExample: (settings) => {
       const { request, options } = get()
       if (!request || !options) return
-      const { changes, notice } = exampleRequest(settings, options)
-      const next = { ...request, ...('negative' in changes ? {} : { negative: unwritten(request).negative }), ...changes, cards: [], refs: [], controls: [], regions: undefined, loras: [], pieces: undefined }
+      const { changes } = exampleRequest(settings, options)
+      const made = { ...request, ...('negative' in changes ? {} : { negative: unwritten(request).negative }), ...changes, cards: [], refs: [], controls: [], regions: undefined, loras: [], pieces: undefined }
+      const { request: next, left, said } = pinned(request, made)
+      const notice = [exampleRequest(settings, options, left).notice, said].filter(Boolean).join(' ')
       const run = undoing(request, next)
       set({
         station: 'compose',
@@ -1706,8 +1712,9 @@ ${one.name}`, one])) } }))
       const was = get().request
       const made = await formOf(id)
       if (!made || !was) return
-      const { request, missing } = made
-      const notice = missing.length ? t('Prompt and settings taken. No longer here: {0}.', missing.join(', ')) : t('Prompt and settings taken.')
+      const { request, said } = pinned(was, made.request)
+      const { missing } = made
+      const notice = [missing.length ? t('Prompt and settings taken. No longer here: {0}.', missing.join(', ')) : t('Prompt and settings taken.'), said].filter(Boolean).join(' ')
       set({ request, station: 'compose', error: '', notice, noticeUndo: { notice, run: undoing(was, request) } })
       get().takeTags()
     },
@@ -1975,6 +1982,14 @@ ${one.name}`, one])) } }))
 
     samplingOpen: false,
     heldSize: null,
+    pins: [],
+    togglePin: (pin) => {
+      const { pins, request, options } = get()
+      const on = !pins.includes(pin)
+      set({ pins: on ? [...pins, pin] : pins.filter((one) => one !== pin) })
+      // `Loaded now` may be another one later: what is pinned is this one.
+      if (on && pin === 'model' && request && !request.model && options?.model) set({ request: { ...request, model: options.model } })
+    },
     formAll: false,
     setFormAll: (formAll) => set({ formAll }),
     setSamplingOpen: (samplingOpen) => set({ samplingOpen }),
@@ -1998,10 +2013,11 @@ ${one.name}`, one])) } }))
     settingsAt: '',
     showSettings: (section, at = '') => set({ settingsAsk: section, settingsAt: at, station: 'settings', error: '', notice: '' }),
     recipes: [],
+    recipesRead: false,
 
     loadRecipes: async () => {
       try {
-        set({ recipes: (await api.recipes()).recipes })
+        set({ recipes: (await api.recipes()).recipes, recipesRead: true })
       } catch (error) {
         fail(error)
       }
@@ -2009,16 +2025,16 @@ ${one.name}`, one])) } }))
 
     saveRecipe: async (name, note, parts, id) => {
       const { request, finish, axisX, axisY, axisZ } = get()
-      if (!request) return false
+      if (!request) return ''
       try {
         // Its styles left out: the words without them. Its words left out: the styles write theirs anew.
         const held = !parts.includes('styles') ? unwritten(request) : !parts.includes('prompt') ? { ...request, cards: request.cards.map(({ source, name }) => ({ source, name })) } : request
         const { recipe, recipes } = await api.saveRecipe({ name, note, request: sendable(get(), held), finish, axes: parts.includes('axes') ? { x: axisX, y: axisY, z: axisZ } : null, parts, id })
-        set({ recipes, error: '', notice: t('Saved the recipe “{0}”.', recipe.name) })
-        return true
+        set({ recipes, recipesRead: true, error: '', notice: t('Saved the recipe “{0}”.', recipe.name) })
+        return recipe.id
       } catch (error) {
         fail(error)
-        return false
+        return ''
       }
     },
 
@@ -2064,7 +2080,8 @@ ${one.name}`, one])) } }))
           some = { ...some, loras: undefined, pieces: undefined }
         }
         // All of it takes the place of the form's request; a part of it goes over what is there.
-        const made: SheetRequest = { ...(all ? whole : { ...now.request!, ...some }), recipe: id }
+        const asked: SheetRequest = { ...(all ? whole : { ...now.request!, ...some }), recipe: id }
+        const { request: made, said } = now.request ? pinned(now.request, asked) : { request: asked, said: '' }
         // Hires fix and the plot are beside the request: Undo puts back those the recipe changed and nobody has since.
         const beside: Partial<Pick<State, 'finish' | 'axisX' | 'axisY' | 'axisZ'>> = {
           ...(finish && taken.includes('finish') ? { finish } : {}),
@@ -2075,7 +2092,7 @@ ${one.name}`, one])) } }))
           const back = (Object.keys(beside) as (keyof typeof beside)[]).filter((key) => get()[key] === beside[key]).map((key) => [key, now[key]])
           set({ ...Object.fromEntries(back), ...(held && now.request ? { request: takenBack(held, now.request, kept.get(made) ?? made) } : {}), notice: '', noticeUndo: null })
         }
-        const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), ...notes].join(' ')
+        const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), said, ...notes].filter(Boolean).join(' ')
         set({ request: made, ...beside, station: 'compose', error: '', notice, noticeUndo: now.request ? { notice, run } : null })
       } catch (error) {
         fail(error)
@@ -2205,8 +2222,9 @@ ${one.name}`, one])) } }))
       const { request: was, models } = get()
       const matrix = picture.params.matrix
       if (!was || !matrix?.set) return
-      const request = requestAt(get().request ?? was, matrix, (name) => newChip(name, models.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase())))
-      const notice = t('Applied: {0}.', placeWords(matrix))
+      const asked = requestAt(get().request ?? was, matrix, (name) => newChip(name, models.loras?.find((entry) => entry.name.toLowerCase() === name.toLowerCase())))
+      const { request, said } = pinned(was, asked)
+      const notice = [t('Applied: {0}.', placeWords(matrix)), said].filter(Boolean).join(' ')
       set({ request, error: '', notice, noticeUndo: { notice, run: undoing(was, request) } })
     },
 
@@ -2274,7 +2292,7 @@ ${one.name}`, one])) } }))
         // The first model came while the page was open: the form takes the values it is made for.
         if (before && !before.model && options.model && request && !request.model) {
           const { steps, cfg, sampler, scheduler, width, height } = options.settings
-          set({ request: { ...request, steps, cfg, sampler, scheduler, width, height } })
+          set({ request: pinned(request, { ...request, steps, cfg, sampler, scheduler, width, height }).request })
           void get().loadReferences()
         }
         if (finish && options.finishBase && !finish.own?.includes('upscaler')) set({ finish: { ...finish, upscaler: options.finishBase.upscaler } })
@@ -2341,7 +2359,9 @@ ${one.name}`, one])) } }))
         const stopped = options.stoppedAddons ?? []
         if (stopped.length) set({ notice: t('The add-on “{0}” kept the program from starting and was switched off. Add-ons says why.', stopped.join(', ')) })
         else if (missing.length) set({ notice: t('The last session is restored. No longer here: {0}.', missing.join(', ')) })
-        set({ options, request, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null, !firstOfWindow()), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
+        // A model that is gone is pinned no more: another one stands in its place.
+        const pins = asPins(kept?.pins).filter((pin) => pin !== 'model' || !missing.includes(String(kept?.model || kept?.loaded || '')))
+        set({ options, request, pins, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null, !firstOfWindow()), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
         windowBegun()
         words.forget()
         if (starting) set({ error: '' })
@@ -2439,17 +2459,20 @@ ${one.name}`, one])) } }))
     },
 
     finishPicked: async () => {
-      const { tray, finish } = get()
-      // What is finished already is not finished again by this button.
-      const ids = tray.filter(unfinished).map((picture) => picture.id)
+      const { finish } = get()
+      // What is finished already, or waits for it, is not finished again by this button.
+      const ids = toFinish(get()).map((picture) => picture.id)
       if (!finish || !ids.length) return
       try {
-        started((await api.finish(ids, finish, get().turbo)).job)
+        const { job } = await api.finish(ids, finish, get().turbo)
+        set({ finishAsked: { ...get().finishAsked, [job.id]: ids } })
+        started(job)
       } catch (error) {
         fail(error)
       }
     },
 
+    finishAsked: {},
     finishFor: '',
     openFinish: (id) => set({ finishFor: id, openPanel: 'finish' }),
     finishAgain: async (id) => {
@@ -2458,9 +2481,10 @@ ${one.name}`, one])) } }))
       if (!finish) return
       get().setOpenPanel('finish', false)
       try {
-        // A draft goes the usual way: finished, it leaves the tray.
         const again = !picture || !unfinished(picture)
-        started((await api.finish([id], finish, turbo, again)).job)
+        const { job } = await api.finish([id], finish, turbo, again)
+        set({ finishAsked: { ...get().finishAsked, [job.id]: [id] } })
+        started(job)
       } catch (error) {
         fail(error)
       }
@@ -2586,18 +2610,25 @@ ${one.name}`, one])) } }))
     reading: null,
     readFiles: async (files) => {
       if (!files.length) return
-      set({ reading: { files, at: 0, reads: files.map(() => undefined) } })
+      set({ reading: { files, at: 0, reads: files.map(() => undefined), from: files.map(() => undefined) } })
       // One request each, in turn; a newer drop stops the reading of this one.
       for (let at = 0; at < files.length; at += 1) {
         let read: FileRead | string
+        const asked = savedFrom(files[at])
         try {
           read = await api.readPicture(files[at], files[at].name)
         } catch (error) {
           read = error instanceof Error ? error.message : String(error)
         }
+        const from = await asked
         const now = get().reading
-        if (!now || now.files !== files) return
-        set({ reading: { ...now, reads: now.reads.map((entry, index) => (index === at ? read : entry)) } })
+        if (!now) return
+        // By the file, not its place: one put into the tray meanwhile has left the list.
+        const place = now.files.indexOf(files[at])
+        if (now.files !== files && !now.files.some((file) => files.includes(file))) return
+        if (place < 0) continue
+        const put = <T,>(list: T[], value: T) => list.map((entry, index) => (index === place ? value : entry))
+        set({ reading: { ...now, reads: put(now.reads, read), from: put(now.from, from) } })
       }
     },
     readAt: (at) => {
@@ -2611,7 +2642,7 @@ ${one.name}`, one])) } }))
       if (!reading || at < 0) return
       const without = <T,>(list: T[]) => list.filter((_, index) => index !== at)
       const files = without(reading.files)
-      set({ reading: files.length ? { files, at: Math.min(reading.at, files.length - 1), reads: without(reading.reads) } : null })
+      set({ reading: files.length ? { files, at: Math.min(reading.at, files.length - 1), reads: without(reading.reads), from: without(reading.from) } : null })
     },
 
     takeRead: async (key) => {
@@ -2625,8 +2656,15 @@ ${one.name}`, one])) } }))
       // The tags of LoRAs in the words taken become chips, as in a recipe.
       if (next.prompt !== request.prompt) next = await withChips(next)
       const was = request
+      // One line taken by itself is the user's own hand: a pin holds against all of them only.
+      const over = key === 'all' ? pinned(was, next) : null
+      if (over) next = over.request
+      const taken = freeLines(lines, over?.left ?? [])
       const run = undoing(was, next)
-      const notice = key === 'all' ? t('Took its settings from {0}: {1}.', name, lines.map((line) => line.said).join(', ')) : t('Copied its {0} from {1}.', lines[0].said, name)
+      const notice =
+        key === 'all'
+          ? [taken.length ? t('Took its settings from {0}: {1}.', name, taken.map((line) => line.said).join(', ')) : '', over!.said].filter(Boolean).join(' ')
+          : t('Copied its {0} from {1}.', lines[0].said, name)
       set({ request: next, error: '', notice, noticeUndo: { notice, run }, ...(key === 'all' ? { reading: null } : {}) })
       if ((next.model || '') !== (was.model || '')) void get().loadReferences()
     },
@@ -2653,7 +2691,7 @@ ${one.name}`, one])) } }))
       const added = files.length - left.length
       const notice = !added ? '' : (all ? t('Added {0} pictures to the library as one batch.', added) : t('Added {0} to the library. The prompt and settings are unchanged.', files[0].name)) + notKnown(unknown)
       // Those left out stay in the window, so that trying again does not add the others twice.
-      if (all && get().reading?.files === reading.files) set({ reading: left.length ? { files: left, at: 0, reads: left.map((file) => reading.reads[reading.files.indexOf(file)]) } : null })
+      if (all && get().reading?.files === reading.files) set({ reading: left.length ? { files: left, at: 0, reads: left.map((file) => reading.reads[reading.files.indexOf(file)]), from: left.map((file) => reading.from[reading.files.indexOf(file)]) } : null })
       else if (!left.length) get().readDone(files[0])
       set({ error: wrong, notice, noticeUndo: null })
       try {
@@ -2664,7 +2702,7 @@ ${one.name}`, one])) } }))
     },
 
     opening: false,
-    openPictures: async (given) => {
+    openPictures: async (given, toTray = false) => {
       const files = given.filter((file) => file.type.startsWith('image/'))
       if (!files.length) {
         if (given.length) set({ error: t('There is no picture among these files.') })
@@ -2691,6 +2729,18 @@ ${one.name}`, one])) } }))
         if (taken.length) await loadLibrary()
       } catch (error) {
         wrong ||= error instanceof Error ? error.message : String(error)
+      }
+      // Several are looked through first, as any batch is; dropped on the tray itself they go into it.
+      if (taken.length > 1 && !toTray) {
+        const ids = taken.map(({ id }) => id)
+        const notice = t('Opened {0} pictures: they are one batch in Results. Pick the ones to work on.', ids.length) + notKnown(unknown)
+        const run = () => {
+          set({ notice: '', noticeUndo: null })
+          void markAll(ids, true)
+        }
+        get().showResults()
+        set({ opening: false, toSheet: sheet, error: wrong, notice, noticeUndo: { notice, label: t('Pick all'), run, aside: true } })
+        return taken.length === files.length
       }
       for (const { id } of taken) await get().mark(id, { picked: true })
       const there = new Set(get().tray.map((picture) => picture.id))
@@ -2916,9 +2966,13 @@ ${one.name}`, one])) } }))
       // A shift or a prediction the model picked does not take is left behind with the model before.
       if (options.sampledAs?.shifts[family?.family ?? ''] === undefined) delete after.shift
       if (family) delete after.prediction
+      // The model is picked by hand; what comes with it leaves the pinned fields alone.
+      const held = pinned(request, after, get().pins.filter((pin) => pin !== 'model'))
+      after = held.request
       const notices: string[] = []
       const changed = changesLine(request, after)
       if (changed) notices.push(t('{0} taken: {1}.', source, changed))
+      if (held.said) notices.push(held.said)
       // The model set as the second one is the model now: the second one is off.
       const second = request.switch?.model ?? request.mix?.model
       if (second && second === next) {
@@ -3006,11 +3060,11 @@ const keepNow = () => {
   if (keeping === undefined) return
   window.clearTimeout(keeping)
   keeping = undefined
-  const { request, options } = useStore.getState()
-  if (request && storedRestore()) keepSession(request, options?.model)
+  const { request, options, pins } = useStore.getState()
+  if (request && storedRestore()) keepSession(request, options?.model, pins)
 }
 useStore.subscribe((state, before) => {
-  if (!before.request || (state.request === before.request && state.options?.model === before.options?.model)) return
+  if (!before.request || (state.request === before.request && state.pins === before.pins && state.options?.model === before.options?.model)) return
   if (keeping === undefined) keeping = window.setTimeout(keepNow, KEEP_MS)
 })
 window.addEventListener('pagehide', keepNow)
@@ -3038,6 +3092,12 @@ export const fail = (error: unknown) => useStore.setState({ notice: '', error: e
 
 /** Whether Hires fix is still to be made of a picture in the tray: nothing was made of it, or the picture itself is on top again. */
 export const unfinished = (picture: Picture) => !picture.final || picture.last === 'draft'
+
+/** The pictures of the tray that `Hires fix` takes: those without it that no job asked for here is still to make. */
+export function toFinish({ tray, jobs, finishAsked }: { tray: Picture[]; jobs: Job[]; finishAsked: Record<string, string[]> }) {
+  const asked = new Set(jobs.filter((job) => finishAsked[job.id] && (job.state === 'waiting' || job.state === 'running' || job.state === 'paused')).flatMap((job) => finishAsked[job.id]))
+  return tray.filter((picture) => unfinished(picture) && !asked.has(picture.id))
+}
 
 /** What the page is told once an edit of `was` (its state before) is kept: the notice can put the version before back on top. */
 export function keptAs(was: Picture | undefined, tray: Picture[], notice: string = t('Kept.')) {
