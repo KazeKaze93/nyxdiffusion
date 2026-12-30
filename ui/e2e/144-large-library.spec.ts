@@ -41,7 +41,7 @@ test('[SPEED-004] one picture deleted far down a long list: the rest is not aske
   expect(all).toHaveLength(330)
   await open(page)
   await goTo(page, 'Library')
-  await page.getByRole('searchbox').first().fill('longlist')
+  await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill('longlist')
   await expect(page.getByText('330 pictures')).toBeVisible()
   const list = page.locator('.overflow-y-auto').filter({ has: page.locator('[data-found]') })
   // Down until 240 are loaded: more than one answer can hold.
@@ -55,12 +55,13 @@ test('[SPEED-004] one picture deleted far down a long list: the rest is not aske
   const at = 200
   await tile(page, all[at]).scrollIntoViewIfNeeded()
   await button(page, all[at - 30]).click({ modifiers: ['Control'] })
-  const top = await list.evaluate((box) => box.scrollTop)
   const asked: { offset: number; limit?: number }[] = []
   page.on('request', (one) => one.url().endsWith('/library/search') && asked.push(one.postDataJSON()))
 
   // By the picture's own menu, with another one selected: that one stays selected.
   await tile(page, all[at]).click({ button: 'right' })
+  // After the press, which brings the tile into view.
+  const top = await list.evaluate((box) => box.scrollTop)
   await page.getByRole('menuitem', { name: /^Delete/ }).click()
   await expect(tile(page, all[at])).toHaveCount(0)
   await expect(page.getByText('329 pictures')).toBeVisible()
@@ -86,8 +87,13 @@ test('[SPEED-004] one picture deleted far down a long list: the rest is not aske
   }).toPass({ timeout: 60_000 })
 })
 
-test('[SPEED-008] a comic of many pages: only the pictures near the strip are loaded, and once', async ({ page }) => {
-  const pages = Array.from({ length: 200 }, (_, at) => ({ project: 'Long', number: at + 1, mtime: 1000 - at, stands: String(at), drawn: `d${at}` }))
+test('[SPEED-008] a comic of many pages: only the pictures near the strip are loaded, and once', async ({ page, request }) => {
+  // Letter opens only with a picture picked.
+  expect((await request.post('/nyxdiffusion/import?name=for-letter.png', { data: png(999) })).ok()).toBe(true)
+  const [id] = (await found(request, { words: 'longlist lamp 999', ids: true })).drafts as string[]
+  expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  // The comic a new page belongs to: its strip is there at once.
+  const pages = Array.from({ length: 200 }, (_, at) => ({ project: 'comic', number: at + 1, mtime: 1000 - at, stands: String(at), drawn: `d${at}` }))
   await page.route('**/letter/page/saved', (route) => route.fulfill({ json: { pages } }))
   const thumbs: string[] = []
   await page.route('**/letter/comic/thumb?*', (route) => {
@@ -98,8 +104,6 @@ test('[SPEED-008] a comic of many pages: only the pictures near the strip are lo
   await goTo(page, 'Letter')
   await page.getByRole('button', { name: 'Comic page', exact: true }).click()
   const strip = page.getByRole('region', { name: 'Pages of the comic' })
-  await strip.getByRole('button', { name: /^Comic: / }).click()
-  await page.getByRole('menu', { name: 'Comics' }).getByRole('menuitem', { name: /^Long/ }).first().click()
   await expect(strip.getByText('200 pages')).toBeVisible()
   await expect.poll(() => thumbs.length).toBeGreaterThan(3)
   await page.waitForTimeout(500)
@@ -109,4 +113,20 @@ test('[SPEED-008] a comic of many pages: only the pictures near the strip are lo
   expect(thumbs).not.toContain('d199')
   await strip.getByRole('button', { name: 'Page 200', exact: true }).scrollIntoViewIfNeeded()
   await expect.poll(() => thumbs).toContain('d199')
+})
+
+test('[SPEED-006] a wildcard list that is too large, and those past the last file read, are named by the prompt', async ({ page }) => {
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...answer, wildcards: { folder: 'C:/lists', lists: { lamps: 3, 'trees/oak': 2 }, large: ['trees/pine'], more: 7, mostFiles: 50000, mostMB: 32 } } })
+  })
+  await open(page)
+  const says = async (words: string) => {
+    await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill(words)
+    return expect(page.getByRole('listitem').filter({ hasText: '__' }).first())
+  }
+  await (await says('__trees/pine__')).toHaveText(/__trees\/pine__ stays as written\. 1 list of that name is larger than 32 MB and is not read\./)
+  await (await says('__trees/*__')).toHaveText(/one of 2 lines per picture\. 1 list of that name is larger than 32 MB and is not read\. Only the first 50.?000 files of lists are read, 7 more are left out\./)
+  await (await says('__birds__')).toHaveText(/stays as written\. Only the first 50.?000 files of lists are read, 7 more are left out\./)
+  await (await says('__lamps__')).toHaveCount(0)
 })

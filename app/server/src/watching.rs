@@ -1140,21 +1140,6 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore]
-    fn measure_a_large_folder() {
-        let folder = PathBuf::from(std::env::var("NYXD_LARGE_FOLDER").unwrap());
-        for _ in 0..3 {
-            let begun = std::time::Instant::now();
-            let found = pictures_in(&folder, &HashMap::new()).unwrap();
-            let each = begun.elapsed();
-            let known = found.iter().cloned().collect();
-            let begun = std::time::Instant::now();
-            assert_eq!(pictures_in(&folder, &known).unwrap(), found);
-            println!("{} files: each asked {each:?}, by the list {:?}", found.len(), begun.elapsed());
-        }
-    }
-
     fn png(colour: u8) -> Vec<u8> {
         let mut bytes = Vec::new();
         image::RgbImage::from_pixel(8, 8, image::Rgb([colour, 20, 30])).write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();

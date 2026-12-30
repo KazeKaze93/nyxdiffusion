@@ -211,7 +211,11 @@ export function variantLine(variant: Variant, told: NonNullable<Options['wildcar
     text: t('No wildcard list {0}. {1} stays as written. Put {2} into {3}.', name, variant.text, name.includes('*') ? t('the .txt lists') : `${name}.txt`, folder || t('the wildcards folder')),
     skipped: true,
   })
-  const line = (text: string, name = '') => ({ text: name && unread(name) ? `${text} ${unread(name)}` : text, skipped: false })
+  const line = (text: string, name = '') => {
+    const rest = name && unread(name)
+    // Said under the prompt too: a part of what it asks for is not here.
+    return { text: rest ? `${text} ${rest}` : text, skipped: !!rest }
+  }
   if (variant.kind === 'list') {
     const size = lists ? listSize(variant.name, lists) : null
     if (lists && size === null) return missing(variant.name)
