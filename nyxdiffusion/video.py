@@ -155,6 +155,20 @@ FAMILIES = {
                                     ("small landscape", 960, 512), ("small portrait", 512, 960), ("large landscape", 1920, 1088)),
               "defaults": {"steps": 11, "fast_steps": 11, "seconds": 5.0, "width": 1280, "height": 704}},
 }  # type: Dict[str, Dict[str, Any]]
+# LTX-2.3 (22B): made as LTX-2.5 is, on the same sigmas, with Gemma 3 and a projection of its own
+# before it. As ComfyUI's templates video_ltx2_3_t2v, _i2v and _flf2v: plain euler at CFG 1; the full
+# model (dev) is run with the distilled LoRA at half strength, never without.
+FAMILIES["ltx23"] = dict(
+    FAMILIES["ltx25"], tell=[("audio_patchify_proj.weight", "prompt_adaln_single.linear.weight", "adaln_single.linear.weight")],
+    without=("keyframes_abs_pos_embedding",), encoder=("gemma_3_12b", "gemma-3-12b"),
+    encoder2=("ltx-2.3_text_projection", "ltx-2.3-22b-distilled_embeddings_connectors", "ltx-2.3-22b-dev_embeddings_connectors"),
+    vae=("ltx23_video_vae", "ltx-2.3-22b-distilled_video_vae", "ltx-2.3-22b-dev_video_vae"),
+    audio_vae=("ltx23_audio_vae", "ltx-2.3-22b-distilled_audio_vae", "ltx-2.3-22b-dev_audio_vae"),
+    latent_upscaler=("ltx-2.3-spatial-upscaler-x2",), dev_lora=("ltx-2.3-22b-distilled", "ltx_2.3_22b_distilled"), sampler="euler")
+# The same as Lightricks give it: a checkpoint with the VAEs and the projection inside.
+FAMILIES["ltx23_full"] = dict(
+    ((key, value) for key, value in FAMILIES["ltx23"].items() if key not in ("encoder2", "vae", "audio_vae")), checkpoint=True,
+    tell=[FAMILIES["ltx23"]["tell"][0] + ("text_embedding_projection.video_aggregate_embed.weight",)])
 
 # The step cache a film may be made with (nyxdiffusion.sampling), and the thresholds the page offers,
 # with the one it starts with. Measured on Wan 2.1 1.3B, 30 steps, six films: 0.1 is 1.6 times as fast
@@ -175,7 +189,7 @@ MOST_SMOOTHED = 1500
 MAX_TEXT = 4000
 MOST_WEIGHT = 10         # of a LoRA, either way
 # What the LoRAs of each family are made for, as the index of the models says it.
-LORA_LINES = {"minimax_h3": "MiniMax H3", "wan22_5b": "Wan 2.2 5B", "ltxv": "LTX-Video", "ltx25": "LTX-2",
+LORA_LINES = {"minimax_h3": "MiniMax H3", "wan22_5b": "Wan 2.2 5B", "ltxv": "LTX-Video", "ltx25": "LTX-2", "ltx23": "LTX-2", "ltx23_full": "LTX-2",
               "wan_animate2": "Wan 14B", "wan_i2v": "Wan 14B", "wan_flf2v": "Wan 14B", "wan_s2v": "Wan 14B", "wan22_t2v": "Wan 14B", "wan22_i2v": "Wan 14B"}
 # The sizes offered, as ComfyUI's templates name them: (label, width, height). Each is a
 # multiple of 32 on both sides, which every family here takes.
@@ -438,9 +452,9 @@ def _not_wan_yet(name, shape):
     patches have a time side where those of the picture model HunyuanImage have none."""
     if shape("audio_patchify_proj.weight") is not None and shape("adaln_single.linear.weight") is not None:
         if shape("keyframes_abs_pos_embedding") is None:
-            return "LTX-2"
+            return "" if shape("prompt_adaln_single.linear.weight") is not None else "LTX-2"
         # The full model has the tensors and the metadata of the distilled one: only its name says it.
-        return "LTX-2.5 dev" if LTX_DEV.search(name) and "distill" not in name.lower() else ""
+        return "LTX-2.5 dev" if is_ltx_dev(name) else ""
     patches = shape("img_in.proj.weight")
     if shape("txt_in.individual_token_refiner.blocks.0.norm1.weight") is not None and patches and len(patches) == 5:
         if shape("vision_in.proj.0.weight") is None:
@@ -470,6 +484,12 @@ def not_yet(name, header):
     if (patches[1] == 36 or (patches[1] == 16 and half_of(name))) and WAN_FAST.search(name):
         return WAN22_CALLED + ", 4 steps"
     return ""
+
+
+def is_ltx_dev(name):
+    # type: (str) -> bool
+    """Whether a file of LTX is the full model rather than the distilled one: only its name says it."""
+    return bool(LTX_DEV.search(name)) and "distill" not in name.lower()
 
 
 def half_called(name):

@@ -2964,7 +2964,6 @@
   "From the picture": "来源图片",
   "Loading the 3D model…": "正在加载 3D 模型…",
   "Made from this picture": "由这张图片生成",
-  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.5 with its sound.": "支持 MiniMax H3（带声音）、Wan 2.1、Wan 2.2、LTX-Video 和 LTX-2.5（带声音）。",
   "Make 3D": "生成 3D",
   "Make a 3D model of this picture": "用这张图片生成 3D 模型",
   "Normal": "普通",
@@ -7039,6 +7038,9 @@
   "For Video › Enlarge video: small videos four times as large.": "用于“视频 › 放大视频”：把小尺寸视频放大到四倍。",
   "Model that enlarges the video": "用于放大视频的模型",
   "The only scale this model knows": "该模型只支持这一倍数",
-  "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "视频放大算法 {0} 需要其解码器 relayvsr_flash_vae_x{1}_fp32.safetensors，放在 vae 文件夹中。"
+  "The video upscaler {0} needs its decoder, relayvsr_flash_vae_x{1}_fp32.safetensors, in the vae folder.": "视频放大算法 {0} 需要其解码器 relayvsr_flash_vae_x{1}_fp32.safetensors，放在 vae 文件夹中。",
+  "Video with sound: LTX-2.3": "带声音的视频：LTX-2.3",
+  "LTX-2.3: videos of up to 15 seconds with sound and speech, from words or from a picture. Open to download without an account.": "LTX-2.3：最长 15 秒、带声音和语音的视频，可由文字或图片生成。无需账号即可下载。",
+  "Made here: MiniMax H3 with its sound, Wan 2.1, Wan 2.2, LTX-Video, and LTX-2.3 and LTX-2.5 with their sound.": "此处支持：带声音的 MiniMax H3、Wan 2.1、Wan 2.2、LTX-Video，以及带声音的 LTX-2.3 和 LTX-2.5。"
  }
 }
