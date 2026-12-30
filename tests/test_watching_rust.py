@@ -81,8 +81,8 @@ class DeletedTogetherTest(Both):
         told = lambda: json.loads(self.ask("GET", "/watching")[2].decode("utf-8"))
         self.assertEqual((told()["waiting"], told()["left"]), (1, []))
         parts = json.loads(self.ask("GET", "/storage")[2].decode("utf-8"))["parts"]
-        files = [one["files"] for one in parts if one["id"] == "pictures"][0]
-        self.assertEqual(self.ask("POST", "/storage/delete", {"id": "pictures", "files": files})[0], 200)
+        shown = [one for one in parts if one["id"] == "pictures"][0]
+        self.assertEqual(self.ask("POST", "/storage/delete", {"id": "pictures", "files": shown["files"], "stamp": shown["stamp"]})[0], 200)
         self.assertEqual((told()["waiting"], [one["why"] for one in told()["left"]]), (0, ["deleted"]))
 
 

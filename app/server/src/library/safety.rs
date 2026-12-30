@@ -287,7 +287,9 @@ fn a_part_that_cannot_be_kept_for_undo_leaves_the_first() {
     // A folder in the place of one of its files: neither a link nor a copy can be made.
     let way = folder.join("tmp/deleted").join(&undo).join(format!("{}-thumb.jpg", ids[1]));
     fs::create_dir_all(&way).unwrap();
-    assert_eq!(ask(&ids[1], Some(&undo)).0, 500);
+    // Without the bin it is asked about first ([LIB-049]); with one it is refused ([LIB-050]).
+    let (status, asked) = ask(&ids[1], Some(&undo));
+    assert_eq!((status, &asked["ask"]["lost"], &asked["deleted"]), (200, &json!(true), &Value::Null));
     assert!(picture_file(&folder, &ids[1], false).is_file(), "not deleted: it could not be brought back");
     fs::remove_dir(&way).unwrap();
     assert_eq!(ask(&ids[1], Some(&undo)).0, 200);
