@@ -96,7 +96,7 @@ const AGAIN_FAILED: Duration = Duration::from_secs(60 * 60);
 /// Whether the app looks by itself now: the option is on, and `last`, how long ago it looked and
 /// whether it got an answer, lies far enough back.
 pub fn is_due(auto: bool, last: Option<(Duration, bool)>) -> bool {
-    auto && last.map_or(true, |(ago, answered)| ago >= if answered { AGAIN } else { AGAIN_FAILED })
+    auto && last.is_none_or(|(ago, answered)| ago >= if answered { AGAIN } else { AGAIN_FAILED })
 }
 
 /// The longest a look may take, and how long a server may be silent while the installer comes:
