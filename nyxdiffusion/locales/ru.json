@@ -7132,6 +7132,7 @@
   "Regional Prompter does not work with this model: remove the regions, or choose another model.": "Regional Prompter не работает с этой моделью: уберите области или выберите другую.",
   "This model lacks {0}: see under it in Generation settings.": "Этой модели не хватает: {0}. Посмотрите под ней в параметрах генерации.",
   "Regional Prompter does not work with this model.": "Regional Prompter не работает с этой моделью.",
-  "draws in layers": "рисует слоями"
+  "draws in layers": "рисует слоями",
+  "The LoRA {0} has no layer of this model: it would change nothing. Remove it from the prompt.": "В LoRA {0} нет ни одного слоя этой модели: она ничего не изменит. Уберите её из промпта."
  }
 }

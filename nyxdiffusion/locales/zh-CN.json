@@ -7132,6 +7132,7 @@
   "Regional Prompter does not work with this model: remove the regions, or choose another model.": "分区提示词不支持此模型：请移除分区，或换一个模型。",
   "This model lacks {0}: see under it in Generation settings.": "此模型缺少：{0}。请在生成参数中查看模型下方。",
   "Regional Prompter does not work with this model.": "分区提示词不支持此模型。",
-  "draws in layers": "分层出图"
+  "draws in layers": "分层出图",
+  "The LoRA {0} has no layer of this model: it would change nothing. Remove it from the prompt.": "LoRA {0} 中没有此模型的任何层：它不会带来任何变化。请从提示词中移除它。"
  }
 }

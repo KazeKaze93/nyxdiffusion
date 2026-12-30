@@ -219,7 +219,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
   FLUX.1 dev 和 Krea dev 的内部结构一样，因此靠文件名认出 Krea：文件叫别的名字时，自己设好 Distilled CFG 和步数，再按“将表单设置保存为”存给它。CFG 为 1 时负面提示词不起作用，表单会说明。NF4（bitsandbytes）文件，以及 Fill、Canny、Depth 和 Redux 会被认出并说明，但不能运行。
 - **GGUF 模型。** 这些系列的模型也可以是 `diffusion_models` 中量化的 `.gguf` 文件（Q8_0、Q4_K 等），同样由文件头判断系列，文本编码器和 VAE 也相同。它由 city96 的 ComfyUI-GGUF 加载：表单会提供安装这个加载器（约 1 MB，装到 `Engine/gguf`），装好后 GGUF 模型就会出现在列表中。在 NVIDIA 显卡上，只要显存放得下，程序就把这种模型连同 LoRA 一起以解包后的形式保留在显存中，此时出图速度与 bf16 文件相近；放不下时，Q4_K 一类的文件每步耗时更长。如果模型有 int8 文件，它比任何 GGUF 都快。因此，在磁盘空间或内存不足，或没有 int8、fp8 文件时，才值得选用 GGUF。`视频` 页面同样可以使用其系列的 `.gguf` 文件，包括 Wan 2.2 14B 的两个文件。
-- **其他系列的模型。** 上表没有、但 ComfyUI 认得的图片模型（Stable Diffusion 3.5、Lumina Image 2.0、HiDream、HunyuanImage 2.1、OmniGen2、AuraFlow 等）也会列出，表单会说明这里没有试过。由哪个文本编码器读取提示词、需要哪个 VAE，都是向 ComfyUI 自己的代码询问的，再到你的文件夹里查找。找到了什么、缺少什么，都显示在模型下方，也可以在那里另选文件，文本编码器最多四个。所选文件与该模型的设置一起保存。
+- **其他系列的模型。** 上表没有、但 ComfyUI 认得的图片模型（Stable Diffusion 3.5、Lumina Image 2.0、HiDream、HunyuanImage 2.1、OmniGen2、AuraFlow 等）也会列出，表单会说明这里没有试过。由哪个文本编码器读取提示词、需要哪个 VAE，都是向 ComfyUI 自己的代码询问的，再到你的文件夹里查找。找到了什么、缺少什么，都显示在模型下方，也可以在那里另选文件，文本编码器最多四个。所选文件与该模型的设置一起保存。其中两个在 16 GB 上以 1024 实际运行过：Lumina Image 2.0（30 步）约 18 秒，Stable Diffusion 3.5 Medium 约 11 秒，高清修复和 LoRA 可用，显存只剩 12 GB 时也能运行。不含该模型任何层的 LoRA 会被拒绝。
 
   - 表单从稳妥的数值开始：1024 × 1024，30 步，CFG 4，`euler`，`simple`；文件名含 `turbo`、`schnell`、`lightning`、`distill`、`fast` 等时：8 步，CFG 1。请自行调整，再按“将表单设置保存为”。
   - 它按提示词出图，支持 ComfyUI 能读取的 LoRA 格式，图片可用高清修复。ControlNet、分区提示词、参考图、采样选项、ADetailer 以及修复工具对它关闭。
