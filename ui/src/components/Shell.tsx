@@ -1102,7 +1102,7 @@ function TrayClear({ tray }: { tray: Picture[] }) {
 function OpenPicture({ words }: { words: string }) {
   const opening = useStore((state) => state.opening)
   return (
-    <button type="button" aria-label={t('Open a picture…')} title={t('Open a picture from the disk (Ctrl+O). One copied is pasted with Ctrl+V.')} disabled={opening} onClick={choosePictures} className={cn('flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50', FOCUS)}>
+    <button type="button" aria-label={t('Open a picture…')} title={t('Open a picture from the disk (Ctrl+O). One copied is pasted with Ctrl+V.')} disabled={opening} onClick={() => choosePictures()} className={cn('flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50', FOCUS)}>
       {opening ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <ImagePlus className="size-3.5" aria-hidden />}
       <span className={words}>{t('Open a picture…')}</span>
     </button>

@@ -7087,6 +7087,27 @@
   "Pin: {0}": "固定：{0}",
   "Pinned: {0}": "已固定：{0}",
   "Pinned: a recipe, the settings of a picture and another model leave it alone. Press to unpin.": "已固定：配方、图片的设置和更换模型都不会改动它。点击取消固定。",
-  "Pin it: a recipe, the settings of a picture and another model will leave it alone": "固定：配方、图片的设置和更换模型都不会改动它"
+  "Pin it: a recipe, the settings of a picture and another model will leave it alone": "固定：配方、图片的设置和更换模型都不会改动它",
+  "“{0}” in {1}": "{1} 中的“{0}”",
+  "animation, text to video": "动画, 文生视频, 图生视频",
+  "colour grading, LUT": "调色, 锐化, LUT",
+  "download a model": "下载模型",
+  "extension, plugin": "扩展, 插件, 节点",
+  "gallery, history, output folder": "画廊, 历史, 输出文件夹",
+  "grid, comparison": "网格, 对比",
+  "image to 3D": "图生3D",
+  "image to image": "图生图",
+  "inpainting, mask": "局部重绘, 蒙版",
+  "Its prompt and settings, to take whole or line by line": "读取提示词和设置，可整体或逐项采用",
+  "merge models, mix checkpoints": "合并模型, 混合模型",
+  "metadata, settings of a picture, tags of a picture": "元数据, 图片信息, 图片标签, 反推提示词",
+  "outpainting, extend the picture": "外绘, 扩图, Outpaint",
+  "preset, workflow, template": "预设, 工作流, 模板",
+  "Read a picture file…": "读取图片文件…",
+  "sampler, steps, size, seed, checkpoint": "采样器, 步数, 尺寸, 种子, 大模型",
+  "text to image": "文生图",
+  "text to speech, music": "语音合成, 音乐",
+  "upscale, enlarge, face detail": "放大, 高清修复, 面部修复",
+  "Upscaler, scale, strength and ADetailer for the pictures of the tray": "工作区图片的放大算法、倍数、强度和 ADetailer"
  }
 }

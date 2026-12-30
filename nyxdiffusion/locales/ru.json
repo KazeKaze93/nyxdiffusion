@@ -7087,6 +7087,27 @@
   "Pin: {0}": "Закрепить: {0}",
   "Pinned: {0}": "Закреплено: {0}",
   "Pinned: a recipe, the settings of a picture and another model leave it alone. Press to unpin.": "Закреплено: рецепт, настройки картинки и другая модель этого не меняют. Нажмите, чтобы открепить.",
-  "Pin it: a recipe, the settings of a picture and another model will leave it alone": "Закрепить: рецепт, настройки картинки и другая модель не будут этого менять"
+  "Pin it: a recipe, the settings of a picture and another model will leave it alone": "Закрепить: рецепт, настройки картинки и другая модель не будут этого менять",
+  "“{0}” in {1}": "«{0}» в {1}",
+  "animation, text to video": "анимация, видео из текста, оживить картинку",
+  "colour grading, LUT": "цветокоррекция, резкость, LUT",
+  "download a model": "скачать модель",
+  "extension, plugin": "расширения, плагины, ноды",
+  "gallery, history, output folder": "галерея, история, папка с картинками",
+  "grid, comparison": "сетка, сравнение",
+  "image to 3D": "картинка в 3D",
+  "image to image": "картинка в картинку, имг2имг",
+  "inpainting, mask": "инпеинт, инпейнт, маска, перерисовать",
+  "Its prompt and settings, to take whole or line by line": "Промпт и настройки из файла: взять целиком или по строкам",
+  "merge models, mix checkpoints": "слияние моделей, смешать чекпоинты, мерж",
+  "metadata, settings of a picture, tags of a picture": "метаданные, параметры картинки, теги картинки",
+  "outpainting, extend the picture": "аутпеинт, аутпейнт, дорисовать края",
+  "preset, workflow, template": "пресет, воркфлоу, шаблон",
+  "Read a picture file…": "Прочитать файл картинки…",
+  "sampler, steps, size, seed, checkpoint": "сэмплер, семплер, шаги, размер, сид, чекпоинт",
+  "text to image": "картинка из текста, контролнет, лора",
+  "text to speech, music": "озвучка, речь, музыка",
+  "upscale, enlarge, face detail": "апскейл, апскейлер, увеличить, детализация лица, исправить лицо",
+  "Upscaler, scale, strength and ADetailer for the pictures of the tray": "Апскейлер, масштаб, сила и ADetailer для картинок «В работе»"
  }
 }

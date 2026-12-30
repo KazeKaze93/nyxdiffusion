@@ -1,3 +1,5 @@
+import { foundAs, type OtherName } from '@/lib/otherNames'
+
 /** What a key of the Russian layout types in the Latin one, and the other way round: words begun in
  * the wrong layout are found all the same. */
 const LATIN = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.~{}:\"<>"
@@ -48,13 +50,26 @@ function worth(label: string, note: string, asked: string[]): number | null {
   return sum
 }
 
-/** Those of the entries that hold every word asked for, the best first; equally good ones keep their order. */
-export function foundOf<T extends { label: string; note: string }>(entries: T[], words: string): T[] {
+/** A name of another program is worth less than our own, more than a line that only mentions the word. */
+const OTHER = 3
+/** Fewer letters than this are in the names of everything. */
+const LEAST_OTHER = 3
+
+/** Those of the entries that hold every word asked for, the best first; equally good ones keep their
+ * order. One found by the name another program has for it (`also`) says so in its line. */
+export function foundOf<T extends { label: string; note: string; also?: OtherName[] }>(entries: T[], words: string): T[] {
   const look = (text: string) => {
     const asked = parts(text)
     if (!asked.length) return []
     return entries
-      .map((entry) => ({ entry, sum: worth(entry.label, entry.note, asked) }))
+      .map((entry) => {
+        let best = { entry, sum: worth(entry.label, entry.note, asked) }
+        for (const other of asked.join('').length < LEAST_OTHER ? [] : (entry.also ?? [])) {
+          const sum = worth(other.name, '', asked)
+          if (sum !== null && (best.sum === null || sum + OTHER < best.sum)) best = { entry: { ...entry, note: foundAs(other, entry.note) }, sum: sum + OTHER }
+        }
+        return best
+      })
       .filter((one): one is { entry: T; sum: number } => one.sum !== null)
       .sort((a, b) => a.sum - b.sum)
       .map(({ entry }) => entry)
