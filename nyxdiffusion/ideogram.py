@@ -157,7 +157,9 @@ def bare(text):
     return text
 
 
-MARGIN = 0.08  # of a region, left free on each side of its box: a box to the very edge cuts the heads off
+# Of a region, left free on each side of its box. Boxes that touch split the picture into panels, and with 0.08 there
+# were frames round them and people twice: tried on two seeds and a grid of four.
+MARGIN = 0.03
 
 
 def boxes(shapes):
@@ -203,7 +205,11 @@ style_description: a few words each for mood and colors, light, medium and style
 background: the place, the light and the air, without the subjects.
 elements: one entry for each subject or thing of its own, from the most important on: how it looks, what it does, where it stands in the frame and how much of the frame it fills. Lettering is an entry of type text: its exact characters in "text", in the language of the request, the font, color and place in "desc". No lettering that was not asked for.
 Everything the request says stays, with its colors, numbers, names and style, and nothing is changed into something else. Add only what a picture needs and the request leaves open. Write the descriptions in English."""
+# The same for a spot that is painted anew: the encoder sees the piece it is cut out with.
+ASKED_SEEN = ASKED + """
+Here the picture exists already and is shown to you, with one spot of it painted over in flat grey. The request says what is to be in that spot. Write the caption of the finished picture as a whole: what is seen around the spot now, as it is, and in place of the grey what the request asks for, as a natural part of the scene, in its light and its style. The grey is never mentioned."""
 MOST = 1500  # tokens of a caption
+SEEN_FROM = 0.7  # the strength from which a spot is drawn anew more than touched up
 STYLE = ("aesthetics", "lighting", "medium", "art_style")
 
 
@@ -231,9 +237,11 @@ def read_caption(answer):
     return json.dumps(made, ensure_ascii=False, separators=(",", ":"))
 
 
-def write_caption(clip, words):
-    # type: (Any, str) -> Optional[str]
+def write_caption(clip, words, seen=None):
+    # type: (Any, str, Any) -> Optional[str]
     """The caption the text encoder writes of a prompt in plain words, the same for the same words; None when it
-    writes none (it declined, or the answer was cut)."""
-    tokens = clip.tokenize(words, system_prompt=ASKED, min_length=1)
+    writes none (it declined, or the answer was cut). `seen`: a picture (1, height, width, 3) in 0..1 with a grey
+    spot, which the words are for."""
+    shown = {} if seen is None else {"images": [seen]}
+    tokens = clip.tokenize(words, system_prompt=ASKED if seen is None else ASKED_SEEN, min_length=1, **shown)
     return read_caption(clip.decode(clip.generate(tokens, do_sample=False, max_length=MOST)).strip())

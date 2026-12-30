@@ -140,12 +140,12 @@ class RegionsTest(unittest.TestCase):
         def of(**given):
             return ideogram.boxes(regions.hard_masks(given, 100, 50))
 
-        self.assertEqual(of(ratios=[1, 1], prompts=["a", "b"]), [[80, 40, 920, 460], [80, 540, 920, 960]])
-        self.assertEqual(of(ratios=[1, 1], across=False, prompts=["a", "b"]), [[40, 80, 460, 920], [540, 80, 960, 920]])
-        self.assertEqual(of(layout="grid", ratios=[0.5, 0.5], prompts=["a"] * 4)[3], [540, 540, 960, 960])
+        self.assertEqual(of(ratios=[1, 1], prompts=["a", "b"]), [[30, 15, 970, 485], [30, 515, 970, 985]])
+        self.assertEqual(of(ratios=[1, 1], across=False, prompts=["a", "b"]), [[15, 30, 485, 970], [515, 30, 985, 970]])
+        self.assertEqual(of(layout="grid", ratios=[0.5, 0.5], prompts=["a"] * 4)[3], [515, 515, 985, 985])
         import torch
 
-        self.assertEqual(ideogram.boxes(torch.zeros(1, 10, 10, dtype=torch.bool)), [[80, 80, 920, 920]], "nowhere: the whole frame")
+        self.assertEqual(ideogram.boxes(torch.zeros(1, 10, 10, dtype=torch.bool)), [[30, 30, 970, 970]], "nowhere: the whole frame")
 
     def test_the_caption(self):
         import json

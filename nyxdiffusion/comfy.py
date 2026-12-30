@@ -5137,6 +5137,8 @@ class ComfyHost(Host):
 
     _captions = {}  # type: Dict[Tuple[str, str], str]  # (model, words): the caption written of them
 
+    _seen = None  # type: Any  # the piece of a picture, its spot in grey, that the words of a masked pass are for
+
     _as_written = False  # the request's "asWritten": no caption is written of the prompt (_for_pass)
 
     def caption_of(self, name, prompt):
@@ -5170,6 +5172,10 @@ class ComfyHost(Host):
         words = split_loras(prompt)[0].strip()
         if not words or ideogram.is_caption(words) or len(prompt_syntax.ranges(words, steps)) > 1:
             return prompt
+        if self._seen is not None:  # a spot in a picture: its own each time, not kept
+            made = ideogram.write_caption(clip, ideogram.bare(prompt_syntax._plain(words)), self._seen)
+            tags = " ".join(re.findall(r"<[^<>]+>", prompt))
+            return " ".join(one for one in (made or words, tags) if one)
         if (name, words) not in self._captions:
             made = ideogram.write_caption(clip, ideogram.bare(prompt_syntax._plain(words)))
             if len(self._captions) > 200:
@@ -5850,13 +5856,20 @@ class ComfyHost(Host):
 
         from .tools.anatomy import passes as P
 
-        model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
+        piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur), size_step(self.family(self._checkpoint_for(checkpoint))))
+        if self.family(self._checkpoint_for(checkpoint)) in ideogram.CAPTIONED and strength >= ideogram.SEEN_FROM:
+            grey = piece[:, :, :3].copy()
+            grey[mask > 127] = 128
+            self._seen = torch.from_numpy(grey.astype(np.float32) / 255.0)[None]
+        try:
+            model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
+        finally:
+            self._seen = None
         if self.family(self._checkpoint_for(checkpoint)) in READING_FAMILIES:
             looks = None  # read with the words
         if settings.get("sampling"):
             model = sampling.apply(model, settings["sampling"], node=self._node, empty=lambda: self._empty(checkpoint),
                                    helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(checkpoint)), cfg=settings.get("cfg"))
-        piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur), size_step(self.family(self._checkpoint_for(checkpoint))))
         x0, y0, width, height = box
         self.live.box(x0, y0, width, height, image.shape[1], image.shape[0])
         fit = (piece.shape[1], piece.shape[0])  # the piece's own size: a square, or a rectangle for a long area
