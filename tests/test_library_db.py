@@ -437,7 +437,8 @@ class ChangesTest(Base):
         with one._lock:
             one._records[first]["params"]["prompt"] = "a windmill"
             one._touch(first)
-            one._save()
+            with one._lock:
+                one._save()
         self.assertEqual(self.words("маяк"), [])
         self.assertEqual(self.words("windmill"), [first])
         draft = one.add(picture(), {"prompt": "base"}, "s1")["id"]

@@ -7096,6 +7096,9 @@
   "Who in the video": "视频中的谁",
   "No figure was found in the picture. Choose one where the character is seen clearly.": "图片中未找到人物。请选择角色清晰可见的图片。",
   "Nobody was found in the video by the words \"{0}\".": "在视频中没有找到“{0}”。",
-  "Nobody was found in the video to copy the motion from. Say in words who it is.": "在动作来源视频中没有找到任何人。请用文字说明是谁。"
+  "Nobody was found in the video to copy the motion from. Say in words who it is.": "在动作来源视频中没有找到任何人。请用文字说明是谁。",
+  "The library is busy: another program is changing it, or its folder cannot be written to. Nothing was changed. Try again in a moment.": "图库正忙：另一个程序正在更改它，或者其文件夹无法写入。没有做任何更改。请稍后再试。",
+  "The library's daily copy {0} could not be copied whole.": "无法完整复制图库的每日副本 {0}。",
+  "What this half-way picture needs to go on cannot be read now ({0}). It is kept: try again.": "继续完成这张半成品图片所需的数据目前无法读取（{0}）。数据已保留：请重试。"
  }
 }

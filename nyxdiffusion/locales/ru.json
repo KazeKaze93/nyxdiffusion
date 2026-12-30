@@ -7096,6 +7096,9 @@
   "Who in the video": "Кто в видео",
   "No figure was found in the picture. Choose one where the character is seen clearly.": "На картинке не нашлось персонажа. Выберите такую, где его хорошо видно.",
   "Nobody was found in the video by the words \"{0}\".": "В видео никто не нашёлся по словам «{0}».",
-  "Nobody was found in the video to copy the motion from. Say in words who it is.": "В видео с движениями никого не удалось найти. Напишите словами, кто это."
+  "Nobody was found in the video to copy the motion from. Say in words who it is.": "В видео с движениями никого не удалось найти. Напишите словами, кто это.",
+  "The library is busy: another program is changing it, or its folder cannot be written to. Nothing was changed. Try again in a moment.": "Библиотека занята: её меняет другая программа, или в её папку нельзя писать. Ничего не изменилось. Попробуйте ещё раз чуть позже.",
+  "The library's daily copy {0} could not be copied whole.": "Ежедневную копию библиотеки {0} не удалось скопировать целиком.",
+  "What this half-way picture needs to go on cannot be read now ({0}). It is kept: try again.": "Данные, с которых продолжается эта незаконченная картинка, сейчас не читаются ({0}). Они сохранены: попробуйте ещё раз."
  }
 }
