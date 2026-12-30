@@ -1308,6 +1308,7 @@ test('[LETTER-059] the first save of a page is not answered: saved again it take
 
 test('[LETTER-060] Delete in a strip that another window has changed deletes nothing, and shows the strip as it is', async ({ page }) => {
   await twoPages(page, 'Seen')
+  await page.waitForLoadState('networkidle') // the strip read last is the one seen
   expect((await page.request.post('/nyxdiffusion/letter/comic/arrange', { data: { project: 'Seen', order: [2, 1] } })).ok()).toBe(true)
   await act(page, 2, 'Delete')
   await expect(page.getByText(/Another page has this number now/).first()).toBeVisible()
