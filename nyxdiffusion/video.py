@@ -45,7 +45,7 @@ import re
 from fractions import Fraction
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from . import lora_names, model_index, sampling, seeds
+from . import films_in, lora_names, model_index, sampling, seeds
 
 # All the numbers are those of ComfyUI's own workflow for the model (its templates).
 # The negative prompt of ComfyUI's Wan workflows, as Wan's own authors wrote it.
@@ -898,11 +898,10 @@ def frames_at(path, fps, count, size):
     """`count` pictures (PIL) of a film, `fps` of them a second whatever its own rate, each filled into
     `size` and cut round the middle; fewer when the film ends before. Read one by one: a long or a large
     film takes no memory."""
-    import av
     from PIL import ImageOps
 
     taken = []  # type: List[Any]
-    with av.open(path) as film:
+    with films_in.opened(path) as film:
         start = None
         before = None
         for frame in film.decode(film.streams.video[0]):
@@ -1080,7 +1079,7 @@ def frame_at(path, seconds):
     for start in (at, at - 5, None):
         if start is not None and start <= 0:
             continue
-        with av.open(path) as film:
+        with films_in.opened(path) as film:
             stream = film.streams.video[0]
             if start is not None:
                 if not stream.time_base:
@@ -1172,7 +1171,7 @@ def with_sound(film, sound, path):
     (any file PyAV reads) as AAC, cut at the film's end. Written to `path` as an .mp4."""
     import av
 
-    with av.open(film) as source, av.open(sound) as heard, av.open(path, "w") as out:
+    with films_in.opened(film) as source, films_in.opened(sound) as heard, av.open(path, "w") as out:
         pictures = source.streams.video[0]
         copied = out.add_stream_from_template(pictures)
         heard_stream = heard.streams.audio[0]

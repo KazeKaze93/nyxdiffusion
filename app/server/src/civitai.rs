@@ -571,17 +571,29 @@ pub(crate) async fn open_at(url: String, body: Option<Vec<u8>>, site: &Site, wai
             _ => None,
         };
         let Some(location) = followed else { return Err(refused(site, status)) };
-        let next = joined(&uri, &location);
-        if !(next.starts_with("http://") || next.starts_with("https://")) || hop == MOST_REDIRECTS {
+        if hop == MOST_REDIRECTS {
             return Err(refused(site, status));
         }
-        if site.leads.is_some_and(|allowed| !next.parse::<Uri>().is_ok_and(|uri| allowed(&uri))) {
-            return Err(Trouble::Remote(format!("The download from {} led to another site; it was not followed.", site.name)));
-        }
-        url = next;
+        url = led(site, &uri, &location, status)?;
         body = None;   // a POST redirected becomes a GET
     }
     Err(unreachable(&"too many redirects"))
+}
+
+/// Where a redirect from `uri` leads, when it may be followed: on the web, never from https to http,
+/// and only where the site's own may lead.
+fn led(site: &Site, uri: &Uri, location: &str, status: StatusCode) -> Done<String> {
+    let next = joined(uri, location);
+    if !(next.starts_with("http://") || next.starts_with("https://")) {
+        return Err(refused(site, status));
+    }
+    if uri.scheme_str() == Some("https") && !next.starts_with("https://") {
+        return Err(Trouble::Remote(format!("The request to {} led to an address without encryption (http); it was not followed.", site.name)));
+    }
+    if site.leads.is_some_and(|allowed| !next.parse::<Uri>().is_ok_and(|uri| allowed(&uri))) {
+        return Err(Trouble::Remote(format!("The download from {} led to another site; it was not followed.", site.name)));
+    }
+    Ok(next)
 }
 
 /// What a site's refusal is said as (Client._json for Civitai).
@@ -1367,6 +1379,21 @@ mod tests {
                       r#"{"trainedWords": 3}"#, r#"{"files": [{"metadata": 1}]}"#] {
             assert_eq!(version_of(&read(wrong), &json!({})), Err(shape()), "{wrong}");
         }
+    }
+
+    #[test]
+    fn safe_034_a_redirect_keeps_the_encryption() {
+        // [SAFE-034] What began over https ends over https; http is followed only from http.
+        let site = Site::web("A site");
+        let led = |from: &str, to: &str| led(&site, &from.parse().unwrap(), to, StatusCode::FOUND).map_err(Trouble::said);
+        for (from, to, wanted) in [("https://a.org/x/y", "https://b.org/z", "https://b.org/z"), ("https://a.org/x/y", "/z", "https://a.org/z"), ("https://a.org/x/y", "//b.org/z", "https://b.org/z"),
+                                   ("http://a.org/x/y", "z", "http://a.org/x/z"), ("http://a.org/x", "http://b.org/z", "http://b.org/z"), ("http://a.org/x", "https://b.org/z", "https://b.org/z")] {
+            assert_eq!(led(from, to).as_deref(), Ok(wanted));
+        }
+        for to in ["http://a.org/x", "http://b.org/z", "http://127.0.0.1:8190/"] {
+            assert!(led("https://a.org/x", to).unwrap_err().contains("without encryption"), "{to}");
+        }
+        assert!(led("https://a.org/x", "file:///c:/x").is_err());
     }
 
     #[test]

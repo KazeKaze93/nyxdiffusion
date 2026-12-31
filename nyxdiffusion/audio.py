@@ -54,7 +54,7 @@ import random
 import re
 from typing import Any, Dict, Iterable, List, Optional
 
-from . import seeds, speech_cpp
+from . import films_in, seeds, speech_cpp
 from .speech_language import language_of, written
 
 FAMILIES = {
@@ -366,7 +366,7 @@ def sound_in(path, seconds):
     import av
     import numpy as np
 
-    with av.open(path) as opened:
+    with films_in.opened(path) as opened:
         # The last one there is a decoder for, as ComfyUI takes it: an iPhone writes a second one
         # nothing here can read, and its packets would end the process.
         stream = next((one for one in reversed(opened.streams.audio) if one.codec_context is not None), None)

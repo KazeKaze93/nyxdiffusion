@@ -1,4 +1,4 @@
-"""What the page asks of the desktop window, against what the window lets it (app/src-tauri/capabilities).
+"""What the page asks of the desktop window, against what the window lets it (app/src-tauri/engine-page.json).
 The page is a remote origin to Tauri: what is not allowed there does nothing, and says nothing."""
 import json
 import os
@@ -18,10 +18,19 @@ def page_sources():
 
 class PagePermissions(unittest.TestCase):
     def setUp(self):
-        with open(os.path.join(HERE, "app", "src-tauri", "capabilities", "engine-page.json"), encoding="utf-8") as source:
+        with open(os.path.join(HERE, "app", "src-tauri", "engine-page.json"), encoding="utf-8") as source:
             given = json.load(source)["permissions"]
         self.names = {one if isinstance(one, str) else one["identifier"] for one in given}
         self.scopes = {one["identifier"]: one for one in given if isinstance(one, dict)}
+
+    def test_only_the_port_of_the_page(self):
+        """[SAFE-038] The rights are said for the page's own port as the app starts, none for every port are built in."""
+        shell = os.path.join(HERE, "app", "src-tauri")
+        with open(os.path.join(shell, "engine-page.json"), encoding="utf-8") as source:
+            self.assertEqual(json.load(source)["remote"], {"urls": ["http://127.0.0.1:PORT"]})
+        for name in os.listdir(os.path.join(shell, "capabilities")):
+            with open(os.path.join(shell, "capabilities", name), encoding="utf-8") as source:
+                self.assertNotIn("remote", json.load(source), name)
 
     def test_links_to_the_web_open(self):
         """[SHELL-001] The opener plugin takes every click on a link with target=_blank; without this

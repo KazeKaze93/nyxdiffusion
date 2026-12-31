@@ -234,6 +234,9 @@ def setup_core(args, more):
 
     import nodes
 
+    from nyxdiffusion import films_in
+
+    films_in.guard()  # what the core opens as a film is a film, not a list of other files
     # ComfyUI's own extra nodes (comfy_extras): some are looked up by name (Canny, the schedules).
     # The core's own report of a failed one ends in "pip install": said here in its place.
     import logging

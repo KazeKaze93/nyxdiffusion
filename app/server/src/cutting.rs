@@ -517,9 +517,11 @@ pub fn graph(edit: &Edit, sounds: &[bool], size: (u32, u32), fps: u32, font: &st
 pub fn arguments(edit: &Edit, sources: &Sources, graph: &str, audio: bool, size: (u32, u32), fps: u32, out: &Path) -> Vec<String> {
     let mut args: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error"].map(String::from).to_vec();
     for (clip, film) in edit.clips.iter().zip(&sources.films) {
+        args.extend(crate::film::FROM_OUTSIDE.map(String::from));
         args.extend(["-ss".into(), trimmed(clip.from), "-t".into(), trimmed(clip.to - clip.from), "-i".into(), film.to_string_lossy().into_owned()]);
     }
     if let Some(music) = &sources.music {
+        args.extend(crate::film::FROM_OUTSIDE.map(String::from));
         args.extend(["-i".into(), music.to_string_lossy().into_owned()]);
     }
     args.extend(["-/filter_complex".into(), graph.into(), "-map".into(), "[vout]".into()]);
@@ -654,7 +656,7 @@ pub fn render(ffmpeg: &Path, work: &Path, font: Option<&Path>, edit: &Edit, sour
 
 /// ffmpeg's arguments for a film of the library as a WebM: VP9 pictures, Opus sound.
 pub fn webm_arguments(film: &Path, out: &Path) -> Vec<String> {
-    let mut args: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error", "-i"].map(String::from).to_vec();
+    let mut args: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error"].into_iter().chain(crate::film::FROM_OUTSIDE).chain(["-i"]).map(String::from).collect();
     args.push(film.to_string_lossy().into_owned());
     args.extend(
         ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p", "-c:a", "libopus", "-b:a", "128k", "-f", "webm"]
@@ -976,13 +978,17 @@ mod tests {
         let made = clean(Some(&edit(json!({"music": {"id": "m"}})))).unwrap();
         let sources = Sources { films: vec![PathBuf::from("a.mp4"), PathBuf::from("b.mp4")], sounds: vec![false, false], music: Some(PathBuf::from("m.flac")) };
         let args = arguments(&made, &sources, "graph.txt", true, (720, 1280), 24, Path::new("out.mp4"));
+        // [SAFE-035] The kinds a file may be stand before each of them; the rest as it was.
+        let told = crate::film::FROM_OUTSIDE.join(" ") + " ";
         let joined = args.join(" ");
+        assert_eq!(joined.matches(&told).count(), 3);
+        let joined = joined.replace(&told, "");
         assert!(joined.starts_with("-y -hide_banner -loglevel error -ss 0 -t 4 -i a.mp4 -ss 1 -t 2 -i b.mp4 -i m.flac -/filter_complex graph.txt -map [vout] -map [aout] -c:a aac -b:a 160k -c:v libopenh264 -b:v 4423680 -r 24 "), "{joined}");
         assert!(joined.ends_with("-pix_fmt yuv420p -movflags +faststart -f mp4 out.mp4"));
         let silent = arguments(&made, &Sources { music: None, ..sources }, "graph.txt", false, (64, 64), 12, Path::new("out.mp4")).join(" ");
         assert!(!silent.contains("[aout]") && !silent.contains("m.flac"));
         assert!(silent.contains("-b:v 500000 "));
-        let webm = webm_arguments(Path::new("in.mp4"), Path::new("out.webm")).join(" ");
+        let webm = webm_arguments(Path::new("in.mp4"), Path::new("out.webm")).join(" ").replace(&told, "");
         assert_eq!(webm, "-y -hide_banner -loglevel error -i in.mp4 -c:v libvpx-vp9 -crf 32 -b:v 0 -row-mt 1 -deadline good -cpu-used 4 -pix_fmt yuv420p -c:a libopus -b:a 128k -f webm out.webm");
     }
 
@@ -1058,6 +1064,24 @@ mod tests {
         let sources = Sources { films: vec![film], sounds: vec![false], music: Some(music) };
         render(&ffmpeg(), &scratch(&format!("{name}-work")), None, &made, &sources, (96, 64), 24, &out)?;
         Ok(run(&["-i", &out.to_string_lossy(), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).as_chunks::<{ 96 * 64 * 3 }>().0.iter().map(|frame| frame.to_vec()).collect())
+    }
+
+    #[test]
+    fn safe_035_an_edit_opens_no_list() {
+        // [SAFE-035] A film or a music that is a list of other files ends the edit; a film does not.
+        let made = driven("whole", 120.0, json!({"kind": "flash", "strength": 1}));
+        assert_eq!(made.unwrap().len(), 96);
+        let edit = clean(Some(&json!({"clips": [clip("a", 0.0, 1.0, 1.0, 0.0)], "music": {"id": "m"}}))).unwrap();
+        for (name, list) in crate::film::lists::lists_of("whole.mp4") {
+            let source = scratch(name);
+            std::fs::write(&source, list).unwrap();
+            for (films, music) in [(source.clone(), scratch("whole.wav")), (scratch("whole.mp4"), source.clone())] {
+                let sources = Sources { films: vec![films], sounds: vec![false], music: Some(music) };
+                let args = arguments(&edit, &sources, "g", false, (96, 64), 24, Path::new("o"));
+                assert_eq!(args.iter().filter(|one| *one == crate::film::FROM_OUTSIDE[1]).count(), 2);
+                assert!(render(&ffmpeg(), &scratch("list-work"), None, &edit, &sources, (96, 64), 24, &scratch("list-out.mp4")).is_err(), "{name}");
+            }
+        }
     }
 
     /// The value of a colour at a place of a frame.

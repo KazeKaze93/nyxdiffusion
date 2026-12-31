@@ -6534,6 +6534,7 @@
   "The token was not checked: it goes only to Hugging Face, and another address is set.": "Токен не проверен: он отправляется только на Hugging Face, а сейчас задан другой адрес.",
   "This model needs your token, and the token goes only to Hugging Face. It cannot be fetched from another address.": "Этой модели нужен ваш токен, а токен отправляется только на Hugging Face. С другого адреса её не скачать.",
   "The download from {0} led to another site; it was not followed.": "Скачивание с {0} повело на другой сайт; переход не выполнен.",
+  "The request to {0} led to an address without encryption (http); it was not followed.": "Запрос к {0} повёл на адрес без шифрования (http); переход не выполнен.",
   "ModelScope answered {0}.": "ModelScope ответил: {0}.",
   "ModelScope cannot be reached: {0}.": "Нет связи с ModelScope: {0}.",
   "ModelScope has no such thing.": "На ModelScope такого нет.",

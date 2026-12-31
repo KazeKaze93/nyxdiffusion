@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, lora_scale, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
+from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, films_in, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, lora_scale, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -3910,7 +3910,7 @@ class ComfyHost(Host):
         box = face_of(source)
         if box is None:
             raise RuntimeError("No face was found in the picture.")
-        with av.open(film) as opened:
+        with films_in.opened(film) as opened:
             stream = opened.streams.video[0]
             fps = float(stream.average_rate or stream.guessed_rate or 24)
             heard = bool(opened.streams.audio)
@@ -3923,7 +3923,7 @@ class ComfyHost(Host):
         quiet = path + ".pictures.mp4" if request.get("sound") and heard else path
         made = {"cover": None}
         try:
-            with av.open(quiet, "w") as out, av.open(film) as opened:
+            with av.open(quiet, "w") as out, films_in.opened(film) as opened:
                 stream = out.add_stream("libx264", rate=video.rate_of(fps))
                 stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
 

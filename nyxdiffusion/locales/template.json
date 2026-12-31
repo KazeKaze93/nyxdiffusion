@@ -6256,6 +6256,7 @@
   "The report becomes an issue in NyxDiffusion's repository on GitHub. You send it yourself, from the browser and signed in to GitHub: the app sends nothing.": "",
   "The report has what is above and the last lines of the logs. Keys, tokens and your user name in paths are taken out; the lines may hold names of your files and models.": "",
   "The report is copied: paste it into a message.": "",
+  "The request to {0} led to an address without encryption (http); it was not followed.": "",
   "The rest": "",
   "The result alone": "",
   "The result becomes the image, to go on with the next text": "",
