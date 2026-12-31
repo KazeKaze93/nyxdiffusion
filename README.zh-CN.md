@@ -99,7 +99,7 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 第一次启动时它会显示一个界面：一幅图片旁边是一张简短的表单（深色外观下是夜景，浅色外观下是同一场景的清晨）。表单里会问几件事，并自动填入在这台电脑上找到的内容：
 
 1. 模型文件夹。它可以按 Stability Matrix 的共享模型方式排列（`StableDiffusion`、`Lora`……）、按 ComfyUI 的 `models` 文件夹（`checkpoints`、`loras`、`diffusion_models`……），或按 A1111、Forge、reForge 的 `models`（`Stable-diffusion`、`Lora`……，旁边是 `embeddings`）排列：排列方式由文件夹本身判断，下载的文件会放到那个程序也能读取的位置。如果还没有模型，会预先选好 `Library` 旁边的新文件夹 `Models`，继续时才创建；也可以改选任意空文件夹。
-2. 是否从找到的 ComfyUI 中一次性复制：ControlNet 预处理器的模型（`comfyui_controlnet_aux` 的 `ckpts`）、文字工具的检测模型（sd-text-fix 的模型），ComfyUI 版 Style Grid 的样式包和缩略图，以及它的 `extra_model_paths.yaml`，引擎也会读取其中列出的模型文件夹（Stability Matrix 的 ComfyUI 把模型放在别处，只在这个文件里列出）。从找到的装有 Style Grid 的 A1111、Forge 或 reForge：Style Grid 的样式包（`styles.csv` 旁边的和扩展 `styles/` 里的）和缩略图。找到的每个安装各占一行，各有自己的勾选框，首次启动时全部勾选，以后再打开这些设置时都不勾选；`Add another folder…` 可以添加没有找到的。之后 NyxDiffusion 不再需要它们。
+2. 是否从找到的 ComfyUI 中一次性复制：ControlNet 预处理器的模型（`comfyui_controlnet_aux` 的 `ckpts`）、文字工具的检测模型（sd-text-fix 的模型），ComfyUI 版 Style Grid 的样式包和缩略图，以及它的 `extra_model_paths.yaml`，引擎也会读取其中列出的模型文件夹（Stability Matrix 的 ComfyUI 把模型放在别处，只在这个文件里列出）。从找到的装有 Style Grid 的 A1111、Forge 或 reForge：Style Grid 的样式包（`styles.csv` 旁边的和扩展 `styles/` 里的）和缩略图。找到的每个安装各占一行，各有自己的勾选框，首次启动时全部勾选，以后再打开这些设置时都不勾选；`添加其他文件夹…` 可以添加没有找到的。之后 NyxDiffusion 不再需要它们。
 3. 是否复制 NyxxWorks（NyxDiffusion 以前的名字）的图片、配方和笔记。
 
 被复制的文件夹里的内容不会有任何改动。然后它在程序旁边安装自己的 Python：Python 3.12，所有包都是测试过的版本，下载约 3 GB；用处理器运行时（没有 NVIDIA 显卡，或勾选了 `仅使用处理器（CPU），不使用显卡`）约 500 MB。安装中断后，下次启动会从中断处继续。旧版本的设置文件如果指定了某个 ComfyUI，会被接管：那个 ComfyUI 的 `models` 成为模型文件夹，一次性复制在下次启动时进行。
@@ -223,7 +223,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
   | MiniMax H3 Image | `qwen3vl_32b_minimax...` | `minimax_h3_image_vae...` | 2048 × 2048，6 步，CFG 1，`euler`，`simple`，与其模板一致 |
   | Ming-Image（Design） | `ling_mini...` | `ming_image_vae...` | 12 步，CFG 1，`euler`，`simple`；按图片尺寸偏移流，与其模板一致 |
 
-  除 Qwen-Image 和 MiniMax H3 Image 外全部为 1024 × 1024。后者为大图而设计：在 2048 下完整的手绘人物，在 1024 下可能会崩坏。它一次只生成一张图片。FLUX.2、Ideogram 4 和 4.6 有自己的调度，由图片尺寸决定，所以不能选择 `Schedule type`。Ideogram 4 不读取负面提示词，表单会说明。
+  除 Qwen-Image 和 MiniMax H3 Image 外全部为 1024 × 1024。后者为大图而设计：在 2048 下完整的手绘人物，在 1024 下可能会崩坏。它一次只生成一张图片。FLUX.2、Ideogram 4 和 4.6 有自己的调度，由图片尺寸决定，所以不能选择 `调度器`。Ideogram 4 不读取负面提示词，表单会说明。
 
   Qwen-Image 与 Qwen-Image 2512 的内部结构一样，由它们蒸馏出的文件也是，因此靠文件名区分：文件叫别的名字时，自己设好步数和 CFG，再按“将当前设置保存为”存给它。名字含 `edit` 的模型会被当作 Qwen-Image-Edit。使用 Lightning LoRA 时，按其名字设 4 或 8 步，CFG 设为 1。Qwen-Image-Edit 的 LoRA 也能加载到 Qwen-Image 上，但不保证效果；Qwen-Image 2.1 的 LoRA 不适用。
 
@@ -463,14 +463,14 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 |---|---|---|---|
 | MiniMax H3 | `diffusion_models` 中的 `minimax_h3_...` | 文本编码器 `qwen3vl_32b_minimax...`；VAE `minimax_h3_video_vae...` 和 `minimax_h3_audio_vae...` | 带声音；可指定首帧和尾帧；20 步，用 turbo LoRA 时 8 步（文件名含 `minimax_h3` 和 `turbo`，放在 `loras` 或 `diffusion_models`） |
 | Wan 2.1 文生视频（1.3B、14B） | `diffusion_models` 中的 `wan2.1_t2v_...` | `umt5_xxl...`；`wan_2.1_vae` | 仅由文字生成；每秒 16 帧；30 步，CFG 6；开启 `EasyCache` 会跳过变化很小的步骤：1.3B 在默认阈值 0.1 下速度约为原来的 1.6 倍 |
-| Wan 2.1 图生视频（14B，480p 或 720p） | `diffusion_models` 中的 `wan2.1_i2v_...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 由首帧图片生成；每秒 16 帧；20 步，CFG 5，配合 lightx2v 的 i2v LoRA（文件名含 `lightx2v` 和 `i2v`）为 6 步、CFG 1；带 `Voice` 的用法见下文 |
+| Wan 2.1 图生视频（14B，480p 或 720p） | `diffusion_models` 中的 `wan2.1_i2v_...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 由首帧图片生成；每秒 16 帧；20 步，CFG 5，配合 lightx2v 的 i2v LoRA（文件名含 `lightx2v` 和 `i2v`）为 6 步、CFG 1；带 `语音` 的用法见下文 |
 | Wan 2.1 FLF2V（14B，720p） | `diffusion_models` 中的 `wan2.1_flf2v_...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 从首帧图片到尾帧图片，也可经过关键帧；每秒 16 帧；20 步，CFG 3 |
 | Wan VACE 2.1（14B、1.3B） | `diffusion_models` 中的 `wan2.1_vace_14B...` 或 `wan2.1_vace_1.3B...`，也可用 GGUF | `umt5_xxl...`；`wan_2.1_vae` | 由文字、首帧、尾帧或首尾帧生成，可加`参考图`（视频里的人或物；1.3B 几乎不会遵循），或跟随另一段视频（`要跟随的视频`）：取其姿势、深度或轮廓，视频本身已是这类画面时可原样使用；姿势和深度需要 ControlNet 预处理器文件；每秒 16 帧；20 步，CFG 5；14B 配合 Wan 2.1 的 lightx2v 文生视频 LoRA 为 6 步 |
 | Wan Animate 2（14B，蒸馏版） | `diffusion_models` 中元数据写明 `animate2` 的 Wan 2.1 图生视频文件 | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h` | 让图片里的角色照着另一段视频里的人那样动（`动作来自`），包括脸和手；帧率与那段视频相同，不超过它的长度，保留它的声音；10 步，CFG 1 |
 | SCAIL-2（Wan 2.1 14B） | `diffusion_models` 中的 `wan2.1_14B_SCAIL_2...` | `umt5_xxl...`；`wan_2.1_vae`；`clip_vision` 中的 `clip_vision_h`；`checkpoints` 中的 `sam3.1...`；`loras` 中它的 DPO LoRA，有则使用 | 让图片里的角色照着另一段视频里的某人那样动（`让图片动起来`），或在那段视频中取代他（`替换人物`）；也支持多人、动物和绘制的角色，`视频中的谁`用英文说明指的是谁；时长和帧率与那段视频相同；40 步，CFG 5；配合 Wan 2.1 的 lightx2v 图生视频 LoRA 为 6 步 |
 | Wan 2.2 5B | `diffusion_models` 中的 `wan2.2_ti2v_5B...` | `umt5_xxl...`；`wan2.2_vae` | 由文字或首帧图片生成；每秒 24 帧；20 步，CFG 5 |
 | Wan 2.2 14B | `diffusion_models` 中的两个文件：`wan2.2_t2v_high_noise_14B...` 和 `..._low_noise_...`（或 `i2v`），文件名只有这一处不同，在列表中显示为一个模型 | `umt5_xxl...`；`wan_2.1_vae` | T2V 由文字生成，I2V 由首帧、尾帧或两者生成；每秒 16 帧；20 步，两个文件各一半，CFG 3.5（有尾帧时为 4）；配合 lightx2v 的一对 LoRA（文件名含 `lightx2v`、`t2v` 或 `i2v`，以及 `high_noise` / `low_noise`）为 4 步、CFG 1 |
-| Wan 2.2 S2V（14B） | `diffusion_models` 中的 `wan2.2_s2v_14B_...` | `umt5_xxl...`；`wan_2.1_vae`；`audio_encoders` 中的 `wav2vec2_large_english` | 由声音带动图片（必须选 `Voice`）；每秒 16 帧，视频与声音等长，每段 77 帧；20 步，CFG 6，配合 lightx2v 的 Wan 2.2 t2v LoRA（文件名含 `lightx2v`、`t2v` 和 `high_noise`）为 4 步、CFG 1 |
+| Wan 2.2 S2V（14B） | `diffusion_models` 中的 `wan2.2_s2v_14B_...` | `umt5_xxl...`；`wan_2.1_vae`；`audio_encoders` 中的 `wav2vec2_large_english` | 由声音带动图片（必须选 `语音`）；每秒 16 帧，视频与声音等长，每段 77 帧；20 步，CFG 6，配合 lightx2v 的 Wan 2.2 t2v LoRA（文件名含 `lightx2v`、`t2v` 和 `high_noise`）为 4 步、CFG 1 |
 | LTX-Video 0.9.x | `checkpoints` 中的 `ltx-video-2b-...`，VAE 在文件内 | `t5xxl...` | 由文字或首帧图片生成；每秒 24 帧；30 步，CFG 3 |
 | LTX-2.5（22B，distilled） | `diffusion_models` 中的 `ltx-2.5-22b-distilled...` | `gemma4-12b-with-proj-ltx...`; `ltx-2.5-video-vae`, `ltx-2.5-audio-vae`; `ltx-2.5-latent-spatial`（在 `latent_upscale_models` 中） | 带声音和语音；由文字、首帧、尾帧或首尾帧生成；每秒 24 帧；两边均为 64 的倍数；步数固定：半尺寸 8 步加全尺寸 3 步，有尾帧时全尺寸 8 步；不使用 CFG，因此不使用负面提示词 |
 | HunyuanVideo 1.5（8.3B） | `diffusion_models` 中的 `hunyuanvideo1.5_480p_t2v...`、`..._i2v...` 或 `..._i2v_step_distilled...`：它们的张量相同，由文件名区分 | `qwen_2.5_vl_7b...` 和 `byt5_small_glyphxl...`；`hunyuanvideo15_vae`；从图片开始的两个还需要 `clip_vision` 中的 `sigclip_vision_patch14_384` | 由文字或首帧生成（图生视频必须有首帧）；每秒 24 帧；20 步，CFG 6（`cfg_distilled` 文件为 1）；配合它的 lightx2v LoRA 为 4 步，但不适用于 `cfg_distilled` 文件（颜色会过曝）；`step_distilled` 为 8 步。RTX 5080 上 864×480 的 3 秒视频：用 LoRA 65 秒，完整步数 290 秒，`cfg_distilled` 130 秒 |

@@ -178,7 +178,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 
 ![Results: the newest batch large, earlier ones under it, the tray at the bottom](docs/images/pick.jpg)
 
-- The newest batch stands on top and is scrolled to. The size `Automatic` fits the pictures to the room: one stands large, many make a grid.
+- The newest batch stands on top and is scrolled to. The size `Auto` fits the pictures to the room: one stands large, many make a grid.
 - Click or `Space` picks, `X` rejects, `M` makes more like it (the same seed with a variation seed for each), `V` or a double click opens it large. `?` lists the keys.
 - `New batch from the picked`, in the menu of a batch, makes a batch with the same settings and new seeds that leans to the pictures you picked: they are put in as Character references, three at most, and each new picture follows one of them in turn. The frame is laid out before they are followed, so the batch stays varied. Where the model or the batch cannot take them, the menu says why.
 - The newest 12 batches are kept; `Settings` › `Storage` can keep 50, 200 or all of them. When a new one starts, the unpicked drafts of the oldest are deleted; `Batch history` warns before that. This never deletes a picture while it is picked, nor those you lettered, those a version, a video of the `Video` station or a 3D model was made from, or pictures you added from outside, which take no place among those kept. What a job in the queue needs stays until the job ends. X/Y/Z plots and comparisons of Merge are counted apart, 12 of them too: they never push drafts of Generate out, and what goes next is said on their own line.
@@ -399,8 +399,8 @@ A tool whose model is missing offers to install it: the size, the licence, the f
 **Inpaint in detail.**
 
 - Describe the spot, not the picture: `red balloon`. `Click a thing` selects an object with Segment Anything (a SAM or SAM 2 folder in `sams`), `Auto-find` selects faces, hands or bodies. `Colour` lays paint down first: a red stroke with `a bush of red roses` turns into roses at a high strength.
-- `Remove object` takes a thing away: the spot is filled from around it (with LaMa when `big-lama.pt` is in an `inpaint` folder) and smoothed by the model.
-- Inpaint, and Outpaint once words of its own are typed, draw with the LoRAs the picture was made with: a switch with their names, on at first. One that is gone is named. `Remove object` goes without them.
+- `Remove it` takes a thing away: the spot is filled from around it (with LaMa when `big-lama.pt` is in an `inpaint` folder) and smoothed by the model.
+- Inpaint, and Outpaint once words of its own are typed, draw with the LoRAs the picture was made with: a switch with their names, on at first. One that is gone is named. `Remove it` goes without them.
 - img2img of a picture much larger than its model draws (over about four times the area) works at the model's size and brings the result back to the picture's. `Working resolution` switches it to the full size.
 - `Checkpoint for this repair` draws the spot with another checkpoint than the picture's own, with the settings that one is made for. The checkpoint chosen in `Generate` stays as it is, and the version says which one drew it.
 - `Another face` (SD 1.5 and SDXL) puts the face of a reference image into the painted spot.
