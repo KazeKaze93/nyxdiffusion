@@ -16,6 +16,8 @@ for (const family of ['', 'anima']) {
       const own = family ? { ...options.modelDefaults, [options.model]: { ...options.modelDefaults?.[options.model], family } } : options.modelDefaults
       await route.fulfill({ response: answer, json: { ...options, setup, modelDefaults: own } })
     })
+    // Asked for, not made: the form of the files after this one is that of the last batch.
+    await page.route('**/nyxdiffusion/sheet', (route) => route.abort())
     await page.addInitScript(() => {
       if (sessionStorage.getItem('put')) return
       sessionStorage.setItem('put', '1')
