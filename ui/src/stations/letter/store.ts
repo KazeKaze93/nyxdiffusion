@@ -782,7 +782,10 @@ export const useStore = create<State>((set, get) => {
     set((now) => {
       const held = now.slots[source]
       if (held?.session !== slot.session) return {}
-      return { slots: { ...now.slots, [source]: { ...held, version, empty, items, bubbles, applied: contentOf(slot, texts, settings), status, warning } } }
+      // The page was built anew meanwhile, and what was drawn went with the page before: it is drawn once more. Else a
+      // page was shown and saved without its words.
+      const applied = held.revision === slot.revision ? contentOf(slot, texts, settings) : ''
+      return { slots: { ...now.slots, [source]: { ...held, version, empty, items, bubbles, applied, status, warning } } }
     })
     return { status, warning }
   }
