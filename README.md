@@ -404,6 +404,11 @@ A tool whose model is missing offers to install it: the size, the licence, the f
 - img2img of a picture much larger than its model draws (over about four times the area) works at the model's size and brings the result back to the picture's. `Working resolution` switches it to the full size.
 - `Checkpoint for this repair` draws the spot with another checkpoint than the picture's own, with the settings that one is made for. The checkpoint chosen in `Generate` stays as it is, and the version says which one drew it.
 - `Another face` (SD 1.5 and SDXL) puts the face of a reference image into the painted spot.
+- **A painted hand**, in `Redraw it` and in `Anatomy`, is found by a detector (a file with `hand` in its name in `ultralytics`; without one, name the hand in the prompt). Up to three switches then show what is done for it by itself, and each takes its part back:
+  - `Whole hand`: a hand painted in part is painted whole, with a little room around it. What stands close to the hand is redrawn too.
+  - `More around the hand`: the model sees more of the picture, so the hand keeps its size and colour better. A very small hand may lose detail.
+  - `Leave out: …`: with an empty prompt, tags about the whole picture (`1girl`, `solo`, `cowboy shot`) are not used, as they often drew a small person in place of the hand. Your own words and prompts in sentences are never cut.
+  - Hard poses, a hand from the side or with bent fingers, still come out wrong and need several variants. Now and then a hand has another colour. Anima models mostly keep the number of fingers the hand had: lay a 3D hand over it in `Anatomy`.
 - `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima, FLUX.1 dev, Chroma, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, Qwen-Image and Ideogram 4 by extra steps, in two to four times the time. It is shown only where it works. `Feather` softens the edge.
 
 **Also in the large view:** `Save without background` (a BiRefNet file in `background_removal`), and `Put on a mock-up…`: a poster, a frame, a phone, a book, a mug.
