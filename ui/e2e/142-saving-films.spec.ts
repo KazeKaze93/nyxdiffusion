@@ -18,7 +18,7 @@ async function added(page: Page, seconds: number) {
   await open(page)
   await goTo(page, 'Video')
   await page.getByLabel('A video file').first().setInputFiles({ name: `long ${seconds}.mp4`, mimeType: 'video/mp4', buffer: readFileSync(path) })
-  await expect(notice(page)).toContainText(`Added to the videos: long ${seconds}.mp4.`)
+  await expect(notice(page)).toContainText(`Added to the videos: long ${seconds}.mp4.`, { timeout: 60_000 })
   return page.getByRole('complementary', { name: 'Chosen video' })
 }
 

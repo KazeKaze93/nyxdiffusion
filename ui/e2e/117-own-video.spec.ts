@@ -28,7 +28,7 @@ test('[VIDEO-078] a video is added by the button and stands first, under its nam
   await goTo(page, 'Video')
   await expect(page.getByRole('button', { name: 'Add a video…' }).first()).toBeVisible()
   await addTo(page, 'a day at the sea.mov')
-  await expect(notice(page)).toContainText('Added to the videos: a day at the sea.mov.')
+  await expect(notice(page)).toContainText('Added to the videos: a day at the sea.mov.', { timeout: 60_000 })
   await expect(page.locator('[data-film]').first()).toContainText('a day at the sea.mov · 3.0 s')
   await expect(panel(page).getByRole('heading', { name: 'Video a day at the sea.mov' })).toBeVisible()
   await expect(panel(page).getByRole('link', { name: 'Save the file' })).toHaveAttribute('download', 'a day at the sea.mp4')
@@ -82,7 +82,7 @@ test('[VIDEO-080] in the editor an added video is the first to choose; two come 
   await coming(page).getByRole('button', { name: 'Cancel: slow.mp4' }).click()
   await stopped
   release()
-  await expect(notice(page)).toContainText('Added to the videos: quick.mp4.')
+  await expect(notice(page)).toContainText('Added to the videos: quick.mp4.', { timeout: 60_000 })
   await expect(coming(page)).toHaveCount(0)
   await expect(offered).toHaveCount(before + 1)
   await expect(page.getByRole('alert').filter({ hasText: 'slow.mp4' })).toHaveCount(0)

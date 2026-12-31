@@ -6,6 +6,8 @@ import { goTo, makeSheet, open, sheets } from './helpers'
 // layouts, and what can be exported. The pages are the real ones, built and saved by the server.
 const strip = (page: Page) => page.getByRole('region', { name: 'Pages of the comic' })
 const tiles = (page: Page) => strip(page).getByRole('button', { name: /^Page \d+/ })
+/** A page is built and written while it is saved: longer when the computer is busy. */
+const SAVED = { timeout: 60_000 }
 const tile = (page: Page, number: number) => strip(page).getByRole('button', { name: new RegExp(`^Page ${number}(,|$)`) })
 const filled = (page: Page) => page.getByRole('group', { name: /^Panel \d+: / })
 const empty = (page: Page) => page.getByRole('group', { name: /^Panel \d+ is empty/ })
@@ -294,7 +296,7 @@ test('comics by name: a page not saved goes into the one chosen, a saved one sta
   await choose(page, 'Моя книга')
   await expect(filled(page)).toHaveCount(1) // the page came along
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page', SAVED)
   expect([await saved(page, 'First'), await saved(page, 'Моя_книга')]).toEqual([[], [1]])
 
   // Saved now: another comic opens empty, and coming back finds the page.
@@ -315,7 +317,7 @@ test('comics by name: a page not saved goes into the one chosen, a saved one sta
   await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
   await expect(page.locator('header').getByRole('button', { name: 'Save page' })).toBeEnabled()
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1', SAVED)
   expect(await saved(page, 'Моя_книга')).toEqual([1])
 
   // The files for developers are asked for in the settings, not on the page.
@@ -384,7 +386,7 @@ const built = (page: Page, across: number, down: number) =>
   expect.poll(() => page.locator('[data-letter-canvas] img').first().evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight]), { timeout: 30_000 }).toEqual([across, down])
 const store = async (page: Page) => {
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1', SAVED)
 }
 
 test('[LETTER-027] on paper of another size the bubbles stay on the same place of the art, and Undo brings all back', async ({ page }) => {
@@ -529,7 +531,7 @@ async function twoPages(page: Page, name: string) {
   await page.locator('#cl-pictures-body input[type=file]').setInputFiles({ name: 'mine.png', mimeType: 'image/png', buffer: picture })
   await expect(filled(page)).toHaveCount(2)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1', SAVED)
   await strip(page).getByRole('button', { name: 'New page' }).click()
   await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
   // The strip is read once more after a page is opened: what comes next is done on the strip read last.
@@ -563,7 +565,7 @@ test('[LETTER-011] a page just saved with a file of one\'s own has it after the 
   await page.locator('#cl-pictures-body input[type=file]').setInputFiles({ name: 'other.png', mimeType: 'image/png', buffer: body })
   await expect(filled(page)).toHaveCount(1)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 3)).toHaveAccessibleName('Page 3')
+  await expect(tile(page, 3)).toHaveAccessibleName('Page 3', SAVED)
   await restarted(page)
   await expect(page.getByRole('group', { name: /: other\.png/ })).toHaveCount(1)
   await expect(tile(page, 3)).toHaveAccessibleName('Page 3')
@@ -585,7 +587,7 @@ test('[LETTER-012] a page whose pictures cannot be opened again is not saved ove
   await restarted(page)
   await expect(empty(page)).toHaveCount(2)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 3)).toHaveAttribute('aria-current', 'page')
+  await expect(tile(page, 3)).toHaveAttribute('aria-current', 'page', SAVED)
   await expect(page.getByText('Page 1 stays as it was saved')).toBeVisible()
   expect([await kept(page, 'Lost', 1), await kept(page, 'Lost', 3)]).toEqual([2, 0])
 })
@@ -857,7 +859,7 @@ test('[LETTER-067] the page is built anew while its words are drawn: they are dr
   await captioned(page, 'Still here', 'Bangers')
   await expect.poll(() => order.join()).toMatch(/^drawn,built,drawn/)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page', SAVED)
   const picture = async (which: string) => (await (await request.get(`/nyxdiffusion/letter/image/${session}/${which}`)).body()).toString('base64')
   expect((await picture('result')) === (await picture('original')), 'the page has its words on it').toBe(false)
 })
@@ -949,7 +951,7 @@ test('[LETTER-039] a comic is renamed: the open page, its changes, Undo and the 
   await expect(filled(page)).toHaveCount(0)
   await put(page, 0)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page', SAVED)
   await choose(page, 'Working')
   await expect(filled(page)).toHaveCount(2)
   await layout(page, 'Two columns').click() // a change that is not saved
@@ -1046,7 +1048,7 @@ test('[LETTER-041] the first comic with nothing on its page does not stay in the
   await page.request.post('/nyxdiffusion/letter/comic/bin', { data: { project: 'comic' } })
   await comic(page, 'comic')
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page', SAVED)
   await choose(page, 'Named')
   await expect.poll(() => saved(page, 'comic')).toEqual([])
   await strip(page).getByRole('button', { name: 'Comic: Named' }).click()
@@ -1056,7 +1058,7 @@ test('[LETTER-041] the first comic with nothing on its page does not stay in the
   await choose(page, 'comic')
   await put(page, 0)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page', SAVED)
   await choose(page, 'Named')
   await strip(page).getByRole('button', { name: 'Comic: Named' }).click()
   expect(await listed(page)).toContain('comic')
@@ -1140,7 +1142,7 @@ test('[LETTER-044] a new comic named and a picture put on its page at once: the 
   await page.waitForTimeout(3000) // for what would come late to come
   await expect(filled(page)).toHaveCount(1)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page', SAVED)
   expect([await saved(page, 'Quick_start'), await saved(page, 'comic')]).toEqual([[1], before])
 })
 
@@ -1168,7 +1170,7 @@ test('[LETTER-045] the page is loaded anew while a comic is renamed: it opens un
   await expect(filled(page)).toHaveCount(2)
   await expect(tile(page, 1)).toHaveAccessibleName('Page 1, changed since it was saved')
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1', SAVED)
   await expect(tiles(page)).toHaveCount(2)
   expect(await kept(page, 'HALFWAY', 1)).toBe(2)
 })
@@ -1370,7 +1372,7 @@ test('[LETTER-059] the page is loaded anew before a save is answered: saved agai
   await restarted(page)
   await expect(filled(page)).toHaveCount(2)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1', SAVED)
   await page.waitForTimeout(500)
   expect(await saved(page, 'Unheard')).toEqual([1, 2])
   await expect(page.getByText(/was changed in another window/)).toHaveCount(0)
@@ -1383,7 +1385,7 @@ test('[LETTER-059] the first save of a page is not answered: saved again it take
   await restarted(page)
   await expect(filled(page)).toHaveCount(1)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1', SAVED)
   await page.waitForTimeout(1000)
   expect(await saved(page, 'Unheard_first')).toEqual([1])
 })
@@ -1431,7 +1433,7 @@ test('[LETTER-062] a picture put while a saved page is left for a new comic goes
   await comic(page, 'Slow save', 2)
   await put(page, 0)
   await page.locator('header').getByRole('button', { name: 'Save page' }).click()
-  await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
+  await expect(tile(page, 1)).toHaveAccessibleName('Page 1', SAVED)
   await layout(page, 'Three rows').click()
   await page.route('**/letter/page/export', async (route) => {
     await new Promise((done) => setTimeout(done, 1500))

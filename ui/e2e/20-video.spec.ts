@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { clearFrame, current, frameSlot, goTo, makeSheet, open, results, settled, sheets } from './helpers'
+import { clearFrame, current, frameSlot, goTo, keptCount, makeSheet, open, results, settled, sheets } from './helpers'
 
 // The Video station on the fake host: a sheet of films, a film finished, a frame taken to Fix,
 // and a film started on a picture in work. The fake host's films are a few frames without sound.
@@ -96,6 +96,7 @@ test('a film made into a seamless loop, and saved as a GIF', async ({ page, requ
   })
   await open(page)
   await goTo(page, 'Video')
+  await expect(films(page)).not.toHaveCount(0) // counted once the list is read
   const before = await films(page).count()
   // The newest is of the test above; the oldest may be a film another file left.
   await films(page).first().click()
@@ -187,7 +188,7 @@ test('EasyCache is offered in full quality alone, asked for, kept and written on
   const threshold = form.getByRole('slider', { name: 'EasyCache threshold' })
   const usual = Number(await threshold.getAttribute('aria-valuenow'))
   await threshold.press('ArrowLeft')
-  const before = await films(page).count()
+  const before = await keptCount(request, 'videos')
   await form.getByLabel('Prompt', { exact: true }).fill('circles skip some steps')
   const making = page.waitForRequest((sent) => sent.url().endsWith('/nyxdiffusion/video') && sent.method() === 'POST')
   await form.getByRole('button', { name: 'Generate 1 video' }).click()

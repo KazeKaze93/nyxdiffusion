@@ -1,6 +1,6 @@
 import { crc32 } from 'node:zlib'
 
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Page, type Request } from '@playwright/test'
 
 /** The button of a station in the rail. */
 export const station = (page: Page, name: string) => page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: name === 'Catalog' ? /^Catalog( downloading)?$/ : name, exact: true }).first()
@@ -44,6 +44,7 @@ export async function onResults(page: Page) {
 
 /** Open the page and wait until it has opened on a station. */
 export async function open(page: Page) {
+  watchJobs(page)
   await page.goto('/nyxdiffusion/ui')
   await expect(current(page)).toBeVisible()
 }
@@ -75,8 +76,30 @@ export async function chooseFolder(page: Page, field: import('@playwright/test')
  * test would open where this one ended. Here nothing is kept. */
 export const ownSettings = (page: Page) => page.route('**/nyxdiffusion/page-settings', (route) => route.fulfill({ status: 404 }))
 
-/** Wait until no job is waiting or running. */
+/** How many videos or 3D models are kept, by the server: the page's own list may not be read yet when it is counted. */
+export async function keptCount(request: APIRequestContext, what: 'videos' | 'meshes') {
+  const { sheets } = await (await request.get(`/nyxdiffusion/${what}`)).json()
+  return sheets.reduce((sum: number, sheet: { pictures: unknown[] }) => sum + sheet.pictures.length, 0) as number
+}
+
+/** What the page has asked to be made and has no answer to yet: such a job is not among the server's jobs. */
+const starting = new Set<Request>()
+const watched = new WeakSet<Page>()
+const STARTS = /\/nyxdiffusion\/(sheet|matrix|finish|portrait|audio|mesh|video|video\/\w+|fix\/\w+)$/
+function watchJobs(page: Page) {
+  if (watched.has(page)) return
+  watched.add(page)
+  const mine = new Set<Request>()
+  const over = (one: Request) => { starting.delete(one); mine.delete(one) }
+  page.on('request', (one) => { if (one.method() === 'POST' && STARTS.test(one.url())) { starting.add(one); mine.add(one) } })
+  page.on('requestfinished', over)
+  page.on('requestfailed', over)
+  page.on('close', () => mine.forEach(over))
+}
+
+/** Wait until no job is on its way to the server, waiting or running. */
 export async function settled(request: APIRequestContext) {
+  await expect.poll(() => starting.size, { timeout: 60_000 }).toBe(0)
   await expect
     .poll(async () => {
       const { jobs } = await (await request.get('/nyxdiffusion/jobs')).json()

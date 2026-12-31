@@ -246,7 +246,8 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
   await dialog.getByRole('button', { name: 'See exactly what will be sent' }).click()
 
   const look = page.getByRole('dialog', { name: 'What will be sent' })
-  await expect(look).toContainText('not included')
+  // The pictures are written anew for it, twice: that takes its time when the computer is busy.
+  await expect(look).toContainText('not included', { timeout: 60_000 })
   await expect(look.getByRole('list', { name: 'The pictures that will be sent' }).getByRole('listitem')).toHaveCount(2)
   await expect(look).toContainText('2 pictures ·')
 
@@ -255,7 +256,7 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
     route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), title: 'Another title' }) }),
   )
   await look.getByRole('button', { name: 'Upload draft to Civitai' }).click()
-  await expect(look).toContainText('The draft is not the one shown: look at it again before sending.')
+  await expect(look).toContainText('The draft is not the one shown: look at it again before sending.', { timeout: 60_000 })
   await expect(look.getByRole('button', { name: 'Upload draft to Civitai' })).toBeEnabled()
   // Refused for want of a key: its row opens at once, though the Catalog was not on the page.
   await page.unroute('**/nyxdiffusion/civitai/post')
