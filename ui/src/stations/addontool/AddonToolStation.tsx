@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
+import { escapeTaken } from '@/lib/closing'
 import { ToolPanel } from '@/components/ToolPanel'
 import { api } from '@/api'
 import { Labeled } from '@/components/Sheet'
@@ -143,6 +144,7 @@ export function AddonToolStation() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (escapeTaken(event)) return
         if (typing(event.target)) (event.target as HTMLElement).blur()
         else useStore.getState().closeFix()
       } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {

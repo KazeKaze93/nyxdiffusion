@@ -1,6 +1,7 @@
 import { PersonStanding } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
+import { escapeTaken } from '@/lib/closing'
 import { ToolPanel } from '@/components/ToolPanel'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
 import { LABEL, THUMB, VariantStrip } from '@/components/VariantStrip'
@@ -184,6 +185,7 @@ export function InstructStation() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (escapeTaken(event)) return
         if (typing(event.target)) (event.target as HTMLElement).blur()
         else useStore.getState().closeFix()
       } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {

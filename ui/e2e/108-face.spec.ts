@@ -206,3 +206,41 @@ test('[GEN-071] a model that reads the reference itself has no weight, and the w
   await expect(page.getByText(/^This model cannot use reference images/)).toBeVisible()
   expect(one).toBeTruthy()
 })
+
+test('[FIX-085] Escape in the picker of the face closes the picker alone; the next one closes Fix, and the mask is there on coming back', async ({ page, request }) => {
+  const id = await picture(request)
+  await inpaint(page, id, {})
+  await paint(page)
+  const undo = page.getByRole('button', { name: /^Undo/ }).first()
+  await expect(undo).toBeEnabled()
+  await side(page).getByRole('button', { name: 'Add…', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'The face of' })
+  await expect(picker).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(picker).toHaveCount(0)
+  await page.waitForTimeout(200)
+  await expect(side(page).getByRole('radio', { name: 'Another face' })).toBeVisible()
+  await expect(undo).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('group', { name: 'Tool of the Fix station' })).toHaveCount(0)
+  await goTo(page, 'Fix')
+  await expect(undo).toBeEnabled()
+})
+
+test('[FIX-086] Escape closes a menu open over a tool of Fix, not the tool under it', async ({ page, request }) => {
+  const id = await picture(request)
+  await inpaint(page, id, {})
+  const tools = page.getByRole('group', { name: 'Tool of the Fix station' })
+  const closed: string[] = []
+  for (const name of ['Anatomy', 'Inpaint', 'Outpaint', 'img2img', 'Relight', 'Text']) {
+    if (!(await tools.isVisible())) await goTo(page, 'Fix')
+    await tools.getByRole('button', { name, exact: true }).click()
+    await page.getByRole('button', { name: 'Clear the tray' }).click()
+    await expect(page.getByRole('menu')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await page.waitForTimeout(200)
+    if (!(await tools.isVisible())) closed.push(name)
+  }
+  expect(closed, 'the tools closed with the menu').toEqual([])
+})

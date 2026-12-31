@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, EyeOff, X } from 'lucide-react'
 
+import { escapeTaken } from '@/lib/closing'
 import { ToolPanel } from '@/components/ToolPanel'
 import { CanvasFrame, Compared } from '@/components/CanvasFrame'
 import { THUMB, VariantStrip } from '@/components/VariantStrip'
@@ -313,7 +314,7 @@ export function LightStation() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
-      if (event.key === 'Escape' && !(target && (target.tagName === 'INPUT' || target.tagName === 'SELECT'))) useStore.getState().closeFix()
+      if (event.key === 'Escape' && !escapeTaken(event) && !(target && (target.tagName === 'INPUT' || target.tagName === 'SELECT'))) useStore.getState().closeFix()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
