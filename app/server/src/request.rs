@@ -836,7 +836,15 @@ pub fn clean_merge(given: &Value, models: &[Value], loras: Option<&[Value]>) -> 
             Some(weight) if (LORA_WEIGHT.0..=LORA_WEIGHT.1).contains(&weight) => weight,
             _ => return Err(format!("A LoRA's weight is from {} to {}.", py::g(LORA_WEIGHT.0), py::g(LORA_WEIGHT.1))),
         };
-        found.push(json!({"name": name, "weight": py::round_to(weight, 3)}));
+        let mut kept = json!({"name": name, "weight": py::round_to(weight, 3)});
+        match one.get("made") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(made)) if made.is_empty() => {}
+            // anima_blocks.CHOICES
+            Some(Value::String(made)) if ["2B", "2.9B"].contains(&made.as_str()) => kept["made"] = json!(made),
+            _ => return Err("A LoRA is made for Anima 2B or 2.9B.".into()),
+        }
+        found.push(kept);
     }
     let ratio = merge_share(given.get("ratio"), "The share", Some(0.5))?;
     let clip = merge_share(given.get("clip"), "The share of the text encoder", Some(0.0))?;

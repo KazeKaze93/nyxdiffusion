@@ -433,7 +433,7 @@ export const api = {
   /** The Merge station: the blocks of a checkpoint, a merge saved, a LoRA taken out (jobs). */
   mergeBlocks: (model: string) => get<{ blocks: string[] }>(`/merge/blocks?model=${encodeURIComponent(model)}`),
   /** What is known before a merge or an extraction is written: files, room, the name. */
-  mergeAbout: (models: string[], kind: 'checkpoints' | 'loras', name: string, folder: string) => post<MergeAbout>('/merge/about', { models, kind, name, folder }),
+  mergeAbout: (models: string[], kind: 'checkpoints' | 'loras', name: string, folder: string, loras: string[] = []) => post<MergeAbout>('/merge/about', { models, kind, name, folder, loras }),
   mergeSave: (merge: MergeRecipe, name: string, folder: string, precision: string) => post<{ job: Job; file: string }>('/merge/save', { merge, name, folder, precision }),
   mergeExtract: (tuned: string, base: string, rank: number, name: string, folder: string) =>
     post<{ job: Job; file: string }>('/merge/extract', { tuned, base, rank, name, folder }),

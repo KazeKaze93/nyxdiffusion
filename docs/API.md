@@ -74,13 +74,13 @@ flowchart LR
 
 ## Merge
 
-Where `options.merge.can`. A recipe (`nyxdiffusion/merging.py`): `{a, b, c, method, ratio, blocks, clip, loras}`; `method` `sum` (A·(1 − r) + B·r) or `difference` (A + (B − C)·r); `blocks` `{BASE, IN00…, M00, OUT00…: r}` in place of `ratio` for those blocks; `clip` the text encoder's share; `loras` `[{name, weight}]` baked in. `b` may be empty when there are LoRAs: they are baked into `a` alone.
+Where `options.merge.can`. A recipe (`nyxdiffusion/merging.py`): `{a, b, c, method, ratio, blocks, clip, loras}`; `method` `sum` (A·(1 − r) + B·r) or `difference` (A + (B − C)·r); `blocks` `{BASE, IN00…, M00, OUT00…: r}` in place of `ratio` for those blocks; `clip` the text encoder's share; `loras` `[{name, weight, made}]` baked in. `b` may be empty when there are LoRAs: they are baked into `a` alone. An Anima model can only be that `a`; `made` (`2B` or `2.9B`, may be left out) says which Anima a LoRA was made for.
 
 | Route | Body or query | What it does |
 |---|---|---|
 | `GET /merge/blocks` *server* | `model` | `{blocks}`: the blocks of a checkpoint's UNet that take shares of their own; `[]` for one merged as a whole |
-| `POST /merge/about` | `models`, `kind`, `name`, `folder` | What the file would be: each model's `size`, `precision` and, for a LoRA, its size by rank; the `folder` it goes to, the `folders` there are, the room (`free`) and whether the name is `taken` |
-| `POST /merge/save` | `merge`, `name`, `folder` (`NyxDiffusion`), `precision` (`fp16`, `bf16`, `fp32`; as the engine keeps it when not given) | A `merge_save` job: the checkpoint written to that folder of the checkpoints folder `a` is in, with `NAME.json` beside it and `sd_merge_recipe` in its header; `{job, file}`. 400 when a file of that name is there |
+| `POST /merge/about` | `models`, `kind`, `name`, `folder`, `loras` (names) | What the file would be: each model's `size`, `precision` and, for a LoRA, its size by rank; the `folder` it goes to, the `folders` there are, the room (`free`), whether the name is `taken`, and `words`: those of `loras` whose text encoder layers are not baked in (Anima) |
+| `POST /merge/save` | `merge`, `name`, `folder` (`NyxDiffusion`), `precision` (`fp16`, `bf16`, `fp32`; as the engine keeps it when not given) | A `merge_save` job: the checkpoint written to that folder of the models folder `a` is in, with `NAME.json` beside it and `sd_merge_recipe` in its header; `{job, file}`. 400 when a file of that name is there |
 | `POST /merge/extract` | `tuned`, `base`, `rank` (4 to 256, 32), `name`, `folder` (`NyxDiffusion`) | A `lora_extract` job: the difference as a LoRA with kohya's names, written to that folder of the LoRA folder beside `tuned`'s |
 
 A done job's `notes` say `{file, kind}`.

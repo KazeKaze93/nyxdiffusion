@@ -4593,10 +4593,29 @@ class ComfyHost(Host):
         path = folder_paths.get_full_path("checkpoints", name) if name in _files("checkpoints") else None
         return merging.blocks_of(path) if path else []
 
+    @staticmethod
+    def _merge_folder(name):
+        # type: (str) -> str
+        """The kind of folder a model to merge lies in: an Anima one is mostly loaded in parts."""
+        return "diffusion_models" if name not in _files("checkpoints") and name in _files("diffusion_models") else "checkpoints"
+
     def merge_source(self, name):
         import folder_paths
 
-        return (folder_paths.get_full_path("checkpoints", name) if name in _files("checkpoints") else None) or ""
+        kind = self._merge_folder(name)
+        return (folder_paths.get_full_path(kind, name) if name in _files(kind) else None) or ""
+
+    def merge_words(self, name, loras):
+        # type: (str, List[str]) -> List[str]
+        """Those of `loras` whose layers of the text encoder are left out of a bake into `name`: an
+        Anima model's text encoder is a file of its own, or stays as it is in the checkpoint."""
+        import folder_paths
+
+        if self.family(name) != "anima":
+            return []
+        files = _files("loras")
+        found = [(one, lora_names.file_of(one, files)) for one in loras]
+        return [one for one, file in found if file and merging.reads_words(folder_paths.get_full_path("loras", file) or "")]
 
     def merge_path(self, kind, name, near, folder=merging.SUBFOLDER):
         # type: (str, str, str, str) -> str
@@ -4610,13 +4629,15 @@ class ComfyHost(Host):
         def inside(path, folder):
             return os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(os.path.abspath(folder)) + os.sep)
 
+        beside = self._merge_folder(near) if near else "checkpoints"
+        kind = beside if kind == "checkpoints" else kind  # a model loaded in parts stays among those
         added = set(folder for _, folder in getattr(self, "_connected", set()))
         folders = [folder for folder in folder_paths.get_folder_paths(kind) if os.path.isdir(folder) and folder not in added]
-        source = folder_paths.get_full_path("checkpoints", near) if near else None
-        home = next((folder for folder in folder_paths.get_folder_paths("checkpoints") if source and inside(source, folder)), None)
+        source = folder_paths.get_full_path(beside, near) if near else None
+        home = next((folder for folder in folder_paths.get_folder_paths(beside) if source and inside(source, folder)), None)
         home = None if home in added else home
         chosen = None
-        if home and kind == "checkpoints":
+        if home and kind == beside:
             chosen = home
         elif home:
             parent = os.path.normcase(os.path.dirname(os.path.abspath(home)))
@@ -4649,7 +4670,14 @@ class ComfyHost(Host):
         two of different kinds (nyxdiffusion.mixing), before the others are loaded."""
         import folder_paths
 
+        if len(names) == 1 and self.family(names[0]) == "anima":
+            kept = merging.about_file(self.merge_source(names[0]))["precision"]
+            if kept not in merging.PLAIN:
+                raise RuntimeError("LoRAs are baked into a model kept in bf16, fp16 or fp32. %s is packed smaller (%s): take the full file of the same model." % (names[0], kept or os.path.splitext(names[0])[1].lstrip(".") or "?"))
+            return
         for name in names:
+            if self.family(name) == "anima":
+                raise RuntimeError("Two Anima models cannot be mixed yet, nor a LoRA extracted from them: LoRAs can be baked into one.")
             if self.family(name):
                 raise RuntimeError("Merging works with A1111-family checkpoints (SD 1.5, SDXL and the like), not with %s." % name)
         paths = [folder_paths.get_full_path("checkpoints", name) or name for name in names]
@@ -4693,7 +4721,14 @@ class ComfyHost(Host):
                     clip.add_patches({key: patch}, share, 1.0)
                     if key in words[1]:
                         clip.add_patches({key: words[1][key]}, -share, 1.0)
-        if recipe["loras"]:
+        if recipe["loras"] and self.family(recipe["a"]) == "anima":
+            for one in recipe["loras"]:
+                before = sum(map(len, merged.patches.values()))
+                # The words' encoder is no part of what is saved, so the pictures before it are made without it too.
+                merged = self._with_loras(merged, None, [(one["name"], one["weight"])], {one["name"].lower(): one.get("made", "")})[0]
+                if one["weight"] and sum(map(len, merged.patches.values())) == before:
+                    raise RuntimeError("The LoRA %s has no layer of this model: baked in, it would change nothing." % one["name"])
+        elif recipe["loras"]:
             merged, clip = self._with_loras(merged, clip, [(one["name"], one["weight"]) for one in recipe["loras"]])
         return merged, clip
 
@@ -4714,6 +4749,12 @@ class ComfyHost(Host):
                 self._merge = None
             meta = merging.metadata(recipe)
             extra = {}
+            rest = {}  # type: Dict[str, Any]
+            if self.family(recipe["a"]):  # loaded in parts: the drawing model is saved, all else of its file as it is
+                clip = vae = None
+                source = comfy.utils.load_torch_file(self.merge_source(recipe["a"]), safe_load=True)
+                rest = dict((key, source[key]) for key in merging.beside_drawing(source))
+                del source
             # As ComfyUI's CheckpointSave keeps them: what kind of prediction the model makes.
             sampling_of = model.get_model_object("model_sampling")
             if model.model.model_type == comfy.model_base.ModelType.V_PREDICTION:
@@ -4731,9 +4772,9 @@ class ComfyHost(Host):
             # ComfyUI writes the numbers as they are in memory: turned into the precision asked for
             # on the way to the file.
             written = comfy.utils.save_torch_file
-            comfy.utils.save_torch_file = lambda tensors, *rest, **more: written(merging.in_precision(tensors, precision), *rest, **more)
+            comfy.utils.save_torch_file = lambda tensors, *others, **more: written(dict(merging.in_precision(tensors, precision), **rest), *others, **more)
             try:
-                comfy.sd.save_checkpoint(part, model, merging.mixed_encoder(clip) if clip is not None else None, vae, metadata=meta, extra_keys=extra)
+                comfy.sd.save_checkpoint(part, merging.as_drawn(model, precision), merging.mixed_encoder(clip, precision) if clip is not None else None, vae, metadata=meta, extra_keys=extra)
                 merging.put(part, path)
             finally:
                 comfy.utils.save_torch_file = written
