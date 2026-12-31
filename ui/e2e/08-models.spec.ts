@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { choose, goTo, notice, open, settled, unfold } from './helpers'
+import { choose, goTo, notice, open, settled, unfold, withTheModelInUse } from './helpers'
 
 // The models shelf, LoRA chips, the model part of the form and the LoRA axis. The
 // fake host is given a folder of header-only models by serve.mjs: checkpoints fake-a and fake-b
@@ -202,6 +202,7 @@ test('chips: put in from the shelf, typed tags, the popover, over the steps, a m
 })
 
 test('the model part: its own settings with Undo, going on with a second model, mixing one in', async ({ page, request }) => {
+  await withTheModelInUse(request)
   await note(request, 'checkpoints', 'fake-b.safetensors', { defaults: { steps: 30, cfg: 6 } })
   await compose(page)
   await panel(page).getByLabel('Prompt', { exact: true }).fill('a lighthouse at dusk')

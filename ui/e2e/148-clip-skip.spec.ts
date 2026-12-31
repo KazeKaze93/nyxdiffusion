@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
 
-import { goTo, open, settled } from './helpers'
+import { goTo, open, withTheModelInUse } from './helpers'
 
 /* Clip skip is a matter of the encoders of SD 1.5, SD 2 and SDXL: with another model it is neither shown nor sent. */
 
-test.beforeEach(({ request }) => settled(request))
+test.beforeEach(({ request }) => withTheModelInUse(request))
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
 for (const family of ['', 'anima']) {

@@ -34,7 +34,8 @@ test('a sheet made elsewhere keeps the tile under the pointer where it was, and 
   await page.keyboard.press('Enter')
   const note = page.getByRole('button', { name: 'New pictures above ↑' })
   await expect(note).toBeVisible({ timeout: 20_000 })
-  const after = (await page.getByRole('button', { name: label }).boundingBox())!
+  // In its own batch: with a seed kept in the form both have it.
+  const after = (await list(page).locator('section').filter({ hasText: 'a quiet harbour at dawn' }).first().getByRole('button', { name: label }).boundingBox())!
   expect(Math.abs(after.y - box.y)).toBeLessThan(2)
   await note.click()
   await expect(note).toBeHidden()

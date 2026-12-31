@@ -77,10 +77,29 @@ test('with the steps off the tile only says how far it is', async ({ page, reque
   await results(page)
   const seen: number[] = []
   page.on('response', (answer) => answer.url().includes('/live?') && seen.push(answer.status()))
+  // A picture is made in a moment here, and the look at the page may fall between two: the first answer that tells of one
+  // is given until it was seen.
+  let held: Record<string, unknown> | null = null
+  let hold = true
+  await page.route('**/live?*', async (route) => {
+    const response = await route.fetch()
+    const told = await response.json()
+    if (told.job) held ??= told
+    await route.fulfill({ response, json: hold && held ? held : told })
+  })
+  // The jobs too: with none running nothing is asked.
+  let jobs: { jobs: { state: string }[] } | null = null
+  await page.route('**/nyxdiffusion/jobs', async (route) => {
+    const response = await route.fetch()
+    const told = await response.json()
+    if (told.jobs.some((job: { state: string }) => job.state === 'running')) jobs ??= told
+    await route.fulfill({ response, json: hold && jobs ? jobs : told })
+  })
   await generate(page, 'nothing shown', 3)
   await expect(list(page).getByRole('button', { name: 'Skip this one' })).toBeVisible()
   await expect(list(page).getByText(/^[1-3] of 3/)).toBeVisible()
   expect(await frames(page).count()).toBe(0)
+  hold = false
   await settled(request)
   // Nothing is asked for when nothing is made.
   await page.waitForTimeout(800)
