@@ -420,7 +420,7 @@ function SeedOf() {
       label={t('Seed')}
       describe={{ name: t('Seed'), value: String(value), entry }}
       aside={!share && (
-        <button type="button" aria-expanded={open} onClick={() => useVariation.setState({ open: !open })} title={t('Variation seed and its strength: the same picture, a little different')} className={cn(QUIET_LINK, 'rounded')}>
+        <button type="button" aria-expanded={open} onClick={() => useVariation.setState({ open: !open })} title={t('Variation seed and its strength: the same picture, a little different')} className={cn(QUIET_LINK, 'mr-7 rounded')}>
           {t('Variation')}</button>
       )}
     >

@@ -103,6 +103,9 @@ test('[GEN-235] the variation seed is found beside the seed; opening it changes 
   await page.getByRole('button', { name: /^Generation settings/ }).first().click()
   const second = page.getByLabel('Variation seed', { exact: true })
   const strength = page.getByRole('spinbutton', { name: 'Variation strength (empty: none)' })
+  // The pin of the field lies beside the word, not on it.
+  const [word, pin] = [await page.getByRole('button', { name: 'Variation', exact: true }).boundingBox(), await page.getByRole('button', { name: 'Pin: Seed' }).boundingBox()]
+  expect(word!.x + word!.width).toBeLessThanOrEqual(pin!.x)
   await page.getByRole('button', { name: 'Variation', exact: true }).click()
   await expect(strength).toHaveValue('')
   const sent = async (from: typeof second) => {
