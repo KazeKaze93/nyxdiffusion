@@ -221,6 +221,9 @@ told(xl(), "a cat, longone")
 told(xl(), "a cat, embedding:sub\\longone.")
 told(xl(), "a cat, oldkind, embedding:oldkind, embedding:gone")
 told(sd(), "a cat, (oldkind:1.2), blurfix")
+for clip in (xl(), sd()):
+    parts = [[extra.get(prompt_syntax.AND_KEY) for _, extra in prompt_syntax.encode(clip, "a cat AND sun:0.5", 10, composed=composed)] for composed in (True, False)]
+    print("PARTS", parts, len(clip.seen))
 
 # AND, through ComfyUI's own sampling on a small UNet: one step of euler from the first level to 0 gives what the
 # guidance made of the parts.
@@ -322,6 +325,10 @@ class CoreTest(unittest.TestCase):
     def test_and_goes_towards_each_part_by_its_weight(self):
         """[GEN-189] negative + CFG x the sum of weight x (part - negative), as in AUTOMATIC1111."""
         self.assertIn("AND " + " ".join(["1"] * 7), self.done.stdout.splitlines(), self.done.stderr[-2000:])
+
+    def test_the_words_of_an_sdxl_are_parted_at_and(self):
+        """[GEN-229] On SDXL and SD 1.5 AND parts the prompt, each part encoded alone with its weight; in the negative it is a word."""
+        self.assertEqual([line for line in self.done.stdout.splitlines() if line.startswith("PARTS")], ["PARTS [[(0, 1.0), (1, 0.5)], [None]] 3"] * 2, self.done.stderr[-2000:])
 
     def test_the_second_pass_of_hires_fix_has_steps_of_its_own(self):
         """[GEN-204] It went on the last text of the first pass: [a|b] stood still and [a:b:1.5] never changed."""

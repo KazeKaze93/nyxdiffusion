@@ -244,6 +244,10 @@ class Taken(unittest.TestCase):
             self.assertEqual((answer["request"]["prompt"], answer["read"]), (words, True), label)
             with Image.open(self.works.library.path(answer["picture"]["id"])) as kept:
                 self.assertTrue(kept.info["parameters"].startswith("a harbour" if label == "fooocus line" else words), label)
+        # The noise and the variation of an A1111 picture come in with it.
+        data = made.png({"parameters": made.a1111("Variation seed: 99, Variation seed strength: 0.2, RNG: CPU, ENSD: 31337")})
+        request = self.works.answer_import(data, "x.png")[1]["request"]
+        self.assertEqual((request["sampling"], request["variation"], request["subseed"]), ({"a1111noise": {"source": "CPU", "ensd": 31337}}, 0.2, 99))
 
     def test_a_request_with_a_variation(self):
         clean = self.works.clean
