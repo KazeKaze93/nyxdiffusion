@@ -4,13 +4,13 @@ Everything is under `/nyxdiffusion` on the app's server, `http://127.0.0.1:8190/
 
 - A `GET` takes its values from the query, a `POST` from a JSON body, unless the table says the body is a file.
 - JSON answers are sent with `Cache-Control: no-store`. An error is `{"error": "..."}` with a 4xx status, in words meant for the user.
-- The server listens on 127.0.0.1 only and answers only this computer's own page: a request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` (a DNS name pointed at this computer by another site), or whose `Origin` is another page's, gets 403. The engine behind it answers only requests carrying the key the server got for this run (`x-nyxd-worker-key`, from `NYXD_WORKER_KEY`), so a page cannot go round the server to the engine's port. There is no access from other computers.
+- The server listens on 127.0.0.1 only and answers only this computer's own page: a request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` (a DNS name pointed at this computer by another site), or whose `Origin` is another page's, gets 403, and so does one the browser itself calls another site's (`Sec-Fetch-Site`), pictures included: only the page opened in a window and the files of an add-on's station may be asked for from elsewhere. The engine behind it answers only requests carrying the key the server got for this run (`x-nyxd-worker-key`, from `NYXD_WORKER_KEY`), so a page cannot go round the server to the engine's port. There is no access from other computers.
 
 The routes keep the names of the code: a sheet is a batch, a card a style, a reference card a reference image, a guide a ControlNet unit, to finish is Hires fix. The whole list is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```mermaid
 flowchart LR
-  page["The page, or a program<br/>on this computer"] --> check{"Host and Origin<br/>of this computer?"}
+  page["The page, or a program<br/>on this computer"] --> check{"Host, Origin and site<br/>of this computer?"}
   check -- "no" --> refused["403"]
   check -- "yes" --> server["Server (Rust)"]
   server -- "routes marked server" --> own["answered at once:<br/>library, models, recipes,<br/>settings, export"]
@@ -306,7 +306,7 @@ Comic pages of Letter (`/nyxdiffusion/letter/page/...`) are the tool's own route
 - `GET comic/export` with any `as` *server*: the header `x-nyxd-left-out`, `1,4`, tells the pages whose picture is without letters that no font here has; `page/export` keeps them as `left_out`.
 - `GET comic/export?project=&as=print` *server*: the comic as an RGB PDF for a printer, each page with its `BleedBox` and `TrimBox`, an sRGB profile and JPEG pictures of quality 95 with full colour. Every page needs the same print size, `page.print` of its edit file: `{"trim": [mm, mm], "bleed": mm, "dpi": n}`; otherwise 400 names the pages. The header `x-nyxd-small`, `1:187,4:210`, tells the pages whose smallest picture comes to fewer dots an inch, and how many. `page/export` keeps `page.print`, and `print_dpi` beside it.
 - `GET /letter/font?name=` *server* gives a font's file by the name Letter's list gives it (`fonts.rs` names fonts as FreeType does for Pillow).
-- `page/specs` and `page/import` name a path on the engine's machine and are answered only from that machine.
+- `POST page/specs` (`folder`) and `page/import` name a path on the engine's machine and are answered only from that machine.
 - `GET /letter/kept?id=` and `POST /letter/kept` (`id`, `at`, `kept`, `mine`) *server*: what is lettered on a picture of the library, in `<id>.letter.json` beside it. `kept: null` takes it away; the newer `at` (ms) stays. `mine`: the `at` of every copy this window read or sent; when another one is there it stays, and the answer is 409. `damaged` in the answer: what is in the file cannot be read (503 when another program holds it); the next save puts it aside as `<id>.letter-damaged.json`.
 - `POST /letter/comic/rename` (`project`, `name`), `copy` (`project`), `bin` (`project`), `unbin` (`undo`) and `tidy` (`project`) *server* change a comic as a whole; the answer's `project` is its name now. `bin` moves it to the Recycle Bin and answers with `undo` for `unbin`; the last five can be brought back until the program ends. `tidy` takes away the comic called `comic` when nothing is on its pages. A name taken is 409.
 - `POST /letter/page/keep` (`session`, `name`) is NyxDiffusion's own: the page becomes a new picture of its own, a sheet of one, picked and done.

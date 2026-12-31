@@ -90,7 +90,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | Models | SD 1.5 and SDXL checkpoints; also Anima, Z-Image, FLUX.1 (dev, schnell, Krea dev), Chroma, FLUX.2 klein 4B and 9B, FLUX.3 klein, Qwen-Image (the first and 2512), Qwen-Image 2.1, Krea 2, MiniMax H3 Image, MOSS-Image, ERNIE-Image (Turbo and the base), Ideogram 4 and 4.6 and Ming-Image, as `.safetensors` or as quantized `.gguf` files (the GGUF loader is installed from the form), see [Models](#models) |
 | Python | Not needed beforehand. The app installs its own Python 3.12, with every package at a tested version, on the first start |
 | Node.js | Not needed. The page is shipped built |
-| Optional | Detector models (YOLO) in the `ultralytics` folders of the models, for the detailers of Hires fix. The text tool's detector models, without which it finds text by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |
+| Optional | Detector models (YOLO) in the `ultralytics` folders of the models, for the detailers of Hires fix. Such a file is read as a model only: one with anything more in it is refused. The text tool's detector models, without which it finds text by looks alone. A WD tagger on disk, for reading tags off a picture and for checking regions |
 
 ## Install
 

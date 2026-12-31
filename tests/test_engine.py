@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
 
@@ -69,6 +70,26 @@ class EngineTest(unittest.TestCase):
         if "No module named 'ultralytics'" in done.stderr:
             self.skipTest("no ultralytics in this Python")
         self.assertEqual(done.stdout.split()[-3:], ["False", "False", "False"], done.stderr[-800:])
+
+    def test_a_detector_file_runs_nothing(self):
+        """[SAFE-033] Code in a detector file was run as the file was loaded."""
+        with tempfile.TemporaryDirectory() as folder:
+            mark, bad, good = (os.path.join(folder, name) for name in ("ran", "bad_face.pt", "good_face.pt"))
+            code = ("import os, sys; sys.path.insert(0, %r); from nyxdiffusion import detail\n"
+                    "import torch\nfrom PIL import Image\nfrom ultralytics import YOLO\n"
+                    "class Mark:\n    def __reduce__(self): return (open, (%r, 'w'))\n"
+                    "torch.save({'model': Mark()}, %r)\n"
+                    "whole = YOLO('yolov8n.yaml'); whole.ckpt = {}; whole.save(%r)\n"
+                    "picture = Image.new('RGB', (64, 64))\n"
+                    "try: detail.find(picture, %r, 0.3)\nexcept RuntimeError as error: print('SAID', error)\n"
+                    "print('FOUND', detail.find(picture, %r, 0.9))"
+                    % (os.path.dirname(os.path.dirname(os.path.abspath(__file__))), mark, bad, good, bad, good))
+            done = subprocess.run([sys.executable, "-c", code], env=dict(os.environ, YOLO_CONFIG_DIR=folder), capture_output=True, text=True, timeout=300)
+            if "No module named 'ultralytics'" in done.stderr or "No module named 'torch'" in done.stderr:
+                self.skipTest("no ultralytics in this Python")
+            self.assertFalse(os.path.exists(mark), "the code in the file ran")
+            self.assertIn("SAID The detector bad_face.pt was not loaded", done.stdout, done.stderr[-800:])
+            self.assertIn("FOUND []", done.stdout, done.stderr[-800:])
 
     def test_search_path(self):
         # The core first, then the repository; the folder of engine.py itself is taken out,

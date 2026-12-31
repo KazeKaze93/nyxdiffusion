@@ -588,7 +588,7 @@ pub fn probed(said: &str) -> Probed {
 
 /// What ffmpeg reads of the film at `path` (nothing for a film it cannot read).
 pub fn probe(ffmpeg: &Path, path: &Path) -> Probed {
-    match crate::film::finished(crate::film::quiet(&mut Command::new(ffmpeg)).args(["-hide_banner", "-i"]).arg(path).stdin(Stdio::null())) {
+    match crate::film::finished(crate::film::quiet(&mut Command::new(ffmpeg)).arg("-hide_banner").args(crate::film::FROM_OUTSIDE).arg("-i").arg(path).stdin(Stdio::null())) {
         Ok(done) => probed(&String::from_utf8_lossy(&done.stderr)),
         Err(_) => Probed { seconds: None, sound: false },
     }

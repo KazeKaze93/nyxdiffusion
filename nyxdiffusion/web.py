@@ -6326,7 +6326,7 @@ def lettering_routes(lettering, works):
         ("POST", "/letter/page/place", "json", lettering.answer_page_place),
         ("POST", "/letter/page/export", "json", export),
         ("POST", "/letter/page/load", "json", lambda body: comic_pages.load(lettering, body or {}, pages_root)),
-        ("GET", "/letter/page/specs", "json", here_only(lambda query: lettering.answer_page_specs(query.get("folder", "")))),
+        ("POST", "/letter/page/specs", "json", here_only(lambda body: lettering.answer_page_specs(body.get("folder", "")))),
         ("POST", "/letter/page/import", "json", here_only(lettering.answer_page_import)),
         ("POST", "/letter/page/open", "json", lambda body: lettering.answer_page_open(dict(body, path=of_now(body.get("path"))), folders())),
         ("POST", "/letter/page/keep", "json", lambda body: works.answer_keep_page(body, lettering.result_image)),
