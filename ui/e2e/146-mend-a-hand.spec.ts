@@ -8,9 +8,10 @@ import { clearTray, goTo, makeSheet, open, sheets } from './helpers'
 const HAND = /hand, five fingers, one thumb and four fingers, detailed hand, a \w+/
 
 /** The Fix station with a picture whose middle is a hand, as a detector would say it. */
-async function withHand(page: Page, request: APIRequestContext, tool: string, fits = '', finds = ['hand'], made = 'a woman waving in a street', family = '') {
+async function withHand(page: Page, request: APIRequestContext, tool: string, fits = '', finds = ['hand'], made = 'a woman waving in a street', family = '', size = { width: 832, height: 1216 }) {
   await clearTray(request)
-  await makeSheet(request, made, 1)
+  // The size is given: the form keeps that of the file before, and how much of the hand the stroke covers goes by it.
+  await makeSheet(request, made, 1, size)
   const picture = (await sheets(request))[0].pictures[0] as unknown as { id: string; width: number; height: number; params: { steps: number } }
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
   await page.route('**/nyxdiffusion/options', async (route) => {
@@ -118,6 +119,22 @@ test('[FIX-082] a hand painted for the most part is made whole too, with its roo
   await page.mouse.up()
   await expect(page.locator('[data-spot-hint]')).toBeVisible()
   await expect(whole).toHaveCount(0)
+})
+
+test('[FIX-083] a hand whose stroke leaves gaps stays a hand once the whole of it is painted', async ({ page, request }) => {
+  // In a wide picture the stroke over the whole hand covers 88 % of it, and less than half of the paint is on the hand itself.
+  await withHand(page, request, 'Inpaint', '', ['hand'], 'a woman waving in a street', '', { width: 1344, height: 768 })
+  const asked: { strokes: unknown[]; hand?: boolean }[] = []
+  page.on('request', (one) => one.url().endsWith('/fix/repaint') && asked.push(one.postDataJSON()))
+  await stroke(page)
+  const hint = page.locator('[data-spot-hint]')
+  await expect(hint.getByRole('switch', { name: 'Whole hand' })).toBeChecked()
+  await page.waitForTimeout(800) // the spot is measured anew with the hand painted
+  await expect(hint.getByRole('switch', { name: 'Whole hand' })).toBeChecked()
+  await expect(hint.getByRole('switch', { name: 'More around the hand' })).toBeChecked()
+  await page.getByRole('button', { name: /^Inpaint · \d+ variants?$/ }).click()
+  await expect.poll(() => asked.length).toBe(1)
+  expect([asked[0].strokes.length, asked[0].hand]).toEqual([2, true])
 })
 
 test('[FIX-067] Anatomy: a hand painted over is mended with the words of a hand or the user’s, and erased only when asked', async ({ page, request }) => {

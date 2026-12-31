@@ -37,7 +37,7 @@ export function forHand(made: string): { words: string; left: string[] } {
 /** A checkpoint that draws a hand again with the fingers it had: tried on Anima at every strength and wording. */
 export const keepsHand = (options: Options | null, model: string) => options?.modelDefaults?.[model || options.model]?.family === 'anima'
 
-/** More of a face than this is the whole of it. */
+/** More of a hand or a face than this, and it is painted over as a thing of its own. */
 const MOST_OF_IT = 0.6
 /** More than this of a hand and the spare room around it, and there is nothing to add: the corners of a stroke are round. */
 const ALL_OF_IT = 0.9
@@ -126,8 +126,9 @@ async function under(size: { width: number; height: number }, strokes: Stroke[],
     const [xs, ys, half] = [place.stroke.points.map(([x]) => x), place.stroke.points.map(([, y]) => y), place.stroke.width / 2]
     const [left, top, right, bottom] = [Math.min(...xs) - half, Math.min(...ys) - half, Math.max(...xs) + half, Math.max(...ys) + half].map((side, index) => Math.min(index % 2 ? small.height : small.width, Math.max(0, Math.round(side * scale))))
     const roomy = counted(left, top, right, bottom)
-    // A thing painted over whole is what the spot lies on, though more than half of the spot may be the room around it.
-    const on = (share >= ALL_OF_IT ? roomy : inside) / all
+    // A thing painted over is what the spot lies on, though more than half of the spot may be the room around it. The
+    // stroke over a whole hand leaves gaps in a small or a narrow one: it does not have to be covered to the last bit.
+    const on = (share >= MOST_OF_IT ? roomy : inside) / all
     // An eye or a mouth is a thing of its own: only a face painted over is one.
     if (on < ON_IT || (place.what === 'face' && share < MOST_OF_IT) || (best && best.on >= on)) continue
     best = { what: place.what, part: roomy / Math.max(1, (right - left) * (bottom - top)) < ALL_OF_IT, stroke: place.stroke, on }
