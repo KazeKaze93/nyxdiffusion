@@ -4,7 +4,7 @@
 //! GET /hf/model, POST /hf/download. Asked only when the page asks.
 //!
 //! - The token is optional: from the environment (HF_TOKEN), else the data folder's
-//!   hf-token.json. Only its last four characters are ever shown. It goes only to the Hub's own
+//!   hf-token.json, closed by the system's own store (vault.rs). Only its last four characters are ever shown. It goes only to the Hub's own
 //!   host, never to the file store a download is redirected to (its addresses are signed), nor to
 //!   another address set in the Hub's place (civitai::key_for).
 //! - A gated repository lists its files to anyone but gives them only with a token whose owner
@@ -92,7 +92,7 @@ pub fn shown(data: &Path) -> Value {
 
 /// POST /hf/key: keep a token, an empty one takes it away.
 pub fn answer_key_set(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
-    civitai::set_key(environment(), data, &data.join(KEY_FILE), body, key_form(), "That does not look like a Hugging Face token: it starts with hf_.")
+    civitai::set_key(environment(), &data.join(KEY_FILE), body, key_form(), "That does not look like a Hugging Face token: it starts with hf_.")
 }
 
 fn key_form() -> &'static Regex {

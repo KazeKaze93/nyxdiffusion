@@ -1070,6 +1070,7 @@
  "The image is too large.",
  "The index finger straight, the rest curled.",
  "The jitter, tilt, spacing and roughness set by hand.",
+ "The kept password of the proxy {0} could not be read, so {1} cannot be reached. Type the password in again in Settings › Connection.",
  "The key was not checked: it goes only to Civitai, and another address is set.",
  "The larger text detector (PP-OCR server): slower, finds small and slanted lines too.",
  "The last portion of steps uses only the prompt, skipping the negative prompt, so each costs half as much.",

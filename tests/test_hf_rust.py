@@ -156,15 +156,44 @@ class HubTest(CivitaiRig):
         for wrong in ["abc", "hf_short", "hf_" + "a" * 7, "xx_" + "a" * 20, "hf_" + "a b" * 5, "hf_" + "a" * 201]:
             self.assertEqual(self.ask("POST", "/hf/key", {"key": wrong}),
                              (400, {"error": "That does not look like a Hugging Face token: it starts with hf_."}), wrong)
-        self.assertEqual(self.ask("POST", "/hf/key", {"key": "  %s  " % TOKEN}), (200, {"set": True, "from": "file", "end": TOKEN[-4:]}))
+        status, kept = self.ask("POST", "/hf/key", {"key": "  %s  " % TOKEN})
+        plain = kept.pop("plain", False)
+        self.assertEqual((status, kept), (200, {"set": True, "from": "file", "end": TOKEN[-4:]}))
         with open(os.path.join(self.server_folder, "hf-token.json"), encoding="utf-8") as handle:
-            self.assertEqual(json.load(handle), {"key": TOKEN})
+            text = handle.read()
+        # [SAFE-039] Closed by the system; as plain text only where it has no store, and that is said.
+        self.assertEqual(TOKEN in text, plain, text)
+        self.assertFalse(plain and os.name == "nt", text)
         self.assertEqual(self.ask("POST", "/hf/key", {"key": ""}), (200, {"set": False, "from": "", "end": ""}))
         self.assertFalse(os.path.exists(os.path.join(self.server_folder, "hf-token.json")))
         self.assertEqual(self.ask("POST", "/hf/key", {}), (200, {"set": False, "from": "", "end": ""}), "nothing to take away")
         port = self.serve({"HF_TOKEN": TOKEN})
         self.assertEqual(self.ask("GET", "/hf/key", port=port), (200, {"set": True, "from": "environment", "end": TOKEN[-4:]}))
         self.assertEqual([path for _method, path, *_rest in Stand.seen], ["/api/whoami-v2"], "only whose the token is, and only of one of the right form")
+
+    def test_a_token_of_an_older_version_is_taken_over_at_the_start(self):
+        """[SAFE-039] And one that cannot be read here is named to the page, the environment's works past it."""
+        path = os.path.join(self.server_folder, "hf-token.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write('{"key": "%s"}' % TOKEN)
+        port = self.serve({})
+        self.assertEqual(self.ask("GET", "/hf/key", port=port)[1]["end"], TOKEN[-4:])
+        if os.name == "nt":
+            until = time.time() + 10
+            while time.time() < until and TOKEN in open(path, encoding="utf-8").read():
+                time.sleep(0.05)
+            self.assertNotIn(TOKEN, open(path, encoding="utf-8").read())
+            self.assertEqual(self.ask("GET", "/hf/key", port=port), (200, {"set": True, "from": "file", "end": TOKEN[-4:]}))
+        self.assertEqual(self.ask("GET", "/keys/lost", port=port), (200, {"lost": []}))
+        # [SAFE-041] Sealed for somebody else.
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write('{"sealed": "AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAA"}')
+        self.assertEqual(self.ask("GET", "/hf/key", port=port), (200, {"set": False, "from": "", "end": "", "lost": True}))
+        self.assertEqual(self.ask("GET", "/keys/lost", port=port), (200, {"lost": ["huggingface"]}))
+        told = self.serve({"HF_TOKEN": TOKEN})
+        self.assertEqual(self.ask("GET", "/hf/key", port=told), (200, {"set": True, "from": "environment", "end": TOKEN[-4:], "lost": True}))
+        self.assertEqual(self.ask("GET", "/keys/lost", port=told), (200, {"lost": []}))
+        self.assertEqual(self.ask("POST", "/hf/key", {"key": ""}, port=port), (200, {"set": False, "from": "", "end": ""}))
 
     def test_a_token_the_hub_refuses_is_not_kept(self):
         """[MODEL-022] As a Civitai key."""

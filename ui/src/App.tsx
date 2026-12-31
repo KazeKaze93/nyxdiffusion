@@ -56,6 +56,7 @@ import { choosePictures, windowOpen } from './lib/openPictures'
 import { sayLibraryMoved } from './lib/libraryPlace'
 import { lookRestored } from './lib/restored'
 import { followSaves } from './lib/saving'
+import { sayLostKeys } from './lib/lostKeys'
 import { sayWhatIsNew } from './lib/releaseNotes'
 import { followUpdate } from './lib/update'
 import { followTour } from './lib/tour'
@@ -94,6 +95,7 @@ export default function App() {
     followEnded()
     readWatching()
     sayLibraryMoved()
+    sayLostKeys()
     const [saves, tour, news, update] = [followSaves(), followTour(), sayWhatIsNew(), followUpdate()]
     return () => {
       saves()

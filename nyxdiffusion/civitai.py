@@ -70,7 +70,8 @@ def _file_kind(given, own):
 # ------------------------------------------------------------ the key
 
 class Key(object):
-    """The API key: from a file in the data folder, else from the environment."""
+    """The API key: from a file in the data folder, else from the environment. The app's server keeps
+    its own closed by the system (app/server/src/vault.rs): such a file is as one without a key here."""
 
     def __init__(self, path):
         # type: (str) -> None

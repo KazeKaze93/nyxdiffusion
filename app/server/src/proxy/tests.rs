@@ -176,6 +176,10 @@ fn net_003_the_password_is_kept_and_never_shown() {
     assert_eq!((status, &said["address"], &said["name"], &said["password"]), (200, &json!("http://proxy.example:8080"), &json!("me"), &json!(true)));
     assert!(!said.to_string().contains("secret"));
     assert_eq!(way(), Way::Through("http://me:top%40secret@proxy.example:8080".into(), "".into()));
+    // [SAFE-039] Not as plain text, where there is a store.
+    let stored = crate::vault::tests::has_store();
+    let file = std::fs::read_to_string(data.join(FILE)).unwrap();
+    assert_eq!((file.contains("secret"), said["plain"] == true), (!stored, !stored), "{file}");
     // Read again at the next start.
     *kept().write().unwrap() = Kept::default();
     open(&data);
@@ -196,6 +200,65 @@ fn net_003_the_password_is_kept_and_never_shown() {
         open(&data);
         assert_eq!(shown()["mode"], "system", "{broken}");
     }
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[test]
+fn safe_039_the_password_of_an_older_version_is_taken_over() {
+    let _turn = alone();
+    let data = folder("older");
+    // A space at its end is a part of it.
+    std::fs::write(data.join(FILE), r#"{"mode":"own","address":"http://proxy.example:8080","name":"me","password":"made up "}"#).unwrap();
+    open(&data);
+    let stored = crate::vault::tests::has_store();
+    let file = std::fs::read_to_string(data.join(FILE)).unwrap();
+    assert_eq!(file.contains("made up"), !stored, "{file}");
+    assert_eq!(way(), Way::Through("http://me:made%20up%20@proxy.example:8080".into(), "".into()));
+    assert_eq!((&shown()["password"], &shown()["lost"]), (&json!(true), &json!(false)));
+    set(&data, json!({"mode": "system", "address": ""}));
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[test]
+fn safe_041_a_password_that_cannot_be_opened_is_asked_for_again() {
+    let _turn = alone();
+    if !crate::vault::tests::has_store() {
+        return;
+    }
+    let data = folder("lost");
+    let own = json!({"mode": "own", "address": "http://proxy.example:8080", "name": "me", "password": "made-up"});
+    set(&data, own.clone());
+    let state = |lost: bool| {
+        let said = shown();
+        assert_eq!((&said["address"], &said["name"], &said["password"], &said["lost"]), (&json!("http://proxy.example:8080"), &json!("me"), &json!(!lost), &json!(lost)));
+    };
+    {
+        let _none = crate::vault::tests::NoStore::now();
+        open(&data);
+        state(true);
+        assert!(Failed { place: "proxy.example:8080".into(), why: Why::Locked(true) }.said("Civitai").contains("Type the password in again"));
+        // Switched off and on, or saved without a word on it: it waits for its store.
+        set(&data, json!({"mode": "off"}));
+        state(true);
+        set(&data, json!({"mode": "own", "address": "http://proxy.example:8080", "name": "me"}));
+        state(true);
+    }
+    state(false);
+    assert_eq!(way(), Way::Through("http://me:made-up@proxy.example:8080".into(), "".into()));
+    // Put under another address by hand, it does not open; and a password given makes it good.
+    let file = std::fs::read_to_string(data.join(FILE)).unwrap();
+    std::fs::write(data.join(FILE), file.replace("proxy.example", "other.example")).unwrap();
+    open(&data);
+    assert_eq!((&shown()["lost"], way()), (&json!(true), Way::Through("http://me:@other.example:8080".into(), "".into())));
+    set(&data, own);
+    state(false);
+    // A file that cannot be read at all is said too, and is gone once something is chosen.
+    std::fs::write(data.join(FILE), "{").unwrap();
+    open(&data);
+    assert_eq!((&shown()["mode"], &shown()["lost"]), (&json!("system"), &json!(true)));
+    set(&data, json!({"mode": "system"}));
+    assert_eq!(shown()["lost"], json!(false));
+    set(&data, json!({"mode": "system", "address": ""}));
     let _ = std::fs::remove_dir_all(&data);
 }
 

@@ -509,6 +509,12 @@ test('[NET-009] a first install that cannot reach the web asks for the proxy the
   await expect(card).toBeVisible()
 })
 
+test('[SAFE-041] the start asks for a proxy password that can no longer be read', async ({ page }) => {
+  await withShell(page, { failed: STOPPED, lines: NO_WAY, proxy: { ...PROXY, mode: 'own', address: 'http://proxy.example:1', name: 'me', lost: true } })
+  await page.goto(SPLASH + '#failed')
+  await expect(page.getByLabel('Password')).toHaveAttribute('placeholder', 'Type the password in again')
+})
+
 test('[NET-009] a password kept is not shown, stays unless typed over, and one can go without a proxy', async ({ page }) => {
   await withShell(page, { failed: STOPPED, lines: NO_WAY, proxy: { ...PROXY, mode: 'own', address: 'http://dead.example:1', name: 'me', password: true } })
   await page.goto(SPLASH + '#failed')

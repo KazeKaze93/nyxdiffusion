@@ -1884,6 +1884,10 @@ export interface ProxyState {
   address: string
   name: string
   password: boolean
+  /** The password lies in the data folder as plain text: the system has no store for it, or did not take it. */
+  plain?: boolean
+  /** What was kept cannot be read here. */
+  lost?: boolean
   system: { address: string; from: '' | 'windows' | 'environment'; script: boolean }
 }
 
@@ -1891,6 +1895,9 @@ export interface CivitaiKey {
   set: boolean
   from: '' | 'file' | 'environment'
   end: string
+  /** As of the proxy's password. */
+  plain?: boolean
+  lost?: boolean
 }
 
 /** An installed model Civitai knows by its sha256. */

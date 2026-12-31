@@ -67,7 +67,7 @@ flowchart LR
 | `POST /civitai/downloads/cancel` *server* | the download | |
 | `POST /civitai/installed` *server* | `kind` | The installed models of a kind that Civitai knows by their sha256, and which have a newer version; `baseModel` of the one here and, under `about`, the model's `versions` (each `id`, `name`, `baseModel`, `published`, `size`, `file`, `picture`, `level`, `early`); `bin`: whether an old file goes to a bin here. Sends those sha256 to Civitai, only when asked |
 | `POST /civitai/fill` *server* | `kind`, `files` (up to 20) | What Civitai knows of these models put beside them where it is missing: a preview, trigger words, the family. Nothing that is there is changed. `filled`, `unknown`, `failed` |
-| `GET /civitai/key`, `POST /civitai/key` *server* | | Whether a key is set (its last four characters only), and setting it: it is tried on Civitai first and not kept when refused. It is sent only as a header, only to Civitai |
+| `GET /civitai/key`, `POST /civitai/key` *server* | | Whether a key is set (its last four characters only; `plain`: it lies in the data folder as plain text, `lost`: the kept one cannot be read here; each only when it is so), and setting it: it is tried on Civitai first and not kept when refused. It is sent only as a header, only to Civitai |
 | `GET /civitai/account` *server* | | Whose the key is: `known`, `name` |
 | `POST /civitai/post/preview` *server* | `ids` (up to 20), `title`, `detail`, `tags`, `words` | What a draft post would be, and a token of it. Sends nothing |
 | `POST /civitai/post` *server* | the same, with the token | Upload the pictures and make the post, always as a draft: publishing is done on Civitai's site |
@@ -376,8 +376,9 @@ Asked only when the page asks; each needs no engine but `POST /hf/download` and 
 
 | Route | Body or query | What it does |
 |---|---|---|
-| `GET /hf/key`, `POST /hf/key` *server* | `key` (empty: taken away) | Whether a Hugging Face token is set (`set`, `from` `environment` or `file`, `end`: its last four characters), and setting it; 400 for one that does not start with `hf_` or that the Hub refuses. It goes only to the Hub's own host |
-| `GET /proxy`, `POST /proxy` *server* | `mode` (`system`, `own`, `off`), `address` (`http://`, `https://`, `socks4://`, `socks5://`, with a port), `name`, `password` (left out: the one kept stays, for the same address and name) | The proxy the sites are asked through: what is chosen, `password` only as whether there is one, and under `system` what the system has: `address`, `from` (`windows`, `environment`, `""`), `script` (Windows is told by a setup script, which is not read). 400 for what is no address |
+| `GET /hf/key`, `POST /hf/key` *server* | `key` (empty: taken away) | Whether a Hugging Face token is set (`set`, `from` `environment` or `file`, `end`: its last four characters; `plain`, `lost` as of Civitai's), and setting it; 400 for one that does not start with `hf_` or that the Hub refuses. It goes only to the Hub's own host |
+| `GET /keys/lost` *server* | | `lost`: which kept keys cannot be read here and have none in the environment: `civitai`, `huggingface`, `proxy` |
+| `GET /proxy`, `POST /proxy` *server* | `mode` (`system`, `own`, `off`), `address` (`http://`, `https://`, `socks4://`, `socks5://`, with a port), `name`, `password` (left out: the one kept stays, for the same address and name) | The proxy the sites are asked through: what is chosen, `password` only as whether there is one, `plain` and `lost` as of the keys, and under `system` what the system has: `address`, `from` (`windows`, `environment`, `""`), `script` (Windows is told by a setup script, which is not read). 400 for what is no address |
 | `POST /proxy/check` *server* | | Whether Hugging Face answers that way: `ok`, else `error` |
 | `GET /hf/account` *server* | | Whose the token is: `known`, `name` |
 | `GET /hf/filters` *server* | | The Hub's own `purposes`, `libraries` and `licenses`, each `id` and `label` |

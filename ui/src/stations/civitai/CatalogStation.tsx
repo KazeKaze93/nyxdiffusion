@@ -59,9 +59,9 @@ export function CatalogStation() {
   useEffect(() => {
     void useStore.getState().readDownloads()
   }, [])
-  // The key was asked for from elsewhere (a draft post): its row is on the Civitai tab.
+  // The key was asked for from elsewhere (a draft post, the start): its row is on the tab of its site.
   useEffect(() => {
-    if (keyAsked) setTab('civitai')
+    if (keyAsked) setTab(useStore.getState().keySite)
   }, [keyAsked])
   // Opened from a station that lacks a model: on the tab and the purpose it asked for, once.
   const catalogAsked = useStore((state) => state.catalogAsked)

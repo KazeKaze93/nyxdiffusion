@@ -593,7 +593,7 @@
     $('proxy-address').value = kept.address
     $('proxy-name').value = kept.name
     $('proxy-password').value = ''
-    $('proxy-password').placeholder = kept.password ? T('A password is kept') : ''
+    $('proxy-password').placeholder = kept.password ? T('A password is kept') : kept.lost && kept.name ? T('Type the password in again') : ''
     passwordTyped = false
     $('proxy-system').textContent = system.address
       ? (system.from === 'windows' ? T('Set in Windows: {0}') : T('Set in the environment variables: {0}')).replace('{0}', system.address)

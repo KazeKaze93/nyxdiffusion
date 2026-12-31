@@ -5,7 +5,7 @@
 //! tests/test_civitai_read_rust.py holds the two to one answer against a stand-in Civitai.
 //!
 //! - The key comes from the environment (CIVITAI_API_KEY), else from the data folder's
-//!   civitai-key.json, which the engine reads too (its downloads and draft posts). Only its
+//!   civitai-key.json, where the system's own store keeps it closed (vault.rs). Only its
 //!   last four characters are ever shown. It is sent only as a header, only to the API's own
 //!   host over https, and never on a redirect. Another address set in its place gets no key
 //!   (`key_for`), unless it is this computer's own.
@@ -34,7 +34,7 @@ use hyper_util::rt::TokioExecutor;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use crate::{proxy, py};
+use crate::{proxy, py, vault};
 
 pub const API: &str = "https://civitai.com/api/v1";
 /// Another address for the API (a stand-in server in the tests).
@@ -281,12 +281,25 @@ pub(crate) fn kept_key(environment: Option<String>, file: &Path) -> String {
     if own.is_empty() { py::strip(&environment.unwrap_or_default()).to_string() } else { own }
 }
 
+/// The key of one's own, as the system's store or an older version's file has it (vault.rs).
+fn own(file: &Path) -> vault::Held {
+    let held = vault::read(file, &purpose(file), "key");
+    let secret = py::strip(&held.secret).to_string();
+    vault::Held { plain: held.plain && !secret.is_empty(), secret, ..held }
+}
+
 fn own_key(file: &Path) -> String {
-    let Ok(text) = std::fs::read_to_string(file) else { return String::new() };
-    match serde_json::from_str::<Value>(&text) {
-        Ok(Value::Object(map)) => py::strip(&text_or(map.get("key"))).to_string(),
-        _ => String::new(),
-    }
+    own(file).secret
+}
+
+/// What a kept key is for: its file's name, so that one does not open as another.
+fn purpose(file: &Path) -> String {
+    file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// A key an older version kept as plain text goes to the system's store.
+pub(crate) fn take_over(file: &Path) {
+    vault::take_over(file, &purpose(file), "key");
 }
 
 /// What may be shown of the key (Key.shown).
@@ -298,13 +311,21 @@ fn shown_with(environment: Option<String>, data: &Path) -> Value {
     shown_key(environment, &data.join(KEY_FILE))
 }
 
-/// What may be shown of a key: whether there is one, where it is from, its last four characters.
+/// What may be shown of a key: whether there is one, where it is from, its last four characters;
+/// "plain" when it lies in the data folder as plain text, "lost" when the one kept cannot be read.
 pub(crate) fn shown_key(environment: Option<String>, file: &Path) -> Value {
-    let from_file = !own_key(file).is_empty();
-    let found = kept_key(environment, file);
+    let own = own(file);
+    let from_file = !own.secret.is_empty();
+    let found = if from_file { own.secret } else { py::strip(&environment.unwrap_or_default()).to_string() };
     let count = found.chars().count();
-    json!({"set": !found.is_empty(), "from": if from_file { "file" } else if found.is_empty() { "" } else { "environment" },
-           "end": if count > 8 { found.chars().skip(count - 4).collect::<String>() } else { String::new() }})
+    let mut said = json!({"set": !found.is_empty(), "from": if from_file { "file" } else if found.is_empty() { "" } else { "environment" },
+           "end": if count > 8 { found.chars().skip(count - 4).collect::<String>() } else { String::new() }});
+    for (name, so) in [("plain", own.plain), ("lost", own.lost)] {
+        if so {
+            said[name] = json!(true);
+        }
+    }
+    said
 }
 
 /// POST /civitai/key: keep a key in the data folder, an empty one takes it away (Key.set).
@@ -313,7 +334,7 @@ pub fn answer_key_set(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
 }
 
 fn key_set_with(environment: Option<String>, data: &Path, body: &Map<String, Value>) -> (u16, Value) {
-    set_key(environment, data, &data.join(KEY_FILE), body, key_form(), "That does not look like a Civitai API key.")
+    set_key(environment, &data.join(KEY_FILE), body, key_form(), "That does not look like a Civitai API key.")
 }
 
 fn key_form() -> &'static Regex {
@@ -322,17 +343,15 @@ fn key_form() -> &'static Regex {
 }
 
 /// Keep the body's "key" in `file` when it has the form, or take the file away for an empty one.
-pub(crate) fn set_key(environment: Option<String>, data: &Path, path: &Path, body: &Map<String, Value>, form: &Regex, wrong: &str) -> (u16, Value) {
+pub(crate) fn set_key(environment: Option<String>, path: &Path, body: &Map<String, Value>, form: &Regex, wrong: &str) -> (u16, Value) {
     let key = py::strip(&text_or(body.get("key"))).to_string();
     if !key.is_empty() && !form.is_match(&key) {
         return (400, json!({"error": wrong}));
     }
     let done = if !key.is_empty() {
-        std::fs::create_dir_all(data).and_then(|_| std::fs::write(path, format!("{{\"key\": \"{key}\"}}")))
-    } else if path.exists() {
-        std::fs::remove_file(path)
+        vault::keep(path, &purpose(path), "key", Map::new(), &key)
     } else {
-        Ok(())
+        vault::put(path, None)
     };
     match done {
         Ok(()) => (200, shown_key(environment, path)),
@@ -1413,7 +1432,21 @@ mod tests {
     }
 
     #[test]
+    fn safe_040_a_key_kept_as_plain_text_is_said() {
+        let _none = crate::vault::tests::NoStore::now();
+        let data = std::env::temp_dir().join(format!("nyxd-civitai-plain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let set = |key: &str| key_set_with(None, &data, json!({"key": key}).as_object().unwrap());
+        assert_eq!(set("abcdef0123456789"), (200, json!({"set": true, "from": "file", "end": "6789", "plain": true})));
+        assert_eq!(set(""), (200, json!({"set": false, "from": "", "end": ""})));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
     fn the_key_kept_in_the_data_folder() {
+        if !crate::vault::tests::has_store() {
+            return;
+        }
         let data = std::env::temp_dir().join(format!("nyxd-civitai-key-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         let shown = |data: &Path| shown_with(None, data);
@@ -1421,13 +1454,16 @@ mod tests {
         assert_eq!(shown(&data), json!({"set": false, "from": "", "end": ""}));
         let set = |key: Value| key_set_with(None, &data, json!({"key": key}).as_object().unwrap());
         assert_eq!(set(json!("  abcdef0123456789\n")), (200, json!({"set": true, "from": "file", "end": "6789"})));
-        assert_eq!(std::fs::read_to_string(data.join(KEY_FILE)).unwrap(), "{\"key\": \"abcdef0123456789\"}");
+        assert!(!std::fs::read_to_string(data.join(KEY_FILE)).unwrap().contains("abcdef"), "[SAFE-039] not as plain text");
         assert_eq!(set(json!("not a key; rm -rf")).0, 400);
         assert_eq!(set(json!("short")).0, 400);
         assert_eq!(set(json!(12345678)), (200, json!({"set": true, "from": "file", "end": ""})));
         assert_eq!(key_of(&data), "12345678");
         std::fs::write(data.join(KEY_FILE), "[1]").unwrap();
         assert_eq!(key_of(&data), "");
+        // [SAFE-041] A damaged file is said, and the environment's key works past it.
+        assert_eq!(shown(&data), json!({"set": false, "from": "", "end": "", "lost": true}));
+        assert_eq!(shown_with(Some("envKey0123456789".into()), &data), json!({"set": true, "from": "environment", "end": "6789", "lost": true}));
         std::fs::write(data.join(KEY_FILE), "{\"key\": 123456789}").unwrap();
         assert_eq!(shown(&data)["end"], json!("6789"));
         assert_eq!(set(json!(null)), (200, json!({"set": false, "from": "", "end": ""})));
@@ -1439,7 +1475,7 @@ mod tests {
         assert_eq!(shown_with(Some("  ".into()), &data)["set"], json!(false));
         std::fs::write(data.join(KEY_FILE), "{\"key\": \"filekey0123456\"}").unwrap();
         assert_eq!(key_with(Some("envKey0123456789".into()), &data), "filekey0123456");
-        assert_eq!(shown_with(Some("envKey0123456789".into()), &data), json!({"set": true, "from": "file", "end": "3456"}));
+        assert_eq!(shown_with(Some("envKey0123456789".into()), &data), json!({"set": true, "from": "file", "end": "3456", "plain": true}));
         assert_eq!(shown_with(None, &data)["end"], json!("3456"));
         std::fs::write(data.join(KEY_FILE), "{\"key\": \"12345678\"}").unwrap();
         assert_eq!(shown_with(None, &data)["end"], json!(""), "eight characters show no end");

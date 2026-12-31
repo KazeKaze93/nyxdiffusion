@@ -17,6 +17,8 @@ interface Site {
   name: string
   none: string
   there: string
+  again: string
+  lost: string
   title: string
   why: string
   make: string
@@ -35,6 +37,8 @@ const SITES: Record<'civitai' | 'huggingface', Site> = {
     name: 'Civitai',
     none: t('No key'),
     there: t('Key is set'),
+    again: t('Give the key again'),
+    lost: t('The kept key cannot be read by this user on this computer. Paste it again.'),
     title: t('Civitai key'),
     why: t('Search works without it. The key is for downloading models their author opened only to those who are signed in.'),
     make: t('Sign in to Civitai and make a key'),
@@ -51,6 +55,8 @@ const SITES: Record<'civitai' | 'huggingface', Site> = {
     name: 'Hugging Face',
     none: t('No token'),
     there: t('Token is set'),
+    again: t('Give the token again'),
+    lost: t('The kept token cannot be read by this user on this computer. Paste it again.'),
     title: t('Hugging Face token'),
     why: t('Search and most downloads work without it. The token is for models you have to ask their author for; one that can only read is enough.'),
     make: t('Sign in to Hugging Face and make a token'),
@@ -70,7 +76,7 @@ let answered = 0
 
 export function KeyButton({ site: of, trigger }: { site: 'civitai' | 'huggingface'; trigger: RefObject<HTMLButtonElement | null> }) {
   const site = SITES[of]
-  const asked = useStore((state) => (of === 'civitai' ? state.keyAsked : 0))
+  const asked = useStore((state) => (of === state.keySite ? state.keyAsked : 0))
   const [key, setKey] = useState<CivitaiKey | null>(null)
   const [open, setOpen] = useState(false)
   const [entering, setEntering] = useState(false)
@@ -139,11 +145,12 @@ export function KeyButton({ site: of, trigger }: { site: 'civitai' | 'huggingfac
     field.current?.focus()
   }
   const form = entering || !from
+  const lost = !from && !!key?.lost
   return (
     <Popover.Root open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
       <Popover.Trigger asChild>
         <button ref={trigger} type="button" className={cn('flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground', FOCUS)}>
-          {from ? site.there : site.none}
+          {from ? site.there : lost ? site.again : site.none}
           <ChevronDown className="size-3.5" aria-hidden />
         </button>
       </Popover.Trigger>
@@ -158,7 +165,9 @@ export function KeyButton({ site: of, trigger }: { site: 'civitai' | 'huggingfac
         >
           <div className="flex flex-col gap-1">
             <h3 className="text-sm font-semibold">{site.title}</h3>
-            {form ? (
+            {lost ? (
+              <p role="alert" className="text-destructive">{site.lost}</p>
+            ) : form ? (
               <p className="text-muted-foreground">{site.why}</p>
             ) : account?.known === false ? (
               <p role="alert" className="text-destructive">{site.refused}</p>
@@ -168,6 +177,7 @@ export function KeyButton({ site: of, trigger }: { site: 'civitai' | 'huggingfac
                 {from === 'environment' && ` ${t('It is taken from the settings of the system, not from the program.')}`}
               </p>
             )}
+            {!form && key?.plain && <p className="text-muted-foreground">{t('It is kept on this computer as plain text: the system has no protected place for it, or did not take it.')}</p>}
           </div>
           {form ? (
             <>
@@ -205,6 +215,7 @@ export function KeyButton({ site: of, trigger }: { site: 'civitai' | 'huggingfac
                 </li>
               </ol>
               <div className="flex justify-end gap-2">
+                {lost && <Button variant="ghost" className="mr-auto" disabled={busy} onClick={() => void keep('')}>{t('Do without it')}</Button>}
                 <Button variant="ghost" onClick={() => (from ? (setEntering(false), setText(''), setProblem('')) : close())}>{t('Cancel')}</Button>
                 <Button variant="outline" busy={busy} disabled={!text.trim()} onClick={() => void keep(text)}>{t('Check and save')}</Button>
               </div>

@@ -200,6 +200,9 @@ class PostRig(unittest.TestCase):
         self.old_key = os.environ.pop(civitai.KEY_ENV, None)
         self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-post-")
         self.works = web.Works(FakeHost(), self.folder)
+        # The server keeps its own closed by the system (vault.rs), which the engine does not read: one each.
+        self.server_key = self.works.civitai_key
+        self.works.civitai_key = civitai.Key(os.path.join(self.folder, "engine-key.json"))
         self.key(KEY)
         self.works.civitai_mcp = lambda: civitai_post.Mcp(self.works.civitai_key.get, url=self.url)
         self.ids = []
@@ -232,7 +235,8 @@ class PostRig(unittest.TestCase):
         shutil.rmtree(self.folder, ignore_errors=True)
 
     def key(self, key):
-        self.works.civitai_key.set(key)   # the same file the server reads
+        self.works.civitai_key.set(key)
+        self.server_key.set(key)   # as an older version kept it: the server reads that too
 
     def picture(self, data):
         """A picture of the library whose file holds these bytes."""
