@@ -403,6 +403,8 @@ export const api = {
     /** How wide the soft edge is, in pixels. */
     blur?: number
     inpaint?: boolean
+    /** The spot is a hand: more of the picture is shown around it. */
+    hand?: boolean
     turbo?: boolean
     take?: boolean
     /** The LoRAs the picture was made with go on in the spot. */

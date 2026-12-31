@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 
 import { api } from '@/api'
 import { spotMask } from '@/lib/spotMask'
-import type { Place, Stroke } from '@/types'
+import type { Options, Place, Stroke } from '@/types'
 
 /** What the model is told of a hand or a face when nothing was written for the spot. Not translated: the model reads it. */
 export const PLACE_WORDS: Record<Place['what'], string> = {
@@ -18,6 +18,25 @@ export function standInOf(place: string, made: string) {
   return place && own.startsWith('{') ? place : [place, own].filter(Boolean).join(', ')
 }
 
+/** Tags that speak of the whole picture: how many are in it and how much of a body it shows. In the place of a hand
+ * they draw a small person there. */
+const OF_THE_WHOLE = /^(?:\d+\+?(?:girl|boy|other)s?|multiple[ _](?:girls|boys|others)|solo(?:[ _]focus)?|(?:cowboy|full|wide|close-up)[ _]shot|very[ _]wide[ _]shot|(?:upper|lower|full)[ _]body|portrait|bust(?:[ _]shot)?|close-?up)$/i
+
+/** The prompt of a picture for the place of a hand, and the tags left out of it. A prompt in sentences or in JSON is
+ * left as it is: only what is written in tags can be told apart word by word. */
+export function forHand(made: string): { words: string; left: string[] } {
+  const parts = made.split(',')
+  const bare = (part: string) => part.trim().replace(/^[([{]+/, '').replace(/(?::[\d.]+)?[)\]}]+$/, '').trim()
+  if (made.trim().startsWith('{') || parts.some((part) => bare(part).split(/\s+/).length > 6 || /[.!?]\s+\S/.test(part))) return { words: made, left: [] }
+  // Alone in its brackets, or without any: a tag that shares brackets with others stays, else they would come apart.
+  const whole = (part: string) => (part.match(/[([{]/g)?.length ?? 0) === (part.match(/[)\]}]/g)?.length ?? 0)
+  const out = (part: string) => whole(part) && OF_THE_WHOLE.test(bare(part))
+  return { words: parts.filter((part) => !out(part)).join(',').trim(), left: parts.filter(out).map(bare) }
+}
+
+/** A checkpoint that draws a hand again with the fingers it had: tried on Anima at every strength and wording. */
+export const keepsHand = (options: Options | null, model: string) => options?.modelDefaults?.[model || options.model]?.family === 'anima'
+
 /** Less of a hand than this, and the rest of it is offered too. */
 const MOST_OF_IT = 0.6
 /** So much of the spot lies on the thing it is said to be on. */
@@ -25,11 +44,38 @@ const ON_IT = 0.5
 /** The longer side the spot is measured at. */
 const MEASURED = 256
 
+/** What stands in for an empty prompt where the spot is a hand, and the tags left out of it (none with `all`). */
+export function handStandIn(made: string, all: boolean): { words: string; left: string[] } {
+  const { words, left } = forHand(made)
+  return { words: standInOf(PLACE_WORDS.hand, all ? made : words), left }
+}
+
 /** What a spot lies on: a hand or a face, and how much of it is painted. */
 export interface Under {
   what: Place['what']
   part: boolean
   stroke: Place['stroke']
+}
+
+const same = (one: Stroke, other: Stroke) => one.width === other.width && JSON.stringify(one.points) === JSON.stringify(other.points)
+/** The strokes without the one that painted the whole hand; null where it is not among them. */
+export function onlyPainted(strokes: Stroke[], under: Under | null): Stroke[] | null {
+  if (under?.what !== 'hand' || !strokes.some((stroke) => same(stroke, under.stroke))) return null
+  const left = strokes.filter((stroke) => !same(stroke, under.stroke))
+  return left.some((stroke) => !stroke.colour && !stroke.erase) ? left : null
+}
+
+/** The hands painted whole by themselves already, each with its place of work: one is not done again after the user took it back. */
+const MADE_WHOLE = new Set<string>()
+/** The strokes with the whole of the hand painted, where only a part of it is;
+ * null to leave them. Once for each hand: after Clear it is done anew. */
+export function madeWhole(of: string, strokes: Stroke[], under: Under | null): Stroke[] | null {
+  if (!strokes.length) for (const one of [...MADE_WHOLE]) if (one.startsWith(`${of}|`)) MADE_WHOLE.delete(one)
+  const key = `${of}|${JSON.stringify(under?.stroke.points)}`
+  if (under?.what !== 'hand' || !under.part || !strokes.length || MADE_WHOLE.has(key) || strokes.some((stroke) => stroke.erase)) return null
+  MADE_WHOLE.add(key)
+  // Under the last one: that may still be being drawn.
+  return [...strokes.slice(0, -1), { points: under.stroke.points, width: under.stroke.width }, strokes[strokes.length - 1]]
 }
 
 const KEPT = new Map<string, Promise<Place[]>>()

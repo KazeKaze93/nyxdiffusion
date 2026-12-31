@@ -130,6 +130,16 @@ def context_padding(area, pad, minimum=CONTEXT):
     return int(max(pad, (minimum - extent + 1) // 2))
 
 
+HAND_ROOM = 0.19  # of the picture's side: 192 pixels on a picture of 1024 x 1024
+
+
+def hand_room(shape, pad=0):
+    # type: (Any, int) -> int
+    """How much of the picture around a hand the model is shown: its arm and a part of the figure. With the
+    hand alone in the square it drew a small person there, and a hand of another colour."""
+    return max(int(pad), int(round(HAND_ROOM * (int(shape[0]) * int(shape[1])) ** 0.5)))
+
+
 def crop_box(mask, pad, minimum=64):
     # type: (np.ndarray, int, int) -> Tuple[int, int, int]
     """The square around the mask with `pad` pixels to spare, inside the image, as the

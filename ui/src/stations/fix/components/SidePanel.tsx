@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
 import { Field, Input, Section, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
-import { POSES, clearMarks, copyAgain, endSlide, isEmpty, levelsChanged, modelFor, resetLevels, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, setUnderComing, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
+import { POSES, leftOut, paintPart, setHandRoom, setTagsBack, clearMarks, copyAgain, endSlide, isEmpty, levelsChanged, modelFor, resetLevels, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, setUnderComing, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
@@ -19,7 +19,7 @@ import { t } from '@/lib/i18n'
 import { TOOLS } from '@/stations/fix/components/Bars'
 import { arranged } from '@/lib/layout'
 import { SpotHint, StandIn } from '@/components/SpotHint'
-import { useUnder } from '@/lib/places'
+import { keepsHand, onlyPainted, useUnder } from '@/lib/places'
 import { PictureLoras } from '@/components/PictureLoras'
 import { RepairCheckpoint } from '@/components/RepairCheckpoint'
 import { setAnatomyCheckpoint, setAnatomyLoras, useAnatomyCheckpoint, useAnatomyLoras } from '@/stations/fix/checkpoint'
@@ -31,6 +31,13 @@ const PASS_NAMES: Record<PlannedPass['role'], string> = { background: t('Erase i
 /** Nothing but erasing is left to do: no words of the prompt go into it. */
 const erasesOnly = (s: ReturnType<typeof useStore.getState>) => !!s.draft?.plan.length && s.draft.plan.every((p) => p.role === 'background')
 
+/** The tags of the picture left out of the place of a hand, with their way back. */
+function useLeftOut() {
+  const tags = useStore(leftOut)
+  const back = useStore((s) => s.tagsBack)
+  return { tags: tags ? tags.split(', ') : [], back, onBack: setTagsBack }
+}
+
 /** What the mask does. Under bones, a 3D hand or a copy it always makes room for them. */
 function PaintField() {
   const paint = useStore((s) => s.paint)
@@ -38,6 +45,11 @@ function PaintField() {
   const under = useStore((s) => s.under)
   const prompt = useStore((s) => s.prompts.prompt)
   const instead = useStore(standIn)
+  const left = useLeftOut()
+  const room = useStore((s) => s.handRoom)
+  const picture = usePage((state) => state.tray.find((entry) => entry.id === state.fixing))
+  const checkpoint = useAnatomyCheckpoint(picture)
+  const keeps = usePage((state) => keepsHand(state.options, checkpoint || String(picture?.params.model ?? '')))
   const hands = usePage((state) => !state.options?.repaint?.mask || state.options.repaint.mask.finds.includes('hand'))
   const lama = usePage((state) => state.options?.repaint?.take?.lama ?? '')
   if (marks.bones.length || marks.models.length || marks.donors.length)
@@ -62,7 +74,7 @@ function PaintField() {
       {paint === 'mend' ? (
         <>
           <p className="text-xs text-muted-foreground">{t('What is there is painted anew by the prompt in Model pass below.')}</p>
-          <SpotHint under={under} words={prompt} instead={instead} onWhole={paintWhole} />
+          <SpotHint under={under} words={prompt} instead={instead} left={left} ways={{ whole: onlyPainted(marks.mask, under) ? true : under?.part ? false : null, onWhole: (whole) => (whole ? paintWhole() : paintPart()), room, onRoom: setHandRoom, keeps }} />
           {!hands && marks.mask.length > 0 && <p className="text-xs leading-snug text-muted-foreground" data-no-hands>{t('No hand detector is installed, so a painted hand is not recognized: name it in the prompt. Detectors are in Catalog.')}</p>}
           {under?.what === 'hand' && (
             <div className="flex flex-col gap-1.5" data-hand-model>
@@ -355,6 +367,7 @@ function RunSection() {
   const started = useStore((s) => !isEmpty(s.marks))
   const erases = useStore(erasesOnly)
   const instead = useStore(standIn)
+  const left = useLeftOut()
   // The mask's own settings say it already.
   const told = useStore((s) => s.tool === 'mask' && !!s.under && !s.marks.bones.length && !s.marks.models.length && !s.marks.donors.length)
 
@@ -383,7 +396,7 @@ function RunSection() {
       <Field label={t('Prompt')} hint={t('What should be in the marked place, not in the whole picture')}>
         <WordsField className={TEXTAREA} value={prompts.prompt} placeholder={t('e.g. {0}', t('an open hand, five fingers'))} onChange={(text) => setPrompts({ prompt: text })} rows={3} />
       </Field>
-      {started && !erases && !told && !prompts.prompt.trim() && !!instead && <StandIn words={instead} />}
+      {started && !erases && !told && !prompts.prompt.trim() && !!instead && <StandIn words={instead} left={left} />}
       <AnatomyLoras />
       <Field label={t('Background')} hint={t('Describe only what is behind the drawn part or the erased area: sky, a wall, a sleeve, especially for a large area. When only erasing, hands, people and bare skin are excluded.')}>
         <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when an area is painted over')} onChange={(e) => setPrompts({ background: e.target.value })} />

@@ -7339,8 +7339,6 @@
   "Fix what is there": "Исправить то, что есть",
   "Fixed place": "Исправляемое место",
   "Higher hides more of what was erased, but the model may draw something of its own there.": "Чем выше, тем меньше следов стёртого, но модель может нарисовать там что-то своё.",
-  "Only a part of the hand is painted. Repainted whole, a hand comes out right much more often.": "Закрашена только часть кисти. Целиком кисть удаётся намного чаще.",
-  "Paint the whole hand": "Закрасить всю кисть",
   "The painted area": "Закрашенное место",
   "The prompt is empty. It will be:": "Промпт пуст. Вместо него пойдёт:",
   "What is there is painted anew by the prompt in Model pass below.": "Это место рисуется заново по промпту из раздела «Проход модели» ниже.",
@@ -7428,6 +7426,13 @@
   "With reference images this model reads the prompt once: words that change over the steps stay as at the first one.": "С референсами эта модель читает промпт один раз: слова, которые меняются по шагам, остаются как на первом шаге.",
   "A weight below 0 is not read by this model: “{0}” was left out.": "Вес ниже 0 эта модель не читает: «{0}» пропущено.",
   "Turn off {0}: it works on diffusion transformers (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), and {1} is not one.": "Выключите {0}: опция работает на диффузионных трансформерах (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), а {1} к ним не относится.",
-  "Looking for a hand or a face in what is painted…": "Ищем руку или лицо под закрашенным…"
+  "Looking for a hand or a face in what is painted…": "Ищем руку или лицо под закрашенным…",
+  "Whole hand": "Вся кисть",
+  "The rest of the hand is painted over too: repainted whole, it comes out right much more often.": "Остальная часть кисти тоже закрашивается: целиком кисть получается правильной намного чаще.",
+  "More around the hand": "Больше вокруг кисти",
+  "The model sees more of the picture around the hand, so the hand keeps its size and color. Very small hands may lose detail.": "Модель видит больше картинки вокруг кисти, и та сохраняет размер и цвет. Совсем маленькие кисти могут потерять детали.",
+  "Leave out: {0}": "Убрать: {0}",
+  "With tags about the whole picture, a small person is often drawn in place of the hand.": "С тегами про всю картинку вместо кисти часто рисуется маленький человек.",
+  "An Anima model mostly redraws a hand with the fingers it had. A 3D hand laid over it in Anatomy corrects them.": "Модели Anima обычно перерисовывают кисть с теми же пальцами, что были. Их исправит 3D-кисть, наложенная в «Анатомии»."
  }
 }

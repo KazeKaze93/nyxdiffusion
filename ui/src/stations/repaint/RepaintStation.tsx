@@ -31,7 +31,7 @@ import { fitWayOf } from '@/lib/loras'
 import { RepairCheckpoint, repairModel } from '@/components/RepairCheckpoint'
 import { modelName } from '@/lib/modelName'
 import { spotMask, touches } from '@/lib/spotMask'
-import { PLACE_WORDS, standInOf, useUnder } from '@/lib/places'
+import { handStandIn, keepsHand, madeWhole, onlyPainted, PLACE_WORDS, standInOf, useUnder } from '@/lib/places'
 import { SpotHint } from '@/components/SpotHint'
 
 /** The buttons of Find, and what each makes a mask of. */
@@ -240,7 +240,18 @@ export function RepaintStation() {
   const runs = take && takeStrength === 0 ? 1 : count
   // What the spot lies on: its words stand in for an empty prompt, and a hand is offered whole.
   const found = useUnder(source && fixing ? { id: fixing, version: source } : null, size, strokes, mask, mode === 'repaint' && finds.some((what) => what === 'hand' || what === 'face'))
-  const instead = found ? standInOf(PLACE_WORDS[found.what], String(picture?.params.prompt ?? '')) : ''
+  const [handRoom, setHandRoom] = useWork('repaint.handRoom', source, true)
+  const keeps = useStore((state) => keepsHand(state.options, chosen || own))
+  const [tagsBack, setTagsBack] = useWork('repaint.tagsBack', source, false)
+  const made = String(picture?.params.prompt ?? '')
+  const forHand = found?.what === 'hand' ? handStandIn(made, tagsBack) : null
+  const instead = forHand ? forHand.words : found ? standInOf(PLACE_WORDS[found.what], made) : ''
+  // Only a part of a hand painted: the rest of it too, once, with its way back.
+  useEffect(() => {
+    const whole = madeWhole(`inpaint:${source}`, strokes, found)
+    if (whole) setStrokes(whole)
+  }, [source, found, strokes, setStrokes])
+  const part = onlyPainted(strokes, found)
   const words = prompt.trim() || mode !== 'repaint' ? prompt : instead
   const ready =
     !!size && (marked || (!take && strokes.some((stroke) => stroke.colour))) && (take || (faceMode ? !!donor && !!faceBox : words.trim().length > 0)) && !running && !masking
@@ -338,6 +349,7 @@ export function RepaintStation() {
     const started = await useStore.getState().repaint(sent, words, take ? takeStrength : faceMode ? faceStrength : strength, runs, {
       ...(switches.feather ? { soft: true, blur: switches.feather } : {}),
       inpaint: switches.inpaint && canFit,
+      hand: mode === 'repaint' && found?.what === 'hand' && handRoom,
       take,
       loras: switches.loras && !take,
       ...(chosen && !(take && takeStrength === 0) ? { model: chosen } : {}),
@@ -621,7 +633,25 @@ export function RepaintStation() {
             />
           )}
         </Labeled>
-        <SpotHint under={found} words={prompt} instead={instead} disabled={running} onWhole={() => found && (setStrokes([...strokes, found.stroke]), setShown(null), setMaskSeen(true))} />
+        <SpotHint
+          under={found}
+          words={prompt}
+          instead={instead}
+          left={forHand ? { tags: forHand.left, back: tagsBack, onBack: setTagsBack } : undefined}
+          disabled={running}
+          ways={{
+            whole: part ? true : found?.part ? false : null,
+            onWhole: (whole) => {
+              if (whole ? !found : !part) return
+              setStrokes(whole ? [...strokes, found!.stroke] : part!)
+              setShown(null)
+              setMaskSeen(true)
+            },
+            room: handRoom,
+            onRoom: setHandRoom,
+            keeps,
+          }}
+        />
         <section aria-label={t('Mask')} className="flex flex-col gap-2 border-t border-divider pt-2.5">
           <h3 className="text-sm font-semibold">{t('Mask')}</h3>
           {hand === 'click' ? (

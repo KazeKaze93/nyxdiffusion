@@ -35,7 +35,7 @@ import { keptSoon } from '@/lib/keptSoon'
 import { leftWork } from '@/lib/leftWork'
 import { isGone } from '@/lib/refused'
 import { anatomyLoras } from '@/stations/fix/checkpoint'
-import { PLACE_WORDS, standInOf, type Under } from '@/lib/places'
+import { handStandIn, madeWhole, onlyPainted, PLACE_WORDS, standInOf, type Under } from '@/lib/places'
 
 /** The marks the user placed: what Undo steps through. */
 export interface Marks {
@@ -118,6 +118,10 @@ interface State {
   paint: Paint
   /** What the painted place lies on: a hand or a face; null for neither. */
   under: Under | null
+  /** The tags left out of the place of a hand were put back. */
+  tagsBack: boolean
+  /** More of the picture is shown around a hand. */
+  handRoom: boolean
   /** Fix was pressed while it is still being looked for. */
   looking: boolean
   guide: GuideSettings
@@ -161,6 +165,8 @@ export const useStore = create<State>(() => ({
   gaze: [0, 0],
   paint: 'mend',
   under: null,
+  tagsBack: false,
+  handRoom: true,
   looking: false,
   guide: { kind: 'none', weight: 0.6, end: 0.6, model: '' },
 
@@ -409,18 +415,38 @@ export function setPaint(paint: Paint) {
   schedulePreview()
 }
 
+const alone = ({ marks }: State) => !marks.bones.length && !marks.models.length && !marks.donors.length && !marks.eyes.length && !marks.mouths.length
+/** What is mended is a hand: one drawn there, or the one under the paint. */
+const onHand = (state: State) =>
+  state.marks.bones.some((bone) => bone.preset === 'finger') || state.marks.models.some((model) => model.kind === 'hand') || (alone(state) && state.under?.what === 'hand')
+
+/** The tags of the picture left out of the place of a hand, as one string (a new list at each look would never settle). */
+export const leftOut = (state: State): string => (onHand(state) ? handStandIn(state.session?.prompt ?? '', false).left.join(', ') : '')
+
+export function setTagsBack(tagsBack: boolean) {
+  set({ tagsBack })
+}
+
+export function setHandRoom(handRoom: boolean) {
+  set({ handRoom })
+}
+
 /** What the model is told where the prompt is empty: of the hand or foot drawn there, of what the painted place
  * lies on, else what the whole picture was made with. */
-export function standIn({ marks, under, session }: State): string {
+export function standIn(state: State): string {
+  const { marks, under, session } = state
   const made = session?.prompt ?? ''
-  if (marks.bones.some((bone) => bone.preset === 'finger') || marks.models.some((model) => model.kind === 'hand')) return standInOf(PLACE_WORDS.hand, made)
+  if (onHand(state)) return handStandIn(made, state.tagsBack).words
   if (marks.bones.some((bone) => bone.preset === 'toe') || marks.models.some((model) => model.kind === 'foot')) return standInOf('foot, five toes, detailed foot', made)
-  const alone = !marks.bones.length && !marks.donors.length && !marks.eyes.length && !marks.mouths.length
-  return standInOf(alone && under ? PLACE_WORDS[under.what] : '', made)
+  return standInOf(alone(state) && under ? PLACE_WORDS[under.what] : '', made)
 }
 
 export function setUnder(under: Under | null) {
   set({ under })
+  const state = get()
+  if (!state.session || state.paint !== 'mend' || !alone(state)) return
+  const mask = madeWhole(`anatomy:${state.session.session}`, state.marks.mask, under)
+  if (mask) edit((m) => ({ ...m, mask: mask.map((stroke) => ({ ...stroke, erase: !!stroke.erase })) }))
 }
 
 let underComing: Promise<Under | null> | null = null
@@ -440,7 +466,7 @@ async function untilUnder() {
     let late = 0
     const found = await Promise.race([asked, new Promise<null>((done) => (late = window.setTimeout(done, Math.max(0, end - Date.now()), null)))])
     window.clearTimeout(late)
-    if (asked === underComing && asked) set({ under: found })
+    if (asked === underComing && asked) setUnder(found)
   }
 }
 
@@ -448,6 +474,12 @@ async function untilUnder() {
 export function paintWhole() {
   const { under } = get()
   if (under) edit((m) => ({ ...m, mask: [...m.mask, { points: under.stroke.points, width: under.stroke.width, erase: false }] }))
+}
+
+/** Only what the user painted of the hand. */
+export function paintPart() {
+  const mask = onlyPainted(get().marks.mask, get().under)
+  if (mask) edit((m) => ({ ...m, mask: mask.map((stroke) => ({ ...stroke, erase: !!stroke.erase })) }))
 }
 
 export function setGaze(gaze: [number, number]) {
@@ -743,6 +775,8 @@ function fresh(state: State, session: SessionInfo): Partial<State> {
     showing: 'image',
     gaze: [0, 0],
     paint: 'mend',
+    tagsBack: false,
+    handRoom: true,
     // The words are of the spot, not of the whole picture: with those a person came out in the place of a hand.
     prompts: { ...state.prompts, prompt: '', negative: session.negative },
   }
@@ -760,13 +794,14 @@ export async function runVariants() {
   window.clearTimeout(pollTimer)
   set({ error: '', seed: null })
   try {
-    const job = currentJob()
+    let job = currentJob()
     if (!prompts.prompt.trim() && job.paint !== 'erase' && underComing) {
       set({ looking: true })
       await untilUnder().finally(() => set({ looking: false }))
       if (!isOpen(session)) return
+      job = currentJob() // the whole hand may have been painted meanwhile
     }
-    const run = await ask(session, (id) => api.run(id, job, { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras() }))
+    const run = await ask(session, (id) => api.run(id, job, { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras(), ...(job.paint !== 'erase' && alone(get()) && get().under?.what === 'hand' && get().handRoom ? { hand: true } : {}) }))
     give(session, { run, drawnWith: checkpoint })
     if (isOpen(session)) poll()
   } catch (error) {
