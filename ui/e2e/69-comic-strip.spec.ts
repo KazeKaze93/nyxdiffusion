@@ -613,6 +613,23 @@ test('[LETTER-014] a request that fails while the pictures are opened again leav
   expect(await kept(page, 'Cut', 1)).toBe(2)
 })
 
+test('[LETTER-065] why the page could not be built stays said while the picture of the tray is opened behind it', async ({ page }) => {
+  await twoPages(page, 'Said')
+  await page.route('**/letter/page/open', (route) => route.abort())
+  // Letter opens the picture of the tray as well; on a slow machine that begins after the page has failed.
+  let opening = false
+  await page.route(/\/nyxdiffusion\/image\/.*full/, async (route) => {
+    await page.waitForTimeout(1500)
+    await route.fallback()
+  })
+  page.on('response', (answer) => void (opening ||= answer.url().includes('/letter/session?')))
+  await restarted(page)
+  await expect(page.getByText('Failed to fetch')).toBeVisible()
+  await expect.poll(() => opening).toBe(true)
+  await page.waitForTimeout(300)
+  await expect(page.getByText('Failed to fetch')).toBeVisible()
+})
+
 test('[LETTER-015] the bubbles stay when the engine starts anew under the open page', async ({ page }) => {
   await twoPages(page, 'Bubbles')
   const box = (await page.locator('[data-letter-canvas] img').boundingBox())!
