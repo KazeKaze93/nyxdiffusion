@@ -1052,4 +1052,18 @@ mod tests {
         let params = json!({"prompt": "p", "steps": 20, "cfg": 1.0, "guidance": 3.5, "seed": 1});
         assert_eq!(describe(params.as_object().unwrap(), (8, 9)), "p\nSteps: 20, CFG scale: 1.0, Distilled CFG Scale: 3.5, Seed: 1, Size: 8x9");
     }
+
+    /// [GEN-231] The noise of the A1111 family and a variation are written in its keys, as the engine writes them.
+    #[test]
+    fn the_noise_is_written() {
+        let line = |more: Value| {
+            let mut params = json!({"prompt": "p", "steps": 20, "seed": 1});
+            params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            describe(params.as_object().unwrap(), (8, 9))
+        };
+        assert_eq!(line(json!({"variation": 0.2, "subseed": 99, "sampling": {"a1111noise": {"source": "CPU", "ensd": 5}}})),
+                   "p\nSteps: 20, Seed: 1, Size: 8x9, Variation seed: 99, Variation seed strength: 0.2, ENSD: 5, RNG: CPU");
+        assert_eq!(line(json!({"sampling": {"a1111noise": {"source": "GPU", "ensd": 0}}})), "p\nSteps: 20, Seed: 1, Size: 8x9, RNG: GPU");
+        assert_eq!(line(json!({"subseed": 99, "sampling": {}})), "p\nSteps: 20, Seed: 1, Size: 8x9");
+    }
 }
