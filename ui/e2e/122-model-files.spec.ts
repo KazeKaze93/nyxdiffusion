@@ -208,7 +208,7 @@ test('[MODEL-079] a loaded model and a folder of another program are asked about
   await detail(page).getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(ask(page)).toContainText('It is loaded now: gone_a.')
   await expect(ask(page)).toContainText('E:\\ComfyUI\\models\\loras')
-  await expect(ask(page)).toContainText('other programs may be using the same files')
+  await expect(ask(page)).toContainText('from any other program that uses them')
   await ask(page).getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(page.getByText('Another program holds these, they stay: gone_a.safetensors.')).toBeVisible()
   await expect(tile(page, 'gone_a')).toBeVisible()

@@ -131,9 +131,9 @@ export function DraftPost() {
             <Dialog.Title className="flex-1 text-md font-bold">
               {step === 'write' ? t('A draft post on Civitai') : step === 'sent' ? t('The draft is made') : t('What will be sent')}
             </Dialog.Title>
-            {step !== 'sent' && <span className="text-xs text-muted-foreground">{step === 'write' ? t('1 · choose and write') : t('2 · look, then make it')}</span>}
+            {step !== 'sent' && <span className="text-xs text-muted-foreground">{step === 'write' ? t('1 · choose and write') : t('2 · review and upload')}</span>}
           </div>
-          <p className="text-xs text-muted-foreground">{t('Nothing is published here. The draft stays on Civitai until you publish it there.')}</p>
+          <p className="text-xs text-muted-foreground">{t('The draft is uploaded to Civitai but not published. You publish it there yourself.')}</p>
 
           {step === 'write' && (
             <div className="flex min-h-0 gap-4">
@@ -227,7 +227,7 @@ export function DraftPost() {
                 <label className="flex items-center justify-between gap-3 text-xs">
                   {t('Send the prompt each picture was made with')}<Switch aria-label={t('Send the prompt each picture was made with')} checked={words} onCheckedChange={setWords} className="data-[state=checked]:bg-foreground" />
                 </label>
-                <p className="-mt-2 text-2xs text-muted-foreground">{t('They go inside each PNG, where Civitai reads them. Off: the pictures alone.')}</p>
+                <p className="-mt-2 text-2xs text-muted-foreground">{t('Civitai reads the prompt from inside each PNG. Off: only the pictures are uploaded.')}</p>
               </div>
             </div>
           )}
@@ -244,7 +244,7 @@ export function DraftPost() {
                     <dt className="text-muted-foreground">{t('Tags')}</dt>
                     <dd>{preview.tags.join(', ') || '—'}</dd>
                     <dt className="text-muted-foreground">{t('Prompt')}</dt>
-                    <dd>{preview.words ? t('inside each picture') : t('none: the pictures alone')}</dd>
+                    <dd>{preview.words ? t('inside each picture') : t('not included')}</dd>
                   </dl>
                   <ul aria-label={t('The pictures that will be sent')} className="flex flex-col gap-1.5">
                     {preview.pictures.map((picture) => (
@@ -322,7 +322,7 @@ export function DraftPost() {
                 >
                   {t('Back')}</Button>
                 <Button className={DISABLED} disabled={!preview || sending || looking} onClick={() => void send()}>
-                  {sending ? t('Making the draft…') : t('Make the draft')}
+                  {sending ? t('Uploading draft…') : t('Upload draft to Civitai')}
                 </Button>
               </>
             )}

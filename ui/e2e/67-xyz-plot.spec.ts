@@ -175,7 +175,7 @@ test('prompts in rows, the original beside them, Prompt S/R, and axes that chang
 
   await choose(page, axis(page, 'Y'), 'Prompt S/R')
   await page.getByLabel('Y axis: prompt 1').fill('red')
-  await expect(page.getByText('Prompt S/R: say what takes its place.')).toBeVisible()
+  await expect(page.getByText('Prompt S/R: enter the replacement text.')).toBeVisible()
   await page.getByLabel('Y axis: prompt 2').fill('blue')
   await page.getByRole('button', { name: 'Swap X axis and Y axis' }).click()
   await expect(axis(page, 'X')).toHaveText('Prompt S/R')
@@ -518,7 +518,7 @@ test('[PLOT-014] a list of samplers and schedules as another program names them 
   await choose(page, axis(page, 'Y'), 'Schedule type')
   await paste('Y', 'karras, Euler Karras')
   await expect(values(page, 'Y')).toHaveText(['Karras', 'Euler Karras'])
-  await expect(values(page, 'Y').nth(1)).toHaveAttribute('title', '“Euler Karras” names a sampler: this axis takes schedule types alone.')
+  await expect(values(page, 'Y').nth(1)).toHaveAttribute('title', '“Euler Karras” names a sampler. This axis takes schedule types only.')
   await page.getByRole('button', { name: 'Remove Euler Karras' }).click()
   await expect(aside(page).getByText('“Euler a Karras” sets the schedule type too, and another axis changes it.').first()).toBeVisible()
   await expect(run(page)).toBeDisabled()

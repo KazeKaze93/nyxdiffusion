@@ -82,8 +82,8 @@ function DeletePart({ part, bin, onClose, onDeleted }: { part: StoragePart; bin:
         {(part.folders.length ? part.folders : [part.folder]).map((folder) => <li key={folder} className="[overflow-wrap:anywhere]">{folder}</li>)}
       </ul>
       {LOSES[part.id] && <p>{LOSES[part.id]}</p>}
-      {part.shared && <p className="text-warning">{t('Some of it lies outside the folder of NyxDiffusion: other programs may be using the same files and will lose them too.')}</p>}
-      <p>{recycled ? t('The files go to the Recycle Bin. What does not fit there is deleted for good.') : t('The files are deleted for good.')}</p>
+      {part.shared && <p className="text-warning">{t('Some files are outside the NyxDiffusion folder. Deleting them also removes them from any other program that uses them.')}</p>}
+      <p>{recycled ? t('The files go to the Recycle Bin. Any that do not fit are deleted for good.') : t('The files are deleted for good.')}</p>
     </Ask>
   )
 }
@@ -108,7 +108,7 @@ function ClearAgain({ parts, onClose, onCleared }: { parts: StoragePart[]; onClo
     onCleared()
   }
   return (
-    <Ask title={t('Clear what can be made again?')} yes={t('Clear')} destructive busy={busy} onYes={() => void go()} onClose={onClose}>
+    <Ask title={t('Clear cache and temporary files?')} yes={t('Clear')} destructive busy={busy} onYes={() => void go()} onClose={onClose}>
       <ul className="flex flex-col gap-2">
         {parts.map((part) => (
           <li key={part.id}>
@@ -117,7 +117,7 @@ function ClearAgain({ parts, onClose, onCleared }: { parts: StoragePart[]; onClo
           </li>
         ))}
       </ul>
-      <p>{t('Pictures, models, recipes, settings and backups are not touched. The files are deleted for good.')}</p>
+      <p>{t('These files are deleted for good. Your pictures, models, recipes, settings and backups are not touched.')}</p>
     </Ask>
   )
 }
@@ -159,7 +159,7 @@ function Parts({ title, about, parts, onDelete, onClear }: { title: string; abou
       {onClear && (
         <Button variant="outline" size="sm" className="self-start" disabled={!whole || working} onClick={onClear}
           title={!whole ? t('There is nothing to delete.') : working ? t('Wait until the work in progress ends.') : undefined}>
-          {t('Clear all of it…')}
+          {t('Clear cache and temporary files…')}
         </Button>
       )}
     </section>
@@ -202,7 +202,7 @@ function Keeping({ state, onKept }: { state: StorageState; onKept: () => void })
       </div>
       {asked !== null && (
         <div role="alertdialog" aria-label={t('Delete older drafts?')} className="flex max-w-md flex-col gap-2 rounded-md border border-destructive p-3 text-xs">
-          <p>{t('With the next generation {0} {0|draft|drafts} ({1}) will be deleted from the disk for good.', drafts(asked).drafts, fileSize(drafts(asked).bytes))}</p>
+          <p>{t('The next batch will delete {0} {0|draft|drafts} ({1}) from the disk for good.', drafts(asked).drafts, fileSize(drafts(asked).bytes))}</p>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" autoFocus onClick={() => setAsked(null)}>{t('Cancel')}</Button>
             <Button variant="destructive" size="sm" onClick={() => void keep(asked)}>{t('Delete older drafts')}</Button>

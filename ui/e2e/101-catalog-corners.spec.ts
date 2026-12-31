@@ -31,7 +31,7 @@ async function updates(page: Page, models: object[], jobs: object[] = [], bin?: 
   await open(page)
   await goTo(page, 'Catalog')
   await page.getByRole('tab', { name: 'Updates' }).click()
-  await page.getByRole('button', { name: 'Look for newer versions' }).click()
+  await page.getByRole('button', { name: 'Check for newer versions' }).click()
   return page.getByRole('list', { name: 'Your models with a newer version' }).getByRole('listitem')
 }
 
@@ -226,12 +226,12 @@ test('[UI-057] in another language a draft that has changed is looked at again, 
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('checkbox').first().click()
   await dialog.getByRole('button', { name: ru('See exactly what will be sent') }).click()
-  await dialog.getByRole('button', { name: ru('Make the draft') }).click()
+  await dialog.getByRole('button', { name: ru('Upload draft to Civitai') }).click()
   await expect(dialog.getByRole('alert')).toContainText(ru(refusal))
   await expect(dialog.getByRole('button', { name: ru('Set the key') })).toHaveCount(0)
   expect(looks).toBe(2)
   refusal = 'Posting to Civitai needs an API key.'
-  await dialog.getByRole('button', { name: ru('Make the draft') }).click()
+  await dialog.getByRole('button', { name: ru('Upload draft to Civitai') }).click()
   await dialog.getByRole('button', { name: ru('Set the key') }).click()
   await expect(page.getByRole('dialog', { name: ru('Civitai key') })).toBeVisible()
 })
@@ -249,7 +249,7 @@ test('[UI-057] in another language a search that wants a key offers the way to i
 test('[UI-058] what the server alone says comes in the language chosen, a broken download with both its sentences', async ({ page }) => {
   await catalog(page)
   const jobs = [
-    { ...JOB, state: 'failed', error: 'Civitai cannot be reached: timed out. What came is kept: asking for it again goes on from there.' },
+    { ...JOB, state: 'failed', error: 'Civitai cannot be reached: timed out. The downloaded part is kept: try again to resume.' },
     // Another file: of one asked for twice only the last try is shown.
     { ...JOB, id: 'd2', version: 13, file: 'v3.safetensors', state: 'failed', error: 'The old version could not be removed, another program holds it: D:\\m\\a.safetensors.' },
   ]
@@ -258,7 +258,7 @@ test('[UI-058] what the server alone says comes in the language chosen, a broken
   await page.goto('/')
   await page.getByRole('button', { name: 'Каталог', exact: true }).first().click()
   await page.getByRole('tab', { name: ru('Downloads') }).click()
-  await expect(page.locator('body')).toContainText('Скачанное сохранено: повторная попытка продолжит с этого места.')
+  await expect(page.locator('body')).toContainText('Скачанное сохранено: повторите попытку, чтобы продолжить.')
   await expect(page.locator('body')).toContainText('Старую версию не удалось убрать, её держит другая программа: D:\\m\\a.safetensors.')
 })
 

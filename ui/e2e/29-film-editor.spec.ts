@@ -126,7 +126,7 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   await films(page).first().click()
   const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.getByRole('heading', { name: 'Edited video' })).toBeVisible()
-  await expect(player.getByRole('button', { name: 'Make in full', exact: true })).toHaveCount(0)
+  await expect(player.getByRole('button', { name: 'Regenerate with all steps', exact: true })).toHaveCount(0)
   await page.reload()
   await goTo(page, 'Video')
   await page.getByRole('button', { name: 'Edit video' }).click()

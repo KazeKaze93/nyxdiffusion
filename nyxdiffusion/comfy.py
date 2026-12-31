@@ -985,7 +985,7 @@ class _NoisePerPicture(object):
 
 
 # A finish that had to go without the character reference (how["look_not"], beside web.py's reasons).
-LOOK_MEMORY = "The graphics card has not enough memory to follow the character reference at this size."
+LOOK_MEMORY = "Not enough VRAM to use the character reference at this size."
 SEAMLESS_ONLY = "A seamless tile is made with SD 1.5 and SDXL checkpoints only."
 
 
@@ -2881,7 +2881,7 @@ class ComfyHost(Host):
                 # The core's reader of model files: Windows had no memory left to give (its error 1450).
                 # What it holds may be half read: the next film loads it anew.
                 self._video = None
-                raise RuntimeError("The model could not be read into the computer's memory. Close other programs to free some, then try again.") from error
+                raise RuntimeError("Not enough RAM to load the model. Close other programs, then try again.") from error
             if not _out_of_memory(error):
                 raise
             # Never made smaller by itself: another film than asked would come of it.
@@ -6336,7 +6336,7 @@ class ComfyHost(Host):
 
         found = self._anima_adapter()
         if found is None:
-            raise RuntimeError("Anima can no longer follow a person in a picture. It needs Anima's IP-Adapter in "
+            raise RuntimeError("To use a character reference, Anima needs its IP-Adapter in "
                                "ipadapter and the image encoder %s in clip_vision." % ANIMA_READER)
         if len(looks) > 1:
             raise RuntimeError("Anima follows a person in one reference image. Keep one of the %d references." % len(looks))

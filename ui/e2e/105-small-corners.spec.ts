@@ -227,7 +227,7 @@ test('[UI-071] of several files dropped, the one put to use leaves the window an
     }
     for (const type of ['dragover', 'drop']) document.querySelector('main')!.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
   })
-  const reading = page.getByRole('dialog', { name: 'What this file says' })
+  const reading = page.getByRole('dialog', { name: 'File details' })
   await expect(reading).toContainText('red.png')
   await reading.getByRole('button', { name: 'Put it in the tray' }).click()
   await expect(reading).toContainText('blue.png')
@@ -479,7 +479,7 @@ test('[MODEL-127] a job says which of several checkpoints of one name was used, 
   await expect(notice(page)).toContainText('Several checkpoints here are called nyx: a\\nyx.safetensors was used. The checkpoint dream.safetensors here is another file than the one the picture was made with.')
 })
 
-test('[MODEL-127] What this file says names how many files here have the name of its checkpoint', async ({ page }) => {
+test('[MODEL-127] File details names how many files here have the name of its checkpoint', async ({ page }) => {
   let model: Record<string, unknown> = { here: true, name: 'nyx', alike: 2 }
   await page.route('**/nyxdiffusion/picture/read*', async (route) => {
     const json = await (await route.fetch()).json()
@@ -494,7 +494,7 @@ test('[MODEL-127] What this file says names how many files here have the name of
     data.items.add(new File([await canvas.convertToBlob({ type: 'image/png' })], 'one.png', { type: 'image/png' }))
     for (const type of ['dragover', 'drop']) document.querySelector('main')!.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
   })
-  const reading = page.getByRole('dialog', { name: 'What this file says' })
+  const reading = page.getByRole('dialog', { name: 'File details' })
   await drop()
   await expect(reading).toContainText('2 files here have this name: a\\nyx.safetensors is taken')
   await page.keyboard.press('Escape')
@@ -547,7 +547,7 @@ test('[LIB-004] settings that cannot be read from a picture of the library are s
   await found.hover()
   await found.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByText('The picture could not be read.').first()).toBeVisible()
-  await expect(page.getByRole('dialog', { name: 'What this file says' })).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'File details' })).toHaveCount(0)
 })
 
 test('[VIDEO-031] two presses put one sound on a film; without a video model a failure is still said', async ({ page, request }) => {

@@ -246,7 +246,7 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
   await dialog.getByRole('button', { name: 'See exactly what will be sent' }).click()
 
   const look = page.getByRole('dialog', { name: 'What will be sent' })
-  await expect(look).toContainText('none: the pictures alone')
+  await expect(look).toContainText('not included')
   await expect(look.getByRole('list', { name: 'The pictures that will be sent' }).getByRole('listitem')).toHaveCount(2)
   await expect(look).toContainText('2 pictures ·')
 
@@ -254,14 +254,14 @@ test('criteria 12, 13, 15: the tray button, what will be sent, and a draft that 
   await page.route('**/nyxdiffusion/civitai/post', (route: Route) =>
     route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), title: 'Another title' }) }),
   )
-  await look.getByRole('button', { name: 'Make the draft' }).click()
+  await look.getByRole('button', { name: 'Upload draft to Civitai' }).click()
   await expect(look).toContainText('The draft is not the one shown: look at it again before sending.')
-  await expect(look.getByRole('button', { name: 'Make the draft' })).toBeEnabled()
+  await expect(look.getByRole('button', { name: 'Upload draft to Civitai' })).toBeEnabled()
   // Refused for want of a key: its row opens at once, though the Catalog was not on the page.
   await page.unroute('**/nyxdiffusion/civitai/post')
   await page.route('**/nyxdiffusion/civitai/post', (route: Route) => route.fulfill({ status: 400, json: { error: 'Civitai needs an API key for this.' } }))
   await civitai(page, [])
-  await look.getByRole('button', { name: 'Make the draft' }).click()
+  await look.getByRole('button', { name: 'Upload draft to Civitai' }).click()
   await look.getByRole('button', { name: 'Set the key' }).click()
   await expect(page.getByRole('tab', { name: 'Civitai' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('dialog', { name: 'Civitai key' }).getByLabel('API key', { exact: true })).toBeVisible()
@@ -289,7 +289,7 @@ test('section 12: model files still being read for their hash are counted under 
   await goTo(page, 'Catalog')
   await page.getByRole('tab', { name: 'Updates' }).click()
   // Every kind chosen on the tab is asked; their counts add up.
-  await page.getByRole('button', { name: 'Look for newer versions' }).click()
+  await page.getByRole('button', { name: 'Check for newer versions' }).click()
   const line = page.getByText(/model files are still being checked for hashes/)
   await expect(line).toBeVisible()
   const asked = [...new Set(kinds)]
@@ -528,7 +528,7 @@ async function updates(page: Page) {
   await open(page)
   await goTo(page, 'Catalog')
   await page.getByRole('tab', { name: 'Updates' }).click()
-  await page.getByRole('button', { name: 'Look for newer versions' }).click()
+  await page.getByRole('button', { name: 'Check for newer versions' }).click()
   return { sent, rows: page.getByRole('list', { name: 'Your models with a newer version' }).getByRole('listitem') }
 }
 

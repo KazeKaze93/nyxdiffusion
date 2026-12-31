@@ -54,7 +54,7 @@ function watchEvery(jobId: string, done: (count: number) => string, after = '') 
     const run = async () => {
       try {
         const { taken, left, tray } = await api.adjustTakeBack(jobId)
-        const back = t('Taken back from {0}.{1}{2}', countOf(taken), after, left ? t(' {0} {0|was|were} changed since and {0|is|are} left.', left) : '')
+        const back = t('Taken back from {0}.{1}{2}', countOf(taken), after, left ? t(' {0} {0|was|were} changed later and {0|stays as it is|stay as they are}.', left) : '')
         useStore.setState({ tray, error: '', notice: back, noticeUndo: null })
       } catch (error) {
         useStore.setState({ error: said(error) })
@@ -124,7 +124,7 @@ function SaveDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
           </label>
           {brushes.length > 0 && (
             <p className="text-2xs leading-snug text-muted-foreground">
-              {t('Left out:')}{' '}{brushes.map((part) => part.name).join(', ')}{t('. A painted part belongs to this picture only.')}</p>
+              {t('Left out:')}{' '}{brushes.map((part) => part.name).join(', ')}{t('. A painted part works only on this picture.')}</p>
           )}
           {asking && taken && <p className="text-xs">{t('Replace the preset “')}{taken.name}”?</p>}
           {refused && <p className="text-xs text-destructive">{refused}</p>}

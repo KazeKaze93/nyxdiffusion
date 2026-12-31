@@ -28,7 +28,7 @@ interface Asked {
 }
 
 /** Said before what the bin does not take is deleted. */
-export const NO_BIN = () => t('The Recycle Bin does not take it: it is off for this disk or has too little room. Only Undo, right after, brings it back.')
+export const NO_BIN = () => t('The Recycle Bin cannot take it: it is off for this disk or has too little room. Only Undo, right after deleting, brings it back.')
 /** Said where no copy for Undo can be laid aside either: the server deletes nothing before it. */
 export const NO_UNDO = () => t('The Recycle Bin does not take it, and there is no room for a copy that Undo could bring back. What is deleted now is gone for good.')
 

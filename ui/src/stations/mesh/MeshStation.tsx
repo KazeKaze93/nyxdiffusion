@@ -62,7 +62,7 @@ function detailWord(details: number[], usual: number, detail: number) {
 }
 /** A stage of Direct3D-V3 in words: how much finer the shape is made. */
 const refineWord = (stage: number) =>
-  stage === 0 ? t('Off') : stage <= 512 ? t('A little') : stage <= 1024 ? t('More') : t('The most')
+  stage === 0 ? t('Off') : stage <= 512 ? t('Low ({0})', stage) : stage <= 1024 ? t('Medium ({0})', stage) : t('High ({0})', stage)
 
 const facesWord = (faces: number) => (faces ? t('Up to {0}', faces.toLocaleString()) : t('All of them'))
 
@@ -248,7 +248,7 @@ export function MeshStation() {
         ) : (
           <div className="flex flex-col gap-2 text-xs text-muted-foreground">
             {error && <p role="alert" className="text-destructive">{error}</p>}
-            <p>{t('There is no model for 3D here. One is made of a checkpoint or of a diffusion model with its parts.')}</p>
+            <p>{t('No model for making 3D was found. Use a checkpoint, or a diffusion model with its parts.')}</p>
             <p>{t('Made here: Hunyuan 3D 2.1 for the shape alone, TRELLIS.2 and Pixal3D with colours too.')}</p>
             {MESH_KITS.map((id, index) => <KitInstall key={id} id={id} under={index > 0} />)}
             <NoModel purpose="image-to-3d" className="py-1" />

@@ -34,8 +34,8 @@ test('[MODEL-130] MOSS-Image is called by its name where it cannot do a thing', 
   await open(page)
   await goTo(page, 'Generate')
   await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^Reference images/ }).click()
-  await expect(page.getByText('This model cannot follow reference images.')).toBeVisible()
-  await expect(page.getByTitle('No ControlNet model for MOSS-Image is installed. Settings, Optional models has one.').first()).toBeVisible()
+  await expect(page.getByText('This model cannot use reference images.')).toBeVisible()
+  await expect(page.getByTitle('No ControlNet model for MOSS-Image is installed. Get one in Settings › Optional models.').first()).toBeVisible()
   await expect(page.getByText(/mossimage/)).toHaveCount(0)
 })
 

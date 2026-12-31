@@ -389,7 +389,7 @@ export function ownSettingsLine(own: CheckpointDefaults, options: Options): { li
   if (own.guidance !== undefined) parts.push(`Distilled CFG ${own.guidance}`)
   if (own.sampler) {
     if (options.samplers.includes(own.sampler)) parts.push(own.sampler)
-    else missing.push(t('Sampler “{0}” is missing. The form uses its current sampler.', own.sampler))
+    else missing.push(t('Sampler “{0}” is not available. The current sampler stays selected.', own.sampler))
   }
   if (own.scheduler) {
     if (options.schedulers.includes(own.scheduler)) parts.push(own.scheduler)

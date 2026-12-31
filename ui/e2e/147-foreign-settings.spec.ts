@@ -42,7 +42,7 @@ const A1111 =
   'a harbour at dawn\nNegative prompt: blurry\nSteps: 20, Sampler: Euler a, Schedule type: Karras, CFG scale: 6.5, Seed: 7, Size: 512x768, Model: harbour_xl, ' +
   'Variation seed: 99, Variation seed strength: 0.2, RNG: CPU, ENSD: 31337, Denoising strength: 0.4, Hires upscale: 1.5, Hires steps: 12, Hires upscaler: Lanczos, Version: v1.10.1'
 
-const reading = (page: Page) => page.getByRole('dialog', { name: 'What this file says' })
+const reading = (page: Page) => page.getByRole('dialog', { name: 'File details' })
 const row = (page: Page, label: string) => reading(page).locator('div.grid').filter({ has: page.locator('> span:first-child', { hasText: new RegExp(`^${label}$`) }) })
 async function read(page: Page, bytes: Buffer, name = 'theirs.png') {
   await page.evaluate(([bytes, name]) => {

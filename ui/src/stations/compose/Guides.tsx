@@ -114,9 +114,9 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: 
           !offered
             ? family
               ? published
-                ? t('No ControlNet model for {0} is installed. Settings, Optional models has one.', familyName(family))
+                ? t('No ControlNet model for {0} is installed. Get one in Settings › Optional models.', familyName(family))
                 : noneFor(family)
-              : t('No ControlNet model is installed. Settings, Optional models has them.')
+              : t('No ControlNet model is installed. Get one in Settings › Optional models.')
             : goingOn
               ? GOING_ON
               : guides.length >= most
@@ -508,7 +508,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
           )}
           {guide.preprocessor !== NONE && (
           <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-            {t('Preprocessor resolution')}<NumberStepper whole label={t('Preprocessor resolution')} min={resolution[0]} max={resolution[1]} step={64} start={512} placeholder={t('Own size')}
+            {t('Preprocessor resolution')}<NumberStepper whole label={t('Preprocessor resolution')} min={resolution[0]} max={resolution[1]} step={64} start={512} placeholder={t('Picture size')}
               value={guide.resolution || undefined} onClear={() => setGuide(index, { resolution: 0 })} onChange={(to) => setGuide(index, { resolution: to })} className="text-foreground" />
             <span className="leading-snug">{t('Empty: the size of the picture. A larger one finds finer detail and takes longer.')}</span>
           </label>

@@ -693,7 +693,7 @@ function Adjusting({ picture }: { picture: Picture }) {
     redoHint: t('Redo (Ctrl+Shift+Z)'),
     keep: () => void keep(),
     canKeep,
-    keepHint: t('Keep this: it takes the place of this picture in the tray. The preview is a smaller copy; Keep makes the full size.'),
+    keepHint: t('Keep this at full size. It replaces the current picture in the tray; the preview is a smaller copy.'),
     close: () => useStore.getState().closeFix(),
   })
 

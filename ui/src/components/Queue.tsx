@@ -96,8 +96,8 @@ function QueueRow({ job, jobs }: { job: Job; jobs: Job[] }) {
       {waits ? (
         <button
           type="button"
-          aria-label={t('Take out of the queue: {0}', job.words || name)}
-          title={t('Take out of the queue')}
+          aria-label={t('Remove from the queue: {0}', job.words || name)}
+          title={t('Remove from the queue')}
           onClick={() => void dropWaiting([job.id])}
           className={cn('inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground', FOCUS)}
         >
@@ -142,7 +142,7 @@ function QueueList({ children }: { children: ReactNode }) {
                 </span>
                 {waiting.length > 1 && (
                   <Button variant="ghost" size="sm" onClick={() => void useStore.getState().dropWaiting(waiting.map((job) => job.id))}>
-                    {t('Take out all waiting')}
+                    {t('Remove all waiting')}
                   </Button>
                 )}
               </div>

@@ -55,7 +55,7 @@ test('[CN-017] a family is offered its own ControlNet and its kinds alone, and t
   await expect(panel(page)).toContainText('1 · Pose')
   const kinds = page.getByRole('combobox', { name: 'Control type' })
   await kinds.click()
-  await expect(page.getByRole('option')).toHaveText(['Pose', 'Edges']) // surfaces: only a file for SDXL knows them
+  await expect(page.getByRole('option')).toHaveText(['Pose', 'Edges (Canny)']) // surfaces: only a file for SDXL knows them
   await page.keyboard.press('Escape')
   await expect(page.locator('main').getByRole('combobox', { name: 'Model', exact: true })).toContainText(NET)
   await expect(page.getByRole('button', { name: 'Choose a mask' })).toBeVisible()
@@ -79,7 +79,7 @@ test('[CN-018] no file for the family, and a family with none published, are tol
   const button = panel(page).getByRole('button', { name: 'Add a ControlNet' })
   await expect(button).toBeDisabled()
   await expect(panel(page)).toContainText('no models for it')
-  await expect(page.getByTitle('No ControlNet model for Z-Image is installed. Settings, Optional models has one.').first()).toBeVisible()
+  await expect(page.getByTitle('No ControlNet model for Z-Image is installed. Get one in Settings › Optional models.').first()).toBeVisible()
   now.family = 'chroma'
   now.without = []
   await page.reload()
@@ -94,7 +94,7 @@ test('[CN-019] a control LoRA has no mask and no steps, and lets go of those set
   await open(page)
   await goTo(page, 'Generate')
   await add(page)
-  await expect(panel(page)).toContainText(/1 · Edgesweight 1\.00(?! · steps)/)
+  await expect(panel(page)).toContainText(/1 · Edges \(Canny\)weight 1\.00(?! · steps)/)
   await expect(page.getByText('this model always acts on the whole picture')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Choose a mask' })).toHaveCount(0)
   await expect(page.getByText('Starting and ending step')).toHaveCount(0)

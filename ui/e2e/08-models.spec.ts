@@ -106,7 +106,7 @@ test('criterion 3: with the line unset nothing is hidden; set to NoobAI, Pony go
   await expect(shelf(page)).not.toContainText('has no line set')
   await expect(tile(page, 'knight_girl')).toBeVisible()
   await expect(tile(page, 'pony_look')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Of another family, the result is not guaranteed (1)' }).click()
+  await page.getByRole('button', { name: 'Another model family, results may vary (1)' }).click()
   await expect(tile(page, 'pony_look')).toBeVisible()
   await expect(tile(page, 'old_ink')).toHaveCount(0)
   await page.getByRole('button', { name: 'Do not fit this checkpoint (1)' }).click()

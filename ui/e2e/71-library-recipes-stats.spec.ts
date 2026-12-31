@@ -218,7 +218,7 @@ test('a recipe holds what was chosen, is used in parts, updated and copied', asy
   await prompt.fill('a clay whistle')
   await goTo(page, 'Recipes')
   const holds = page.getByRole('group', { name: 'What it holds' })
-  await expect(holds.getByRole('checkbox', { name: 'Prompt, negative and LoRAs' })).toBeChecked()
+  await expect(holds.getByRole('checkbox', { name: 'Prompts and LoRAs' })).toBeChecked()
   await holds.getByRole('checkbox', { name: 'Hires fix' }).uncheck()
   // Only the prompt and the settings: a seed, a checkpoint or styles may stay in the form from
   // the tests before, and there is no box for what the form does not have.
