@@ -21,6 +21,7 @@ mod update;
 mod words;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -92,6 +93,8 @@ pub struct AppState {
     places: Places,
     engine: Engine,
     page: Mutex<PageState>,
+    /// Whether the page stands drawn, as it says itself.
+    drawn: AtomicBool,
     splash: Mutex<Option<Url>>,
     words: Words,
     downloads: Arc<nyxd_server::downloads::Downloads>,
@@ -621,9 +624,14 @@ fn report_fits(body: String) -> bool {
     report::fits(&body)
 }
 
-/// From the engine's page: the jobs at work and whether a tool holds work not kept.
+/// From the engine's page: the jobs at work, whether a tool holds work not kept, and whether the
+/// page stands drawn, which the check of a finished build reads in the log (app/scripts/smoke.mjs).
 #[tauri::command]
-fn page_state(state: tauri::State<AppState>, unkept: bool, jobs: Vec<String>) {
+fn page_state(state: tauri::State<AppState>, unkept: bool, jobs: Vec<String>, drawn: Option<bool>) {
+    let drawn = drawn.unwrap_or(false);
+    if state.drawn.swap(drawn, Ordering::Relaxed) != drawn {
+        state.places.note(if drawn { "page: drawn" } else { "page: blank" });
+    }
     let busy = !jobs.is_empty();
     let before = std::mem::replace(&mut *state.page.lock().unwrap(), PageState { unkept, jobs });
     if (unkept, busy) != (before.unkept, !before.jobs.is_empty()) {
@@ -1062,6 +1070,7 @@ fn main() {
                 places,
                 engine: Engine::new(worker, page_port, worker_key),
                 page: Mutex::new(PageState::default()),
+                drawn: AtomicBool::new(false),
                 splash: Mutex::new(None),
                 words,
                 downloads,

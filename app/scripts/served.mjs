@@ -1,6 +1,6 @@
 // What smoke.mjs and smoke-server.mjs ask of a program that says it is ready: its page, a script
-// that is one, and options the page can start from. Whether the page draws itself no browser looks
-// at here.
+// that is one, and options the page can start from. Whether it draws itself: drawn.mjs, and the
+// app's own window (smoke.mjs).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'

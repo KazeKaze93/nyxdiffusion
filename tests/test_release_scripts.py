@@ -57,10 +57,16 @@ OPTIONS = {"host": "comfy", "samplers": ["euler"], "schedulers": ["normal"], "sa
            "video": {"models": []}, "audio": {"models": []}, "mesh": {"models": []}, "batch": {"can": True}}
 
 
+# The browsers app/scripts/drawn.mjs looks for.
+BROWSER = any(shutil.which(name) for name in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge")) or any(
+    os.path.exists(os.path.join(os.environ.get(place, "?"), name)) for place in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")
+    for name in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"))
+
+
 def served(**how):
     """What a stand-in for the program answers: {page, script, options: (status, kind, text)}."""
     return dict({"page": (200, "text/html", '<script type="module" src="/nyxdiffusion/static/assets/index.js?v=1"></script>'),
-                 "script": (200, "text/javascript", "const page = 1; export { page }"), "options": (200, "application/json", json.dumps(OPTIONS))}, **how)
+                 "script": (200, "text/javascript", "document.documentElement.dataset.drawn = 'yes'; export {}"), "options": (200, "application/json", json.dumps(OPTIONS))}, **how)
 
 
 @unittest.skipUnless(NODE, "node is not here")
@@ -311,6 +317,7 @@ class ReleaseScriptsTest(unittest.TestCase):
 
     # smoke-server.mjs
 
+    @unittest.skipUnless(BROWSER, "no browser is here")
     def test_the_server_that_comes_up_and_one_that_does_not(self):
         launcher = '''
             import http.server, sys
@@ -328,12 +335,20 @@ class ReleaseScriptsTest(unittest.TestCase):
             print("NyxDiffusion is ready: http://127.0.0.1:%%d/" %% port, flush=True)
             server.serve_forever()
         '''
+        os.environ["SMOKE_DRAWN"] = "8"
+        self.addCleanup(os.environ.pop, "SMOKE_DRAWN")
         start = ("smoke-server", "archive.zip", sys.executable, self.at("launcher.py"))
         self.write("launcher.py", "SERVED = %r\n" % served() + textwrap.dedent(launcher.replace("%%", "%")))
         self.assertIn("the page came up and all of it ended", self.passes(*start))
-        for said, how in (("no page at", {"script": (404, "text/plain", "")}), ("options is no record", {"options": (200, "application/json", "null")})):
+        for said, how in (("no page at", {"script": (404, "text/plain", "")}), ("options is no record", {"options": (200, "application/json", "null")}),
+                          # [REL-006] Whole files, and a page that stays empty, or falls after its first look.
+                          ("the page has not drawn itself\nError: no such station", {"script": (200, "text/javascript", "throw new Error('no such station')")}),
+                          ("went blank", {"script": (200, "text/javascript", "const own = document.documentElement.dataset; own.drawn = 'yes'; setTimeout(() => delete own.drawn, 1500)")})):
             self.write("launcher.py", "SERVED = %r\n" % served(**how) + textwrap.dedent(launcher.replace("%%", "%")))
             self.stops(said, *start)
+        os.environ["BROWSER"] = self.at("no-such-browser")
+        self.addCleanup(os.environ.pop, "BROWSER")
+        self.stops("the browser could not be started", *start)
         self.write("launcher.py", "import sys; sys.exit('no torch')")
         self.stops("launch.py ended by itself (1)", *start)
 
@@ -435,9 +450,36 @@ class ReleaseScriptsTest(unittest.TestCase):
             assert os.path.isdir(settings["models"]["root"]) and settings["models"]["layout"] == "comfyui" and settings["engine"]["port"] != 8190
             port = serve()
             log("engine ready on port %d, the page at http://127.0.0.1:%d/" % (port, port))
+            time.sleep(1)
+            log("page: drawn")
             time.sleep(60)
         """))
         self.assertIn("the app came up and ended whole", said)
+
+    def test_rel_006_an_app_whose_page_stays_empty_does_not_pass(self):
+        """[REL-006] The files were whole and the engine answered, and nobody looked whether the window shows anything."""
+        def shows(after):
+            return self.app("""
+                port = serve()
+                log("engine ready on port %d, the page at http://127.0.0.1:%d/" % (port, port))
+            """ + after + """
+                time.sleep(60)
+            """)
+
+        self.stops("the page has not drawn itself in the window", "smoke", "--drawn", "2", *shows(""))
+        self.stops("the page has not drawn itself in the window", "smoke", "--drawn", "3", *shows("""
+                log("page: drawn")
+                log("page: blank")
+        """))
+        self.stops("the app ended by itself (4)", "smoke", *shows("""
+                time.sleep(1); os._exit(4)
+        """))
+        look = '"%s" -c "import time; time.sleep(3)"' % sys.executable
+        self.stops("drew itself and went blank", "smoke", "--look", look, *shows("""
+                log("page: drawn")
+                time.sleep(8)
+                log("page: blank")
+        """))
 
     def test_an_app_that_does_not(self):
         self.stops("the app ended by itself (3)", "smoke", *self.app("log('oh no'); sys.exit(3)"))
@@ -483,6 +525,7 @@ class ReleaseScriptsTest(unittest.TestCase):
             how = {"start_new_session": True} if os.name != "nt" else {}
             left = subprocess.Popen([sys.executable, "-c", engine], stdout=subprocess.PIPE, text=True, **how)
             log("engine ready on port %d, the page at http://127.0.0.1:%d/" % (int(left.stdout.readline()), serve()))
+            log("page: drawn")
             time.sleep(60)
         """))
 
