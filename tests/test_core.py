@@ -568,6 +568,26 @@ class SecondStepTest(Temp):
         # The form's own request is not replaced by the one of the picture.
         self.assertEqual(works.settings()["count"], 2)
 
+    def test_more_like_a_picture_with_a_variation_starts_from_its_noise(self):
+        """[GEN-233] The likes started from the seed all pictures of the batch share: any of them gave the same likes."""
+        works = Works(FakeHost(), self.folder)
+        base = self.sheet(works)[1]
+
+        def like(picture, strength):
+            status, body = works.answer_sheet({"like": {"id": picture, "strength": strength, "count": 1}})
+            self.assertEqual(status, 200, body)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            made = works.answer_library()[1]["sheets"][0]["pictures"][0]
+            return made["id"], works.library.get(made["id"])["params"]
+        first, one = like(base["id"], 0.3)
+        self.assertNotIn("starts", one)
+        second, two = like(first, 0.5)
+        self.assertEqual((two["starts"], two["variation"]), ([[0.3, one["subseed"]]], 0.5))
+        _, three = like(second, 0.2)
+        self.assertEqual(three["starts"], [[0.3, one["subseed"]], [0.5, two["subseed"]]])
+        from nyxdiffusion.library import describe
+        self.assertIn("Variations before: %s at 0.3; %s at 0.5" % (one["subseed"], two["subseed"]), describe(three, (64, 64)))
+
     def test_more_like_this_says_what_it_goes_without(self):
         """[GEN-154] A VAE, a second checkpoint and a reference deleted since: made without them, and told."""
         works = Works(FakeHost(), self.folder)

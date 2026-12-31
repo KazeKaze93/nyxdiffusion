@@ -1210,7 +1210,10 @@ class FakeHost(Host):
         """The picture of params: its seed's, moved by its variation, with its references along
         the bottom and its ControlNet units named along the top."""
         strength = params.get("variation")
-        if strength is None:
+        if params.get("starts"):
+            image = self.draw(int(params["seed"]) + sum(int(seed) for _share, seed in params["starts"]), int(params["width"]), int(params["height"]),
+                              params["subseed"], float(strength))
+        elif strength is None:
             image = self.draw(params["seed"], int(params["width"]), int(params["height"]))
         else:
             image = self.draw(int(params["seed"]), int(params["width"]), int(params["height"]),

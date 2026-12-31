@@ -22,6 +22,7 @@ export function parametersOf(picture: Pick<Picture, 'params' | 'width' | 'height
     ['VAE', params.vae],
     ['Variation seed', params.variation ? params.subseed : undefined],
     ['Variation seed strength', params.variation || undefined],
+    ['Variations before', params.starts?.map(([share, seed]) => `${seed} at ${share}`).join('; ')],
     ['ENSD', noise?.ensd || undefined],
     ['RNG', noise?.source],
   ]

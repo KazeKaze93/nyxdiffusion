@@ -7412,6 +7412,10 @@
   "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} указана в промпте несколько раз: её веса складываются.",
   "Log in to the WebUI first.": "Сначала войдите в WebUI.",
   "not the usual values": "не обычные значения",
-  "No hand detector is installed, so a painted hand is not recognized: name it in the prompt. Detectors are in Catalog.": "Детектора рук нет, поэтому закрашенная рука не распознаётся: назовите её в промпте. Детекторы есть в «Каталоге»."
+  "No hand detector is installed, so a painted hand is not recognized: name it in the prompt. Detectors are in Catalog.": "Детектора рук нет, поэтому закрашенная рука не распознаётся: назовите её в промпте. Детекторы есть в «Каталоге».",
+  "It is still shown at halfway and has no file yet. It is finished when the queue is free.": "Пока это картинка на середине генерации, файла у неё ещё нет. Она доделается, когда освободится очередь.",
+  "Variation": "Вариация",
+  "Variation seed and its strength: the same picture, a little different": "Сид вариации и её сила: та же картинка, немного другая",
+  "It was made like a picture that had a variation already: the form holds only the last one, so the same pictures will not come out.": "Она сделана по картинке, у которой уже была вариация. В форму помещается только последняя, поэтому те же картинки не выйдут."
  }
 }

@@ -1565,7 +1565,9 @@ def describe(params, size):
              ("Inpaint checkpoint", (params.get("repaint") or {}).get("model")),
              ("Anatomy checkpoint", (params.get("repair") or {}).get("model")),
              ("Variation seed", params.get("subseed") if params.get("variation") else None),
-             ("Variation seed strength", params.get("variation") or None)]
+             ("Variation seed strength", params.get("variation") or None),
+             # "More like" a picture with variations: those come first. A1111 has no field for them.
+             ("Variations before", "; ".join("%s at %s" % (seed, share) for share, seed in params.get("starts") or []) or None)]
     noise = (params.get("sampling") or {}).get("a1111noise") if isinstance(params.get("sampling"), dict) else None
     if isinstance(noise, dict):
         parts += [("ENSD", noise.get("ensd") or None), ("RNG", noise.get("source"))]

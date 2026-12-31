@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react'
 
 import { api } from '@/api'
 import { LitWords } from '@/components/LitWords'
@@ -163,6 +163,7 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
 
   // A long list scrolls after the one chosen with the arrows.
   const list = useRef<HTMLUListElement>(null)
+  const listed = useId()
   useEffect(() => {
     list.current?.children[at]?.scrollIntoView({ block: 'nearest' })
   }, [at])
@@ -179,6 +180,8 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
         className={className}
         aria-autocomplete="list"
         aria-expanded={shown.length > 0}
+        aria-controls={shown.length ? listed : undefined}
+        aria-activedescendant={shown.length ? `${listed}-${at}` : undefined}
         onChange={(event) => {
           onChange(event.target.value)
           void offer(event.target.value, event.target.selectionStart)
@@ -205,7 +208,10 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
               setAt((at + step + shown.length) % shown.length)
               return
             }
-            if (event.key === 'Enter' || event.key === 'Tab') {
+            // With another key held it is not for the list: Ctrl+Enter generates, Shift+Tab goes back.
+            const held = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey
+            if (held && (event.key === 'Enter' || event.key === 'Tab')) close()
+            else if (event.key === 'Enter' || event.key === 'Tab') {
               event.preventDefault()
               take(shown[at])
               return
@@ -229,6 +235,7 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
       {shown.length > 0 && (
         <ul
           ref={list}
+          id={listed}
           role="listbox"
           aria-label={t('Tags to put in')}
           className="absolute inset-x-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-md border bg-popover py-1 text-xs text-popover-foreground shadow-lg"
@@ -236,6 +243,7 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
           {shown.map((suggestion, index) => (
             <li
               key={`${suggestion.kind}:${suggestion.text}:${index}`}
+              id={`${listed}-${index}`}
               role="option"
               aria-selected={index === at}
               // Taken on the press, before the field loses its focus and closes the list.

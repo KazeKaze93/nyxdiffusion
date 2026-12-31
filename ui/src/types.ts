@@ -76,6 +76,8 @@ export interface SheetRequest {
   /** A second noise mixed into the seed's, by its share (0 to 1) and with its seed (A1111's Variation seed); both or neither. */
   variation?: number
   subseed?: Seed
+  /** Of a picture made "more like" one with variations: those, [strength, seed] each, mixed in before its own. */
+  starts?: [number, Seed][]
   count: number
   /** Pictures made together in one pass, where `options.batch.can`; absent: one at a time. */
   batch?: number

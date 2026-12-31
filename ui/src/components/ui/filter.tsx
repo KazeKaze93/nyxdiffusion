@@ -100,7 +100,7 @@ export function FilterChip({
                   role="option"
                   aria-selected={option.value === value}
                   onClick={() => choose(option.value)}
-                  className="relative flex h-8 w-full items-center gap-2 rounded-sm pl-7 pr-2 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+                  className="relative flex h-8 w-full items-center gap-2 rounded-sm pl-7 pr-2 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                 >
                   {option.value === value && <Check className="absolute left-2 size-3.5" aria-hidden />}
                   <span className="min-w-0 flex-1 truncate">{option.label}</span>
@@ -178,7 +178,7 @@ export function FilterMany({ name, value, options, onChange, className }: { name
               role="checkbox"
               aria-checked={on}
               onClick={() => onChange(options.map((one) => one.value).filter((one) => (one === option.value ? !on : value.includes(one))))}
-              className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+              className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
               <span aria-hidden className={cn('flex size-4 shrink-0 items-center justify-center rounded-[4px] border', on ? 'border-chosen bg-chosen text-chosen-foreground' : 'border-input')}>
                 {on && <Check className="size-3" />}

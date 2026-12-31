@@ -144,7 +144,9 @@ def engine_job(works, kind, request, total):
         return dict(request, cells=[engine_drawn(works, cell, int(cell["seed"]), 0) for cell in request["cells"]])  # one draw for the whole plot
     if kind in ("sheet", "like") and has_tokens(request):
         seed = int(request["seed"])
-        return dict(request, cells=[engine_drawn(works, dict(request, seed=seeds.after(seed, index)), seed, index) for index in range(total)])
+        # With a variation it is the variation seed that counts up, as in a batch.
+        counts = "seed" if request.get("variation") is None else "subseed"
+        return dict(request, cells=[engine_drawn(works, dict(request, **{counts: seeds.after(int(request[counts]), index)}), seed, index) for index in range(total)])
     return request
 
 
@@ -264,6 +266,9 @@ class SheetTest(Both):
 
     def test_a_sheet_like_a_picture_and_counts_at_the_edges(self):
         self.same("like", sheet("{sg:hair}", "", 9, parent="p" * 32, variation=0.4, subseed=12), 4, "like")
+        # [GEN-232] Each picture had a composition of its own and all the same variation seed.
+        made = self.same("sheet", sheet("a {red|blue} hat", "", 9, variation=0.4, subseed=12), 3, "a variation in the form")
+        self.assertEqual([(cell["seed"], cell["subseed"]) for cell in made["cells"]], [(9, 12), (9, 13), (9, 14)])
         made = self.same("sheet", sheet("{sg:hair}", "", 9), 0, "no pictures")
         self.assertEqual(made["cells"], [])
         made = self.handed("sheet", sheet("{sg:hair}", "", 9), -3)

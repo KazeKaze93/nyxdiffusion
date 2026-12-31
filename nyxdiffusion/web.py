@@ -2533,7 +2533,8 @@ class Works(object):
         """Ask for a sheet of pictures. A seed of -1 is settled here, so the sheet can be made again.
 
         With body["like"] = {"id", "strength", "count", "batch"} the sheet is of pictures like that one:
-        its prompt and settings, its seed, and a variation seed for each."""
+        its prompt and settings, its seed, and a variation seed for each. Where it had variations itself, they
+        come first: request["starts"], [[strength, variation seed], ...], mixed into the seed's noise in that order."""
         body = body or {}
         like = body.get("like") if isinstance(body.get("like"), dict) else None
         if like is not None:
@@ -2550,6 +2551,12 @@ class Works(object):
             strength = like.get("strength")
             if isinstance(strength, bool) or not isinstance(strength, (int, float)) or strength != strength:
                 strength = VARIATION_DEFAULT
+            # A picture with a variation of its own: the likes start from its noise, not from that of its seed.
+            starts = [list(pair) for pair in base["params"].get("starts") or []]
+            if request.get("variation") and request.get("subseed", -1) >= 0:
+                starts.append([request["variation"], request["subseed"]])
+            if starts:
+                request["starts"] = starts
             request["variation"] = round(max(VARIATION[0], min(VARIATION[1], float(strength))), 3)
             request["subseed"] = random.randrange(0, 2 ** 31)
             request["parent"] = base["id"]
@@ -2769,7 +2776,9 @@ class Works(object):
         alpha = self.library.alpha(record["id"])
         if alpha is not None:
             image.putalpha(alpha)
-        seed = record["params"].get("subseed", record["params"].get("seed", ""))
+        params = record["params"]
+        liked = "subseed" in params and not {"own", "imported"} & set(params)  # library.rs told_seed
+        seed = params["subseed"] if liked else params.get("seed", "")
         card = self.references.add(image, "Seed %s" % seed if seed != "" else "", source=record["id"])
         return 200, {"card": card, "cards": self.references.list()}
 
@@ -5102,6 +5111,7 @@ class Works(object):
             params = dict(given, prompt=request["prompt"], negative=request["negative"], seed=seeds.after(request["seed"], index))
             params.pop("variation", None)
             params.pop("subseed", None)
+            params.pop("starts", None)
             out, infotext = self.host.finish(image, params, how)
             if job.stop:
                 return  # given up half-way: not kept

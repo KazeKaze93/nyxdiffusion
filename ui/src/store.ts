@@ -1285,7 +1285,9 @@ export const useStore = create<State>((write, get, store) => {
     const regions = params.regions?.own ? { ...params.regions, ...params.regions.own, own: undefined } : params.regions
     const made = await putBack({ ...params, ...words, regions, width: first.width, height: first.height, count: sheet.pictures.length } as Record<string, unknown>, empty, options)
     // A merge that was only tried is no part of the form.
-    return params.merge ? { ...made, missing: [...made.missing, t('the merge {0}', mergeWords(params.merge))] } : made
+    // The form has one variation: that a like began from others is told, not left out in silence.
+    const further = !!params.starts?.length
+    return params.merge ? { ...made, further, missing: [...made.missing, t('the merge {0}', mergeWords(params.merge))] } : { ...made, further }
   }
 
   /** A sheet asked for on this page: the results go to it, and are shown at once unless the
@@ -1736,7 +1738,7 @@ ${one.name}`, one])) } }))
       if (!made || !was) return
       const { request, said } = pinned(was, made.request)
       const { missing } = made
-      const notice = [missing.length ? t('Prompt and settings taken. No longer here: {0}.', missing.join(', ')) : t('Prompt and settings taken.'), said].filter(Boolean).join(' ')
+      const notice = [missing.length ? t('Prompt and settings taken. No longer here: {0}.', missing.join(', ')) : t('Prompt and settings taken.'), made.further && t('It was made like a picture that had a variation already: the form holds only the last one, so the same pictures will not come out.'), said].filter(Boolean).join(' ')
       set({ request, station: 'compose', error: '', notice, noticeUndo: { notice, run: undoing(was, request) } })
       get().takeTags()
     },

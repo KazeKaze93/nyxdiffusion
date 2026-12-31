@@ -771,10 +771,13 @@ pub fn expand_job(kind: &str, request: &mut Map<String, Value>, total: i64, sour
         }
         "sheet" | "like" if request_draws(request) => {
             let seed = seed_of(request.get("seed"));
+            // With a variation the pictures share their seed, and the variation seed counts up, as in a batch.
+            let counts = if request.get("variation").is_some_and(|share| !share.is_null()) { "subseed" } else { "seed" };
+            let first = seed_of(request.get(counts));
             let cells: Vec<Value> = (0..total.max(0) as i128)
                 .map(|index| {
                     let mut cell = request.clone();
-                    cell.insert("seed".into(), json!(crate::request::seed_after(seed, index)));
+                    cell.insert(counts.into(), json!(crate::request::seed_after(first, index)));
                     Value::Object(drawn(&cell, seed, index, &mut read))
                 })
                 .collect();

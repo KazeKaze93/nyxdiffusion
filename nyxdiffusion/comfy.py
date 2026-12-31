@@ -5674,7 +5674,7 @@ class ComfyHost(Host):
         steps are run at any strength, as that family's Hires steps are."""
         a1111 = (request.get("sampling") or {}).get("a1111noise")
         if a1111 and drawn_by is None and resume is None:
-            with a1111_noise.Drawn(a1111, seeds or [seed], subseeds or ([subseed] if subseed is not None else None), strength) as drawn_by:
+            with a1111_noise.Drawn(a1111, seeds or [seed], subseeds or ([subseed] if subseed is not None else None), strength, starts=request.get("starts")) as drawn_by:
                 return self._sample(model, positive, negative, latent, request, seed, denoise, subseed, strength, switch, early, resume,
                                     seeds, subseeds, turns, apart, drawn_by)
         import comfy.sample
@@ -5702,16 +5702,23 @@ class ComfyHost(Host):
         def drawn(one):
             return comfy.sample.prepare_noise(own, noise_apart(one, apart) if apart else int(one))
 
+        def begun(one):
+            """The noise of a seed; "more like" a picture with variations: moved by them first, in their order."""
+            noise = drawn(one)
+            for share, other in request.get("starts") or []:
+                noise = _slerp(noise, drawn(other), float(share))
+            return noise
+
         if drawn_by is not None:
             noise = drawn_by.first(own, model, float(denoise))
         elif seeds is not None and len(seeds) > 1:
             # A batch: each picture's own noise (the noise of its steps: _NoisePerPicture).
-            noises = [drawn(one) for one in seeds]
+            noises = [begun(one) for one in seeds]
             if subseeds is not None and strength > 0:
                 noises = [_slerp(one, drawn(other), float(strength)) for one, other in zip(noises, subseeds)]
             noise = torch.cat(noises)
         else:
-            noise = drawn(seed)
+            noise = begun(seed)
             if subseed is not None and strength > 0:
                 noise = _slerp(noise, drawn(subseed), float(strength))
         if latent_image.shape[0] > 1 and noise.shape[0] < latent_image.shape[0]:
@@ -7170,6 +7177,8 @@ class ComfyHost(Host):
             request.update(steps=int(how["hires_steps"]), whole=True)
         # The A1111 family begins the second pass from the noise of the first one's seeds, the variation's too.
         varied = params.get("variation") if (params.get("sampling") or {}).get("a1111noise") else None
+        if varied and params.get("starts"):
+            request["starts"] = params["starts"]
         self._check_sampling(params)
         self._check_mix(params.get("model"), params.get("mix"))
 

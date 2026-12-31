@@ -7412,6 +7412,10 @@
   "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} 在提示词中出现多次：其权重相加。",
   "Log in to the WebUI first.": "请先登录 WebUI。",
   "not the usual values": "不是默认值",
-  "No hand detector is installed, so a painted hand is not recognized: name it in the prompt. Detectors are in Catalog.": "没有安装手部检测器，因此无法识别涂抹处的手：请在提示词中写明。检测器可在“模型库”中找到。"
+  "No hand detector is installed, so a painted hand is not recognized: name it in the prompt. Detectors are in Catalog.": "没有安装手部检测器，因此无法识别涂抹处的手：请在提示词中写明。检测器可在“模型库”中找到。",
+  "It is still shown at halfway and has no file yet. It is finished when the queue is free.": "图片还停在生成一半，尚无文件。队列空闲后会自动完成。",
+  "Variation": "变异",
+  "Variation seed and its strength: the same picture, a little different": "变异种子及其强度：同一张图片，略有不同",
+  "It was made like a picture that had a variation already: the form holds only the last one, so the same pictures will not come out.": "它是按一张已有变异的图片生成的。表单只能保存最后一次变异，因此不会得到相同的图片。"
  }
 }
