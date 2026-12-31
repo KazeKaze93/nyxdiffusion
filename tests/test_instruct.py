@@ -828,7 +828,7 @@ class ComfyEditOnlyTest(unittest.TestCase):
         self.assertEqual(self.seen["sample"][3], {"samples": "start"})
 
     def test_a_drawing_edit_model_still_goes_its_own_way(self):
-        self.host._conditioning = lambda *rest: (_ for _ in ()).throw(RuntimeError("drawing way"))
+        self.host._conditioning = lambda *rest, **_: (_ for _ in ()).throw(RuntimeError("drawing way"))
         saved = sys.modules.get("node_helpers")
         sys.modules["node_helpers"] = types.ModuleType("node_helpers")
         self.addCleanup(lambda: sys.modules.pop("node_helpers", None) if saved is None else sys.modules.__setitem__("node_helpers", saved))
