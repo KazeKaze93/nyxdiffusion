@@ -447,6 +447,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
     upscaler: finish.upscaler,
     scale: finish.scale,
     denoise: finish.denoise,
+    steps: finish.hires_steps,
     enlargeOnly: only,
     tiles: !!finish.tiles,
     details,
@@ -519,6 +520,13 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
             {number('scale', t('Upscale by'), 1, 4, 0.25)}
             {number('denoise', t('Denoising strength'), 0.05, 1, 0.05, only)}
           </div>
+          <Hinted className={cn('min-w-0', only && 'opacity-45')} hint={{ name: t('Hires steps'), value: String(finish.hires_steps || t('by the strength')), entry: fields?.hires_steps }}>
+            <span className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+              {t('Hires steps (empty: by the strength)')}
+              <NumberStepper label={t('Hires steps (empty: by the strength)')} disabled={only} min={0} max={150} step={1} start={20} value={finish.hires_steps || undefined} placeholder={t('by the strength')}
+                onClear={() => setFinish({ hires_steps: 0 })} onChange={(to) => setFinish({ hires_steps: Math.round(to) })} className="text-foreground" />
+            </span>
+          </Hinted>
           {width > 0 && height > 0 && (
             <p className="flex items-baseline gap-2 tabular-nums" aria-label={t('{0} becomes {1}', `${width} × ${height}`, becomes)}>
               <span className="text-xs text-muted-foreground">{width} × {height} →</span>
@@ -626,8 +634,8 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
             <Button
               variant="outline"
               size="sm"
-              disabled={!(finish.own?.length || Object.keys(finish.steps ?? {}).length)}
-              onClick={() => setFinish({ upscaler: base?.upscaler ?? finish.upscaler, scale: base?.scale ?? finish.scale, denoise: base?.denoise ?? finish.denoise, steps: {}, own: [] })}
+              disabled={!(finish.own?.length || finish.hires_steps || Object.keys(finish.steps ?? {}).length)}
+              onClick={() => setFinish({ upscaler: base?.upscaler ?? finish.upscaler, scale: base?.scale ?? finish.scale, denoise: base?.denoise ?? finish.denoise, hires_steps: 0, steps: {}, own: [] })}
             >
               {t('Reset')}</Button>
           </div>

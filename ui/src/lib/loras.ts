@@ -311,6 +311,7 @@ export function finishingSentence(how: {
   upscaler?: string
   scale?: number
   denoise?: number
+  steps?: number
   enlargeOnly?: boolean
   tiles?: boolean
   details?: string[] | 'off'
@@ -319,6 +320,7 @@ export function finishingSentence(how: {
   return [
     how.scale !== undefined ? `${how.upscaler || t("the engine's upscaler")} × ${how.scale}` : how.upscaler || '',
     how.enlargeOnly ? t('enlarge only') : how.denoise !== undefined ? t('denoising strength {0}', how.denoise) : '',
+    how.steps && !how.enlargeOnly ? t('{0} {0|step|steps}', how.steps) : '',
     how.tiles && !how.enlargeOnly ? t('in tiles') : '',
     how.details === 'off' ? t('details off') : how.details?.length ? t('details: {0}', how.details.map(detailerName).join(', ')) : '',
     how.poseKept && !how.enlargeOnly ? t('pose kept') : '',

@@ -7,6 +7,7 @@ import type { Picture } from '@/types'
  * the prompt of A1111, Forge or reForge, its arrow button reads it back. */
 export function parametersOf(picture: Pick<Picture, 'params' | 'width' | 'height'>): string {
   const { params } = picture
+  const noise = typeof params.sampling?.a1111noise === 'object' ? params.sampling.a1111noise : undefined
   const parts: [string, unknown][] = [
     ['Steps', params.steps],
     ['Sampler', params.sampler],
@@ -19,6 +20,10 @@ export function parametersOf(picture: Pick<Picture, 'params' | 'width' | 'height
     ['Merge', params.merge && JSON.stringify(mergeWords(params.merge, (text) => text))],
     ['Clip skip', params.clipSkip || undefined],
     ['VAE', params.vae],
+    ['Variation seed', params.variation ? params.subseed : undefined],
+    ['Variation seed strength', params.variation || undefined],
+    ['ENSD', noise?.ensd || undefined],
+    ['RNG', noise?.source],
   ]
   const line = parts
     .filter(([, value]) => value !== undefined && value !== null && value !== '')

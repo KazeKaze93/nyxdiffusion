@@ -58,7 +58,7 @@ pub const PARTS: [(&str, &[&str]); 7] = [
     ("styles", &["cards"]),
     ("model", &["model", "prediction", "shift", "guidance", "mix", "switch", "clipSkip", "vae"]),
     ("settings", &["width", "height", "steps", "cfg", "count", "sampler", "scheduler", "sampling", "controls", "refs", "transparent", "seamless", "asWritten"]),
-    ("seed", &["seed"]),
+    ("seed", &["seed", "variation", "subseed"]),
     ("finish", &[]),
     ("axes", &[]),
 ];
@@ -189,6 +189,12 @@ pub fn clean(given: &Value) -> Option<Recipe> {
             kept.insert(key.into(), value);
         }
     }
+    let above = |value: Option<&Value>| number(value).filter(|value| value.as_f64().is_some_and(|value| value > 0.0));
+    // A second noise: its share and its seed, both or neither.
+    if let (Some(share), Some(seed)) = (above(request.get("variation")), number(request.get("subseed"))) {
+        kept.insert("variation".into(), share);
+        kept.insert("subseed".into(), seed);
+    }
     let mut cards = Vec::new();
     if let Some(Value::Array(given_cards)) = request.get("cards") {
         for card in given_cards {
@@ -244,6 +250,9 @@ pub fn clean(given: &Value) -> Option<Recipe> {
         }
         if let Some(detail @ Value::Bool(_)) = finish.get("detail") {
             how.insert("detail".into(), detail.clone());
+        }
+        if let Some(steps) = above(finish.get("hires_steps")) {
+            how.insert("hires_steps".into(), steps);
         }
         for key in ["tiles", "enlarge_only", "pose"] {
             if finish.get(key) == Some(&Value::Bool(true)) {
@@ -393,8 +402,8 @@ pub fn unread(given: &Value) -> Option<Vec<String>> {
     }
     let known: [(&str, Vec<&str>); 3] = [
         ("", vec!["kind", "version", "name", "note", "created", "request", "look", "finish", "axes", "parts", "app", "files", "example", "inputs", "from_file"]),
-        ("request", ["prompt", "negative", "cards"].iter().chain(&NUMBERS).chain(&NAMES).chain(&SET).chain(&EXTRAS).copied().collect()),
-        ("finish", vec!["scale", "denoise", "upscaler", "detail", "tiles", "enlarge_only", "pose", "steps"]),
+        ("request", ["prompt", "negative", "cards"].iter().chain(&NUMBERS).chain(&NAMES).chain(&SET).chain(&EXTRAS).chain(&["variation", "subseed"]).copied().collect()),
+        ("finish", vec!["scale", "denoise", "upscaler", "detail", "tiles", "enlarge_only", "pose", "steps", "hires_steps"]),
     ];
     let mut found = Vec::new();
     for (place, known) in &known {

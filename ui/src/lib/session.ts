@@ -94,7 +94,7 @@ export const cardsOf = (kept: Record<string, unknown>): CardRef[] => {
 }
 
 /** The fields that are simply absent while they are off. */
-const EXTRAS = ['regions', 'loras', 'sampling', 'shift', 'guidance', 'prediction', 'switch', 'mix', 'transparent', 'seamless', 'asWritten', 'merge'] as const
+const EXTRAS = ['variation', 'subseed', 'regions', 'loras', 'sampling', 'shift', 'guidance', 'prediction', 'switch', 'mix', 'transparent', 'seamless', 'asWritten', 'merge'] as const
 
 /** A form without them. A start takes its settings from the last batch, and what a person has
  * since taken off must not come back with those. */
@@ -119,6 +119,8 @@ export function restored(kept: Record<string, unknown>, base: SheetRequest, here
     if (typeof value === 'number' && Number.isFinite(value) && value > 0 && (!limits || (value >= limits[0] && value <= limits[1]))) request[key] = value
   }
   request.seed = asSeed(kept.seed) ?? request.seed
+  const second = asSeed(kept.subseed)
+  if (typeof kept.variation === 'number' && kept.variation > 0 && kept.variation <= 1 && second !== undefined) Object.assign(request, { variation: kept.variation, subseed: second })
   if (typeof kept.sampler === 'string' && here.options.samplers.includes(kept.sampler)) request.sampler = kept.sampler
   if (typeof kept.scheduler === 'string' && here.options.schedulers.includes(kept.scheduler)) request.scheduler = kept.scheduler
   const model = (name: unknown) => typeof name === 'string' && here.options.models.includes(name)

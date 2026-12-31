@@ -42,6 +42,7 @@ export function contents(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'> & {
         upscaler: recipe.finish.upscaler,
         scale: recipe.finish.scale,
         denoise: recipe.finish.denoise,
+        steps: recipe.finish.hires_steps,
         enlargeOnly: recipe.finish.enlarge_only,
         tiles: recipe.finish.tiles,
         details: detailsOn(recipe.finish, detail),

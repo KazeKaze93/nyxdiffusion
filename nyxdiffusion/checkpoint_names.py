@@ -66,6 +66,12 @@ def with_hash(name, code):
     return name if not code or WRITTEN.search(name) else "%s [%s]" % (name, code)
 
 
+def wanted(name, code):
+    # type: (Any, str) -> Any
+    """The name to look for: the one written, else the hash alone as find() takes it. Older versions' eight signs tell nothing."""
+    return name or ("[%s]" % code.strip().lower() if re.match(r"^\s*[0-9a-fA-F]{10,64}\s*$", code or "") else "")
+
+
 def hash_in(other):
     # type: (List[dict]) -> str
     """What A1111 wrote as "Model hash", of the keys read_parameters does not use."""
