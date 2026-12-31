@@ -123,6 +123,7 @@ test('[FIX-069] Anatomy in Russian: what a painted spot is for is said by verbs,
   await page.goto('/nyxdiffusion/ui')
   await page.getByRole('button', { name: 'Правка', exact: true }).first().click()
   await page.getByRole('button', { name: 'Анатомия', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Инструменты «Анатомии»' }).getByRole('button', { name: 'Маска' }).click()
   await expect(page.getByRole('radio', { name: 'Исправить', exact: true })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Стереть', exact: true })).toBeVisible()
 })
