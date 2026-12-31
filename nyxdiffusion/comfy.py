@@ -4771,7 +4771,7 @@ class ComfyHost(Host):
             written = comfy.utils.save_torch_file
             comfy.utils.save_torch_file = lambda tensors, *others, **more: written(dict(merging.in_precision(tensors, precision), **rest), *others, **more)
             try:
-                comfy.sd.save_checkpoint(part, model, merging.mixed_encoder(clip) if clip is not None else None, vae, metadata=meta, extra_keys=extra)
+                comfy.sd.save_checkpoint(part, merging.as_drawn(model, precision), merging.mixed_encoder(clip, precision) if clip is not None else None, vae, metadata=meta, extra_keys=extra)
                 merging.put(part, path)
             finally:
                 comfy.utils.save_torch_file = written

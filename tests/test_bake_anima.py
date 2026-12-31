@@ -192,7 +192,8 @@ class BakeTest(unittest.TestCase):
                 host._for_pass = lambda params: None
                 host._models = lambda name: (Model(40), "words", "vae")
                 host._on_queue = lambda work, stopped: work()
-                path = host.save_merge(self.recipe(name, [{"name": "old", "weight": 1}]), "new", lambda: False, "NyxDiffusion", "fp16")
+                with mock.patch.object(merging, "as_drawn", lambda model, precision="": model):  # its own test: MODEL-247
+                    path = host.save_merge(self.recipe(name, [{"name": "old", "weight": 1}]), "new", lambda: False, "NyxDiffusion", "fp16")
                 self.assertIs(utils.save_torch_file, save)
                 self.assertEqual(given, [(None, None)])
                 return path

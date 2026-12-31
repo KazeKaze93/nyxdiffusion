@@ -296,12 +296,51 @@ def in_precision(tensors, precision):
                 for key, value in tensors.items())
 
 
-def mixed_encoder(clip):
-    # type: (Any) -> Any
+def as_drawn(model, precision=""):
+    # type: (Any, str) -> Any
+    """A clone of ComfyUI's model that gives its weights for a file with the numbers it draws with.
+    ComfyUI itself mixes them for a file in fp16, whatever the model is kept in: the smallest numbers
+    of a bf16 model are lost, a file in fp32 has no more in it than the model had, and a layer small
+    enough to be mixed as the model was loaded is mixed a second time. In another `precision` than the
+    model's they are mixed in full and rounded once."""
+    import torch
+
+    from comfy import lora, model_patcher
+
+    asked = getattr(torch, PRECISIONS[precision][0]) if precision else None
+    wide = (torch.float16, torch.bfloat16, torch.float32, torch.float64)
+    made = model.clone()
+    usual = made.patch_weight_to_device
+
+    def weight_of(key, device_to=None, inplace_update=False, return_weight=False, force_cast=False):
+        weight, set_func, convert_func = model_patcher.get_key_weight(made.model, key)
+        if not return_weight or key not in made.patches or set_func is not None or convert_func is not None or type(weight).__name__ == "QuantizedTensor" or weight.dtype not in wide:
+            return usual(key, device_to, inplace_update, return_weight, force_cast)
+        before = made.backup.get(key)  # mixed already, as the model was loaded: this is what it was
+        kind = asked or weight.dtype
+        if kind != weight.dtype:
+            mixing = torch.float32
+        elif before is not None:
+            return weight
+        elif made.is_dynamic():
+            mixing = getattr(made.model, "manual_cast_dtype", None) or weight.dtype
+        else:
+            return usual(key, device_to, inplace_update, return_weight, force_cast)
+        plain = (weight if before is None else before.weight).to(device=device_to, dtype=mixing, copy=True)
+        return lora.calculate_weight(made.patches[key], plain, key, intermediate_dtype=mixing).to(kind)
+
+    made.patch_weight_to_device = weight_of
+    return made
+
+
+def mixed_encoder(clip, precision=""):
+    # type: (Any, str) -> Any
     """The text encoder with its weights mixed before ComfyUI puts them under a checkpoint's names:
     for SDXL it joins and turns some, which its lazy weights do not bear (an error, or the weight
     from before the merge)."""
     clip = clip.clone()
+    if hasattr(clip, "patcher"):
+        clip.patcher = as_drawn(clip.patcher, precision)
     plain = clip.state_dict_for_saving
     clip.state_dict_for_saving = lambda: dict((key, value.to("cpu") if hasattr(value, "to") else value) for key, value in plain().items())
     return clip
