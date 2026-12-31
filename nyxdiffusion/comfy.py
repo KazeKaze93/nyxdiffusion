@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import anima_blocks, around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
+from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -5535,7 +5535,7 @@ class ComfyHost(Host):
         return patched, positive, negative
 
     def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None,
-                early=None, resume=None, last_text=False, seeds=None, subseeds=None, turns=0, apart=None):
+                early=None, resume=None, last_text=False, seeds=None, subseeds=None, turns=0, apart=None, drawn_by=None):
         """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
         the page, and the noise can be a mix of the noises of two seeds, which is how a picture
         "like" the one of a seed is made.
@@ -5550,7 +5550,14 @@ class ComfyHost(Host):
         (nyxdiffusion.batching); each starts from the noise its seed gives alone, and the caller
         has _NoisePerPicture on for the noise of the steps. turns: a masked pass whose spot is brought to
         agree with what is around it, so many turns before each step (nyxdiffusion.around). apart: the references
-        whose own noise the picture must not start from (noise_apart)."""
+        whose own noise the picture must not start from (noise_apart). drawn_by: the noise of the A1111 family
+        (nyxdiffusion.a1111_noise), begun here for a request with that sampling option. request["whole"]: all the
+        steps are run at any strength, as that family's Hires steps are."""
+        a1111 = (request.get("sampling") or {}).get("a1111noise")
+        if a1111 and drawn_by is None and resume is None:
+            with a1111_noise.Drawn(a1111, seeds or [seed], subseeds or ([subseed] if subseed is not None else None), strength) as drawn_by:
+                return self._sample(model, positive, negative, latent, request, seed, denoise, subseed, strength, switch, early, resume,
+                                    last_text, seeds, subseeds, turns, apart, drawn_by)
         import comfy.sample
         import comfy.utils
         import latent_preview
@@ -5574,7 +5581,9 @@ class ComfyHost(Host):
         def drawn(one):
             return comfy.sample.prepare_noise(own, noise_apart(one, apart) if apart else int(one))
 
-        if seeds is not None and len(seeds) > 1:
+        if drawn_by is not None:
+            noise = drawn_by.first(own, model, float(denoise))
+        elif seeds is not None and len(seeds) > 1:
             # A batch: each picture's own noise (the noise of its steps: _NoisePerPicture).
             noises = [drawn(one) for one in seeds]
             if subseeds is not None and strength > 0:
@@ -5586,7 +5595,10 @@ class ComfyHost(Host):
                 noise = _slerp(noise, drawn(subseed), float(strength))
         if latent_image.shape[0] > 1 and noise.shape[0] < latent_image.shape[0]:
             noise = torch.cat([comfy.sample.prepare_noise(latent_image[:-1], seed_after(seed, 1)), noise])
-        steps = steps_for(request["steps"], float(denoise))
+        # full: the steps the schedule is made for; steps: those of them that are run.
+        full, steps = int(request["steps"]), steps_for(request["steps"], float(denoise))
+        if request.get("whole"):
+            full, steps = max(1, int(full / min(0.999, max(0.01, float(denoise))))) if denoise < 1 else full, full
         shown = latent_preview.prepare_callback(model, steps)
         # The guess of the clean picture at each step, for the page (nyxdiffusion.live). It never
         # stands in the way of the pass: a family whose latent is not read so shows none.
@@ -5669,7 +5681,7 @@ class ComfyHost(Host):
             import comfy.samplers
 
             ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
-            sigmas = {"flux2": flux2_sigmas, "ideogram4": ideogram.sigmas, "ideogram46": ideogram.sigmas_46}[own_schedule(family)](int(request["steps"]), steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
+            sigmas = {"flux2": flux2_sigmas, "ideogram4": ideogram.sigmas, "ideogram46": ideogram.sigmas_46}[own_schedule(family)](full, steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
             return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
                                                    sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                                    callback=callback, disable_pbar=quiet, seed=int(seed)))
@@ -5685,9 +5697,9 @@ class ComfyHost(Host):
                 kind = ays_model_type(type(model.model.model_config).__name__)
                 if kind is None:
                     raise RuntimeError("Align Your Steps is made for SD 1.5 and SDXL; with this model choose another schedule.")
-                made = node.execute(kind, max(1, int(request["steps"])) + more, min(1.0, float(denoise)))
+                made = node.execute(kind, max(1, full) + more, min(1.0, float(denoise)))
             else:
-                made = node.execute(1.20, max(2, int(request["steps"])) + more, min(1.0, float(denoise)))
+                made = node.execute(1.20, max(2, full) + more, min(1.0, float(denoise)))
             sigmas = dropped(getattr(made, "result", made)[0])
             return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
                                                    sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
@@ -7011,6 +7023,10 @@ class ComfyHost(Host):
         seed = params.get("seed")
         request = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
         request["sampling"] = params.get("sampling")  # "Discard penultimate sigma" is the schedule's own
+        if how.get("hires_steps"):
+            request.update(steps=int(how["hires_steps"]), whole=True)
+        # The A1111 family begins the second pass from the noise of the first one's seeds, the variation's too.
+        varied = params.get("variation") if (params.get("sampling") or {}).get("a1111noise") else None
         self._check_sampling(params)
         self._check_mix(params.get("model"), params.get("mix"))
 
@@ -7071,7 +7087,8 @@ class ComfyHost(Host):
                         model, latent = self._like(model, vae, looks, latent, width, height, denoise=float(how["denoise"]))
                     samples = self._sample(model, positive, negative, latent, request,
                                            seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
-                                           denoise=float(how["denoise"]), last_text=True)
+                                           denoise=float(how["denoise"]), last_text=True,
+                                           subseed=params.get("subseed") if varied else None, strength=float(varied or 0.0))
                     if looks and not adapted:
                         samples = samples[-1:]  # the references stand before the picture
                 finally:

@@ -136,6 +136,8 @@ pub fn read_parameters_with_other(text: &str) -> (Map<String, Value>, Vec<Value>
 pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
     let get = |key: &str| params.get(key).cloned().unwrap_or(Value::Null);
     let or_none = |key: &str| if truthy(params.get(key)) { get(key) } else { Value::Null };
+    let noise = params.get("sampling").and_then(|options| options.get("a1111noise"));
+    let drawn = |key: &str| noise.and_then(|noise| noise.get(key)).filter(|value| truthy(Some(value))).cloned().unwrap_or(Value::Null);
     let parts = [
         ("Steps", get("steps")),
         ("Sampler", get("sampler")),
@@ -148,6 +150,10 @@ pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
         ("Model", get("model")),
         ("Clip skip", or_none("clipSkip")),
         ("VAE", or_none("vae")),
+        ("Variation seed", if truthy(params.get("variation")) { get("subseed") } else { Value::Null }),
+        ("Variation seed strength", or_none("variation")),
+        ("ENSD", drawn("ensd")),
+        ("RNG", drawn("source")),
     ];
     let line: Vec<String> = parts
         .iter()

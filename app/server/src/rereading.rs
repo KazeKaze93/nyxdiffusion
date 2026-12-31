@@ -19,7 +19,8 @@ use serde_json::{json, Map, Value};
 
 use crate::importing::{self, Given, Named, Said, STATED};
 use crate::library::{self, picture_file, Library, Patch, Trouble};
-use crate::{picture_read, pictures, png_read, py};
+use crate::picture_read::Written;
+use crate::{pictures, png_read, py};
 
 /// Pictures read from the library, and written, in one go.
 const PART: usize = 200;
@@ -157,8 +158,8 @@ pub struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    fn said(&self, text: String, prompt: Option<&str>, size: (u32, u32)) -> Said {
-        importing::said(text, prompt, size, self.clean, self.named, json!(1), &Given::default())
+    fn said(&self, written: Written, prompt: Option<&str>, size: (u32, u32)) -> Said {
+        importing::said(written, prompt, size, self.clean, self.named, json!(1), &Given::default())
     }
 
     /// What one picture gets: None when it is as its file says; Err with why it could not be read.
@@ -171,7 +172,7 @@ impl Reader<'_> {
         let params = record.get("params").and_then(Value::as_object).unwrap_or(&empty);
         let written = texts.get("parameters").unwrap_or("");
         let (said, words) = if !py::strip(written).is_empty() {
-            (self.said(written.to_string(), None, size), None)
+            (self.said(Written::of_texts(&texts, size), None, size), None)
         } else {
             let said = self.original(id, &copy, size)?;
             let words = said.text.clone();
@@ -195,7 +196,7 @@ impl Reader<'_> {
         if (opened.rgb.width, opened.rgb.height) != (ours.rgb.width, ours.rgb.height) || opened.rgb.data != ours.rgb.data {
             return Err(OTHER_FILE);
         }
-        let said = self.said(picture_read::written_text(&opened, &data).0, opened.texts.get("prompt"), size);
+        let said = self.said(Written::of(&opened, &data), opened.texts.get("prompt"), size);
         // Read, but of nothing: as good as no words at all.
         if py::strip(&said.text).is_empty() { Err(SILENT) } else { Ok(said) }
     }

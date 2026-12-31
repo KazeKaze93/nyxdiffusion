@@ -197,6 +197,7 @@ export function SeedField({
   id,
   least = -1,
   className,
+  label = t('Seed'),
 }: {
   value: Seed
   onChange: (value: Seed) => void
@@ -208,6 +209,7 @@ export function SeedField({
   small?: boolean
   disabled?: boolean
   className?: string
+  label?: string
 }) {
   const [text, setText] = React.useState<string | null>(null)
   const before = React.useRef(value)
@@ -229,7 +231,7 @@ export function SeedField({
         id={id}
         inputMode="numeric"
         autoComplete="off"
-        aria-label={t('Seed')}
+        aria-label={label}
         placeholder={t('Random')}
         disabled={disabled}
         value={text ?? (isSet(value) ? String(value) : '')}

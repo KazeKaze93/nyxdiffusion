@@ -1539,7 +1539,12 @@ def describe(params, size):
              ("Model", params.get("model")),
              # Made on a merge that was not saved: the model is its first checkpoint alone.
              ("Merge", json.dumps(merging.short(params["merge"]), ensure_ascii=False) if params.get("merge") else None),
-             ("Clip skip", params.get("clipSkip") or None), ("VAE", params.get("vae") or None)]
+             ("Clip skip", params.get("clipSkip") or None), ("VAE", params.get("vae") or None),
+             ("Variation seed", params.get("subseed") if params.get("variation") else None),
+             ("Variation seed strength", params.get("variation") or None)]
+    noise = (params.get("sampling") or {}).get("a1111noise") if isinstance(params.get("sampling"), dict) else None
+    if isinstance(noise, dict):
+        parts += [("ENSD", noise.get("ensd") or None), ("RNG", noise.get("source"))]
     line = ", ".join("%s: %s" % (name, value) for name, value in parts if value not in (None, ""))
     text = str(params.get("prompt") or "")
     if params.get("negative"):

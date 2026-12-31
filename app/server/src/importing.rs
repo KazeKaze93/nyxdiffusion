@@ -7,7 +7,8 @@ use serde_json::{json, Map, Value};
 
 use crate::checkpoint_names;
 use crate::library::{self, CardOf, Keep, Library, Made, Trouble};
-use crate::picture_read;
+use crate::foreign;
+use crate::picture_read::{self, Written};
 use crate::pictures;
 use crate::py;
 
@@ -78,9 +79,9 @@ pub fn take_in(
     let Some(opened) = pictures::open(data) else {
         return Ok((400, json!({"error": "That file is not a picture."})));
     };
-    let text = picture_read::written_text(&opened, data).0;
+    let written = Written::of(&opened, data);
     let size = (opened.rgb.width, opened.rgb.height);
-    let Said { mut params, request, text, unknown, read, .. } = said(text, opened.texts.get("prompt"), size, clean, named, count, from);
+    let Said { mut params, request, text, unknown, read, .. } = said(written, opened.texts.get("prompt"), size, clean, named, count, from);
     params.insert("imported".into(), json!(name.chars().take(MAX_NAME).collect::<String>()));
     if from.watched {
         params.insert(library::WATCHED.into(), json!(true));
@@ -115,19 +116,30 @@ pub struct Said {
 /// Said only where the file says them: a request's own values would look true.
 pub const STATED: [&str; 5] = ["steps", "cfg", "sampler", "scheduler", "seed"];
 
-/// The A1111 words of a file, or else its ComfyUI graph, read: for a picture taken in, and for one of
+/// The A1111 words of a file, another program's (foreign.rs), or else its ComfyUI graph, read: for a picture taken in, and for one of
 /// the library read anew (rereading.rs).
 #[allow(clippy::too_many_arguments)]
-pub fn said(text: String, prompt: Option<&str>, (width, height): (u32, u32), clean: &dyn Fn(&Value) -> Value, named: Named, count: Value, from: &Given) -> Said {
-    let mut text = text;
-    let (mut tags, mut graph) = (Vec::new(), false);
+pub fn said(written: Written, prompt: Option<&str>, (width, height): (u32, u32), clean: &dyn Fn(&Value) -> Value, named: Named, count: Value, from: &Given) -> Said {
+    let Written { mut text, other: program, .. } = written;
+    let (mut tags, mut graph, mut other) = (Vec::new(), false, Vec::new());
     let mut found = match (&text, prompt) {
+        _ if program.is_some() => {
+            let read = program.map(foreign::Read::said).unwrap_or_default();
+            other = read["other"].as_array().cloned().unwrap_or_default();
+            graph = true;
+            let (read, loras) = picture_read::params_of_read(&read, named);
+            tags = loras;
+            read
+        }
         (text, _) if !py::strip(text).is_empty() => {
-            let (mut read, other) = library::read_parameters_with_other(text);
-            let code = checkpoint_names::hash_in(&other);
-            if library::truthy(read.get("model")) && !code.is_empty() {
-                read.insert(checkpoint_names::HASH.into(), json!(code));
+            let (mut read, mut beside) = library::read_parameters_with_other(text);
+            if let Some(loras) = foreign::a1111(&mut read, &mut beside) {
+                tags = picture_read::params_of_read(json!({"settings": {}, "loras": loras}).as_object().expect("an object"), named).1;
             }
+            if let Some(options) = foreign::options_of(&read) {
+                read.insert("sampling".into(), options);
+            }
+            other = beside;
             read
         }
         (_, Some(prompt)) => {
@@ -138,6 +150,10 @@ pub fn said(text: String, prompt: Option<&str>, (width, height): (u32, u32), cle
         }
         _ => Map::new(),
     };
+    let code = checkpoint_names::hash_in(&other);
+    if library::truthy(found.get("model")) && !code.is_empty() {
+        found.insert(checkpoint_names::HASH.into(), json!(code));
+    }
     // The sampler and the schedule by this host's names; one it does not have stays as written.
     let (sampler, scheduler) = picture_read::names_here(named, found.get("sampler"), found.get("scheduler"));
     let mut unknown = Vec::new();
@@ -155,17 +171,17 @@ pub fn said(text: String, prompt: Option<&str>, (width, height): (u32, u32), cle
     if !py::strip(from.words).is_empty() && py::strip(&text_or_empty(found.get("prompt"))).is_empty() {
         found.insert("prompt".into(), json!(from.words.chars().take(crate::request::MAX_TEXT).collect::<String>()));
     }
-    // What a graph says is written into the kept picture as the A1111 family writes it: only
+    // What a graph or another program says is written into the kept picture as the A1111 family writes it: only
     // that, without the steps and the sampler a request gets when nothing is known of them.
-    if graph {
-        let words = text_or_empty(found.get("prompt"));
-        tags.retain(|tag| !words.to_lowercase().contains(&tag.to_lowercase()));
+    let words = text_or_empty(found.get("prompt"));
+    tags.retain(|tag| !words.to_lowercase().contains(&tag.to_lowercase()));
+    if !tags.is_empty() {
         if !words.is_empty() {
             tags.insert(0, words);
         }
-        if !tags.is_empty() {
-            found.insert("prompt".into(), json!(tags.join(", ")));
-        }
+        found.insert("prompt".into(), json!(tags.join(", ")));
+    }
+    if graph {
         text = library::describe(&found, (width, height));
     }
     let mut given = found.clone();

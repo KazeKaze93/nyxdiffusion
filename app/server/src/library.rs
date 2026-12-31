@@ -273,7 +273,8 @@ fn source_of(params: &Map<String, Value>) -> &'static str {
         "imported"
     } else if truthy(params.get("matrix")) {
         "plot"
-    } else if truthy(params.get("variation")) || truthy(params.get("like")) {
+    // The form's own words stand beside a request of the form: its variation was set there by hand.
+    } else if truthy(params.get("like")) || (truthy(params.get("variation")) && !params.contains_key("own")) {
         "similar"
     } else {
         "sheet"
@@ -360,7 +361,7 @@ impl Rec {
             loras: loras_of(params.get("prompt")),
             uses: models_used(params),
             source: source_of(params),
-            seed: params.get("subseed").or_else(|| params.get("seed")).map(py_str).unwrap_or_default(),
+            seed: params.get("subseed").filter(|_| !params.contains_key("own")).or_else(|| params.get("seed")).map(py_str).unwrap_or_default(),
             width: float_of(record.get("width")),
             height: float_of(record.get("height")),
             body: if gone { None } else { Some(record) },

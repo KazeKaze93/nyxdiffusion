@@ -163,7 +163,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 - **变体和通配符**，写法同 Dynamic Prompts：`{red|blue|green}`、`{2$$hat|scarf|gloves}`、`{0.2::rare|common}`，`__places__` 取 `wildcards/places.txt` 中的一行。
 - `扩写` 用 TIPO 模型扩写短提示词，需要磁盘上有该模型（模型文件夹旁 `TIPO` 文件夹中的 `config.json`、`model.safetensors`、`tokenizer.model`、`added_tokens.json`）。它在处理器上运行。TIPO-100M 为 Apache-2.0，其余为 Kohaku License。
 - 工作区的 `打开图片…`、`Ctrl+O` 或 `Ctrl+V` 可把你自己的图片拿来处理：它会进入图库和工作区，`修复` 和 `文字` 从那里取用。一次打开多张时，它们会作为一批放在 `结果` 中，均未挑选；拖到工作区则直接放入工作区。
-- 把图片拖到提示词上会提供它的标签；拖到工作区会开始处理；拖到页面上会打开 `这个文件的内容`：A1111、ComfyUI 或 NyxDiffusion 文件中的设置，可整体取用或逐项取用。
+- 把图片拖到提示词上会提供它的标签；拖到工作区会开始处理；拖到页面上会打开 `这个文件的内容`：A1111、Forge、reForge、ComfyUI、SwarmUI、Fooocus、InvokeAI、NovelAI 或 NyxDiffusion 文件中的设置，可整体取用或逐项取用。A1111 系列的文件还会带入变异种子、第二遍处理及其 Hires steps，以及噪声的生成方式（其 RNG 和 ENSD 设置）：NyxDiffusion 只对这张图片照此生成，即采样选项 `A1111 noise`。
 
 ### 生成设置
 
@@ -262,7 +262,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 - 提示词中的 `<lora:name:weight>` 标签会被取出并加载对应的 LoRA。`<lora:name:0.5:1>` 表示文本编码器权重 0.5、模型权重 1；也支持 `te=0.5`、`unet=1` 和 `dyn=16`（只用这么多秩），`<lyco:…>` 与 `<lora:…>` 相同。不支持 Hypernetwork。
 - 为 Anima 2B 制作的 LoRA 用在 Anima 2.9B 模型上时，会放到对应的块上，凡是提示词中的 LoRA 起作用的地方都是如此；文件不会被改动。它为哪一个制作由文件判断。文件没有说明时按 2.9B 使用，可在该 LoRA 设置的 `适用于` 中另行指定（提示词中写作 `<lora:name:1:lbw=2B>`）。按块权重和 `合并` 仅支持 SD 1.5 和 SDXL。
-- 对已有图片的处理（高清修复、修复页的各个工具）只运行与其强度相应比例的步数：25 步、强度 0.4 就是 10 步。A1111、Forge 和 reForge 的 img2img 也是如此，但它们的高清修复会运行全部 25 步。
+- 对已有图片的处理（高清修复、修复页的各个工具）只运行与其强度相应比例的步数：25 步、强度 0.4 就是 10 步。A1111、Forge 和 reForge 的 img2img 也是如此，但它们的高清修复会运行全部 25 步：在高清修复的设置中填写 `高清修复步数` 即可在这里也运行这么多步。从它们的图片取用设置时会自动填写。
 - Fix 的工具重绘某一处的方式与 A1111 系列的 “only masked” 相同：取它周围的一个正方形，放大、重绘后贴回，这一处之外什么都不变。
 
 ## 参考图
@@ -357,7 +357,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 
 ## 高清修复与细节修复
 
-工作区中的 `高清修复` 用放大算法放大挑中的图片，再由模型重绘一遍。旁边的按钮打开设置：`放大算法`、`放大倍数`、`重绘幅度` 和 `细节`。设置自动保存；`重置` 恢复最初的数值。
+工作区中的 `高清修复` 用放大算法放大挑中的图片，再由模型重绘一遍。旁边的按钮打开设置：`放大算法`、`放大倍数`、`重绘幅度`、`高清修复步数` 和 `细节`。设置自动保存；`重置` 恢复最初的数值。
 
 ![左为高清修复后的图片，右为它的最新版本](docs/images/finished-compare.jpg)
 

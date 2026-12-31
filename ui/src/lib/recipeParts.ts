@@ -9,7 +9,7 @@ const KEYS: Record<RecipePart, (keyof SheetRequest)[]> = {
   styles: ['cards'],
   model: ['model', 'prediction', 'shift', 'guidance', 'mix', 'switch', 'clipSkip', 'vae'],
   settings: ['width', 'height', 'steps', 'cfg', 'count', 'sampler', 'scheduler', 'sampling', 'controls', 'refs', 'transparent', 'seamless', 'asWritten'],
-  seed: ['seed'],
+  seed: ['seed', 'variation', 'subseed'],
   finish: [],
   axes: [],
 }

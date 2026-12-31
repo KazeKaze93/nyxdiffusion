@@ -161,7 +161,7 @@ Packs are read from `Library/style_grid` (the copy made on the first start) and 
 - **Variants and wildcards** as Dynamic Prompts writes them: `{red|blue|green}`, `{2$$hat|scarf|gloves}`, `{0.2::rare|common}`, `__places__` for a line of `wildcards/places.txt`.
 - `Write it out` expands a short prompt with a TIPO model, when one is on disk (`config.json`, `model.safetensors`, `tokenizer.model`, `added_tokens.json` in a `TIPO` folder beside the model folders). It runs on the processor. TIPO-100M is Apache-2.0, the others are under the Kohaku License.
 - `Open a picture…` in the tray, `Ctrl+O` or `Ctrl+V` puts a picture of your own to work: into the library and the tray, where `Fix` and `Letter` take it. Several at once come in as one batch under `Results` with none picked; dropped on the tray they go into it.
-- A picture dropped on the prompt offers its tags; dropped on the tray, it goes to work; dropped on the page, it opens `What this file says`: the settings of an A1111, ComfyUI or NyxDiffusion file, to take whole or line by line. A file saved from here leads back to its picture, renamed, exported as a JPEG or without its settings all the same; one that was changed or saved again elsewhere is not recognised, and neither is one saved before 0.2.0. The checksums stay on this computer.
+- A picture dropped on the prompt offers its tags; dropped on the tray, it goes to work; dropped on the page, it opens `What this file says`: the settings of a file of A1111, Forge, reForge, ComfyUI, SwarmUI, Fooocus, InvokeAI, NovelAI or NyxDiffusion, to take whole or line by line. From the A1111 family come also the variation seed, the second pass with its Hires steps, and the way it draws noise (its settings RNG and ENSD), which NyxDiffusion follows for that picture only: the sampling option `A1111 noise`. A file saved from here leads back to its picture, renamed, exported as a JPEG or without its settings all the same; one that was changed or saved again elsewhere is not recognised, and neither is one saved before 0.2.0. The checksums stay on this computer.
 
 ### Generation settings
 
@@ -260,7 +260,7 @@ Where a pass differs from ComfyUI's own nodes:
 
 - `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded. `<lora:name:0.5:1>` gives the text encoder 0.5 and the model 1; `te=0.5`, `unet=1` and `dyn=16` (only so many of its ranks) work too, and `<lyco:…>` means the same as `<lora:…>`. Hypernetworks do not work.
 - A LoRA made for Anima 2B is put on the matching blocks of an Anima 2.9B model, wherever a prompt's LoRAs act; the file is not changed. Which of the two it was made for is told from its file. Where that does not say, it is used as one for 2.9B, and `Made for` in the LoRA's settings (`<lora:name:1:lbw=2B>` in the prompt) says otherwise. Weights by block and `Merge` work with SD 1.5 and SDXL only.
-- A pass over an existing picture (Hires fix, the tools of Fix) runs the share of the steps that its strength is: 25 steps at strength 0.4 are 10 steps. In A1111, Forge and reForge img2img does the same, but Hires fix there runs all 25.
+- A pass over an existing picture (Hires fix, the tools of Fix) runs the share of the steps that its strength is: 25 steps at strength 0.4 are 10 steps. In A1111, Forge and reForge img2img does the same, but Hires fix there runs all 25: set `Hires steps` in the settings of Hires fix to have so many here. Settings taken from a picture of theirs set it by themselves.
 - The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes.
 
 ## Reference images
@@ -355,7 +355,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 
 ## Hires fix and detailers
 
-`Hires fix` in the tray enlarges the picked pictures with an upscaler and goes over them with the model. The button beside it opens its settings: `Upscaler`, `Upscale by`, `Denoising strength` and `Details`. Changes are saved automatically; `Reset` goes back to the first numbers.
+`Hires fix` in the tray enlarges the picked pictures with an upscaler and goes over them with the model. The button beside it opens its settings: `Upscaler`, `Upscale by`, `Denoising strength`, `Hires steps` and `Details`. Changes are saved automatically; `Reset` goes back to the first numbers.
 
 ![A picture after Hires fix on the left, its newest version on the right](docs/images/finished-compare.jpg)
 

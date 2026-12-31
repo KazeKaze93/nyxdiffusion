@@ -152,6 +152,8 @@ def clean(given):
         kept["clipSkip"] = request["clipSkip"]
     if _text(request.get("vae"), MAX_FIELD):
         kept["vae"] = _text(request["vae"], MAX_FIELD)
+    if (_number(request.get("variation")) or 0) > 0 and _number(request.get("subseed")) is not None:
+        kept.update(variation=request["variation"], subseed=request["subseed"])
     if request.get("transparent") is True:
         kept["transparent"] = True
     if request.get("seamless") is True or request.get("seamless") == "across":
@@ -192,6 +194,8 @@ def clean(given):
             how["upscaler"] = finish["upscaler"][:MAX_FIELD]
         if isinstance(finish.get("detail"), bool):
             how["detail"] = finish["detail"]
+        if (_number(finish.get("hires_steps")) or 0) > 0:
+            how["hires_steps"] = finish["hires_steps"]
         for key in ("tiles", "enlarge_only", "pose"):
             if finish.get(key) is True:
                 how[key] = True  # only when on: a recipe without it finishes the plain way

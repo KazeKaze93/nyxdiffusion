@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from . import seeds
+from . import foreign, seeds
 from .library import read_parameters
 from .lora_names import LORA_TAG, weight_of
 
@@ -138,6 +138,21 @@ def written_text(image):
     if isinstance(text, str) and text:
         return text, ""
     return user_comment(image) if str(image.format or "").lower() in ("jpeg", "webp", "mpo") else ("", "")
+
+
+def texts_of(image):
+    # type: (Image.Image) -> Tuple[str, str, Dict[str, Any], Optional[Dict[str, Any]]]
+    """All the texts of an opened file: the A1111 family's and how it was written (written_text), every
+    text by its name, and what another program wrote (nyxdiffusion.foreign), None for none. Where the
+    file has none that is read, the one hidden in its alpha."""
+    info = image.info if isinstance(image.info, dict) else {}
+    text, how = written_text(image)
+    found = foreign.read(info, text, image.size)
+    if found is None and not text.strip() and not any(isinstance(info.get(key), str) for key in ("prompt", CHUNK, OLD_CHUNK)):
+        info = foreign.hidden(image)
+        text, how = str(info.get("parameters") or ""), ""
+        found = foreign.read(info, text, image.size)
+    return text, how, info, found
 
 
 def names_here(named, sampler, scheduler):
@@ -298,10 +313,10 @@ def _sampled(graph, node):
     return made
 
 
-def _words(graph, node_id, left, depth=0):
-    # type: (Dict[str, Any], Optional[str], List[int], int) -> Tuple[Optional[str], Optional[str]]
+def _words(graph, node_id, left, depth=0, apart=None):
+    # type: (Dict[str, Any], Optional[str], List[int], int, Optional[List[str]]) -> Tuple[Optional[str], Optional[str]]
     """The words a conditioning comes from: (text, None), or (None, the class of the node that
-    is not plain text)."""
+    is not plain text). `apart` is given the class of a node whose encoders had each a text of its own."""
     node = graph.get(node_id) if node_id is not None else None
     if not isinstance(node, dict) or depth > 20:
         return None, "nothing"
@@ -321,7 +336,10 @@ def _words(graph, node_id, left, depth=0):
             for text in texts:
                 if text not in unique:
                     unique.append(text)
-            return ", ".join(text for text in unique if text), None
+            unique = [text for text in unique if text]
+            if apart is not None and len(unique) > 1:
+                apart.append(kind)
+            return ", ".join(unique), None
         bad = next((_link(text) or _link(first) for first, text in zip(given, texts) if not isinstance(text, str)), None)
         other = graph.get(bad) if bad is not None else None
         return None, str(other.get("class_type") if isinstance(other, dict) else kind)
@@ -331,7 +349,7 @@ def _words(graph, node_id, left, depth=0):
             link = _link(_said(graph, inputs[key]))
             if link is None:
                 continue
-            text, why = _words(graph, link, left, depth + 1)
+            text, why = _words(graph, link, left, depth + 1, apart)
             if text is None:
                 return None, why
             parts.append(text)
@@ -344,7 +362,7 @@ def _words(graph, node_id, left, depth=0):
     if kind.startswith("ConditioningSet") or kind in ("FluxGuidance", "ReferenceLatent", "FluxKontextMultiReferenceLatentMethod"):
         link = _link(_said(graph, inputs.get("conditioning")))
         if link is not None:
-            return _words(graph, link, left, depth + 1)
+            return _words(graph, link, left, depth + 1, apart)
     return None, kind
 
 
@@ -387,6 +405,10 @@ def _model(graph, node_id):
                 whole = name.replace("\\", "/")
                 loras.append({"name": re.sub(r"\.safetensors$", "", whole.split("/")[-1]),
                               "weight": float(weight) if isinstance(weight, (int, float)) else 1.0})
+                # The CLIP's weight is one of its own; a loader without a CLIP leaves it alone.
+                clip = 0.0 if kind == "LoraLoaderModelOnly" else _said(graph, inputs.get("strength_clip", weight))
+                if isinstance(clip, (int, float)) and not isinstance(clip, bool) and float(clip) != loras[-1]["weight"] and abs(clip) < 1e6:
+                    loras[-1]["te"] = float(clip)
                 if "/" in whole:
                     loras[-1]["file"] = whole  # its folder tells two of one name apart
         node_id = _link(_said(graph, inputs.get("model")))
@@ -438,12 +460,14 @@ def read_graph(graph):
         settings["guidance"] = guidance
     found["settings"] = settings
     found["loras"] = loras
-    whys = []
+    whys, apart = [], []  # type: List[str], List[str]
     for side, key in (("words", "positive"), ("negative", "negative")):
-        text, why = _words(graph, _link(inputs.get(key)), [MAX_WORDS_COST])
+        text, why = _words(graph, _link(inputs.get(key)), [MAX_WORDS_COST], apart=apart)
         found[side] = text
         if text is None and why and why != "nothing":
             whys.append(why)
+    if apart:
+        found["notes"] = ["two_texts"]
     if whys:
         comfy["why"] = "they come from a node that is not plain text (%s)" % whys[0]
     return found
@@ -463,13 +487,20 @@ def params_of_graph(text, named, longest):
     """What a ComfyUI graph says for certain, as read_parameters gives it: a key it does not say is
     not there. The sampler and the schedule by the names `named` has for them here, else as
     written; the LoRAs apart, as tags. `longest`: the most letters of a text."""
-    found, tags, graph = {}, [], _graph_of(text)  # type: Dict[str, Any], List[str], Any
+    graph = _graph_of(text)
     if not isinstance(graph, dict):
-        return found, tags
+        return {}, []
     try:
         read = read_graph(graph)
     except Exception:
-        return found, tags
+        return {}, []
+    return params_of_read(read, named, longest)
+
+
+def params_of_read(read, named, longest):
+    # type: (Dict[str, Any], Any, int) -> Tuple[Dict[str, Any], List[str]]
+    """params_of_graph for what was read already: a graph, or another program's text (nyxdiffusion.foreign)."""
+    found, tags = {}, []  # type: Dict[str, Any], List[str]
     for side, key in (("words", "prompt"), ("negative", "negative")):
         if read[side] is not None:
             found[key] = read[side].strip()[:longest]
@@ -477,13 +508,13 @@ def params_of_graph(text, named, longest):
         whole = isinstance(value, int) and not isinstance(value, bool)
         if key in ("sampler", "scheduler") and isinstance(value, str):
             found[key] = named(key, value) or value
-        elif key == "model":
+        elif key in ("model", "vae"):
             found[key] = value
-        elif key == "seed" and whole and 0 <= value <= seeds.MOST:
+        elif key in ("seed", "subseed") and whole and 0 <= value <= seeds.MOST:
             found[key] = value
-        elif key in ("steps", "width", "height") and whole and value > 0:
+        elif key in ("steps", "width", "height", "clipSkip") and whole and value > 0:
             found[key] = value
-        elif key in ("cfg", "guidance") and isinstance(value, (int, float)) and 0 < value < float("inf"):
+        elif key in ("cfg", "guidance", "variation") and isinstance(value, (int, float)) and 0 < value < float("inf"):
             found[key] = value
     length = 0
     for lora in read["loras"]:
@@ -492,7 +523,8 @@ def params_of_graph(text, named, longest):
         name = here if here and "/" in here else name  # one of several of that file name
         if not name or re.search(r"[<>:]", name) or abs(lora["weight"]) == float("inf") or lora["weight"] != lora["weight"]:
             continue
-        tag = "<lora:%s:%s>" % (name, ("%.4f" % lora["weight"]).rstrip("0").rstrip("."))
+        weights = [lora["te"], lora["weight"]] if "te" in lora else [lora["weight"]]  # the CLIP's, the model's
+        tag = "<lora:%s:%s>" % (name, ":".join(("%.4f" % weight).rstrip("0").rstrip(".") for weight in weights))
         length += len(tag)
         if length > longest:
             break
@@ -513,17 +545,21 @@ def read(data):
     container = str(image.format or "").lower() or "png"
     found = {"format": "none", "container": container, "width": image.width, "height": image.height,
              "words": None, "negative": None, "settings": {}, "cards": [], "own_words": None, "own_negative": None,
-             "regions": None, "loras": [], "other": [], "raw": None, "comfy": None, "exif": None}  # type: Dict[str, Any]
-    text, how = written_text(image)
+             "regions": None, "loras": [], "other": [], "raw": None, "comfy": None, "exif": None, "notes": []}  # type: Dict[str, Any]
+    text, how, info, other_program = texts_of(image)
     if text and how:
         found["exif"] = how
-    if text.strip():
+    if other_program is not None:
+        found.update(other_program)
+    elif text.strip():
         other = []  # type: List[Dict[str, str]]
         params = read_parameters(text, other)
-        found.update(format="a1111", words=params.get("prompt") or "", negative=params.get("negative") or "",
-                     other=other, raw=text, loras=loras_in(params.get("prompt") or ""))
+        line = foreign.a1111(params, other)
+        found.update(format=line["format"], words=params.get("prompt") or "", negative=params.get("negative") or "",
+                     other=other, raw=text, loras=loras_in(params.get("prompt") or "") if line["loras"] is None else line["loras"])
         found["settings"] = dict((key, params[key]) for key in
-                                 ("width", "height", "steps", "sampler", "scheduler", "cfg", "guidance", "seed", "model", "clipSkip", "vae")
+                                 ("width", "height", "steps", "sampler", "scheduler", "cfg", "guidance", "seed", "model", "clipSkip", "vae",
+                                  "variation", "subseed", "noise", "options", "hires", "denoise")
                                  if key in params)
     elif isinstance(info.get("prompt"), str):
         graph = _graph_of(info["prompt"])

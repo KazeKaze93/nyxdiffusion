@@ -7329,6 +7329,26 @@
   "The LoRA {0}: {1} in its tag is not used here.": "LoRA {0}: часть тега {1} здесь не используется.",
   "The LoRA {0}: its weight {1} is not a number, so 1 was used.": "LoRA {0}: вес {1} не число, взят вес 1.",
   "This model does not read a prompt in chunks: BREAK was left out.": "Эта модель не делит промпт на части: BREAK пропущен.",
-  "This model reads AND as a word: it does not part the prompt.": "Для этой модели AND обычное слово: промпт на части не делится."
+  "This model reads AND as a word: it does not part the prompt.": "Для этой модели AND обычное слово: промпт на части не делится.",
+  ".and(), .blend() and .swap() of InvokeAI are left as written: they are read as words here.": ".and(), .blend() и .swap() из InvokeAI оставлены как есть: здесь они читаются как обычные слова.",
+  "{0} is not among your upscalers: yours stays": "{0} нет среди ваших апскейлеров: останется выбранный",
+  "by the strength": "по силе",
+  "Comes with the settings of a picture that has one. Empty the strength to leave it out.": "Приходит с настройками картинки, у которой он есть. Чтобы убрать его, очистите силу.",
+  "Default (model)": "По умолчанию (модель)",
+  "Drawn on (RNG)": "Где рисуется шум (RNG)",
+  "From a picture": "Из картинки",
+  "Hires steps": "Hires steps",
+  "Hires steps (empty: by the strength)": "Hires steps (пусто: по силе)",
+  "How many steps the model runs over the enlarged picture, all of them, as A1111's Hires steps. 0: as large a share of the picture's own steps as the denoising strength is.": "Сколько шагов модель делает по увеличенной картинке, все до одного, как Hires steps в A1111. При 0 берётся доля от шагов самой картинки, равная Denoising strength.",
+  "it does not say its upscaler: yours stays": "апскейлер в файле не назван: останется выбранный",
+  "It was made from another picture, which the file does not hold: these settings alone make another one.": "Она сделана из другой картинки, которой в файле нет: по одним этим настройкам получится другая.",
+  "Noise drawn as A1111, Forge and reForge draw it: on the graphics card unless their setting RNG says CPU or NV, and the steps' noise with their Eta noise seed delta (ENSD).": "Шум как в A1111, Forge и reForge: на видеокарте, если их настройка RNG не говорит CPU или NV, а шум шагов с их Eta noise seed delta (ENSD).",
+  "sampling options": "опции сэмплинга",
+  "Set by itself with the settings of a picture from A1111, Forge or reForge. More steps cost time.": "Включается само вместе с настройками картинки из A1111, Forge или reForge. Больше шагов — дольше.",
+  "To make a picture of theirs again from its seed. Set by itself when their settings are taken from a picture.": "Чтобы повторить их картинку по её сиду. Включается само, когда настройки берутся из картинки.",
+  "Two texts, one for each text encoder, are joined here: both encoders read all of it.": "Два текста, по одному на каждый текстовый энкодер, здесь соединены: оба энкодера читают всё.",
+  "Variation seed": "Сид вариации",
+  "variation seed {0}, strength {1}": "сид вариации {0}, сила {1}",
+  "Variation strength (empty: none)": "Сила вариации (пусто: нет)"
  }
 }

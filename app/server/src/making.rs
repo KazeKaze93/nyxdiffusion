@@ -15,7 +15,7 @@ use crate::recipes::{Recipes, MARK};
 use crate::request;
 
 /// What a recipe of the request names, number or name.
-const KEPT: [&str; 19] = ["prompt", "negative", "width", "height", "steps", "cfg", "seed", "count", "shift", "guidance", "sampler", "scheduler", "model", "prediction", "clipSkip", "vae", "transparent", "seamless", "asWritten"];
+const KEPT: [&str; 21] = ["prompt", "negative", "width", "height", "steps", "cfg", "seed", "variation", "subseed", "count", "shift", "guidance", "sampler", "scheduler", "model", "prediction", "clipSkip", "vae", "transparent", "seamless", "asWritten"];
 const EXTRAS: [&str; 6] = ["regions", "sampling", "mix", "switch", "controls", "refs"];
 /// library.ADJUSTED: params["fixed"] of a version Adjust made.
 const ADJUSTED: &str = "adjust";

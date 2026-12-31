@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { Button, QUIET_LINK } from '@/components/ui/button'
 import { CardMark, shortModel, useCardMarks } from '@/components/CardMark'
 import { Message } from '@/components/Shell'
-import { freeLines, readLines, type ReadLine } from '@/lib/fileRead'
+import { freeLines, loraWeights, lorasInWords, readLines, type ReadLine } from '@/lib/fileRead'
 import { heldBack, pinNames } from '@/lib/pins'
 import { savedHow } from '@/lib/savedFrom'
 import { useTakeFilms } from '@/lib/takeFilms'
@@ -20,7 +20,12 @@ const TAKE = 'text-xs underline underline-offset-2 outline-none hover:text-foreg
 
 const sizeOf = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`)
 
+/** Programs whose own text was read, by their names. */
+const PROGRAMS: Partial<Record<FileRead['format'], string>> = { swarmui: 'SwarmUI', fooocus: 'Fooocus', invokeai: 'InvokeAI', novelai: 'NovelAI' }
+
 function sourceChip(read: FileRead) {
+  const program = PROGRAMS[read.format]
+  if (program) return program
   if (read.format === 'a1111') return t('A1111 family · {0}', read.container === 'jpeg' ? 'JPEG' : read.container === 'webp' ? 'WebP' : 'PNG text')
   if (read.format === 'comfyui') return t('ComfyUI · the graph')
   if (read.format === 'nyxdiffusion') return t('NyxDiffusion')
@@ -28,7 +33,7 @@ function sourceChip(read: FileRead) {
 }
 
 function sourceLine(read: FileRead) {
-  if (read.format === 'a1111' || read.format === 'nyxdiffusion') return t('What differs from your settings has Take; the rest is the same already.')
+  if (read.format === 'a1111' || read.format === 'nyxdiffusion' || PROGRAMS[read.format]) return t('What differs from your settings has Take; the rest is the same already.')
   if (read.format === 'comfyui' && read.comfy?.read_from) {
     const [id, kind] = read.comfy.read_from.split(' · ')
     return read.comfy.samplers > 1
@@ -94,10 +99,18 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
       const s = read.settings
       return (s.sampler && !read.host.sampler) || (s.scheduler && !read.host.scheduler) ? warn(t('not on this host: the request’s stays')) : null
     }
-    if (line.key === 'words' && read.format !== 'comfyui') {
-      const gone = read.loras.filter((lora) => !lora.here)
-      return gone.length ? gone.map((lora) => <div key={lora.name}>{warn(t('{0} is not among your LoRAs: it stays in the prompt as written', shortModel(lora.name)))}</div>) : null
+    if (line.key === 'words') {
+      const gone = lorasInWords(read) ? read.loras.filter((lora) => !lora.here) : []
+      return (
+        <>
+          {read.notes?.includes('two_texts') && warn(t('Two texts, one for each text encoder, are joined here: both encoders read all of it.'))}
+          {read.notes?.includes('compel') && warn(t('.and(), .blend() and .swap() of InvokeAI are left as written: they are read as words here.'))}
+          {gone.map((lora) => <div key={lora.name}>{warn(t('{0} is not among your LoRAs: it stays in the prompt as written', shortModel(lora.name)))}</div>)}
+        </>
+      )
     }
+    if (line.key === 'hires') return read.host.upscaler ? null : warn(read.settings.hires?.upscaler ? t('{0} is not among your upscalers: yours stays', read.settings.hires.upscaler) : t('it does not say its upscaler: yours stays'))
+    if (line.key === 'denoise') return warn(t('It was made from another picture, which the file does not hold: these settings alone make another one.'))
     if (line.key === 'cards') {
       const gone = read.cards.filter((card) => !card.here)
       return gone.map((card) => (
@@ -132,7 +145,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
           {read.loras.map((lora, index) => (
             <li key={`${index}:${lora.name}`} className="flex items-baseline gap-2">
               <span>
-                {shortModel(lora.name)} {lora.weight}
+                {shortModel(lora.name)} {loraWeights(lora)}
               </span>
               <span className={cn('text-xs', lora.here ? 'text-muted-foreground' : 'text-warning')}>{lora.here ? t('✓ here') : t('⚠ not here')}</span>
             </li>
@@ -156,7 +169,7 @@ function Lines({ read, lines }: { read: FileRead; lines: ReadLine[] }) {
             {line.take ? (
               <button type="button" className={TAKE} onClick={() => void takeRead(line.key)}>
                 {t('Take')}</button>
-            ) : line.value !== null && !line.differs && (line.key !== 'model' || read.host.model.here) ? (
+            ) : line.value !== null && line.key !== 'denoise' && !line.differs && (line.key !== 'model' || read.host.model.here) ? (
               <span className="text-xs text-muted-foreground">{t('same as in Generate')}</span>
             ) : null}
           </div>
@@ -234,6 +247,7 @@ export function FileReading() {
   const request = useStore((state) => state.request)
   const options = useStore((state) => state.options)
   const pins = useStore((state) => state.pins)
+  const finish = useStore((state) => state.finish)
   const { readAt, closeReading, readDone, takeRead, addReadToLibrary, openPictures, addReference, putTags, putDescription } = useStore.getState()
   const file = reading?.files[reading.at]
   const read = reading?.reads[reading.at]
@@ -245,7 +259,7 @@ export function FileReading() {
   if (!reading || !file) return null
   const total = reading.files.length
   const found = read && typeof read !== 'string' ? read : null
-  const lines = found && request ? readLines(found, request, options) : []
+  const lines = found && request ? readLines(found, request, options, finish) : []
   const takes = lines.filter((line) => line.take && line.differs)
   const w = found?.width || shape?.w
   const h = found?.height || shape?.h

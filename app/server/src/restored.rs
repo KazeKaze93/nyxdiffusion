@@ -152,7 +152,7 @@ impl Reader<'_> {
             "mesh" => Some(("mesh", "glb", shape_of(&beside("glb"))?)),
             _ => None,
         };
-        let said = importing::said(texts.get("parameters").unwrap_or("").to_string(), texts.get("prompt"), size, self.clean, self.named, json!(1), &Given::default());
+        let said = importing::said(picture_read::Written::of_texts(&texts, size), texts.get("prompt"), size, self.clean, self.named, json!(1), &Given::default());
         let mut params = said.params;
         if about.is_some() {
             // The rest of these would be what a picture is asked for with.

@@ -11,6 +11,7 @@ use serde_json::{json, Map, Value};
 
 use crate::checkpoint_names;
 use crate::library::{self, truthy};
+use crate::foreign;
 use crate::making::Here;
 use crate::pictures;
 use crate::py;
@@ -428,8 +429,8 @@ fn empty_start(graph: &Map<String, Value>, node_id: Option<String>) -> Option<St
 }
 
 /// `_words`: the words a conditioning comes from: Ok(text), or Err(the class of the node that
-/// is not plain text, or "nothing").
-fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize, left: &mut usize) -> Result<String, String> {
+/// is not plain text, or "nothing"). `apart`: set where the encoders of a node had each a text of its own.
+fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize, left: &mut usize, apart: &mut bool) -> Result<String, String> {
     let node = node_id.and_then(|id| graph.get(id)).and_then(Value::as_object);
     let Some(node) = node.filter(|_| depth <= 20) else { return Err("nothing".into()) };
     let kind = kind_of(node);
@@ -449,7 +450,9 @@ fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize, left: 
                     unique.push(text);
                 }
             }
-            return Ok(unique.into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(", "));
+            unique.retain(|text| !text.is_empty());
+            *apart |= unique.len() > 1;
+            return Ok(unique.join(", "));
         }
         let bad = given.iter().zip(&texts).find(|(_, text)| !text.is_string()).and_then(|(first, text)| link(Some(text)).or_else(|| link(Some(first))));
         let other = bad.and_then(|id| graph.get(&id)).and_then(Value::as_object);
@@ -464,7 +467,7 @@ fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize, left: 
         let mut parts = Vec::new();
         for key in keys {
             let Some(from) = link(Some(&said(graph, inputs.get(key)))) else { continue };
-            parts.push(words(graph, Some(&from), depth + 1, left)?);
+            parts.push(words(graph, Some(&from), depth + 1, left, apart)?);
         }
         return Ok(parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", "));
     }
@@ -475,7 +478,7 @@ fn words(graph: &Map<String, Value>, node_id: Option<&str>, depth: usize, left: 
     // Nodes that set the area, strength or timing of words, or lay a picture beside them, pass them on.
     if kind.starts_with("ConditioningSet") || ["FluxGuidance", "ReferenceLatent", "FluxKontextMultiReferenceLatentMethod"].contains(&kind.as_str()) {
         if let Some(from) = link(Some(&said(graph, inputs.get("conditioning")))) {
-            return words(graph, Some(&from), depth + 1, left);
+            return words(graph, Some(&from), depth + 1, left, apart);
         }
     }
     Err(kind)
@@ -525,6 +528,15 @@ fn model(graph: &Map<String, Value>, node_id: Option<String>) -> (Option<String>
                     _ => 1.0,
                 };
                 loras.push(json!({"name": ending.replace(file, "").into_owned(), "weight": weight}));
+                // The CLIP's weight is one of its own; a loader without a CLIP leaves it alone.
+                let clip = match inputs.get("strength_clip") {
+                    _ if kind == "LoraLoaderModelOnly" => Some(0.0),
+                    None => None,
+                    clip => said(graph, clip).as_f64(),
+                };
+                if let Some(clip) = clip.filter(|clip| *clip != weight && clip.abs() < 1e6) {
+                    loras.last_mut().expect("just put in")["te"] = json!(clip);
+                }
                 let whole = name.replace('\\', "/");
                 if whole.contains('/') {
                     // Its folder tells two of one name apart.
@@ -597,9 +609,9 @@ fn read_graph(graph: &Map<String, Value>, found: &mut Map<String, Value>) {
     }
     found.insert("settings".into(), Value::Object(settings));
     found.insert("loras".into(), Value::Array(loras));
-    let mut whys = Vec::new();
+    let (mut whys, mut apart) = (Vec::new(), false);
     for (side, key) in [("words", "positive"), ("negative", "negative")] {
-        match words(graph, link(inputs.get(key)).as_deref(), 0, &mut { MAX_WORDS_COST }) {
+        match words(graph, link(inputs.get(key)).as_deref(), 0, &mut { MAX_WORDS_COST }, &mut apart) {
             Ok(text) => {
                 found.insert(side.into(), json!(text));
             }
@@ -611,6 +623,9 @@ fn read_graph(graph: &Map<String, Value>, found: &mut Map<String, Value>) {
             }
         }
     }
+    if apart {
+        found.insert("notes".into(), json!(["two_texts"]));
+    }
     if let Some(why) = whys.first() {
         comfy["why"] = json!(format!("they come from a node that is not plain text ({why})"));
     }
@@ -619,7 +634,7 @@ fn read_graph(graph: &Map<String, Value>, found: &mut Map<String, Value>) {
 
 /// JSON as Python writes it: NaN, Infinity and -Infinity outside strings are read as null. ComfyUI
 /// itself saves `"is_changed": [NaN]` in the graph of a node that always runs anew.
-fn read_json(text: &str) -> serde_json::Result<Value> {
+pub fn read_json(text: &str) -> serde_json::Result<Value> {
     serde_json::from_str(text).or_else(|why| {
         let (mut made, mut rest, mut quoted) = (String::with_capacity(text.len()), text, false);
         let mut changed = false;
@@ -654,10 +669,15 @@ fn read_text_graph(text: &str, found: &mut Map<String, Value>) -> bool {
 /// for them here, else as written; the LoRAs apart, as tags.
 pub fn params_of_graph(text: &str, named: &dyn Fn(&str, &Value) -> Option<String>) -> (Map<String, Value>, Vec<String>) {
     let mut read = Map::new();
-    let mut found = Map::new();
     if !read_text_graph(text, &mut read) {
-        return (found, Vec::new());
+        return Default::default();
     }
+    params_of_read(&read, named)
+}
+
+/// `params_of_graph` for what was read already: a graph, or another program's text (foreign.rs).
+pub fn params_of_read(read: &Map<String, Value>, named: &dyn Fn(&str, &Value) -> Option<String>) -> (Map<String, Value>, Vec<String>) {
+    let mut found = Map::new();
     for (side, key) in [("words", "prompt"), ("negative", "negative")] {
         if let Some(Value::String(words)) = read.get(side) {
             found.insert(key.into(), json!(py::strip(words).chars().take(MAX_TEXT).collect::<String>()));
@@ -666,10 +686,10 @@ pub fn params_of_graph(text: &str, named: &dyn Fn(&str, &Value) -> Option<String
     for (key, value) in read["settings"].as_object().into_iter().flatten() {
         let known = match key.as_str() {
             "sampler" | "scheduler" if value.is_string() => Some(json!(named(key, value).unwrap_or_else(|| text_of(Some(value))))),
-            "model" => Some(value.clone()),
-            "seed" => value.as_u64().map(Value::from),
-            "steps" | "width" | "height" if value.as_u64().is_some_and(|number| number > 0) => Some(value.clone()),
-            "cfg" | "guidance" if value.as_f64().is_some_and(|number| number > 0.0) => Some(value.clone()),
+            "model" | "vae" => Some(value.clone()),
+            "seed" | "subseed" => value.as_u64().map(Value::from),
+            "steps" | "width" | "height" | "clipSkip" if value.as_u64().is_some_and(|number| number > 0) => Some(value.clone()),
+            "cfg" | "guidance" | "variation" if value.as_f64().is_some_and(|number| number > 0.0) => Some(value.clone()),
             _ => None,
         };
         if let Some(value) = known {
@@ -685,8 +705,11 @@ pub fn params_of_graph(text: &str, named: &dyn Fn(&str, &Value) -> Option<String
         if name.is_empty() || name.contains(['<', '>', ':']) {
             continue;
         }
-        let weight = format!("{:.4}", lora["weight"].as_f64().unwrap_or(1.0));
-        let tag = format!("<lora:{name}:{}>", weight.trim_end_matches('0').trim_end_matches('.'));
+        // The CLIP's weight, the model's.
+        let weights: Vec<String> = ["te", "weight"].iter().filter_map(|key| lora.get(*key)?.as_f64()).map(|weight| {
+            format!("{weight:.4}").trim_end_matches('0').trim_end_matches('.').to_string()
+        }).collect();
+        let tag = format!("<lora:{name}:{}>", weights.join(":"));
         length += tag.chars().count();
         if length > MAX_TEXT {
             break;
@@ -713,6 +736,40 @@ pub fn written_text(opened: &pictures::Opened, data: &[u8]) -> (String, String) 
     }
 }
 
+/// `file_read.texts_of`: all the texts of an opened file.
+#[derive(Default)]
+pub struct Written {
+    /// The A1111 family's text, and how it was written.
+    pub text: String,
+    how: String,
+    /// What another program wrote.
+    pub other: Option<foreign::Read>,
+    /// The texts hidden in the alpha, where the file has none that is read.
+    hidden: Option<Map<String, Value>>,
+}
+
+impl Written {
+    pub fn of(opened: &pictures::Opened, data: &[u8]) -> Written {
+        let (text, how) = written_text(opened, data);
+        let size = (opened.rgb.width, opened.rgb.height);
+        let other = foreign::read(&|key| opened.texts.get(key).map(Value::from), &text, size);
+        if other.is_some() || !py::strip(&text).is_empty() || ["prompt", CHUNK, OLD_CHUNK].iter().any(|key| opened.texts.get(key).is_some()) {
+            return Written { text, how, other, hidden: None };
+        }
+        let hidden = foreign::hidden(opened);
+        let text = text_of(hidden.get("parameters"));
+        let other = foreign::read(&|key| hidden.get(key).cloned(), &text, size);
+        Written { text, how: String::new(), other, hidden: Some(hidden) }
+    }
+
+    /// Of the texts of a PNG alone.
+    pub fn of_texts(texts: &crate::png_read::Texts, size: (u32, u32)) -> Written {
+        let text = texts.get("parameters").unwrap_or("").to_string();
+        let other = foreign::read(&|key| texts.get(key).map(Value::from), &text, size);
+        Written { text, other, ..Written::default() }
+    }
+}
+
 /// `file_read.read`: everything a picture file says of how it was made. Err for bytes that
 /// are not a picture.
 pub fn read(data: &[u8]) -> Result<Map<String, Value>, &'static str> {
@@ -724,32 +781,35 @@ pub fn read(data: &[u8]) -> Result<Map<String, Value>, &'static str> {
         ("format", json!("none")), ("container", json!(container)), ("width", json!(opened.rgb.width)), ("height", json!(opened.rgb.height)),
         ("words", Value::Null), ("negative", Value::Null), ("settings", json!({})), ("cards", json!([])), ("own_words", Value::Null),
         ("own_negative", Value::Null), ("regions", Value::Null), ("loras", json!([])), ("other", json!([])), ("raw", Value::Null),
-        ("comfy", Value::Null), ("exif", Value::Null),
+        ("comfy", Value::Null), ("exif", Value::Null), ("notes", json!([])),
     ] {
         found.insert(key.into(), value);
     }
     let texts = &opened.texts;
-    let (text, how) = written_text(&opened, data);
+    let Written { text, how, other, hidden } = Written::of(&opened, data);
     if !text.is_empty() && !how.is_empty() {
         found.insert("exif".into(), json!(how));
     }
-    if !py::strip(&text).is_empty() {
-        let (params, other) = library::read_parameters_with_other(&text);
+    if let Some(other) = other {
+        found.append(&mut other.said());
+    } else if !py::strip(&text).is_empty() {
+        let (mut params, mut other) = library::read_parameters_with_other(&text);
+        let beside = foreign::a1111(&mut params, &mut other);
         let prompt = text_of(params.get("prompt"));
-        found.insert("format".into(), json!("a1111"));
+        found.insert("format".into(), json!(if beside.is_some() { "fooocus" } else { "a1111" }));
         found.insert("words".into(), json!(prompt));
         found.insert("negative".into(), json!(text_of(params.get("negative"))));
         found.insert("other".into(), Value::Array(other));
         found.insert("raw".into(), json!(text));
-        found.insert("loras".into(), Value::Array(loras_in(&prompt)));
+        found.insert("loras".into(), Value::Array(beside.unwrap_or_else(|| loras_in(&prompt))));
         let mut settings = Map::new();
-        for key in ["width", "height", "steps", "sampler", "scheduler", "cfg", "guidance", "seed", "model", "clipSkip", "vae"] {
+        for key in ["width", "height", "steps", "sampler", "scheduler", "cfg", "guidance", "seed", "model", "clipSkip", "vae", "variation", "subseed", "noise", "options", "hires", "denoise"] {
             if let Some(value) = params.get(key) {
                 settings.insert(key.into(), value.clone());
             }
         }
         found.insert("settings".into(), Value::Object(settings));
-    } else if let Some(prompt) = texts.get("prompt") {
+    } else if let Some(prompt) = texts.get("prompt").filter(|_| hidden.is_none()) {
         found.insert("format".into(), json!("comfyui"));
         found.insert("raw".into(), json!(prompt));
         if !read_text_graph(prompt, &mut found) {
@@ -960,7 +1020,7 @@ pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Pat
             }
         }
     }
-    for key in ["width", "height", "steps", "cfg", "guidance", "seed", "clipSkip"] {
+    for key in ["width", "height", "steps", "cfg", "guidance", "seed", "clipSkip", "variation", "subseed"] {
         if is_number(settings.get(key)) {
             take.insert(key.into(), settings[key].clone());
         }
@@ -980,6 +1040,19 @@ pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Pat
         if let Some(found_vae) = listed(here.facts, "vaes").into_iter().find(|name| py::splitext(crate::request::basename(name)).0.to_lowercase() == stem) {
             take.insert("vae".into(), json!(found_vae));
         }
+    }
+    if let Some(options) = foreign::options_of(&settings) {
+        take.insert("sampling".into(), options);
+    }
+    if let Some(hires) = settings.get("hires") {
+        let upscaler = foreign::upscaler_here(hires["upscaler"].as_str().unwrap_or(""), &listed(here.facts, "upscalers"));
+        found["host"]["upscaler"] = json!(upscaler.is_some());
+        let mut own = vec!["scale", "denoise"];
+        own.extend(upscaler.is_some().then_some("upscaler"));
+        let how = json!({"scale": hires["scale"], "denoise": hires["denoise"], "upscaler": upscaler, "own": own, "hires_steps": hires["steps"]});
+        let how = crate::request::clean_finish(&how, here.facts);
+        own.extend(["hires_steps", "own"]);
+        found.insert("take_finish".into(), own.iter().map(|key| (key.to_string(), how[*key].clone())).collect::<Map<_, _>>().into());
     }
     if !take.is_empty() {
         // In the request's own terms and limits; only the keys the file gave.
