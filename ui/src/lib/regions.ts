@@ -114,8 +114,8 @@ export function regionsWords(regions: Regions, bandsWord = true) {
 /** A part's cards, by position. */
 export const partCards = (regions: Regions, index: number) => regions.cards?.[index] ?? []
 
-const LORA = /<lora:[^>]*>/i
-const LORA_STEPS = /<lora:[^>]*@[^>]*>/i
+const LORA = /<(?:lora|lyco):[^>]*>/i
+const LORA_STEPS = /<(?:lora|lyco):[^>]*@[^>]*>/i
 
 /** What stops a part from being made, under its words: '' for nothing. `sampling`: the
  * request's sampling options (HyperTile cannot go with a LoRA in a part). */

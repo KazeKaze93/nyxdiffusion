@@ -3,7 +3,7 @@ import { Check } from 'lucide-react'
 
 import { Select, SliderField } from '@/components/ui/controls'
 import { useLoraPlace } from '@/lib/loraPlace'
-import { ANIMA_KINDS, FIT_WORDS, animaNote, firstWeight, fitOf, fitWords, otherBase, overSteps, scheduleProblem, triggersOf, weightText } from '@/lib/loras'
+import { ANIMA_KINDS, FIT_WORDS, animaNote, fitOf, fitWords, otherBase, overSteps, scheduleProblem, triggersOf, weightsText, weightText } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { GOING_ON, useStore } from '@/store'
 import type { LoraChip, ModelEntry } from '@/types'
@@ -75,7 +75,7 @@ export function useLoraChip(chip: LoraChip): { shown: string; problem: string } 
   const problem = useChipProblem(chip, entry)
   const presets = useStore((state) => state.options?.loraBlocks?.presets)
   const part = chip.blocks && ANIMA_KINDS.includes(chip.blocks.toUpperCase()) ? ` · ${chip.blocks.toUpperCase()}` : chip.blocks ? ` · ${presets?.find((preset) => preset.value === chip.blocks?.toUpperCase())?.label.toLowerCase() ?? t('some blocks')}` : ''
-  return { shown: (overSteps(chip) ? t('over the steps') : weightText(firstWeight(chip) ?? 1)) + part, problem: problem || scheduleProblem(chip) }
+  return { shown: (overSteps(chip) ? t('over the steps') : weightsText(chip)) + part, problem: problem || scheduleProblem(chip) }
 }
 
 /** Why a chip is shown red: its LoRA is not on the host, or is made for another line. */

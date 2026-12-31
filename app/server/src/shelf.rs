@@ -82,7 +82,7 @@ fn names(kind: &str, file: &str, said: &str) -> bool {
     let name = stem(&file);
     match kind {
         "checkpoints" => said == file || said == file.rsplit('/').next().unwrap_or(&file),
-        "loras" => stem(&said) == name || said.rsplit('/').next() == Some(name) || said.contains(&format!("<lora:{name}:")) || said.contains(&format!("<lora:{name}>")),
+        "loras" => stem(&said) == name || said.rsplit('/').next() == Some(name) || ["lora", "lyco"].iter().any(|tag| said.contains(&format!("<{tag}:{name}:")) || said.contains(&format!("<{tag}:{name}>"))),
         _ => said.contains(name),
     }
 }

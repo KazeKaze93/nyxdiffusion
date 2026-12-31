@@ -878,7 +878,7 @@ class FakeHost(Host):
         if made is not None and request.get("follow") == "pose":
             made["unseen"] = 1  # as if one frame had nobody in it
         if made is not None:
-            places = video.lora_places(request.get("loras") or [], self.loras(), self.lora_files(), bool(video.FAMILIES[request["family"]].get("pair")))
+            places = video.lora_places(request.get("loras") or [], self.loras(), self.lora_files(), bool(video.FAMILIES[request["family"]].get("pair")), self.lora_aliases())
             made["loras"] = video.loras_told(places)
         return made
 
@@ -1153,6 +1153,12 @@ class FakeHost(Host):
                 continue
             params = dict(request, model=request.get("model") or self.model())
             params.pop("early", None)
+            from . import lora_names
+
+            params.pop("unread", None)
+            left_out = lora_names.unread(request.get("prompt"))
+            if left_out:
+                params["unread"] = left_out
             if strength is None:
                 params["seed"] = seeds.after(request["seed"], index)
             else:

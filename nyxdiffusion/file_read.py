@@ -20,6 +20,7 @@ from PIL import Image
 
 from . import seeds
 from .library import read_parameters
+from .lora_names import LORA_TAG, weight_of
 
 CHUNK = "nyxdiffusion"
 # The same chunk under the name the program had before (NyxxWorks): read, never written.
@@ -58,7 +59,6 @@ KNOWN_NAMES = {
         "align_your_steps_32": "Align Your Steps 32", "linear_quadratic": "Linear Quadratic",
     },
 }  # type: Dict[str, Dict[str, str]]
-LORA = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
 
 
 def chunk_of(params, card_of=None):
@@ -165,16 +165,13 @@ def loras_in(words):
     # type: (str) -> List[Dict[str, Any]]
     """The LoRAs named in words as <lora:name:weight>, in order, each once."""
     found, seen = [], set()
-    for name, weight in LORA.findall(words or ""):
+    for name, rest in LORA_TAG.findall(words or ""):
         name = name.strip()
         if not name or name in seen:
             continue
         seen.add(name)
-        try:
-            value = float(weight) if weight not in (None, "") else 1.0
-        except ValueError:
-            value = 1.0
-        found.append({"name": name, "weight": value})
+        weight = weight_of(rest)
+        found.append(dict({"name": name, "weight": float(weight)}, **({"te": weight.te} if weight.te != weight else {})))
     return found
 
 

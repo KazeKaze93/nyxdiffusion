@@ -523,7 +523,7 @@ class ComfyEditTest(unittest.TestCase):
         host._models = lambda name: ("model", "clip", vae)
         host._mixed = lambda model, mix: model
         said = []
-        host._worded = lambda model, clip, prompt, negative, steps: said.append(prompt) or (model, ("positive", "negative"))
+        host._worded = lambda model, clip, prompt, negative, steps, *_: said.append(prompt) or (model, ("positive", "negative"))
         host._with_loras = lambda model, clip, tags, blocks=None: (model, "%s with %d" % (clip, len(tags)))
         face = {"kind": "face", "weight": 1.0, "image": Image.new("RGB", (300, 300))}
         whole = {"kind": "character", "weight": 1.0, "image": Image.new("RGB", (512, 640))}

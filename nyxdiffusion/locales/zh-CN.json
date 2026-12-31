@@ -7319,6 +7319,16 @@
   "Its file does not say whether it was made for Anima 2B or 2.9B, so it is used as one for 2.9B. If pictures come out washed out, choose 2B in its settings.": "文件没有说明它是为 Anima 2B 还是 2.9B 制作的，因此按 2.9B 使用。如果图片发灰，请在它的设置中选择 2B。",
   "Made for Anima {0}. This model has another number of blocks, so it works only in part.": "为 Anima {0} 制作。这个模型的块数不同，因此它只能部分起作用。",
   "Made for": "适用于",
-  "The detector {0} was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one.": "检测器 {0} 未加载：文件中含有检测器不需要的内容，这样的文件可能会运行自己的程序。请换用另一个。"
+  "The detector {0} was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one.": "检测器 {0} 未加载：文件中含有检测器不需要的内容，这样的文件可能会运行自己的程序。请换用另一个。",
+  "{0}, text encoder {1}": "{0}，文本编码器 {1}",
+  "AND in the prompt does not work together with regions: remove the regions or AND.": "提示词中的 AND 不能与区域一起使用：请去掉区域或 AND。",
+  "Hypernetworks do not work here: {0} was left out.": "此处不支持 Hypernetwork：已略去 {0}。",
+  "Not used of the prompt": "提示词中未使用的部分",
+  "The embedding {0} is not here or was made for another kind of model: it was left out.": "嵌入 {0} 不在这里，或是为另一类模型制作的：已略去。",
+  "The LoRA {0}: {1} in its tag is not used here.": "LoRA {0}：标签中的 {1} 在此处不起作用。",
+  "The LoRA {0}: its weight {1} is not a number, so 1 was used.": "LoRA {0}：权重 {1} 不是数字，已按 1 使用。",
+  "This model does not read a prompt in chunks: BREAK was left out.": "此模型不分段读取提示词：已略去 BREAK。",
+  "This model reads AND as a word: it does not part the prompt.": "此模型把 AND 当作普通单词：不会拆分提示词。",
+  "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} 在提示词中出现多次：其权重相加。"
  }
 }
