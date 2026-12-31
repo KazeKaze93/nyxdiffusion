@@ -1501,7 +1501,7 @@ export interface Job {
   each?: number
   cards?: CardRef[]
   /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `without`: a VAE or a second checkpoint of the picture that is not here; `skipped`: its pictures left out while they were made. */
-  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; without?: string[]; moved?: boolean; loras_gone?: string[]; /** What of the prompt was left out, in the server's sentences. */ unread?: string[]; /** LoRAs whose file gives a scale that could not be read. */ loras_unscaled?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
+  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; without?: string[]; moved?: boolean; loras_gone?: string[]; /** LoRAs of the picture a repair with a checkpoint of another kind went without. */ loras_other?: string[]; /** What of the prompt was left out, in the server's sentences. */ unread?: string[]; /** LoRAs whose file gives a scale that could not be read. */ loras_unscaled?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
   /** The words it was asked for with, as written; '' when it has none. */
@@ -1567,6 +1567,13 @@ export interface Stroke {
   colour?: string
   /** Inpaint's eraser: takes away from the mask painted before it. */
   erase?: boolean
+}
+
+/** A hand or a face found on a picture: its box in pixels, and one stroke of a brush over all of it. */
+export interface Place {
+  what: 'hand' | 'face'
+  box: [number, number, number, number]
+  stroke: { points: [number, number][]; width: number }
 }
 
 // ------------------------------------------------------------------ Civitai (nyxdiffusion/civitai.py)

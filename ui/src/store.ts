@@ -279,7 +279,7 @@ interface State {
   extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean, loras: boolean) => Promise<string | null>
   /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
    * Strokes with a colour are colour hints, the others mark the spot. */
-  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; loras?: boolean; face?: string; faceBox?: Box; mask?: string }) => Promise<string | null>
+  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; loras?: boolean; face?: string; faceBox?: Box; mask?: string; model?: string }) => Promise<string | null>
   /** Keep a variant of the picture in Fix. */
   /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
   redraw: (prompt: string, strength: number, count: number, size?: 'model' | 'full') => Promise<string | null>
@@ -340,7 +340,7 @@ name`. */
   takeFrame: (id: string, at: number) => Promise<void>
   closeFix: () => void
   /** Keep what the station on the page made: `session` is the editor's name for its work. */
-  keepFix: (session: string) => Promise<void>
+  keepFix: (session: string, model?: string) => Promise<void>
   /** Keep a lettered comic page: a new picture of its own in the library and the tray. */
   /** Keep a comic page of Letter as a new picture; `page` says where it is saved, to open it again. */
   keepPage: (session: string, name: string, page?: { project: string; number: number }) => Promise<boolean>
@@ -1164,6 +1164,7 @@ export const useStore = create<State>((write, get, store) => {
             checkpointSaid(job.notes),
             job.notes?.moved && t('It was cropped or outpainted since it was generated: Hires fix left out its regions and its pose.'),
             job.notes?.loras_gone?.length && t('{0|LoRA|LoRAs} not here any more: {1}. It was drawn without {0|it|them}.', job.notes.loras_gone.length, job.notes.loras_gone.join(', ')),
+            job.notes?.loras_other?.length && t('Left out, made for another kind of model than the checkpoint of this repair: {0}.', job.notes.loras_other.join(', ')),
             job.kind !== 'merge_save' && unscaledSaid(job.notes),
             job.notes?.unread?.map(fromServer).join(' '),
             job.notes?.lost && t('A reference picture was deleted before this was made: it was made without it.'),
@@ -1500,6 +1501,7 @@ ${one.name}`, one])) } }))
           ...(extra?.loras ? { loras: true } : {}),
           ...(extra?.face ? { face: extra.face, ...(extra.faceBox ? { face_box: extra.faceBox } : {}) } : {}),
           ...(extra?.mask ? { mask: extra.mask } : {}),
+          ...(extra?.model ? { model: extra.model } : {}),
           ...(get().turbo ? { turbo: true } : {}),
         })
         started(job)
@@ -2283,7 +2285,7 @@ ${one.name}`, one])) } }))
       }
     },
 
-    keepFix: async (session) => {
+    keepFix: async (session, model) => {
       const id = get().fixing
       if (!id) return
       const lettered = get().station === 'letter'
@@ -2293,7 +2295,7 @@ ${one.name}`, one])) } }))
         // others the newest one (LetterStation, FixStation).
         const picture = get().tray.find((entry) => entry.id === id)
         const from = picture ? (lettered ? picture.clean || picture.id : picture.final || picture.id) : ''
-        const { tray } = await api.keep(session, id, (lettered ? 'letter' : get().fixTool) as Parameters<typeof api.keep>[2], from)
+        const { tray } = await api.keep(session, id, (lettered ? 'letter' : get().fixTool) as Parameters<typeof api.keep>[2], from, model)
         set(keptAs(picture, tray, lettered ? t('Kept: the lettered picture replaces its source picture in the tray.') : t('Kept: the fixed picture replaces its source picture in the tray.')))
       } catch (error) {
         fail(error)

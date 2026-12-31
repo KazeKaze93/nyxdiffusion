@@ -136,7 +136,7 @@ class Model(object):
         # Fingers: fanned in the palm's plane, bent towards the palm (the viewer's side).
         for k, ((x, y), lengths, r, fan) in enumerate(_FINGERS):
             c = self.curl[k + 1]
-            angle = np.radians(fan * self.spread * (1.0 - 0.6 * c))
+            angle = -np.radians(fan * self.spread * (1.0 - 0.6 * c))  # a positive turn goes to -x, the thumb's side
             p = np.array([x, y, 0.0])
             joints.append(p.copy())
             bend = 0.0
@@ -158,7 +158,7 @@ class Model(object):
         joints = []
         for k, ((x, y), lengths, r, fan) in enumerate(_TOES):
             c = self.curl[k]
-            angle = np.radians(fan * self.spread)
+            angle = -np.radians(fan * self.spread)
             p = np.array([x, y, 0.0])
             bend = 0.0
             for i, (length, flex) in enumerate(zip(lengths, (60.0, 70.0))):
@@ -360,8 +360,14 @@ def draft(rgb, models, mask=None, color=None, outline=0.0, lines=None):
     rendered = render(rgb.shape, models)
     inside = rendered["silhouette"]
     if color is None:
-        # The skin where the model joins the arm: the wrist (the heel for a foot).
-        samples = [disk_pixels(rgb, m.line[0], max(3.0, 1.2 * m.width()), mask) for m in models]
+        # The skin where the model joins the arm: the wrist (the heel for a foot). When that is painted
+        # over too, it is taken from under the paint: around it are only the sleeve and the background.
+        def beside(m):
+            x, y = (int(round(v)) for v in m.line[0])
+            under = mask is not None and 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1] and mask[y, x]
+            return None if under else mask
+
+        samples = [disk_pixels(rgb, m.line[0], max(3.0, 1.2 * m.width()), beside(m)) for m in models]
         samples = [s for s in samples if len(s)]
         color = middle_color(np.concatenate(samples)) if samples else (220, 180, 160)
     skin = np.asarray(color, np.float32)

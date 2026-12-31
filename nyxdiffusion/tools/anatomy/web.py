@@ -23,13 +23,17 @@ import time
 import traceback
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote
 
 import numpy as np
 from PIL import Image, PngImagePlugin
 
+from . import access
 from . import job as J
 from . import passes
+from .erase import filling
 from .fan import fan
+from .patch import patch_fill
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTENSION = os.path.basename(BASE_DIR)
@@ -44,15 +48,15 @@ MISSING_PAGE = ("<html><body style='font-family:sans-serif;background:#111;color
                 "extension, or build the editor with <code>npm run build</code> in the ui folder.</p></body></html>")
 
 MODEL_DEFAULTS = {
-    "steps": 28, "cfg": 5.0, "sampler": "Euler a", "resolution": 1024, "padding": 48, "blur": 6, "count": 1,
+    "steps": 28, "cfg": 5.0, "sampler": "Euler a", "resolution": 1024, "padding": 48, "blur": 6, "count": 4,
     "seed": -1, "soft": False,
 }
 LIMITS = {
     "steps": (4, 80), "cfg": (1.0, 15.0), "resolution": (512, 1536), "padding": (8, 256), "blur": (0, 32),
     "count": (1, 64), "seed": (-1, 2 ** 64 - 1),
     "outline": (0.0, 6.0), "shading": (0.0, 1.0), "surface": (0.0, 1.0), "depth": (0.0, 1.0), "lash": (0.0, 0.6),
-    "drawn": (0.1, 0.9), "erased": (0.3, 1.0), "split": (0.1, 0.9), "copy": (0.1, 0.9), "edge": (0.1, 0.9),
-    "eye": (0.1, 0.9), "teeth": (0.1, 0.9), "top": (0.0, 1.0), "bottom": (0.0, 1.0), "gaps": (0, 24),
+    "drawn": (0.1, 0.9), "erased": (0.3, 1.0), "behind": (0.3, 1.0), "mended": (0.1, 1.0), "split": (0.1, 0.9),
+    "copy": (0.1, 0.9), "edge": (0.1, 0.9), "eye": (0.1, 0.9), "teeth": (0.1, 0.9), "top": (0.0, 1.0), "bottom": (0.0, 1.0), "gaps": (0, 24),
     "width": (1.0, 600.0), "radius": (1.0, 400.0), "cover": (0.0, 0.9), "lower": (0.0, 0.9),
     "gaze": (-1.5, 1.5), "guide_weight": (0.0, 2.0), "guide_end": (0.05, 1.0),
 }
@@ -104,8 +108,8 @@ def clean_job(given):
     """The job as the page sent it, with anything malformed left out and numbers kept in
     their limits."""
     given = given if isinstance(given, dict) else {}
-    job = {"mask": [], "bones": [], "creases": [], "donors": [], "eyes": [], "gaze": [0.0, 0.0], "mouths": [],
-           "look": {}, "levels": {}}
+    job = {"mask": [], "paint": "mend" if given.get("paint") == "mend" else "erase", "bones": [], "creases": [],
+           "donors": [], "eyes": [], "gaze": [0.0, 0.0], "mouths": [], "look": {}, "levels": {}}
     for stroke in given.get("mask") or []:
         if isinstance(stroke, dict):
             pts = _points(stroke.get("points"))
@@ -212,7 +216,10 @@ def load_settings():
     except (IOError, OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
-    job = clean_job({"look": data.get("look"), "levels": data.get("levels")})
+    levels = data.get("levels")
+    if isinstance(levels, dict) and "mended" not in levels and levels.get("erased") == 0.9:
+        levels = dict((key, value) for key, value in levels.items() if key != "erased")  # the default before 0.3.0
+    job = clean_job({"look": data.get("look"), "levels": levels})
     job["look"].pop("color", None)  # a color belongs to one picture, not to the user's habits
     model = clean_model(data.get("model"))
     for key in ("prompt", "negative"):
@@ -425,7 +432,12 @@ class Host(object):
         """One masked inpaint: RGB uint8 in and out, `area` a bool mask. `guide`: a
         passes.Guide to follow with a ControlNet, or None. `model["levels"]`, when not None,
         is the strength map: repaint each pixel as strongly as it says (passes.soft_mask)."""
-        raise RuntimeError("The model pass is not available on this engine.")
+        raise RuntimeError("The model pass is not available here.")
+
+    def filler(self):
+        """The host's model for removing things, as fill(rgb, hole) -> rgb: a run fills what it
+        erases with it. None: patch.py, pieces of the picture around it."""
+        return None
 
     def samplers(self):
         return []
@@ -579,10 +591,14 @@ def answer_run(body, host):
 
     def work():
         try:
+            drawn, way = built, host.filler() or patch_fill
+            if built.erased is not None and built.erased.any():
+                with filling(way):
+                    drawn = J.build(session.rgb, job)
             for n in range(run.count):
                 if run.stopped:
                     break
-                made = J.run(session.rgb, built, inpaint, count=1, seed=(seed + n) % 2 ** 64, prompt=model["prompt"],
+                made = J.run(session.rgb, drawn, inpaint, count=1, seed=(seed + n) % 2 ** 64, prompt=model["prompt"],
                              background=model["background"], negative=model["negative"])
                 with _lock:
                     run.variants = sorted(run.variants + made, key=lambda v: (v.score, v.seed))
@@ -676,12 +692,21 @@ def answer_settings(body):
         return 500, {"error": "Could not keep the settings: %s" % error}
 
 
+def files_base():
+    # type: () -> str
+    """Where the A1111 family serves the page's files: by the path from its own folder, and by the
+    whole path when the extensions lie elsewhere (--data-dir). There the editor opened empty."""
+    if os.path.isfile(os.path.join("extensions", EXTENSION, "ui", "dist", "index.html")):
+        return "/file=extensions/%s/ui/dist" % EXTENSION
+    return "/file=%s/ui/dist" % quote(BASE_DIR.replace(os.sep, "/"), safe="/:")
+
+
 def ui_html(base=None):
     """The built page, with its relative asset addresses turned into addresses of the host.
     A fresh ?v= on each call keeps the browser from showing an old build."""
     with io.open(os.path.join(BASE_DIR, "ui", "dist", "index.html"), encoding="utf-8") as handle:
         html = handle.read()
-    base = base or "/file=extensions/%s/ui/dist" % EXTENSION
+    base = base or files_base()
     stamp = str(int(time.time()))
 
     def swap(match):
@@ -706,8 +731,14 @@ def register(app, host):
     from fastapi.responses import HTMLResponse, JSONResponse, Response
     from starlette.concurrency import run_in_threadpool
 
-    def reply(answer):
-        return JSONResponse(answer[1], status_code=answer[0], headers={"Cache-Control": "no-store"})
+    routes = access.guarded(app)
+
+    def here(request):
+        return access.from_here(request.client.host if request.client else "", request.headers)
+
+    def reply(answer, request=None):
+        told = answer[1] if request is None or here(request) else access.bare(answer[1])
+        return JSONResponse(told, status_code=answer[0], headers={"Cache-Control": "no-store"})
 
     async def body_of(request):
         try:
@@ -716,23 +747,23 @@ def register(app, host):
             body = None
         return body if isinstance(body, dict) else {}
 
-    @app.get(PREFIX + "/ui")
+    @routes.get(PREFIX + "/ui")
     async def page():
         try:
             return HTMLResponse(ui_html(), headers={"Cache-Control": "no-store"})
         except (IOError, OSError):
             return HTMLResponse(MISSING_PAGE, status_code=500)
 
-    @app.get(PREFIX + "/options")
+    @routes.get(PREFIX + "/options")
     async def options():
         return reply(await run_in_threadpool(answer_options, host))
 
-    @app.post(PREFIX + "/session")
+    @routes.post(PREFIX + "/session")
     async def upload(request: Request, name: str = ""):
         data = await request.body()
         return reply(await run_in_threadpool(answer_upload, data, name))
 
-    @app.get(PREFIX + "/image/{session_id}/{which}")
+    @routes.get(PREFIX + "/image/{session_id}/{which}")
     async def image_bytes(session_id: str, which: str):
         session = get_session(session_id)
         data = await run_in_threadpool(session_png, session, which) if session is not None else None
@@ -740,24 +771,25 @@ def register(app, host):
             return reply((404, {"error": "unknown image"}))
         return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
-    @app.post(PREFIX + "/run")
+    @routes.post(PREFIX + "/run")
     async def start(request: Request):
         body = await body_of(request)
-        return reply(await run_in_threadpool(answer_run, body, host))
+        return reply(await run_in_threadpool(answer_run, body, host), request)
 
-    @app.post(PREFIX + "/save")
+    @routes.post(PREFIX + "/save")
     async def save(request: Request):
         body = await body_of(request)
-        return reply(await run_in_threadpool(answer_save, body, host))
+        return reply(await run_in_threadpool(answer_save, body, host), request)
 
     def add_post(path, function):
         async def route(request: Request):
             body = await body_of(request)
-            return reply(await run_in_threadpool(function, body))
-        app.add_api_route(PREFIX + path, route, methods=["POST"])
+            return reply(await run_in_threadpool(function, body), request)
+        routes.add_api_route(PREFIX + path, route, methods=["POST"])
 
     for path, function in POSTS.items():
         add_post(path, function)
+    app.include_router(routes)
 
 
 def register_aiohttp(routes, host=None):
@@ -775,8 +807,12 @@ def register_aiohttp(routes, host=None):
     static = PREFIX + "/static"
     dist = os.path.realpath(os.path.join(BASE_DIR, "ui", "dist"))
 
-    def reply(answer):
-        return aio.json_response(answer[1], status=answer[0], headers={"Cache-Control": "no-store"})
+    def here(request):
+        return access.from_here(request.remote, request.headers)
+
+    def reply(answer, request=None):
+        told = answer[1] if request is None or here(request) else access.bare(answer[1])
+        return aio.json_response(told, status=answer[0], headers={"Cache-Control": "no-store"})
 
     async def threaded(function, *args):
         return await asyncio.get_running_loop().run_in_executor(None, function, *args)
@@ -825,15 +861,15 @@ def register_aiohttp(routes, host=None):
 
     @routes.post(PREFIX + "/run")
     async def start(request):
-        return reply(await threaded(answer_run, await body_of(request), host))
+        return reply(await threaded(answer_run, await body_of(request), host), request)
 
     @routes.post(PREFIX + "/save")
     async def save(request):
-        return reply(await threaded(answer_save, await body_of(request), host))
+        return reply(await threaded(answer_save, await body_of(request), host), request)
 
     def add_post(path, function):
         async def route(request):
-            return reply(await threaded(function, await body_of(request)))
+            return reply(await threaded(function, await body_of(request)), request)
         routes.post(PREFIX + path)(route)
 
     for path, function in POSTS.items():

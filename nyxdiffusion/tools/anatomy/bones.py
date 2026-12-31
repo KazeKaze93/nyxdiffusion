@@ -281,6 +281,31 @@ def erased_area(shape, bones, mask, grow=0.12):
     return mask & ~blend_mask(shape, bones, None, grow)
 
 
+def palm_area(shape, bones):
+    # type: (Tuple[int, ...], Sequence[Bone]) -> np.ndarray
+    """The hand the fingers grow out of (or the foot, for toes): what lies between their bases
+    and behind them, towards the wrist. The user who paints over the whole hand paints this
+    too, but nothing is drawn there: erased, it came back as whatever stands behind the hand.
+    It reaches back about as far as the bases lie apart."""
+    canvas = np.zeros(shape[:2], np.uint8)
+    roots = [b for b in bones if b.preset != "limb"]
+    if not roots:
+        return canvas > 0
+    width = float(np.median([b.width for b in roots]))
+    base = np.array([b.points[0] for b in roots], np.float64)
+    ahead = np.array([b.points[-1] - b.points[0] for b in roots], np.float64)
+    ahead = (ahead / np.maximum(np.linalg.norm(ahead, axis=1), 1e-6)[:, None]).mean(axis=0)
+    ahead /= max(float(np.linalg.norm(ahead)), 1e-6)
+    apart = max(float(np.linalg.norm(a - b)) for a in base for b in base)
+    back = base - ahead * max(1.2 * apart, 3.0 * width)
+    hull = cv2.convexHull(np.concatenate([base, back]).astype(np.float32))
+    cv2.fillPoly(canvas, [np.round(hull).astype(np.int32)], 1, cv2.LINE_8)
+    if len(roots) < 3:  # a line or a sliver: as wide as the fingers
+        for a, b in zip(base, back):
+            cv2.line(canvas, tuple(int(round(v)) for v in a), tuple(int(round(v)) for v in b), 1, max(1, int(round(width))))
+    return canvas > 0
+
+
 def overlay(rgb, bones, mask=None):
     # type: (np.ndarray, Sequence[Bone], Optional[np.ndarray]) -> np.ndarray
     """The image with the strokes (green, tip marked) and the mask's edge (yellow) drawn

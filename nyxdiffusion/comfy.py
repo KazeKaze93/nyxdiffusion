@@ -6074,7 +6074,7 @@ class ComfyHost(Host):
                 hint = torch.from_numpy(hint.astype(np.float32) / 255.0)[None]
             positive, negative_c = nodes.ControlNetApplyAdvanced().apply_controlnet(
                 positive, negative_c, self._control(guide["model"], guide.get("kind") or ""), hint,
-                float(guide["weight"]), 0.0, float(guide["end"]), vae=vae)[:2]
+                float(guide["weight"]), 0.0, self._guide_end(model, settings, float(strength), float(guide["end"])), vae=vae)[:2]
         try:
             if adapted is not None:
                 model = self._like_anima(model, looks, again=True)
@@ -6084,6 +6084,27 @@ class ComfyHost(Host):
                 self._unlike_anima(adapted)
         painted = np.asarray(self._picture(vae, samples[-1:]))  # the last of the batch: references stand before it
         return P.paste(image, painted, area, box, float(blur))
+
+    @staticmethod
+    def _guide_end(model, settings, strength, end):
+        # type: (Any, Dict[str, Any], float, float) -> float
+        """Where a guide of a pass over a picture lets go, as ComfyUI counts it (passes.guide_end):
+        `end` is a share of the steps this pass runs, as in the A1111 family."""
+        from .tools.anatomy import passes as P
+
+        if end >= 1.0:
+            return 1.0
+        try:
+            import comfy.samplers
+
+            measure = model.get_model_object("model_sampling").percent_to_sigma
+            if settings["scheduler"] not in comfy.samplers.KSampler.SCHEDULERS:  # a node of its own
+                return P.guide_end(end, strength)
+            sigmas = comfy.samplers.KSampler(model, steps=steps_for(settings["steps"], strength), device="cpu", sampler=settings["sampler"],
+                                             scheduler=settings["scheduler"], denoise=strength).sigmas
+        except Exception:  # an older ComfyUI
+            return P.guide_end(end, strength)
+        return P.guide_end(end, strength, measure, sigmas)
 
     @staticmethod
     def _fitted(image, width, height):
@@ -7299,7 +7320,8 @@ class ComfyHost(Host):
 
     def anatomy(self):
         """The anatomy tool's masked pass, with a ControlNet for its guide and Differential
-        Diffusion for its soft edges. The checkpoint is the one NyxDiffusion used last."""
+        Diffusion for its soft edges. The checkpoint is the picture's own or the one chosen for
+        the repair (Works.repair_params), as Inpaint has it; the one used last where none is known."""
         from .tools.anatomy import web as anatomy
 
         host = self
@@ -7320,7 +7342,10 @@ class ComfyHost(Host):
                 return sorted(_files("controlnet"), key=str.lower)
 
             def inpaint(self, image, area, prompt, negative, strength, seed, model, guide=None):
-                settings = host._settings(model.get("sampler"), None, model.get("steps"), model.get("cfg"))
+                params = model.get("params") or {}
+                if params.get("refused"):
+                    raise RuntimeError(params["refused"])
+                settings = host._settings(model.get("sampler"), params.get("scheduler"), model.get("steps"), model.get("cfg"))
                 follow = None
                 if guide is not None:
                     if not guide.model:
@@ -7329,14 +7354,18 @@ class ComfyHost(Host):
                               "image": guide.image}
 
                 def work():
-                    host._for_pass({})  # the tool's own words, read as the model reads them
+                    host._for_pass(params)
+                    used = host._checkpoint_for(params.get("model")) == host._checkpoint_for(None)
                     # Turbo: a built engine of a sheet with these words takes the pass when it fits.
-                    sheet = host._turbo_sheet_for(prompt, int(model["resolution"]), settings.get("steps"))
+                    sheet = host._turbo_sheet_for(prompt, int(model["resolution"]), settings.get("steps")) if used else None
                     return host._masked(image, area, prompt, negative, float(strength), int(seed), settings,
                                         int(model["resolution"]), int(model["padding"]), float(model["blur"]),
-                                        levels=model.get("levels"), guide=follow, turbo=sheet)
+                                        levels=model.get("levels"), guide=follow, turbo=sheet,
+                                        checkpoint=params.get("model") or None, mix=params.get("mix"))
 
-                return host._run(work)
+                # The checkpoint of this repair alone does not become the one in use.
+                with host.aside() if params.get("lent") else contextlib.nullcontext():
+                    return host._run(work)
 
         return ComfyAnatomy()
 

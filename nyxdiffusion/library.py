@@ -1561,6 +1561,9 @@ def describe(params, size):
              # Made on a merge that was not saved: the model is its first checkpoint alone.
              ("Merge", json.dumps(merging.short(params["merge"]), ensure_ascii=False) if params.get("merge") else None),
              ("Clip skip", params.get("clipSkip") or None), ("VAE", params.get("vae") or None),
+             # Another checkpoint than the picture's own, taken for a repair alone.
+             ("Inpaint checkpoint", (params.get("repaint") or {}).get("model")),
+             ("Anatomy checkpoint", (params.get("repair") or {}).get("model")),
              ("Variation seed", params.get("subseed") if params.get("variation") else None),
              ("Variation seed strength", params.get("variation") or None)]
     noise = (params.get("sampling") or {}).get("a1111noise") if isinstance(params.get("sampling"), dict) else None

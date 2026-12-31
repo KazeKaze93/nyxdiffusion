@@ -1,25 +1,83 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Square } from 'lucide-react'
 
 import { ToolPanel } from '@/components/ToolPanel'
 import { Button } from '@/components/ui/button'
 import { NumberStepper, SeedField } from '@/components/ui/number'
-import { KitInstall } from '@/components/KitInstall'
+import { KitInstall, KitOffer } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
 import { Field, Input, Section, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
-import { POSES, clearMarks, copyAgain, endSlide, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPrompts, setTools, stopRun, undoImage, useStore } from '@/stations/fix/store'
+import { POSES, clearMarks, copyAgain, endSlide, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
-import type { Preset } from '@/stations/fix/types'
+import type { Paint, PlannedPass, Preset } from '@/stations/fix/types'
 import { t } from '@/lib/i18n'
 import { TOOLS } from '@/stations/fix/components/Bars'
 import { arranged } from '@/lib/layout'
+import { SpotHint, StandIn } from '@/components/SpotHint'
+import { useUnder } from '@/lib/places'
+import { PictureLoras } from '@/components/PictureLoras'
+import { RepairCheckpoint } from '@/components/RepairCheckpoint'
+import { setAnatomyCheckpoint, setAnatomyLoras, useAnatomyCheckpoint, useAnatomyLoras } from '@/stations/fix/checkpoint'
 
 const pct = (value: number) => `${Math.round(value * 100)}%`
+
+const PASS_NAMES: Record<PlannedPass['role'], string> = { background: t('Erase into the background'), whole: t('Paint the drawn part and what is behind it'), mend: t('Fix what is there'), subject: t('Blend in what is drawn') }
+
+/** Nothing but erasing is left to do: no words of the prompt go into it. */
+const erasesOnly = (s: ReturnType<typeof useStore.getState>) => !!s.draft?.plan.length && s.draft.plan.every((p) => p.role === 'background')
+
+/** What the mask does. Under bones, a 3D hand or a copy it always makes room for them. */
+function PaintField() {
+  const paint = useStore((s) => s.paint)
+  const marks = useStore((s) => s.marks)
+  const under = useStore((s) => s.under)
+  const prompt = useStore((s) => s.prompts.prompt)
+  const instead = useStore(standIn)
+  const lama = usePage((state) => state.options?.repaint?.take?.lama ?? '')
+  if (marks.bones.length || marks.models.length || marks.donors.length)
+    return (
+      <>
+        <p className="text-xs text-muted-foreground">{t('What you paint over makes room for what you placed: the background is painted there, and the bones, the 3D model or the copy go on top.')}</p>
+        {!lama && marks.mask.length > 0 && <KitOffer id="erase" />}
+      </>
+    )
+  return (
+    <>
+      <Field label={t('The painted area')}>
+        <ToggleGroup<Paint>
+          value={paint}
+          onValueChange={setPaint}
+          items={[
+            { value: 'mend', label: t('Fix it') },
+            { value: 'erase', label: t('Erase it') },
+          ]}
+        />
+      </Field>
+      {paint === 'mend' ? (
+        <>
+          <p className="text-xs text-muted-foreground">{t('What is there is painted anew by the prompt in Model pass below.')}</p>
+          <SpotHint under={under} words={prompt} instead={instead} onWhole={paintWhole} />
+          {under?.what === 'hand' && (
+            <div className="flex flex-col gap-1.5" data-hand-model>
+              <p className="text-xs leading-snug text-muted-foreground">{t('Still the wrong number of fingers? Lay a 3D hand over it: the model then keeps to its fingers.')}</p>
+              <Button size="sm" variant="outline" className="self-start" onClick={() => setTool('model')}>{t('Take the 3D hand')}</Button>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="text-xs text-muted-foreground">{t('What is there is taken away and the background is painted in its place. The prompt is not used: name what is behind it in Background below (a wall, the sky, a sleeve).')}</p>
+          {!lama && <KitOffer id="erase" />}
+        </>
+      )}
+    </>
+  )
+}
 
 /** The tool in hand by name, with its line and key, over its settings. */
 function ToolSection() {
@@ -47,10 +105,7 @@ function ToolSettings() {
       <ToolBody>
         <SliderField label={t('Brush')} value={tools.brush} min={4} max={400} step={1} format={(v) => `${v} px`} onChange={(brush) => setTools({ brush })} />
         <SwitchField label={t('Eraser (or hold Alt)')} checked={tools.erase} onChange={(erase) => setTools({ erase })} />
-        <Button size="sm" variant="secondary" onClick={() => setLevels({ erased: 1 })}>{t('Large area: erase fully')}</Button>
-        <p className="text-xs text-muted-foreground">{t('For an extra arm or leg: the painted place is repainted at full strength. Name what is behind it in Background below (a wall, the sky, a sleeve).')}</p>
-        <p className="text-xs text-muted-foreground">
-          {t('Paint over what is wrong. With bones placed, the painted area is painted over before the fingers are drawn; alone, it is just erased and repainted.')}</p>
+        <PaintField />
       </ToolBody>
     )
   }
@@ -273,15 +328,33 @@ function EyeSection() {
   )
 }
 
+/** Which checkpoint goes over the marks, as in Inpaint. */
+function AnatomyCheckpoint() {
+  const picture = usePage((state) => state.tray.find((entry) => entry.id === state.fixing))
+  const chosen = useAnatomyCheckpoint(picture)
+  return <RepairCheckpoint own={String(picture?.params.model ?? '')} value={chosen} onChange={setAnatomyCheckpoint} />
+}
+
+function AnatomyLoras() {
+  const picture = usePage((state) => state.tray.find((entry) => entry.id === state.fixing))
+  const chosen = useAnatomyCheckpoint(picture)
+  const on = useAnatomyLoras()
+  return picture ? <PictureLoras picture={picture} model={chosen} checked={on} onChange={setAnatomyLoras} /> : null
+}
+
 function RunSection() {
   const options = useStore((s) => s.options)
   const model = useStore((s) => s.model)
   const prompts = useStore((s) => s.prompts)
   const draft = useStore((s) => s.draft)
-  const hasBackground = draft?.plan.some((p) => p.role === 'background')
+  const hasBackground = draft?.plan.some((p) => p.role === 'background' || p.role === 'whole')
   const node = useStore((s) => s.node)
   // Set after something is marked: until then only the number of variants is in sight, below.
   const started = useStore((s) => !isEmpty(s.marks))
+  const erases = useStore(erasesOnly)
+  const instead = useStore(standIn)
+  // The mask's own settings say it already.
+  const told = useStore((s) => s.tool === 'mask' && !!s.under && !s.marks.bones.length && !s.marks.models.length && !s.marks.donors.length)
 
   if (node) {
     // ComfyUI: the prompts, the seed and the sampler are the node's own widgets.
@@ -291,7 +364,7 @@ function RunSection() {
           <div className="rounded-md border px-2.5 py-2 text-xs text-muted-foreground">
             {draft.plan.map((p, i) => (
               <div key={i}>
-                {i + 1}. {p.role === 'background' ? t('Background') : t('Fix')} {' '}{t('at')}{' '}{pct(p.strength)}
+                {i + 1}. {PASS_NAMES[p.role]} {' '}{t('at')}{' '}{pct(p.strength)}
               </div>
             ))}
           </div>
@@ -304,11 +377,14 @@ function RunSection() {
 
   return (
     <Section title={t('Model pass')} defaultOpen={started}>
-      <Field label={t('Prompt')}>
-        <WordsField className={TEXTAREA} value={prompts.prompt} onChange={(text) => setPrompts({ prompt: text })} rows={3} />
+      <AnatomyCheckpoint />
+      <Field label={t('Prompt')} hint={t('What should be in the marked place, not in the whole picture')}>
+        <WordsField className={TEXTAREA} value={prompts.prompt} placeholder={t('e.g. {0}', t('an open hand, five fingers'))} onChange={(text) => setPrompts({ prompt: text })} rows={3} />
       </Field>
-      <Field label={t('Background')} hint={t('Describe only what is behind the erased area: sky, a wall, a sleeve, especially for a large area. Empty: a plain background prompt. Hands, people and bare skin are excluded either way.')}>
-        <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when something is erased')} onChange={(e) => setPrompts({ background: e.target.value })} />
+      {started && !erases && !told && !prompts.prompt.trim() && !!instead && <StandIn words={instead} />}
+      <AnatomyLoras />
+      <Field label={t('Background')} hint={t('Describe only what is behind the drawn part or the erased area: sky, a wall, a sleeve, especially for a large area. When only erasing, hands, people and bare skin are excluded.')}>
+        <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when an area is painted over')} onChange={(e) => setPrompts({ background: e.target.value })} />
       </Field>
       <Field label={t('Negative prompt')}>
         <WordsField className={TEXTAREA} value={prompts.negative} onChange={(text) => setPrompts({ negative: text })} rows={2} />
@@ -334,7 +410,7 @@ function RunSection() {
         <div className="rounded-md border px-2.5 py-2 text-xs text-muted-foreground">
           {draft.plan.map((p, i) => (
             <div key={i}>
-              {i + 1}. {p.role === 'background' ? t('Background') : t('Fix')} {' '}{t('at')}{' '}{pct(p.strength)}
+              {i + 1}. {PASS_NAMES[p.role]} {' '}{t('at')}{' '}{pct(p.strength)}
             </div>
           ))}
           {draft.expected !== null && <div>{t('Variants are sorted by tip count;')}{' '}{draft.expected} {' '}{t('expected.')}</div>}
@@ -354,6 +430,8 @@ function RunButton() {
   const marks = useStore((s) => s.marks)
   const busy = useStore((s) => s.busy)
   const node = useStore((s) => s.node)
+  // The button says what will be done with the marks there are.
+  const erases = useStore(erasesOnly)
   if (node) return null
   const running = !!run?.run && !run.done
   const canRun = !!options?.canInpaint && !isEmpty(marks) && !busy
@@ -381,7 +459,7 @@ function RunButton() {
             }}
           />
           <Button className={cn('h-9 w-full', DISABLED)} disabled={!canRun} onClick={() => void runVariants()}>
-            {t('Fix · {0} {0|variant|variants}', model.count)}
+            {erases ? t('Erase · {0} {0|variant|variants}', model.count) : t('Fix · {0} {0|variant|variants}', model.count)}
           </Button>
         </div>
       )}
@@ -477,8 +555,10 @@ function LookSection({ only }: { only: 'draft' | 'strength' }) {
       )}
       {only === 'strength' && (
       <Section title={t('Strength')} defaultOpen={false}>
-        <SliderField label={t('Drawn fingers')} hint={t('Low keeps the count and place you drew; high lets the model redraw more.')} value={levels.drawn} min={0.1} max={0.9} step={0.05} format={pct} onChange={(drawn) => setLevels({ drawn })} />
-        <SliderField label={t('Erased place')} hint={t('High, so the shape of what was erased does not come back.')} value={levels.erased} min={0.3} max={1} step={0.05} format={pct} onChange={(erased) => setLevels({ erased })} />
+        <SliderField label={t('Drawn fingers')} hint={t('Used where nothing is painted over. Low keeps the count and place you drew; high lets the model redraw more.')} value={levels.drawn} min={0.1} max={0.9} step={0.05} format={pct} onChange={(drawn) => setLevels({ drawn })} />
+        <SliderField label={t('Fixed place')} hint={t('Around 75% the pose is kept. Lower leaves the mistake, near 100% the model paints something else.')} value={levels.mended} min={0.1} max={1} step={0.05} format={pct} onChange={(mended) => setLevels({ mended })} />
+        <SliderField label={t('Erased place')} hint={t('Higher hides more of what was erased, but the model may draw something of its own there.')} value={levels.erased} min={0.3} max={1} step={0.05} format={pct} onChange={(erased) => setLevels({ erased })} />
+        <SliderField label={t('Drawn over a painted area')} hint={t('Bones or a 3D hand over an area painted with the mask: the part and what is behind it are painted together. Lower keeps the drawn shape but may leave a blot around it. Higher paints a better background but may move the hand or add a finger.')} value={levels.behind} min={0.3} max={1} step={0.05} format={pct} onChange={(behind) => setLevels({ behind })} />
         <SliderField label={t('Separate fingers')} value={levels.split} min={0.1} max={0.9} step={0.05} format={pct} onChange={(split) => setLevels({ split })} />
         <SliderField label={t('Copy')} value={levels.copy} min={0.1} max={0.9} step={0.05} format={pct} onChange={(copy) => setLevels({ copy })} />
         <SliderField label={t('Eyes')} hint={t('Low keeps the drawn eye\'s shape and gaze.')} value={levels.eye} min={0.1} max={0.9} step={0.05} format={pct} onChange={(eye) => setLevels({ eye })} />
@@ -542,7 +622,18 @@ function MarksRow() {
   )
 }
 
+/** What the painted place lies on, looked for where the engine has detectors. */
+function useUnderMask() {
+  const session = useStore((s) => s.session)
+  const strokes = useStore((s) => s.marks.mask)
+  const picture = usePage((state) => state.fixing)
+  const can = usePage((state) => !!state.options?.repaint?.mask?.finds.some((what) => what === 'hand' || what === 'face'))
+  const found = useUnder(session && picture ? { id: picture, version: `${session.session}:${session.version}`, session: session.session } : null, session, strokes, null, can)
+  useEffect(() => setUnder(found), [found])
+}
+
 export function SidePanel() {
+  useUnderMask()
   const setup = usePage((state) => state.options?.setup)
   const [all, setAll] = useState(false)
   const parts = arranged('fixPanel', setup)

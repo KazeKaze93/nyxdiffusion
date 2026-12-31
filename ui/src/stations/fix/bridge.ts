@@ -25,7 +25,7 @@ export type HostMessage = {
 export type FrameMessage =
   | { type: 'AF_READY' }
   | { type: 'AF_CLOSE' }
-  | { type: 'AF_TO_GALLERY'; session: string }
+  | { type: 'AF_TO_GALLERY'; session: string; checkpoint?: string }
   | { type: 'AF_STATE'; state: NodeState }
 
 /** The editor is always inside NyxDiffusion: it offers no file chooser of its own. */

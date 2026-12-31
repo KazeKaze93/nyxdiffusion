@@ -5,6 +5,7 @@ call it directly. register_aiohttp() adds the routes to the engine's aiohttp app
 """
 import base64
 import binascii
+import contextlib
 import copy
 import hashlib
 import io
@@ -271,6 +272,11 @@ TAKE = {"strength": 0.3}
 # A face put on from another picture: the words of the pass when none are given, and its strength.
 FACE_WORDS = "face, portrait"
 FACE = {"strength": 0.8}
+
+
+# What of a picture's settings is its checkpoint's: another one a repair is made with takes its own.
+OF_THE_CHECKPOINT = ("steps", "cfg", "guidance", "sampler", "scheduler", "vae", "shift", "prediction", "merge", "mix", "switch",
+                     "clipSkip", "sampling", "turbo")
 
 
 def face_words(prompt):
@@ -746,6 +752,22 @@ class Works(object):
             self._lama_kept = fill.Lama(path, self.host.make_room)
         return self._lama_kept
 
+    def anatomy_filler(self):
+        """LaMa for what the anatomy tool erases, as its fill(rgb, hole) -> rgb; None without its file."""
+        lama = self._lama()
+        if lama is None:
+            return None
+        import numpy as np
+
+        # On the engine's turn: a generation is not to lose the card under it.
+        turn = getattr(self.host, "_run", None) or (lambda work: work())
+
+        def filled(rgb, hole):
+            picture, spot = Image.fromarray(rgb), Image.fromarray(hole.astype(np.uint8) * 255)
+            return np.asarray(turn(lambda: lama.fill(picture, spot)))
+
+        return filled
+
     def _tipo(self):
         """The TIPO models on disk (nyxdiffusion.tipo), the smallest first; each kept once found."""
         try:
@@ -960,7 +982,7 @@ class Works(object):
         params = dict(carried(pieces[0]["params"]))
         # What was this piece's own and not the collage's: its own words and cards, its regions,
         # what was done to it.
-        for key in ("own", "drawn", "repaint", "redraw", "instruct", "extend", "addon_tool", "fixed", "regions", "imported", "like", "references", "controls"):
+        for key in ("own", "drawn", "repaint", "redraw", "instruct", "extend", "addon_tool", "repair", "fixed", "regions", "imported", "like", "references", "controls"):
             params.pop(key, None)
         words = collage.words_of([str(record["params"].get("prompt") or "") for record in pieces],
                                  str(behind["params"].get("prompt") or "") if behind is not None else "")
@@ -1328,6 +1350,19 @@ class Works(object):
         mask, score = found.mask(image, source, points[:32])
         return 200, {"mask": segment.to_data_url(mask), "score": score, "model": found.name}
 
+    def answer_places(self, body, opened=None):
+        # type: (Any, Any) -> Tuple[int, Dict[str, Any]]
+        """The hands and faces of the newest version of a picked picture (body["id"]), each by itself, for
+        a spot painted on one: {"places": segment.places()}. `opened`: the picture as Anatomy has it
+        open, in place of the library's. None of them where the engine has no detector for them."""
+        source = self.library.latest(str((body or {}).get("id") or ""))
+        image = opened if opened is not None else self.library.open(source) if source else None
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        if not set(self._finds()) & {"hand", "face"}:
+            return 200, {"places": []}
+        return 200, {"places": segment.places(image, self.host.detectors(), detail.find)}
+
     def _inpaint_model(self):
         # type: () -> str
         """The host's inpainting ControlNet (Host.inpaint_model()), or "" where it has none."""
@@ -1335,6 +1370,55 @@ class Works(object):
             return str(self.host.inpaint_model() or "")
         except Exception:
             return ""
+
+    def _asked_checkpoint(self, body):
+        # type: (Dict[str, Any]) -> Tuple[str, str]
+        """(the checkpoint a repair is asked with, "") for body["model"], "" for the picture's own; or
+        ("", why it cannot be)."""
+        name = body.get("model")
+        if not isinstance(name, str) or not name.strip():
+            return "", ""
+        found = self._host_checkpoint(name)
+        return (found, "") if found else ("", "The checkpoint %s is not here: choose another for this repair." % recipes.model_file(name))
+
+    def _made_for(self, model):
+        # type: (Any) -> str
+        """What a model is of, for its LoRAs: its family or its base ("SDXL"); "" where that is not known."""
+        name = str(model or self.host.model() or "")
+        return self._family_of(name) or str((self._checkpoints_by_name().get(name) or ({}, {}))[0].get("base") or "")
+
+    def _lent(self, record, model):
+        # type: (Dict[str, Any], str) -> Dict[str, Any]
+        """The record of a picture for a pass with another checkpoint than its own: its words, with the
+        settings that checkpoint is made for (the user's own for it first) in place of the picture's."""
+        params = dict((key, value) for key, value in record["params"].items() if key not in OF_THE_CHECKPOINT)
+        usual = dict(DEFAULTS, **self.usual_values(model))
+        usual.update((key, value) for key, value in (self.checkpoint_defaults().get(model) or {}).items() if value not in (None, ""))
+        params.update((key, usual[key]) for key in ("steps", "cfg", "guidance", "sampler", "scheduler") if usual.get(key) is not None)
+        return dict(record, params=dict(params, model=model))
+
+    def repair_params(self, given):
+        # type: (Dict[str, Any]) -> Dict[str, Any]
+        """What the Anatomy tool's passes over given["picture"] are drawn with beside the tool's own
+        settings: the checkpoint of the picture, or given["checkpoint"] for this repair alone ("lent"),
+        with what belongs to it. "refused": why it cannot be."""
+        source = self.library.latest(str(given.get("picture") or ""))
+        record = self.library.get(source) if source else None
+        if record is None:
+            return {}
+        other, why = self._asked_checkpoint({"model": given.get("checkpoint")})
+        if why:
+            return {"refused": why}
+        own = self._checkpoint_of(record["params"]).name or ""
+        lent = bool(other) and other != own
+        params = self._lent(record, other)["params"] if lent else record["params"]
+        kept = dict((key, params[key]) for key in ("scheduler", "guidance", "clipSkip", "vae", "shift", "prediction", "merge", "mix") if key in params)
+        tags = ""
+        # The LoRAs the picture was made with; they do not go on a model of another kind. The page says which are left out.
+        kinds = [self._made_for(own), self._made_for(other)] if lent else []
+        if given.get("loras") is True and not (all(kinds) and len(set(kinds)) > 1):
+            tags = self._with_its_loras("", record, None)[0]
+        return dict(kept, model=other if lent else own, lent=lent, **({"loras": tags} if tags else {}))
 
     def _fit_ways(self):
         # type: () -> Dict[str, str]
@@ -4708,7 +4792,12 @@ class Works(object):
         text = info.get("parameters") if isinstance(info.get("parameters"), str) else ""
         tool = str(body.get("tool") or "tool")[:40]
         # What the tool was opened on, as the page says; the library checks it (Library.add).
-        final = self.library.add(image, dict(carried(record["params"]), fixed=tool), record["sheet"], text,
+        made = dict(carried(record["params"]), fixed=tool)
+        made.pop("repair", None)
+        other = self._asked_checkpoint(body)[0]
+        if other and other != self._checkpoint_of(record["params"]).name:
+            made["repair"] = {"model": other}  # what it was drawn with; the picture's own settings stay as they were
+        final = self.library.add(image, made, record["sheet"], text,
                                  parent=record["id"], kind="final", made_from=str(body.get("from") or ""))
         self.library.mark(record["id"], {"station": "done" if tool == LETTERED else "letter"})
         return 200, {"picture": final, "tray": self.library.tray()}
@@ -4769,7 +4858,10 @@ class Works(object):
 
         body["take"]: the thing in the spot is taken away: the spot filled from around it (LaMa
         when on disk, else OpenCV), then gone over lightly with body["prompt"] (what is behind it,
-        may be empty) at a strength of 0 to 0.8; at 0 the fill alone, one picture. No colours."""
+        may be empty) at a strength of 0 to 0.8; at 0 the fill alone, one picture. No colours.
+
+        body["model"]: another checkpoint than the picture's own for this repair alone, with the
+        settings it is made for (_lent); the version keeps its name in repaint["model"]."""
         body = body or {}
         picture_id = str(body.get("id") or "")
         source = self.library.latest(picture_id)
@@ -4818,6 +4910,12 @@ class Works(object):
         self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
             request["turbo"] = True
+        other, why = self._asked_checkpoint(body)
+        if why:
+            return 400, {"error": why}
+        if other and other != self._checkpoint_of(record["params"]).name:
+            request["model"] = other
+            record = self._lent(record, other)
         if request["inpaint"] and self._fit_way(record)[0] not in ("control", "turns"):
             return 400, {"error": self._fit_way(record)[1]}
         request["former"] = self._former("repaint", picture_id, request)
@@ -4838,13 +4936,13 @@ class Works(object):
         return 200, {"job": self.queue.submit("repaint", request, count)}
 
     def _with_its_loras(self, words, record, job):
-        # type: (str, Dict[str, Any], Job) -> Tuple[str, List[str]]
+        # type: (str, Dict[str, Any], Optional[Job]) -> Tuple[str, List[str]]
         """The words of a spot or of a larger frame with the LoRAs the picture was made with, and their names; the
         job says which are not here any more."""
         here = [os.path.splitext(os.path.basename(name.replace("\\", "/")))[0] for name in self.host.loras()] + list(self.host.loras()) + list(self.host.lora_aliases())
         here += [match.group(1).strip() for match in lora_blocks.TAG.finditer(str(record["params"].get("prompt") or "")) if self._here_lora(match.group(1))]
         words, used, gone = lora_blocks.carried_on(words, str(record["params"].get("prompt") or ""), here)
-        if gone:
+        if gone and job is not None:
             job.notes["loras_gone"] = gone
         return words, used
 
@@ -4857,7 +4955,13 @@ class Works(object):
         image = self.library.open(request["source"])
         if record is None or image is None:
             raise RuntimeError("The picture is gone from the library.")
-        record = self._with_checkpoint(job, record)
+        own, other = record, str(request.get("model") or "")
+        if other:
+            if other not in self.host.models():
+                raise RuntimeError("The checkpoint %s is not here: choose another for this repair." % recipes.model_file(other))
+            record = self._lent(record, other)
+        else:
+            own = record = self._with_checkpoint(job, record)
         colours = request.get("colours") or []
         prepared = canvas.prepared_repaint(request.get("prepared"), image)
         if prepared is not None:
@@ -4877,7 +4981,7 @@ class Works(object):
                 if job.stop:
                     return
                 done = {"take": took, "strength": 0}
-                self._keep_variant(job, self._as_clear(image, request["source"]), dict(carried(record["params"]), repaint=done), record["sheet"], "")
+                self._keep_variant(job, self._as_clear(image, request["source"]), dict(carried(own["params"]), repaint=done), record["sheet"], "")
                 return
         # A spot inside a region of a picture made with regions starts from that region's words
         # and its negative, as detailing does: what is drawn there is that character's. A thing
@@ -4889,7 +4993,15 @@ class Works(object):
             prompt, negative = regions.words_for(given, region, request["prompt"], negative)
         said, loras = prompt, []  # type: str, List[str]
         if request.get("loras") and not took:
-            prompt, loras = self._with_its_loras(prompt, record, job)
+            kinds = [self._made_for(one["params"].get("model")) for one in (own, record)]
+            if other and all(kinds) and kinds[0] != kinds[1]:
+                left = lora_blocks.carried_on("", str(own["params"].get("prompt") or ""), ())[2]
+                if left:
+                    job.notes["loras_other"] = left  # they do not go on a model of another kind
+            else:
+                prompt, loras = self._with_its_loras(prompt, record, job)
+        # The checkpoint of this repair alone does not become the one in use.
+        beside = self.host.aside if other else contextlib.nullcontext
         looks = None
         if request.get("face"):
             donor = self.references.open(request["face"])
@@ -4910,7 +5022,8 @@ class Works(object):
             if request.get("inpaint"):
                 how = self._fitted(how, record)
             sheet = dict(record["params"], turbo=True) if request.get("turbo") else record["params"]
-            out, infotext = self.host.repaint(image, mask, sheet, dict(how, looks=looks) if looks else how)
+            with beside():
+                out, infotext = self.host.repaint(image, mask, sheet, dict(how, looks=looks) if looks else how)
             if job.stop:
                 return  # given up half-way: not kept
             done = dict(how, colours=len(colours)) if colours else dict(how, take=took) if took else how
@@ -4918,7 +5031,9 @@ class Works(object):
                 done = dict(done, face=request["face"])
             if loras:
                 done = dict(done, prompt=said, loras=loras)  # the words as they were given, and what they were drawn with
-            self._keep_variant(job, self._as_clear(out, request["source"]), dict(carried(record["params"]), repaint=done), record["sheet"], infotext)
+            if other:  # what it was drawn with; the picture's own settings stay as they were
+                done = dict(done, model=other, **dict((key, record["params"][key]) for key in ("steps", "cfg", "sampler", "scheduler") if key in record["params"]))
+            self._keep_variant(job, self._as_clear(out, request["source"]), dict(carried(own["params"]), repaint=done), record["sheet"], infotext)
 
     def answer_redraw(self, body):
         """Redraw a whole picked picture with new words: body["id"], body["prompt"] (and
@@ -6077,6 +6192,10 @@ def routes(works, tools):
             return 400, {"error": "There is no such tool."}
         return works.answer_keep(body, tool.result_image)
 
+    def places(body):
+        session = body.get("session") and tools["anatomy"].get_session(str(body["session"]))
+        return works.answer_places(body, session.image if session else None)
+
     # The setups (/setup, /setups and what is done to them) are the app's server's too
     # (setups.rs), held to Works.answer_setup* by tests/test_setups_rust.py. So are Adjust's
     # looks (/adjust/looks and save, rename, delete, restore: looks.rs), held to
@@ -6147,7 +6266,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/addon", works.answer_fix_addon), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/adjust/addon", works.answer_worker_adjust_addon), ("/worker/subject", works.answer_worker_subject), ("/merge/about", works.answer_merge_about), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/addon", works.answer_fix_addon), ("/fix/mask", works.answer_mask), ("/fix/places", places), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/adjust/addon", works.answer_worker_adjust_addon), ("/worker/subject", works.answer_worker_subject), ("/merge/about", works.answer_merge_about), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix), ("/matrix/beside", works.answer_beside),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/regions/from-pose", works.answer_regions_from_pose),
@@ -6315,9 +6434,11 @@ def register_aiohttp(table, host):
     works = Works(host)
 
     lettering = attach_lettering(works.folder)
-    anatomy, textfix = attach_anatomy(works.folder), attach_textfix(works.folder)
+    anatomy, textfix = attach_anatomy(works.folder, works.repair_params), attach_textfix(works.folder)
     hook_addon_fonts(works.addons)
-    anatomy.register_aiohttp(table, host.anatomy() or anatomy.Host())
+    drawing = host.anatomy() or anatomy.Host()
+    drawing.filler = works.anatomy_filler
+    anatomy.register_aiohttp(table, drawing)
     textfix.register_aiohttp(table, host.text() or textfix.Host())
     tools = {"anatomy": anatomy, "text": textfix, "letter": lettering}
     add_aiohttp(table, routes(works, tools) + lettering_routes(lettering, works))
@@ -6478,16 +6599,19 @@ def find_text_again(textfix, body):
     return 200, {"found": found, "held": sorted(held)}
 
 
-def attach_anatomy(folder):
+def attach_anatomy(folder, repair_params=None):
     """Point the anatomy tool at NyxDiffusion's own address and data folder. The tool is a copy of
     sd-anatomy-fix that is not edited: its address and its settings file are module values,
     set here before its routes are made, so it never shares them with an installed
-    sd-anatomy-fix. Returns the tool's web module."""
+    sd-anatomy-fix. repair_params: Works.repair_params, how the picture a run is of was made,
+    which the tool does not know. Returns the tool's web module."""
+    from .tools.anatomy import passes
     from .tools.anatomy import web as anatomy
 
     anatomy.PREFIX = PREFIX + "/anatomy"
     anatomy.SETTINGS_FILE = os.path.join(folder, "anatomy-settings.json")
     anatomy.BASE_DIR = BASE_DIR
+    anatomy.MODEL_DEFAULTS["count"] = 1  # as every tool here
     # The tool cuts what is written for the model at 4000 characters. Its settings are cleaned as
     # it does, the words are then put back whole.
     if not hasattr(anatomy, "short_model"):
@@ -6495,8 +6619,17 @@ def attach_anatomy(folder):
 
         def whole_model(given):
             given = given if isinstance(given, dict) else {}
-            return dict(anatomy.short_model(given), **{key: str(given.get(key) or "") for key in ("prompt", "background", "negative")})
+            whole = dict(anatomy.short_model(given), **{key: str(given.get(key) or "") for key in ("prompt", "background", "negative")})
+            if given.get("picture") and anatomy.repair_params:
+                whole["params"] = params = anatomy.repair_params(given)
+                tags = params.pop("loras", "")
+                if tags:
+                    names = [match.group(1).strip() for match in lora_blocks.TAG.finditer(tags)]
+                    plain = {"prompt": whole["prompt"], "background": whole["background"] or passes.PLAIN_BACKGROUND}
+                    whole.update((key, lora_blocks.carried_on(words, tags, names)[0]) for key, words in plain.items())
+            return whole
 
         anatomy.clean_model = whole_model
+    anatomy.repair_params = repair_params
     os.makedirs(folder, exist_ok=True)
     return anatomy

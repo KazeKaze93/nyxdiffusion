@@ -1,6 +1,6 @@
 import { Switch } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
-import { firstWeight, chipOfTag, LORA_TAG as TAG, loraNameOf, weightsText } from '@/lib/loras'
+import { firstWeight, chipOfTag, LORA_TAG as TAG, loraNameOf, madeFor, weightsText } from '@/lib/loras'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
 
@@ -18,10 +18,13 @@ function lorasOf(picture: Picture, options: ReturnType<typeof useStore.getState>
 }
 
 /** The switch of Inpaint and Outpaint: the LoRAs of the picture go on in what is drawn anew. Nothing for a picture with none. */
-export function PictureLoras({ picture, checked, onChange }: { picture: Picture; checked: boolean; onChange: (on: boolean) => void }) {
+export function PictureLoras({ picture, model = '', checked, onChange }: { picture: Picture; /** Another checkpoint than the picture's own it is drawn with. */ model?: string; checked: boolean; onChange: (on: boolean) => void }) {
   const options = useStore((state) => state.options)
+  const checkpoints = useStore((state) => state.models.checkpoints)
   const loras = lorasOf(picture, options)
   if (!loras.length) return null
+  const [own, other] = [String(picture.params.model ?? ''), model].map((name) => (name ? madeFor(options, name, checkpoints ?? []).base : ''))
+  const unfit = !!model && !!own && !!other && own !== other
   const [here, gone] = [loras.filter((one) => !one.gone), loras.filter((one) => one.gone)]
   return (
     <label className="flex items-start justify-between gap-3">
@@ -32,9 +35,10 @@ export function PictureLoras({ picture, checked, onChange }: { picture: Picture;
             {here.map(({ chip }) => [chip.name, firstWeight(chip) === null ? '' : weightsText(chip)].filter(Boolean).join(' ')).join(', ')}
           </span>
         )}
+        {unfit && here.length > 0 && <span className="break-words text-xs leading-snug text-warning">{t('Left out: made for {0}, the checkpoint of this repair is {1}.', own, other)}</span>}
         {gone.length > 0 && <span className="break-words text-xs leading-snug text-warning">{t('Not here any more, left out: {0}', gone.map(({ chip }) => chip.name).join(', '))}</span>}
       </span>
-      <Switch className="mt-0.5" checked={checked && here.length > 0} disabled={!here.length} onCheckedChange={onChange} />
+      <Switch className="mt-0.5" checked={checked && here.length > 0 && !unfit} disabled={!here.length || unfit} onCheckedChange={onChange} />
     </label>
   )
 }

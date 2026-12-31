@@ -3,12 +3,30 @@
 Small areas (a stray finger, a speck) are done here, without the model. A large area (an
 extra limb) needs a model pass at high strength over the erased place: see passes.py.
 """
-from typing import Optional, Sequence
+import contextlib
+import threading
+from typing import Any, Optional, Sequence
 
 import cv2
 import numpy as np
 
 from .common import bounds, grow
+
+
+_host = threading.local()
+
+
+@contextlib.contextmanager
+def filling(way):
+    # type: (Any) -> Any
+    """While it lasts, `erase` in this thread fills with the host's own model for removing
+    things: way(rgb, hole) -> rgb. None: the fill of this file, as ever."""
+    before = getattr(_host, "way", None)
+    _host.way = way
+    try:
+        yield
+    finally:
+        _host.way = before
 
 
 def fill(window, hole, surface, scale):
@@ -72,6 +90,16 @@ def erase(rgb, mask, scale=None, avoid=None):
     hole = mask[y0:y1, x0:x1]
     surface = grown[y0:y1, x0:x1] & ~hole
     out = rgb.copy()
+    way = getattr(_host, "way", None)
+    if way is not None:
+        # The avoided color around the hole is hidden from the model too, or it carries it on.
+        hidden = mask.copy()
+        if avoid is not None:
+            apart = np.linalg.norm(window.astype(np.float32) - np.asarray(avoid, np.float32), axis=2)
+            hidden[y0:y1, x0:x1] |= surface & (apart <= 45.0)
+        made = way(rgb, hidden)
+        out[mask] = made[mask]
+        return out
     if avoid is not None:
         apart = np.linalg.norm(window.astype(np.float32) - np.asarray(avoid, np.float32), axis=2)
         background = surface & (apart > 45.0)
