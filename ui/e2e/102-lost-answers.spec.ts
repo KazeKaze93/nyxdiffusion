@@ -2,7 +2,7 @@ import { crc32 } from 'node:zlib'
 
 import { expect, test, type Page, type Route } from '@playwright/test'
 
-import { goTo, makeSheet, notice, open, results, settled, sheets, tab } from './helpers'
+import { clearTray, goTo, makeSheet, notice, open, results, settled, sheets, tab } from './helpers'
 
 // The page when an answer is lost, comes late or comes twice, and keys and presses held or doubled.
 const main = (page: Page) => page.locator('main')
@@ -283,6 +283,8 @@ test('[MODEL-028] a post written is still there after its key was set', async ({
 })
 
 test('[UI-067] many marks at once: the tray is what the library holds, whichever answer comes last', async ({ page, request }) => {
+  // The row shows as many as fit, the rest behind +N: what other files left there would hide these.
+  await clearTray(request)
   await makeSheet(request, 'four boats', 4)
   await open(page)
   await results(page)
@@ -306,7 +308,8 @@ test('[UI-067] many marks at once: the tray is what the library holds, whichever
 
 test('[LIB-014] pictures added take no place among the kept batches, and the one the next generation empties stays the same', async ({ page, request }) => {
   const { keep } = await (await request.get('/nyxdiffusion/library')).json()
-  const here = async () => (await sheets(request)).filter((sheet) => !sheet.taken)
+  // Plots and comparisons are counted apart, and another file may have left some.
+  const here = async () => (await sheets(request)).filter((sheet) => !sheet.taken && !sheet.trial)
   while ((await here()).length < keep) await makeSheet(request, 'a kept batch')
   const before = await here()
   await open(page)
@@ -334,6 +337,6 @@ test('[LIB-014] pictures added take no place among the kept batches, and the one
   // One more made here empties the oldest made here, and nothing that was added.
   await makeSheet(request, 'one more')
   const now = await sheets(request)
-  expect(now.filter((sheet) => !sheet.taken).map((sheet) => sheet.id).slice(1)).toEqual(before.map((sheet) => sheet.id).slice(0, -1))
+  expect(now.filter((sheet) => !sheet.taken && !sheet.trial).map((sheet) => sheet.id).slice(1)).toEqual(before.map((sheet) => sheet.id).slice(0, -1))
   expect(now.filter((sheet) => sheet.taken).length).toBeGreaterThan(0)
 })

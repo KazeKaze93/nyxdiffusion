@@ -114,8 +114,7 @@ class SafeWritesTest(unittest.TestCase):
 
         thread = threading.Thread(target=second)
         thread.start()
-        if os.name == "nt":
-            self.assertFalse(entered.wait(0.4), "waited for")
+        self.assertFalse(entered.wait(0.4), "waited for")
         one.__exit__()
         self.assertTrue(entered.wait(5))
         thread.join()

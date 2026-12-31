@@ -1,17 +1,11 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { goTo, makeSheet, open, sheets } from './helpers'
+import { clearTray, goTo, makeSheet, open, sheets } from './helpers'
 
 /* A hand mended in Inpaint and Anatomy: its words, the whole of it, and a strength that leaves nothing of it. */
 
 /** The words of the place, then those of the picture that is open (one of the tray). */
 const HAND = /hand, five fingers, one thumb and four fingers, detailed hand, a \w+/
-
-/** An empty tray: Fix opens a picture of it, and one left there by another test has other sides. */
-async function clearTray(request: APIRequestContext) {
-  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
-  for (const { id } of tray) await request.post('/nyxdiffusion/mark', { data: { id, picked: false } })
-}
 
 /** The Fix station with a picture whose middle is a hand, as a detector would say it. */
 async function withHand(page: Page, request: APIRequestContext, tool: string, fits = '', finds = ['hand']) {

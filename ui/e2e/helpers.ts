@@ -94,10 +94,17 @@ export async function makeSheet(request: APIRequestContext, prompt: string, coun
   await settled(request)
 }
 
+/** An empty tray, for a test that speaks of the first picture there or of how many there are: other files leave
+ * theirs, and the row shows only as many as fit. */
+export async function clearTray(request: APIRequestContext) {
+  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
+  for (const { id } of tray) await request.post('/nyxdiffusion/mark', { data: { id, picked: false } })
+}
+
 /** The sheets as the server has them, newest first. */
 export async function sheets(request: APIRequestContext) {
   const { sheets: found } = await (await request.get('/nyxdiffusion/library')).json()
-  return found as { id: string; deletable: number; deletes: string[]; taken?: boolean; pictures: { id: string; picked: boolean; rejected: boolean }[] }[]
+  return found as { id: string; deletable: number; deletes: string[]; taken?: boolean; trial?: boolean; pictures: { id: string; picked: boolean; rejected: boolean }[] }[]
 }
 
 /** Unfold a block of the request panel of Generate (`Full prompt`), if it is folded. */

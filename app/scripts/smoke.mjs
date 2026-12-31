@@ -105,7 +105,9 @@ let why
 try {
   why = await wrong()
 } catch (error) {
-  why = String(error)
+  // An app that ends while it is asked something is told by the question first: its end comes a moment later.
+  for (let i = 0; i < 20 && !ended; i += 1) await sleep(100)
+  why = ended ? `the app ${ended}` : String(error)
 }
 if (why) {
   for (const name of ['shell.log', 'engine.log']) console.error(`--- ${name}\n${log(name).split('\n').slice(-60).join('\n')}`)

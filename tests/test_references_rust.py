@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
+from held_lock import hold  # noqa: E402
 from test_library_rust import BINARY, REPO, free_port, lowered, setUpModule  # noqa: E402,F401
 
 from nyxdiffusion import web  # noqa: E402
@@ -363,9 +364,7 @@ class DeleteTest(Both):
         ids = take_in(self.engine_folder, ["a"])
         self.start()
         lock = os.path.join(self.server_folder, "references", "index.json.lock")
-        with io.open(lock, "wb"):
-            pass
-        threading.Timer(0.4, os.remove, [lock]).start()
+        threading.Timer(0.4, hold(lock)).start()
         started = time.time()
         status, _headers, data = self.ask("POST", "/references/delete", {"id": ids[0]})
         self.assertEqual((status, json.loads(data.decode("utf-8"))), (200, {"cards": []}))

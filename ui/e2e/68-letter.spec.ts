@@ -2,7 +2,7 @@ import { crc32, deflateSync } from 'node:zlib'
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-import { choose, current, makeSheet, open, results, settled, sheets } from './helpers'
+import { clearTray, choose, current, makeSheet, open, results, settled, sheets } from './helpers'
 
 // The Letter station: what is picked has its settings on the right, and everything that can be
 // done on the picture is done there. The picture is made here, with two bubbles in it; the
@@ -129,6 +129,7 @@ async function bubble(page: Page, [x0, y0, x1, y1]: number[], text: string) {
 }
 
 test.beforeAll(async ({ request }) => {
+  await clearTray(request)
   await makeSheet(request, 'a harbour at dusk', 1)
   const [sheet] = await sheets(request)
   expect((await request.post('/nyxdiffusion/mark', { data: { id: sheet.pictures[0].id, picked: true } })).ok()).toBe(true)
