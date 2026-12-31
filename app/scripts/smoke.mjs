@@ -1,9 +1,9 @@
 // Starts a built app as a user's first start does and sees that it comes up: with a folder of
 // models chosen and nothing else there, it downloads its Python (about 500 MB on a machine
-// without an NVIDIA card), starts the engine and serves the page. Then the app is killed, and no
-// engine may be left behind it.
+// without an NVIDIA card), starts the engine and serves the page, which draws itself in the app's
+// window. Then the app is killed, and no engine may be left behind it.
 //
-//   node scripts/smoke.mjs [--minutes N] [--device processor] [--look COMMAND] PROGRAM [ARGUMENT...]
+//   node scripts/smoke.mjs [--minutes N] [--drawn SECONDS] [--device processor] [--look COMMAND] PROGRAM [ARGUMENT...]
 //
 // --device processor: as without a graphics card, on a machine that has one.
 // COMMAND runs in the shell a while after the page is there (a picture of the screen, say); the
@@ -18,7 +18,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { notServed } from './served.mjs'
 
 const args = process.argv.slice(2)
-const options = { '--minutes': '20', '--device': 'auto', '--look': '' }
+const options = { '--minutes': '20', '--drawn': '120', '--device': 'auto', '--look': '' }
 while (args[0] in options) options[args.shift()] = args.shift()
 if (!args.length) {
   console.error('Which program? node scripts/smoke.mjs PROGRAM')
@@ -74,6 +74,15 @@ async function wrong() {
   const [, port, page] = ready
   const served = await notServed(page, root)
   if (served) return served
+  // The window's own word (followDrawn in ui/src/lib/layer.ts), the last one it gave.
+  const drawn = () => log('shell.log').match(/page: (drawn|blank)$/gm)?.at(-1)
+  const until = Date.now() + Number(options['--drawn']) * 1000
+  while (drawn() !== 'page: drawn') {
+    if (ended) return `the app ${ended}`
+    if (Date.now() > until) return `the page has not drawn itself in the window, ${said()}`
+    await sleep(500)
+  }
+  console.log(`smoke: the page drawn after ${said()}`)
   if (options['--look']) {
     await sleep(15_000)
     try {
@@ -82,6 +91,7 @@ async function wrong() {
       return `"${options['--look']}" failed`
     }
   }
+  if (drawn() !== 'page: drawn') return 'the page drew itself and went blank'
   if (ended) return `the app ${ended}`
   end()
   for (let i = 0; i < 20; i += 1) {

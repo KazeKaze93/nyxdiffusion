@@ -19,6 +19,12 @@ fn folder(name: &str) -> std::path::PathBuf {
     path
 }
 
+/// `open`, and what it leaves to do beside the start.
+fn open_whole(data: &Path) {
+    let sealed = begin(data);
+    settle(data, sealed);
+}
+
 fn set(data: &Path, body: Value) -> (u16, Value) {
     answer_set(data, body.as_object().unwrap())
 }
@@ -182,7 +188,7 @@ fn net_003_the_password_is_kept_and_never_shown() {
     assert_eq!((file.contains("secret"), said["plain"] == true), (!stored, !stored), "{file}");
     // Read again at the next start.
     *kept().write().unwrap() = Kept::default();
-    open(&data);
+    open_whole(&data);
     assert_eq!(way(), Way::Through("http://me:top%40secret@proxy.example:8080".into(), "".into()));
     // Saved again without it, it stays; for another proxy or another name it does not.
     set(&data, json!({"mode": "own", "address": "proxy.example:8080", "name": "me"}));
@@ -197,7 +203,7 @@ fn net_003_the_password_is_kept_and_never_shown() {
     assert!(!data.join(FILE).exists());
     for broken in ["{", "[]", r#"{"mode": "own"}"#, r#"{"mode": "own", "address": "nonsense"}"#, r#"{"mode": 7}"#] {
         std::fs::write(data.join(FILE), broken).unwrap();
-        open(&data);
+        open_whole(&data);
         assert_eq!(shown()["mode"], "system", "{broken}");
     }
     let _ = std::fs::remove_dir_all(&data);
@@ -209,12 +215,70 @@ fn safe_039_the_password_of_an_older_version_is_taken_over() {
     let data = folder("older");
     // A space at its end is a part of it.
     std::fs::write(data.join(FILE), r#"{"mode":"own","address":"http://proxy.example:8080","name":"me","password":"made up "}"#).unwrap();
-    open(&data);
+    open_whole(&data);
     let stored = crate::vault::tests::has_store();
     let file = std::fs::read_to_string(data.join(FILE)).unwrap();
     assert_eq!(file.contains("made up"), !stored, "{file}");
     assert_eq!(way(), Way::Through("http://me:made%20up%20@proxy.example:8080".into(), "".into()));
     assert_eq!((&shown()["password"], &shown()["lost"]), (&json!(true), &json!(false)));
+    set(&data, json!({"mode": "system", "address": ""}));
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// A keyring that waits for its own password: nobody else waits with it.
+#[test]
+fn safe_044_a_slow_store_holds_up_neither_the_start_nor_the_server() {
+    let _turn = alone();
+    if !crate::vault::tests::has_store() {
+        return;
+    }
+    let data = folder("slow");
+    let own = |place: &str| json!({"mode": "own", "address": format!("http://{place}"), "name": "me", "password": "made-up"});
+    set(&data, own("127.0.0.1:9"));
+    let _slow = crate::vault::tests::Slow::by(1500);
+    let quick = |began: std::time::Instant| began.elapsed() < std::time::Duration::from_millis(700);
+    // The window is made after it.
+    let began = std::time::Instant::now();
+    open(&data);
+    assert!(quick(began), "the start waited");
+    assert!(!window_goes_the_same_way() && quick(began), "a question that needs no password waited");
+    // A site is asked: the rest of the server goes on.
+    let gap = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+        let asked = tokio::spawn(Connector::new().call("https://made-up.example/".parse().unwrap()));
+        let (mut last, mut gap) = (std::time::Instant::now(), std::time::Duration::ZERO);
+        while !asked.is_finished() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            gap = gap.max(last.elapsed());
+            last = std::time::Instant::now();
+        }
+        gap
+    });
+    assert!(gap < std::time::Duration::from_millis(700), "the server stood still for {gap:?}");
+    assert_eq!(way(), Way::Through("http://me:made-up@127.0.0.1:9".into(), "".into()));
+    set(&data, json!({"mode": "system", "address": ""}));
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[test]
+fn safe_045_a_proxy_saved_while_the_store_is_waited_for_stays() {
+    let _turn = alone();
+    if !crate::vault::tests::has_store() {
+        return;
+    }
+    let data = folder("meanwhile");
+    set(&data, json!({"mode": "own", "address": "http://old.example:1", "name": "me", "password": "made-up"}));
+    // Locked at the start, open by now.
+    let seal = vault::seal_in(&vault::fields(&data.join(FILE)).unwrap().unwrap());
+    let locked = Kept { password: String::new(), lost: true, seal, ..now() };
+    *kept().write().unwrap() = locked;
+    let slow = crate::vault::tests::Slow::by(1500);
+    let asking = std::thread::spawn(way);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    drop(slow);
+    set(&data, json!({"mode": "own", "address": "http://new.example:2"}));
+    asking.join().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1800));
+    assert_eq!(way(), Way::Through("http://new.example:2".into(), "".into()));
     set(&data, json!({"mode": "system", "address": ""}));
     let _ = std::fs::remove_dir_all(&data);
 }
@@ -234,7 +298,7 @@ fn safe_041_a_password_that_cannot_be_opened_is_asked_for_again() {
     };
     {
         let _none = crate::vault::tests::NoStore::now();
-        open(&data);
+        open_whole(&data);
         state(true);
         assert!(Failed { place: "proxy.example:8080".into(), why: Why::Locked(true) }.said("Civitai").contains("Type the password in again"));
         // Switched off and on, or saved without a word on it: it waits for its store.
@@ -248,13 +312,13 @@ fn safe_041_a_password_that_cannot_be_opened_is_asked_for_again() {
     // Put under another address by hand, it does not open; and a password given makes it good.
     let file = std::fs::read_to_string(data.join(FILE)).unwrap();
     std::fs::write(data.join(FILE), file.replace("proxy.example", "other.example")).unwrap();
-    open(&data);
+    open_whole(&data);
     assert_eq!((&shown()["lost"], way()), (&json!(true), Way::Through("http://me:@other.example:8080".into(), "".into())));
     set(&data, own);
     state(false);
     // A file that cannot be read at all is said too, and is gone once something is chosen.
     std::fs::write(data.join(FILE), "{").unwrap();
-    open(&data);
+    open_whole(&data);
     assert_eq!((&shown()["mode"], &shown()["lost"]), (&json!("system"), &json!(true)));
     set(&data, json!({"mode": "system"}));
     assert_eq!(shown()["lost"], json!(false));

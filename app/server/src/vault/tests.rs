@@ -22,6 +22,22 @@ impl Drop for NoStore {
     }
 }
 
+/// The store takes this long to open a seal, until this goes.
+pub(crate) struct Slow;
+
+impl Slow {
+    pub fn by(ms: u64) -> Slow {
+        store::SLOW.store(ms, std::sync::atomic::Ordering::Relaxed);
+        Slow
+    }
+}
+
+impl Drop for Slow {
+    fn drop(&mut self) {
+        store::SLOW.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Whether this computer has a store: always on Windows, on Linux where a keyring runs.
 pub(crate) fn has_store() -> bool {
     let there = match store::seal("made-up", "a test", AT_START) {
@@ -151,6 +167,25 @@ fn safe_042_a_file_that_cannot_be_put_in_place_keeps_the_old_one() {
     assert!(read(&path, "site", "key") == whole("madeUpKey0123456789", false));
     put(&path, None).unwrap();
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn safe_046_what_is_done_after_nobody_waits_is_undone() {
+    use std::sync::{atomic::{AtomicU32, Ordering}, Arc};
+    let undone = Arc::new(AtomicU32::new(0));
+    let after = |ms: u64, done: Result<(), String>| {
+        let count = undone.clone();
+        within(Duration::from_millis(200), move || { std::thread::sleep(Duration::from_millis(ms)); done }, move || { count.fetch_add(1, Ordering::SeqCst); })
+    };
+    assert_eq!(after(0, Ok(())), Ok(()));
+    assert_eq!(after(0, Err("locked".into())), Err("locked".into()));
+    assert!(after(500, Err("locked".into())).is_err(), "nothing was made, nothing is undone");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(undone.load(Ordering::SeqCst), 0);
+    // An entry made after the prompt was left open too long: no file knows of it.
+    assert!(after(500, Ok(())).is_err());
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(undone.load(Ordering::SeqCst), 1);
 }
 
 /// What was written is compared before the old file goes.

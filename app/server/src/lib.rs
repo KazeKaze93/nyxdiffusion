@@ -2283,8 +2283,8 @@ async fn keys_lost(State(shared): State<Shared>) -> Response {
         let data = &shared.config.data;
         [("civitai", civitai::shown(data)), ("huggingface", hf::shown(data)), ("proxy", proxy::shown())]
             .into_iter()
-            // With a key in the environment nothing is wanting.
-            .filter(|(_, shown)| shown["lost"] == true && shown["set"] != true)
+            // With a key in the environment nothing is wanting, nor while one's own proxy is not in use.
+            .filter(|(_, shown)| shown["lost"] == true && shown["set"] != true && (shown["address"].as_str().unwrap_or("").is_empty() || shown["mode"] == "own"))
             .map(|(name, _)| name)
             .collect::<Vec<_>>()
     })

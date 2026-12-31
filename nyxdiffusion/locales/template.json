@@ -5894,6 +5894,7 @@
   "The kept key cannot be read by this user on this computer. Paste it again.": "",
   "The kept password cannot be read by this user on this computer. Type it in again.": "",
   "The kept password of the proxy {0} could not be read, so {1} cannot be reached. Type the password in again in Settings › Connection.": "",
+  "The kept password of your own proxy cannot be read by this user on this computer. Type it in again under “Own address”.": "",
   "The kept token cannot be read by this user on this computer. Paste it again.": "",
   "The key is kept. Whether it works could not be asked now: {0}": "",
   "The key was not checked: it goes only to Civitai, and another address is set.": "",

@@ -1,5 +1,5 @@
 // Starts the server's archive (pack-server.mjs) the way launch.py does it for Stability Matrix, on
-// the processor and with nothing beside it, and sees that the page comes up and that nothing is
+// the processor and with nothing beside it, and sees that the page draws itself in a browser and that nothing is
 // left behind when launch.py is killed.
 //
 //   node scripts/smoke-server.mjs ARCHIVE PYTHON [LAUNCHER]
@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { notDrawn } from './drawn.mjs'
 import { notServed } from './served.mjs'
 
 const [archive, python, launcher = fileURLToPath(new URL('../../launch.py', import.meta.url))] = process.argv.slice(2)
@@ -49,6 +50,8 @@ async function wrong() {
   console.log(`smoke-server: ready after ${said()}`)
   const served = await notServed(page, root)
   if (served) return served
+  const drawn = await notDrawn(page, root, Number(process.env.SMOKE_DRAWN ?? 60))
+  if (drawn) return drawn
   if (ended) return `launch.py ${ended}`
   program.kill('SIGKILL')
   for (let i = 0; i < 20; i += 1) {

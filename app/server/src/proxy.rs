@@ -74,17 +74,30 @@ fn kept() -> &'static RwLock<Kept> {
     KEPT.get_or_init(Default::default)
 }
 
-fn now() -> Kept {
-    let mut found = kept().read().unwrap_or_else(|broken| broken.into_inner()).clone();
-    // A keyring that was locked at the start may be open by now.
-    if let Some((name, seal)) = &found.seal {
-        let there = vault::held(&Map::from_iter([(name.to_string(), json!(seal))]), &found.purpose(), "password");
-        if !there.lost {
-            found = Kept { password: there.secret, lost: false, seal: None, ..found };
-            *kept().write().unwrap_or_else(|broken| broken.into_inner()) = found.clone();
-        }
+/// What is chosen as far as it is known: a password whose seal is not open yet counts as lost.
+fn known() -> Kept {
+    kept().read().unwrap_or_else(|broken| broken.into_inner()).clone()
+}
+
+/// Put what is chosen in the place of `was`, unless something else has been chosen meanwhile.
+fn change(was: &Kept, next: Kept) -> Kept {
+    let mut place = kept().write().unwrap_or_else(|broken| broken.into_inner());
+    if *place == *was {
+        *place = next;
     }
-    found
+    place.clone()
+}
+
+/// What is chosen, with its password. A keyring that was locked at the start may be open by now, so
+/// this may WAIT for the store of the system: not to be called where others wait with it.
+fn now() -> Kept {
+    let found = known();
+    let Some((name, seal)) = &found.seal else { return found };
+    let there = vault::held(&Map::from_iter([(name.to_string(), json!(seal))]), &found.purpose(), "password");
+    if there.lost {
+        return known();
+    }
+    change(&found, Kept { password: there.secret, lost: false, seal: None, ..found.clone() })
 }
 
 fn encoded(text: &str) -> String {
@@ -108,7 +121,9 @@ impl Kept {
     }
 
     /// What the file holds; one that is not there or cannot be read leaves it to the system.
-    fn read(data: &Path) -> Kept {
+    /// `opens`: its password is asked of the system's store, which may take a while; else it is
+    /// left sealed.
+    fn read(data: &Path, opens: bool) -> Kept {
         let said = match vault::fields(&data.join(FILE)) {
             Ok(Some(said)) => said,
             Ok(None) => return Kept::default(),
@@ -119,8 +134,12 @@ impl Kept {
         if kept.mode == Mode::Own && parsed(&kept.address).is_none() {
             return Kept { lost: true, ..Default::default() };
         }
+        let seal = vault::seal_in(&said);
+        if !opens && seal.is_some() && !said.contains_key("password") {
+            return Kept { lost: true, seal, ..kept };
+        }
         let there = vault::held(&said, &kept.purpose(), "password");
-        Kept { password: there.secret, plain: there.plain, lost: there.lost, seal: if there.lost { vault::seal_in(&said) } else { None }, ..kept }
+        Kept { password: there.secret, plain: there.plain, lost: there.lost, seal: if there.lost { seal } else { None }, ..kept }
     }
 
     /// The address with the name and the password in it, as other programs take it.
@@ -150,10 +169,24 @@ fn parsed(typed: &str) -> Option<(String, String, String)> {
     Some((format!("{scheme}://{place}"), decoded(name), decoded(password)))
 }
 
-/// Take what is kept in the data folder as what is chosen now.
+/// Take what is kept in the data folder as what is chosen now. The password is asked of the
+/// system's store beside the start, which does not wait for it: who needs it sooner asks itself.
 pub fn open(data: &Path) {
-    vault::take_over(&data.join(FILE), &Kept::read(data).purpose(), "password");
-    *kept().write().unwrap_or_else(|broken| broken.into_inner()) = Kept::read(data);
+    let sealed = begin(data);
+    let data = data.to_path_buf();
+    std::thread::spawn(move || settle(&data, sealed));
+}
+
+fn begin(data: &Path) -> Kept {
+    let sealed = Kept::read(data, false);
+    *kept().write().unwrap_or_else(|broken| broken.into_inner()) = sealed.clone();
+    sealed
+}
+
+/// Take over what an older version kept, and open the password, unless another proxy is chosen by then.
+fn settle(data: &Path, sealed: Kept) {
+    vault::take_over(&data.join(FILE), &sealed.purpose(), "password");
+    change(&sealed, Kept::read(data, true));
 }
 
 // ---------------------------------------------------------------------- the system's
@@ -242,11 +275,14 @@ fn this_computer(uri: &Uri) -> bool {
 }
 
 /// The proxy an address is asked through now; None: straight.
-fn between(uri: &Uri) -> Option<Intercept> {
+async fn between(uri: &Uri) -> Option<Intercept> {
     if this_computer(uri) {
         return None;
     }
-    let kept = now();
+    let mut kept = known();
+    if kept.mode == Mode::Own && kept.seal.is_some() {
+        kept = tokio::task::spawn_blocking(now).await.unwrap_or(kept);
+    }
     match kept.mode {
         Mode::Off => None,
         Mode::Own => Matcher::builder().all(kept.whole()).build().intercept(uri),
@@ -296,7 +332,7 @@ impl Failed {
         let place = &self.place;
         match self.why {
             Why::Silent => format!("The proxy {place} does not answer, so {site} cannot be reached."),
-            Why::Locked(true) if now().lost => format!("The kept password of the proxy {place} could not be read, so {site} cannot be reached. Type the password in again in Settings › Connection."),
+            Why::Locked(true) if known().lost => format!("The kept password of the proxy {place} could not be read, so {site} cannot be reached. Type the password in again in Settings › Connection."),
             Why::Locked(true) => format!("The proxy {place} did not take the name and the password, so {site} cannot be reached."),
             Why::Locked(false) => format!("The proxy {place} asks for a name and a password, so {site} cannot be reached."),
             Why::Refused => format!("The proxy {place} refused the connection, so {site} cannot be reached."),
@@ -354,7 +390,7 @@ impl Service<Uri> for Connector {
     fn call(&mut self, uri: Uri) -> Self::Future {
         let (mut straight, door) = (self.straight.clone(), self.door.clone());
         Box::pin(async move {
-            let Some(proxy) = between(&uri) else {
+            let Some(proxy) = between(&uri).await else {
                 std::future::poll_fn(|context| straight.poll_ready(context)).await?;
                 return Ok(MaybeHttpsStream::Http(straight.call(uri).await?));
             };
@@ -395,11 +431,11 @@ pub enum Way {
     Through(String, String),
 }
 
+/// It may wait for the store of the system, as `now` does.
 pub fn way() -> Way {
-    let kept = now();
-    match kept.mode {
+    match known().mode {
         Mode::Off => Way::Straight,
-        Mode::Own => Way::Through(told_names(&kept.whole()), String::new()),
+        Mode::Own => Way::Through(told_names(&now().whole()), String::new()),
         Mode::System => way_of(System::now()),
     }
 }
@@ -407,7 +443,7 @@ pub fn way() -> Way {
 /// Whether the window's own requests go the way of the program's: it knows of the system's proxy,
 /// and nothing of the variables or of what is set here.
 pub fn window_goes_the_same_way() -> bool {
-    now().mode == Mode::System && System::now().from != "environment"
+    known().mode == Mode::System && System::now().from != "environment"
 }
 
 /// The system's, for a program that asks https addresses alone, as `Connector` goes to them.
@@ -518,7 +554,7 @@ pub fn answer_set(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
     if let Err(error) = done {
         return (500, json!({"error": format!("The proxy could not be kept: {error}.")}));
     }
-    *kept().write().unwrap_or_else(|broken| broken.into_inner()) = Kept::read(data);
+    *kept().write().unwrap_or_else(|broken| broken.into_inner()) = Kept::read(data, true);
     crate::civitai::forget_connections();
     (200, shown())
 }
