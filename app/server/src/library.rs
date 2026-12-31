@@ -142,7 +142,7 @@ pub fn model_file(name: &str) -> String {
 /// (library_search.loras_of).
 pub fn loras_of(prompt: Option<&Value>) -> Vec<String> {
     static LORA: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    let lora = LORA.get_or_init(|| Regex::new(r"(?i)<lora:([^:>]+)").unwrap());
+    let lora = LORA.get_or_init(|| Regex::new(r"(?i)<(?:lora|lyco):([^:>]+)").unwrap());
     let text = match prompt {
         Some(Value::String(text)) => text.as_str(),
         _ => "",
@@ -173,7 +173,7 @@ pub fn lora_key(name: &str) -> String {
 /// <lora:...> tag of the words or of a region's words, unless its weight is plainly 0.
 fn models_used(params: &Map<String, Value>) -> (Vec<String>, Vec<String>) {
     static LORA: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    let lora = LORA.get_or_init(|| Regex::new(r"(?i)<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>").unwrap());
+    let lora = LORA.get_or_init(|| Regex::new(crate::lora_names::TAG).unwrap());
     let mut checkpoints: Vec<String> = Vec::new();
     let nested = |key: &str| params.get(key).and_then(Value::as_object).and_then(|inner| inner.get("model"));
     for value in [params.get("model"), nested("mix"), nested("switch")] {
@@ -192,8 +192,8 @@ fn models_used(params: &Map<String, Value>) -> (Vec<String>, Vec<String>) {
     for text in texts {
         let Value::String(text) = text else { continue };
         for found in lora.captures_iter(text) {
-            let weight = found.get(2).map_or("", |weight| crate::py::strip(weight.as_str()));
-            if !weight.is_empty() && crate::py::float(weight) == Some(0.0) {
+            let (te, unet) = crate::lora_names::weights(&found[2]);
+            if [te, unet].iter().all(|weight| crate::py::float(weight) == Some(0.0)) {
                 continue;
             }
             let key = lora_key(&found[1]);

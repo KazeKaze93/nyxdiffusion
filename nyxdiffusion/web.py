@@ -1652,6 +1652,8 @@ class Works(object):
             # What starts with _ was for the host only (the reference pictures themselves).
             params = dict((key, value) for key, value in params.items() if not key.startswith("_"))
             params.pop("early", None)
+            if params.get("unread"):
+                job.notes["unread"] = list(dict.fromkeys(job.notes.get("unread", []) + params["unread"]))
             if params.get("regions") and state is None:
                 found = self.region_check(image, params)
                 if found is not None:
@@ -3813,7 +3815,7 @@ class Works(object):
     def _here_lora(self, name):
         # type: (str) -> Optional[str]
         """This host's name of the LoRA a tag names, None when it is not here."""
-        return lora_names.find(name, self.host.loras(), self.host.lora_files())
+        return lora_names.find(name, self.host.loras(), self.host.lora_files(), self.host.lora_aliases())
 
     def _here_name(self, key, wanted):
         # type: (str, Any) -> Optional[str]
@@ -4040,7 +4042,7 @@ class Works(object):
     def _video_loras(self, request):
         # type: (Dict[str, Any]) -> str
         """What stops a film with the LoRAs of its prompt, before the job waits for its turn; ""."""
-        return video.lora_problem(request["prompt"], self.host.loras(), self.host.lora_files())
+        return video.lora_problem(request["prompt"], self.host.loras(), self.host.lora_files(), self.host.lora_aliases())
 
     def _video_lacks(self, request):
         # type: (Dict[str, Any]) -> str

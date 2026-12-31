@@ -8,6 +8,7 @@ import {
   unscaledSaid,
   chipsBlock,
   entryOfCheckpoint,
+  hasLora,
   loraKey,
   loraNameOf,
   newChip,
@@ -69,7 +70,7 @@ import { mergeWords } from '@/lib/merge'
 import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, toldOfStart, windowBegun, withoutExtras } from '@/lib/session'
 import { type Seed } from '@/lib/seeds'
 import { basesBlock, canControl } from '@/lib/controls'
-import { t } from '@/lib/i18n'
+import { fromServer, t } from '@/lib/i18n'
 import { savedFrom } from '@/lib/savedFrom'
 import { placeWords, requestAt, valuesOfAxis } from '@/lib/axes'
 import { play } from '@/lib/sounds'
@@ -1161,6 +1162,7 @@ export const useStore = create<State>((write, get, store) => {
             job.notes?.moved && t('It was cropped or outpainted since it was generated: Hires fix left out its regions and its pose.'),
             job.notes?.loras_gone?.length && t('{0|LoRA|LoRAs} not here any more: {1}. It was drawn without {0|it|them}.', job.notes.loras_gone.length, job.notes.loras_gone.join(', ')),
             job.kind !== 'merge_save' && unscaledSaid(job.notes),
+            job.notes?.unread?.map(fromServer).join(' '),
             job.notes?.lost && t('A reference picture was deleted before this was made: it was made without it.'),
             job.notes?.without?.length && t('Not here any more: {0}. It was made without {1|it|them}.', job.notes.without.join(', '), job.notes.without.length),
           ].filter(Boolean)
@@ -1240,7 +1242,7 @@ export const useStore = create<State>((write, get, store) => {
 
   /** A request that came with LoRA tags in its words (a recipe, a picture taken in): their trigger words are read first. */
   const withChips = async (request: SheetRequest): Promise<SheetRequest> => {
-    if (!/<lora:/i.test(request.prompt)) return request
+    if (!hasLora(request.prompt)) return request
     await get()
       .readModels('loras')
       .catch(() => [])

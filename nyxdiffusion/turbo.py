@@ -94,7 +94,7 @@ def key(checkpoint_file, loras, width, height):
         file_id = [os.path.normcase(os.path.abspath(checkpoint_file)), stat.st_size, int(stat.st_mtime)]
     except OSError:
         file_id = [checkpoint_file]
-    made = json.dumps([file_id, sorted([str(name).lower(), round(float(weight), 4)] for name, weight in loras),
+    made = json.dumps([file_id, sorted([str(name).lower(), round(float(weight), 4)] + ([weight.rank] if getattr(weight, "rank", None) else []) for name, weight in loras),
                        int(width) // 8, int(height) // 8])
     return hashlib.sha1(made.encode("utf-8")).hexdigest()[:20]
 

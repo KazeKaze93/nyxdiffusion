@@ -3078,7 +3078,7 @@ class ComfyPartsTest(Temp):
 
         text, tags = split_loras("1girl, <lora:Style One:0.8>, park, <lora:detail>, <LORA:style one:0.2>, trees <lora:x:abc:1>")
         self.assertEqual(text, "1girl, park, trees")
-        self.assertEqual(tags, [("Style One", 0.8), ("detail", 1.0), ("x", 1.0)])
+        self.assertEqual(tags, [("Style One", 0.8), ("detail", 1.0), ("style one", 0.2), ("x", 1.0)])
         self.assertEqual(split_loras("<lora:only:1>"), ("", [("only", 1.0)]))
         self.assertEqual(split_loras("a cat, (window:1.2)\nsecond line"), ("a cat, (window:1.2)\nsecond line", []))
         self.assertEqual(split_loras(None), ("", []))

@@ -7,6 +7,7 @@ import { Select, ToggleGroup } from '@/components/ui/controls'
 import { WordsField } from '@/components/WordsField'
 import { EMOTIONS, LORA_WEIGHTS, UNCHANGED, blocksProblem, numberProblem, settingProblem, settingValue, valuesOfAxis } from '@/lib/axes'
 import { t } from '@/lib/i18n'
+import { LORA_TAG } from '@/lib/loras'
 import { axisChoice, listedOptions, numberSettings, samplingAxisProblem } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
 import { familyOf, sendable, useStore, type AxisKey } from '@/store'
@@ -227,7 +228,7 @@ function WhichLora({ which }: { which: AxisKey }) {
     own.current = name
     setTyped(name)
   }, [name])
-  const inWords = !!name && words.toLowerCase().includes(`<lora:${name.toLowerCase()}:`)
+  const inWords = !!name && [...words.matchAll(LORA_TAG)].some((found) => found[1].trim().toLowerCase() === name.toLowerCase())
   return (
     <div className="flex flex-col gap-1">
       <label className={SMALL} htmlFor={`${listId}-field`}>

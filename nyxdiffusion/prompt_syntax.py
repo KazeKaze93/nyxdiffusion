@@ -14,6 +14,18 @@ gets the A1111 family's; any other (the language models of the diffusion transfo
 keeps ComfyUI's, as it has no chunks of 75 tokens to begin with. Editing and alternation
 work on every model.
 
+On those same CLIP models also, as there:
+
+- an embedding (textual inversion) in the words, by its file's name alone as the A1111 family
+  writes it or as ComfyUI's embedding:NAME: its vectors stand among the tokens, never cut in
+  two by a chunk, with the weight of the words they are in. On other models embedding:NAME is
+  ComfyUI's;
+- a AND b:0.3 (Composable Diffusion): each part is a prompt of its own, and the picture goes
+  from the negative towards each by its weight: u + CFG x (w1 (c1 - u) + w2 (c2 - u)). Other
+  models read AND as a word: it is one in the texts they write into pictures.
+
+What of the words had to be left out is said (encode's `said`).
+
 The parser of the editing syntax follows the grammar of AUTOMATIC1111's
 modules/prompt_parser.py (written there with lark, here by hand, so nothing more is
 installed); parse_attention, the chunking of tokenize_line and the "Original" emphasis are
@@ -55,6 +67,7 @@ the A1111 family changes it. A finish (hires) runs on the last text of each sche
 there.
 """
 import math
+import os
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -63,9 +76,14 @@ from . import ideogram
 NEGPIP_KEY = "nyxdiffusion_negpip"         # the tokens of the negative-weight tags, (1, n, C)
 STEPS_KEY = "nyxdiffusion_steps"            # (start, stop): shares of the steps, stop not included
 FULL_SIGMAS_KEY = "nyxdiffusion_full_sigmas"  # transformer_options: the whole schedule a part runs on
-LAST_TEXT_KEY = "nyxdiffusion_last_text"      # transformer_options: a finish, on the last texts
+CALLS_KEY = "nyxdiffusion_calls"              # transformer_options: how often the sampler asks the model in a step, where not once
+CALLED_KEY = "nyxdiffusion_called"            # transformer_options: the calls of the run so far
+# The samplers of the A1111 family that ask the model twice in each step ("second_order" there). It counts the
+# steps of a prompt by those calls, so [a:b:10] of 20 steps changes at the fifth, and [a|b] within each step.
+TWO_CALLS = ("heun", "dpm_2", "dpm_2_ancestral", "dpmpp_2s_ancestral", "dpmpp_sde", "dpmpp_sde_gpu", "restart")
 VALUES_KEY = "nyxdiffusion_negpip_values"     # language-model encoders: each text token's factor
 VALUES_COND = "c_nyxdiffusion_negpip_values"  # the same, as the model's conditioning
+AND_KEY = "nyxdiffusion_and"                  # (which part of an AND, its weight)
 JOINT_KEY = "nyxdiffusion_negpip_joint"       # transformer_options: Z-Image's (text, picture) tokens
 # Z-Image's chat template around the words: "<|im_start|>user\n" and
 # "<|im_end|>\n<|im_start|>assistant\n", kept in its conditioning.
@@ -75,6 +93,74 @@ ZIMAGE_HEAD, ZIMAGE_TAIL = 3, 5
 GAIN = {"anima": 1.0, "zimage": 3.0}
 CHUNK = 75
 COMMA_BACKTRACK = 20
+
+
+# ComfyUI's embedding:NAME. Its colon is no colon of this syntax: it is held under another sign while
+# the words are read, as in [embedding:a:embedding:b:0.5] and (embedding:a:1.2).
+HELD = "\ue000"
+_PREFIX = re.compile(r"(?<![\w])embedding:(?=[^\s:])", re.IGNORECASE)
+_EMBEDDING = re.compile(r"(?<![\w])embedding%s([^\s,<\[]+)" % HELD, re.IGNORECASE)
+
+
+def _held(text):
+    # type: (Optional[str]) -> str
+    """The words with the colon of each embedding:NAME held, and a folder of it with "/": a "\\" is no letter here."""
+    text = _PREFIX.sub("embedding" + HELD, text or "")
+    return re.sub(r"embedding%s[^\s,<\[]+" % HELD, lambda found: re.sub(r"\\(?![()\[\]\\])", "/", found.group(0)), text, flags=re.IGNORECASE)
+
+
+def _freed(text):
+    # type: (str) -> str
+    return text.replace(HELD, ":")
+
+
+# ------------------------------------------------------------ AND
+
+_AND = re.compile(r"\bAND\b")
+_AND_WEIGHT = re.compile(r"\s*:\s*([-+]?(?:\d+\.?|\d*\.\d+))\s*$")
+
+
+def subprompts(text):
+    # type: (Optional[str]) -> List[Tuple[str, float]]
+    """The parts of "a AND b:0.3" with their weights, as the A1111 family's get_multicond_prompt_list
+    splits them; words without AND are one part, a number at their end a part of them."""
+    parts = _AND.split(text or "")
+    if len(parts) < 2:
+        return [(text or "", 1.0)]
+    made = []
+    for part in parts:
+        weight = _AND_WEIGHT.search(part)
+        made.append((part[:weight.start()] if weight else part, float(weight.group(1)) if weight else 1.0))
+    return made
+
+
+def has_and(text):
+    # type: (Any) -> bool
+    return bool(_AND.search(str(text or "")))
+
+
+def _composed(executor, model, conds, x, timestep, options, *args, **kwargs):
+    """ComfyUI's CALC_COND_BATCH wrapper: the parts of an AND put together. The parts with a weight above 0
+    are averaged by the core, by their strength (place_steps); those below 0 are asked for apart."""
+    parts = [one for one in (conds[0] or []) if AND_KEY in one] if conds else []
+    if not parts:
+        return executor(model, conds, x, timestep, options, *args, **kwargs)
+    weights = dict(one[AND_KEY] for one in parts)
+    towards = [one for one in parts if one[AND_KEY][1] > 0]
+    away = [one for one in parts if one[AND_KEY][1] < 0]
+    lead = towards or away
+    out = list(executor(model, [lead or None] + list(conds[1:]), x, timestep, options, *args, **kwargs))
+    if len(conds) < 2 or conds[1] is None:
+        return out  # asked for alone (a guidance's own pass): what the parts give together
+    nothing = out[1]
+    if not lead:
+        return [nothing] + out[1:]
+    size = sum(weight for weight in weights.values() if weight > 0) if towards else sum(weights.values())
+    made = nothing + size * (out[0] - nothing)
+    if towards and away:
+        against = executor(model, [away], x, timestep, options, *args, **kwargs)[0]
+        made = made + sum(weight for weight in weights.values() if weight < 0) * (against - nothing)
+    return [made] + out[1:]
 
 
 # ------------------------------------------------------------ editing and alternation
@@ -195,12 +281,23 @@ def _render(parts, step, whens):
     return "".join(out)
 
 
-def schedule(prompt, steps):
-    # type: (str, int) -> List[Tuple[int, str]]
+def calls_of(sampler):
+    # type: (Any) -> int
+    """How many steps of a prompt's schedule one step of the sampler is."""
+    return 2 if sampler in TWO_CALLS else 1
+
+
+def schedule(prompt, steps, hires=None):
+    # type: (str, int, Optional[int]) -> List[Tuple[int, str]]
     """[(end_at_step, text)] as the A1111 family's get_learned_conditioning_prompt_schedules
     gives it: a text is used while the step (counted from 0) is at most its end_at_step and
-    above the one before's. A prompt the grammar does not take is one text."""
-    steps = max(1, int(steps))
+    above the one before's. A prompt the grammar does not take is one text. hires: the steps of
+    the second pass of Hires fix, when the schedule is that pass's: a share counts from 1.0 on
+    there ([a:b:1.5] changes half-way), a step from the first pass's `steps` on."""
+    if _PREFIX.search(prompt):
+        return [(end, _freed(text)) for end, text in schedule(_held(prompt), steps, hires)]
+    before = 0 if hires is None else int(steps)
+    steps = max(1, int(steps if hires is None else hires))
     try:
         parts, end = _sequence(prompt, 0, True)
     except _Unparsed:
@@ -214,7 +311,7 @@ def schedule(prompt, steps):
     for part in found:
         if part[0] == "scheduled":
             value = float(part[3])
-            value = value * steps if "." in part[3] else value
+            value = (value - (0.0 if hires is None else 1.0)) * steps if "." in part[3] else value - before
             when = min(steps, int(value))
             whens[id(part)] = when
             if when >= 1:
@@ -224,14 +321,15 @@ def schedule(prompt, steps):
     return [(end_at, _render(parts, end_at, whens)) for end_at in sorted(ends)]
 
 
-def ranges(prompt, steps):
-    # type: (str, int) -> List[Tuple[str, float, float]]
+def ranges(prompt, steps, hires=None):
+    # type: (str, int, Optional[int]) -> List[Tuple[str, float, float]]
     """(text, start, stop) for each text of the schedule, start and stop shares of the steps
-    (stop not included). The same text in a row is one range."""
-    steps = max(1, int(steps))
+    (stop not included). The same text in a row is one range. hires: as schedule()'s."""
+    texts = schedule(prompt, steps, hires)
+    steps = max(1, int(steps if hires is None else hires))
     made = []  # type: List[Tuple[str, float, float]]
     before = -1
-    for end_at, text in schedule(prompt, steps):
+    for end_at, text in texts:
         start, stop = before + 1, min(steps, end_at + 1)
         before = end_at
         if stop <= start:
@@ -339,7 +437,8 @@ def chunks(parsed, tokenized, start, end, comma):
     """(tokens, multipliers) of 77 each, as the A1111 family's tokenize_line cuts them:
     75 tokens a chunk between the start and end tokens, padded with the end token; BREAK
     begins a new chunk; at a full chunk the words after a comma no more than 20 tokens back
-    go on to the next one."""
+    go on to the next one. An Embedding among the ids takes a place for each of its vectors, all
+    in one chunk."""
     made = []  # type: List[Tuple[List[int], List[float]]]
     tokens, mults = [], []  # type: List[int], List[float]
     last_comma = [-1]
@@ -356,7 +455,8 @@ def chunks(parsed, tokenized, start, end, comma):
             next_chunk()
             continue
         for token in ids:
-            if comma is not None and token == comma:
+            vectors = token.vectors if isinstance(token, Embedding) else None
+            if comma is not None and vectors is None and token == comma:
                 last_comma[0] = len(tokens)
             elif len(tokens) == CHUNK and last_comma[0] != -1 and len(tokens) - last_comma[0] <= COMMA_BACKTRACK:
                 cut = last_comma[0] + 1
@@ -366,10 +466,14 @@ def chunks(parsed, tokenized, start, end, comma):
                 next_chunk()
                 tokens.extend(moved)
                 mults.extend(moved_mults)
-            if len(tokens) == CHUNK:
+            if len(tokens) == CHUNK or (vectors is not None and len(tokens) + len(vectors) > CHUNK and tokens):
                 next_chunk()
-            tokens.append(token)
-            mults.append(float(weight))
+            if vectors is None:
+                tokens.append(token)
+                mults.append(float(weight))
+            else:
+                tokens.extend(vectors[:CHUNK])
+                mults.extend([float(weight)] * len(vectors[:CHUNK]))
     if tokens or not made:
         next_chunk()
     return made
@@ -383,13 +487,13 @@ NEGATIVE_WEIGHT = re.compile(r"\(((?:[^(:)\\]|\\.)*):\s*(-\d+(?:\.\d+)?)\s*\)")
 
 def negative_targets(text):
     # type: (str) -> List[Tuple[str, float]]
-    return [(found.group(1), float(found.group(2))) for found in NEGATIVE_WEIGHT.finditer(text or "")
+    return [(found.group(1), float(found.group(2))) for found in NEGATIVE_WEIGHT.finditer(_held(text))
             if found.group(1) != "BREAK"]
 
 
 def has_negative_weights(text):
     # type: (Any) -> bool
-    return bool(NEGATIVE_WEIGHT.search(str(text or "")))
+    return bool(NEGATIVE_WEIGHT.search(_held(str(text or ""))))
 
 
 def _negpip_rows(clip, parts, targets):
@@ -398,10 +502,10 @@ def _negpip_rows(clip, parts, targets):
     import torch
 
     rows = []
-    tokenizer = parts[0][1]
     for words, weight in targets:
         conditioning = _encode_a1111(clip, parts, "(%s:%s)" % (words, -weight))
-        count = sum(len(_ids(tokenizer, piece)) for piece, mult in parse_attention(words) if not (piece == "BREAK" and mult == -1))
+        count = sum(len(one.vectors) if isinstance(one, Embedding) else 1
+                    for piece, mult in parse_attention(words) if not (piece == "BREAK" and mult == -1) for one in _pieces(parts, parts[0], piece))
         rows.append(conditioning[0][0][:, 1:count + 2])
     return torch.cat(rows, dim=1) if rows else None
 
@@ -446,7 +550,7 @@ def _token_parts(parts, text):
     edges = (tokenizer.start_token, tokenizer.end_token, getattr(tokenizer, "pad_token", None))
     found = []
     part = 0
-    for ids, _ in _a1111_tokens(parts[:1], text)[key]:
+    for ids, _ in _a1111_tokens(parts, text)[key]:
         for place, token in enumerate(ids):
             if place == 0 or place == len(ids) - 1 or token in edges:
                 found.append(-1)
@@ -525,6 +629,121 @@ def _ids(tokenizer, text):
     return list(ids[getattr(tokenizer, "tokens_start", 1):-1])
 
 
+class Vector(object):
+    """One vector of an embedding, in the place of a token."""
+
+    def __init__(self, value):
+        # type: (Any) -> None
+        self.value = value
+
+
+class Embedding(object):
+    """An embedding among the tokens of the words: its vectors for one text encoder."""
+
+    def __init__(self, values):
+        # type: (Any) -> None
+        self.vectors = [Vector(one) for one in values]
+
+
+def _embedding_files():
+    # type: () -> List[str]
+    """The files of the embeddings folders, given from their folder."""
+    try:
+        import folder_paths
+
+        return list(folder_paths.get_filename_list("embeddings"))
+    except Exception:  # noqa: BLE001 - no folder of them: no embeddings
+        return []
+
+
+class _Encoders(list):
+    """_clip_parts() with the embeddings the words may name. An embedding is taken when it has vectors as wide as
+    each of the text encoders reads; `missed`: those named as embedding:NAME that are not here or do not fit."""
+
+    def __init__(self, parts):
+        # type: (Sequence[Tuple[str, Any, Any]]) -> None
+        list.__init__(self, parts)
+        self.names = {}  # type: Dict[str, str]
+        for file in _embedding_files():
+            path = os.path.splitext(file.replace("\\", "/"))[0]
+            self.names.setdefault(path.rsplit("/", 1)[-1], path)
+        self.missed = []  # type: List[str]
+        self._made = {}  # type: Dict[Tuple[str, bool], Optional[Dict[str, Embedding]]]
+        self._starts = {}  # type: Dict[str, Dict[int, List[Tuple[List[int], str]]]]
+
+    def vectors(self, name, bare=False):
+        # type: (str, bool) -> Optional[Dict[str, Embedding]]
+        """An embedding for each text encoder by its key, or None. bare: named by its file alone, as the A1111 family
+        does, which takes one made for this kind of model only; ComfyUI takes an SDXL one's first half on SD 1.5 too."""
+        if (name, bare) not in self._made:
+            from comfy.sd1_clip import load_embed
+
+            made = {}  # type: Optional[Dict[str, Embedding]]
+            for key, tokenizer, _ in self:
+                found = load_embed(name, tokenizer.embedding_directory, tokenizer.embedding_size, tokenizer.embedding_key) if tokenizer.embedding_directory else None
+                if found is None or found.shape[-1] != tokenizer.embedding_size:
+                    made = None
+                    break
+                made[key] = Embedding(found.reshape(-1, found.shape[-1]))
+            if made and bare and len(self) == 1 and tokenizer.embedding_key == "clip_l":
+                other = load_embed(name, tokenizer.embedding_directory, 1280, "clip_g")
+                made = None if other is not None and other.shape[-1] == 1280 else made
+            self._made[(name, bare)] = made
+        return self._made[(name, bare)]
+
+    def among(self, key, tokenizer, ids):
+        # type: (str, Any, List[int]) -> List[Any]
+        """The ids of words with the embeddings they name in their place (find_embedding_at_position)."""
+        if not self.names:
+            return ids
+        if key not in self._starts:
+            starts = self._starts[key] = {}
+            for name, path in self.names.items():
+                own = _ids(tokenizer, name)
+                if own:
+                    starts.setdefault(own[0], []).append((own, path))
+            for one in starts.values():
+                one.sort(key=lambda entry: -len(entry[0]))
+        made, at = [], 0  # type: List[Any], int
+        while at < len(ids):
+            for own, path in self._starts[key].get(ids[at], ()):
+                found = self.vectors(path, True) if ids[at:at + len(own)] == own else None
+                if found:
+                    made.append(found[key])
+                    at += len(own)
+                    break
+            else:
+                made.append(ids[at])
+                at += 1
+        return made
+
+
+def _pieces(parts, part, text):
+    # type: (Any, Tuple[str, Any, Any], str) -> List[Any]
+    """The token ids of a piece of the words for one text encoder, an Embedding where the words name one."""
+    key, tokenizer, _ = part
+    if not isinstance(parts, _Encoders):
+        return _ids(tokenizer, text)
+    made, at = [], 0  # type: List[Any], int
+    for found in _EMBEDDING.finditer(text):
+        # A dot at its end is the sentence's; Windows would find the file with it too.
+        name = found.group(1).rstrip(".") or found.group(1)
+        after = found.group(1)[len(name):]
+        vectors = parts.vectors(name)
+        if vectors is None and name.rstrip(".;:!?)"):
+            name = name.rstrip(".;:!?)")
+            after = found.group(1)[len(name):]
+            vectors = parts.vectors(name)
+        made += parts.among(key, tokenizer, _ids(tokenizer, text[at:found.start()]))
+        if vectors is None:
+            parts.missed.append(name)
+        else:
+            made.append(vectors[key])
+        made += _ids(tokenizer, after) if after else []
+        at = found.end()
+    return made + parts.among(key, tokenizer, _ids(tokenizer, text[at:]))
+
+
 def _comma(tokenizer):
     # type: (Any) -> Optional[int]
     ids = _ids(tokenizer, ",")
@@ -533,10 +752,11 @@ def _comma(tokenizer):
 
 def _a1111_tokens(parts, text):
     # type: (List[Tuple[str, Any, Any]], str) -> Dict[str, List[Tuple[List[int], List[float]]]]
-    parsed = parse_attention(text)
+    parsed = parse_attention(_held(text))
     made = {}
-    for key, tokenizer, _ in parts:
-        tokenized = [[] if piece == "BREAK" and weight == -1 else _ids(tokenizer, piece) for piece, weight in parsed]
+    for part in parts:
+        key, tokenizer, _ = part
+        tokenized = [[] if piece == "BREAK" and weight == -1 else _pieces(parts, part, piece) for piece, weight in parsed]
         cut = chunks(parsed, tokenized, tokenizer.start_token, tokenizer.end_token, _comma(tokenizer))
         if not getattr(tokenizer, "pad_with_end", True):
             # SD 2 and SDXL's second encoder: after the first end token, the pad token.
@@ -596,7 +816,8 @@ class _Emphasis(object):
 def _encode_a1111(clip, parts, text, means=None, record=None):
     # type: (Any, List[Tuple[str, Any, Any]], str, Any, Any) -> Any
     cut = _a1111_tokens(parts, text)
-    tokens = dict((key, [[(token, 1.0) for token in ids] for ids, _ in chunks_of]) for key, chunks_of in cut.items())
+    tokens = dict((key, [[(token.value if isinstance(token, Vector) else token, 1.0) for token in ids] for ids, _ in chunks_of])
+                  for key, chunks_of in cut.items())
     multipliers = dict((key, [mults for _, mults in chunks_of]) for key, chunks_of in cut.items())
     with _Emphasis(parts, multipliers, means, record):
         return clip.encode_from_tokens_scheduled(tokens)
@@ -624,14 +845,38 @@ def _plain(text):
     return re.sub(BREAK, " ", text).strip()
 
 
-def encode(clip, text, steps, cutoff=None):
-    # type: (Any, str, int, Optional[Dict[str, Any]]) -> List[Any]
+def encode(clip, text, steps, cutoff=None, composed=False, said=None, hires=None):
+    # type: (Any, str, int, Optional[Dict[str, Any]], bool, Optional[List[str]], Optional[int]) -> List[Any]
     """The conditioning of `text`: one entry per text of its schedule, marked with its share
     of the steps when there is more than one. cutoff: Cutoff's settings ("weight", "strong")
-    when it is on; it works on CLIP models only."""
-    parts = None if "embedding:" in (text or "") else _clip_parts(clip)
+    when it is on; it works on CLIP models only. composed: AND parts the words, which the
+    sampling puts together (with_steps); for the prompt alone, as in AUTOMATIC1111. said: gets
+    what of the words was left out or read otherwise than the A1111 family does, in sentences.
+    hires: as schedule()'s."""
+    parts = _clip_parts(clip)
+    if parts is not None:
+        parts = _Encoders(parts)
+        if composed and has_and(text):
+            made = []
+            for number, (one, weight) in enumerate(subprompts(text)):
+                for tensor, extra in encode(clip, one, steps, cutoff, said=said, hires=hires):
+                    made.append([tensor, dict(extra, **{AND_KEY: (number, weight)})])
+            return made
+        made = _encoded(clip, parts, _held(text), steps, cutoff, hires)
+        if said is not None:
+            said += ["The embedding %s is not here or was made for another kind of model: it was left out." % name for name in dict.fromkeys(parts.missed)]
+        return made
+    if said is not None and not ideogram.is_caption(text):
+        said += (["This model reads AND as a word: it does not part the prompt."] if composed and has_and(text) else []) \
+            + (["This model does not read a prompt in chunks: BREAK was left out."] if re.search(r"\bBREAK\b", text or "") else [])
+    return _encoded(clip, None, text, steps, None, hires)
+
+
+def _encoded(clip, parts, text, steps, cutoff, hires=None):
+    # type: (Any, Any, str, int, Optional[Dict[str, Any]], Optional[int]) -> List[Any]
+    """encode() of one prompt; parts: _Encoders of a CLIP model, None for any other."""
     # A prompt that is a JSON object (Ideogram 4, FLUX.2) goes in as it is: its brackets are not this syntax.
-    spans = [(text.strip(), 0.0, 1.0)] if parts is None and ideogram.is_caption(text) else ranges(text or "", steps)
+    spans = [(text.strip(), 0.0, 1.0)] if parts is None and ideogram.is_caption(text) else ranges(text or "", steps, hires)
     llm = _llm_kind(clip) if parts is None else None
     targets = [negative_targets(one) if parts is not None or llm == "zimage" else [] for one, _, _ in spans]
     if parts is not None or llm == "zimage":
@@ -650,7 +895,7 @@ def encode(clip, text, steps, cutoff=None):
         # The A1111 family encodes all the texts of a schedule (repeats too) as one batch,
         # and its emphasis takes the mean over the batch, a shorter text's missing chunks
         # standing in as empty ones: first the sums of each, then each scaled with them.
-        batch = [one for _, one in schedule(text, steps)]
+        batch = [one for _, one in schedule(text, steps, hires)]
         unique = list(dict.fromkeys(texts))
         sums = {}
         for one in set(batch) | set(unique):
@@ -907,13 +1152,11 @@ def _boundary(sigmas, step):
     return (float(sigmas[step - 1]) + float(sigmas[step])) / 2.0
 
 
-def levels(start, stop, sigmas, last=False):
-    # type: (float, float, Sequence[float], bool) -> Optional[Tuple[Optional[float], Optional[float]]]
+def levels(start, stop, sigmas):
+    # type: (float, float, Sequence[float]) -> Optional[Tuple[Optional[float], Optional[float]]]
     """(timestep_start, timestep_end) for a text over [start, stop) of the steps of the whole
     schedule `sigmas`: noise levels, so they hold in a part of it too; None when the text is
-    not used in the run at all. `last`: a finish, which takes the last text only."""
-    if last:
-        return (None, None) if stop >= 1.0 else None
+    not used in the run at all."""
     steps = len(sigmas) - 1
     first, end = int(round(start * steps)), int(round(stop * steps))
     if end <= first:
@@ -928,7 +1171,7 @@ def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs)
     guider = executor.class_obj
     options = (guider.model_options or {}).get("transformer_options", {})
     full = options.get(FULL_SIGMAS_KEY)
-    last = bool(options.get(LAST_TEXT_KEY))
+    calls = int(options.get(CALLS_KEY) or 1)
     whole = [float(one) for one in (full if full is not None else sigmas)]
     negpip = bool(options.get(NEGPIP_KEY))
     for kind, conds in list(guider.conds.items()):
@@ -936,11 +1179,13 @@ def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs)
         for cond in conds:
             if negpip and "cross_attn" in cond:
                 cond = _side_by_side(cond)
-            if STEPS_KEY not in cond:
+            if AND_KEY in cond and cond[AND_KEY][1]:
+                cond = dict(cond, strength=cond.get("strength", 1.0) * abs(cond[AND_KEY][1]))
+            if STEPS_KEY not in cond or calls > 1:
                 kept.append(cond)
                 continue
             start, stop = cond[STEPS_KEY]
-            found = levels(start, stop, whole, last)
+            found = levels(start, stop, whole)
             if found is None:
                 continue
             cond = dict(cond)
@@ -964,15 +1209,43 @@ def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs)
                 cond["timestep_end"] = until
             kept.append(cond)
         guider.conds[kind] = kept
+    if calls > 1:
+        options[CALLED_KEY] = {"sigmas": whole}
     return executor(noise, latent_image, sampler, sigmas, *args, **kwargs)
 
 
-def with_steps(model, positive, negative, full_sigmas=None, last=False):
+def _by_calls(executor, x, timestep, *args, **kwargs):
+    """ComfyUI's PREDICT_NOISE wrapper, for a sampler that asks the model twice in a step: of the
+    marked conditionings those of this call alone. The first call of a run tells by its noise
+    level which step it is, so a run in parts goes on where it was."""
+    guider = executor.class_obj
+    options = guider.model_options["transformer_options"]
+    run = options.get(CALLED_KEY)
+    if not run:
+        return executor(x, timestep, *args, **kwargs)
+    steps = len(run["sigmas"]) - 1
+    total = steps * int(options[CALLS_KEY])
+    if "next" not in run:
+        now = float(timestep.max()) if hasattr(timestep, "max") else float(timestep)
+        run["next"] = min(range(steps), key=lambda step: abs(run["sigmas"][step] - now)) * int(options[CALLS_KEY])
+    call = min(run["next"], total - 1)
+    run["next"] += 1
+    whole = guider.conds
+    guider.conds = dict((kind, [cond for cond in conds if STEPS_KEY not in cond or round(cond[STEPS_KEY][0] * total) <= call < round(cond[STEPS_KEY][1] * total)])
+                        for kind, conds in whole.items())
+    try:
+        return executor(x, timestep, *args, **kwargs)
+    finally:
+        guider.conds = whole
+
+
+def with_steps(model, positive, negative, full_sigmas=None, calls=1):
     """`model`, or a clone that places the marked conditionings' steps and puts NegPiP on
-    when the words have either."""
+    when the words have either. calls: how often the sampler asks the model in a step (calls_of)."""
     negpip = has_negpip(positive) or has_negpip(negative)
     values = has_values(positive) or has_values(negative)
-    if not (has_steps(positive) or has_steps(negative) or negpip or values):
+    parts = dict(one[1][AND_KEY] for one in positive or [] if AND_KEY in one[1])
+    if not (has_steps(positive) or has_steps(negative) or negpip or values or parts):
         return model
     import comfy.patcher_extension
 
@@ -990,8 +1263,13 @@ def with_steps(model, positive, negative, full_sigmas=None, last=False):
         else:
             options[JOINT_KEY] = True
             options["optimized_attention_override"] = _values_attention(options.get("optimized_attention_override"))
+    if parts:
+        model.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.CALC_COND_BATCH, "nyxdiffusion_and", _composed)
+        if any(weight <= 0 for weight in parts.values()) or not math.isclose(sum(parts.values()), 1.0):
+            model.model_options["disable_cfg1_optimization"] = True  # at CFG 1 too it goes from the negative
     if full_sigmas is not None:
         options[FULL_SIGMAS_KEY] = [float(one) for one in full_sigmas]
-    if last:
-        options[LAST_TEXT_KEY] = True
+    if calls > 1 and (has_steps(positive) or has_steps(negative)):
+        options[CALLS_KEY] = int(calls)
+        model.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.PREDICT_NOISE, "nyxdiffusion_prompt_calls", _by_calls)
     return model

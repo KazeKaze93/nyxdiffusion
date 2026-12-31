@@ -323,7 +323,7 @@ class PassTest(unittest.TestCase):
         host._skipped = lambda clip: clip + " skipped"
         seen = []
         host._with_loras = lambda model, clip, tags, blocks=None: seen.append((clip, tags, blocks)) or (model, clip)
-        with mock.patch.dict(sys.modules, modules()), mock.patch.object(prompt_syntax, "encode", lambda clip, text, steps, cutoff=None: (clip, text)):
+        with mock.patch.dict(sys.modules, modules()), mock.patch.object(prompt_syntax, "encode", lambda clip, text, steps, cutoff=None, **_: (clip, text)):
             made = host._switched({"model": "second", "at": 0.5}, "a cat <lora:style:0.8:lbw=OUTALL>", "blurry", 20)
         self.assertEqual(seen[0][0], "clip skipped")
         self.assertEqual(seen[0][1], [("style", 0.8)])
@@ -337,12 +337,12 @@ class PassTest(unittest.TestCase):
         host._for_pass = lambda params: None
         host._settings = lambda *_: {}
         host.family = lambda name: None
-        host._conditioning = lambda *_: ("model", "vae", "positive", "negative")
+        host._conditioning = lambda *_, **__: ("model", "vae", "positive", "negative")
 
         class Mixed(Exception):
             pass
 
-        def mixed(*given):
+        def mixed(*given, **_):
             raise Mixed(given[0], given[4])
 
         host._conditioning = mixed
@@ -369,7 +369,7 @@ class PassTest(unittest.TestCase):
             host.family = lambda name: None
             host._checkpoint_for = lambda name: "one"
 
-            def words(*given):
+            def words(*given, **_):
                 raise Asked(given[3])
 
             host._conditioning = words
@@ -453,8 +453,8 @@ class PassTest(unittest.TestCase):
         host._check_sampling = host._check_mix = lambda *_: None
         host.family = lambda name: family
         host.live = types.SimpleNamespace(box=None)
-        host._conditioning = lambda *_: ("model", "vae", "p", "n")
-        host._regional = lambda model, positive, negative, *_: (model, positive, negative)
+        host._conditioning = lambda *_, **__: ("model", "vae", "p", "n")
+        host._regional = lambda model, positive, negative, *_, **__: (model, positive, negative)
         host._sampling_helpers = lambda: {}
         host._turbo_on = lambda model, *_: model
         host._start_of_finish = lambda *_: "own"
@@ -501,9 +501,9 @@ class PassTest(unittest.TestCase):
         host._check_sampling = host._check_mix = lambda *_: None
         host.family = lambda name: None
         host.live = types.SimpleNamespace(box=None)
-        host._conditioning = lambda *_: ("model", "vae", "p", "n")
+        host._conditioning = lambda *_, **__: ("model", "vae", "p", "n")
         host._mixed = lambda model, mix: model
-        host._regional = lambda model, positive, negative, *_: (model, positive, negative)
+        host._regional = lambda model, positive, negative, *_, **__: (model, positive, negative)
         host._sampling_helpers = lambda: {}
         host._turbo_on = lambda model, *_: model
         host._start_of_finish = lambda *_: "latent"
@@ -525,7 +525,7 @@ class PassTest(unittest.TestCase):
         host._mixed = lambda model, mix: model + "+mix" if mix else model
         host._with_loras = lambda model, clip, tags, blocks=None: (model + "+lora", clip)
         with mock.patch.object(engine, "sampled_as", lambda model, *_: model), \
-                mock.patch.object(prompt_syntax, "encode", lambda *_: None):
+                mock.patch.object(prompt_syntax, "encode", lambda *_, **__: None):
             self.assertEqual(host._conditioning("one", "a <lora:x:1>", "", 20, {"model": "b"})[0], "model+mix+lora")
 
     def test_regions_read_their_words_with_the_loras_on_their_blocks(self):
@@ -631,8 +631,8 @@ class PassTest(unittest.TestCase):
         host._checkpoint_for = lambda name: "one"
         host.family = lambda name: "anima"
         host._mixed = lambda model, mix: model
-        host._conditioning = lambda *_: ("model", "vae", "p", "n")
-        host._regional = lambda model, positive, negative, *_: (model, positive, negative)
+        host._conditioning = lambda *_, **__: ("model", "vae", "p", "n")
+        host._regional = lambda model, positive, negative, *_, **__: (model, positive, negative)
         host._sampling_helpers = lambda: {}
         done = []
         host._like_anima = lambda model, looks, again=False: done.append("on") or model
