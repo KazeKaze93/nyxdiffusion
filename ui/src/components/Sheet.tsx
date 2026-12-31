@@ -375,6 +375,20 @@ function ListField({ name, label, choices }: { name: 'sampler' | 'scheduler'; la
   )
 }
 
+/** The schedule, for the models that take one; FLUX.2 and Ideogram have their own. */
+function ScheduleField() {
+  const choices = useStore((state) => state.options?.schedulers) ?? []
+  const own = useStore((state) => !!state.options?.sampledAs?.ownSchedule?.includes(familyOf(state)))
+  const label = t('Schedule type')
+  if (!own) return <ListField name="scheduler" label={label} choices={choices} />
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="truncate text-xs text-muted-foreground">{label}</span>
+      <p className="flex min-h-8 items-center text-xs leading-snug text-muted-foreground">{t('This model has a schedule of its own.')}</p>
+    </div>
+  )
+}
+
 /** What the model in the form is: its family ('' a checkpoint) and the shift it has of its own,
  * where a request can set one (options.sampledAs), its own guidance likewise. */
 function useSampledAs() {
@@ -699,7 +713,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
     shift: <ShiftField />,
     prediction: <PredictionField />,
     sampler: <ListField name="sampler" label={t('Sampler')} choices={options.samplers} />,
-    scheduler: <ListField name="scheduler" label={t('Schedule type')} choices={options.schedulers} />,
+    scheduler: <ScheduleField />,
     seed: (
       <>
         <SeedOf />

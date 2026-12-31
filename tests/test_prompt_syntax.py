@@ -2,7 +2,9 @@
 
 The schedules and weights are the examples of AUTOMATIC1111's own prompt_parser doctests.
 """
+import sys
 import unittest
+from unittest import mock
 
 from nyxdiffusion import prompt_syntax as ps
 
@@ -230,6 +232,50 @@ class NegPipTest(unittest.TestCase):
         self.assertEqual(made[0][1][ps.NEGPIP_KEY], "rows of hat")
         self.assertNotIn(ps.NEGPIP_KEY, made[1][1])
         self.assertEqual([one[1][ps.STEPS_KEY] for one in made], [(0.0, 0.55), (0.55, 1.0)])
+
+
+class WeightsOfOthersTest(unittest.TestCase):
+    """[MODEL-252] A model whose encoder takes no weights gets the words without the brackets and the number, and the picture says so."""
+
+    def read(self, text, reads=False, tokenizer="", **more):
+        import types
+
+        clip = types.SimpleNamespace(tokenize=lambda words: {"l": [[(1, 1.5 if reads else 1.0), (2, 1.0)]]}, tokenizer=type(tokenizer or "Other", (), {})())
+        given, said = [], []
+
+        class Encode(object):
+            def encode(self, _, words):
+                given.append(words)
+                return ([["t", {}]],)
+
+        with mock.patch.dict(sys.modules, {"nodes": types.SimpleNamespace(CLIPTextEncode=Encode)}), mock.patch.object(ps, "_clip_parts", lambda _: None):
+            ps.encode(clip, text, 20, said=said, **more)
+        return given, said
+
+    def test_what_the_model_reads(self):
+        given, said = self.read("a cat, (red (scarf:1.4) here:0.8), a (small) dog at (7:30)")
+        self.assertEqual(given, ["a cat, red scarf here, a (small) dog at (7:30)"])
+        self.assertEqual(said, ["This model does not read weights: (word:1.3) was read as word."])
+        given, said = self.read("a cat, (rain:-1)")
+        self.assertEqual((given, len(said)), (["a cat,"], 1), "what is to be kept out is not asked for")
+        self.assertIn("rain", said[0])
+
+    def test_what_stays_as_it_is(self):
+        for text, reads in (("a (cat:1.3)", True), ("a (small) cat", False), ('{"a": "(cat:1.3)"}', False)):
+            self.assertEqual(self.read(text, reads), ([text], []))
+
+    def test_words_over_the_steps(self):
+        self.assertEqual(self.read("a [(cat:1.3):dog:0.5]")[0], ["a cat", "a dog"])
+
+    def test_with_pictures_the_words_are_one(self):
+        """[MODEL-253] Words an encoder reads together with the reference pictures: the ones of the first step, said."""
+        import types
+
+        clip, said = types.SimpleNamespace(tokenize=lambda words: {"l": [[(1, 1.0)]]}), []
+        self.assertEqual(ps.still("a [cat:dog:0.5] BREAK (red:1.2)", 20, clip, said), "a cat red")
+        self.assertEqual(len(said), 1)
+        self.assertEqual(ps.still("a cat", 20, clip, said), "a cat")
+        self.assertEqual(len(said), 1)
 
 
 class LanguageModelNegPipTest(unittest.TestCase):

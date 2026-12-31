@@ -411,7 +411,7 @@ function Made({ picture, sheet, finished, shown }: { picture: Picture | undefine
     params.prediction ? predictionWords(params.prediction) : '',
     params.vae ? `VAE ${modelName(params.vae)}` : '',
     named('sampler'),
-    named('scheduler'),
+    params.ownSchedule ? '' : named('scheduler'),
   ]
     .filter(Boolean)
     .join(' · ')

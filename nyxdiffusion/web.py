@@ -2699,6 +2699,11 @@ class Works(object):
         used = [axis for axis in (x, y, z) if axis is not None]
         if any(axes.same(axis, other) for number, axis in enumerate(used) for other in used[number + 1:]):
             return 400, {"error": "Two axes use the same setting. Change one."}
+        if any(axis["kind"] == "scheduler" for axis in used):
+            families, own = self.host.model_defaults(), self.host.sample_settings().get("ownSchedule") or ()
+            models = next(([value["model"] for value in axis["values"]] for axis in used if axis["kind"] == "model"), [request.get("model") or self.host.model()])
+            if all((families.get(name) or {}).get("family") in own for name in models):
+                return 400, {"error": "This model has a schedule of its own: every picture of a Schedule type axis would be the same. Change the axis."}
         both = axes.schedule_twice(used)
         if both:
             return 400, {"error": "The sampler “%s” names a schedule type too, and another axis changes it. Take one of them out." % both}

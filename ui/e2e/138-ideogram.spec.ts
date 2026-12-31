@@ -17,7 +17,7 @@ async function play(page: Page, family = 'ideogram4') {
     const answer = await route.fetch()
     const options = await answer.json()
     options.modelDefaults = { ...options.modelDefaults, [options.model]: { ...options.modelDefaults?.[options.model], family, guidance: 3.5 } }
-    options.sampledAs = { shifts: {}, prediction: true, guided: ['flux1'], captioned: ['ideogram4'] }
+    options.sampledAs = { shifts: {}, prediction: true, guided: ['flux1'], captioned: ['ideogram4'], ownSchedule: ['flux2klein', 'ideogram4'], noNegative: ['ideogram4'], noWeights: ['ideogram4', 'zimage'] }
     await route.fulfill({ response: answer, json: options })
   })
   await page.route(/\/nyxdiffusion\/models(\?|$)/, async (route) => {
@@ -40,6 +40,32 @@ test('[MODEL-218] a LoRA of Ideogram 4 stands for it, one of FLUX.1 does not', a
   await expect(tile('knight_girl')).toBeVisible()
   await expect(tile('pony_look')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Do not fit this checkpoint \(\d+\)/ })).toBeVisible()
+})
+
+test('[MODEL-254] what the model has no use for is said in the form: a negative prompt, weights, Schedule type', async ({ page }) => {
+  const words = page.getByLabel('Prompt', { exact: true }).first()
+  const [weights, negative] = [page.getByText('This model does not read weights'), page.getByText('This model does not read a negative prompt.')]
+  for (const [family, reads] of [['ideogram4', false], ['anima', true]] as const) {
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await play(page, family)
+    await open(page)
+    await goTo(page, 'Generate')
+    await words.fill('a lighthouse at (7:30), (small) boats')
+    await expect(weights).toHaveCount(0)
+    await words.fill('a (lighthouse:1.3)')
+    await page.getByLabel('Negative prompt', { exact: true }).fill('rain')
+    await expect(weights).toHaveCount(reads ? 0 : 1)
+    await expect(negative).toHaveCount(reads ? 0 : 1)
+    await page.getByRole('button', { name: /^Generation settings/ }).first().click()
+    await expect(page.getByRole('combobox', { name: 'Sampler' })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Schedule type' })).toHaveCount(reads ? 1 : 0)
+    await expect(page.getByText('This model has a schedule of its own.')).toHaveCount(reads ? 0 : 1)
+    // An axis of it would give equal pictures.
+    await goTo(page, 'X/Y/Z plot')
+    await page.getByRole('combobox', { name: 'X axis' }).click()
+    await page.getByRole('option', { name: 'Schedule type' }).click()
+    await expect(page.getByText('Schedule type changes nothing.')).toHaveCount(reads ? 0 : 1)
+  }
 })
 
 test('[MODEL-221] the prompt can be left as it is written: with this model only, and it is sent', async ({ page }) => {

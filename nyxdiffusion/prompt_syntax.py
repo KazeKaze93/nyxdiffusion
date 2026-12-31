@@ -845,6 +845,49 @@ def _plain(text):
     return re.sub(BREAK, " ", text).strip()
 
 
+def reads_weights(clip):
+    # type: (Any) -> bool
+    """Whether the model's text encoder takes (word:1.3) as a weight. The core turns that off for most encoders that
+    read sentences (disable_weights), and the brackets and the number would reach the model as words."""
+    try:
+        told = clip.tokenize("(a:1.5)")
+    except Exception:  # an encoder that wants more than words: left as the core has it
+        return True
+
+    def weighed(one):
+        if isinstance(one, dict):
+            return any(weighed(part) for part in one.values())
+        if isinstance(one, tuple) and len(one) > 1 and isinstance(one[1], (int, float)):
+            return one[1] != 1.0
+        return isinstance(one, (list, tuple)) and any(weighed(part) for part in one)
+
+    return weighed(told)
+
+
+def weights_unread(text, below=True):
+    # type: (Optional[str], bool) -> List[str]
+    """What to say of the weights in words for a model that reads none (ideogram.bare takes them out)."""
+    text = text or ""
+    if ideogram.is_caption(text) or ideogram.bare(text, below) == text:
+        return []
+    gone = [words.strip() for words, _ in negative_targets(text)] if below else []
+    return (["This model does not read weights: (word:1.3) was read as word."] if ideogram.bare(text, False) != text else []) \
+        + ["A weight below 0 is not read by this model: “%s” was left out." % words for words in dict.fromkeys(gone)]
+
+
+def still(text, steps, clip, said=None):
+    # type: (str, int, Any, Optional[List[str]]) -> str
+    """Words for an encoder that reads them with pictures, once for all the steps: as they are at the first step,
+    with no BREAK and no weights the encoder would take for words."""
+    if ideogram.is_caption(text):
+        return text
+    spans = ranges(text or "", steps)
+    if len(spans) > 1 and said is not None:
+        said.append("With reference images this model reads the prompt once: words that change over the steps stay as at the first one.")
+    words = _plain(spans[0][0])
+    return words if reads_weights(clip) else ideogram.bare(words)
+
+
 def encode(clip, text, steps, cutoff=None, composed=False, said=None, hires=None):
     # type: (Any, str, int, Optional[Dict[str, Any]], bool, Optional[List[str]], Optional[int]) -> List[Any]
     """The conditioning of `text`: one entry per text of its schedule, marked with its share
@@ -869,6 +912,13 @@ def encode(clip, text, steps, cutoff=None, composed=False, said=None, hires=None
     if said is not None and not ideogram.is_caption(text):
         said += (["This model reads AND as a word: it does not part the prompt."] if composed and has_and(text) else []) \
             + (["This model does not read a prompt in chunks: BREAK was left out."] if re.search(r"\bBREAK\b", text or "") else [])
+    if not ideogram.is_caption(text):
+        below = _llm_kind(clip) != "zimage"  # it has a way of its own for those (_zimage_values)
+        plain = ideogram.bare(text or "", below)
+        if plain != (text or "") and not reads_weights(clip):
+            if said is not None:
+                said += weights_unread(text, below)
+            text = plain
     return _encoded(clip, None, text, steps, None, hires)
 
 

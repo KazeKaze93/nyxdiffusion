@@ -9,6 +9,8 @@ import os
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from . import stages
+
 FAMILY = "ideogram4"
 # The families whose text encoder writes a caption of a prompt in plain words.
 NEXT = "ideogram46"  # Ideogram 4.6: one model without CFG, which also changes a picture
@@ -155,12 +157,20 @@ def is_caption(text):
         return False
 
 
-def bare(text):
-    # type: (str) -> str
-    """Words without their weights, "(cat:1.2)" as "cat": in a caption they would be lettering."""
+def bare(text, below=True):
+    # type: (str, bool) -> str
+    """Words without their weights, "(cat:1.2)" as "cat": in a caption they would be lettering. Words with a weight
+    below 0 are to be kept out of the picture: they go with it, or stay as written without `below`."""
+    def word(found):
+        words, weight = found.groups()
+        # "(7:30)" and "(16:9)" are a time and a shape.
+        if re.search(r"\d\s*$", words) and "." not in weight:
+            return found.group(0)
+        return words if not weight.startswith("-") else "" if below else found.group(0)
+
     before = None
     while text != before:
-        before, text = text, re.sub(r"\(([^()]*):\s*-?\d*\.?\d+\s*\)", r"\1", text)
+        before, text = text, re.sub(r"\(([^()]*):\s*(-?\d*\.?\d+)\s*\)", word, text)
     return text
 
 
@@ -289,6 +299,13 @@ def of_place(words):
                       ensure_ascii=False, separators=(",", ":"))
 
 
+def _answered(clip, tokens):
+    # type: (Any, Any) -> str
+    """What the text encoder writes. It takes up to MOST tokens: Cancel is heard between them."""
+    with stages.by_core():
+        return clip.decode(clip.generate(tokens, do_sample=False, max_length=MOST)).strip()
+
+
 def write_caption(clip, words, spot=None, family=FAMILY):
     # type: (Any, str, Any, str) -> Optional[str]
     """The caption the text encoder writes of a prompt in plain words, the same for the same words; None when it
@@ -296,7 +313,7 @@ def write_caption(clip, words, spot=None, family=FAMILY):
     the box of the spot in it that the words are for)."""
     shown = {} if spot is None else {"images": [spot[0]]}
     tokens = clip.tokenize(words, system_prompt=ASKED_SPOT if spot is not None else ASKED_NEXT if family == NEXT else ASKED, min_length=1, **shown)
-    made = read_caption(clip.decode(clip.generate(tokens, do_sample=False, max_length=MOST)).strip())
+    made = read_caption(_answered(clip, tokens))
     return made if spot is None else in_spot(made, spot[1])
 
 
@@ -328,4 +345,4 @@ def write_change(clip, words, pictures):
     shapes = "\n".join("  image %d: %s" % (place + 1, magic_prompt_aspect_ratio(one.shape[2], one.shape[1])) for place, one in enumerate(pictures))
     tokens = clip.tokenize("REFERENCE IMAGE ASPECT RATIOS:\n%s\n\nUSER PROMPT:\n%s" % (shapes, words), system_prompt=MAGIC_PROMPT_EDIT,
                            min_length=1, images=[magic_prompt_reference(one) for one in pictures])
-    return read_change(clip.decode(clip.generate(tokens, do_sample=False, max_length=MOST)).strip())
+    return read_change(_answered(clip, tokens))

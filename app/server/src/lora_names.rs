@@ -43,6 +43,15 @@ pub fn name_of<'a>(facts: &'a Value, file: &str) -> Option<&'a str> {
     files(facts).find(|(_, one)| one.to_lowercase() == file).map(|(name, _)| name)
 }
 
+/// The other names a tag may call this LoRA by (the facts' "loraAliases"), small letters. One that is a name of a
+/// file here means that file.
+pub fn aliases_of(facts: &Value, name: &str) -> Vec<String> {
+    let listed: Vec<String> = facts.get("loras").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_lowercase).collect();
+    facts.get("loraAliases").and_then(Value::as_object).into_iter().flatten()
+        .filter(|(_, one)| one.as_str().is_some_and(|one| one.to_lowercase() == name.to_lowercase()))
+        .map(|(alias, _)| alias.to_lowercase()).filter(|alias| !listed.contains(alias)).collect()
+}
+
 /// Whether a list of LoRAs (models::answer_models) calls two files by one name.
 pub fn twice(answer: &Value) -> bool {
     let mut seen = std::collections::HashSet::new();
@@ -121,6 +130,7 @@ mod tests {
     #[test]
     fn by_its_alias() {
         let facts = json!({"loras": ["ink", "fog"], "loraAliases": {"Ink_Train": "ink", "fog": "ink"}});
+        assert_eq!((aliases_of(&facts, "Ink"), aliases_of(&facts, "fog")), (vec!["ink_train".to_string()], vec![]));
         for (said, here) in [("ink_train", Some("ink")), ("fog", Some("fog")), ("other", None)] {
             assert_eq!(find(&facts, said).as_deref(), here, "{said}");
         }

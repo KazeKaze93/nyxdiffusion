@@ -1,5 +1,6 @@
 """Ideogram 4: told by its header, its second model found and asked in the negative's place, its guidance
 lowered at the end, and a JSON caption left as it is written."""
+import contextlib
 import os
 import sys
 import types
@@ -131,7 +132,7 @@ class WritingTest(unittest.TestCase):
         return host
 
     def test_weights_are_no_words(self):
-        for given, said in (("a (cat:1.2), (a (red:0.8) hat:1.1)", "a cat, a red hat"), ("at (12:30) (sharp)", "at 12 (sharp)"), ("a (small) dog", "a (small) dog"), ("", "")):
+        for given, said in (("a (cat:1.2), (a (red:0.8) hat:1.1)", "a cat, a red hat"), ("at (12:30) (sharp)", "at (12:30) (sharp)"), ("in (16:9), (red 2:1.2)", "in (16:9), red 2"), ("a hat, (rain:-1)", "a hat, "), ("a (small) dog", "a (small) dog"), ("", "")):
             self.assertEqual(ideogram.bare(given), said)
 
     def test_written_once_and_its_tags_kept(self):
@@ -149,6 +150,22 @@ class WritingTest(unittest.TestCase):
         self.assertEqual(self.asked, [])
         self.assertEqual(host._captioned("m", None, "refused", 20), "refused", "no caption: the words themselves")
         self.assertIsNone(host.caption_of("m", "refused"))
+
+    def test_a_negative_prompt_and_weights_are_said_to_be_left_out(self):
+        """[MODEL-250] Ideogram 4 is steered away by a second model without words: a negative prompt is not read, and the picture says so."""
+        host = self.host({"a cat": '{"a":1}'})
+        stop = RuntimeError("far enough")
+        host._checkpoint_for, host._models = lambda name: "m", lambda name: ("model", "clip", "vae")
+        host.guidance_of, host._mixed = lambda *_: None, lambda model, mix: model
+        host._shift, host._prediction = 0.0, ""
+        for family, negative, said in ((ideogram.FAMILY, "rain <lora:x:1>", 2), (ideogram.FAMILY, " <lora:x:1>", 1), (ideogram.NEXT, "rain", 1)):
+            host.family, host._unread = lambda name, family=family: family, []
+            with mock.patch.object(comfy, "sampled_as", lambda model, *_: model), mock.patch.object(ideogram, "Second", lambda _: types.SimpleNamespace(apply=lambda model: model)), \
+                    mock.patch.object(host, "_worded", side_effect=stop), self.assertRaises(RuntimeError):
+                host._conditioning("m", "a (cat:1.3)", negative)
+            self.assertEqual(len(host._unread), said, (family, host._unread))
+            self.assertIn("This model does not read weights: (word:1.3) was read as word.", host._unread)
+        self.assertEqual(self.asked, ["a cat"])
 
     def test_the_switch(self):
         host = comfy.ComfyHost.__new__(comfy.ComfyHost)
@@ -180,6 +197,7 @@ class ChangeTest(unittest.TestCase):
         picture = Image.new("RGB", (64, 32))
         with mock.patch.object(ideogram, "write_change", lambda clip, words, pictures: asked.append((words, [tuple(one.shape) for one in pictures])) or '{"a":1}'):
             self.assertEqual(host._captioned("m", None, "make it (night:1.2) <lora:arc:0.8>", 12, [picture, picture]), '{"a":1} <lora:arc:0.8>')
+            self.assertEqual(host._change_caption, '{"a":1}', "kept for the picture's data")
             self.assertEqual(host._captioned("m", None, '{"instruction_caption":{}}', 12, [picture]), '{"instruction_caption":{}}', "the user's own goes in as it is")
         self.assertEqual(asked, [("make it night", [(1, 32, 64, 3)] * 2)])
         self.assertIsNone(host.caption_of("m", "make it night"), "not taken for the caption of a drawing")
@@ -191,8 +209,10 @@ class ChangeTest(unittest.TestCase):
         said = []
         clip = types.SimpleNamespace(tokenize=lambda words, system_prompt, **more: said.append(system_prompt), generate=lambda *_, **__: 0, decode=lambda _: "")
         for family in (ideogram.FAMILY, ideogram.NEXT):
-            self.assertIsNone(ideogram.write_caption(clip, "a fox", family=family))
-        self.assertIsNone(ideogram.write_caption(clip, "a fox", ("piece", [0, 0, 1, 1])))
+            with mock.patch.object(ideogram.stages, "by_core", contextlib.nullcontext):
+                self.assertIsNone(ideogram.write_caption(clip, "a fox", family=family))
+        with mock.patch.object(ideogram.stages, "by_core", contextlib.nullcontext):
+            self.assertIsNone(ideogram.write_caption(clip, "a fox", ("piece", [0, 0, 1, 1])))
         self.assertEqual([("filling most of the frame" in one, "style_description:" in one, "how much of the frame" in one) for one in said], [(True,) * 3, (False,) * 3, (True,) * 3])
         self.assertIn('"high_level_description":"...","style_description":{', said[0])
         self.assertIn("one entry alone", said[2])

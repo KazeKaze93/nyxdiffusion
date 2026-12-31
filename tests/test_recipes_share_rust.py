@@ -454,7 +454,12 @@ class ShareTest(CivitaiRig):
             answer = side.ask("/recipes/read", raw=json.dumps({"kind": mark, "version": 1, "name": "Old", "request": {"prompt": "x", "model": "sd\\mill.safetensors"}}).encode())[1]
             row = side.files(answer["recipe"])["checkpoint", "mill.safetensors"]
             self.assertEqual((answer["newer"], row["state"], row["byName"], row["sha256"]), (None, "here", True, ""))
-        newer = {"kind": recipes.MARK, "version": 3, "name": "New", "colour": 1, "x" * 90: 1, "request": {"prompt": "x", "flow": {}}, "finish": {"scale": 2, "twice": True}}
+        for request, finish, version in (({"steps": 20}, {"scale": 2}, 2), ({"guidance": 3.5}, {}, 3), ({"asWritten": True}, {}, 3), ({"variation": 0.3, "subseed": 5}, {}, 3), ({}, {"hires_steps": 12}, 3)):
+            # [RECIPE-035] With a setting a program of before does not have, the version says so: that program then names it.
+            given = {"kind": recipes.MARK, "version": 2, "name": "x", "request": dict(request, prompt="x"), "finish": finish}
+            answer = side.ask("/recipes/read", raw=json.dumps(given).encode())[1]
+            self.assertEqual((answer["recipe"]["version"], recipes.clean(given)["version"], answer["newer"]), (version, version, None), request)
+        newer = {"kind": recipes.MARK, "version": 4, "name": "New", "colour": 1, "x" * 90: 1, "request": {"prompt": "x", "flow": {}}, "finish": {"scale": 2, "twice": True}}
         answer = side.ask("/recipes/read", raw=json.dumps(newer).encode())[1]
         self.assertEqual((answer["newer"], answer["recipe"]["request"]["prompt"]), (["colour", "x" * 60, "request.flow", "finish.twice"], "x"))
 

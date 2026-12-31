@@ -709,7 +709,7 @@ export interface Options {
   /** The size of a picture for the checkpoints made for a smaller one than SDXL's. */
   usualSizes?: Record<string, { width: number; height: number }>
   /** The families whose shift a request can set, with the model's own, those with a guidance of their own, and whether a checkpoint's prediction can be set. */
-  sampledAs?: { shifts: Record<string, number>; prediction: boolean; guided?: string[]; captioned?: string[] }
+  sampledAs?: { shifts: Record<string, number>; prediction: boolean; guided?: string[]; captioned?: string[]; /** Families with no use for Schedule type, for a negative prompt, for (word:1.3). */ ownSchedule?: string[]; noNegative?: string[]; noWeights?: string[] }
   /** A checkpoint's own settings from its note, under the host's name for it. */
   checkpointDefaults?: Record<string, CheckpointDefaults>
   /** The models only ComfyUI's core knows, by name, and the text encoder files there are. */
@@ -1088,6 +1088,8 @@ export interface Picture {
     caption?: string
     /** What of the prompt was left out or not read, in the server's sentences. */
     unread?: string[]
+    /** The model has a schedule of its own: `scheduler` is what the form said, not what was used. */
+    ownSchedule?: boolean
     /** A character sheet: the colours laid under its views, `#rrggbb`. */
     palette?: string[]
     /** Speech: the voice in words, the sound it was taken from, and the phrases that did not end by themselves. */

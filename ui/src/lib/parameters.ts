@@ -11,7 +11,7 @@ export function parametersOf(picture: Pick<Picture, 'params' | 'width' | 'height
   const parts: [string, unknown][] = [
     ['Steps', params.steps],
     ['Sampler', params.sampler],
-    ['Schedule type', params.scheduler],
+    ['Schedule type', params.ownSchedule ? undefined : params.scheduler],
     ['CFG scale', params.cfg],
     ['Distilled CFG Scale', params.guidance],
     ['Seed', params.seed],

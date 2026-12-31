@@ -156,7 +156,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 ### 提示词
 
-- 支持 A1111 语法：权重、`[a:b:when]`、`[a|b]`、`BREAK`；在 SD 1.5、SDXL、Anima 和 Z-Image 上还支持负权重 `(hat:-1)`（NegPiP）。步数按 A1111 的方式计算：高清修复接着第一遍的步数继续（`[a:b:1.5]` 在其中途切换）；Heun、DPM2、DPM++ SDE 和 DPM++ 2S a 每步调用模型两次，因此 `[a:b:10]` 在第五步切换。
+- 支持 A1111 语法：权重（SD 1.5、SD 2、SDXL、Anima、FLUX.1 和 Chroma；其他系列的文本编码器不读取权重，`(词:1.3)` 按 `词` 处理，表单和图片信息都会说明）、`[a:b:when]`、`[a|b]`、`BREAK`；在 SD 1.5、SDXL、Anima 和 Z-Image 上还支持负权重 `(hat:-1)`（NegPiP）。步数按 A1111 的方式计算：高清修复接着第一遍的步数继续（`[a:b:1.5]` 在其中途切换）；Heun、DPM2、DPM++ SDE 和 DPM++ 2S a 每步调用模型两次，因此 `[a:b:10]` 在第五步切换。
 - 在 SD 1.5 和 SDXL 上还支持 `a cat AND a dog:0.5`（每一部分按自己的权重影响画面），以及只写文件名的嵌入。其他模型把 `AND` 当作普通单词，也不接受 `BREAK`。提示词中未能使用的部分会在图片生成后说明，并显示在查看器中。
 - **自动补全**：每个提示词输入框都会提供所选 LoRA 的触发词、booru 标签和样式。上下键移动，Enter 或 Tab 插入；用句子写的提示词中按 `Ctrl+Space` 呼出。标签列表在 `设置` › `标签提示`。
 - **随机样式**：`{sg:lighting}` 为每张图抽取该分类的一个样式，`{sgd:lighting}` 依次发放，全部出现之前不会重复。
@@ -225,7 +225,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
   | MiniMax H3 Image | `qwen3vl_32b_minimax...` | `minimax_h3_image_vae...` | 2048 × 2048，6 步，CFG 1，`euler`，`simple`，与其模板一致 |
   | Ming-Image（Design） | `ling_mini...` | `ming_image_vae...` | 12 步，CFG 1，`euler`，`simple`；按图片尺寸偏移流，与其模板一致 |
 
-  除 Qwen-Image 和 MiniMax H3 Image 外全部为 1024 × 1024。后者为大图而设计：在 2048 下完整的手绘人物，在 1024 下可能会崩坏。它一次只生成一张图片。FLUX.2 有自己的调度，由图片尺寸决定，所以不使用表单里的调度器。
+  除 Qwen-Image 和 MiniMax H3 Image 外全部为 1024 × 1024。后者为大图而设计：在 2048 下完整的手绘人物，在 1024 下可能会崩坏。它一次只生成一张图片。FLUX.2、Ideogram 4 和 4.6 有自己的调度，由图片尺寸决定，所以不能选择 `Schedule type`。Ideogram 4 不读取负面提示词，表单会说明。
 
   Qwen-Image 与 Qwen-Image 2512 的内部结构一样，由它们蒸馏出的文件也是，因此靠文件名区分：文件叫别的名字时，自己设好步数和 CFG，再按“将表单设置保存为”存给它。名字含 `edit` 的模型会被当作 Qwen-Image-Edit。使用 Lightning LoRA 时，按其名字设 4 或 8 步，CFG 设为 1。Qwen-Image-Edit 的 LoRA 也能加载到 Qwen-Image 上，但不保证效果；Qwen-Image 2.1 的 LoRA 不适用。
 

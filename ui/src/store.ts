@@ -570,7 +570,7 @@ export const hiddenInUse = (state: State): string => {
   const inUse: Record<string, boolean> = {
     vae: !!request.vae,
     transparent: !!request.transparent,
-    scheduler: request.scheduler !== options.defaults.scheduler,
+    scheduler: request.scheduler !== options.defaults.scheduler && !options.sampledAs?.ownSchedule?.includes(familyOf(state)),
     seed: request.seed !== -1 || !!request.variation,
     shift: request.shift !== undefined,
     guidance: request.guidance !== undefined,

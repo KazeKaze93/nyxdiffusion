@@ -20,7 +20,7 @@ export function SelectedPicture({ found }: { found: { sheet: Sheet; picture: Pic
         .map(([name, value]) => [name, value === UNCHANGED || !/^[+-]?\d/.test(value) ? headingOf(name, value) : value])
     : []
   const rest: [string, unknown][] = params
-    ? ([['Checkpoint', params.model && modelName(params.model)], ['Sampler', params.sampler], ['Schedule type', params.scheduler], ['Steps', params.steps], ['CFG', params.cfg], ['Seed', params.seed]] as [string, unknown][]).filter(([name, value]) => value !== undefined && value !== '' && !axes.some(([axis]) => axis === name))
+    ? ([['Checkpoint', params.model && modelName(params.model)], ['Sampler', params.sampler], ['Schedule type', params.ownSchedule ? undefined : params.scheduler], ['Steps', params.steps], ['CFG', params.cfg], ['Seed', params.seed]] as [string, unknown][]).filter(([name, value]) => value !== undefined && value !== '' && !axes.some(([axis]) => axis === name))
     : []
   return (
     <aside aria-label={t('Selected picture')} className="scroll-thin flex w-60 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-card p-3">

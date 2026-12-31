@@ -65,7 +65,7 @@ class RefusedTest(unittest.TestCase):
     def test_skip_layer_guidance(self):
         with self.assertRaises(RuntimeError) as raised:
             self.host._check_sampling({"model": NAME, "sampling": {"slg": {}}})
-        self.assertIn("works on diffusion transformers", str(raised.exception))
+        self.assertIn("it works on diffusion transformers", str(raised.exception))
 
 
 class EditTest(unittest.TestCase):

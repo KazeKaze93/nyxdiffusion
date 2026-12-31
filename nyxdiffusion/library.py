@@ -1555,7 +1555,7 @@ def read_parameters(text, other=None):
 
 def describe(params, size):
     """The generation parameters as the A1111 family writes them into a PNG."""
-    parts = [("Steps", params.get("steps")), ("Sampler", params.get("sampler")), ("Schedule type", params.get("scheduler")),
+    parts = [("Steps", params.get("steps")), ("Sampler", params.get("sampler")), ("Schedule type", None if params.get("ownSchedule") else params.get("scheduler")),
              ("CFG scale", params.get("cfg")), ("Distilled CFG Scale", params.get("guidance") or None), ("Seed", params.get("seed")), ("Size", "%dx%d" % tuple(size)),
              ("Model", params.get("model")),
              # Made on a merge that was not saved: the model is its first checkpoint alone.
