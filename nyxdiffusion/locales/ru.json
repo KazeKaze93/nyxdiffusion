@@ -22,6 +22,7 @@
   "The kept key cannot be read by this user on this computer. Paste it again.": "Сохранённый ключ не читается под этим пользователем на этом компьютере. Вставьте его заново.",
   "The kept password cannot be read by this user on this computer. Type it in again.": "Сохранённый пароль не читается под этим пользователем на этом компьютере. Введите его заново.",
   "The kept password of the proxy {0} could not be read, so {1} cannot be reached. Type the password in again in Settings › Connection.": "Сохранённый пароль прокси {0} не удалось прочитать, поэтому {1} недоступен. Введите пароль заново: Настройки › Соединение.",
+  "The kept password of your own proxy cannot be read by this user on this computer. Type it in again under “Own address”.": "Сохранённый пароль вашего прокси не читается под этим пользователем на этом компьютере. Введите его заново в разделе «Свой адрес».",
   "The kept token cannot be read by this user on this computer. Paste it again.": "Сохранённый токен не читается под этим пользователем на этом компьютере. Вставьте его заново.",
   "Type it in again": "Ввести заново",
   "Type the password in again": "Введите пароль заново",

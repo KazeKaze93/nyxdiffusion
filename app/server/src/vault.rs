@@ -172,6 +172,33 @@ fn name_of(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// Work for the store on a thread of its own: the keyring's library must not wait inside the
+/// server's runtime, and a prompt of the keyring may stay open for long. What is done only after
+/// nobody waits for it any more is undone.
+#[cfg(any(target_os = "linux", test))]
+fn within<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> Result<T, String> + Send + 'static, undo: impl FnOnce() + Send + 'static) -> Result<T, String> {
+    use std::sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc};
+    let (tell, told) = mpsc::channel();
+    // Taken by the one who is first: the work that is done, or the end of the waiting.
+    let settled = Arc::new(AtomicBool::new(false));
+    let first = settled.clone();
+    std::thread::spawn(move || {
+        let done = work();
+        if !first.swap(true, Ordering::AcqRel) {
+            let _ = tell.send(done);
+        } else if done.is_ok() {
+            undo();
+        }
+    });
+    let late = || Err("the keyring did not answer in time".to_string());
+    match told.recv_timeout(wait) {
+        Ok(done) => done,
+        // Done in the very moment the waiting ended: it is on its way here.
+        Err(_) if settled.swap(true, Ordering::AcqRel) => told.recv().unwrap_or_else(|_| late()),
+        Err(_) => late(),
+    }
+}
+
 /// The store of the system, which the tests can take away.
 mod store {
     use std::time::Duration;
@@ -200,7 +227,13 @@ mod store {
         super::system::seal(secret, purpose, wait).map(|seal| (super::system::NAME, seal))
     }
 
+    /// How long, in ms, the store of the tests takes to open a seal: a keyring that asks for its password.
+    #[cfg(test)]
+    pub static SLOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
     pub fn unseal(name: &str, seal: &str, purpose: &str, wait: Duration) -> Result<String, String> {
+        #[cfg(test)]
+        std::thread::sleep(Duration::from_millis(SLOW.load(std::sync::atomic::Ordering::Relaxed)));
         if absent() || name != super::system::NAME {
             return Err("it was kept by another system".into());
         }
@@ -267,7 +300,7 @@ mod system {
 mod system {
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{mpsc, Mutex, OnceLock};
+    use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
     use secret_service::blocking::SecretService;
@@ -288,14 +321,8 @@ mod system {
     /// Whether the user may be asked to unlock the keyring for a read: once in a run.
     static ASKED: AtomicBool = AtomicBool::new(false);
 
-    /// On a thread of its own: the keyring's library must not wait inside the server's runtime, and
-    /// a prompt of the keyring may stay open for long.
-    fn within<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, String> {
-        let (tell, told) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tell.send(work().map_err(|error| error.to_string()));
-        });
-        told.recv_timeout(wait).unwrap_or_else(|_| Err("the keyring did not answer in time".into()))
+    fn within<T: Send + 'static>(wait: Duration, work: impl FnOnce() -> Result<T, Error> + Send + 'static, undo: impl FnOnce() + Send + 'static) -> Result<T, String> {
+        super::within(wait, || work().map_err(|error| error.to_string()), undo)
     }
 
     fn attributes<'a>(id: &'a str, purpose: &'a str) -> HashMap<&'a str, &'a str> {
@@ -304,7 +331,7 @@ mod system {
 
     pub fn seal(secret: &str, purpose: &str, wait: Duration) -> Result<String, String> {
         let (id, secret, purpose) = (crate::new_id(), secret.to_string(), purpose.to_string());
-        let own = id.clone();
+        let (own, late) = (id.clone(), id.clone());
         within(wait, move || {
             let service = SecretService::connect(EncryptionType::Dh)?;
             // The default one alone: another may be gone when the user signs out.
@@ -314,7 +341,7 @@ mod system {
             }
             keyring.create_item(&format!("NyxDiffusion: {purpose}"), attributes(&own, &purpose), secret.as_bytes(), false, "text/plain")?;
             Ok(())
-        })?;
+        }, move || forget(&late))?;
         Ok(id)
     }
 
@@ -345,7 +372,7 @@ mod system {
             let read = found.as_ref().map(|raw| String::from_utf8_lossy(raw).into_owned()).map_err(|error| error.to_string());
             known().insert(own, (Instant::now(), read));
             found
-        });
+        }, || ());
         if let Err(why) = &found {
             known().entry(place).or_insert_with(|| (Instant::now(), Err(why.clone())));
         }
@@ -362,7 +389,7 @@ mod system {
                 item.delete()?;
             }
             Ok(())
-        });
+        }, || ());
         if let Err(why) = done {
             eprintln!("an old key stays in the keyring: {why}");
         }

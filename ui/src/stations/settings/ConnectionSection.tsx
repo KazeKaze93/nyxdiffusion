@@ -75,9 +75,14 @@ export function ConnectionSection() {
           {t('For the Catalog, models, fonts, tags, updates and the Python packages.')}</p>
       </div>
       {kept.lost && (
-        <p role="alert" className="text-sm text-destructive">
-          {kept.name ? t('The kept password cannot be read by this user on this computer. Type it in again.') : t('What was set here cannot be read any more. Set it again.')}
-        </p>
+        <div className="flex flex-col items-start gap-2">
+          <p role="alert" className="text-sm text-destructive">
+            {!kept.name ? t('What was set here cannot be read any more. Set it again.')
+              : mode === 'own' ? t('The kept password cannot be read by this user on this computer. Type it in again.')
+              : t('The kept password of your own proxy cannot be read by this user on this computer. Type it in again under “Own address”.')}
+          </p>
+          <Button variant="outline" disabled={busy !== ''} onClick={() => void keep({ mode: kept.mode, address: kept.address, name: kept.name, password: '' })}>{t('Do without it')}</Button>
+        </div>
       )}
       {mode === 'system' && (
         <p className="text-sm [overflow-wrap:anywhere]">
