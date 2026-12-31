@@ -17,7 +17,9 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - A track of steps: the prompt, LoRAs, CFG and ControlNet changing along one picture
 - More places in a pass where an add-on or a node of ComfyUI's core can be put in
 - A command line, and a part of the [local API](docs/API.md) that stays the same between versions, with examples
+- From your phone, in your home network: the queue, progress, picking drafts, Hires fix. Off until you switch it on, and only for a phone you have paired
 - A request saved as a ComfyUI workflow
+- When somebody asks: a built-in MCP server, so that an AI assistant can run the program for you. Off until you switch it on
 - Projects: pictures, a recipe, references and a character kept together and opened where you stopped
 - The queue put in another order by mouse or keyboard
 - Fields of the form pinned, so that a recipe or a PNG does not change them
