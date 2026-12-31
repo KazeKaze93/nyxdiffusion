@@ -244,6 +244,7 @@ class CoreTest(Folder):
                                                "model.layers.0.self_attn.k_proj.weight": [1024, 2304], "model.norm.weight": [2304]})
         clip = self.file("clip_l.safetensors", {"text_model.encoder.layers.0.mlp.fc1.weight": [3072, 768], "text_model.embeddings.token_embedding.weight": [49408, 768]})
         code = ("import sys, json; sys.argv = sys.argv[:1] + ['--cpu']; sys.path[:0] = [%r, %r]\n"
+                "import comfy.options; comfy.options.enable_args_parsing()\n"  # or --cpu is not read
                 "from nyxdiffusion import others\n"
                 "about = others.told(%r); print('SAID' + json.dumps([about, others.encoders_for(about, [('clip_l', %r), ('gemma', %r)]), others.told(%r)]))"
                 % (CORE, os.path.dirname(os.path.dirname(os.path.abspath(__file__))), model, clip, gemma, self.file("odd.safetensors", {"nobody.knows": [1, 1]})))

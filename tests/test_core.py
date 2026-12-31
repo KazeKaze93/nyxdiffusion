@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -2872,6 +2873,29 @@ class TwoHostsTest(Temp):
         library.add(self.picture(), {"prompt": "a"}, "s1")
         self.assertLess(time.time() - started, 2.0)
         self.assertEqual(len(Library(self.folder).records()), 1)
+
+    @unittest.skipIf(os.name == "nt", "there the open file itself says that its program lives")
+    def test_a_lock_just_left_by_a_program_that_died_holds_nobody_up(self):
+        """[STORAGE-051] It was waited out, fifteen seconds, longer than a write waits: the first ones after the
+        next start were refused. One that a program holds is still waited for, however old."""
+        from unittest import mock
+
+        from nyxdiffusion import shared
+
+        os.makedirs(self.folder, exist_ok=True)
+        path = os.path.join(self.folder, "settings.json")
+        script = "import os, sys; sys.path.insert(0, %r); from nyxdiffusion import shared; shared.Guard(sys.argv[1], lambda: None).__enter__(); os._exit(0)" % sys.path[0]
+        self.assertEqual(subprocess.run([sys.executable, "-c", script, path]).returncode, 0)
+        self.assertTrue(os.path.exists(path + ".lock"), "it was left behind")
+        guard, other = shared.Guard(path, lambda: None), shared.Guard(path, lambda: None)
+        started = time.time()
+        with guard:
+            guard.sure()
+            self.assertLess(time.time() - started, 1.0)
+            os.utime(path + ".lock", (1, 1))
+            with mock.patch.object(shared, "PATIENCE", 0.3), other:
+                self.assertRaises(shared.Busy, other.sure)
+        self.assertFalse(os.path.exists(path + ".lock"))
 
     @unittest.skipUnless(os.name == "nt", "a file deleted while open is a Windows matter")
     def test_a_lock_refused_twice_apart_is_still_waited_for(self):

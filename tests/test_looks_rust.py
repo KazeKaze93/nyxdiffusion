@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from test_library_rust import BINARY, REPO, free_port, lowered, setUpModule  # noqa: E402,F401
 from test_adjust_rust import GOOD_PNG, b64  # noqa: E402
 
-from nyxdiffusion import adjust, web  # noqa: E402
+from nyxdiffusion import adjust, shared, web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 
 BRUSH = {"name": "Painted", "mask": {"kind": "brush", "map": b64(GOOD_PNG)}}
@@ -270,12 +270,17 @@ class TogetherTest(Both):
         names = [one["name"] for one in json.loads(self.ask("GET", "/adjust/looks")[2])["looks"]]
         self.assertEqual(names, ["From the server", "from the SERVER 2"])
 
-    def test_a_lock_left_behind_is_waited_for_then_taken_over(self):
+    def test_a_lock_the_engine_holds_is_waited_for_and_one_left_behind_taken_over(self):
         self.start(self.engine_folder, copy=False)
         lock = os.path.join(self.engine_folder, "looks.json.lock")
-        with io.open(lock, "wb"):
-            pass
-        threading.Timer(0.4, os.remove, [lock]).start()
+        held = shared._made(lock)
+
+        def let_go():
+            # As a Guard does it: on Windows an open file cannot be deleted, elsewhere it goes while it is held.
+            for step in (lambda: os.close(held), lambda: os.remove(lock))[::1 if os.name == "nt" else -1]:
+                step()
+
+        threading.Timer(0.4, let_go).start()
         started = time.time()
         self.assertEqual(self.ask("POST", "/adjust/looks/save", {"name": "Waited", "stack": stack(1)})[0], 200)
         self.assertGreater(time.time() - started, 0.3)
