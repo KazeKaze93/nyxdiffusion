@@ -46,11 +46,11 @@ test('[GEN-192] what of a prompt was not used is said when it is made and stands
   for (const one of said) await expect(notice(page)).toContainText(one)
   const [picture] = (await sheets(request))[0].pictures
   expect((picture as unknown as { params: { unread?: string[] } }).params.unread).toEqual(said)
-  const before = (await sheets(request)).length
+  const before = (await sheets(request))[0].id
   // A prompt with nothing left out says nothing.
   await words(page).fill('a cat')
   await panel(page).getByRole('button', { name: /^Generate \d+$/ }).click()
-  await expect.poll(async () => (await sheets(request)).length).toBe(before + 1)
+  await expect.poll(async () => (await sheets(request))[0].id).not.toBe(before)
   await settled(request)
   expect(((await sheets(request))[0].pictures[0] as unknown as { params: { unread?: string[] } }).params.unread).toBeUndefined()
 })
