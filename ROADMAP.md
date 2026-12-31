@@ -80,6 +80,7 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 - More places to find a model file you do not have, beside Civitai, Hugging Face and the link to CivArchive: Arc en Ciel, OpenModelDB
 
 ## Interface
+- Recipes found by name, note, model or LoRA, filtered, sorted and opened from Quick find
 - A choice of size for LoRA cards
 - A sound file of your own for each event
 
