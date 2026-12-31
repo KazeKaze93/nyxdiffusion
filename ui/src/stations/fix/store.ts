@@ -118,6 +118,8 @@ interface State {
   paint: Paint
   /** What the painted place lies on: a hand or a face; null for neither. */
   under: Under | null
+  /** Fix was pressed while it is still being looked for. */
+  looking: boolean
   guide: GuideSettings
 
   draft: DraftInfo | null
@@ -159,6 +161,7 @@ export const useStore = create<State>(() => ({
   gaze: [0, 0],
   paint: 'mend',
   under: null,
+  looking: false,
   guide: { kind: 'none', weight: 0.6, end: 0.6, model: '' },
 
   draft: null,
@@ -418,6 +421,27 @@ export function standIn({ marks, under, session }: State): string {
 
 export function setUnder(under: Under | null) {
   set({ under })
+}
+
+let underComing: Promise<Under | null> | null = null
+/** What the painted place lies on is being looked for: the answer to come, null when it is known already. */
+export function setUnderComing(coming: Promise<Under | null> | null) {
+  underComing = coming
+}
+
+/** The longest that Fix waits for it: loading the detector takes seconds, and another job may be on the card. */
+const LONGEST_LOOK = 30_000
+
+/** Fix pressed right after painting went with the words of the whole picture, and drew a person in the place of the hand. */
+async function untilUnder() {
+  const end = Date.now() + LONGEST_LOOK
+  for (let asked = null as typeof underComing; asked !== underComing; ) {
+    asked = underComing
+    let late = 0
+    const found = await Promise.race([asked, new Promise<null>((done) => (late = window.setTimeout(done, Math.max(0, end - Date.now()), null)))])
+    window.clearTimeout(late)
+    if (asked === underComing && asked) set({ under: found })
+  }
 }
 
 /** The rest of the hand painted over too. */
@@ -732,10 +756,17 @@ export async function runVariants() {
   const { session: before, model, prompts, picture, checkpoint } = get()
   if (!before) return
   const session = before.session
+  if (get().looking) return
   window.clearTimeout(pollTimer)
   set({ error: '', seed: null })
   try {
-    const run = await ask(session, (id) => api.run(id, currentJob(), { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras() }))
+    const job = currentJob()
+    if (!prompts.prompt.trim() && job.paint !== 'erase' && underComing) {
+      set({ looking: true })
+      await untilUnder().finally(() => set({ looking: false }))
+      if (!isOpen(session)) return
+    }
+    const run = await ask(session, (id) => api.run(id, job, { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras() }))
     give(session, { run, drawnWith: checkpoint })
     if (isOpen(session)) poll()
   } catch (error) {

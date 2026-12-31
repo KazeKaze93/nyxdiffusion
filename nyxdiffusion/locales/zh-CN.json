@@ -7427,6 +7427,7 @@
   "This model has a schedule of its own.": "此模型自带调度器。",
   "With reference images this model reads the prompt once: words that change over the steps stay as at the first one.": "使用参考图时，此模型只读取一次提示词：随步数变化的词保持第一步时的样子。",
   "A weight below 0 is not read by this model: “{0}” was left out.": "此模型不读取小于 0 的权重：已忽略“{0}”。",
-  "Turn off {0}: it works on diffusion transformers (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), and {1} is not one.": "请关闭 {0}：它只适用于扩散 Transformer（Anima、Z-Image、FLUX.1、FLUX.2 Klein、Krea 2、MOSS-Image、Chroma、ERNIE-Image、Ideogram 4），而 {1} 不是。"
+  "Turn off {0}: it works on diffusion transformers (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), and {1} is not one.": "请关闭 {0}：它只适用于扩散 Transformer（Anima、Z-Image、FLUX.1、FLUX.2 Klein、Krea 2、MOSS-Image、Chroma、ERNIE-Image、Ideogram 4），而 {1} 不是。",
+  "Looking for a hand or a face in what is painted…": "正在涂抹处查找手或脸…"
  }
 }

@@ -7427,6 +7427,7 @@
   "This model has a schedule of its own.": "У этой модели свой Schedule type.",
   "With reference images this model reads the prompt once: words that change over the steps stay as at the first one.": "С референсами эта модель читает промпт один раз: слова, которые меняются по шагам, остаются как на первом шаге.",
   "A weight below 0 is not read by this model: “{0}” was left out.": "Вес ниже 0 эта модель не читает: «{0}» пропущено.",
-  "Turn off {0}: it works on diffusion transformers (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), and {1} is not one.": "Выключите {0}: опция работает на диффузионных трансформерах (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), а {1} к ним не относится."
+  "Turn off {0}: it works on diffusion transformers (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), and {1} is not one.": "Выключите {0}: опция работает на диффузионных трансформерах (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), а {1} к ним не относится.",
+  "Looking for a hand or a face in what is painted…": "Ищем руку или лицо под закрашенным…"
  }
 }

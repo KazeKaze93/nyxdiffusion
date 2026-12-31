@@ -102,6 +102,36 @@ test('[FIX-067] Anatomy: a hand painted over is mended with the words of a hand 
   expect(asked[2].job.paint).toBe('erase')
 })
 
+test('[FIX-079] Anatomy: Fix pressed before the hand under the paint is found waits for it, and goes with its words', async ({ page, request }) => {
+  await withHand(page, request, 'Anatomy')
+  let found = () => {}
+  const looked = new Promise<void>((done) => (found = done))
+  await page.route('**/nyxdiffusion/fix/places', async (route) => {
+    await looked
+    await route.fallback()
+  })
+  const asked: { model: { prompt: string } }[] = []
+  await page.route('**/nyxdiffusion/anatomy/run', async (route) => {
+    asked.push(route.request().postDataJSON())
+    await route.fulfill({ status: 400, json: { error: 'Not now.' } })
+  })
+  await page.getByRole('navigation', { name: 'Tools of Anatomy' }).getByRole('button', { name: 'Mask' }).click()
+  await stroke(page, page.locator('[data-canvas] img').first())
+  const fix = page.getByRole('button', { name: /^Fix · 1 variant$/ })
+  await fix.click()
+  await expect(page.getByText('Looking for a hand or a face in what is painted…')).toBeVisible()
+  await expect(fix).toBeDisabled()
+  expect(asked).toHaveLength(0)
+  found()
+  await expect.poll(() => asked.length).toBe(1)
+  expect(asked[0].model.prompt).toMatch(HAND)
+  await expect(fix).toBeEnabled()
+  // The user's own words wait for nothing.
+  await page.getByPlaceholder('e.g. an open hand, five fingers').fill('a closed fist')
+  await fix.click()
+  await expect.poll(() => asked.length).toBe(2)
+})
+
 test('[FIX-078] Anatomy: with no detector of hands the page says so, once something is painted', async ({ page, request }) => {
   await withHand(page, request, 'Anatomy', '', ['face'])
   await page.getByRole('navigation', { name: 'Tools of Anatomy' }).getByRole('button', { name: 'Mask' }).click()

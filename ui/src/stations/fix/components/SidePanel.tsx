@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
 import { Field, Input, Section, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
-import { POSES, clearMarks, copyAgain, endSlide, isEmpty, levelsChanged, modelFor, resetLevels, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
+import { POSES, clearMarks, copyAgain, endSlide, isEmpty, levelsChanged, modelFor, resetLevels, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, setUnderComing, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
@@ -436,14 +436,17 @@ function RunButton() {
   const erases = useStore(erasesOnly)
   if (node) return null
   const running = !!run?.run && !run.done
-  const canRun = !!options?.canInpaint && !isEmpty(marks) && !busy
+  const looking = useStore((s) => s.looking)
+  const canRun = !!options?.canInpaint && !isEmpty(marks) && !busy && !looking
   const reason = !options?.canInpaint
     ? t('The model pass is not available on this engine.')
     : isEmpty(marks)
       ? t('Mark what to fix on the picture first.')
       : busy
         ? t('Waiting for the draft.')
-        : ''
+        : looking
+          ? t('Looking for a hand or a face in what is painted…')
+          : ''
   return (
     <div className="flex flex-col gap-1.5 border-t p-3">
       {running ? (
@@ -640,7 +643,7 @@ function useUnderMask() {
   const strokes = useStore((s) => s.marks.mask)
   const picture = usePage((state) => state.fixing)
   const can = usePage((state) => !!state.options?.repaint?.mask?.finds.some((what) => what === 'hand' || what === 'face'))
-  const found = useUnder(session && picture ? { id: picture, version: `${session.session}:${session.version}`, session: session.session } : null, session, strokes, null, can)
+  const found = useUnder(session && picture ? { id: picture, version: `${session.session}:${session.version}`, session: session.session } : null, session, strokes, null, can, setUnderComing)
   useEffect(() => setUnder(found), [found])
 }
 
