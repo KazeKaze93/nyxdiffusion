@@ -248,10 +248,10 @@ export function RepaintStation() {
   const instead = forHand ? forHand.words : found ? standInOf(PLACE_WORDS[found.what], made) : ''
   // Only a part of a hand painted: the rest of it too, once, with its way back.
   useEffect(() => {
-    const whole = madeWhole(`inpaint:${source}`, strokes, found)
+    const whole = madeWhole(`inpaint:${source}`, strokes, found, !!mask)
     if (whole) setStrokes(whole)
-  }, [source, found, strokes, setStrokes])
-  const part = onlyPainted(strokes, found)
+  }, [source, found, strokes, mask, setStrokes])
+  const part = onlyPainted(strokes, found, !!mask)
   const words = prompt.trim() || mode !== 'repaint' ? prompt : instead
   const ready =
     !!size && (marked || (!take && strokes.some((stroke) => stroke.colour))) && (take || (faceMode ? !!donor && !!faceBox : words.trim().length > 0)) && !running && !masking

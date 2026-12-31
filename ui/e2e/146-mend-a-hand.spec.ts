@@ -22,9 +22,11 @@ async function withHand(page: Page, request: APIRequestContext, tool: string, fi
     await route.fulfill({ response: answer, json: options })
   })
   const [w, h] = [picture.width, picture.height]
-  const box = [w * 0.3, h * 0.35, w * 0.7, h * 0.65].map(Math.round)
-  const width = Math.round(Math.min(box[2] - box[0], box[3] - box[1]) / 3)
-  const [x0, y0, x1, y1] = [box[0] + width / 2, box[1] + width / 2, box[2] - width / 2, box[3] - width / 2]
+  const box = [w * 0.35, h * 0.3, w * 0.65, h * 0.7].map(Math.round)
+  // Room to spare around it, as segment.places gives a hand.
+  const spare = 0.2 * Math.max(box[2] - box[0], box[3] - box[1])
+  const width = Math.round((Math.min(box[2] - box[0], box[3] - box[1]) + 2 * spare) / 3)
+  const [x0, y0, x1, y1] = [box[0] - spare + width / 2, box[1] - spare + width / 2, box[2] + spare - width / 2, box[3] + spare - width / 2]
   const points = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0], [w / 2, y0 + width], [w / 2, y1 - width]]
   await page.route('**/nyxdiffusion/fix/places', (route) => route.fulfill({ json: { places: [{ what: 'hand', box, stroke: { points, width } }] } }))
   await page.setViewportSize({ width: 1000, height: 700 })
@@ -78,6 +80,44 @@ test('[FIX-065] Inpaint: a part of a hand painted has the whole of it painted, w
   await run.click()
   await expect.poll(() => asked.length).toBe(2)
   expect([asked[1].prompt, asked[1].hand]).toEqual(['a fist', undefined])
+})
+
+test('[FIX-082] a hand painted for the most part is made whole too, with its room; a mask that covers both is left as it is', async ({ page, request }) => {
+  await withHand(page, request, 'Inpaint')
+  const asked: { strokes: unknown[] }[] = []
+  page.on('request', (one) => one.url().endsWith('/fix/repaint') && asked.push(one.postDataJSON()))
+  const brush = page.getByRole('slider', { name: 'Brush width' })
+  const down = async (from: number, to: number) => {
+    const box = (await page.locator('[data-canvas] svg').first().boundingBox())!
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * from)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * to, { steps: 6 })
+    await page.mouse.up()
+  }
+  // A stroke of 0.21 of the width along a hand of 0.3 of it: about 70 % of the hand.
+  await brush.focus()
+  for (let step = 0; step < 30; step += 1) await page.keyboard.press('ArrowRight')
+  await down(0.34, 0.66)
+  const whole = page.locator('[data-spot-hint]').getByRole('switch', { name: 'Whole hand' })
+  await expect(whole).toBeChecked()
+  await page.waitForTimeout(600)
+  await expect(whole, 'still a hand with the room around it painted').toBeChecked()
+  await page.getByRole('button', { name: /^Inpaint · \d+ variants?$/ }).click()
+  await expect.poll(() => asked.length).toBe(1)
+  expect(asked[0].strokes).toHaveLength(2)
+  // The whole of it and its room under the user's own brush: nothing is added, nothing taken away.
+  await page.getByRole('button', { name: 'Variant 1', exact: true }).waitFor()
+  await page.getByRole('group', { name: 'Variants made' }).getByRole('button', { name: 'Picture', exact: true }).click()
+  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  await brush.focus()
+  await page.keyboard.press('End')
+  const box = (await page.locator('[data-canvas] svg').first().boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.28)
+  await page.mouse.down()
+  for (const [x, y] of [[0.65, 0.28], [0.65, 0.5], [0.35, 0.5], [0.35, 0.72], [0.65, 0.72]]) await page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 6 })
+  await page.mouse.up()
+  await expect(page.locator('[data-spot-hint]')).toBeVisible()
+  await expect(whole).toHaveCount(0)
 })
 
 test('[FIX-067] Anatomy: a hand painted over is mended with the words of a hand or the user’s, and erased only when asked', async ({ page, request }) => {
