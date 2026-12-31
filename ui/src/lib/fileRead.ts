@@ -2,11 +2,12 @@ import { shortModel } from '@/components/CardMark'
 import { unwritten } from '@/lib/pieces'
 import { joinWords } from '@/lib/words'
 import { holds, type Pin } from '@/lib/pins'
-import type { FileRead, Options, SheetRequest } from '@/types'
+import { finishingSentence } from '@/lib/loras'
+import type { FileRead, FinishHow, Options, SamplingRequest, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
 
 /** The lines of a reading, in the order the window shows them. */
-export type ReadKey = 'words' | 'negative' | 'cards' | 'size' | 'steps' | 'sampler' | 'cfg' | 'guidance' | 'clipSkip' | 'vae' | 'seed' | 'model' | 'loras'
+export type ReadKey = 'words' | 'negative' | 'cards' | 'size' | 'steps' | 'sampler' | 'cfg' | 'guidance' | 'clipSkip' | 'vae' | 'seed' | 'model' | 'loras' | 'sampling' | 'hires' | 'denoise'
 
 export interface ReadLine {
   key: ReadKey
@@ -20,16 +21,37 @@ export interface ReadLine {
   differs: boolean
   /** What taking the line changes in the request; null when it cannot be taken here. */
   take: Partial<SheetRequest> | null
+  /** What it changes in Hires fix. */
+  finish?: Partial<FinishHow>
 }
 
 const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()
 const cardKey = (card: { source: string; name: string }) => `${card.source}\n${card.name}`
 
-/** The LoRAs of a ComfyUI graph as tags, as written in words. */
-export const loraTags = (read: FileRead) => read.loras.map((lora) => `<lora:${lora.name.replace(/\.(safetensors|sft|ckpt|gguf|pt|pth|bin)$/i, '')}:${lora.weight}>`)
+/** The weights of a LoRA: the text encoder's before the model's where it has one of its own. */
+export const loraWeights = (lora: FileRead['loras'][number]) => (lora.te === undefined ? `${lora.weight}` : `${lora.te}:${lora.weight}`)
+
+/** The LoRAs a file names beside its words, as tags written in words. */
+export const loraTags = (read: FileRead) => read.loras.map((lora) => `<lora:${lora.name.replace(/\.(safetensors|sft|ckpt|gguf|pt|pth|bin)$/i, '')}:${loraWeights(lora)}>`)
+
+/** Whether its LoRAs stand in the words themselves, as the A1111 family writes them. */
+export const lorasInWords = (read: FileRead) => read.format === 'a1111' || read.format === 'nyxdiffusion'
+
+/** The sampling options that a picture's settings turn on by themselves: taken from another picture, they go again. */
+const OF_PICTURES = ['a1111noise', 'discardsigma', 'skipcfg']
+
+/** The sampling options of a request in a line: "A1111 noise: GPU · Skip early CFG: 0.1". */
+function samplingWords(sampling: SamplingRequest | undefined, options: Options | null) {
+  const on = Object.entries(sampling ?? {}).filter(([name]) => OF_PICTURES.includes(name))
+  return on.map(([name, settings]) => {
+    const values = settings === true ? [] : name === 'a1111noise' ? [settings.source, settings.ensd ? `ENSD ${settings.ensd}` : ''] : Object.values(settings)
+    const label = options?.sampling?.find((option) => option.name === name)?.label ?? name
+    return [label, values.filter((value) => value !== '').join(', ')].filter(Boolean).join(': ')
+  }).join(' · ')
+}
 
 /** Every line the file has something for, against the request as it is now. */
-export function readLines(read: FileRead, request: SheetRequest, options: Options | null): ReadLine[] {
+export function readLines(read: FileRead, request: SheetRequest, options: Options | null, finish: FinishHow | null = null): ReadLine[] {
   const take = read.take
   const lines: ReadLine[] = []
   const line = (key: ReadKey, label: string, said: string, value: string | null, now: string, change: Partial<SheetRequest> | null, differs: boolean) =>
@@ -75,24 +97,40 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
     line('vae', 'VAE', 'VAE', s.vae, now || t('the model’s own'), { vae: take.vae }, take.vae !== undefined && take.vae !== now)
   }
   if (s.seed != null) {
-    const now = request.seed === -1 ? t('random') : String(request.seed)
-    line('seed', t('Seed'), t('seed'), s.seed === -1 ? t('random') : String(s.seed), now, { seed: take.seed }, take.seed !== undefined && take.seed !== request.seed)
+    const said = (seed: unknown, share?: number, second?: unknown) =>
+      [seed === -1 ? t('random') : String(seed), share ? t('variation seed {0}, strength {1}', second === -1 ? t('random') : String(second), share) : ''].filter(Boolean).join(' · ')
+    const [share, second] = take.variation ? [take.variation, take.subseed] : [undefined, undefined]
+    const differs = take.seed !== undefined && (take.seed !== request.seed || share !== request.variation || second !== request.subseed)
+    line('seed', t('Seed'), t('seed'), said(s.seed, s.variation, s.subseed), said(request.seed, request.variation, request.subseed), { seed: take.seed, variation: share, subseed: second }, differs)
+    // Of a file that tells its seed: the options that make its picture again, and none left from another file.
+    const kept = Object.fromEntries(Object.entries(request.sampling ?? {}).filter(([name]) => !OF_PICTURES.includes(name)))
+    const [mine, now] = [samplingWords(take.sampling, options), samplingWords(request.sampling, options)]
+    const all = { ...kept, ...take.sampling }
+    if (mine || (now && read.format !== 'nyxdiffusion')) line('sampling', t('Sampling options'), t('sampling options'), mine || t('off'), now, { sampling: Object.keys(all).length ? all : undefined }, mine !== now)
   }
-  if (s.model) {
+  if (s.model || read.host.model.here) {
     const loaded = request.model || options?.model || ''
     const differs = take.model !== undefined && shortModel(take.model) !== shortModel(loaded)
-    line('model', t('Model'), t('model'), read.host.model.name || shortModel(s.model), shortModel(loaded), { model: take.model }, differs)
+    line('model', t('Model'), t('model'), read.host.model.name || shortModel(s.model ?? ''), shortModel(loaded), { model: take.model }, differs)
   }
-  if (read.format === 'comfyui' && read.loras.length) {
+  if (s.hires) {
+    const mine = read.take_finish
+    const words = (how: Partial<FinishHow>) => finishingSentence({ upscaler: how.upscaler, scale: how.scale, denoise: how.denoise, steps: how.hires_steps })
+    const differs = !!mine && !!finish && (['scale', 'denoise', 'upscaler', 'hires_steps'] as const).some((key) => mine[key] !== undefined && mine[key] !== (finish[key] ?? 0))
+    line('hires', t('Hires fix'), t('Hires fix'), words({ upscaler: s.hires.upscaler, scale: s.hires.scale, denoise: s.hires.denoise, hires_steps: s.hires.steps }), finish ? words(finish) : '', {}, differs)
+    if (differs) lines[lines.length - 1].finish = mine
+  }
+  if (s.denoise != null) line('denoise', t('From a picture'), '', t('denoising strength {0}', s.denoise), '', null, false)
+  if (!lorasInWords(read) && read.loras.length) {
     const tags = loraTags(read)
     const missing = tags.some((tag) => !nowWords.toLowerCase().includes(tag.toLowerCase()))
-    line('loras', 'LoRAs', 'LoRAs', read.loras.map((lora) => `${shortModel(lora.name)} ${lora.weight}`).join(', '), '', {}, missing)
+    line('loras', 'LoRAs', 'LoRAs', read.loras.map((lora) => `${shortModel(lora.name)} ${loraWeights(lora)}`).join(', '), '', {}, missing)
   }
   return lines
 }
 
 /** The lines that are taken though the fields `left` are pinned. */
-export const freeLines = (lines: ReadLine[], left: Pin[]) => lines.filter((line) => line.key === 'loras' || Object.keys(line.take ?? {}).some((field) => !holds(left, field)))
+export const freeLines = (lines: ReadLine[], left: Pin[]) => lines.filter((line) => line.key === 'loras' || line.finish || Object.keys(line.take ?? {}).some((field) => !holds(left, field)))
 
 /** The request with the given lines taken; a NyxDiffusion picture's cards and regions come whole
  * with all of them, another file's words hold its cards, so the chosen ones are cleared then.

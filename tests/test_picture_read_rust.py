@@ -46,6 +46,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from test_library_rust import BINARY, PACK, REPO, free_port, setUpModule as build_server  # noqa: E402
 from test_host_facts import Engine  # noqa: E402
 
+import foreign_files  # noqa: E402
 from nyxdiffusion import web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 
@@ -467,6 +468,9 @@ class PictureRead(unittest.TestCase):
                 if status == 200:
                     seen["format"].add(found["format"])
                     seen["container"].add(found["container"])
+        for label, data, _ in foreign_files.files():  # [GEN-196] and what other programs write
+            with self.subTest(label):
+                self.same(label, data, "file-" + label)
         # The cases reach every kind of answer.
         self.assertEqual(seen["format"], {"none", "a1111", "comfyui", "nyxdiffusion"})
         self.assertEqual(seen["container"], {"png", "jpeg", "webp", "mpo", "gif", "bmp", "tiff"})

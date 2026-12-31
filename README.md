@@ -161,7 +161,7 @@ Packs are read from `Library/style_grid` (the copy made on the first start) and 
 - **Variants and wildcards** as Dynamic Prompts writes them: `{red|blue|green}`, `{2$$hat|scarf|gloves}`, `{0.2::rare|common}`, `__places__` for a line of `wildcards/places.txt`.
 - `Write it out` expands a short prompt with a TIPO model, when one is on disk (`config.json`, `model.safetensors`, `tokenizer.model`, `added_tokens.json` in a `TIPO` folder beside the model folders). It runs on the processor. TIPO-100M is Apache-2.0, the others are under the Kohaku License.
 - `Open a picture…` in the tray, `Ctrl+O` or `Ctrl+V` puts a picture of your own to work: into the library and the tray, where `Fix` and `Letter` take it. Several at once come in as one batch under `Results` with none picked; dropped on the tray they go into it.
-- A picture dropped on the prompt offers its tags; dropped on the tray, it goes to work; dropped on the page, it opens `What this file says`: the settings of an A1111, ComfyUI or NyxDiffusion file, to take whole or line by line. A file saved from here leads back to its picture, renamed, exported as a JPEG or without its settings all the same; one that was changed or saved again elsewhere is not recognised, and neither is one saved before 0.2.0. The checksums stay on this computer.
+- A picture dropped on the prompt offers its tags; dropped on the tray, it goes to work; dropped on the page, it opens `What this file says`: the settings of a file of A1111, Forge, reForge, ComfyUI, SwarmUI, Fooocus, InvokeAI, NovelAI or NyxDiffusion, to take whole or line by line. From the A1111 family come also the variation seed, the second pass with its Hires steps, and the way it draws noise (its settings RNG and ENSD), which NyxDiffusion follows for that picture only: the sampling option `A1111 noise`. A file saved from here leads back to its picture, renamed, exported as a JPEG or without its settings all the same; one that was changed or saved again elsewhere is not recognised, and neither is one saved before 0.2.0. The checksums stay on this computer.
 
 ### Generation settings
 
@@ -170,7 +170,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 - **Batch**: `Batch count` and `Batch size` stand over the button, as in A1111: count passes of size pictures each, every one the picture its seed gives alone; a pass that runs out of memory is made again with half as many.
 - **A second model**: mixed into the first, or taking over the last steps as a refiner.
 - **Sampling options**, all off unless turned on: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon, NAG (FLUX.2 klein at CFG 1), skip-layer guidance (Anima, Z-Image, FLUX.1 dev, Chroma, FLUX.2 klein, Krea 2, MOSS-Image, ERNIE-Image, Ideogram 4); CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG; Deep Shrink, HyperTile, FreeU; Cutoff; Skip late CFG, DeepCache, EasyCache, LazyCache and Spectrum. What the model cannot take is not offered.
-- Clip skip, a VAE of your choice, Shift for Anima, Z-Image, FLUX.1, Chroma, FLUX.3 klein, Qwen-Image, Krea 2, MOSS-Image and ERNIE-Image, Distilled CFG for FLUX.1 dev and Krea dev, v-pred for a checkpoint whose file does not say it.
+- Clip skip (SD 1.5, SDXL), a VAE of your choice, Shift for Anima, Z-Image, FLUX.1, Chroma, FLUX.3 klein, Qwen-Image, Krea 2, MOSS-Image and ERNIE-Image, Distilled CFG for FLUX.1 dev and Krea dev, v-pred for a checkpoint whose file does not say it.
 - While a picture is being made, its tile shows it at every step. `Skip this one` drops a bad one and the rest of the batch goes on. Hires fix and detailers mark the spot they are working on. Move the mouse across a finished picture to replay its steps; they are kept until the app closes. Both can be turned off in Settings, `Live preview`.
 - `Show pictures at halfway` shows each picture at half of its steps and completes it in the background. `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
 - `Transparent background` (LayerDiffuse, SDXL only) needs `layer_xl_transparent_attn.safetensors` and `vae_transparent_decoder.safetensors` in a `layer_model` folder of the models.
@@ -261,7 +261,7 @@ Where a pass differs from ComfyUI's own nodes:
 - `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded. `<lora:name:0.5:1>` gives the text encoder 0.5 and the model 1; `te=0.5`, `unet=1` and `dyn=16` (only so many of its ranks) work too, and `<lyco:…>` means the same as `<lora:…>`. The name may also be the one the LoRA was trained under (`Alias from file` in A1111). A LoRA named twice is put on twice. Hypernetworks do not work.
 - A LoRA made for Anima 2B is put on the matching blocks of an Anima 2.9B model, wherever a prompt's LoRAs act; the file is not changed. Which of the two it was made for is told from its file. Where that does not say, it is used as one for 2.9B, and `Made for` in the LoRA's settings (`<lora:name:1:lbw=2B>` in the prompt) says otherwise. Weights by block work with SD 1.5 and SDXL only.
 - A LoRA saved by diffusers keeps its strength (`lora_alpha`) in the file's header: it is read there, for pictures, video and `Merge` alike. Where it cannot be read, a message names the LoRA once the job is done.
-- A pass over an existing picture (Hires fix, the tools of Fix) runs the share of the steps that its strength is: 25 steps at strength 0.4 are 10 steps. In A1111, Forge and reForge img2img does the same, but Hires fix there runs all 25.
+- A pass over an existing picture (Hires fix, the tools of Fix) runs the share of the steps that its strength is: 25 steps at strength 0.4 are 10 steps. In A1111, Forge and reForge img2img does the same, but Hires fix there runs all 25: set `Hires steps` in the settings of Hires fix to have so many here. Settings taken from a picture of theirs set it by themselves.
 - The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes.
 
 ## Reference images
@@ -356,7 +356,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 
 ## Hires fix and detailers
 
-`Hires fix` in the tray enlarges the picked pictures with an upscaler and goes over them with the model. The button beside it opens its settings: `Upscaler`, `Upscale by`, `Denoising strength` and `Details`. Changes are saved automatically; `Reset` goes back to the first numbers.
+`Hires fix` in the tray enlarges the picked pictures with an upscaler and goes over them with the model. The button beside it opens its settings: `Upscaler`, `Upscale by`, `Denoising strength`, `Hires steps` and `Details`. Changes are saved automatically; `Reset` goes back to the first numbers.
 
 ![A picture after Hires fix on the left, its newest version on the right](docs/images/finished-compare.jpg)
 

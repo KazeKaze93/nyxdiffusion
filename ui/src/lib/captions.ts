@@ -21,9 +21,13 @@ export const modelFile = (name: unknown) =>
     .pop()!
     .replace(/\.(safetensors|ckpt|gguf|sft)$/i, '')
 
+/** The seed that tells a picture from its neighbours: the second noise's of one made like another,
+ * its own where the variation was set in the form (then its request stands beside it). */
+export const ownSeed = ({ own, seed, subseed }: Picture['params']) => (own ? seed : (subseed ?? seed))
+
 /** The seed it was made with; '' when it is not known (an imported picture says -1). */
 export const seedOf = (picture: Pick<Picture, 'params'>) => {
-  const seed = picture.params.subseed ?? picture.params.seed
+  const seed = ownSeed(picture.params)
   return seed === undefined || seed === null || Number(seed) < 0 ? '' : String(seed)
 }
 

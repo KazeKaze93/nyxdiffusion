@@ -60,6 +60,9 @@ class FindTest(unittest.TestCase):
         is_(("renamed.safetensors", 1, False), "first", "ffffffffff", models)
 
 
+NOISE = "Sampling options in use: a1111noise."
+
+
 class EveryWayTest(share.CivitaiRig):
     def setUp(self):
         share.CivitaiRig.setUp(self)
@@ -99,6 +102,9 @@ class EveryWayTest(share.CivitaiRig):
         job = Job("finish", {}, 1)
         record = works._with_checkpoint(job, mine)
         self.assertNotIn("modelHash", record["params"] if record["params"]["model"] != model else {})
+        # The noise of an A1111 picture comes with it: said each time, and not what is asked here.
+        self.assertIn(NOISE, there["notes"])
+        there["notes"].remove(NOISE)
         return read[1], made["request"]["model"], there, (record["params"]["model"], job.notes)
 
     def test_a_name_without_its_ending(self):
