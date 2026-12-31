@@ -50,6 +50,30 @@ class PaintedPlaceTest(unittest.TestCase):
         self.assertFalse(kept, "what was there is taken away first")
 
 
+    def test_what_is_erased_is_filled_with_lama_when_it_is_here(self):
+        """[FIX-067] Erased in Anatomy: LaMa fills the place, as Remove it does; without its file the tool's own fill."""
+        import numpy as np
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        works = Works(FakeHost(), root)
+        works._lama = lambda: None
+        self.assertIsNone(works.anatomy_filler())
+
+        class Lama:
+            def fill(self, image, mask):
+                self.asked = (image.size, mask.getpixel((2, 1)), mask.getpixel((0, 0)))
+                return Image.new("RGB", image.size, (7, 7, 7))
+
+        lama = Lama()
+        works._lama = lambda: lama
+        hole = np.zeros((40, 60), bool)
+        hole[1, 2] = True
+        made = works.anatomy_filler()(np.zeros((40, 60, 3), np.uint8), hole)
+        self.assertEqual((made.shape, tuple(made[0, 0])), ((40, 60, 3), (7, 7, 7)))
+        self.assertEqual(lama.asked, ((60, 40), 255, 0))
+
+
 class RepairCheckpointTest(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()

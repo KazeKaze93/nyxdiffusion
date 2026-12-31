@@ -29,6 +29,7 @@ from PIL import Image, PngImagePlugin
 
 from . import job as J
 from . import passes
+from .erase import filling
 from .fan import fan
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -430,6 +431,11 @@ class Host(object):
         is the strength map: repaint each pixel as strongly as it says (passes.soft_mask)."""
         raise RuntimeError("The model pass is not available here.")
 
+    def filler(self):
+        """The host's model for removing things, as fill(rgb, hole) -> rgb: a run fills what it
+        erases with it. None: the tool's own fill."""
+        return None
+
     def samplers(self):
         return []
 
@@ -582,10 +588,14 @@ def answer_run(body, host):
 
     def work():
         try:
+            drawn, way = built, host.filler()
+            if way is not None and built.erased is not None and built.erased.any():
+                with filling(way):
+                    drawn = J.build(session.rgb, job)
             for n in range(run.count):
                 if run.stopped:
                     break
-                made = J.run(session.rgb, built, inpaint, count=1, seed=(seed + n) % 2 ** 64, prompt=model["prompt"],
+                made = J.run(session.rgb, drawn, inpaint, count=1, seed=(seed + n) % 2 ** 64, prompt=model["prompt"],
                              background=model["background"], negative=model["negative"])
                 with _lock:
                     run.variants = sorted(run.variants + made, key=lambda v: (v.score, v.seed))

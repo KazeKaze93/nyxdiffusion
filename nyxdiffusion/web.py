@@ -741,6 +741,22 @@ class Works(object):
             self._lama_kept = fill.Lama(path, self.host.make_room)
         return self._lama_kept
 
+    def anatomy_filler(self):
+        """LaMa for what the anatomy tool erases, as its fill(rgb, hole) -> rgb; None without its file."""
+        lama = self._lama()
+        if lama is None:
+            return None
+        import numpy as np
+
+        # On the engine's turn: a generation is not to lose the card under it.
+        turn = getattr(self.host, "_run", None) or (lambda work: work())
+
+        def filled(rgb, hole):
+            picture, spot = Image.fromarray(rgb), Image.fromarray(hole.astype(np.uint8) * 255)
+            return np.asarray(turn(lambda: lama.fill(picture, spot)))
+
+        return filled
+
     def _tipo(self):
         """The TIPO models on disk (nyxdiffusion.tipo), the smallest first; each kept once found."""
         try:
@@ -6372,7 +6388,9 @@ def register_aiohttp(table, host):
     lettering = attach_lettering(works.folder)
     anatomy, textfix = attach_anatomy(works.folder, works.repair_params), attach_textfix(works.folder)
     hook_addon_fonts(works.addons)
-    anatomy.register_aiohttp(table, host.anatomy() or anatomy.Host())
+    drawing = host.anatomy() or anatomy.Host()
+    drawing.filler = works.anatomy_filler
+    anatomy.register_aiohttp(table, drawing)
     textfix.register_aiohttp(table, host.text() or textfix.Host())
     tools = {"anatomy": anatomy, "text": textfix, "letter": lettering}
     add_aiohttp(table, routes(works, tools) + lettering_routes(lettering, works))

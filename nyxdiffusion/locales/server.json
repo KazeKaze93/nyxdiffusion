@@ -1117,7 +1117,6 @@
  "The model folders could not be saved.",
  "The model made no shape from this picture: try another seed, or a picture of one object on a plain background.",
  "The model pass is not available here.",
- "The model pass is not available on this engine.",
  "The model pass runs in AUTOMATIC1111, Forge and reForge. In ComfyUI, feed the node's image and mask outputs to an inpainting pass.",
  "The model that draws: its look, what it knows and which words it understands.",
  "The model {0} cannot use a reference for {1}: remove it.",
