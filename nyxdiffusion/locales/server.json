@@ -632,7 +632,7 @@
  "No background removal model is on disk: put BiRefNet (such as birefnet.safetensors from Comfy-Org/BiRefNet) into the background_removal folder of the models.",
  "No clear beat is heard in this music. Let the effect follow the loudness.",
  "No collage was given.",
- "No edit model is on disk: put FLUX.2 Klein, FLUX.3 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models.",
+ "No edit model is on disk: put FLUX.2 Klein, FLUX.3 Klein, Ideogram 4.6, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models.",
  "No enlarging before the model's pass.",
  "No face was found in the picture.",
  "No face was found in the video's first frame.",

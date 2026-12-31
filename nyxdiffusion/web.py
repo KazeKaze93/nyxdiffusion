@@ -4954,7 +4954,7 @@ class Works(object):
         models = self.host.edit_models()
         known = models + [one for one in self.host.relight_models() if one not in models]
         if not known:
-            return 400, {"error": "No edit model is on disk: put FLUX.2 Klein, FLUX.3 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}
+            return 400, {"error": "No edit model is on disk: put FLUX.2 Klein, FLUX.3 Klein, Ideogram 4.6, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}
         model = body.get("model") if isinstance(body.get("model"), str) and body.get("model") else known[0]
         if model not in known:
             return 400, {"error": "That edit model is not on disk: pick another."}
