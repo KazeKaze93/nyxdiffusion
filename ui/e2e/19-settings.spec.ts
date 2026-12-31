@@ -144,7 +144,7 @@ test('a setup kept, used, handed out as a file and taken in again', async ({ pag
   expect(file.places.stations.hidden).toEqual(['stats'])
 
   await card.getByRole('button', { name: 'Delete', exact: true }).click()
-  await card.getByRole('button', { name: 'Delete for good' }).click()
+  await card.getByRole('button', { name: 'Delete permanently' }).click()
   await expect(card).toHaveCount(0)
   await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles(path)
   await expect(page.locator('li[data-setup="Quiet desk"]')).toBeVisible()

@@ -108,7 +108,7 @@ test('[GEN-150] a pinned recipe goes by its name of now, is gone with the recipe
   await goTo(page, 'Recipes')
   await page.getByRole('button', { name: 'More for this recipe' }).click()
   await page.getByRole('menuitem', { name: 'Delete' }).click()
-  await page.getByRole('button', { name: 'Delete for good' }).click()
+  await page.getByRole('button', { name: 'Delete permanently' }).click()
   await expect(page.locator('article')).toHaveCount(0)
   await goTo(page, 'Generate')
   await expect(row(page).getByRole('button')).toHaveText(['Save…'])

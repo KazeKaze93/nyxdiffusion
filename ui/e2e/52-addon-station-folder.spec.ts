@@ -125,7 +125,7 @@ test('the folder of the stations of add-ons: listed, pinned, fitted, found, orde
   const card = page.locator('article').filter({ hasText: 'Many kit' })
   await card.getByRole('button', { name: /^More/ }).click()
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-  await card.getByRole('button', { name: 'Delete for good' }).click()
+  await card.getByRole('button', { name: 'Delete permanently' }).click()
   await expect.poll(async () => (await (await request.get('/nyxdiffusion/addons')).json()).addons.some((addon: { id: string }) => addon.id === 'many-kit')).toBe(false)
   await folder(page).click()
   await expect(list(page).getByRole('group', { name: 'Unavailable' })).toContainText('Not installed')

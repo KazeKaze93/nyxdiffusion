@@ -80,7 +80,7 @@ function Pictures({ pictures, idOf, nothing }: { pictures: Picture[]; idOf: (pic
 
 function InWork() {
   const tray = useWorks((state) => state.tray)
-  return <Pictures pictures={tray} idOf={(picture) => picture.clean || picture.id} nothing={t('Nothing in work yet. Pick pictures in the results, or take them from the library.')} />
+  return <Pictures pictures={tray} idOf={(picture) => picture.clean || picture.id} nothing={t('The tray is empty. Pick pictures in Results, or add them from Library.')} />
 }
 
 function Recent() {

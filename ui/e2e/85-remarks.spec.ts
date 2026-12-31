@@ -171,7 +171,7 @@ test('[CN-006] a reference image is deleted where a picture for ControlNet is ch
   await sources.getByRole('radio', { name: 'Reference images', exact: true }).click()
   await sources.getByRole('button', { name: /^Delete / }).first().click()
   expect(await cards()).toBe(before + 1)
-  await sources.getByRole('button', { name: 'Delete for good' }).click()
+  await sources.getByRole('button', { name: 'Delete permanently' }).click()
   await expect.poll(cards).toBe(before)
 })
 
@@ -195,7 +195,7 @@ test('[STORAGE-004] fewer drafts kept is asked about, more is not; sizes and the
   await expect(page.locator('main')).not.toContainText('NaN')
   await page.getByText('The 12 newest batches').click()
   const asks = page.getByRole('alertdialog', { name: 'Delete older drafts?' })
-  await expect(asks).toContainText('will delete 7 drafts (7 MB) from the disk for good')
+  await expect(asks).toContainText('will permanently delete 7 drafts (7 MB) from the disk')
   await asks.getByRole('button', { name: 'Cancel' }).click()
   expect(sent).toEqual([])
   await page.getByText('Every batch', { exact: true }).click()

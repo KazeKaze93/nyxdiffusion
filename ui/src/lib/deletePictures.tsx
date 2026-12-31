@@ -201,10 +201,10 @@ export function DeletePictures() {
     )
   const all = what === 'all'
   const heading = ask.forever
-    ? several ? t('Delete {0} pictures for good?', ask.pictures) : t('Delete “{0}” for good?', title)
+    ? several ? t('Permanently delete {0} pictures?', ask.pictures) : t('Permanently delete “{0}”?', title)
     : several ? t('Delete {0} pictures?', ask.pictures) : t('Delete “{0}”?', title)
   return (
-    <Ask title={heading} yes={ask.forever ? t('Delete for good') : t('Delete')} destructive busy={busy} onClose={() => useRun.setState(NOTHING)} onYes={() => void go(asked, !all)}>
+    <Ask title={heading} yes={ask.forever ? t('Delete permanently') : t('Delete')} destructive busy={busy} onClose={() => useRun.setState(NOTHING)} onYes={() => void go(asked, !all)}>
       {asked.changed && <p>{CHANGED()}</p>}
       {ask.forever && <p>{ask.lost ? NO_UNDO() : NO_BIN()}</p>}
       {ask.versions > 0 && (ask.version ? (

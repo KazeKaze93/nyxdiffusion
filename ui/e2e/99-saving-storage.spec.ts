@@ -254,7 +254,7 @@ test('[STORAGE-006] every row has its bin, and nothing goes without a yes', asyn
   const asks = page.getByRole('alertdialog')
   await expect(asks).toContainText(pictures.folder)
   await expect(asks).toContainText(`${pictures.files} files`)
-  await expect(asks).toContainText('deleted for good')
+  await expect(asks).toContainText('permanently deleted')
   await expect(asks.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(asks).toHaveCount(0)

@@ -30,7 +30,7 @@ interface Asked {
 /** Said before what the bin does not take is deleted. */
 export const NO_BIN = () => t('The Recycle Bin cannot take it: it is off for this disk or has too little room. Only Undo, right after deleting, brings it back.')
 /** Said where no copy for Undo can be laid aside either: the server deletes nothing before it. */
-export const NO_UNDO = () => t('The Recycle Bin does not take it, and there is no room for a copy that Undo could bring back. What is deleted now is gone for good.')
+export const NO_UNDO = () => t('The Recycle Bin cannot take it, and there is no room for a copy that Undo could restore. Deleting it now is permanent.')
 
 /** Said when what was asked about is not what is there any more. */
 export const CHANGED = () => t('Something was changed here since the question. This is how it is now.')
@@ -87,7 +87,7 @@ export function useDeleteMade(attribute: 'data-film' | 'data-sound' | 'data-shap
 
   const full = asked?.one.finished
   const dialog: ReactNode = asked && (
-    <Ask title={asked.forever ? t('Delete “{0}” for good?', asked.title) : t('Delete “{0}”?', asked.title)} yes={asked.forever ? t('Delete for good') : t('Delete')} destructive busy={busy} onClose={() => setAsked(null)}
+    <Ask title={asked.forever ? t('Permanently delete “{0}”?', asked.title) : t('Delete “{0}”?', asked.title)} yes={asked.forever ? t('Delete permanently') : t('Delete')} destructive busy={busy} onClose={() => setAsked(null)}
       onYes={() => void go(asked.one, asked.title, true, what === 'full' && full ? full : asked.one.id, asked.forever, asked.lost, asked.rev)}>
       {asked.changed && <p>{CHANGED()}</p>}
       {asked.forever && <p>{asked.lost ? NO_UNDO() : NO_BIN()}</p>}

@@ -91,7 +91,7 @@ test('Make a comic page: order, layouts, preview, Letter, Undo, Keep, Open the p
   const intoTray = async () => {
     await expect(save).toBeEnabled({ timeout: 30_000 })
     await page.getByRole('button', { name: 'Export', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Into the tray' }).click()
+    await page.getByRole('menuitem', { name: 'Add to tray' }).click()
   }
   await intoTray()
   await expect.poll(async () => (await library(page)).tray.filter((entry) => entry.params.page).length, { timeout: 30_000 }).toBe(1)

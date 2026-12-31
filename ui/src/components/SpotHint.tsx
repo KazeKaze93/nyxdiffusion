@@ -1,6 +1,7 @@
 import { SwitchField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import type { Under } from '@/lib/places'
+import { useStore } from '@/store'
 
 /** The tags of the picture left out of the place of a hand, and whether they were put back. */
 export interface LeftOut {
@@ -30,16 +31,23 @@ export function SpotHint({ under, words, instead, left, ways, disabled }: { unde
   if (!hand && !empty) return null
   return (
     <div className="flex flex-col gap-1.5" data-spot-hint>
-      {hand && ways.keeps && <p className="text-xs leading-snug text-muted-foreground" data-keeps-hand>{t('An Anima model mostly redraws a hand with the fingers it had. A 3D hand laid over it in Anatomy corrects them.')}</p>}
+      {hand && ways.keeps && <p className="text-xs leading-snug text-muted-foreground" data-keeps-hand>{t('Anima models usually redraw a hand with the same fingers. To correct them, lay a 3D hand over it in Anatomy.')}</p>}
       {hand && ways.whole !== null && (
-        <SwitchField label={t('Whole hand')} hint={t('The rest of the hand is painted over too: repainted whole, it comes out right much more often.')} checked={ways.whole} onChange={ways.onWhole} disabled={disabled} />
+        <SwitchField label={t('Whole hand')} hint={t('Paints over the rest of the hand too. A hand redrawn whole comes out right much more often.')} checked={ways.whole} onChange={ways.onWhole} disabled={disabled} />
       )}
       {hand && (
-        <SwitchField label={t('More around the hand')} hint={t('The model sees more of the picture around the hand, so the hand keeps its size and color. Very small hands may lose detail.')} checked={ways.room} onChange={ways.onRoom} disabled={disabled} />
+        <SwitchField label={t('More context around the hand')} hint={t('The model sees more of the picture around the hand, so the hand keeps its size and color. Very small hands may lose detail.')} checked={ways.room} onChange={ways.onRoom} disabled={disabled} />
       )}
       {empty && <StandIn words={instead} left={left} disabled={disabled} />}
     </div>
   )
+}
+
+/** Said once something is `painted` where no detector of hands is installed: a hand there is mended as any other spot. */
+export function NoHands({ painted }: { painted: boolean }) {
+  const hands = useStore((state) => !state.options?.repaint?.mask || state.options.repaint.mask.finds.includes('hand'))
+  if (hands || !painted) return null
+  return <p className="text-xs leading-snug text-muted-foreground" data-no-hands>{t('No hand detector is installed, so a painted hand is not recognized: name it in the prompt. Detectors are in Catalog.')}</p>
 }
 
 /** The words that stand in for an empty prompt, and the tags left out of them. */
@@ -47,7 +55,7 @@ export const StandIn = ({ words, left, disabled }: { words: string; left?: LeftO
   <>
     {!!left?.tags.length && (
       <div data-left-out>
-        <SwitchField label={t('Leave out: {0}', left.tags.join(', '))} hint={t('With tags about the whole picture, a small person is often drawn in place of the hand.')} checked={!left.back} onChange={(out) => left.onBack(!out)} disabled={disabled} />
+        <SwitchField label={t('Leave out: {0}', left.tags.join(', '))} hint={t('Tags about the whole picture often make the model draw a small person instead of the hand.')} checked={!left.back} onChange={(out) => left.onBack(!out)} disabled={disabled} />
       </div>
     )}
     <p className="line-clamp-4 break-words text-xs leading-snug text-muted-foreground" title={words}>

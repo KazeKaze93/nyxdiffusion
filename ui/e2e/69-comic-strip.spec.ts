@@ -216,7 +216,7 @@ test('exported: a page into the tray, followed when it moves; the whole comic as
     await page.getByRole('menuitem', { name: what, exact: true }).click()
   }
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled()
-  await exported('Into the tray')
+  await exported('Add to tray')
   await expect.poll(pages, { timeout: 30_000 }).toEqual([1]) // the whole page is drawn for it: slow on a loaded machine
   await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
 
@@ -987,7 +987,7 @@ test('[LETTER-057] a comic the Recycle Bin does not take is asked about, and say
     const answer = await route.fetch()
     return route.fulfill({ json: { ...(await answer.json()), binned: false } })
   })
-  const asks = page.getByRole('alertdialog', { name: 'Delete “Heavy” for good?' })
+  const asks = page.getByRole('alertdialog', { name: 'Permanently delete “Heavy”?' })
   await whole(page, 'Heavy', 'Delete')
   await expect(asks).toContainText('The Recycle Bin cannot take it')
   await expect(asks.getByRole('button', { name: 'Cancel' })).toBeFocused()
@@ -997,7 +997,7 @@ test('[LETTER-057] a comic the Recycle Bin does not take is asked about, and say
   await expect(page.getByText(/^Deleted: Heavy/)).toHaveCount(0)
   await expect(tiles(page)).toHaveCount(2)
   await whole(page, 'Heavy', 'Delete')
-  await asks.getByRole('button', { name: 'Delete for good' }).click()
+  await asks.getByRole('button', { name: 'Delete permanently' }).click()
   await expect(page.getByText('Deleted: Heavy.', { exact: true })).toBeVisible()
   await expect(asks).toHaveCount(0)
   expect(await saved(page, 'Heavy')).toEqual([])

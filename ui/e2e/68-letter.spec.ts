@@ -637,7 +637,7 @@ test('[LETTER-035] lettering that could not be kept is said, stays in the browse
   const id = await lettered(page)
   await page.route('**/letter/kept', (route) => (route.request().method() === 'POST' ? route.fulfill({ status: 500, json: { error: 'That could not be saved. Check that the disk has room.' } }) : route.continue()))
   await bubble(page, [230, 220, 380, 300], 'No room')
-  await expect(page.getByText(/^What is lettered could not be kept with the picture yet: That could not be saved/)).toBeVisible()
+  await expect(page.getByText(/^The lettering could not be saved with the picture yet: That could not be saved/)).toBeVisible()
   expect(await inBrowser(page)).toEqual([`nyxdiffusion.letter.${id}`])
   expect(await kept(page, id)).toBeNull()
   await page.unroute('**/letter/kept')

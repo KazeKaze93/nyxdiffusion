@@ -168,7 +168,7 @@ function AddonRow({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[
                   })
                 }
               >
-                {t('Delete for good')}</Button>
+                {t('Delete permanently')}</Button>
           </div>
         )}
       </div>

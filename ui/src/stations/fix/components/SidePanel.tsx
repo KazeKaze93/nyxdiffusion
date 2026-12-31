@@ -18,7 +18,7 @@ import type { Paint, PlannedPass, Preset } from '@/stations/fix/types'
 import { t } from '@/lib/i18n'
 import { TOOLS } from '@/stations/fix/components/Bars'
 import { arranged } from '@/lib/layout'
-import { SpotHint, StandIn } from '@/components/SpotHint'
+import { NoHands, SpotHint, StandIn } from '@/components/SpotHint'
 import { keepsHand, onlyPainted, useUnder } from '@/lib/places'
 import { PictureLoras } from '@/components/PictureLoras'
 import { RepairCheckpoint } from '@/components/RepairCheckpoint'
@@ -50,7 +50,6 @@ function PaintField() {
   const picture = usePage((state) => state.tray.find((entry) => entry.id === state.fixing))
   const checkpoint = useAnatomyCheckpoint(picture)
   const keeps = usePage((state) => keepsHand(state.options, checkpoint || String(picture?.params.model ?? '')))
-  const hands = usePage((state) => !state.options?.repaint?.mask || state.options.repaint.mask.finds.includes('hand'))
   const lama = usePage((state) => state.options?.repaint?.take?.lama ?? '')
   if (marks.bones.length || marks.models.length || marks.donors.length)
     return (
@@ -75,7 +74,7 @@ function PaintField() {
         <>
           <p className="text-xs text-muted-foreground">{t('What is there is painted anew by the prompt in Model pass below.')}</p>
           <SpotHint under={under} words={prompt} instead={instead} left={left} ways={{ whole: onlyPainted(marks.mask, under) ? true : under?.part ? false : null, onWhole: (whole) => (whole ? paintWhole() : paintPart()), room, onRoom: setHandRoom, keeps }} />
-          {!hands && marks.mask.length > 0 && <p className="text-xs leading-snug text-muted-foreground" data-no-hands>{t('No hand detector is installed, so a painted hand is not recognized: name it in the prompt. Detectors are in Catalog.')}</p>}
+          <NoHands painted={marks.mask.length > 0} />
           {under?.what === 'hand' && (
             <div className="flex flex-col gap-1.5" data-hand-model>
               <p className="text-xs leading-snug text-muted-foreground">{t('Still the wrong number of fingers? Lay a 3D hand over it: the model then keeps to its fingers.')}</p>
@@ -458,7 +457,7 @@ function RunButton() {
       : busy
         ? t('Waiting for the draft.')
         : looking
-          ? t('Looking for a hand or a face in what is painted…')
+          ? t('Looking for a hand or face in the painted area…')
           : ''
   return (
     <div className="flex flex-col gap-1.5 border-t p-3">
