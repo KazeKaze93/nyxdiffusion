@@ -532,9 +532,12 @@ async function twoPages(page: Page, name: string) {
   await expect(tile(page, 1)).toHaveAccessibleName('Page 1')
   await strip(page).getByRole('button', { name: 'New page' }).click()
   await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  // The strip is read once more after a page is opened: what comes next is done on the strip read last.
+  const read = page.waitForResponse('**/letter/page/load').then(() => page.waitForResponse('**/letter/page/saved'))
   await tile(page, 1).click()
   await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
   await expect(filled(page)).toHaveCount(2)
+  await read
 }
 
 test('[LETTER-010] a page opened from the comic has its pictures after the engine starts anew, and its saved copy keeps them', async ({ page }) => {
@@ -1349,9 +1352,36 @@ test('[LETTER-059] the first save of a page is not answered: saved again it take
   expect(await saved(page, 'Unheard_first')).toEqual([1])
 })
 
+test('[LETTER-066] a page is deleted as its menu showed it, though the strip was read anew meanwhile', async ({ page }) => {
+  await twoPages(page, 'Seen late')
+  // The reading of the strip that follows the opening of a page answers late, with the order of another window.
+  let answer: () => void = () => undefined
+  const late = new Promise<void>((done) => (answer = done))
+  let asked = 0
+  await page.route('**/letter/page/saved', async (route) => {
+    asked += 1
+    await late
+    await route.continue()
+  })
+  await tile(page, 2).click()
+  await expect(tile(page, 2)).toHaveAttribute('aria-current', 'page')
+  await expect.poll(() => asked).toBeGreaterThan(0)
+  await tile(page, 1).hover()
+  await strip(page).getByRole('button', { name: 'What to do with page 1' }).click()
+  const of = async () => ((await (await page.request.get('/nyxdiffusion/letter/page/saved')).json()) as { pages: { project: string; number: number; stands: string }[] }).pages.filter((entry) => entry.project === 'Seen_late').map((entry) => entry.stands)
+  expect((await page.request.post('/nyxdiffusion/letter/comic/arrange', { data: { project: 'Seen_late', order: [2, 1] } })).ok()).toBe(true)
+  const before = await of()
+  const read = page.waitForResponse('**/letter/page/saved')
+  answer()
+  await read
+  await page.waitForTimeout(300)
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+  await expect(page.getByText(/Another page has this number now/).first()).toBeVisible()
+  expect(await of()).toEqual(before)
+})
+
 test('[LETTER-060] Delete in a strip that another window has changed deletes nothing, and shows the strip as it is', async ({ page }) => {
   await twoPages(page, 'Seen')
-  await page.waitForLoadState('networkidle') // the strip read last is the one seen
   expect((await page.request.post('/nyxdiffusion/letter/comic/arrange', { data: { project: 'Seen', order: [2, 1] } })).ok()).toBe(true)
   await act(page, 2, 'Delete')
   await expect(page.getByText(/Another page has this number now/).first()).toBeVisible()

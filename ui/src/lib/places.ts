@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 
 import { api } from '@/api'
 import { spotMask } from '@/lib/spotMask'
-import type { Place, Stroke } from '@/types'
+import type { Options, Place, Stroke } from '@/types'
 
 /** What the model is told of a hand or a face when nothing was written for the spot. Not translated: the model reads it. */
 export const PLACE_WORDS: Record<Place['what'], string> = {
@@ -18,18 +18,70 @@ export function standInOf(place: string, made: string) {
   return place && own.startsWith('{') ? place : [place, own].filter(Boolean).join(', ')
 }
 
-/** Less of a hand than this, and the rest of it is offered too. */
+/** Tags that speak of the whole picture: how many are in it and how much of a body it shows. In the place of a hand
+ * they draw a small person there. */
+const OF_THE_WHOLE = /^(?:\d+\+?(?:girl|boy|other)s?|multiple[ _](?:girls|boys|others)|solo(?:[ _]focus)?|(?:cowboy|full|wide|close-up)[ _]shot|very[ _]wide[ _]shot|(?:upper|lower|full)[ _]body|portrait|bust(?:[ _]shot)?|close-?up)$/i
+
+/** The prompt of a picture for the place of a hand, and the tags left out of it. A prompt in sentences or in JSON is
+ * left as it is: only what is written in tags can be told apart word by word. */
+export function forHand(made: string): { words: string; left: string[] } {
+  const parts = made.split(',')
+  const bare = (part: string) => part.trim().replace(/^[([{]+/, '').replace(/(?::[\d.]+)?[)\]}]+$/, '').trim()
+  if (made.trim().startsWith('{') || parts.some((part) => bare(part).split(/\s+/).length > 6 || /[.!?]\s+\S/.test(part))) return { words: made, left: [] }
+  // Alone in its brackets, or without any: a tag that shares brackets with others stays, else they would come apart.
+  const whole = (part: string) => (part.match(/[([{]/g)?.length ?? 0) === (part.match(/[)\]}]/g)?.length ?? 0)
+  const out = (part: string) => whole(part) && OF_THE_WHOLE.test(bare(part))
+  return { words: parts.filter((part) => !out(part)).join(',').trim(), left: parts.filter(out).map(bare) }
+}
+
+/** A checkpoint that draws a hand again with the fingers it had: tried on Anima at every strength and wording. */
+export const keepsHand = (options: Options | null, model: string) => options?.modelDefaults?.[model || options.model]?.family === 'anima'
+
+/** More of a hand or a face than this, and it is painted over as a thing of its own. */
 const MOST_OF_IT = 0.6
+/** More than this of a hand and the spare room around it, and there is nothing to add: the corners of a stroke are round. */
+const ALL_OF_IT = 0.9
 /** So much of the spot lies on the thing it is said to be on. */
 const ON_IT = 0.5
 /** The longer side the spot is measured at. */
 const MEASURED = 256
 
-/** What a spot lies on: a hand or a face, and how much of it is painted. */
+/** What stands in for an empty prompt where the spot is a hand, and the tags left out of it (none with `all`). */
+export function handStandIn(made: string, all: boolean): { words: string; left: string[] } {
+  const { words, left } = forHand(made)
+  return { words: standInOf(PLACE_WORDS.hand, all ? made : words), left }
+}
+
+/** What a spot lies on: a hand or a face. `part`: some of it, or of the spare room around it, is not painted. */
 export interface Under {
   what: Place['what']
   part: boolean
   stroke: Place['stroke']
+}
+
+const same = (one: Stroke, other: Stroke) => one.width === other.width && JSON.stringify(one.points) === JSON.stringify(other.points)
+/** The strokes without the one that painted the whole hand; null where it is not among them.
+ * `masked`: something is marked beside the strokes. */
+export function onlyPainted(strokes: Stroke[], under: Under | null, masked = false): Stroke[] | null {
+  if (under?.what !== 'hand' || !strokes.some((stroke) => same(stroke, under.stroke))) return null
+  const left = strokes.filter((stroke) => !same(stroke, under.stroke))
+  return masked || left.some((stroke) => !stroke.colour && !stroke.erase) ? left : null
+}
+
+/** The rest of a hand is painted over by itself; `false`: only offered, by the same switch. */
+const WHOLE_AT_FIRST = true
+/** The hands painted whole by themselves already, each with its place of work: one is not done again after the user took it back. */
+const MADE_WHOLE = new Set<string>()
+/** The strokes with the whole of the hand painted, where only a part of it is;
+ * null to leave them. Once for each hand: after Clear it is done anew. */
+export function madeWhole(of: string, strokes: Stroke[], under: Under | null, masked = false): Stroke[] | null {
+  const none = !masked && !strokes.length
+  if (none) for (const one of [...MADE_WHOLE]) if (one.startsWith(`${of}|`)) MADE_WHOLE.delete(one)
+  const key = `${of}|${JSON.stringify(under?.stroke.points)}`
+  if (!WHOLE_AT_FIRST || under?.what !== 'hand' || !under.part || none || MADE_WHOLE.has(key) || strokes.some((stroke) => stroke.erase)) return null
+  MADE_WHOLE.add(key)
+  // Under the last one: that may still be being drawn.
+  return [...strokes.slice(0, -1), { points: under.stroke.points, width: under.stroke.width }, ...strokes.slice(-1)]
 }
 
 const KEPT = new Map<string, Promise<Place[]>>()
@@ -70,10 +122,16 @@ async function under(size: { width: number; height: number }, strokes: Stroke[],
   for (const place of places) {
     const [x0, y0, x1, y1] = place.box.map((side, index) => Math.min(index % 2 ? small.height : small.width, Math.max(0, Math.round(side * scale))))
     const inside = counted(x0, y0, x1, y1)
-    const [on, share] = [inside / all, inside / Math.max(1, (x1 - x0) * (y1 - y0))]
+    const share = inside / Math.max(1, (x1 - x0) * (y1 - y0))
+    const [xs, ys, half] = [place.stroke.points.map(([x]) => x), place.stroke.points.map(([, y]) => y), place.stroke.width / 2]
+    const [left, top, right, bottom] = [Math.min(...xs) - half, Math.min(...ys) - half, Math.max(...xs) + half, Math.max(...ys) + half].map((side, index) => Math.min(index % 2 ? small.height : small.width, Math.max(0, Math.round(side * scale))))
+    const roomy = counted(left, top, right, bottom)
+    // A thing painted over is what the spot lies on, though more than half of the spot may be the room around it. The
+    // stroke over a whole hand leaves gaps in a small or a narrow one: it does not have to be covered to the last bit.
+    const on = (share >= MOST_OF_IT ? roomy : inside) / all
     // An eye or a mouth is a thing of its own: only a face painted over is one.
     if (on < ON_IT || (place.what === 'face' && share < MOST_OF_IT) || (best && best.on >= on)) continue
-    best = { what: place.what, part: share < MOST_OF_IT, stroke: place.stroke, on }
+    best = { what: place.what, part: roomy / Math.max(1, (right - left) * (bottom - top)) < ALL_OF_IT, stroke: place.stroke, on }
   }
   return best && { what: best.what, part: best.part, stroke: best.stroke }
 }
