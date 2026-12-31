@@ -28,6 +28,7 @@ from urllib.parse import quote
 import numpy as np
 from PIL import Image, PngImagePlugin
 
+from . import access
 from . import job as J
 from . import passes
 from .erase import filling
@@ -730,8 +731,14 @@ def register(app, host):
     from fastapi.responses import HTMLResponse, JSONResponse, Response
     from starlette.concurrency import run_in_threadpool
 
-    def reply(answer):
-        return JSONResponse(answer[1], status_code=answer[0], headers={"Cache-Control": "no-store"})
+    routes = access.guarded(app)
+
+    def here(request):
+        return access.from_here(request.client.host if request.client else "", request.headers)
+
+    def reply(answer, request=None):
+        told = answer[1] if request is None or here(request) else access.bare(answer[1])
+        return JSONResponse(told, status_code=answer[0], headers={"Cache-Control": "no-store"})
 
     async def body_of(request):
         try:
@@ -740,23 +747,23 @@ def register(app, host):
             body = None
         return body if isinstance(body, dict) else {}
 
-    @app.get(PREFIX + "/ui")
+    @routes.get(PREFIX + "/ui")
     async def page():
         try:
             return HTMLResponse(ui_html(), headers={"Cache-Control": "no-store"})
         except (IOError, OSError):
             return HTMLResponse(MISSING_PAGE, status_code=500)
 
-    @app.get(PREFIX + "/options")
+    @routes.get(PREFIX + "/options")
     async def options():
         return reply(await run_in_threadpool(answer_options, host))
 
-    @app.post(PREFIX + "/session")
+    @routes.post(PREFIX + "/session")
     async def upload(request: Request, name: str = ""):
         data = await request.body()
         return reply(await run_in_threadpool(answer_upload, data, name))
 
-    @app.get(PREFIX + "/image/{session_id}/{which}")
+    @routes.get(PREFIX + "/image/{session_id}/{which}")
     async def image_bytes(session_id: str, which: str):
         session = get_session(session_id)
         data = await run_in_threadpool(session_png, session, which) if session is not None else None
@@ -764,24 +771,25 @@ def register(app, host):
             return reply((404, {"error": "unknown image"}))
         return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
-    @app.post(PREFIX + "/run")
+    @routes.post(PREFIX + "/run")
     async def start(request: Request):
         body = await body_of(request)
-        return reply(await run_in_threadpool(answer_run, body, host))
+        return reply(await run_in_threadpool(answer_run, body, host), request)
 
-    @app.post(PREFIX + "/save")
+    @routes.post(PREFIX + "/save")
     async def save(request: Request):
         body = await body_of(request)
-        return reply(await run_in_threadpool(answer_save, body, host))
+        return reply(await run_in_threadpool(answer_save, body, host), request)
 
     def add_post(path, function):
         async def route(request: Request):
             body = await body_of(request)
-            return reply(await run_in_threadpool(function, body))
-        app.add_api_route(PREFIX + path, route, methods=["POST"])
+            return reply(await run_in_threadpool(function, body), request)
+        routes.add_api_route(PREFIX + path, route, methods=["POST"])
 
     for path, function in POSTS.items():
         add_post(path, function)
+    app.include_router(routes)
 
 
 def register_aiohttp(routes, host=None):
@@ -799,8 +807,12 @@ def register_aiohttp(routes, host=None):
     static = PREFIX + "/static"
     dist = os.path.realpath(os.path.join(BASE_DIR, "ui", "dist"))
 
-    def reply(answer):
-        return aio.json_response(answer[1], status=answer[0], headers={"Cache-Control": "no-store"})
+    def here(request):
+        return access.from_here(request.remote, request.headers)
+
+    def reply(answer, request=None):
+        told = answer[1] if request is None or here(request) else access.bare(answer[1])
+        return aio.json_response(told, status=answer[0], headers={"Cache-Control": "no-store"})
 
     async def threaded(function, *args):
         return await asyncio.get_running_loop().run_in_executor(None, function, *args)
@@ -849,15 +861,15 @@ def register_aiohttp(routes, host=None):
 
     @routes.post(PREFIX + "/run")
     async def start(request):
-        return reply(await threaded(answer_run, await body_of(request), host))
+        return reply(await threaded(answer_run, await body_of(request), host), request)
 
     @routes.post(PREFIX + "/save")
     async def save(request):
-        return reply(await threaded(answer_save, await body_of(request), host))
+        return reply(await threaded(answer_save, await body_of(request), host), request)
 
     def add_post(path, function):
         async def route(request):
-            return reply(await threaded(function, await body_of(request)))
+            return reply(await threaded(function, await body_of(request)), request)
         routes.post(PREFIX + path)(route)
 
     for path, function in POSTS.items():
