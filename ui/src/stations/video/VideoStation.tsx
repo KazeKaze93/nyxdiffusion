@@ -5,13 +5,14 @@ import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
 import { NoModel } from '@/components/NoModel'
 import { EmptyState } from '@/components/ui/empty'
-import { Button, QUIET_LINK } from '@/components/ui/button'
+import { Button, QUIET_LINK, ReasonButton } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { weightText } from '@/lib/loras'
 import { lastSeedOf } from '@/lib/numbers'
 import type { Seed } from '@/lib/seeds'
 import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
 import { useVariants, VariantsField } from '@/components/Variants'
+import { percent, standing } from '@/lib/stage'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useStationChoice } from '@/components/ModelPart'
@@ -811,7 +812,7 @@ export function VideoStation() {
           <span>{jobLine(now, jobs)}</span>
           {now.state === 'running' && (
             <>
-              <span aria-hidden className="text-muted-foreground">{now.progress > 0 ? `${Math.round(now.progress * 100)}%` : t('getting ready')}</span>
+              <span aria-hidden className="text-muted-foreground">{[standing(now).doing, percent(standing(now).share)].filter(Boolean).join(' · ')}</span>
               <JobBar job={now} className="min-w-0 max-w-60 flex-1" />
             </>
           )}
@@ -1050,6 +1051,13 @@ export function VideoStation() {
   const carried = family.firstFrame && after ? allFilms.find((one) => one.id === after || one.finished === after) : undefined
   const wantsPicture = !!family.pictureNeeded && !first && !last && !carried
   const talking = family.talk && !!form.voice
+  // Why nothing can be made yet, the first of it.
+  const why = wantsPicture ? t('This model makes a video from a picture: choose a first or a last frame.')
+    : family.motion && !form.motion ? t('Choose a video to copy the motion from.')
+    : family.motion && !first && !carried ? t('Choose a picture to animate. Its character follows the video\'s motion.')
+    : family.voiceNeeded && !talking ? t('Choose a voice: the picture moves to it.')
+    : talking && !first && !carried ? t('Choose the picture that speaks.')
+    : !form.prompt.trim() ? t('Write what the video should show.') : ''
   const twoTalking = talking && !!family.talkTwo && !!form.voice2
   // A film that follows another one (Wan VACE), in a way there is here.
   const ways = family.follow ?? []
@@ -1264,11 +1272,10 @@ export function VideoStation() {
         )}
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        {wantsPicture && <p className="text-xs text-muted-foreground">{t('This model makes a video from a picture: choose a first or a last frame.')}</p>}
         <VariantsField value={count} onChange={setCount} most={video.most} className="justify-between" />
-        <Button onClick={() => void make()} disabled={!form.prompt.trim() || wantsPicture || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried) || (!!family.voiceNeeded && !talking)}>
+        <ReasonButton onClick={() => void make()} reason={why}>
           {t('Generate {0} {0|video|videos}', count)}
-        </Button>
+        </ReasonButton>
         </div>
       </aside>
       {shown(stage)}

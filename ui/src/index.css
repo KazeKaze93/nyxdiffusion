@@ -23,7 +23,8 @@
     /* ---- Text ---- */
     --muted: 220 14% 94%;
     --muted-foreground: 220 12% 33%;      /* labels, hints: 7.9:1 on card */
-    --faint: 220 8% 58%;                  /* NEW: disabled text, placeholders, decoration: 3.2:1, never for reading */
+    --faint: 220 8% 58%;                  /* NEW: disabled text, decoration: 3.2:1, never for reading */
+    --placeholder: 220 8% 43%;            /* the hint in an empty field: 4.6:1 on sunken, 5.4:1 on card */
 
     /* ---- Interactive fills ---- */
     --secondary: 220 14% 92%;
@@ -153,6 +154,7 @@
     --muted: 224 11% 14%;
     --muted-foreground: 222 10% 69%;      /* 7.7:1 on card */
     --faint: 222 8% 52%;                  /* 4.5:1 on card */
+    --placeholder: 222 8% 55%;            /* 4.5:1 on raised, 5:1 on card */
 
     --secondary: 224 11% 17%;
     --secondary-foreground: 220 16% 93%;
@@ -231,11 +233,11 @@
     @apply bg-background font-sans text-sm text-foreground antialiased;
   }
 
-  /* A hint in an empty field is never mistaken for typed text: the faint colour,
+  /* A hint in an empty field is never mistaken for typed text, and can be read: one colour of its own,
      whatever made the field. */
   input::placeholder,
   textarea::placeholder {
-    color: hsl(var(--faint));
+    color: hsl(var(--placeholder));
     opacity: 1;
   }
 
@@ -307,7 +309,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* Standing still it is the whole track, dimmed: never a share that looks measured. */
   .nx-moving {
+    width: 100%;
+    opacity: 0.4;
     animation: none;
   }
 }
@@ -377,6 +382,11 @@
 :root[data-motion='less'] .animate-spin,
 :root[data-motion='less'] .animate-pulse {
   animation: none;
+}
+:root[data-motion='none'] .nx-moving,
+:root[data-motion='less'] .nx-moving {
+  width: 100%;
+  opacity: 0.4;
 }
 
 /* A measured share done: the fill scales on a clipped track, never its width. */

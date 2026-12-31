@@ -9,7 +9,7 @@ test.describe.configure({ mode: 'serial' })
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Style packs' })
 const panel = (page: Page) => page.locator('aside')
 
-test('a hint in an empty field is faint, never the colour of typed text', async ({ page }) => {
+test('a hint in an empty field has a colour of its own, never the colour of typed text', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')
   const field = page.getByPlaceholder('Find a style by its name, its description or its tags')
@@ -18,13 +18,13 @@ test('a hint in an empty field is faint, never the colour of typed text', async 
     const home = input.ownerDocument
     const style = home.defaultView!.getComputedStyle
     const probe = home.createElement('span')
-    probe.style.color = 'hsl(var(--faint))'
+    probe.style.color = 'hsl(var(--placeholder))'
     home.body.append(probe)
-    const faint = style(probe).color
+    const own = style(probe).color
     probe.remove()
-    return { hint: style(input, '::placeholder').color, typed: style(input).color, faint }
+    return { hint: style(input, '::placeholder').color, typed: style(input).color, own }
   })
-  expect(colours.hint).toBe(colours.faint)
+  expect(colours.hint).toBe(colours.own)
   expect(colours.hint).not.toBe(colours.typed)
 })
 

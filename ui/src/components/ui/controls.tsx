@@ -115,7 +115,7 @@ export function Input({ className, ...props }: React.ComponentProps<'input'>) {
   return (
     <input
       className={cn(
-        'flex h-8 w-full min-w-0 rounded-md border border-input bg-sunken px-2.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground',
+        'flex h-8 w-full min-w-0 rounded-md border border-input bg-sunken px-2.5 text-sm outline-none transition-colors placeholder:text-placeholder hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground',
         className,
       )}
       {...props}
@@ -125,7 +125,7 @@ export function Input({ className, ...props }: React.ComponentProps<'input'>) {
 
 /** The look of a many-line field, for a field that is not a Textarea (WordsField). */
 export const TEXTAREA =
-  'scroll-thin flex min-h-16 w-full resize-y rounded-md border border-input bg-sunken px-2.5 py-1.5 text-sm outline-none transition-colors placeholder:text-faint hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
+  'scroll-thin flex min-h-16 w-full resize-y rounded-md border border-input bg-sunken px-2.5 py-1.5 text-sm outline-none transition-colors placeholder:text-placeholder hover:border-foreground/40 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring aria-[invalid=true]:border-destructive aria-[invalid=true]:ring-destructive disabled:cursor-not-allowed disabled:border-input/50 disabled:bg-disabled disabled:text-disabled-foreground'
 
 export function Textarea({ className, ...props }: React.ComponentProps<'textarea'>) {
   return <textarea className={cn(TEXTAREA, className)} {...props} />

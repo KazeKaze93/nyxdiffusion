@@ -176,6 +176,20 @@ test('[UI-064] of several files added to the library one that cannot be read kee
   await expect(reading).not.toContainText('one.png')
 })
 
+test('[UI-131] a file nothing here opens is named, the others dropped with it are taken', async ({ page }) => {
+  await open(page)
+  const drop = (names: [string, string][]) => page.evaluate(([bytes, files]) => {
+    const data = new DataTransfer()
+    for (const [name, type] of files as [string, string][]) data.items.add(new File([Uint8Array.from(atob(bytes as string), (one) => one.charCodeAt(0))], name, { type }))
+    for (const kind of ['dragenter', 'dragover', 'drop']) document.querySelector('main')!.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data }))
+  }, [PNG, names] as const)
+  await drop([['holiday.vob', '']])
+  await expect(page.getByRole('alert').filter({ hasText: 'Not opened: holiday.vob.' }).first()).toBeVisible()
+  await drop([['notes.docx', ''], ['one.png', 'image/png']])
+  await expect(page.getByRole('alert').filter({ hasText: 'Not opened: notes.docx.' }).first()).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'What this file says' })).toContainText('one.png')
+})
+
 test('[CN-011] words copied with a picture of them go into the prompt, ControlNet open or not', async ({ page }) => {
   await open(page)
   await goTo(page, 'Generate')

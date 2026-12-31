@@ -95,7 +95,7 @@ export function ValueChips({
           value={text}
           spellCheck={false}
           placeholder={values.length ? undefined : placeholder}
-          className="h-7 min-w-12 flex-1 bg-transparent px-1.5 text-sm outline-none placeholder:text-faint"
+          className="h-7 min-w-12 flex-1 bg-transparent px-1.5 text-sm outline-none placeholder:text-placeholder"
           onChange={(event) => (numbers && /[,;]$/.test(event.target.value) ? take(event.target.value) : setText(event.target.value))}
           onPaste={(event) => {
             const pasted = event.clipboardData.getData('text')
