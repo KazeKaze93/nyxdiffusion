@@ -259,7 +259,7 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
 Where a pass differs from ComfyUI's own nodes:
 
 - `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded. `<lora:name:0.5:1>` gives the text encoder 0.5 and the model 1; `te=0.5`, `unet=1` and `dyn=16` (only so many of its ranks) work too, and `<lyco:…>` means the same as `<lora:…>`. The name may also be the one the LoRA was trained under (`Alias from file` in A1111). A LoRA named twice is put on twice. Hypernetworks do not work.
-- A LoRA made for Anima 2B is put on the matching blocks of an Anima 2.9B model, wherever a prompt's LoRAs act; the file is not changed. Which of the two it was made for is told from its file. Where that does not say, it is used as one for 2.9B, and `Made for` in the LoRA's settings (`<lora:name:1:lbw=2B>` in the prompt) says otherwise. Weights by block and `Merge` work with SD 1.5 and SDXL only.
+- A LoRA made for Anima 2B is put on the matching blocks of an Anima 2.9B model, wherever a prompt's LoRAs act; the file is not changed. Which of the two it was made for is told from its file. Where that does not say, it is used as one for 2.9B, and `Made for` in the LoRA's settings (`<lora:name:1:lbw=2B>` in the prompt) says otherwise. Weights by block work with SD 1.5 and SDXL only.
 - A pass over an existing picture (Hires fix, the tools of Fix) runs the share of the steps that its strength is: 25 steps at strength 0.4 are 10 steps. In A1111, Forge and reForge img2img does the same, but Hires fix there runs all 25: set `Hires steps` in the settings of Hires fix to have so many here. Settings taken from a picture of theirs set it by themselves.
 - The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes.
 
@@ -575,7 +575,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 
 ## Merge
 
-- **Checkpoint merge**: `Weighted sum` or `Add difference`, with one share, a share for each part (`By blocks`) or for each block; the text encoder apart; LoRAs baked in. The new file's architecture, precision and size are said before it is written. In the model's own precision the new file draws what `Compare` shows; in another one the picture can differ.
+- **Checkpoint merge**: `Weighted sum` or `Add difference`, with one share, a share for each part (`By blocks`) or for each block; the text encoder apart; LoRAs baked in. The new file's architecture, precision and size are said before it is written. In the model's own precision the new file draws what `Compare` shows; in another one the picture can differ. Where the text encoder of SD 1.5 or SDXL is changed too, it comes close but not the same: that encoder draws in fp32 and is saved in the file's precision.
 - **Bake LoRA**: a new checkpoint with the LoRAs merged in; the files they come from stay as they are. It works with an Anima model too, 2B or 2.9B, kept in bf16, fp16 or fp32: a LoRA made for 2B goes to the matching blocks of 2.9B, as at generation, and only the drawing model is changed, not the text encoder.
 - **Extract LoRA**: the difference of a trained checkpoint from the one it was trained from, at a rank of 4 to 256.
 - **Comparison on one seed** makes the first model, the merge and the second side by side, or the merge at several shares, without a merged checkpoint being saved. The row is one batch.
