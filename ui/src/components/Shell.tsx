@@ -119,7 +119,7 @@ export function jobLine(job: Job, jobs?: Job[]) {
     }
   }
   if (job.kind === 'go_on' && job.state === 'paused') return t('Half-way pictures: paused at {0} of {1} · go on after the rest', job.done, job.total)
-  const waits = jobs?.some((entry) => entry.kind === 'card_pictures' && entry.state === 'paused') ? t(' · the style previews wait') : ''
+  const waits = jobs?.some((entry) => entry.kind === 'card_pictures' && entry.state === 'paused') ? t(' · style previews paused') : ''
   if (waits) return `${job.label || wordOf(job)}${job.label ? ':' : ''} ${t('{0} of {1}', placeIn(job), job.total)}${waits}`
   if (job.label) return t('{0}: {1} of {2}', job.label, placeIn(job), job.total)
   return `${wordOf(job)} ${t('{0} of {1}', placeIn(job), job.total)}${job.tiles ? t(' · in tiles') : ''}`
@@ -439,7 +439,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
     ? ''
     : reasons.length === 1
       ? t('{0} of the {1} picked {0|has|have} {2}: Hires fix goes without tiles there.', plain.length, going.length, reasons[0])
-      : t('Hires fix of {0} of the {1} picked goes without tiles: {2}.', plain.length, going.length, reasons.join(', '))
+      : t('Hires fix runs without tiles for {0} of the {1} picked: {2}.', plain.length, going.length, reasons.join(', '))
   const lost = finish.tiles && !only ? going.filter((picture) => (picture.params.refs ?? []).some((pick) => pick.kind === 'character' || pick.kind === 'face')).length : 0
   const untried = going.filter((picture) => defaults?.[picture.params.model ?? '']?.family === 'other').length
   const details = detailsOn(finish, detail)
@@ -623,7 +623,7 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
                 <label htmlFor="finish-pose" className="min-w-0 text-sm">
                   <span className="font-medium">{t('Keep the pose')}</span>
                   <span className="block text-xs leading-snug text-muted-foreground">
-                    {t('A picture made with a Pose reference or a pose ControlNet is redrawn with that pose followed again. Slower.')}</span>
+                    {t('Hires fix follows the pose reference or pose ControlNet the picture was made with. Slower.')}</span>
                 </label>
                 <Switch id="finish-pose" className="mt-0.5" disabled={only} checked={!!finish.pose} onCheckedChange={(checked) => setFinish({ pose: checked })} />
               </div>
@@ -1103,13 +1103,13 @@ function TrayClear({ tray }: { tray: Picture[] }) {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content side="top" align="start" sideOffset={6} collisionPadding={8} className="z-50 flex w-72 flex-col rounded-panel border bg-popover p-1 shadow-elevation-3 outline-none">
-          {drafts.length > 0 && further.length > 0 && row(t('Take the drafts off'), drafts)}
-          {drafts.length > 0 && further.length > 0 && row(t('Take all but the drafts off'), further)}
-          {row(drafts.length === tray.length ? t('Take the drafts off') : t('Take everything off'), tray)}
+          {drafts.length > 0 && further.length > 0 && row(t('Remove drafts from tray'), drafts)}
+          {drafts.length > 0 && further.length > 0 && row(t('Remove all but drafts from tray'), further)}
+          {row(drafts.length === tray.length ? t('Remove drafts from tray') : t('Remove all from tray'), tray)}
           {/* What becomes of the files, by the rule of Settings, Storage. */}
           {keep > 0 && drafts.length > 0 && (
             <p className="px-2 pb-1.5 pt-1 text-xs leading-snug text-muted-foreground">
-              {t('The files stay. Drafts outside the {0} newest batches are deleted with the next generation, as any that is not picked.', keep)}</p>
+              {t('No files are deleted now. The next batch deletes unpicked drafts older than the {0} newest batches.', keep)}</p>
           )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

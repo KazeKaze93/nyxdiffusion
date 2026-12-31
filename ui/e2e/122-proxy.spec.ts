@@ -71,7 +71,7 @@ test('[NET-007] a proxy is set by hand, checked, and its password is never shown
   await section(page).getByLabel('Name, if it asks for one').fill('me')
   await section(page).getByLabel('Password').fill('wrong-one')
   await save.click()
-  await expect(section(page).getByLabel('Password')).toHaveAttribute('placeholder', 'A password is kept')
+  await expect(section(page).getByLabel('Password')).toHaveAttribute('placeholder', 'Password saved')
   await expect(section(page).getByLabel('Password')).toHaveValue('')
   await check.click()
   await expect(section(page).getByRole('alert')).toHaveText(`The proxy ${place} did not take the name and the password, so Hugging Face cannot be reached.`)
@@ -103,7 +103,7 @@ test('[NET-007] what the system says is told, and a check that went well says so
   await expect(section(page).getByRole('status')).toHaveText('Hugging Face answers.')
   for (const [next, words] of [
     [{ address: 'socks5://a.example:1', from: 'environment', script: false }, 'Set in the environment variables: socks5://a.example:1'],
-    [{ address: '', from: '', script: true }, 'Windows finds its proxy by a setup script'],
+    [{ address: '', from: '', script: true }, 'Windows gets its proxy from a setup script'],
     [{ address: '', from: '', script: false }, 'The system has no proxy set'],
   ] as const) {
     system = next as typeof system

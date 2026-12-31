@@ -989,7 +989,7 @@ test('[LETTER-057] a comic the Recycle Bin does not take is asked about, and say
   })
   const asks = page.getByRole('alertdialog', { name: 'Delete “Heavy” for good?' })
   await whole(page, 'Heavy', 'Delete')
-  await expect(asks).toContainText('The Recycle Bin does not take it')
+  await expect(asks).toContainText('The Recycle Bin cannot take it')
   await expect(asks.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(asks).toHaveCount(0)

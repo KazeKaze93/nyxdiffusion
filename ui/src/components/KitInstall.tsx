@@ -207,11 +207,11 @@ function KitCare({ kit }: { kit: Kit }) {
       {asking ? (
         <div role="group" aria-label={t('Delete the files of {0}?', kit.name)} className="flex flex-col gap-2">
           <p className="font-medium">
-            {asking === 'forever' ? t('Delete for good, {0}:', shortSize(going.reduce((sum, file) => sum + file.size, 0))) : t('To the Recycle Bin, {0}:', shortSize(going.reduce((sum, file) => sum + file.size, 0)))}
+            {asking === 'forever' ? t('Delete these files for good ({0})?', shortSize(going.reduce((sum, file) => sum + file.size, 0))) : t('Move these files to the Recycle Bin ({0})?', shortSize(going.reduce((sum, file) => sum + file.size, 0)))}
           </p>
           <ul className="flex flex-col gap-0.5">{going.map((file) => <li key={file.path} className="break-all">{file.path}</li>)}</ul>
-          {asking === 'forever' && <p>{t('The Recycle Bin does not take {0|this file|these files} here. What is deleted now cannot be brought back.', going.length)}</p>}
-          {going.some((file) => file.shared) && <p className="text-warning">{t('Some of it lies outside the folder of NyxDiffusion: other programs may be using the same files and will lose them too.')}</p>}
+          {asking === 'forever' && <p>{t('{0|This file|These files} cannot go to the Recycle Bin. What is deleted now cannot be brought back.', going.length)}</p>}
+          {going.some((file) => file.shared) && <p className="text-warning">{t('Some files are outside the NyxDiffusion folder. Deleting them also removes them from any other program that uses them.')}</p>}
           {staying.length > 0 && (
             <>
               <p className="text-muted-foreground">{t('Stays:')}</p>

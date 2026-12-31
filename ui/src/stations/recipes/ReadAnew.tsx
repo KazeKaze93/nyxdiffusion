@@ -88,7 +88,7 @@ export function ReadAnew({ ids, onClose }: { ids?: string[]; onClose: () => void
     if (!wrote.current || !told || !['done', 'stopped', 'failed'].includes(state)) return
     wrote.current = false
     const { run, changed, total } = told
-    const notice = state === 'done' ? t('The data of {0} {0|picture|pictures} was read anew.', changed) : t('Stopped: the data of {0} of {1} pictures was read anew, the rest stay as they were.', changed, total)
+    const notice = state === 'done' ? t('The metadata of {0} {0|picture|pictures} was reread.', changed) : t('Stopped: the metadata of {0} of {1} pictures was reread, the rest stay as they were.', changed, total)
     useStore.setState({ error: state === 'failed' ? told.error : '', notice: changed ? notice : '', noticeUndo: changed ? { notice, run: () => void back(run).catch(fail) } : null })
     if (changed) void shownAnew().catch(fail)
     onClose()
@@ -124,7 +124,7 @@ export function ReadAnew({ ids, onClose }: { ids?: string[]; onClose: () => void
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[hsl(var(--canvas)/0.7)]" />
         <Dialog.Content aria-describedby={undefined} data-keeps-panels
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-lg border bg-card p-4 text-sm shadow-lg outline-none">
-          <Dialog.Title className="text-md font-bold">{ids ? t('Read the data of the selected pictures anew') : t('Read the data of all imported pictures anew')}</Dialog.Title>
+          <Dialog.Title className="text-md font-bold">{ids ? t('Reread the metadata of the selected pictures') : t('Reread the metadata of all imported pictures')}</Dialog.Title>
           {error || state === 'failed' ? (
             <p role="alert" className="text-destructive">{error || told?.error}</p>
           ) : !ready ? (
@@ -132,7 +132,7 @@ export function ReadAnew({ ids, onClose }: { ids?: string[]; onClose: () => void
               <p role="status" className="tabular-nums text-muted-foreground">
                 {state === 'writing' ? t('Changed {0} of {1}', told!.done, told!.total) : told?.total ? t('Looked through {0} of {1}', told.done, told.total) : t('Looking…')}
               </p>
-              <div role="progressbar" aria-label={t('Reading the data anew')} aria-valuemin={0} aria-valuemax={told?.total || 1} aria-valuenow={told?.done ?? 0} className="h-1.5 overflow-hidden rounded bg-muted">
+              <div role="progressbar" aria-label={t('Rereading the metadata')} aria-valuemin={0} aria-valuemax={told?.total || 1} aria-valuenow={told?.done ?? 0} className="h-1.5 overflow-hidden rounded bg-muted">
                 <div className="h-full bg-chosen" style={{ width: `${told?.total ? (100 * told.done) / told.total : 0}%` }} />
               </div>
             </div>
@@ -160,7 +160,7 @@ export function ReadAnew({ ids, onClose }: { ids?: string[]; onClose: () => void
               )}
               {!ids && told!.former > 0 && (
                 <div className="flex items-center justify-between gap-3 border-t pt-3 text-xs">
-                  <span>{t('{0} {0|picture was|pictures were} read anew before.', told!.former)}</span>
+                  <span>{t('{0} {0|picture was|pictures were} reread before.', told!.former)}</span>
                   <Button variant="outline" size="sm" disabled={asking} onClick={() => { setAsking(true); void back('').catch(fail).finally(onClose) }}>{t('Bring back the former data')}</Button>
                 </div>
               )}

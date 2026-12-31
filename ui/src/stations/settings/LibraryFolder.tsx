@@ -166,7 +166,7 @@ export function LibraryFolder() {
           <p className="tabular-nums">{t('{0} {0|file|files}', old.files)} · {fileSize(old.bytes)}</p>
           <p className="rounded-md bg-secondary px-2 py-1.5 text-xs [overflow-wrap:anywhere]">{old.folder}</p>
           <p>{t('The library in use stays as it is. Only the files that were copied go; what was added or changed in the old folder since then stays.')}</p>
-          <p>{t('The files go to the Recycle Bin. What does not fit there is deleted for good.')}</p>
+          <p>{t('The files go to the Recycle Bin. Any that do not fit are deleted for good.')}</p>
         </Ask>
       )}
     </section>

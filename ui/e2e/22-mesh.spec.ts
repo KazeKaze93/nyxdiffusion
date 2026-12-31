@@ -108,8 +108,8 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   const finer = form.getByRole('combobox', { name: 'Finer shape' })
   await expect(finer).toHaveText('Off')
   await finer.click()
-  await expect(page.getByRole('option')).toHaveText(['Off', 'A little', 'More'])
-  await page.getByRole('option', { name: 'More' }).click()
+  await expect(page.getByRole('option')).toHaveText(['Off', 'Low (512)', 'Medium (1024)'])
+  await page.getByRole('option', { name: 'Medium (1024)' }).click()
   await form.getByRole('button', { name: 'Variants: more' }).click()
   // Models of the tests before this one stay in the list.
   const before = await page.locator('[data-shape]').count()

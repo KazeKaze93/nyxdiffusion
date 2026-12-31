@@ -282,7 +282,7 @@
           : T('No NVIDIA graphics card was found.')
       }
       if (processor) {
-        hint += ' ' + T('Pictures will be made on the processor: that takes minutes for each one. SD 1.5 models are the quickest.')
+        hint += ' ' + T('Generating on the CPU can take several minutes per picture. SD 1.5 models are the quickest.')
       } else if (info.small) {
         hint = T('The {0} has {1} GB of its own memory: pictures come slowly, and large models may not fit.')
           .replace('{0}', info.cards).replace('{1}', String(info.small))
@@ -593,12 +593,12 @@
     $('proxy-address').value = kept.address
     $('proxy-name').value = kept.name
     $('proxy-password').value = ''
-    $('proxy-password').placeholder = kept.password ? T('A password is kept') : kept.lost && kept.name ? T('Type the password in again') : ''
+    $('proxy-password').placeholder = kept.password ? T('Password saved') : kept.lost && kept.name ? T('Type the password in again') : ''
     passwordTyped = false
     $('proxy-system').textContent = system.address
       ? (system.from === 'windows' ? T('Set in Windows: {0}') : T('Set in the environment variables: {0}')).replace('{0}', system.address)
       : system.script
-        ? T('Windows finds its proxy by a setup script, which is not read here. If downloads fail, write the address under “Own address”.')
+        ? T('Windows gets its proxy from a setup script (PAC), which NyxDiffusion does not read. If downloads fail, enter the address under “Own address”.')
         : T('The system has no proxy set: downloads go straight.')
     drawProxyMode()
     $('proxy').hidden = false

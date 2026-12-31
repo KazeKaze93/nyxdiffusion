@@ -166,7 +166,7 @@ test('[UI-064] of several files added to the library one that cannot be read kee
     for (const name of ['one.png', 'two.png', 'three.png']) data.items.add(new File([Uint8Array.from(atob(bytes), (one) => one.charCodeAt(0))], name, { type: 'image/png' }))
     for (const kind of ['dragenter', 'dragover', 'drop']) document.querySelector('main')!.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data }))
   }, PNG)
-  const reading = page.getByRole('dialog', { name: 'What this file says' })
+  const reading = page.getByRole('dialog', { name: 'File details' })
   await reading.getByRole('button', { name: /^Add all/ }).click()
   await expect(page.getByRole('alert').filter({ hasText: 'two.png' }).first()).toBeVisible()
   await expect.poll(async () => (await sheets(request))[0].id).not.toBe(before)
@@ -187,7 +187,7 @@ test('[UI-131] a file nothing here opens is named, the others dropped with it ar
   await expect(page.getByRole('alert').filter({ hasText: 'Not opened: holiday.vob.' }).first()).toBeVisible()
   await drop([['notes.docx', ''], ['one.png', 'image/png']])
   await expect(page.getByRole('alert').filter({ hasText: 'Not opened: notes.docx.' }).first()).toBeVisible()
-  await expect(page.getByRole('dialog', { name: 'What this file says' })).toContainText('one.png')
+  await expect(page.getByRole('dialog', { name: 'File details' })).toContainText('one.png')
 })
 
 test('[CN-011] words copied with a picture of them go into the prompt, ControlNet open or not', async ({ page }) => {
@@ -327,8 +327,8 @@ test('[LIB-014] pictures added take no place among the kept batches, and the one
     data.items.add(new File([Uint8Array.from(atob(bytes), (one) => one.charCodeAt(0))], 'barn.png', { type: 'image/png' }))
     for (const kind of ['dragenter', 'dragover', 'drop']) document.querySelector('main')!.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data }))
   }, file.toString('base64'))
-  await page.getByRole('dialog', { name: 'What this file says' }).getByRole('button', { name: 'Add it to the library' }).click()
-  await expect(notice(page)).toContainText('Sampler or schedule not available here, kept as written: Own Thing.')
+  await page.getByRole('dialog', { name: 'File details' }).getByRole('button', { name: 'Add it to the library' }).click()
+  await expect(notice(page)).toContainText('Sampler or schedule type not available here. Its name is kept as written: Own Thing.')
   await expect.poll(async () => (await sheets(request))[0].taken).toBe(true)
   const after = await here()
   expect(after.map((sheet) => sheet.id)).toEqual(before.map((sheet) => sheet.id))

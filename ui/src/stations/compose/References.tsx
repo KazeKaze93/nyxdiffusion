@@ -153,8 +153,8 @@ export function ReferenceGrid() {
           {family
             ? family === 'krea2'
               ? t('Krea 2 follows a reference image by a small model of its own. Download one below.')
-              : t('This model cannot follow reference images. SDXL, SD 1.5, Anima, FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1, Ideogram 4.6 and Krea 2 can. They can be kept here for those.')
-            : t('This engine cannot follow reference images: it has no ControlNet. They can be kept, but not used.')}</p>
+              : t('This model cannot use reference images. You can keep them here and switch to one that can: SDXL, SD 1.5, Anima, FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1, Ideogram 4.6 or Krea 2.')
+            : t('This engine has no ControlNet, so it cannot use reference images. You can still keep them here.')}</p>
       )}
       {family === 'krea2' && <div className="mb-3 flex flex-col gap-2"><KitOffer id="krea-look" /><KitOffer id="krea-pose" /></div>}
       {goingOn && <p className="mb-3 text-xs text-muted-foreground">{GOING_ON}</p>}

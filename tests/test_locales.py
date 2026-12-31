@@ -135,7 +135,7 @@ class BuiltInTest(unittest.TestCase):
             "Key": ("stations/audio/",), "Split": ("components/Viewer.tsx",), "Shape": ("stations/extend/", "stations/video/"),
             "To": ("components/DraftPost.tsx",), "Step": ("components/Shell.tsx", "stations/warp/"), "Caption": ("stations/letter/",),
             "Style": ("stations/compose/", "stations/instruct/", "stations/recipes/contents.ts"), "Voice": ("stations/video/",),
-            "Large": ("components/Sheet.tsx", "stations/compare/"), "Lines": ("lib/controls.ts",), "Next": ("stations/compose/",),
+            "Large": ("components/Sheet.tsx", "stations/compare/"), "Next": ("stations/compose/",),
             "Less": (), "Reading": (), "mask": ("stations/text/",),
         }
         source = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "src")

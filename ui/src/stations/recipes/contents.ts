@@ -25,7 +25,7 @@ export function contents(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'> & {
     const text = said.filter(Boolean).join(' · ')
     if (text) found.push({ part, label, text })
   }
-  add('prompt', t('Prompt, negative and LoRAs'), [request.prompt, request.negative && t('negative: {0}', request.negative), ...(request.loras ?? []).map((chip) => chip.name)])
+  add('prompt', t('Prompts and LoRAs'), [request.prompt, request.negative && t('negative: {0}', request.negative), ...(request.loras ?? []).map((chip) => chip.name)])
   add('styles', t('Styles ({0})', request.cards.length), request.cards.map((card) => card.title || card.name))
   add('model', t('Checkpoint'), [request.model && modelFile(request.model), request.mix?.model && t('with {0} mixed in', modelFile(request.mix.model)), request.switch?.model && t('then {0}', modelFile(request.switch.model))])
   add('settings', t('Generation settings'), [

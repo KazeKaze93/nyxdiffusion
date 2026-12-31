@@ -22,7 +22,7 @@ test('[UI-012] the tray is cleared of its drafts or whole, with Undo; the files 
   const items = page.locator('footer, [data-tray]').getByRole('button', { name: 'Clear the tray' }).or(page.getByRole('button', { name: 'Clear the tray' })).first()
   await items.click()
   const menu = page.getByRole('menu')
-  await expect(menu).toContainText('The files stay.')
+  await expect(menu).toContainText('No files are deleted now.')
   await menu.getByRole('menuitem').last().click()
   await expect(page.getByRole('button', { name: 'Clear the tray' })).toHaveCount(0)
   const picked = async () => (await sheets(request))[0].pictures.filter((one: { picked?: boolean }) => one.picked).length
@@ -195,7 +195,7 @@ test('[STORAGE-004] fewer drafts kept is asked about, more is not; sizes and the
   await expect(page.locator('main')).not.toContainText('NaN')
   await page.getByText('The 12 newest batches').click()
   const asks = page.getByRole('alertdialog', { name: 'Delete older drafts?' })
-  await expect(asks).toContainText('7 drafts (7 MB) will be deleted from the disk for good')
+  await expect(asks).toContainText('will delete 7 drafts (7 MB) from the disk for good')
   await asks.getByRole('button', { name: 'Cancel' }).click()
   expect(sent).toEqual([])
   await page.getByText('Every batch', { exact: true }).click()

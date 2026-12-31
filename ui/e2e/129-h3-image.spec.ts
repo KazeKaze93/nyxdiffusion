@@ -49,7 +49,7 @@ test('[MODEL-157] a LoRA of the video model MiniMax H3 stands under what may wor
   const tile = (name: string) => page.locator('main').getByRole('button', { name, exact: true })
   await expect(tile('knight_girl')).toBeVisible()
   await expect(tile('pony_look')).toHaveCount(0)
-  await page.getByRole('button', { name: /^Of another family, .*\(1\)/ }).click()
+  await page.getByRole('button', { name: /^Another model family, .*\(1\)/ }).click()
   await expect(tile('pony_look')).toBeVisible()
 })
 

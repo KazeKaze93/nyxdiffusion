@@ -1098,7 +1098,7 @@ export function Viewer() {
                         void putTags({ id })
                       }}
                     >
-                      {t('Take its tags')}</button>
+                      {t('Add its tags to the prompt')}</button>
                   )}
                   {captioner && (
                     <button
@@ -1111,7 +1111,7 @@ export function Viewer() {
                         void putDescription({ id })
                       }}
                     >
-                      {t('Take its description')}</button>
+                      {t('Add its description to the prompt')}</button>
                   )}
                 </>
               )}
@@ -1274,7 +1274,7 @@ export function Viewer() {
               <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
                 {seed && t('seed {0}', seed)}
                 {took && ` · ${took}`}
-                {finished ? of && ` · ${size?.width} × ${size?.height}` : t(' · the keys act on this one')}
+                {finished ? of && ` · ${size?.width} × ${size?.height}` : t(' · shortcuts apply to this one')}
               </span>
               {/* Its state is the first of the actions: no second chip saying it. */}
               {actions}

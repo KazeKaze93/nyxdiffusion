@@ -481,7 +481,7 @@ class PassTest(unittest.TestCase):
 
             host._sample = short
             self.assertEqual(host.finish(image, {"_references": [look]}, how)[0], ["picture"])
-            self.assertIn("not enough memory", how["look_not"])
+            self.assertIn("Not enough VRAM", how["look_not"])
             # Anima's adapter is in the loaded model itself: taken out, whatever happens.
             host, done = self.finishing("anima"), []
             host._like_anima = lambda model, looks, again=False: done.append("on" if again else "from its start") or model

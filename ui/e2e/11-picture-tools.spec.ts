@@ -167,7 +167,7 @@ test('No tagger: no words target, the line under the words, the drop is read, th
     field.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.moved }))
   })()`)
   // A dropped picture is read first: nothing is added until a choice is made.
-  const reading = page.getByRole('dialog', { name: 'What this file says' })
+  const reading = page.getByRole('dialog', { name: 'File details' })
   await expect(reading.getByText(/^(A1111 family|NyxDiffusion)/).first()).toBeVisible()
   expect((await sheets(request)).filter((sheet) => !before.includes(sheet.id))).toHaveLength(0)
   await reading.getByRole('button', { name: 'Add it to the library' }).click()

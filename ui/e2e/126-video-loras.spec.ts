@@ -90,7 +90,7 @@ test('[VIDEO-097] a LoRA is chosen as for pictures, sent, kept with the video an
 
   // In full: the same LoRA.
   const finishing = page.waitForResponse((answer) => answer.url().endsWith('/video/finish'))
-  await chosen(page).getByRole('button', { name: 'Make in full', exact: true }).click()
+  await chosen(page).getByRole('button', { name: 'Regenerate with all steps', exact: true }).click()
   expect((await finishing).ok()).toBe(true)
   await settled(request)
 

@@ -63,7 +63,7 @@ function axisProblem(form: AxisForm, options: Options, family: string, kinds: st
   if (kind === 'sampler' || kind === 'scheduler') return values.map((value) => settingProblem(kind, value, options, kinds)).find(Boolean) ?? ''
   if (kind === 'model') return values.filter((value) => !options.models.includes(value)).map((value) => t('“{0}” is not here.', value))[0] ?? ''
   if (form.kind === 'lora_blocks') return values.map((value) => blocksProblem(value, presetsOf(options))).find(Boolean) ?? ''
-  if (form.kind === 'replace' && values.length === 1) return t('Prompt S/R: say what takes its place.')
+  if (form.kind === 'replace' && values.length === 1) return t('Prompt S/R: enter the replacement text.')
   if (['cfg', 'guidance', 'steps', 'seed', 'lora'].includes(form.kind)) {
     const limits = form.kind === 'lora' ? LORA_WEIGHTS : (options.limits[form.kind] as [number, number] | undefined)
     return values.map((value) => numberProblem(value, limits, [], form.kind === 'steps' || form.kind === 'seed')).find(Boolean) ?? ''

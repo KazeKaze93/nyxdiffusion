@@ -229,7 +229,7 @@ const NOTED = [
 ]
 const STATES: [string, Record<string, unknown>, string, string[]][] = [
   ['work', {}, 'Watching', ['46%', 'portrait_024.png']],
-  ['held', { now: null, held: true }, 'Watching', ['Your own job is running. The folder goes on after it.']],
+  ['held', { now: null, held: true }, 'Watching', ['Your own job is running. The folder resumes when it ends.']],
   ['engine', { now: null, held: true, engine: false }, 'Watching', ['Waiting for the engine.']],
   ['pausing', { state: 'pausing' }, 'Pausing', ['This picture will be finished.']],
   ['restart', { state: 'paused', why: 'restart', now: null }, 'Paused', ['NyxDiffusion was started again. Go on with the folder?']],

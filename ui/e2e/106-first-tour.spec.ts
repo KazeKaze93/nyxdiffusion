@@ -167,7 +167,7 @@ test('one who has pictures is offered nothing, but can go through it from Settin
   await expect(hint(page, 'generate')).toBeVisible()
   await prompt(page).fill('')
   await expect(hint(page, 'prompt')).toBeVisible()
-  await hint(page).getByRole('button', { name: 'Exit' }).click()
+  await hint(page).getByRole('button', { name: 'End tour' }).click()
   await expect(hint(page)).toHaveCount(0)
   await expect(page.locator('[data-toured]')).toHaveCount(0)
 })
@@ -191,7 +191,7 @@ test('[FIRST-004] no model: a quiet button under the way to one, then the model,
   await quiet.click()
   await expect(hint(page, 'model')).toContainText('1 of 4')
   // [FIRST-004] As many as there are.
-  await expect(hint(page, 'model')).toContainText('There are 5 to start with.')
+  await expect(hint(page, 'model')).toContainText('to see 5 models to start with.')
   await clear(page)
   // Back is the offer again.
   await hint(page).getByRole('button', { name: 'Back' }).click()

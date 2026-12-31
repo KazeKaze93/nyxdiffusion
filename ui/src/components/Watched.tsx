@@ -58,7 +58,7 @@ function message(told: WatchTold): { title?: string; text: string; bad?: boolean
   if (told.state === 'pausing') return { text: t('This picture will be finished. The next one will not be started.') }
   if (told.state === 'paused')
     return { text: told.why === 'restart' ? t('NyxDiffusion was started again. Go on with the folder?') : told.why === 'cancelled' ? t('The picture was stopped half-way. It is waiting again.') : t('No new pictures are started.') }
-  if (told.held) return { text: told.engine ? t('Your own job is running. The folder goes on after it.') : t('Waiting for the engine.') }
+  if (told.held) return { text: told.engine ? t('Your own job is running. The folder resumes when it ends.') : t('Waiting for the engine.') }
   if (!told.now && !told.waiting) return { text: t('Waiting for new pictures.') }
   return null
 }
