@@ -94,7 +94,7 @@ class PaintedPlaceTest(unittest.TestCase):
         picture = np.full((300, 300, 3), 120, np.uint8)
         for part in ({"models": [{"kind": "hand", "line": line}]}, {"bones": [{"points": [[150, 250], [150, 120]], "width": 20}]}):
             first = job.build(picture, dict(part, mask=mask, paint="mend")).plan()[0]
-            self.assertEqual((first.role, first.strength), ("background", job.LEVELS["behind"]))
+            self.assertEqual((first.role, first.strength), ("whole", job.LEVELS["behind"]), "one picture: the part and what is behind it")
         self.assertGreater(job.LEVELS["behind"], job.LEVELS["erased"])
 
     def test_a_drawn_hand_gets_the_skin_and_the_run_a_background_with_texture(self):

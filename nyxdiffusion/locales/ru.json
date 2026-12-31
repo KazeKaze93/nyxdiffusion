@@ -1609,7 +1609,7 @@
   "LoRAs are matched by it. Only SDXL models have one.": "По ней подбираются LoRA. Бывает только у SDXL.",
   "LoRAs baked in": "Вшитые LoRA",
   "Low changes small things (hands, folds); high makes a new picture of the same idea.": "Низкая меняет мелочи (руки, складки); высокая делает новую картинку на ту же тему.",
-  "Low keeps the count and place you drew; high lets the model redraw more.": "Низкая сила сохраняет заданные количество и положение деталей; высокая позволяет модели изменить больше.",
+  "Used where nothing is painted over. Low keeps the count and place you drew; high lets the model redraw more.": "Действует там, где ничего не закрашено. Меньше: сохраняются число и место нарисованных пальцев. Больше: модель перерисовывает сильнее.",
   "Low keeps the drawn eye's shape and gaze.": "Низкая сохраняет форму и взгляд нарисованного глаза.",
   "Lower colour": "Нижний цвет",
   "Lower for a hint of its palette.": "Уменьшите значение, чтобы слегка передать оттенки её палитры.",
@@ -2726,7 +2726,7 @@
   "Use this pose": "Взять эту позу",
   "used {0} · picked {1}": "использовано: {0} · выбрано: {1}",
   "Used lately": "Недавнее",
-  "used when something is erased": "используется, когда что-то стёрто",
+  "used when an area is painted over": "нужно, когда область закрашена",
   "Uses up to four past steps, one model call each: as fast as Euler, settles in 20 to 30 steps.": "Использует до четырёх предыдущих шагов, один вызов модели на шаг. Работает так же быстро, как Euler, сходится за 20–30 шагов.",
   "Value": "Значение",
   "Variant {0}": "Вариант {0}",
@@ -3979,7 +3979,7 @@
   "Weight and trigger words": "Вес и триггеры",
   "This brightness and darker tones become black.": "Всё с такой или меньшей яркостью становится чёрным.",
   "This brightness and lighter tones become white.": "Всё с такой или большей яркостью становится белым.",
-  "Describe only what is behind the erased area: sky, a wall, a sleeve, especially for a large area. Empty: a plain background prompt. Hands, people and bare skin are excluded either way.": "Опишите содержимое за стёртой областью: небо, стену, рукав. Особенно важно для большой области. При пустом поле применяется обычный промпт фона. Руки, люди и открытая кожа исключаются в любом случае.",
+  "Describe only what is behind the drawn part or the erased area: sky, a wall, a sleeve, especially for a large area. When only erasing, hands, people and bare skin are excluded.": "Опишите только то, что находится за нарисованной частью или стёртой областью: небо, стена, рукав, особенно для большой области. Если вы только стираете, руки, люди и открытая кожа исключаются.",
   "What the second model learned beyond the third, added to the first": "То, чему второй научился сверх третьего, добавляется к первому",
   "What the speaker outside the panel says": "Что говорит персонаж за кадром",
   "When the smaller detector misses lines.": "Когда лёгкий пропускает строки.",
@@ -7349,7 +7349,8 @@
   "Take the 3D hand": "Взять 3D-кисть",
   "Fix it": "Исправить",
   "Erase it": "Стереть",
-  "Behind a drawn part": "Фон за фигурой",
-  "The area painted over around bones, a 3D hand or a copy. Lower leaves a flat fill. Higher paints the background anew, but may add something of its own.": "Место, закрашенное вокруг костей, 3D-кисти или копии. Ниже: останется ровная заливка. Выше: фон рисуется заново, но модель может добавить что-то своё."
+  "Paint the drawn part and what is behind it": "Нарисовать фигуру и фон за ней",
+  "Drawn over a painted area": "Нарисованное поверх закрашенного",
+  "Bones or a 3D hand over an area painted with the mask: the part and what is behind it are painted together. Lower keeps the drawn shape but may leave a blot around it. Higher paints a better background but may move the hand or add a finger.": "Кости или 3D-рука поверх области, закрашенной маской: фигура и фон за ней рисуются вместе. Меньше: форма сохраняется точнее, но вокруг может остаться пятно. Больше: фон лучше, но рука может сдвинуться или получить лишний палец."
  }
 }

@@ -26,7 +26,7 @@ import { setAnatomyCheckpoint, setAnatomyLoras, useAnatomyCheckpoint, useAnatomy
 
 const pct = (value: number) => `${Math.round(value * 100)}%`
 
-const PASS_NAMES: Record<PlannedPass['role'], string> = { background: t('Erase into the background'), mend: t('Fix what is there'), subject: t('Blend in what is drawn') }
+const PASS_NAMES: Record<PlannedPass['role'], string> = { background: t('Erase into the background'), whole: t('Paint the drawn part and what is behind it'), mend: t('Fix what is there'), subject: t('Blend in what is drawn') }
 
 /** Nothing but erasing is left to do: no words of the prompt go into it. */
 const erasesOnly = (s: ReturnType<typeof useStore.getState>) => !!s.draft?.plan.length && s.draft.plan.every((p) => p.role === 'background')
@@ -347,7 +347,7 @@ function RunSection() {
   const model = useStore((s) => s.model)
   const prompts = useStore((s) => s.prompts)
   const draft = useStore((s) => s.draft)
-  const hasBackground = draft?.plan.some((p) => p.role === 'background')
+  const hasBackground = draft?.plan.some((p) => p.role === 'background' || p.role === 'whole')
   const node = useStore((s) => s.node)
   // Set after something is marked: until then only the number of variants is in sight, below.
   const started = useStore((s) => !isEmpty(s.marks))
@@ -383,8 +383,8 @@ function RunSection() {
       </Field>
       {started && !erases && !told && !prompts.prompt.trim() && !!instead && <StandIn words={instead} />}
       <AnatomyLoras />
-      <Field label={t('Background')} hint={t('Describe only what is behind the erased area: sky, a wall, a sleeve, especially for a large area. Empty: a plain background prompt. Hands, people and bare skin are excluded either way.')}>
-        <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when something is erased')} onChange={(e) => setPrompts({ background: e.target.value })} />
+      <Field label={t('Background')} hint={t('Describe only what is behind the drawn part or the erased area: sky, a wall, a sleeve, especially for a large area. When only erasing, hands, people and bare skin are excluded.')}>
+        <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when an area is painted over')} onChange={(e) => setPrompts({ background: e.target.value })} />
       </Field>
       <Field label={t('Negative prompt')}>
         <WordsField className={TEXTAREA} value={prompts.negative} onChange={(text) => setPrompts({ negative: text })} rows={2} />
@@ -555,10 +555,10 @@ function LookSection({ only }: { only: 'draft' | 'strength' }) {
       )}
       {only === 'strength' && (
       <Section title={t('Strength')} defaultOpen={false}>
-        <SliderField label={t('Drawn fingers')} hint={t('Low keeps the count and place you drew; high lets the model redraw more.')} value={levels.drawn} min={0.1} max={0.9} step={0.05} format={pct} onChange={(drawn) => setLevels({ drawn })} />
+        <SliderField label={t('Drawn fingers')} hint={t('Used where nothing is painted over. Low keeps the count and place you drew; high lets the model redraw more.')} value={levels.drawn} min={0.1} max={0.9} step={0.05} format={pct} onChange={(drawn) => setLevels({ drawn })} />
         <SliderField label={t('Fixed place')} hint={t('Around 75% the pose is kept. Lower leaves the mistake, near 100% the model paints something else.')} value={levels.mended} min={0.1} max={1} step={0.05} format={pct} onChange={(mended) => setLevels({ mended })} />
         <SliderField label={t('Erased place')} hint={t('Higher hides more of what was erased, but the model may draw something of its own there.')} value={levels.erased} min={0.3} max={1} step={0.05} format={pct} onChange={(erased) => setLevels({ erased })} />
-        <SliderField label={t('Behind a drawn part')} hint={t('The area painted over around bones, a 3D hand or a copy. Lower leaves a flat fill. Higher paints the background anew, but may add something of its own.')} value={levels.behind} min={0.3} max={1} step={0.05} format={pct} onChange={(behind) => setLevels({ behind })} />
+        <SliderField label={t('Drawn over a painted area')} hint={t('Bones or a 3D hand over an area painted with the mask: the part and what is behind it are painted together. Lower keeps the drawn shape but may leave a blot around it. Higher paints a better background but may move the hand or add a finger.')} value={levels.behind} min={0.3} max={1} step={0.05} format={pct} onChange={(behind) => setLevels({ behind })} />
         <SliderField label={t('Separate fingers')} value={levels.split} min={0.1} max={0.9} step={0.05} format={pct} onChange={(split) => setLevels({ split })} />
         <SliderField label={t('Copy')} value={levels.copy} min={0.1} max={0.9} step={0.05} format={pct} onChange={(copy) => setLevels({ copy })} />
         <SliderField label={t('Eyes')} hint={t('Low keeps the drawn eye\'s shape and gaze.')} value={levels.eye} min={0.1} max={0.9} step={0.05} format={pct} onChange={(eye) => setLevels({ eye })} />

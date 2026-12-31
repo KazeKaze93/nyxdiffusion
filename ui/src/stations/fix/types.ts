@@ -185,7 +185,7 @@ export interface SessionInfo {
 }
 
 export interface PlannedPass {
-  role: 'background' | 'mend' | 'subject'
+  role: 'background' | 'whole' | 'mend' | 'subject'
   strength: number
   pixels: number
 }

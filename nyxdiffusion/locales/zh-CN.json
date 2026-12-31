@@ -1609,7 +1609,7 @@
   "LoRAs are matched by it. Only SDXL models have one.": "据此匹配 LoRA。仅 SDXL 模型有。",
   "LoRAs baked in": "融入的 LoRA",
   "Low changes small things (hands, folds); high makes a new picture of the same idea.": "低值改变小细节（手、褶皱）；高值会按同一构想画出新图。",
-  "Low keeps the count and place you drew; high lets the model redraw more.": "低：保留你画的数量和位置；高：让模型重画更多。",
+  "Used where nothing is painted over. Low keeps the count and place you drew; high lets the model redraw more.": "用于没有涂抹的地方。较低：保留你画的数量和位置；较高：让模型重绘更多。",
   "Low keeps the drawn eye's shape and gaze.": "低：保留所画眼睛的形状和视线。",
   "Lower colour": "下半部颜色",
   "Lower for a hint of its palette.": "调低可仅保留少量参考配色。",
@@ -2726,7 +2726,7 @@
   "Use this pose": "使用此姿势",
   "used {0} · picked {1}": "使用 {0} 次 · 挑选 {1} 次",
   "Used lately": "最近使用",
-  "used when something is erased": "擦除时使用",
+  "used when an area is painted over": "涂抹区域时使用",
   "Uses up to four past steps, one model call each: as fast as Euler, settles in 20 to 30 steps.": "最多利用前四步，每步调用一次模型：和 Euler 一样快，20 到 30 步就稳定。",
   "Value": "值",
   "Variant {0}": "变体 {0}",
@@ -3979,7 +3979,7 @@
   "Weight and trigger words": "权重和触发词",
   "This brightness and darker tones become black.": "这么暗或更暗的地方变成黑色。",
   "This brightness and lighter tones become white.": "这么亮或更亮的地方变成白色。",
-  "Describe only what is behind the erased area: sky, a wall, a sleeve, especially for a large area. Empty: a plain background prompt. Hands, people and bare skin are excluded either way.": "被擦除处后面是什么，只写这个：天空、墙、袖子。请写出来，大面积时尤其要写。留空：使用普通的背景提示词；无论如何都会排除手、人和裸露的皮肤。",
+  "Describe only what is behind the drawn part or the erased area: sky, a wall, a sleeve, especially for a large area. When only erasing, hands, people and bare skin are excluded.": "只描述所画部分或被擦除区域后面的内容：天空、墙壁、袖子，区域较大时尤其重要。仅擦除时，会排除手、人物和裸露皮肤。",
   "What the second model learned beyond the third, added to the first": "把第二个相对第三个多学到的内容加到第一个上",
   "What the speaker outside the panel says": "画外人物的台词",
   "When the smaller detector misses lines.": "轻量检测器漏掉文字行时。",
@@ -7349,7 +7349,8 @@
   "Take the 3D hand": "使用 3D 手",
   "Fix it": "修复",
   "Erase it": "擦除",
-  "Behind a drawn part": "图形后面的背景",
-  "The area painted over around bones, a 3D hand or a copy. Lower leaves a flat fill. Higher paints the background anew, but may add something of its own.": "骨骼、3D 手或副本周围被涂抹的区域。较低：保留平整的填充。较高：重新绘制背景，但模型可能会添加自己的内容。"
+  "Paint the drawn part and what is behind it": "绘制图形及其后面的背景",
+  "Drawn over a painted area": "涂抹区域上的图形",
+  "Bones or a 3D hand over an area painted with the mask: the part and what is behind it are painted together. Lower keeps the drawn shape but may leave a blot around it. Higher paints a better background but may move the hand or add a finger.": "骨骼或 3D 手位于用蒙版涂抹的区域之上：图形与其后面的背景会一起绘制。较低：更好地保留所画形状，但周围可能留下色块。较高：背景更好，但手可能移位或多出手指。"
  }
 }
