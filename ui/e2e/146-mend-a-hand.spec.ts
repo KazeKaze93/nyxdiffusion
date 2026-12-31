@@ -83,7 +83,13 @@ test('[FIX-067] Anatomy: a hand painted over is mended with the words of a hand 
   await page.getByRole('button', { name: /^Fix · 1 variant$/ }).click()
   await expect.poll(() => asked.length).toBe(2)
   expect(asked[1].model.prompt).toBe('a closed fist')
-  await page.getByRole('radio', { name: 'Erase' }).click()
+  // The way that gets the fingers right most often is offered where the hand was painted; erasing has no use for it.
+  const tools = page.getByRole('navigation', { name: 'Tools of Anatomy' })
+  await page.getByRole('button', { name: 'Take the 3D hand' }).click()
+  await expect(tools.getByRole('button', { name: '3D model' })).toHaveAttribute('aria-pressed', 'true')
+  await tools.getByRole('button', { name: 'Mask' }).click()
+  await page.getByRole('radio', { name: 'Erase it' }).click()
+  await expect(page.locator('[data-hand-model]')).toHaveCount(0)
   await page.getByRole('button', { name: /^Erase · 1 variant$/ }).click()
   await expect.poll(() => asked.length).toBe(3)
   expect(asked[2].job.paint).toBe('erase')
@@ -107,4 +113,16 @@ test('[FIX-068] Inpaint: a strength that keeps nothing of the spot makes it fit 
   for (let step = 0; step < 6; step += 1) await page.keyboard.press('ArrowLeft')
   await expect(fit).toBeChecked() // on by hand: it stays on
   await expect(warned).toHaveCount(0)
+})
+
+test('[FIX-069] Anatomy in Russian: what a painted spot is for is said by verbs, not by the names of the eraser and the station', async ({ page, request }) => {
+  await makeSheet(request, 'a woman waving in a street', 1)
+  const picture = (await sheets(request))[0].pictures[0] as unknown as { id: string }
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
+  await page.addInitScript("localStorage.setItem('nyxdiffusion.language', 'ru')")
+  await page.goto('/nyxdiffusion/ui')
+  await page.getByRole('button', { name: 'Правка', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Анатомия', exact: true }).click()
+  await expect(page.getByRole('radio', { name: 'Исправить', exact: true })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Стереть', exact: true })).toBeVisible()
 })

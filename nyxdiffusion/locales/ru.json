@@ -7344,6 +7344,10 @@
   "Its file does not say whether it was made for Anima 2B or 2.9B, so it is used as one for 2.9B. If pictures come out washed out, choose 2B in its settings.": "В файле не сказано, для Anima 2B она или для 2.9B, поэтому работает как для 2.9B. Если картинки выходят блёклыми, выберите 2B в её настройках.",
   "Made for Anima {0}. This model has another number of blocks, so it works only in part.": "Сделана для Anima {0}. В этой модели другое число блоков, поэтому она работает лишь частично.",
   "Made for": "Для какой модели",
-  "The detector {0} was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one.": "Детектор {0} не загружен: в файле есть лишнее для детектора, такой файл мог бы запустить свою программу. Возьмите другой."
+  "The detector {0} was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one.": "Детектор {0} не загружен: в файле есть лишнее для детектора, такой файл мог бы запустить свою программу. Возьмите другой.",
+  "Still the wrong number of fingers? Lay a 3D hand over it: the model then keeps to its fingers.": "Пальцев всё равно не столько, сколько нужно? Наложите 3D-кисть: модель будет держаться её пальцев.",
+  "Take the 3D hand": "Взять 3D-кисть",
+  "Fix it": "Исправить",
+  "Erase it": "Стереть"
  }
 }

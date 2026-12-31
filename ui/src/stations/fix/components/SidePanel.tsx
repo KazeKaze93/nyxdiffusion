@@ -4,13 +4,13 @@ import { Square } from 'lucide-react'
 import { ToolPanel } from '@/components/ToolPanel'
 import { Button } from '@/components/ui/button'
 import { NumberStepper, SeedField } from '@/components/ui/number'
-import { KitInstall } from '@/components/KitInstall'
+import { KitInstall, KitOffer } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
 import { Field, Input, Section, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
-import { POSES, clearMarks, copyAgain, endSlide, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTools, setUnder, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
+import { POSES, clearMarks, copyAgain, endSlide, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
@@ -20,7 +20,6 @@ import { TOOLS } from '@/stations/fix/components/Bars'
 import { arranged } from '@/lib/layout'
 import { SpotHint, StandIn } from '@/components/SpotHint'
 import { useUnder } from '@/lib/places'
-import { KitOffer } from '@/components/KitInstall'
 import { PictureLoras } from '@/components/PictureLoras'
 import { RepairCheckpoint } from '@/components/RepairCheckpoint'
 import { setAnatomyCheckpoint, setAnatomyLoras, useAnatomyCheckpoint, useAnatomyLoras } from '@/stations/fix/checkpoint'
@@ -54,8 +53,8 @@ function PaintField() {
           value={paint}
           onValueChange={setPaint}
           items={[
-            { value: 'mend', label: t('Fix') },
-            { value: 'erase', label: t('Erase') },
+            { value: 'mend', label: t('Fix it') },
+            { value: 'erase', label: t('Erase it') },
           ]}
         />
       </Field>
@@ -63,6 +62,12 @@ function PaintField() {
         <>
           <p className="text-xs text-muted-foreground">{t('What is there is painted anew by the prompt in Model pass below.')}</p>
           <SpotHint under={under} words={prompt} instead={instead} onWhole={paintWhole} />
+          {under?.what === 'hand' && (
+            <div className="flex flex-col gap-1.5" data-hand-model>
+              <p className="text-xs leading-snug text-muted-foreground">{t('Still the wrong number of fingers? Lay a 3D hand over it: the model then keeps to its fingers.')}</p>
+              <Button size="sm" variant="outline" className="self-start" onClick={() => setTool('model')}>{t('Take the 3D hand')}</Button>
+            </div>
+          )}
         </>
       ) : (
         <>
