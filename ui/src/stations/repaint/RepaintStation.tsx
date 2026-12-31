@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Brush, Eraser, MousePointerClick, PaintBucket, Pipette } from 'lucide-react'
 
+import { escapeTaken } from '@/lib/closing'
 import { ToolPanel } from '@/components/ToolPanel'
 import { FaceChoice } from '@/components/FaceChoice'
 import { PicturePicker } from '@/components/PicturePicker'
@@ -385,7 +386,9 @@ export function RepaintStation() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dropper) {
+      if (event.key === 'Escape' && escapeTaken(event)) {
+        return // it closed the picker of the face or a panel over the page
+      } else if (event.key === 'Escape' && dropper) {
         setDropper(false) // Esc only puts the eyedropper away
       } else if (event.key === 'Escape') {
         if (typing(event.target)) (event.target as HTMLElement).blur()

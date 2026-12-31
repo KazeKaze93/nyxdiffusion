@@ -292,6 +292,7 @@ test('[UI-110] the list and the prompt fold away each by itself, apart for style
   // With pictures made before, Generate opens on the results.
   await page.getByRole('radio', { name: /^Styles/ }).click()
   const middle = async () => (await page.locator('[data-middle]').boundingBox())!.width
+  await expect(list(page)).toBeVisible() // read after the page: until then the middle has its place too
   const wide = await middle()
   await button(page, FOLD_LIST).click()
   await expect(list(page)).toBeHidden()

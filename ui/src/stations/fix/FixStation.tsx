@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 
 import { api as works } from '@/api'
+import { escapeTaken } from '@/lib/closing'
 import { TooltipProvider } from '@/components/ui/controls'
 import { currentBase } from '@/lib/theme'
 import { keysTaken } from '@/lib/keysTaken'
@@ -120,6 +121,7 @@ export function FixStation() {
     const onKey = (event: KeyboardEvent) => {
       if (keysTaken(event)) return
       if (event.key === 'Escape') {
+        if (escapeTaken(event)) return
         if (typing(event.target)) {
           ;(event.target as HTMLElement).blur()
           return

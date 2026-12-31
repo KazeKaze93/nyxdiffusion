@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 
 import { api as works } from '@/api'
+import { escapeTaken } from '@/lib/closing'
 import { TooltipProvider } from '@/components/ui/controls'
 import { keysTaken } from '@/lib/keysTaken'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
@@ -149,7 +150,7 @@ export function TextStation() {
       const state = useStore.getState()
       const target = event.target as HTMLElement | null
       const typing = !!target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
-      if (event.key === 'Escape' && !typing && !document.querySelector('[data-radix-popper-content-wrapper]')) {
+      if (event.key === 'Escape' && !escapeTaken(event) && !typing && !document.querySelector('[data-radix-popper-content-wrapper]')) {
         if (state.mode === 'brush' || state.mode === 'path' || state.mode === 'warp') state.setMode('new')
         else tellHost({ type: 'TF_CLOSE' })
       } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
