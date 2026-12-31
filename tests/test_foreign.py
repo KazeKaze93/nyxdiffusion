@@ -80,6 +80,19 @@ class Line(unittest.TestCase):
         self.assertEqual(len(found["words"]), 60000)
         self.assertLess(time.time() - begun, 3)
 
+    def test_no_text_takes_the_square_of_its_length(self):
+        """[GEN-216] A stranger's picture could hold the reading for an hour: a line of settings with a long key that never
+        ends, a value of open quotes, LoRAs begun and never ended."""
+        for text in ("w\nSteps: 1, " + "x" * 100000, "w\nSteps: 1, " + " -" * 50000, "w\nSteps: 1, Sampler: " + "\"" * 100000,
+                     "<lora:" * 16000 + "\nSteps: 1, Seed: 2", "<lora:a" * 14000):
+            with self.subTest(text[:20]):
+                begun = time.time()
+                file_read.read(made.png({"parameters": text}))
+                self.assertLess(time.time() - begun, 3)
+        # What is read has not changed.
+        found = file_read.read(made.png({"parameters": "<lora:a:0.5>, <lora:b\nSteps: 1, a b-c: \"x, y: 1\", Seed: 2"}))
+        self.assertEqual(([lora["name"] for lora in found["loras"]], found["settings"]["seed"], others(found)), (["a"], 2, {"a b-c": "x, y: 1"}))
+
     def test_junk_beside_a_graph(self):
         """[GEN-210] A text of no program in "parameters" hid the ComfyUI graph beside it."""
         found = file_read.read(made.png({"parameters": "junk", "prompt": made.COMFY}))

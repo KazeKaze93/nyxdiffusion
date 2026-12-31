@@ -196,7 +196,9 @@ def loras_in(words):
     # type: (str) -> List[Dict[str, Any]]
     """The LoRAs named in words as <lora:name:weight>, in order, each once."""
     found, seen = [], set()
-    for name, rest in LORA_TAG.findall(words or ""):
+    words = words or ""
+    # Nothing after the last ">" can be a tag: many begun and none ended would take the square of their number.
+    for name, rest in LORA_TAG.findall(words[:words.rfind(">") + 1]):
         name = name.strip()
         if not name or name in seen:
             continue

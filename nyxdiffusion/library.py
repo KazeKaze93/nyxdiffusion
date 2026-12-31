@@ -1476,7 +1476,8 @@ def stroke_mask(size, strokes):
     return mask
 
 
-PARAM = re.compile(r'\s*([\w][\w \-/]*):\s*("(?:\\.|[^\\"])*"|[^,]*)(?:,|$)')
+# A key is begun where a run of its letters begins, not at each of them: a run without a colon took the square of its length.
+PARAM = re.compile(r'(?<![\w \-/])[ \-/]*(\w[\w \-/]*):\s*("(?:\\.|[^\\"])*"|[^,]*)(?:,|$)')
 READ = {"Steps": ("steps", int), "Sampler": ("sampler", str), "Schedule type": ("scheduler", str),
         "CFG scale": ("cfg", float), "Distilled CFG Scale": ("guidance", float), "Seed": ("seed", int), "Model": ("model", str), "Clip skip": ("clipSkip", int),
         "VAE": ("vae", str)}
@@ -1498,7 +1499,7 @@ def unquoted(value):
     return value
 
 
-KEY = re.compile(r"(?:^|,)\s*(\w[\w \-/]*):")  # begun only at a comma: PARAM tries every letter, an hour for a line of 1 MiB
+KEY = re.compile(r"(?:^|,)\s*(\w[\w \-/]*):")
 
 
 def _is_settings(line):
