@@ -175,7 +175,7 @@ The Fix station's anatomy and text tools and the Letter station are whole tools 
 | `images/` | Each picture as `<id>.png`, with its thumbnail |
 | `settings.json` | The forms as they were last |
 | `names.json` | Which names ComfyUI has for the samplers and schedules of the A1111 family (`recipes.same_names`), as the earlier A1111-family extension wrote it from its own lists. Read only; the statistics count such a value under one name |
-| `recipes/` | One JSON file for each recipe, with its example (`<id>.example.webp`) and the pictures it came with (`<id>.refs-0.png` and the like) beside it; `Hand over…` gives it as `.nyxd.json` |
+| `recipes/` | One JSON file for each recipe, with its example (`<id>.example.webp`) and the pictures it came with (`<id>.refs-0.png` and the like) beside it; `Export recipe…` gives it as `.nyxd.json` |
 | `references/` | The reference cards |
 | `styles/` | Packs of cards put in by hand (`--styles`) |
 | `style_grid/` | The copy of the ComfyUI Style Grid's packs and thumbnails (`--style-grid`) |
