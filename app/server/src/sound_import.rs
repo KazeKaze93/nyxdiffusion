@@ -20,7 +20,7 @@ pub const READ_RATE: u32 = 8000;
 
 /// ffmpeg's arguments that write the first sound of `input` as a .flac, pictures left out.
 pub fn flac_arguments(input: &Path, out: &Path) -> Vec<String> {
-    let mut arguments: Vec<String> = ["-v", "error", "-y", "-i"].iter().map(|one| one.to_string()).collect();
+    let mut arguments: Vec<String> = ["-v", "error", "-y"].iter().chain(&crate::film::FROM_OUTSIDE).chain(&["-i"]).map(|one| one.to_string()).collect();
     arguments.push(input.to_string_lossy().into_owned());
     arguments.extend(["-vn", "-map", "0:a:0", "-c:a", "flac"].iter().map(|one| one.to_string()));
     arguments.push(out.to_string_lossy().into_owned());
@@ -233,12 +233,20 @@ mod tests {
             assert_eq!(take_in(&ffmpeg(), &data, &out).unwrap_err(), NOT_SOUND);
             assert!(!out.exists());
         }
+        // [SAFE-032] A list of other files: what it named was opened.
+        let other = std::env::temp_dir().join(format!("nyxd-other-{}.mp4", crate::library::token()));
+        std::fs::write(&other, &film).unwrap();
+        for (name, list) in crate::film::lists::lists_of(&other.file_name().unwrap().to_string_lossy()) {
+            assert_eq!(take_in(&ffmpeg(), list.as_bytes(), &out).unwrap_err(), NOT_SOUND, "{name}");
+        }
+        let _ = std::fs::remove_file(&other);
     }
 
     #[test]
     fn the_arguments_for_ffmpeg() {
         let made = flac_arguments(Path::new("in"), Path::new("out.flac"));
-        assert_eq!(made, ["-v", "error", "-y", "-i", "in", "-vn", "-map", "0:a:0", "-c:a", "flac", "out.flac"]);
+        let [told, kinds] = crate::film::FROM_OUTSIDE;
+        assert_eq!(made, ["-v", "error", "-y", told, kinds, "-i", "in", "-vn", "-map", "0:a:0", "-c:a", "flac", "out.flac"]);
         let read = samples_arguments(Path::new("s.flac"));
         assert_eq!(read, ["-v", "error", "-i", "s.flac", "-f", "s16le", "-ac", "1", "-ar", "8000", "-"]);
     }
