@@ -7,8 +7,15 @@ import { goTo, makeSheet, open, sheets } from './helpers'
 /** The words of the place, then those of the picture that is open (one of the tray). */
 const HAND = /hand, five fingers, one thumb and four fingers, detailed hand, a \w+/
 
+/** An empty tray: Fix opens a picture of it, and one left there by another test has other sides. */
+async function clearTray(request: APIRequestContext) {
+  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
+  for (const { id } of tray) await request.post('/nyxdiffusion/mark', { data: { id, picked: false } })
+}
+
 /** The Fix station with a picture whose middle is a hand, as a detector would say it. */
 async function withHand(page: Page, request: APIRequestContext, tool: string, fits = '') {
+  await clearTray(request)
   await makeSheet(request, 'a woman waving in a street', 1)
   const picture = (await sheets(request))[0].pictures[0] as unknown as { id: string; width: number; height: number; params: { steps: number } }
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
@@ -116,6 +123,7 @@ test('[FIX-068] Inpaint: a strength that keeps nothing of the spot makes it fit 
 })
 
 test('[FIX-069] Anatomy in Russian: what a painted spot is for is said by verbs, not by the names of the eraser and the station', async ({ page, request }) => {
+  await clearTray(request)
   await makeSheet(request, 'a woman waving in a street', 1)
   const picture = (await sheets(request))[0].pictures[0] as unknown as { id: string }
   expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
