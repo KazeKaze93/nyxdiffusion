@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
+from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, lora_scale, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -1342,6 +1342,22 @@ class _Halves(object):
         return self._held[number]
 
 
+_UNSCALED = []  # type: List[str]  (LoRAs whose header could not be followed, since they were last told)
+
+
+def _lora_state(path, file_name):
+    # type: (str, str) -> Dict[str, Any]
+    """The tensors of a LoRA the user chose, with the scale its header gives it (nyxdiffusion.lora_scale)."""
+    import comfy.utils
+
+    state, why = lora_scale.applied(comfy.utils.load_torch_file(path, safe_load=True), model_index.read_safetensors_shapes(path)[0])
+    if why:
+        logging.warning("[NyxDiffusion] The LoRA %s: the scale in its header could not be read (%s), it works at a scale of 1.", file_name, why)
+        if lora_name(file_name) not in _UNSCALED:
+            _UNSCALED.append(lora_name(file_name))
+    return state
+
+
 class _FilmLoras(object):
     """The user's own LoRAs of one film, put on its model or on the halves of a pair (video.lora_places),
     on the model's layers alone, as ComfyUI's video workflows load them. One that fits no layer
@@ -1389,7 +1405,7 @@ class _FilmLoras(object):
         import folder_paths
 
         path = folder_paths.get_full_path_or_raise("loras", self.files[name])
-        state = comfy.lora_convert.convert_lora(comfy.utils.load_torch_file(path, safe_load=True))
+        state = comfy.lora_convert.convert_lora(_lora_state(path, self.files[name]))
         key_map = comfy.lora.model_lora_keys_unet(model.model, {})
         # Names without the "diffusion_model." before them, as DiffSynth writes them for Wan: ComfyUI
         # reads them for some models alone.
@@ -4593,10 +4609,34 @@ class ComfyHost(Host):
         path = folder_paths.get_full_path("checkpoints", name) if name in _files("checkpoints") else None
         return merging.blocks_of(path) if path else []
 
+    @staticmethod
+    def _merge_folder(name):
+        # type: (str) -> str
+        """The kind of folder a model to merge lies in: an Anima one is mostly loaded in parts."""
+        return "diffusion_models" if name not in _files("checkpoints") and name in _files("diffusion_models") else "checkpoints"
+
     def merge_source(self, name):
         import folder_paths
 
-        return (folder_paths.get_full_path("checkpoints", name) if name in _files("checkpoints") else None) or ""
+        kind = self._merge_folder(name)
+        return (folder_paths.get_full_path(kind, name) if name in _files(kind) else None) or ""
+
+    def loras_unscaled(self):
+        # type: () -> List[str]
+        found, _UNSCALED[:] = list(_UNSCALED), []
+        return found
+
+    def merge_words(self, name, loras):
+        # type: (str, List[str]) -> List[str]
+        """Those of `loras` whose layers of the text encoder are left out of a bake into `name`: an
+        Anima model's text encoder is a file of its own, or stays as it is in the checkpoint."""
+        import folder_paths
+
+        if self.family(name) != "anima":
+            return []
+        files = _files("loras")
+        found = [(one, lora_names.file_of(one, files)) for one in loras]
+        return [one for one, file in found if file and merging.reads_words(folder_paths.get_full_path("loras", file) or "")]
 
     def merge_path(self, kind, name, near, folder=merging.SUBFOLDER):
         # type: (str, str, str, str) -> str
@@ -4610,13 +4650,15 @@ class ComfyHost(Host):
         def inside(path, folder):
             return os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(os.path.abspath(folder)) + os.sep)
 
+        beside = self._merge_folder(near) if near else "checkpoints"
+        kind = beside if kind == "checkpoints" else kind  # a model loaded in parts stays among those
         added = set(folder for _, folder in getattr(self, "_connected", set()))
         folders = [folder for folder in folder_paths.get_folder_paths(kind) if os.path.isdir(folder) and folder not in added]
-        source = folder_paths.get_full_path("checkpoints", near) if near else None
-        home = next((folder for folder in folder_paths.get_folder_paths("checkpoints") if source and inside(source, folder)), None)
+        source = folder_paths.get_full_path(beside, near) if near else None
+        home = next((folder for folder in folder_paths.get_folder_paths(beside) if source and inside(source, folder)), None)
         home = None if home in added else home
         chosen = None
-        if home and kind == "checkpoints":
+        if home and kind == beside:
             chosen = home
         elif home:
             parent = os.path.normcase(os.path.dirname(os.path.abspath(home)))
@@ -4649,7 +4691,14 @@ class ComfyHost(Host):
         two of different kinds (nyxdiffusion.mixing), before the others are loaded."""
         import folder_paths
 
+        if len(names) == 1 and self.family(names[0]) == "anima":
+            kept = merging.about_file(self.merge_source(names[0]))["precision"]
+            if kept not in merging.PLAIN:
+                raise RuntimeError("LoRAs are baked into a model kept in bf16, fp16 or fp32. %s is packed smaller (%s): take the full file of the same model." % (names[0], kept or os.path.splitext(names[0])[1].lstrip(".") or "?"))
+            return
         for name in names:
+            if self.family(name) == "anima":
+                raise RuntimeError("Two Anima models cannot be mixed yet, nor a LoRA extracted from them: LoRAs can be baked into one.")
             if self.family(name):
                 raise RuntimeError("Merging works with A1111-family checkpoints (SD 1.5, SDXL and the like), not with %s." % name)
         paths = [folder_paths.get_full_path("checkpoints", name) or name for name in names]
@@ -4693,7 +4742,14 @@ class ComfyHost(Host):
                     clip.add_patches({key: patch}, share, 1.0)
                     if key in words[1]:
                         clip.add_patches({key: words[1][key]}, -share, 1.0)
-        if recipe["loras"]:
+        if recipe["loras"] and self.family(recipe["a"]) == "anima":
+            for one in recipe["loras"]:
+                before = sum(map(len, merged.patches.values()))
+                # The words' encoder is no part of what is saved, so the pictures before it are made without it too.
+                merged = self._with_loras(merged, None, [(one["name"], one["weight"])], {one["name"].lower(): one.get("made", "")})[0]
+                if one["weight"] and sum(map(len, merged.patches.values())) == before:
+                    raise RuntimeError("The LoRA %s has no layer of this model: baked in, it would change nothing." % one["name"])
+        elif recipe["loras"]:
             merged, clip = self._with_loras(merged, clip, [(one["name"], one["weight"]) for one in recipe["loras"]])
         return merged, clip
 
@@ -4714,6 +4770,12 @@ class ComfyHost(Host):
                 self._merge = None
             meta = merging.metadata(recipe)
             extra = {}
+            rest = {}  # type: Dict[str, Any]
+            if self.family(recipe["a"]):  # loaded in parts: the drawing model is saved, all else of its file as it is
+                clip = vae = None
+                source = comfy.utils.load_torch_file(self.merge_source(recipe["a"]), safe_load=True)
+                rest = dict((key, source[key]) for key in merging.beside_drawing(source))
+                del source
             # As ComfyUI's CheckpointSave keeps them: what kind of prediction the model makes.
             sampling_of = model.get_model_object("model_sampling")
             if model.model.model_type == comfy.model_base.ModelType.V_PREDICTION:
@@ -4731,9 +4793,9 @@ class ComfyHost(Host):
             # ComfyUI writes the numbers as they are in memory: turned into the precision asked for
             # on the way to the file.
             written = comfy.utils.save_torch_file
-            comfy.utils.save_torch_file = lambda tensors, *rest, **more: written(merging.in_precision(tensors, precision), *rest, **more)
+            comfy.utils.save_torch_file = lambda tensors, *others, **more: written(dict(merging.in_precision(tensors, precision), **rest), *others, **more)
             try:
-                comfy.sd.save_checkpoint(part, model, merging.mixed_encoder(clip) if clip is not None else None, vae, metadata=meta, extra_keys=extra)
+                comfy.sd.save_checkpoint(part, merging.as_drawn(model, precision), merging.mixed_encoder(clip, precision) if clip is not None else None, vae, metadata=meta, extra_keys=extra)
                 merging.put(part, path)
             finally:
                 comfy.utils.save_torch_file = written
@@ -5026,7 +5088,7 @@ class ComfyHost(Host):
         import folder_paths
 
         path = folder_paths.get_full_path_or_raise("loras", file_name)
-        state = comfy.utils.load_torch_file(path, safe_load=True)
+        state = _lora_state(path, file_name)
         tool = flux1.control_lora(file_name, state)
         if tool:
             raise RuntimeError("The LoRA %s is %s: it works from a second picture, which NyxDiffusion cannot give it yet. Remove it from the prompt." % (lora_name(file_name), tool))
@@ -5441,7 +5503,7 @@ class ComfyHost(Host):
             unet_parts, clip_parts = [], []
             for path, weight in region:
                 if path not in loaded:
-                    state = comfy.lora_convert.convert_lora(flux3.usual_names(flux1.usual_names(comfy.utils.load_torch_file(path, safe_load=True))))
+                    state = comfy.lora_convert.convert_lora(flux3.usual_names(flux1.usual_names(_lora_state(path, os.path.basename(path)))))
                     loaded[path] = (lora_halves.parts(state, unet_keys), lora_halves.parts(state, clip_keys))
                 unet_halves, clip_halves = loaded[path]
                 found = masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, unet_keys, log_missing=False), weight,

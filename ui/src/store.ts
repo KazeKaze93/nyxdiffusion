@@ -5,6 +5,7 @@ import { api } from './api'
 import {
   changesLine,
   checkpointSaid,
+  unscaledSaid,
   chipsBlock,
   entryOfCheckpoint,
   hasLora,
@@ -1162,6 +1163,7 @@ export const useStore = create<State>((write, get, store) => {
             checkpointSaid(job.notes),
             job.notes?.moved && t('It was cropped or outpainted since it was generated: Hires fix left out its regions and its pose.'),
             job.notes?.loras_gone?.length && t('{0|LoRA|LoRAs} not here any more: {1}. It was drawn without {0|it|them}.', job.notes.loras_gone.length, job.notes.loras_gone.join(', ')),
+            job.kind !== 'merge_save' && unscaledSaid(job.notes),
             job.notes?.unread?.map(fromServer).join(' '),
             job.notes?.lost && t('A reference picture was deleted before this was made: it was made without it.'),
             job.notes?.without?.length && t('Not here any more: {0}. It was made without {1|it|them}.', job.notes.without.join(', '), job.notes.without.length),
@@ -1192,7 +1194,7 @@ export const useStore = create<State>((write, get, store) => {
           if ((job.kind === 'merge_save' || job.kind === 'lora_extract') && was && was.state !== job.state) {
             if (job.state === 'done') {
               const where = job.notes?.kind === 'loras' ? t('LoRAs') : t('Checkpoints')
-              set({ notice: t('Saved {0} in {1}.', job.notes?.file ?? t('the file'), where), noticeUndo: null })
+              set({ notice: [t('Saved {0} in {1}.', job.notes?.file ?? t('the file'), where), unscaledSaid(job.notes)].filter(Boolean).join(' '), noticeUndo: null })
               void get().reloadOptions()
               void get().readModels(job.notes?.kind === 'loras' ? 'loras' : 'checkpoints', true).catch(() => [])
             } else if (job.state === 'failed') set({ error: job.error || t('It could not be saved.'), notice: '' })

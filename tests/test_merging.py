@@ -2,8 +2,10 @@ import json
 import os
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 import unittest
@@ -14,6 +16,8 @@ from nyxdiffusion import library, merging, turbo  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CORE = next((path for path in (os.path.join(REPO, "app", "core"), os.environ.get("NYXD_COMFY", "")) if path and os.path.isdir(os.path.join(path, "comfy"))), "")
 MODELS = ["one.safetensors", "two.safetensors", "three.safetensors"]
 
 
@@ -412,6 +416,58 @@ class MergeRoutesTest(unittest.TestCase):
         self.assertEqual((said["a"].transpose(0, 1).tolist(), said["words"]), ([[2, 2]] * 3, "as they are"))
         self.assertEqual(said["a"].device, torch.device("cpu"))
         self.assertIsInstance(clip.state_dict_for_saving()["a"], Lazy)  # the encoder in use is not touched
+
+    @unittest.skipUnless(CORE, "needs ComfyUI's core")
+    def test_model_247_the_file_has_the_numbers_it_is_drawn_with(self):
+        """[MODEL-247] What the core gives for a file: mixed in fp16 the smallest numbers were lost, a file in
+        fp32 had no more in it than the model, and a layer mixed as the model was loaded was mixed twice."""
+        code = """
+            import sys
+            sys.argv = ["x", "--cpu"]
+            sys.path[:0] = [%r, %r]
+            import comfy.options; comfy.options.enable_args_parsing()
+            import torch, collections, comfy.lora, comfy.model_management, comfy.model_patcher, comfy.ops
+            from nyxdiffusion import merging
+            comfy.model_management.lora_compute_dtype = lambda device: torch.float16  # as on a card
+            cpu, bf16 = torch.device("cpu"), torch.bfloat16
+            class Whole(torch.nn.Module):
+                def __init__(self):
+                    super().__init__()
+                    self.a = comfy.ops.manual_cast.Linear(8, 8, bias=False, dtype=bf16)
+                    self.b = comfy.ops.manual_cast.Linear(8, 8, bias=False, dtype=bf16)
+            class Dynamic(comfy.model_patcher.ModelPatcher):
+                def is_dynamic(self):
+                    return True
+            torch.manual_seed(1)
+            was, up, down = torch.randn(8, 8).to(bf16), torch.randn(8, 2).to(bf16) * 0.01, torch.randn(2, 8).to(bf16)
+            was[0] = 1.2345e-7; up[0] = 0
+            def model(kind):
+                whole = Whole()
+                whole.a.weight.data, whole.b.weight.data = was.clone(), was.clone()
+                made = kind(whole, cpu, cpu)
+                made.add_patches({k: v for k, v in comfy.lora.load_lora({"x.lora_A.weight": down, "x.lora_B.weight": up}, {"x": "a.weight"}).items()})
+                made.add_patches({"b.weight": ("diff", (torch.ones(8, 8),))})
+                return made
+            def loaded(made):  # a small layer: ComfyUI mixes it as the model is loaded
+                made.backup["b.weight"] = collections.namedtuple("Dimension", ["weight", "inplace_update"])(was.clone(), False)
+                made.model.b.weight.data = (was.float() + 1).to(bf16)
+                return made
+            def file(made):
+                return {k: v.to("cpu") for k, v in made.model_state_dict_for_saving().items()}
+            full = was.float() + up.float() @ down.float()
+            plain = loaded(model(Dynamic))
+            core, same, wide = file(plain), file(merging.as_drawn(plain)), file(merging.as_drawn(plain, "fp32"))
+            drawn = comfy.model_patcher.LowVramPatch("a.weight", plain.patches)(was.clone())
+            b = was.float() + 1
+            print("CORE", torch.equal(core["a.weight"][0], was[0]), torch.allclose(core["b.weight"].float(), b, atol=0.02))
+            print("OURS", torch.equal(same["a.weight"], drawn), torch.equal(same["a.weight"][0], was[0]), torch.equal(same["b.weight"], b.to(bf16)), same["a.weight"].dtype)
+            print("WIDE", torch.equal(wide["a.weight"], full), torch.equal(wide["b.weight"], b), wide["a.weight"].dtype)
+            still = model(comfy.model_patcher.ModelPatcher)
+            print("STILL", torch.equal(file(still)["a.weight"], file(merging.as_drawn(still))["a.weight"]), torch.equal(plain.model.a.weight, was))
+        """ % (CORE, REPO)
+        done = subprocess.run([sys.executable, "-c", textwrap.dedent(code)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=300)
+        said = dict(line.split(" ", 1) for line in done.stdout.splitlines() if line.split(" ")[0] in ("CORE", "OURS", "WIDE", "STILL"))
+        self.assertEqual(said, {"CORE": "False False", "OURS": "True True True torch.bfloat16", "WIDE": "True True torch.float32", "STILL": "True True"}, done.stderr[-3000:])
 
     def test_a_lora_is_taken_out_of_two_different_checkpoints(self):
         works = self.works(MergingHost(self.folder))

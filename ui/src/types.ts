@@ -382,6 +382,8 @@ export interface MergeAbout {
   folders?: string[]
   free: number | null
   taken: boolean
+  /** The LoRAs whose layers of the text encoder are left out of the file. */
+  words?: string[]
 }
 
 export interface MergeRecipe {
@@ -392,7 +394,14 @@ export interface MergeRecipe {
   ratio: number
   blocks: Record<string, number>
   clip: number
-  loras: { name: string; weight: number }[]
+  loras: BakedLora[]
+}
+
+/** A LoRA baked into a checkpoint; `made`: which Anima the user says it was made for ('2B' or '2.9B'). */
+export interface BakedLora {
+  name: string
+  weight: number
+  made?: string
 }
 
 /** The colours of a picture in Lab, as Adjust's colour_match step keeps them. */
@@ -1492,7 +1501,7 @@ export interface Job {
   each?: number
   cards?: CardRef[]
   /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `without`: a VAE or a second checkpoint of the picture that is not here; `skipped`: its pictures left out while they were made. */
-  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; without?: string[]; moved?: boolean; loras_gone?: string[]; /** What of the prompt was left out, in the server's sentences. */ unread?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
+  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; without?: string[]; moved?: boolean; loras_gone?: string[]; /** What of the prompt was left out, in the server's sentences. */ unread?: string[]; /** LoRAs whose file gives a scale that could not be read. */ loras_unscaled?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
   /** The words it was asked for with, as written; '' when it has none. */
