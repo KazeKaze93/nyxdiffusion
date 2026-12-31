@@ -167,7 +167,8 @@ interface State {
   undoShape: (id: string) => void
   resetLook: (keepFonts: boolean) => void
   /** `record: false` for a render nobody's edit caused (another image shown): it is no step to take back. */
-  render: (options?: { record?: boolean }) => Promise<void>
+  /** `again`: the drawing asked for while another was under way; its step is kept already. */
+  render: (options?: { record?: boolean; again?: boolean }) => Promise<void>
   save: () => Promise<void>
   /** Take back the last change of the texts, the look, a place or an area; and do it again. */
   /** Another picture is opened: the steps taken on the last one are not of it. */
@@ -497,18 +498,17 @@ const HISTORY_LIMIT = 50
 
 let rendering = false
 let renderAgain = false
-/** Whether the render that waits for the one under way is a step to take back: only if one of those who asked for it wanted that. */
-let queuedRecord: boolean | null = null
+/** What each source was last asked to show, drawn yet or not. A step is told from it and not from what is drawn:
+ * how many steps there are must not depend on how fast the machine draws. */
+const wanted: Partial<Record<Source, { session: string; content: string }>> = {}
 /** The latest hostOpened: an answer that comes after a newer call is dropped. */
 let opened = 0
 // One timeline for both images: the texts and the look are shared, so two would undo each other's changes.
 let past: HistoryEntry[] = []
 let future: HistoryEntry[] = []
-let replaying = false // a render caused by undo/redo: never recorded
 // Builds of the page take turns too: one at a time, and the latest change last.
 let composing = false
 let composeAgain = false
-let suppressRecord = false // a render caused by setSource / hostOpened / loadFile: never recorded
 
 /** A value as text with its keys in order, to tell whether two hold the same. */
 function stable(value: unknown): string {
@@ -743,7 +743,8 @@ export const useStore = create<State>((set, get) => {
         live: null,
       }
     })
-    replaying = true
+    // What was taken back is what is wanted now: it is no step of its own.
+    want()
     syncHistoryFlags()
     // A page taken back is built again first; its lettering is drawn on the new picture.
     if (pageBack) void compose()
@@ -754,6 +755,19 @@ export const useStore = create<State>((set, get) => {
   /** All that is drawn on an image, to tell whether its picture shows it. */
   const contentOf = (slot: Slot, { text, caption, sfx }: Texts, settings: Settings) =>
     JSON.stringify([text, caption, sfx, settings, slot.pins, slot.regions, hiddenIn(slot.flags)])
+
+  /** What is shown now is what its source is wanted to show. */
+  const want = () => {
+    const { slots, source, text, caption, sfx, settings } = get()
+    const slot = slots[source]
+    if (slot) wanted[source] = { session: slot.session, content: contentOf(slot, { text, caption, sfx }, settings) }
+  }
+
+  /** The server lost an image and holds it under another name: what was wanted of it stays wanted. */
+  const wantedFollows = (source: Source, from: string, to: string) => {
+    const held = wanted[source]
+    if (held?.session === from) wanted[source] = { ...held, session: to }
+  }
 
   /** Draw a source, shown or not, and put on it what came of it. */
   const drawOnto = async (source: Source, slot: Slot, texts: Texts, settings: Settings, { page, options }: Pick<State, 'page' | 'options'>) => {
@@ -789,10 +803,10 @@ export const useStore = create<State>((set, get) => {
     if (get().slots.own?.session !== slot.session) return true // another picture was opened meanwhile
     ownFile = { session: created.session, file, name }
     for (const entry of [...past, ...future]) if (entry.source === 'own' && entry.session === slot.session) entry.session = created.session
+    wantedFollows('own', slot.session, created.session)
     set((state) => (state.slots.own ? { slots: { ...state.slots, own: { ...state.slots.own, session: created.session, version: 0, applied: '' } } } : {}))
     // Once this drawing is over: it is asked for by the one that failed.
     renderAgain = true
-    queuedRecord = queuedRecord ?? false
     return true
   }
 
@@ -941,6 +955,7 @@ export const useStore = create<State>((set, get) => {
           // The server lost the page itself while it was open here: its lettering and its steps go to the new one.
           base = { ...base, pins: slot.pins, regions: slot.regions, flags: slot.flags }
           for (const entry of [...past, ...future]) if (entry.source === 'page' && entry.session === slot.session) entry.session = result.session
+          wantedFollows('page', slot.session, result.session)
         }
         const panels: Record<string, PanelFill> = {}
         for (const [id, fill] of Object.entries(state.page.panels)) {
@@ -1885,57 +1900,50 @@ export const useStore = create<State>((set, get) => {
     },
 
     render: async (options) => {
-      const record = options?.record !== false
       const state = get()
       const slot = state.slots[state.source]
       if (!slot) return
-      if (rendering) {
-        // Run again when the one under way is done, and record that run if anyone who asked for it wanted it recorded.
-        renderAgain = true
-        queuedRecord = queuedRecord === null ? record : queuedRecord || record
-        return
-      }
-      // Kept outside the call: only now is it this render that is not recorded.
-      if (!record) suppressRecord = true
       const { text, caption, sfx, settings, source } = state
       const signature = contentOf(slot, { text, caption, sfx }, settings)
+      if (!options?.again) {
+        // The step is kept when the change is made, also while an earlier one is still being drawn.
+        const last = wanted[source]?.session === slot.session ? wanted[source].content : slot.applied
+        if (options?.record !== false && last && signature !== last) {
+          // What the image was to show until now is the step to go back to.
+          const [oldText, oldCaption, oldSfx, oldSettings, oldPins, oldRegions, oldHidden] = JSON.parse(last) as [
+            string,
+            string,
+            string,
+            Settings,
+            Slot['pins'],
+            Region[],
+            string[],
+          ]
+          past.push({
+            text: oldText,
+            caption: oldCaption,
+            sfx: oldSfx,
+            settings: oldSettings,
+            source,
+            session: slot.session,
+            pins: oldPins,
+            regions: oldRegions,
+            hidden: oldHidden,
+          })
+          if (past.length > HISTORY_LIMIT) past.splice(0, past.length - HISTORY_LIMIT)
+          future = []
+        }
+        want()
+        syncHistoryFlags()
+      }
+      if (rendering) {
+        renderAgain = true // drawn once more when the one under way is done
+        return
+      }
       if (signature === slot.applied) {
-        replaying = false
-        suppressRecord = false
         set((now) => ({ settled: now.settled + 1 }))
         return
       }
-      if (!replaying && !suppressRecord && slot.applied !== '') {
-        // What the image showed until now is the step to go back to.
-        const [oldText, oldCaption, oldSfx, oldSettings, oldPins, oldRegions, oldHidden] = JSON.parse(slot.applied) as [
-          string,
-          string,
-          string,
-          Settings,
-          Slot['pins'],
-          Region[],
-          string[],
-        ]
-        const entry: HistoryEntry = {
-          text: oldText,
-          caption: oldCaption,
-          sfx: oldSfx,
-          settings: oldSettings,
-          source,
-          session: slot.session,
-          pins: oldPins,
-          regions: oldRegions,
-          hidden: oldHidden,
-        }
-        const top = past[past.length - 1]
-        // After a render that failed the same step would be kept twice.
-        if (!top || JSON.stringify(top) !== JSON.stringify(entry)) past.push(entry)
-        if (past.length > HISTORY_LIMIT) past.splice(0, past.length - HISTORY_LIMIT)
-        future = []
-      }
-      replaying = false
-      suppressRecord = false
-      syncHistoryFlags()
       rendering = true
       set({ busy: true, error: null })
       try {
@@ -1950,10 +1958,8 @@ export const useStore = create<State>((set, get) => {
         rendering = false
         set((now) => ({ settled: now.settled + 1 }))
         if (renderAgain) {
-          const again = queuedRecord ?? true
           renderAgain = false
-          queuedRecord = null
-          void get().render({ record: again })
+          void get().render({ again: true })
         }
       }
     },
