@@ -108,6 +108,8 @@ pub(crate) fn started(command: &mut Command) -> std::io::Result<Child> {
 }
 
 /// What ffmpeg is told before a file that came from outside: which kinds of file it may take it for.
+/// Before one of the library too.
+/// The same list as KINDS of nyxdiffusion/films_in.py.
 /// Those that only name other files (playlists of every sort) are not among them: ffmpeg would go
 /// and open what they name, wherever that is.
 pub(crate) const FROM_OUTSIDE: [&str; 2] = ["-format_whitelist", "\
@@ -192,7 +194,9 @@ impl Frames {
         }
         let graph = if filter.is_empty() { String::new() } else { format!("{filter},") };
         let mut child = quiet(&mut Command::new(ffmpeg))
-            .args(["-hide_banner", "-loglevel", "error", "-i"])
+            .args(["-hide_banner", "-loglevel", "error"])
+            .args(FROM_OUTSIDE)
+            .arg("-i")
             .arg(film)
             .args(["-vf", &format!("{graph}format=rgb24,crop={}:{}:0:0", size.0, size.1), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
             .stdin(Stdio::null())
@@ -232,6 +236,7 @@ pub fn gif_arguments(film: &Path, out: &Path, side: u32, fps: u32, seconds: Opti
     if let Some(seconds) = seconds {
         args.extend(["-t".into(), seconds.to_string()]);
     }
+    args.extend(FROM_OUTSIDE.map(String::from));
     args.extend(["-i".into(), film.to_string_lossy().into_owned(), "-vf".into(), graph, "-loop".into(), "0".into(), out.to_string_lossy().into_owned()]);
     args
 }
@@ -251,7 +256,9 @@ pub fn gif(ffmpeg: &Path, film: &Path, out: &Path, side: u32, fps: u32, seconds:
 /// A film's frames read back as RGB of `size` (for checks).
 pub fn read(ffmpeg: &Path, film: &Path, size: (u32, u32)) -> Result<Vec<Vec<u8>>, String> {
     let done = finished(quiet(&mut Command::new(ffmpeg))
-        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .args(["-hide_banner", "-loglevel", "error"])
+        .args(FROM_OUTSIDE)
+        .arg("-i")
         .arg(film)
         .args(["-vf", &format!("format=rgb24,crop={}:{}:0:0", size.0, size.1), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
         .stdin(Stdio::null()))
@@ -335,6 +342,42 @@ mod tests {
                 }
                 std::fs::remove_file(&out).unwrap();
             }
+        }
+    }
+
+    #[test]
+    fn safe_035_a_list_in_the_library_is_not_a_film() {
+        // [SAFE-035] A film of the library is read as strictly as one brought in.
+        let ffmpeg = ffmpeg();
+        let film = scratch("listed.mp4");
+        write(&ffmpeg, frames(64, 64, 12), (64, 64), 12, Format::Mp4, &film).unwrap();
+        let out = scratch("from-a-list");
+        let made = |args: Vec<String>, out: &Path| {
+            let _ = std::fs::remove_file(out);
+            finished(quiet(&mut Command::new(&ffmpeg)).args(args).stdin(Stdio::null())).unwrap().status.success()
+        };
+        let ways = |source: &Path| {
+            let [gif_out, webm] = ["gif", "webm"].map(|kind| out.with_extension(kind));
+            let mut open = Vec::new();
+            if gif(&ffmpeg, source, &gif_out, 32, 12, None).is_ok() {
+                open.push("gif");
+            }
+            if Frames::open(&ffmpeg, source, "", (64, 64)).unwrap().next().is_some() {
+                open.push("frames");
+            }
+            if read(&ffmpeg, source, (64, 64)).is_ok_and(|frames| !frames.is_empty()) {
+                open.push("read");
+            }
+            if made(crate::cutting::webm_arguments(source, &webm), &webm) {
+                open.push("webm");
+            }
+            open
+        };
+        assert_eq!(ways(&film), ["gif", "frames", "read", "webm"]);
+        for (name, list) in lists::lists_of("listed.mp4") {
+            let source = scratch(name);
+            std::fs::write(&source, list).unwrap();
+            assert_eq!(ways(&source), Vec::<&str>::new(), "{name}");
         }
     }
 

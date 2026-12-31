@@ -73,6 +73,9 @@ export interface SheetRequest {
   scheduler: string
   /** -1: a new one each time. */
   seed: Seed
+  /** A second noise mixed into the seed's, by its share (0 to 1) and with its seed (A1111's Variation seed); both or neither. */
+  variation?: number
+  subseed?: Seed
   count: number
   /** Pictures made together in one pass, where `options.batch.can`; absent: one at a time. */
   batch?: number
@@ -379,6 +382,8 @@ export interface MergeAbout {
   folders?: string[]
   free: number | null
   taken: boolean
+  /** The LoRAs whose layers of the text encoder are left out of the file. */
+  words?: string[]
 }
 
 export interface MergeRecipe {
@@ -389,7 +394,14 @@ export interface MergeRecipe {
   ratio: number
   blocks: Record<string, number>
   clip: number
-  loras: { name: string; weight: number }[]
+  loras: BakedLora[]
+}
+
+/** A LoRA baked into a checkpoint; `made`: which Anima the user says it was made for ('2B' or '2.9B'). */
+export interface BakedLora {
+  name: string
+  weight: number
+  made?: string
 }
 
 /** The colours of a picture in Lab, as Adjust's colour_match step keeps them. */
@@ -593,6 +605,8 @@ export interface FinishHow {
   /** Which of upscaler, scale and denoise were set by hand; the rest follow the host's own
    * settings (the hires fix of the A1111 family). */
   own?: ('upscaler' | 'scale' | 'denoise')[]
+  /** So many steps are run, all of them, as A1111's Hires steps; 0 or absent: a share of the picture's own by the strength. */
+  hires_steps?: number
   /** What the model's pass takes from the host besides: steps, CFG, sampler, schedule. */
   /** A picture made with a Pose reference is gone over with that pose followed again. */
   pose?: boolean
@@ -1068,10 +1082,10 @@ export interface Picture {
   height: number
   /** `prompt` is the whole prompt the picture was made with, the cards' parts included. */
   params: Partial<SheetRequest> & {
-    subseed?: Seed
     /** The caption the text encoder wrote of the prompt, which the model read (Ideogram 4). */
     caption?: string
-    variation?: number
+    /** What of the prompt was left out or not read, in the server's sentences. */
+    unread?: string[]
     /** A character sheet: the colours laid under its views, `#rrggbb`. */
     palette?: string[]
     /** Speech: the voice in words, the sound it was taken from, and the phrases that did not end by themselves. */
@@ -1487,7 +1501,7 @@ export interface Job {
   each?: number
   cards?: CardRef[]
   /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `without`: a VAE or a second checkpoint of the picture that is not here; `skipped`: its pictures left out while they were made. */
-  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; without?: string[]; moved?: boolean; loras_gone?: string[]; /** LoRAs of the picture a repair with a checkpoint of another kind went without. */ loras_other?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
+  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; without?: string[]; moved?: boolean; loras_gone?: string[]; /** LoRAs of the picture a repair with a checkpoint of another kind went without. */ loras_other?: string[]; /** What of the prompt was left out, in the server's sentences. */ unread?: string[]; /** LoRAs whose file gives a scale that could not be read. */ loras_unscaled?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
   /** The words it was asked for with, as written; '' when it has none. */
@@ -1947,25 +1961,32 @@ export interface Lut {
 /** What a picture file from outside says of how it was made (POST /picture/read). Nothing is written by reading it. */
 export interface FileRead {
   name: string
-  format: 'a1111' | 'comfyui' | 'nyxdiffusion' | 'none'
+  format: 'a1111' | 'comfyui' | 'nyxdiffusion' | 'swarmui' | 'fooocus' | 'invokeai' | 'novelai' | 'none'
   container: 'png' | 'jpeg' | 'webp' | string
   width: number
   height: number
   words: string | null
   negative: string | null
-  settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; guidance?: number | null; seed?: Seed | null; model?: string | null; clipSkip?: number | null; vae?: string | null }
+  settings: { width?: number | null; height?: number | null; steps?: number | null; sampler?: string | null; scheduler?: string | null; cfg?: number | null; guidance?: number | null; seed?: Seed | null; model?: string | null; clipSkip?: number | null; vae?: string | null
+    variation?: number; subseed?: Seed; hires?: { scale: number; denoise: number; upscaler: string; steps: number }
+    /** The strength of a picture made from another one. */
+    denoise?: number }
+  /** What the page says of the words beside them. */
+  notes?: ('two_texts' | 'compel')[]
   /** NyxDiffusion pictures only: the cards it was made with, and whether each is in the packs here. */
   cards: (CardRef & { title: string; here: boolean })[]
   own_words: string | null
   own_negative?: string | null
-  loras: { name: string; weight: number; here: boolean }[]
+  loras: { name: string; weight: number; te?: number; here: boolean }[]
   /** `alike`: how many files here have its name; `other`: its hash says the one here is another file. */
-  host: { model: { here: boolean; name: string; alike?: number; other?: boolean }; sampler: boolean; scheduler: boolean }
+  host: { model: { here: boolean; name: string; alike?: number; other?: boolean }; sampler: boolean; scheduler: boolean; upscaler?: boolean }
   other: { key: string; value: string }[]
   raw: string | null
   comfy: { samplers: number; read_from: string | null; why: string | null } | null
   /** The file's values in this host's terms, only those that can be taken. */
-  take: Partial<Pick<SheetRequest, 'prompt' | 'negative' | 'width' | 'height' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'model' | 'cards' | 'regions' | 'clipSkip' | 'vae' | 'guidance'>>
+  take: Partial<Pick<SheetRequest, 'prompt' | 'negative' | 'width' | 'height' | 'steps' | 'cfg' | 'seed' | 'sampler' | 'scheduler' | 'model' | 'cards' | 'regions' | 'clipSkip' | 'vae' | 'guidance' | 'variation' | 'subseed' | 'sampling'>>
+  /** Its second pass, as Hires fix is set. */
+  take_finish?: Partial<FinishHow>
 }
 
 /** Turbo (TensorRT) as the engine has it; `for`: what it does for a sheet of the request asked about. */

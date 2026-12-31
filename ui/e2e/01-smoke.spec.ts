@@ -80,8 +80,9 @@ test('a sheet is made, picked from, and finished', async ({ page, request }) => 
 test('a picture in work goes to Fix and to Letter from its panel', async ({ page }) => {
   await open(page)
   await results(page)
-  // Taken into work again, finished as it is.
+  // The first is in the tray after its Hires fix: a click takes it out, and the other's thumbnail is the first one then.
   await page.locator('[data-tile]').first().click()
+  await expect(page.locator('footer')).toContainText('Tray1')
   const thumb = page.locator('footer').getByRole('button', { name: /^Seed \d+, hires fix$/ }).first()
   await thumb.hover()
   for (const name of ['Fix', 'Letter', 'Remove from tray']) await expect(page.getByRole('button', { name, exact: true }).last()).toBeVisible()

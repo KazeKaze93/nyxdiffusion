@@ -33,6 +33,8 @@ them in comfy_extras; reForge carried them in ldm_patched.contrib and, since it 
   last step but one left out (done by the host where it works out the schedule, on ComfyUI).
 - cutoff: Cutoff, each colour word kept on the thing it is written for; on the encoding of the
   words, not the model (nyxdiffusion.prompt_syntax), SD 1.x and SDXL on ComfyUI.
+- a1111noise: the noise drawn as A1111, Forge and reForge draw it, so that a picture of theirs can be
+  made again (nyxdiffusion.a1111_noise; the host's, where it begins a pass).
 
 A request carries them as "sampling": {name: true or {setting: value}}; an option that is absent
 or false is off. Plain Python, nothing of a host: the host hands in a function that runs one of
@@ -145,6 +147,8 @@ OPTIONS = {
     # on the encoding of the words, for CLIP text encoders, so SD 1.x and SDXL. The extension's
     # weight, its limits and default; "strong" is its "Cutoff strongly".
     "cutoff": (None, "Cutoff", {"weight": (0.5, -1.0, 2.0), "strong": (False, None, None)}, True),
+    # The family's settings RNG and Eta noise seed delta.
+    "a1111noise": (None, "A1111Noise", {"source": ("GPU", ["GPU", "CPU", "NV"], None), "ensd": (0, -2147483648, 2147483647)}, False),
 }
 
 # The order they go on the model: what changes the model's insides first, then the guidance;
@@ -152,7 +156,7 @@ OPTIONS = {
 # Skip Early CFG after that: it keeps whatever puts the guidance together for the later steps.
 # DeepCache first: what it keeps of a whole pass is taken before any other option's patch.
 ORDER = ["deepcache", "easycache", "lazycache", "spectrum", "deepshrink", "detail", "hypertile", "freeu", "sag", "pag", "fresca", "apg", "tcfg", "slg", "nag", "skimmed", "rescalecfg", "dynthres", "autocfg", "perpneg", "skipcfg", "latecfg",
-         "discardsigma", "cutoff"]
+         "discardsigma", "a1111noise", "cutoff"]
 
 # Options that replace self-attention in the UNet's middle block for a pass of their own.
 SELF_ATTENTION = ("hypertile", "sag", "pag")
@@ -162,13 +166,14 @@ DIT_ONLY = ("slg",)
 
 # Options NyxDiffusion puts together on ComfyUI's sampling only (its own engine and the ComfyUI
 # extension); a host of the A1111 family has its own settings for them.
-COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache", "nag", "easycache", "lazycache", "spectrum", "cutoff")
+COMFY_ONLY = ("slg", "skipcfg", "latecfg", "discardsigma", "deepcache", "nag", "easycache", "lazycache", "spectrum", "cutoff", "a1111noise")
 
 # Step caches: one at a time, as each keeps its own idea of the last step worked out.
 CACHES = ("deepcache", "easycache", "lazycache", "spectrum")
 # Caches that keep the steps before: a picture carried on from where it stopped would start
 # without them, so a sheet with one is made whole at once (comfy.py).
-REMEMBERING = ("deepcache", "spectrum")
+# So does the family's noise: its generator would begin anew.
+REMEMBERING = ("deepcache", "spectrum", "a1111noise")
 
 # Options for some families alone: NAG works on the attention of FLUX's blocks (ComfyUI's
 # attention output patches, which Anima and Z-Image do not read, and which on a UNet reach
@@ -332,7 +337,8 @@ LABELS = {"hypertile": "HyperTile", "freeu": "FreeU", "fresca": "FreSca", "sag":
           "perpneg": "Perp-Neg", "deepshrink": "Deep Shrink", "slg": "Skip-layer guidance", "skipcfg": "Skip early CFG", "latecfg": "Skip late CFG", "deepcache": "DeepCache",
           "discardsigma": "Discard penultimate sigma", "nag": "NAG",
           "detail": "Detail Daemon", "rescalecfg": "CFG Rescale", "dynthres": "Dynamic Thresholding", "autocfg": "AutomaticCFG",
-          "skimmed": "Skimmed CFG", "easycache": "EasyCache", "lazycache": "LazyCache", "spectrum": "Spectrum", "cutoff": "Cutoff"}
+          "skimmed": "Skimmed CFG", "easycache": "EasyCache", "lazycache": "LazyCache", "spectrum": "Spectrum", "cutoff": "Cutoff",
+          "a1111noise": "A1111 noise"}
 
 # Options that put the CFG together in a way of their own (a sampler CFG function): one at a
 # time, as each replaces the others'.
@@ -769,7 +775,7 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
         module, kind, _, _ = OPTIONS[name]
         if name in COMFY_ONLY and (helpers is None or "patch_replace" not in helpers):
             raise RuntimeError("%s works on ComfyUI and NyxDiffusion's own engine only." % _label(name))
-        if name in ("discardsigma", "cutoff"):
+        if name in ("discardsigma", "cutoff", "a1111noise"):
             continue  # the host's schedule does it, or the encoding of the words (comfy.py)
         if name == "skipcfg":
             model = skip_cfg_patch(model, options[name]["share"])

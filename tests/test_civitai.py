@@ -12,6 +12,7 @@ import time
 import unittest
 import urllib.error
 import urllib.parse
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -363,6 +364,20 @@ class Answer(object):
         if self.fails is not None:
             raise self.fails
         return self.data
+
+
+class EncryptionTest(unittest.TestCase):
+    def test_a_redirect_keeps_the_encryption(self):
+        """[SAFE-034] What began over https ends over https."""
+        follow = civitai.KeepsEncryption().redirect_request
+        for asked, led, wanted in (("https://a.org/x", "https://b.org/y", True), ("http://a.org/x", "http://b.org/y", True), ("http://a.org/x", "https://b.org/y", True),
+                                   ("https://a.org/x", "http://a.org/x", False), ("https://a.org/x", "http://127.0.0.1/x", False)):
+            request = urllib.request.Request(asked)
+            if wanted:
+                self.assertEqual(follow(request, None, 302, "Found", {}, led).full_url, led)
+            else:
+                with self.assertRaises(urllib.error.URLError):
+                    follow(request, None, 302, "Found", {}, led)
 
 
 class UnreadableAnswersTest(unittest.TestCase):

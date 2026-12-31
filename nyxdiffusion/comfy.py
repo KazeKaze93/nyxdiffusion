@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import anima_blocks, around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
+from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, films_in, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, lora_scale, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -237,6 +237,28 @@ def _files(kind):
         return []
 
 
+_LORA_ALIASES = lora_names.Aliases(lambda path: (model_index.read_safetensors(path)[0] or {}).get("ss_output_name") if path.lower().endswith(".safetensors") else None)
+
+
+def _blocks_of(name, weight, blocks=None):
+    # type: (str, Any, Optional[Dict[str, str]]) -> str
+    """The blocks a LoRA tag is for: its own, else those said for its name."""
+    own = getattr(weight, "blocks", None)
+    return (blocks or {}).get(name.lower()) or "" if own is None else lora_blocks.clean(own) if own else ""
+
+
+def _lora_aliases(wait=True):
+    # type: (bool) -> Dict[str, str]
+    """The other names of the LoRAs here (lora_names.Aliases); without `wait` those read by now."""
+    try:
+        import folder_paths
+        paths = dict((name, folder_paths.get_full_path("loras", file)) for name, file in lora_names.named(_files("loras")).items())
+    except Exception:
+        return {}
+    paths = dict((name, path) for name, path in paths.items() if path)
+    return _LORA_ALIASES.all(paths) if wait else _LORA_ALIASES.now(paths)
+
+
 def _heavy_upscaler(name):
     # type: (str) -> bool
     """Whether an upscale model is a large, slow one, by the size of its file."""
@@ -268,6 +290,9 @@ def depth_of(tensors):
             last = max(last, int(found.group(1)))
     return last + 1
 
+
+# The least Clip skip that changes something, by the class of ComfyUI's text encoder.
+CLIP_SKIPS = {"SD1ClipModel": 1, "SDXLClipModel": 3, "SDXLRefinerClipModel": 3, "SD2ClipModel": 3}
 
 # The "family" of the picture models ComfyUI's core knows and no family above does (nyxdiffusion.others).
 OTHER = "other"
@@ -1317,6 +1342,22 @@ class _Halves(object):
         return self._held[number]
 
 
+_UNSCALED = []  # type: List[str]  (LoRAs whose header could not be followed, since they were last told)
+
+
+def _lora_state(path, file_name):
+    # type: (str, str) -> Dict[str, Any]
+    """The tensors of a LoRA the user chose, with the scale its header gives it (nyxdiffusion.lora_scale)."""
+    import comfy.utils
+
+    state, why = lora_scale.applied(comfy.utils.load_torch_file(path, safe_load=True), model_index.read_safetensors_shapes(path)[0])
+    if why:
+        logging.warning("[NyxDiffusion] The LoRA %s: the scale in its header could not be read (%s), it works at a scale of 1.", file_name, why)
+        if lora_name(file_name) not in _UNSCALED:
+            _UNSCALED.append(lora_name(file_name))
+    return state
+
+
 class _FilmLoras(object):
     """The user's own LoRAs of one film, put on its model or on the halves of a pair (video.lora_places),
     on the model's layers alone, as ComfyUI's video workflows load them. One that fits no layer
@@ -1325,7 +1366,7 @@ class _FilmLoras(object):
     def __init__(self, request, pair):
         # type: (Dict[str, Any], bool) -> None
         table = lora_names.named(_files("loras")) if request.get("loras") else {}
-        self.places = video.lora_places(request.get("loras") or [], table, lora_names.shared(table), pair)
+        self.places = video.lora_places(request.get("loras") or [], table, lora_names.shared(table), pair, _lora_aliases() if request.get("loras") else None)
         gone = next((one["name"] for one in self.places if not one["on"]), None)
         if gone is not None:
             raise RuntimeError("The LoRA %s is not in the loras folder any more." % gone)
@@ -1364,7 +1405,7 @@ class _FilmLoras(object):
         import folder_paths
 
         path = folder_paths.get_full_path_or_raise("loras", self.files[name])
-        state = comfy.lora_convert.convert_lora(comfy.utils.load_torch_file(path, safe_load=True))
+        state = comfy.lora_convert.convert_lora(_lora_state(path, self.files[name]))
         key_map = comfy.lora.model_lora_keys_unet(model.model, {})
         # Names without the "diffusion_model." before them, as DiffSynth writes them for Wan: ComfyUI
         # reads them for some models alone.
@@ -1996,6 +2037,9 @@ class ComfyHost(Host):
 
     def lora_files(self):
         return lora_names.shared(lora_names.named(_files("loras")))
+
+    def lora_aliases(self):
+        return _lora_aliases(wait=False)
 
     def connect_folders(self, folders):
         try:
@@ -3866,7 +3910,7 @@ class ComfyHost(Host):
         box = face_of(source)
         if box is None:
             raise RuntimeError("No face was found in the picture.")
-        with av.open(film) as opened:
+        with films_in.opened(film) as opened:
             stream = opened.streams.video[0]
             fps = float(stream.average_rate or stream.guessed_rate or 24)
             heard = bool(opened.streams.audio)
@@ -3879,7 +3923,7 @@ class ComfyHost(Host):
         quiet = path + ".pictures.mp4" if request.get("sound") and heard else path
         made = {"cover": None}
         try:
-            with av.open(quiet, "w") as out, av.open(film) as opened:
+            with av.open(quiet, "w") as out, films_in.opened(film) as opened:
                 stream = out.add_stream("libx264", rate=video.rate_of(fps))
                 stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
 
@@ -4565,10 +4609,34 @@ class ComfyHost(Host):
         path = folder_paths.get_full_path("checkpoints", name) if name in _files("checkpoints") else None
         return merging.blocks_of(path) if path else []
 
+    @staticmethod
+    def _merge_folder(name):
+        # type: (str) -> str
+        """The kind of folder a model to merge lies in: an Anima one is mostly loaded in parts."""
+        return "diffusion_models" if name not in _files("checkpoints") and name in _files("diffusion_models") else "checkpoints"
+
     def merge_source(self, name):
         import folder_paths
 
-        return (folder_paths.get_full_path("checkpoints", name) if name in _files("checkpoints") else None) or ""
+        kind = self._merge_folder(name)
+        return (folder_paths.get_full_path(kind, name) if name in _files(kind) else None) or ""
+
+    def loras_unscaled(self):
+        # type: () -> List[str]
+        found, _UNSCALED[:] = list(_UNSCALED), []
+        return found
+
+    def merge_words(self, name, loras):
+        # type: (str, List[str]) -> List[str]
+        """Those of `loras` whose layers of the text encoder are left out of a bake into `name`: an
+        Anima model's text encoder is a file of its own, or stays as it is in the checkpoint."""
+        import folder_paths
+
+        if self.family(name) != "anima":
+            return []
+        files = _files("loras")
+        found = [(one, lora_names.file_of(one, files)) for one in loras]
+        return [one for one, file in found if file and merging.reads_words(folder_paths.get_full_path("loras", file) or "")]
 
     def merge_path(self, kind, name, near, folder=merging.SUBFOLDER):
         # type: (str, str, str, str) -> str
@@ -4582,13 +4650,15 @@ class ComfyHost(Host):
         def inside(path, folder):
             return os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(os.path.abspath(folder)) + os.sep)
 
+        beside = self._merge_folder(near) if near else "checkpoints"
+        kind = beside if kind == "checkpoints" else kind  # a model loaded in parts stays among those
         added = set(folder for _, folder in getattr(self, "_connected", set()))
         folders = [folder for folder in folder_paths.get_folder_paths(kind) if os.path.isdir(folder) and folder not in added]
-        source = folder_paths.get_full_path("checkpoints", near) if near else None
-        home = next((folder for folder in folder_paths.get_folder_paths("checkpoints") if source and inside(source, folder)), None)
+        source = folder_paths.get_full_path(beside, near) if near else None
+        home = next((folder for folder in folder_paths.get_folder_paths(beside) if source and inside(source, folder)), None)
         home = None if home in added else home
         chosen = None
-        if home and kind == "checkpoints":
+        if home and kind == beside:
             chosen = home
         elif home:
             parent = os.path.normcase(os.path.dirname(os.path.abspath(home)))
@@ -4621,7 +4691,14 @@ class ComfyHost(Host):
         two of different kinds (nyxdiffusion.mixing), before the others are loaded."""
         import folder_paths
 
+        if len(names) == 1 and self.family(names[0]) == "anima":
+            kept = merging.about_file(self.merge_source(names[0]))["precision"]
+            if kept not in merging.PLAIN:
+                raise RuntimeError("LoRAs are baked into a model kept in bf16, fp16 or fp32. %s is packed smaller (%s): take the full file of the same model." % (names[0], kept or os.path.splitext(names[0])[1].lstrip(".") or "?"))
+            return
         for name in names:
+            if self.family(name) == "anima":
+                raise RuntimeError("Two Anima models cannot be mixed yet, nor a LoRA extracted from them: LoRAs can be baked into one.")
             if self.family(name):
                 raise RuntimeError("Merging works with A1111-family checkpoints (SD 1.5, SDXL and the like), not with %s." % name)
         paths = [folder_paths.get_full_path("checkpoints", name) or name for name in names]
@@ -4665,7 +4742,14 @@ class ComfyHost(Host):
                     clip.add_patches({key: patch}, share, 1.0)
                     if key in words[1]:
                         clip.add_patches({key: words[1][key]}, -share, 1.0)
-        if recipe["loras"]:
+        if recipe["loras"] and self.family(recipe["a"]) == "anima":
+            for one in recipe["loras"]:
+                before = sum(map(len, merged.patches.values()))
+                # The words' encoder is no part of what is saved, so the pictures before it are made without it too.
+                merged = self._with_loras(merged, None, [(one["name"], one["weight"])], {one["name"].lower(): one.get("made", "")})[0]
+                if one["weight"] and sum(map(len, merged.patches.values())) == before:
+                    raise RuntimeError("The LoRA %s has no layer of this model: baked in, it would change nothing." % one["name"])
+        elif recipe["loras"]:
             merged, clip = self._with_loras(merged, clip, [(one["name"], one["weight"]) for one in recipe["loras"]])
         return merged, clip
 
@@ -4686,6 +4770,12 @@ class ComfyHost(Host):
                 self._merge = None
             meta = merging.metadata(recipe)
             extra = {}
+            rest = {}  # type: Dict[str, Any]
+            if self.family(recipe["a"]):  # loaded in parts: the drawing model is saved, all else of its file as it is
+                clip = vae = None
+                source = comfy.utils.load_torch_file(self.merge_source(recipe["a"]), safe_load=True)
+                rest = dict((key, source[key]) for key in merging.beside_drawing(source))
+                del source
             # As ComfyUI's CheckpointSave keeps them: what kind of prediction the model makes.
             sampling_of = model.get_model_object("model_sampling")
             if model.model.model_type == comfy.model_base.ModelType.V_PREDICTION:
@@ -4703,9 +4793,9 @@ class ComfyHost(Host):
             # ComfyUI writes the numbers as they are in memory: turned into the precision asked for
             # on the way to the file.
             written = comfy.utils.save_torch_file
-            comfy.utils.save_torch_file = lambda tensors, *rest, **more: written(merging.in_precision(tensors, precision), *rest, **more)
+            comfy.utils.save_torch_file = lambda tensors, *others, **more: written(dict(merging.in_precision(tensors, precision), **rest), *others, **more)
             try:
-                comfy.sd.save_checkpoint(part, model, merging.mixed_encoder(clip) if clip is not None else None, vae, metadata=meta, extra_keys=extra)
+                comfy.sd.save_checkpoint(part, merging.as_drawn(model, precision), merging.mixed_encoder(clip, precision) if clip is not None else None, vae, metadata=meta, extra_keys=extra)
                 merging.put(part, path)
             finally:
                 comfy.utils.save_torch_file = written
@@ -4829,9 +4919,17 @@ class ComfyHost(Host):
 
     def _skipped(self, clip):
         """The text encoder reading its words from the layer the Clip skip says (ComfyUI's
-        CLIPSetLastLayer), on SD 1.5's encoder alone: SDXL and its line already read the layer
-        before the last, and the other families' encoders have no such layer to pick."""
-        if self._clip_skip < 1 or clip is None or type(getattr(clip, "cond_stage_model", None)).__name__ != "SD1ClipModel":
+        CLIPSetLastLayer). SDXL and its line and SD 2 already read the layer before the last: there
+        1 and 2 are the model's own, as in reForge. The other families' encoders have no such layer
+        to pick: it is left out, and the job says so."""
+        if self._clip_skip < 1 or clip is None:
+            return clip
+        least = CLIP_SKIPS.get(type(getattr(clip, "cond_stage_model", None)).__name__)
+        if least is None:
+            if self._unread is not None:
+                self._unread.append("This model has no Clip skip: it was left out.")
+            return clip
+        if self._clip_skip < least:
             return clip
         clip = clip.clone()
         clip.clip_layer(-self._clip_skip)
@@ -4963,32 +5061,34 @@ class ComfyHost(Host):
             return model, clip
         files = _files("loras")
         for name, weight in tags:
-            file_name = lora_names.file_of(name, files)
+            file_name = lora_names.file_of(name, files, _lora_aliases)
             if file_name is None:
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
-            value = (blocks or {}).get(name.lower()) or ""
+            value = _blocks_of(name, weight, blocks)
+            words = getattr(weight, "te", weight)  # the text encoder's own (lora_names.Weight)
             if value and value not in anima_blocks.CHOICES:
                 model, clip = ComfyHost._lora_on_blocks(model, clip, file_name, weight, value, name)
-            elif weight:
-                for part in ComfyHost._lora_parts(file_name, model, clip, value):
-                    model, clip = comfy.sd.load_lora_for_models(model, clip, part, weight, weight)
+            elif weight or words:
+                for part in ComfyHost._lora_parts(file_name, model, clip, value, getattr(weight, "rank", None)):
+                    model, clip = comfy.sd.load_lora_for_models(model, clip, part, float(weight), float(words))
         return model, clip
 
     @staticmethod
-    def _lora_parts(file_name, model, clip, choice=""):
+    def _lora_parts(file_name, model, clip, choice="", rank=None):
         """A LoRA of the loras folder as ComfyUI reads it, in parts that each change a layer of
         the model once (nyxdiffusion.lora_halves): one part for nearly every file, more for a
         file that names a layer under two names, so both halves are put on. Read each time, not
         kept: the file is mapped, not copied, so reading is quick, and a file kept open could
         not be replaced on Windows. One made for Anima 2B gets the numbers its blocks have in a
-        2.9B model (nyxdiffusion.anima_blocks), `choice` being which of them the words say it is for."""
+        2.9B model (nyxdiffusion.anima_blocks), `choice` being which of them the words say it is for.
+        rank: only so many of its ranks (lora_names.fewer_ranks)."""
         import comfy.lora
         import comfy.lora_convert
         import comfy.utils
         import folder_paths
 
         path = folder_paths.get_full_path_or_raise("loras", file_name)
-        state = comfy.utils.load_torch_file(path, safe_load=True)
+        state = _lora_state(path, file_name)
         tool = flux1.control_lora(file_name, state)
         if tool:
             raise RuntimeError("The LoRA %s is %s: it works from a second picture, which NyxDiffusion cannot give it yet. Remove it from the prompt." % (lora_name(file_name), tool))
@@ -5008,7 +5108,7 @@ class ComfyHost(Host):
             if placed is not state:
                 logging.info("[NyxDiffusion] The LoRA %s was made for Anima 2B: put on the same blocks of this 2.9B model.", file_name)
             state = placed
-        found = lora_halves.parts(state, key_map)
+        found = [lora_names.fewer_ranks(part, rank) for part in lora_halves.parts(state, key_map)]
         if len(found) > 1:
             logging.info("[NyxDiffusion] The LoRA %s changes some layers under two names: both are put on, added up (%d parts).", file_name, len(found))
         return found
@@ -5032,7 +5132,7 @@ class ComfyHost(Host):
         if clip is not None:
             key_map = comfy.lora.model_lora_keys_clip(clip.cond_stage_model, key_map)
         on_model, on_clip = [], []  # type: List[Tuple[float, Dict[Any, Any]]], List[Tuple[float, Dict[Any, Any]]]
-        for part in ComfyHost._lora_parts(file_name, model, clip):
+        for part in ComfyHost._lora_parts(file_name, model, clip, rank=getattr(weight, "rank", None)):
             by_model, by_clip = {}, {}  # type: Dict[float, Dict[Any, Any]], Dict[float, Dict[Any, Any]]
             for key, patch in comfy.lora.load_lora(part, key_map).items():
                 target = key if isinstance(key, str) else key[0]
@@ -5051,7 +5151,7 @@ class ComfyHost(Host):
             clip = clip.clone()
             for share, patches in on_clip:
                 if share:
-                    clip.add_patches(patches, weight * share)
+                    clip.add_patches(patches, getattr(weight, "te", weight) * share)
         return model, clip
 
     @staticmethod
@@ -5124,7 +5224,7 @@ class ComfyHost(Host):
                      + node_helpers.conditioning_set_values(after, {"start_percent": at, "end_percent": 1.0})
                      for before, after in zip((positive, negative_c), seen))
 
-    def _conditioning(self, request_model, prompt, negative, steps=25, mix=None, looks=None, change=None):
+    def _conditioning(self, request_model, prompt, negative, steps=25, mix=None, looks=None, change=None, sampler=None, hires=None):
         """(model, vae, positive, negative) for a prompt of the A1111 family's kind: its LoRA
         tags taken out and loaded, the rest encoded. A LoRA whose weight changes over the steps
         (nyxdiffusion.lora_steps) goes on the text encoder at its highest weight and on a clone of
@@ -5132,7 +5232,8 @@ class ComfyHost(Host):
         mixed in before the LoRAs: after them it would thin them out by its share.
         `looks`: the references a model of EDIT_FAMILIES reads itself; the other models follow
         theirs elsewhere (_like, _like_anima).
-        `change`: the pictures the words want changed, the one that is drawn anew first (edit)."""
+        `change`: the pictures the words want changed, the one that is drawn anew first (edit).
+        `sampler` and `hires` (the steps of a second pass) place the prompt's editing (prompt_syntax.schedule)."""
         checkpoint = self._checkpoint_for(request_model)
         family = self.family(checkpoint)
         looks = (looks or []) if family in READING_FAMILIES else []
@@ -5149,7 +5250,7 @@ class ComfyHost(Host):
         if family in ideogram.CAPTIONED and not self._as_written:
             pictures = change or [one["image"] for one in looks]
             prompt = self._captioned(checkpoint, bare, prompt, steps, pictures if family == ideogram.NEXT else ())
-        model, (positive, negative_c) = self._worded(model, clip, prompt, negative, steps)
+        model, (positive, negative_c) = self._worded(model, clip, prompt, negative, steps, sampler, hires)
         guidance = self.guidance_of(checkpoint, self._guidance)
         if guidance is not None:
             import node_helpers
@@ -5162,6 +5263,8 @@ class ComfyHost(Host):
                 model = self._krea_look(model, split_loras(prompt)[1])
             positive, negative_c = self._reading(looks, bare, vae, split_loras(prompt)[0], split_loras(negative)[0], positive, negative_c, family)
         return model, vae, positive, negative_c
+
+    _unread = None  # type: Optional[List[str]]  # gets what of the prompt was left out, while a picture is generated
 
     _captions = {}  # type: Dict[Tuple[str, str], str]  # (model, words): the caption written of them
 
@@ -5232,7 +5335,7 @@ class ComfyHost(Host):
             words.nyxd_second = (file, self.gguf().load(file) if file.lower().endswith(".gguf") else nodes.UNETLoader().load_unet(file, "default")[0])
         return words.nyxd_second[1]
 
-    def _worded(self, model, clip, prompt, negative, steps):
+    def _worded(self, model, clip, prompt, negative, steps, sampler=None, hires=None):
         """(the model with the LoRAs of the words on it, (positive, negative) encoded)."""
         from . import lora_steps
 
@@ -5240,24 +5343,26 @@ class ComfyHost(Host):
             blocks = lora_blocks.of_prompt(prompt)
         except ValueError as error:
             raise RuntimeError(str(error))
-        prompt, over = lora_steps.split(prompt, int(steps or 25))
-        text, tags = split_loras(prompt)
-        later = dict((name.lower(), schedule) for name, schedule in over)
-        model, clip = self._with_loras(model, clip, [tag for tag in tags if tag[0].lower() not in later], blocks)
+        tags, over = lora_steps.apart(prompt, int(steps or 25))
+        text = split_loras(prompt)[0]
+        model, clip = self._with_loras(model, clip, tags, blocks)
         if over:
             model, clip = self._over_steps(model, clip, over, blocks)
         from . import prompt_syntax
 
         steps = int(steps or 25)
         negative = split_loras(lora_steps.flat(negative, steps))[0]
+        calls = prompt_syntax.calls_of(sampler)
+        first, second = steps * calls, None if hires is None else int(hires) * calls
         # Cutoff on the positive words alone, as sd-webui-cutoff by default.
-        return model, (prompt_syntax.encode(clip, text, steps, self._cutoff), prompt_syntax.encode(clip, negative, steps))
+        return model, (prompt_syntax.encode(clip, text, first, self._cutoff, composed=True, said=self._unread, hires=second),
+                       prompt_syntax.encode(clip, negative, first, said=self._unread, hires=second))
 
     @staticmethod
     def _over_steps(model, clip, over, blocks=None):
-        """The LoRAs whose weight changes over the steps: on the text encoder alone at their
-        highest weight (ComfyUI's LoraLoader), and on a clone of the model as differences added
-        at each step's weight (nyxdiffusion.lora_steps.OverSteps)."""
+        """The LoRAs whose weight changes over the steps (lora_steps.apart): on the text encoder alone at the
+        weight of their tags, and on a clone of the model as differences added at each step's weight
+        (nyxdiffusion.lora_steps.OverSteps)."""
         import comfy.lora
         import comfy.sd
         import comfy.utils
@@ -5268,15 +5373,16 @@ class ComfyHost(Host):
         patched = model.clone()
         keys = comfy.lora.model_lora_keys_unet(patched.model, {})
         loras = []
-        for name, schedule in over:
-            file_name = lora_names.file_of(name, files)
+        for name, schedule, *own in over:
+            file_name = lora_names.file_of(name, files, _lora_aliases)
             if file_name is None:
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
-            highest = max(weight for _, weight in schedule)
+            weight = own[0] if own else None
+            words = weight.te if weight is not None else max(one for _, one in schedule)
             parts = []
-            for part in ComfyHost._lora_parts(file_name, patched, clip, (blocks or {}).get(name.lower()) or ""):
-                if highest:
-                    clip = comfy.sd.load_lora_for_models(None, clip, part, 0.0, highest)[1]
+            for part in ComfyHost._lora_parts(file_name, patched, clip, _blocks_of(name, weight, blocks), getattr(weight, "rank", None)):
+                if words:
+                    clip = comfy.sd.load_lora_for_models(None, clip, part, 0.0, words)[1]
                 parts.append(masked_lora.deltas(comfy.lora.load_lora(part, keys, log_missing=False), 1.0,
                                                 lambda key: comfy.utils.get_attr(patched.model, key))[0])
             found = masked_lora.merged(parts)
@@ -5287,12 +5393,12 @@ class ComfyHost(Host):
         patched.set_model_unet_function_wrapper(made.wrapper(patched.model, patched.model_options.get("model_function_wrapper")))
         return patched, clip
 
-    def _regional(self, model, positive, negative, request, width, height):
+    def _regional(self, model, positive, negative, request, width, height, hires=None):
         """(model, positive, negative) for the regions of a request (nyxdiffusion.regions): each
         region's words encoded by the same text encoder, with the prompt's LoRAs, as the base's.
         A UNet gets attention patches on a clone; a diffusion transformer gets the regions' words
         joined to the base's conditioning and an attention override on a clone. As they were
-        when the request has no regions."""
+        when the request has no regions. hires: as _conditioning's."""
         given = request.get("regions")
         if not given:
             return model, positive, negative
@@ -5313,7 +5419,8 @@ class ComfyHost(Host):
 
         def conditioning(text):
             text = split_loras(text)[0]
-            return prompt_syntax.encode(clip, text, steps) if text.strip() else None
+            calls = prompt_syntax.calls_of(request.get("sampler"))
+            return prompt_syntax.encode(clip, text, steps * calls, said=self._unread, hires=None if hires is None else int(hires) * calls) if text.strip() else None
 
         from . import masked_lora
 
@@ -5385,7 +5492,7 @@ class ComfyHost(Host):
         files = _files("loras")
 
         def find(name):
-            file_name = lora_names.file_of(name, files)
+            file_name = lora_names.file_of(name, files, _lora_aliases)
             return folder_paths.get_full_path("loras", file_name) if file_name else None
 
         files = masked_lora.lora_files(given["prompts"], find)
@@ -5396,18 +5503,18 @@ class ComfyHost(Host):
             unet_parts, clip_parts = [], []
             for path, weight in region:
                 if path not in loaded:
-                    state = comfy.lora_convert.convert_lora(flux3.usual_names(flux1.usual_names(comfy.utils.load_torch_file(path, safe_load=True))))
+                    state = comfy.lora_convert.convert_lora(flux3.usual_names(flux1.usual_names(_lora_state(path, os.path.basename(path)))))
                     loaded[path] = (lora_halves.parts(state, unet_keys), lora_halves.parts(state, clip_keys))
                 unet_halves, clip_halves = loaded[path]
                 found = masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, unet_keys, log_missing=False), weight,
                                                                lambda key: comfy.utils.get_attr(patched.model, key))[0]
-                                            for part in unet_halves])
+                                            for part in (lora_names.fewer_ranks(one, weight.rank) for one in unet_halves)])
                 if not found:
                     raise RuntimeError("The LoRA %s does not fit this checkpoint." % os.path.basename(path))
                 unet_parts.append(found)
-                clip_parts.append(masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, clip_keys, log_missing=False), weight,
+                clip_parts.append(masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, clip_keys, log_missing=False), weight.te,
                                                                          lambda key: comfy.utils.get_attr(clip.cond_stage_model, key))[0]
-                                                      for part in clip_halves]))
+                                                      for part in (lora_names.fewer_ranks(one, weight.rank) for one in clip_halves)]))
             on_unet.append(masked_lora.merged(unet_parts))
             on_clip.append(masked_lora.merged(clip_parts))
         return on_unet, on_clip
@@ -5529,7 +5636,7 @@ class ComfyHost(Host):
         return patched, positive, negative
 
     def _sample(self, model, positive, negative, latent, request, seed, denoise=1.0, subseed=None, strength=0.0, switch=None,
-                early=None, resume=None, last_text=False, seeds=None, subseeds=None, turns=0, apart=None):
+                early=None, resume=None, seeds=None, subseeds=None, turns=0, apart=None, drawn_by=None):
         """What ComfyUI's own KSampler does, with two additions: how far it has got is kept for
         the page, and the noise can be a mix of the noises of two seeds, which is how a picture
         "like" the one of a seed is made.
@@ -5538,13 +5645,18 @@ class ComfyHost(Host):
         back is the guess of the clean picture at that step, and self._kept what going on needs
         (None when it ran to the end: another sampler, a second checkpoint or a mask). resume
         (such a self._kept): go on from where that stopped, to the picture one run would give.
-        last_text: a finish, which runs on the last text of each prompt's editing over the steps
-        (nyxdiffusion.prompt_syntax), as the A1111 family's hires pass does. seeds (and subseeds,
-        with a variation): a batch of pictures, one for each, `seed` the first
+        seeds (and subseeds, with a variation): a batch of pictures, one for each, `seed` the first
         (nyxdiffusion.batching); each starts from the noise its seed gives alone, and the caller
         has _NoisePerPicture on for the noise of the steps. turns: a masked pass whose spot is brought to
         agree with what is around it, so many turns before each step (nyxdiffusion.around). apart: the references
-        whose own noise the picture must not start from (noise_apart)."""
+        whose own noise the picture must not start from (noise_apart). drawn_by: the noise of the A1111 family
+        (nyxdiffusion.a1111_noise), begun here for a request with that sampling option. request["whole"]: all the
+        steps are run at any strength, as that family's Hires steps are."""
+        a1111 = (request.get("sampling") or {}).get("a1111noise")
+        if a1111 and drawn_by is None and resume is None:
+            with a1111_noise.Drawn(a1111, seeds or [seed], subseeds or ([subseed] if subseed is not None else None), strength) as drawn_by:
+                return self._sample(model, positive, negative, latent, request, seed, denoise, subseed, strength, switch, early, resume,
+                                    seeds, subseeds, turns, apart, drawn_by)
         import comfy.sample
         import comfy.utils
         import latent_preview
@@ -5553,7 +5665,9 @@ class ComfyHost(Host):
 
         from . import prompt_syntax
 
-        model = prompt_syntax.with_steps(model, positive, negative, last=last_text)
+        # A spot brought to agree in turns asks the model more often: its words go by the noise level.
+        calls = 1 if turns else prompt_syntax.calls_of(request.get("sampler"))
+        model = prompt_syntax.with_steps(model, positive, negative, calls=calls)
 
         # An empty latent is made as SD has it (4 channels, an eighth of the picture); ComfyUI
         # turns it into what the model has, as it does for its own empty-latent nodes.
@@ -5568,7 +5682,9 @@ class ComfyHost(Host):
         def drawn(one):
             return comfy.sample.prepare_noise(own, noise_apart(one, apart) if apart else int(one))
 
-        if seeds is not None and len(seeds) > 1:
+        if drawn_by is not None:
+            noise = drawn_by.first(own, model, float(denoise))
+        elif seeds is not None and len(seeds) > 1:
             # A batch: each picture's own noise (the noise of its steps: _NoisePerPicture).
             noises = [drawn(one) for one in seeds]
             if subseeds is not None and strength > 0:
@@ -5580,7 +5696,10 @@ class ComfyHost(Host):
                 noise = _slerp(noise, drawn(subseed), float(strength))
         if latent_image.shape[0] > 1 and noise.shape[0] < latent_image.shape[0]:
             noise = torch.cat([comfy.sample.prepare_noise(latent_image[:-1], seed_after(seed, 1)), noise])
-        steps = steps_for(request["steps"], float(denoise))
+        # full: the steps the schedule is made for; steps: those of them that are run.
+        full, steps = int(request["steps"]), steps_for(request["steps"], float(denoise))
+        if request.get("whole"):
+            full, steps = max(1, int(full / min(0.999, max(0.01, float(denoise))))) if denoise < 1 else full, full
         shown = latent_preview.prepare_callback(model, steps)
         # The guess of the clean picture at each step, for the page (nyxdiffusion.live). It never
         # stands in the way of the pass: a family whose latent is not read so shows none.
@@ -5663,7 +5782,7 @@ class ComfyHost(Host):
             import comfy.samplers
 
             ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
-            sigmas = {"flux2": flux2_sigmas, "ideogram4": ideogram.sigmas, "ideogram46": ideogram.sigmas_46}[own_schedule(family)](int(request["steps"]), steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
+            sigmas = {"flux2": flux2_sigmas, "ideogram4": ideogram.sigmas, "ideogram46": ideogram.sigmas_46}[own_schedule(family)](full, steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
             return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
                                                    sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                                    callback=callback, disable_pbar=quiet, seed=int(seed)))
@@ -5679,9 +5798,9 @@ class ComfyHost(Host):
                 kind = ays_model_type(type(model.model.model_config).__name__)
                 if kind is None:
                     raise RuntimeError("Align Your Steps is made for SD 1.5 and SDXL; with this model choose another schedule.")
-                made = node.execute(kind, max(1, int(request["steps"])) + more, min(1.0, float(denoise)))
+                made = node.execute(kind, max(1, full) + more, min(1.0, float(denoise)))
             else:
-                made = node.execute(1.20, max(2, int(request["steps"])) + more, min(1.0, float(denoise)))
+                made = node.execute(1.20, max(2, full) + more, min(1.0, float(denoise)))
             sigmas = dropped(getattr(made, "result", made)[0])
             return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
                                                    sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
@@ -5698,7 +5817,7 @@ class ComfyHost(Host):
             # Each part places the words' steps on the whole schedule, not on its own share.
             if prompt_syntax.has_steps(positive) or prompt_syntax.has_steps(negative):
                 model.model_options["transformer_options"][prompt_syntax.FULL_SIGMAS_KEY] = [float(one) for one in sigmas]
-            switch = dict(switch, model=prompt_syntax.with_steps(switch["model"], switch["positive"], switch["negative"], full_sigmas=sigmas))
+            switch = dict(switch, model=prompt_syntax.with_steps(switch["model"], switch["positive"], switch["negative"], full_sigmas=sigmas, calls=calls))
             sampler = comfy.samplers.sampler_object(request["sampler"])
             begun = comfy.sample.sample_custom(model, noise, float(request["cfg"]), sampler, sigmas[:cut + 1], positive, negative,
                                                latent_image, noise_mask=latent.get("noise_mask"), callback=callback,
@@ -5903,7 +6022,7 @@ class ComfyHost(Host):
                           any(bool((side > 127).all()) for side in (mask[0], mask[-1], mask[:, 0], mask[:, -1])))
         try:
             # The steps this pass runs, not those of a whole picture: words over the steps change at their own step.
-            model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, steps_for(settings.get("steps") or 25, float(strength)), mix, looks)
+            model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, steps_for(settings.get("steps") or 25, float(strength)), mix, looks, sampler=settings.get("sampler"))
         finally:
             self._spot = None
         if self.family(self._checkpoint_for(checkpoint)) in READING_FAMILIES:
@@ -6240,6 +6359,9 @@ class ComfyHost(Host):
         words = [request.get("prompt"), request.get("negative")]
         regions = request.get("regions") or {}
         words += list(regions.get("prompts") or []) + list(regions.get("negatives") or [])
+        if regions and any(prompt_syntax.has_and(one) for one in [words[0]] + list(regions.get("prompts") or [])) \
+                and self.family(self._checkpoint_for(request.get("model"))) is None:
+            raise RuntimeError("AND in the prompt does not work together with regions: remove the regions or AND.")
         if any(prompt_syntax.has_negative_weights(one) for one in words) \
                 and self.family(self._checkpoint_for(request.get("model"))) in (None, "anima", "zimage"):
             if regions:
@@ -6512,7 +6634,7 @@ class ComfyHost(Host):
         return (model,) + tuple(TextEncodeMOSSImageEdit.execute(clip, words, "ai-toolkit", {"image_1": hint}, vae=vae).args[0]
                                 for words in (text, split_loras(lora_steps.flat(str(request.get("negative") or ""), steps))[0]))
 
-    def _switched(self, switch, prompt, negative, steps=25):
+    def _switched(self, switch, prompt, negative, steps=25, sampler=None):
         """What the second stage of a pass needs (request["switch"]): the second checkpoint's
         model, and the words encoded by its own text encoder with the prompt's LoRAs on both,
         as the A1111 family's refiner has them. Loaded on its own and kept for the next pass."""
@@ -6535,7 +6657,7 @@ class ComfyHost(Host):
             self._switch_to = kept
         # The words as the first checkpoint has them: its Clip skip, its LoRAs on their blocks
         # and over the steps.
-        model, words = self._worded(kept[1], self._skipped(kept[2]), prompt, negative, steps)
+        model, words = self._worded(kept[1], self._skipped(kept[2]), prompt, negative, steps, sampler)
         return {"model": model, "at": float(switch["at"]), "positive": words[0], "negative": words[1]}
 
     def _check_mix(self, model, mix):
@@ -6625,6 +6747,7 @@ class ComfyHost(Host):
                     params["subseed"] = seed_after(request["subseed"], number)
                 batch.append(params)
             self.live.begin(len(batch), interrupt=self.interrupt)
+            self._unread = lora_names.unread(" ".join([str(request.get("prompt") or "")] + [str(one) for one in (request.get("regions") or {}).get("prompts") or []]))
             try:
                 made = self._on_queue(lambda batch=batch: self._made(request, batch[0], references, family, early=early,
                                                                      batch=batch if len(batch) > 1 else None), stopped)
@@ -6653,6 +6776,9 @@ class ComfyHost(Host):
                 params.pop("guidance", None)
                 if guidance is not None:
                     params["guidance"] = guidance  # what it was made with, the model's own said too
+                params.pop("unread", None)
+                if self._unread:
+                    params["unread"] = list(dict.fromkeys(self._unread))  # what of its prompt was left out
                 params.pop("caption", None)
                 caption = None
                 if self.family(made[1]) in ideogram.CAPTIONED:
@@ -6724,7 +6850,7 @@ class ComfyHost(Host):
         words = sampling.run_pass("prompt", chosen, {"prompt": request["prompt"], "negative": request["negative"]}, ctx)
         looks = [one for one in references if one["kind"] in LOOKS]
         model, vae, positive, negative = self._conditioning(request.get("model"), words["prompt"], words["negative"],
-                                                            request.get("steps") or 25, request.get("mix"), looks)
+                                                            request.get("steps") or 25, request.get("mix"), looks, sampler=request.get("sampler"))
         apart = looks if family in APART_FAMILIES else None
         if family in READING_FAMILIES:
             looks = []  # read with the words
@@ -6766,7 +6892,7 @@ class ComfyHost(Host):
             latent = sampling.run_pass("start", chosen, latent, ctx)
             seeds = [int(one["seed"]) for one in batch] if batch else None
             subseeds = [int(one["subseed"]) for one in batch] if batch and variation is not None else None
-            second = self._switched(request.get("switch"), request["prompt"], request["negative"], request.get("steps") or 25)
+            second = self._switched(request.get("switch"), request["prompt"], request["negative"], request.get("steps") or 25, request.get("sampler"))
             if second and transparent:
                 second["model"] = self._layered(second["model"])
             tiling = [model, vae] + ([second["model"]] if second else [])
@@ -7019,6 +7145,11 @@ class ComfyHost(Host):
         seed = params.get("seed")
         request = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
         request["sampling"] = params.get("sampling")  # "Discard penultimate sigma" is the schedule's own
+        first = int(request["steps"])
+        if how.get("hires_steps"):
+            request.update(steps=int(how["hires_steps"]), whole=True)
+        # The A1111 family begins the second pass from the noise of the first one's seeds, the variation's too.
+        varied = params.get("variation") if (params.get("sampling") or {}).get("a1111noise") else None
         self._check_sampling(params)
         self._check_mix(params.get("model"), params.get("mix"))
 
@@ -7027,13 +7158,15 @@ class ComfyHost(Host):
             import torch
 
             self._for_pass(params)
+            second = request["steps"] if request.get("whole") else steps_for(request["steps"], float(how["denoise"]))  # the steps this pass runs
             looks = [one for one in params.get("_references") or [] if one["kind"] in LOOKS] if not how.get("tiles") else []
             model, vae, positive, negative = self._conditioning(params.get("model"), str(params.get("prompt") or ""),
-                                                                str(params.get("negative") or ""), request["steps"], params.get("mix"), looks)
+                                                                str(params.get("negative") or ""), first, params.get("mix"), looks,
+                                                                sampler=request.get("sampler"), hires=second)
             if self.family(self._checkpoint_for(params.get("model"))) in READING_FAMILIES:
                 looks = []  # read with the words
             # A picture made with regions is finished with them.
-            model, positive, negative = self._regional(model, positive, negative, params, width, height)
+            model, positive, negative = self._regional(model, positive, negative, dict(params, sampler=request.get("sampler"), steps=first), width, height, hires=second)
             # The sampling options it was made with go on in finishing too.
             model = sampling.apply(model, params.get("sampling"), node=self._node, empty=lambda: self._empty(params.get("model")),
                                    helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(params.get("model"))),
@@ -7079,7 +7212,8 @@ class ComfyHost(Host):
                         model, latent = self._like(model, vae, looks, latent, width, height, denoise=float(how["denoise"]))
                     samples = self._sample(model, positive, negative, latent, request,
                                            seed if isinstance(seed, int) and seed >= 0 else int(time.time()) % (2 ** 31),
-                                           denoise=float(how["denoise"]), last_text=True)
+                                           denoise=float(how["denoise"]),
+                                           subseed=params.get("subseed") if varied else None, strength=float(varied or 0.0))
                     if looks and not adapted:
                         samples = samples[-1:]  # the references stand before the picture
                 finally:

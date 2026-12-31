@@ -50,7 +50,7 @@ SQUARE = 128  # a latent side every engine takes too: the 1024 square a spot is 
 STEP = 32  # sizes an engine takes, in pixels: a latent in steps of 4, which the UNet halves twice
 # Sampling options that work on what the model gives (the guidance), not inside the UNet: turbo
 # goes on with them. Every other option changes the UNet's inside.
-WITH_TURBO = ("fresca", "apg", "tcfg", "perpneg", "skipcfg", "latecfg", "discardsigma")
+WITH_TURBO = ("fresca", "apg", "tcfg", "perpneg", "skipcfg", "latecfg", "discardsigma", "a1111noise")
 
 
 def packages(torch_version, cuda):
@@ -94,7 +94,7 @@ def key(checkpoint_file, loras, width, height):
         file_id = [os.path.normcase(os.path.abspath(checkpoint_file)), stat.st_size, int(stat.st_mtime)]
     except OSError:
         file_id = [checkpoint_file]
-    made = json.dumps([file_id, sorted([str(name).lower(), round(float(weight), 4)] for name, weight in loras),
+    made = json.dumps([file_id, sorted([str(name).lower(), round(float(weight), 4)] + ([weight.rank] if getattr(weight, "rank", None) else []) for name, weight in loras),
                        int(width) // 8, int(height) // 8])
     return hashlib.sha1(made.encode("utf-8")).hexdigest()[:20]
 

@@ -24,7 +24,7 @@ TEXT = ("1girl, solo, raincoat, <lora:example_style:0.6>, <lora:far_away:1>\n"
         "Model hash: 0123abcd, Model: fake-b, Denoising strength: 0.4, Hires upscale: 1.5, "
         "Hires upscaler: 4x_Example, Lora hashes: \"example_style: 1a2b, far_away: 3c4d\", "
         "ADetailer model: face_yolov8s.pt, Version: f2.0")
-OTHER_KEYS = ["Model hash", "Denoising strength", "Hires upscale", "Hires upscaler", "Lora hashes", "ADetailer model", "Version"]
+OTHER_KEYS = ["Model hash", "Lora hashes", "ADetailer model", "Version"]
 
 PACK = ('"name","prompt","negative_prompt","description","category"\r\n'
         '"Outfit_Raincoat","yellow raincoat, hood","","","OUTFIT"\r\n'
@@ -76,9 +76,10 @@ class ReadTest(unittest.TestCase):
         self.assertTrue(found["words"].startswith("1girl, solo, raincoat"))
         self.assertEqual(found["negative"], "lowres, bad anatomy")
         self.assertEqual(found["settings"], {"width": 896, "height": 1152, "steps": 25, "sampler": "Euler a", "scheduler": "Karras",
-                                             "cfg": 5.0, "seed": 1234, "model": "fake-b"})
+                                             "cfg": 5.0, "seed": 1234, "model": "fake-b", "noise": {"source": "GPU", "ensd": 0},
+                                             "hires": {"scale": 1.5, "denoise": 0.4, "upscaler": "4x_Example", "steps": 25}})
         self.assertEqual([entry["key"] for entry in found["other"]], OTHER_KEYS)
-        self.assertEqual(found["other"][4]["value"], "example_style: 1a2b, far_away: 3c4d")
+        self.assertEqual(found["other"][1]["value"], "example_style: 1a2b, far_away: 3c4d")
         self.assertEqual([lora["name"] for lora in found["loras"]], ["example_style", "far_away"])
         self.assertEqual(found["raw"], TEXT)
 
@@ -181,7 +182,7 @@ class RouteTest(unittest.TestCase):
     def test_a1111_against_this_host(self):
         status, found = self.works.answer_picture_read(png({"parameters": TEXT}), "a.png")
         self.assertEqual(status, 200)
-        self.assertEqual(found["host"], {"model": {"here": True, "name": "fake-b"}, "sampler": True, "scheduler": True})
+        self.assertEqual(found["host"], {"model": {"here": True, "name": "fake-b"}, "sampler": True, "scheduler": True, "upscaler": False})
         self.assertEqual([(lora["name"], lora["here"]) for lora in found["loras"]], [("example_style", True), ("far_away", False)])
         take = found["take"]
         self.assertEqual((take["steps"], take["cfg"], take["seed"], take["sampler"], take["scheduler"], take["model"]),
@@ -215,7 +216,7 @@ class RouteTest(unittest.TestCase):
 
         works = Works(Comfy(), os.path.join(self.root, "comfy"), styles=self.styles)
         found = works.answer_picture_read(png({"parameters": TEXT}))[1]
-        self.assertEqual(found["host"], {"model": {"here": True, "name": "fake-b"}, "sampler": True, "scheduler": True})
+        self.assertEqual(found["host"], {"model": {"here": True, "name": "fake-b"}, "sampler": True, "scheduler": True, "upscaler": False})
         self.assertEqual((found["take"]["model"], found["take"]["sampler"], found["take"]["scheduler"]),
                          ("fake-b.safetensors", "euler_ancestral", "karras"))
 

@@ -17,6 +17,7 @@ import { countOf, sizeOf } from '@/lib/batches'
 import { lastSeedOf } from '@/lib/numbers'
 import { EmptyState } from '@/components/ui/empty'
 import { Kbd } from '@/components/ui/kbd'
+import { ownSeed } from '@/lib/captions'
 import { useClosing } from '@/lib/closing'
 import { lastFrame } from '@/lib/livePicture'
 import { arrive, seenEarly } from '@/lib/motion'
@@ -380,6 +381,12 @@ function useSampledAs() {
   return { family, own: options?.sampledAs?.shifts[family], captioned: !!options?.sampledAs?.captioned?.includes(family), guidance: options?.sampledAs?.guided?.includes(family) ? options.modelDefaults[model]?.guidance : undefined, prediction: !family && !!options?.sampledAs?.prediction }
 }
 
+/** Clip skip, for the models that have one: the A1111 family's. */
+function ClipSkipField() {
+  const { family } = useSampledAs()
+  return family ? null : <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />
+}
+
 /** The seed: random, or a number; the last picture's own is one press away. */
 function SeedOf() {
   const value = useStore((state) => state.request?.seed) ?? -1
@@ -390,6 +397,29 @@ function SeedOf() {
     <Labeled label={t('Seed')} describe={{ name: t('Seed'), value: String(value), entry }}>
       {(id) => <SeedField id={id} value={value} last={last} onChange={(seed) => setRequest({ seed })} />}
     </Labeled>
+  )
+}
+
+/** A1111's variation seed and its strength, shown once a picture's settings brought one: emptying the strength leaves both out. */
+function VariationFields() {
+  const share = useStore((state) => state.request?.variation)
+  const seed = useStore((state) => state.request?.subseed) ?? -1
+  const setRequest = useStore((state) => state.setRequest)
+  const entry = useField('subseed')
+  if (!share) return null
+  const [name, strength] = [t('Variation seed'), t('Variation strength (empty: none)')]
+  return (
+    <>
+      <Labeled label={name} describe={{ name, value: String(seed), entry }}>
+        {(id) => <SeedField id={id} label={name} value={seed} onChange={(subseed) => setRequest({ subseed })} />}
+      </Labeled>
+      <Labeled label={strength} describe={{ name: strength, value: String(share), entry }}>
+        {(id) => (
+          <NumberStepper id={id} label={strength} value={share} min={0} max={1} step={0.05} onClear={() => setRequest({ variation: undefined, subseed: undefined })}
+            onChange={(to) => setRequest(to > 0 ? { variation: to } : { variation: undefined, subseed: undefined })} />
+        )}
+      </Labeled>
+    </>
   )
 }
 
@@ -649,8 +679,13 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
     prediction: <PredictionField />,
     sampler: <ListField name="sampler" label={t('Sampler')} choices={options.samplers} />,
     scheduler: <ListField name="scheduler" label={t('Schedule type')} choices={options.schedulers} />,
-    seed: <SeedOf />,
-    clipSkip: <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />,
+    seed: (
+      <>
+        <SeedOf />
+        <VariationFields />
+      </>
+    ),
+    clipSkip: <ClipSkipField />,
     count: <BatchField of="count" />,
     batch: <BatchField of="batch" />,
     early: <EarlyField />,
@@ -1034,7 +1069,7 @@ const GLASS =
  * axes changed for it into the form. */
 export function Tile({ picture, sheet, large, flat, onApply }: { picture: Picture; sheet: SheetData; large?: boolean; /** Close beside others: square, and its rings inside its own place. */ flat?: boolean; onApply?: () => void }) {
   const { mark, moreLike, sendTo, view } = useStore.getState()
-  const seed = String(picture.params.subseed ?? picture.params.seed ?? '')
+  const seed = String(ownSeed(picture.params) ?? '')
   // What was made of it stands for it: Hires fix and Fix are seen where the picture was. In a
   // plot the cells are compared, so each shows what its own values gave.
   const working = useStore((state) => state.tray.find((entry) => entry.id === picture.id))

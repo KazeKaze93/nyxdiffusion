@@ -67,6 +67,26 @@ pub fn unquoted(value: &str) -> String {
     value.to_string()
 }
 
+const READ: [&str; 9] = ["Steps", "Sampler", "Schedule type", "CFG scale", "Distilled CFG Scale", "Seed", "Model", "Clip skip", "VAE"];
+
+/// `_is_settings(line)`: whether a line is the A1111 family's settings, from "Steps" on, or in another order, which
+/// that family takes from three keys on; two of them must be known ones, for weights read as keys there too.
+fn is_settings(line: &str) -> bool {
+    if Regex::new(r"^\s*Steps: \d").expect("a fixed pattern").is_match(line) {
+        return true;
+    }
+    let names: Vec<String> = Regex::new(r"(?:^|,)\s*(\w[\w \-/]*):").expect("a fixed pattern").captures_iter(line).map(|found| found[1].to_string()).collect();
+    let known = names.iter().filter(|name| READ.contains(&name.as_str()) || ["Size", "Model hash", "Version"].contains(&name.as_str())).count();
+    !line.starts_with("Negative prompt:") && names.len() >= 3 && known >= 2
+}
+
+/// Whether a text is of the A1111 family: with its settings or its negative prompt.
+pub fn is_parameters(text: &str) -> bool {
+    let cleaned = text.replace('\r', "");
+    let mut lines = py::strip(&cleaned).split('\n');
+    lines.clone().any(|line| line.starts_with("Negative prompt:")) || lines.next_back().is_some_and(is_settings)
+}
+
 /// `read_parameters(text)`: what a PNG of the A1111 family says of how it was made.
 pub fn read_parameters(text: &str) -> Map<String, Value> {
     read_parameters_with_other(text).0
@@ -79,14 +99,12 @@ pub fn read_parameters_with_other(text: &str) -> (Map<String, Value>, Vec<Value>
     let cleaned = text.replace('\r', "");
     let mut lines: Vec<&str> = py::strip(&cleaned).split('\n').collect();
     let mut found = Map::new();
-    let steps = Regex::new(r"^\s*Steps: \d").expect("a fixed pattern");
     let size = Regex::new(r"^\d+x\d+$").expect("a fixed pattern");
-    if lines.last().is_some_and(|last| steps.is_match(last)) {
+    if lines.last().is_some_and(|last| is_settings(last)) {
         let last = lines.pop().unwrap_or_default();
         for captures in param().captures_iter(last) {
             let name = &captures[1];
             let value = unquoted(&captures[2]);
-            const READ: [&str; 9] = ["Steps", "Sampler", "Schedule type", "CFG scale", "Distilled CFG Scale", "Seed", "Model", "Clip skip", "VAE"];
             if (name != "Size" || !size.is_match(&value)) && !READ.contains(&name) {
                 if !py::strip(name).is_empty() {
                     other.push(json!({"key": py::strip(name), "value": value}));
@@ -136,6 +154,8 @@ pub fn read_parameters_with_other(text: &str) -> (Map<String, Value>, Vec<Value>
 pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
     let get = |key: &str| params.get(key).cloned().unwrap_or(Value::Null);
     let or_none = |key: &str| if truthy(params.get(key)) { get(key) } else { Value::Null };
+    let noise = params.get("sampling").and_then(|options| options.get("a1111noise"));
+    let drawn = |key: &str| noise.and_then(|noise| noise.get(key)).filter(|value| truthy(Some(value))).cloned().unwrap_or(Value::Null);
     let parts = [
         ("Steps", get("steps")),
         ("Sampler", get("sampler")),
@@ -151,6 +171,10 @@ pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
         // Another checkpoint than the picture's own, taken for a repair alone.
         ("Inpaint checkpoint", params.get("repaint").and_then(|made| made.get("model")).cloned().unwrap_or(Value::Null)),
         ("Anatomy checkpoint", params.get("repair").and_then(|made| made.get("model")).cloned().unwrap_or(Value::Null)),
+        ("Variation seed", if truthy(params.get("variation")) { get("subseed") } else { Value::Null }),
+        ("Variation seed strength", or_none("variation")),
+        ("ENSD", drawn("ensd")),
+        ("RNG", drawn("source")),
     ];
     let line: Vec<String> = parts
         .iter()
@@ -1030,5 +1054,19 @@ mod tests {
         assert_eq!(describe(params.as_object().unwrap(), (8, 9)), "p\nSteps: 20, CFG scale: 5.0, Seed: 1, Size: 8x9");
         let params = json!({"prompt": "p", "steps": 20, "cfg": 1.0, "guidance": 3.5, "seed": 1});
         assert_eq!(describe(params.as_object().unwrap(), (8, 9)), "p\nSteps: 20, CFG scale: 1.0, Distilled CFG Scale: 3.5, Seed: 1, Size: 8x9");
+    }
+
+    /// [GEN-231] The noise of the A1111 family and a variation are written in its keys, as the engine writes them.
+    #[test]
+    fn the_noise_is_written() {
+        let line = |more: Value| {
+            let mut params = json!({"prompt": "p", "steps": 20, "seed": 1});
+            params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            describe(params.as_object().unwrap(), (8, 9))
+        };
+        assert_eq!(line(json!({"variation": 0.2, "subseed": 99, "sampling": {"a1111noise": {"source": "CPU", "ensd": 5}}})),
+                   "p\nSteps: 20, Seed: 1, Size: 8x9, Variation seed: 99, Variation seed strength: 0.2, ENSD: 5, RNG: CPU");
+        assert_eq!(line(json!({"sampling": {"a1111noise": {"source": "GPU", "ensd": 0}}})), "p\nSteps: 20, Seed: 1, Size: 8x9, RNG: GPU");
+        assert_eq!(line(json!({"subseed": 99, "sampling": {}})), "p\nSteps: 20, Seed: 1, Size: 8x9");
     }
 }

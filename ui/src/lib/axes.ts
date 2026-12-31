@@ -1,4 +1,5 @@
 import { t } from '@/lib/i18n'
+import { withWeight } from '@/lib/loras'
 import { largeRange, MOST_SEED } from '@/lib/seeds'
 import type { AxisForm, CardRef, LoraChip, Matrix, Options, SamplingRequest, Sheet, SheetRequest } from '@/types'
 
@@ -201,11 +202,12 @@ const sameCard = (a: CardRef, b: CardRef) => a.source === b.source && a.name ===
  * rest of the form stays as it is, its seed too unless the seed was an axis. */
 export function requestAt(request: SheetRequest, matrix: Matrix, newLora: (name: string) => LoraChip): SheetRequest {
   const made: SheetRequest = { ...request }
+  const newOne = (name: string): LoraChip => ({ ...newLora(name), triggers: [], weight: 1 })
   const inTurn = [matrix.xcards, matrix.ycards, matrix.zcards]
-  const chip = (name: string, change: Partial<LoraChip>) => {
+  const chip = (name: string, put: (was: LoraChip) => Partial<LoraChip>) => {
     const chips = made.loras ?? []
     const at = chips.findIndex((one) => one.name.toLowerCase() === name.toLowerCase())
-    made.loras = at < 0 ? [...chips, { ...newLora(name), triggers: [], weight: 1, ...change }] : chips.map((one, index) => (index === at ? { ...one, ...change } : one))
+    made.loras = at < 0 ? [...chips, newOne(name)].map((one, index) => (index === chips.length ? { ...one, ...put(one) } : one)) : chips.map((one, index) => (index === at ? { ...one, ...put(one) } : one))
   }
   for (const change of matrix.set ?? []) {
     for (const key of ['seed', 'cfg', 'guidance', 'steps', 'sampler', 'scheduler', 'model'] as const) {
@@ -229,8 +231,14 @@ export function requestAt(request: SheetRequest, matrix: Matrix, newLora: (name:
     }
     const left = change.without
     if (left) made.cards = made.cards.filter((one) => !sameCard(one, left))
-    if (change.lora) chip(change.lora[0], { weight: change.lora[1], text: '' })
-    if (change.blocks) chip(change.blocks[0], { blocks: change.blocks[1] === 'ALL' ? undefined : change.blocks[1] })
+    if (change.lora) {
+      const weight = change.lora[1]
+      chip(change.lora[0], (was) => withWeight(was, weight))
+    }
+    if (change.blocks) {
+      const blocks = change.blocks[1] === 'ALL' ? undefined : change.blocks[1]
+      chip(change.blocks[0], () => ({ blocks }))
+    }
     if (change.sampling) {
       const { option, on, settings } = change.sampling
       const now: SamplingRequest = { ...(made.sampling ?? {}) }

@@ -62,11 +62,11 @@ pub struct Judged {
     pub alike: usize,
 }
 
-/// `<lora:NAME:...>` tags of a text with each NAME changed; None takes the tag out,
+/// `<lora:NAME:...>` (and `<lyco:`) tags of a text with each NAME changed; None takes the tag out,
 /// with the comma after it.
 pub fn with_loras(text: &str, change: &mut dyn FnMut(&str) -> Option<String>) -> String {
     static TAG: OnceLock<Regex> = OnceLock::new();
-    let tag = TAG.get_or_init(|| Regex::new(r"(?i)(<lora:([^<>]*)>)([ \t]*,[ \t]*)?").expect("a fixed pattern"));
+    let tag = TAG.get_or_init(|| Regex::new(r"(?i)(<(?:lora|lyco):([^<>]*)>)([ \t]*,[ \t]*)?").expect("a fixed pattern"));
     let mut gone = false;
     let made = tag.replace_all(text, |found: &regex::Captures| {
         let inner = &found[2];

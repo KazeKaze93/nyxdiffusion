@@ -99,7 +99,7 @@ fn defaults() -> Map<String, Value> {
 }
 
 fn finish_defaults() -> Map<String, Value> {
-    let made = json!({"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": true, "steps": {}});
+    let made = json!({"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": true, "steps": {}, "hires_steps": 0});
     made.as_object().cloned().unwrap_or_default()
 }
 
@@ -319,6 +319,12 @@ pub fn clean(given: &Value, facts: &Value, has_card: &dyn Fn(&str, &str) -> bool
         if guidance > 0.0 {
             request.insert("guidance".into(), float(clamp(guidance, GUIDANCE_LIMITS.0, GUIDANCE_LIMITS.1)));
         }
+    }
+    // A second noise mixed into the seed's, as A1111's variation seed: its strength, and its seed (-1: random).
+    let variation = number(given.get("variation")).filter(|share| *share > 0.0 && share.is_finite());
+    if let (Some(share), Some(other)) = (variation, given.get("subseed").filter(|seed| py::is_int(Some(seed)))) {
+        request.insert("variation".into(), float(py::round_to(share.min(1.0), 3).max(0.001)));
+        request.insert("subseed".into(), if other.is_u64() { other.clone() } else { json!(-1) });
     }
     if let Some(Value::String(prediction)) = given.get("prediction") {
         if PREDICTIONS.contains(&prediction.as_str()) {
@@ -830,7 +836,15 @@ pub fn clean_merge(given: &Value, models: &[Value], loras: Option<&[Value]>) -> 
             Some(weight) if (LORA_WEIGHT.0..=LORA_WEIGHT.1).contains(&weight) => weight,
             _ => return Err(format!("A LoRA's weight is from {} to {}.", py::g(LORA_WEIGHT.0), py::g(LORA_WEIGHT.1))),
         };
-        found.push(json!({"name": name, "weight": py::round_to(weight, 3)}));
+        let mut kept = json!({"name": name, "weight": py::round_to(weight, 3)});
+        match one.get("made") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(made)) if made.is_empty() => {}
+            // anima_blocks.CHOICES
+            Some(Value::String(made)) if ["2B", "2.9B"].contains(&made.as_str()) => kept["made"] = json!(made),
+            _ => return Err("A LoRA is made for Anima 2B or 2.9B.".into()),
+        }
+        found.push(kept);
     }
     let ratio = merge_share(given.get("ratio"), "The share", Some(0.5))?;
     let clip = merge_share(given.get("clip"), "The share of the text encoder", Some(0.0))?;
@@ -908,6 +922,10 @@ pub fn clean_finish(given: &Value, facts: &Value) -> Value {
     for key in ["pose", "tiles", "enlarge_only"] {
         how.insert(key.into(), Value::Bool(given.get(key) == Some(&Value::Bool(true))));
     }
+    // A1111's Hires steps: so many are run, all of them, at any strength. 0: the share of the picture's
+    // own steps that the strength is.
+    let run = given.get("hires_steps").filter(|steps| py::is_int(Some(steps))).and_then(Value::as_f64).unwrap_or(0.0);
+    how.insert("hires_steps".into(), json!(clamp(run, 0.0, 150.0) as i64));
     let steps = clean_steps(given.get("steps"));
     let planned = truthy(facts.get("detail")) && detail_planned(list(facts.get("detectors")), &steps);
     how.insert("steps".into(), Value::Object(steps));

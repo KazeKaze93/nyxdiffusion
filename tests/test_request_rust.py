@@ -506,6 +506,7 @@ class Maker(object):
             loras = self.spec["loras"] + ["missing lora"]
             made["loras"] = self.pick([
                 [{"name": self.pick(loras), "weight": self.pick([1, -2, 2, 2.0001, -2.0001, 0.12345, True, None, "1"])}],
+                [{"name": self.pick(loras), "made": self.pick(["2B", "2.9B", "", None, "3B", 2, ["2B"]])}],
                 [{"name": self.pick(loras)}], [{"name": ""}], [{"weight": 1}], ["lora_one"], [{"name": 5}],
                 [{"name": "lora_one"}] * 8, [{"name": "lora_one"}] * 9, [], {}, "lora_one", 5, None])
         for key in ("ratio", "clip"):

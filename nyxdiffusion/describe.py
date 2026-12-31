@@ -38,8 +38,8 @@ FIELDS = {
     "steps": ("How many times the model goes over the picture.",
               "More steps add detail but take longer. Most samplers stop improving after about 30. Few-step models need 4 to 8."),
     "clipSkip": ("Which text encoder layer reads the prompt, counted from the last layer; 0 uses the model's default.",
-                 "SD 1.5 anime models want 2. SDXL, Pony, Illustrious and NoobAI already read the layer before the last, "
-                 "so on NyxDiffusion's engine and ComfyUI it does nothing for them; the A1111 family passes it on as its own Clip skip."),
+                 "SD 1.5 anime models want 2. SDXL, Pony, Illustrious and NoobAI already read the layer before the last: "
+                 "for them 1 and 2 change nothing, 3 and more read a deeper one, as in reForge."),
     "vae": ("What turns the finished latent into pixels, and a picture into a latent for Hires fix or inpaint.",
             "Most checkpoints have their own VAE: use that by default. Another VAE slightly changes colour and detail; "
             "it must match the model family (SDXL VAEs for SDXL, Pony, Illustrious, NoobAI)."),
@@ -61,6 +61,10 @@ FIELDS = {
              "Far above it you get doubled bodies and extra limbs: generate near it and enlarge with Hires fix."),
     "seed": ("The starting noise: the same seed with the same settings gives the same picture.",
              "Keep it to compare settings; change it for a new picture."),
+    "subseed": ("A1111's Variation seed: a second noise mixed into the seed's, by its strength.",
+                "Comes with the settings of a picture that has one. Empty the strength to leave it out."),
+    "hires_steps": ("How many steps the model runs over the enlarged picture, all of them, as A1111's Hires steps. 0: as large a share of the picture's own steps as the denoising strength is.",
+                    "Set by itself with the settings of a picture from A1111, Forge or reForge. More steps cost time."),
     "variation": ("Pictures close to a chosen one: its seed with a second noise mixed in.",
                   "Low changes small things (hands, folds); high makes a new picture of the same idea."),
     "count": ("How many pictures one press of Generate makes.", ""),
@@ -166,6 +170,8 @@ SAMPLING = {
                 "To match a picture made in reForge with this setting on (0.1 is its usual value). Not faster here. ComfyUI only."),
     "discardsigma": ("reForge's Discard penultimate sigma: the schedule is made for one step more and its last step but one is left out.",
                      "To match a picture made in reForge with this setting on. ComfyUI only."),
+    "a1111noise": ("Noise drawn as A1111, Forge and reForge draw it: on the graphics card unless their setting RNG says CPU or NV, and the steps' noise with their Eta noise seed delta (ENSD).",
+                   "To make a picture of theirs again from its seed. Set by itself when their settings are taken from a picture."),
 }
 
 AXES = {

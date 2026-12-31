@@ -11,6 +11,7 @@ import { api } from '@/api'
 import { lasting } from '@/lib/axes'
 import { RegionChip, RegionsSection } from '@/components/RegionMark'
 import { SplitView } from '@/components/SplitView'
+import { ownSeed } from '@/lib/captions'
 import { useClosing } from '@/lib/closing'
 import { categoryName } from '@/lib/category'
 import { alreadySeen, arrive } from '@/lib/motion'
@@ -367,7 +368,7 @@ const modelName = (name: string) =>
     .replace(/^.*[\\/]/, '')
     .replace(/\s*\[[0-9a-f]+\]$/i, '')
     .replace(/\.(safetensors|sft|ckpt)$/i, '')
-const seedOf = (picture: Picture | undefined) => (picture ? String(picture.params.subseed ?? picture.params.seed ?? '') : '')
+const seedOf = (picture: Picture | undefined) => (picture ? String(ownSeed(picture.params) ?? '') : '')
 
 /** How a picture was made, to read: its own words, its cards in their order, its settings, its
  * sheet. What the picture does not say of itself is left out. */
@@ -405,6 +406,7 @@ function Made({ picture, sheet, finished, shown }: { picture: Picture | undefine
     params.cfg !== undefined ? `CFG ${params.cfg}` : '',
     params.guidance ? `Distilled CFG ${params.guidance}` : '',
     params.clipSkip ? t('clip skip {0}', params.clipSkip) : '',
+    params.variation && params.subseed !== undefined ? t('variation seed {0}, strength {1}', String(params.subseed), params.variation) : '',
     params.shift ? t('shift {0}', params.shift) : '',
     params.prediction ? predictionWords(params.prediction) : '',
     params.vae ? `VAE ${modelName(params.vae)}` : '',
@@ -423,6 +425,7 @@ function Made({ picture, sheet, finished, shown }: { picture: Picture | undefine
     <div className="flex flex-col gap-3 text-sm leading-snug">
       <h2 className="text-sm font-semibold">{t('How it was made')}</h2>
       {words && block(t('Prompt'), <p className="whitespace-pre-wrap break-words">{words}</p>)}
+      {!!params.unread?.length && block(t('Not used of the prompt'), <p className="break-words">{params.unread.map(fromServer).join(' ')}</p>)}
       {params.caption && block(t('Caption the model read'), <p className="whitespace-pre-wrap break-words">{params.caption}</p>)}
       {cards.length > 0 &&
         block(
@@ -465,6 +468,7 @@ function Made({ picture, sheet, finished, shown }: { picture: Picture | undefine
               upscaler: how.upscaler,
               scale: how.scale,
               denoise: how.denoise,
+              steps: how.hires_steps,
               enlargeOnly: how.enlarge_only,
               tiles: how.tiles,
               details: detailsOn(how, steps),

@@ -31,7 +31,7 @@ from nyxdiffusion import detail as _detail
 STEPS = _detail.clean_steps(None)
 # A way of finishing given with its values (a recipe, a call without the page): every value counts as set by hand.
 # The pose reference is not kept in finishing, nor is the finish tiled, unless asked for.
-BY_HAND = {"own": ["upscaler", "scale", "denoise"], "pose": False, "tiles": False, "enlarge_only": False}
+BY_HAND = {"hires_steps": 0, "own": ["upscaler", "scale", "denoise"], "pose": False, "tiles": False, "enlarge_only": False}
 
 
 def wait_for(condition, seconds=10.0):
@@ -539,7 +539,7 @@ class SecondStepTest(Temp):
         self.assertEqual(options["models"], ["fake-a", "fake-b"])
         self.assertEqual(options["loras"], ["example_style", "example_character"])
         self.assertEqual(options["upscalers"], ["Lanczos", "Nearest"])
-        self.assertEqual(options["finish"], dict({"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos", "detail": False}, steps=STEPS, own=[],
+        self.assertEqual(options["finish"], dict({"scale": 1.5, "denoise": 0.4, "upscaler": "Lanczos", "detail": False}, steps=STEPS, own=[], hires_steps=0,
                                                  pose=False, tiles=False, enlarge_only=False))
         self.assertEqual(options["finishBase"], options["finish"])
 
@@ -3078,7 +3078,7 @@ class ComfyPartsTest(Temp):
 
         text, tags = split_loras("1girl, <lora:Style One:0.8>, park, <lora:detail>, <LORA:style one:0.2>, trees <lora:x:abc:1>")
         self.assertEqual(text, "1girl, park, trees")
-        self.assertEqual(tags, [("Style One", 0.8), ("detail", 1.0), ("x", 1.0)])
+        self.assertEqual(tags, [("Style One", 0.8), ("detail", 1.0), ("style one", 0.2), ("x", 1.0)])
         self.assertEqual(split_loras("<lora:only:1>"), ("", [("only", 1.0)]))
         self.assertEqual(split_loras("a cat, (window:1.2)\nsecond line"), ("a cat, (window:1.2)\nsecond line", []))
         self.assertEqual(split_loras(None), ("", []))

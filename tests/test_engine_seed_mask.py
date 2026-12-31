@@ -65,7 +65,7 @@ with torch.inference_mode():
             return torch.cat([small, small[:, :1]], 1)
         def decode(self, samples):
             return F.interpolate(samples[:, :3], scale_factor=8).movedim(1, -1)
-    me._conditioning = lambda *given: (model, Vae(), words, none)
+    me._conditioning = lambda *given, **_: (model, Vae(), words, none)
     picture = np.full((128, 128, 3), 128, np.uint8)
     spot = np.zeros((128, 128), bool)
     spot[48:80, 48:80] = True

@@ -34,6 +34,13 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(g("[a:b:0.1]", 7), [[7, "b"]])                     # not one whole step
         self.assertEqual(g("[a:b:9]", 7), [[7, "a"]])
 
+    def test_the_second_pass_of_hires_fix(self):
+        """[GEN-204] AUTOMATIC1111's own two examples, and a step's number: it goes on from the first pass's."""
+        for prompt, made in (("a [b:.5] c", [[10, "a b c"]]), ("a [b:1.5] c", [[5, "a  c"], [10, "a b c"]]), ("[a:b:13]", [[3, "a"], [10, "b"]]),
+                             ("[a:b:10]", [[10, "b"]]), ("[a:b:3]", [[10, "b"]]), ("[a::1.5]", [[5, "a"], [10, ""]])):
+            self.assertEqual([[end, text] for end, text in ps.schedule(prompt, 10, 10)], made, prompt)
+        self.assertEqual(ps.ranges("[a:b:1.5]", 20, 4), [("a", 0.0, 0.75), ("b", 0.75, 1.0)])
+
     def test_words_outside_the_grammar_are_one_text(self):
         self.assertEqual(g("a | b"), [[10, "a | b"]])
         self.assertEqual(g("a \\"), [[10, "a \\"]])
@@ -115,8 +122,6 @@ class StepsTest(unittest.TestCase):
         self.assertEqual(ps.levels(0.0, 0.05, sigmas), None)             # no whole step
         self.assertEqual(ps.levels(0.55, 1.0, sigmas), (5.0, None))      # to the nearest step
         self.assertEqual(ps.levels(0.0, 0.55, sigmas), (None, 5.0))
-        self.assertEqual(ps.levels(0.0, 0.4, sigmas, last=True), None)   # a finish takes the last text
-        self.assertEqual(ps.levels(0.4, 1.0, sigmas, last=True), (None, None))
 
     def test_the_wrapper_marks_the_conds_of_the_run(self):
         class Guider(object):

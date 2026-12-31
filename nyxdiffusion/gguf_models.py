@@ -25,6 +25,8 @@ import time
 import urllib.request
 import zipfile
 
+from . import civitai
+
 try:
     from typing import Any, Callable, Dict, List, Optional  # noqa: F401
 except ImportError:  # pragma: no cover
@@ -298,7 +300,7 @@ class Gguf(object):
             if stopped():
                 return
             say("Downloading ComfyUI-GGUF %s" % COMMIT[:7])
-            self._unpack(urllib.request.urlopen(PACK_URL, timeout=60).read(), fresh_pack)
+            self._unpack(urllib.request.build_opener(civitai.KeepsEncryption).open(PACK_URL, timeout=60).read(), fresh_pack)
             if stopped():
                 return
             for fresh, final in ((fresh_site, self.site()), (fresh_pack, self.pack())):

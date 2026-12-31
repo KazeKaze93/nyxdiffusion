@@ -21,7 +21,7 @@ export const names = (): Record<string, [string, string]> => ({
   sampler: [t('Sampler'), ''],
   scheduler: [t('Schedule type'), ''],
   seed: [t('Seed (-1: random)'), ''],
-  clipSkip: [t('Clip skip (0: the model’s)'), ''],
+  clipSkip: [t('Clip skip (0: the model’s)'), t('SD 1.5 and SDXL checkpoints')],
   count: [t('Batch count'), t('How many times in a row the model goes')],
   batch: [t('Batch size'), t('How many pictures at once, where the engine can')],
   early: [t('Show pictures at halfway'), t('Only where the engine can')],

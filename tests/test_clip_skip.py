@@ -1,5 +1,5 @@
 """Clip skip: the request keeps it in its limits, the picture's text carries it both ways, and
-on ComfyUI's sampling it moves the layer of SD 1.5's text encoder alone."""
+on ComfyUI's sampling it moves the layer of the text encoders that have one: SD 1.5's, SD 2's and SDXL's."""
 import os
 import sys
 import unittest
@@ -15,6 +15,10 @@ class SD1ClipModel(object):
 
 
 class SDXLClipModel(object):
+    pass
+
+
+class AnimaTEModel(object):
     pass
 
 
@@ -36,6 +40,30 @@ class ClipSkipTest(unittest.TestCase):
         self.assertIn("Clip skip: 2", line)
         self.assertEqual(library.read_parameters(line)["clipSkip"], 2)
         self.assertNotIn("Clip skip", library.describe({"prompt": "a lighthouse", "clipSkip": 0}, (512, 768)))
+
+    def test_a_deeper_layer_on_sdxl(self):
+        """[GEN-217] On SDXL and its line a Clip skip of 3 and more did nothing, without a word: reForge reads the deeper layer.
+        1 and 2 are the layer the model reads by itself: its encoder is not touched."""
+        host, sdxl = ComfyHost(), FakeClip(SDXLClipModel())
+        for skip in (0, 1, 2):
+            host._for_pass({"clipSkip": skip})
+            self.assertIs(host._skipped(sdxl), sdxl, skip)
+        for skip in (3, 12):
+            host._for_pass({"clipSkip": skip})
+            self.assertEqual(host._skipped(sdxl).layer, -skip)
+        self.assertIsNone(sdxl.layer)
+
+    def test_a_model_without_one_says_so(self):
+        """[GEN-218] A family whose encoder has no such layer leaves Clip skip out, and the job says it."""
+        host, anima = ComfyHost(), FakeClip(AnimaTEModel())
+        host._unread = []
+        host._for_pass({"clipSkip": 3})
+        self.assertIs(host._skipped(anima), anima)
+        self.assertEqual(host._unread, ["This model has no Clip skip: it was left out."])
+        host._unread = []
+        host._for_pass({})
+        host._skipped(anima)
+        self.assertEqual(host._unread, [])
 
     def test_only_sd15s_encoder_is_moved(self):
         host = ComfyHost()

@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from . import seeds, stages
+from . import films_in, seeds, stages
 from .live import Frame, Live
 
 # The parts a model loaded in parts is made of, by the host's folder for each.
@@ -250,6 +250,16 @@ class Host(object):
         # type: (str) -> str
         """The file of a checkpoint the host lists, "" when it is not found."""
         return ""
+
+    def loras_unscaled(self):
+        # type: () -> List[str]
+        """The LoRAs read since this was last asked whose file gives a scale that could not be read."""
+        return []
+
+    def merge_words(self, name, loras):
+        # type: (str, List[str]) -> List[str]
+        """Those of `loras` whose layers of the text encoder are not baked into the checkpoint `name`."""
+        return []
 
     def merge_path(self, kind, name, near, folder="NyxDiffusion"):
         # type: (str, str, str, str) -> str
@@ -878,7 +888,7 @@ class FakeHost(Host):
         if made is not None and request.get("follow") == "pose":
             made["unseen"] = 1  # as if one frame had nobody in it
         if made is not None:
-            places = video.lora_places(request.get("loras") or [], self.loras(), self.lora_files(), bool(video.FAMILIES[request["family"]].get("pair")))
+            places = video.lora_places(request.get("loras") or [], self.loras(), self.lora_files(), bool(video.FAMILIES[request["family"]].get("pair")), self.lora_aliases())
             made["loras"] = video.loras_told(places)
         return made
 
@@ -889,9 +899,7 @@ class FakeHost(Host):
         size = (max(64, int(request["width"]) // 8), max(64, int(request["height"]) // 8))
         if motion:
             # Wan Animate on the fake host: the motion film's frames, half the picture over them.
-            import av
-
-            with av.open(motion) as film:
+            with films_in.opened(motion) as film:
                 for frame in film.decode(film.streams.video[0]):
                     if stopped():
                         return None
@@ -903,12 +911,10 @@ class FakeHost(Host):
             return {"cover": frames[0], "lora": "", "frames": len(frames), "sound": False}
         if voice:
             # Talking on the fake host: the picture, lighter where the voice is loud, with the voice.
-            import av
-
             voices = voice if isinstance(voice, (list, tuple)) else [voice]
             voice = voices[0]
             loud = []
-            with av.open(voice) as heard:
+            with films_in.opened(voice) as heard:
                 for frame in heard.decode(heard.streams.audio[0]):
                     loud.append(float(abs(frame.to_ndarray()).mean()))
             top = max(loud or [0.0]) or 1.0
@@ -960,12 +966,10 @@ class FakeHost(Host):
 
     def upscale_video(self, request, source, path, stopped):
         # The fake host's enlarging: each frame resized, the sound left out.
-        import av
-
         from . import video
 
         frames = []
-        with av.open(source) as film:
+        with films_in.opened(source) as film:
             for frame in film.decode(film.streams.video[0]):
                 if stopped():
                     return None
@@ -982,14 +986,12 @@ class FakeHost(Host):
     def portrait_video(self, request, picture, film, path, stopped):
         # The fake host's moved face: the picture nudged a little more each frame, one frame for
         # each of the film's (at most portrait.MOST_SECONDS of them); the film's sound kept when asked.
-        import av
-
         from . import portrait, video
 
         source = Image.open(picture).convert("RGB")
         width, height = portrait.even(*source.size)
         source = source.crop((0, 0, width, height))
-        with av.open(film) as opened:
+        with films_in.opened(film) as opened:
             stream = opened.streams.video[0]
             fps = float(stream.average_rate or 24)
             heard = bool(opened.streams.audio)
@@ -1011,12 +1013,10 @@ class FakeHost(Host):
 
     def smooth_video(self, request, source, path, stopped):
         # The fake host's frames between frames: each two blended; the sound left out.
-        import av
-
         from . import video
 
         frames = []
-        with av.open(source) as film:
+        with films_in.opened(source) as film:
             for frame in film.decode(film.streams.video[0]):
                 if stopped():
                     return None
@@ -1153,6 +1153,12 @@ class FakeHost(Host):
                 continue
             params = dict(request, model=request.get("model") or self.model())
             params.pop("early", None)
+            from . import lora_names
+
+            params.pop("unread", None)
+            left_out = lora_names.unread(request.get("prompt"))
+            if left_out:
+                params["unread"] = left_out
             if strength is None:
                 params["seed"] = seeds.after(request["seed"], index)
             else:

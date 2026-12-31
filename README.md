@@ -18,7 +18,7 @@ It is meant for any model family the engine can put together, not for one kind o
 
 **[Watch it at work, 43 seconds on YouTube](https://youtu.be/SPy4vr-IcD0)**: 36 drafts, three picked for Hires fix, one finished with inpaint, with the real times on screen.
 
-> **This page describes the coming 0.2.0.** The version to download is [0.1.1](https://github.com/KazeKaze93/nyxdiffusion/releases/latest), and it has fewer models: [its own README](https://github.com/KazeKaze93/nyxdiffusion/blob/v0.1.1/README.md) says which.
+> **This page describes the coming 0.2.0.** The version to download is [0.1.2](https://github.com/KazeKaze93/nyxdiffusion/releases/latest), and it has fewer models: [its own README](https://github.com/KazeKaze93/nyxdiffusion/blob/v0.1.2/README.md) says which.
 >
 > **Status: in development.** Every station works in the app and is described below as it is today. What was tried, with which models, is said where it matters, and what is missing is listed under [Limits](#limits). What is planned next is in the [roadmap](ROADMAP.md).
 
@@ -154,13 +154,14 @@ Packs are read from `Library/style_grid` (the copy made on the first start) and 
 
 ### Prompt
 
-- The A1111 syntax works: weights, `[a:b:when]`, `[a|b]`, `BREAK`; on SD 1.5, SDXL, Anima and Z-Image also a negative weight, `(hat:-1)` (NegPiP).
+- The A1111 syntax works: weights, `[a:b:when]`, `[a|b]`, `BREAK`; on SD 1.5, SDXL, Anima and Z-Image also a negative weight, `(hat:-1)` (NegPiP). The steps are counted as A1111 counts them: Hires fix goes on from the steps of the first pass (`[a:b:1.5]` changes half-way through it), and on Heun, DPM2, DPM++ SDE and DPM++ 2S a, which ask the model twice in a step, `[a:b:10]` changes at the fifth step.
+- On SD 1.5 and SDXL also `a cat AND a dog:0.5`, where each part pulls the picture by its own weight, and embeddings written by their file's name alone. Other models read `AND` as a word and take no `BREAK`. What of a prompt could not be used is said when the picture is made and stands with it in the viewer.
 - **Autocomplete** offers the trigger words of the chosen LoRAs, booru tags and styles in every prompt field. Up and Down move, Enter or Tab takes one, `Ctrl+Space` asks for it in a prompt written as sentences. The tag lists are in `Settings` › `Tag suggestions`.
 - **Random styles**: `{sg:lighting}` draws a style of that category for each picture, `{sgd:lighting}` deals them so that none comes twice before every one has come.
 - **Variants and wildcards** as Dynamic Prompts writes them: `{red|blue|green}`, `{2$$hat|scarf|gloves}`, `{0.2::rare|common}`, `__places__` for a line of `wildcards/places.txt`.
 - `Write it out` expands a short prompt with a TIPO model, when one is on disk (`config.json`, `model.safetensors`, `tokenizer.model`, `added_tokens.json` in a `TIPO` folder beside the model folders). It runs on the processor. TIPO-100M is Apache-2.0, the others are under the Kohaku License.
 - `Open a picture…` in the tray, `Ctrl+O` or `Ctrl+V` puts a picture of your own to work: into the library and the tray, where `Fix` and `Letter` take it. Several at once come in as one batch under `Results` with none picked; dropped on the tray they go into it.
-- A picture dropped on the prompt offers its tags; dropped on the tray, it goes to work; dropped on the page, it opens `What this file says`: the settings of an A1111, ComfyUI or NyxDiffusion file, to take whole or line by line. A file saved from here leads back to its picture, renamed, exported as a JPEG or without its settings all the same; one that was changed or saved again elsewhere is not recognised, and neither is one saved before 0.2.0. The checksums stay on this computer.
+- A picture dropped on the prompt offers its tags; dropped on the tray, it goes to work; dropped on the page, it opens `What this file says`: the settings of a file of A1111, Forge, reForge, ComfyUI, SwarmUI, Fooocus, InvokeAI, NovelAI or NyxDiffusion, to take whole or line by line. From the A1111 family come also the variation seed, the second pass with its Hires steps, and the way it draws noise (its settings RNG and ENSD), which NyxDiffusion follows for that picture only: the sampling option `A1111 noise`. A file saved from here leads back to its picture, renamed, exported as a JPEG or without its settings all the same; one that was changed or saved again elsewhere is not recognised, and neither is one saved before 0.2.0. The checksums stay on this computer.
 
 ### Generation settings
 
@@ -169,7 +170,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 - **Batch**: `Batch count` and `Batch size` stand over the button, as in A1111: count passes of size pictures each, every one the picture its seed gives alone; a pass that runs out of memory is made again with half as many.
 - **A second model**: mixed into the first, or taking over the last steps as a refiner.
 - **Sampling options**, all off unless turned on: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon, NAG (FLUX.2 klein at CFG 1), skip-layer guidance (Anima, Z-Image, FLUX.1 dev, Chroma, FLUX.2 klein, Krea 2, MOSS-Image, ERNIE-Image, Ideogram 4); CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG; Deep Shrink, HyperTile, FreeU; Cutoff; Skip late CFG, DeepCache, EasyCache, LazyCache and Spectrum. What the model cannot take is not offered.
-- Clip skip, a VAE of your choice, Shift for Anima, Z-Image, FLUX.1, Chroma, FLUX.3 klein, Qwen-Image, Krea 2, MOSS-Image and ERNIE-Image, Distilled CFG for FLUX.1 dev and Krea dev, v-pred for a checkpoint whose file does not say it.
+- Clip skip (SD 1.5, SDXL), a VAE of your choice, Shift for Anima, Z-Image, FLUX.1, Chroma, FLUX.3 klein, Qwen-Image, Krea 2, MOSS-Image and ERNIE-Image, Distilled CFG for FLUX.1 dev and Krea dev, v-pred for a checkpoint whose file does not say it.
 - While a picture is being made, its tile shows it at every step. `Skip this one` drops a bad one and the rest of the batch goes on. Hires fix and detailers mark the spot they are working on. Move the mouse across a finished picture to replay its steps; they are kept until the app closes. Both can be turned off in Settings, `Live preview`.
 - `Show pictures at halfway` shows each picture at half of its steps and completes it in the background. `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
 - `Transparent background` (LayerDiffuse, SDXL only) needs `layer_xl_transparent_attn.safetensors` and `vae_transparent_decoder.safetensors` in a `layer_model` folder of the models.
@@ -257,9 +258,10 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
 
 Where a pass differs from ComfyUI's own nodes:
 
-- `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded.
-- A LoRA made for Anima 2B is put on the matching blocks of an Anima 2.9B model, wherever a prompt's LoRAs act; the file is not changed. Which of the two it was made for is told from its file. Where that does not say, it is used as one for 2.9B, and `Made for` in the LoRA's settings (`<lora:name:1:lbw=2B>` in the prompt) says otherwise. Weights by block and `Merge` work with SD 1.5 and SDXL only.
-- A pass over an existing picture (Hires fix, the tools of Fix) runs the share of the steps that its strength is, as on the A1111 family: 25 steps at strength 0.4 are 10 steps.
+- `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded. `<lora:name:0.5:1>` gives the text encoder 0.5 and the model 1; `te=0.5`, `unet=1` and `dyn=16` (only so many of its ranks) work too, and `<lyco:…>` means the same as `<lora:…>`. The name may also be the one the LoRA was trained under (`Alias from file` in A1111). A LoRA named twice is put on twice. Hypernetworks do not work.
+- A LoRA made for Anima 2B is put on the matching blocks of an Anima 2.9B model, wherever a prompt's LoRAs act; the file is not changed. Which of the two it was made for is told from its file. Where that does not say, it is used as one for 2.9B, and `Made for` in the LoRA's settings (`<lora:name:1:lbw=2B>` in the prompt) says otherwise. Weights by block work with SD 1.5 and SDXL only.
+- A LoRA saved by diffusers keeps its strength (`lora_alpha`) in the file's header: it is read there, for pictures, video and `Merge` alike. Where it cannot be read, a message names the LoRA once the job is done.
+- A pass over an existing picture (Hires fix, the tools of Fix) runs the share of the steps that its strength is: 25 steps at strength 0.4 are 10 steps. In A1111, Forge and reForge img2img does the same, but Hires fix there runs all 25: set `Hires steps` in the settings of Hires fix to have so many here. Settings taken from a picture of theirs set it by themselves.
 - The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes.
 
 ## Reference images
@@ -354,7 +356,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 
 ## Hires fix and detailers
 
-`Hires fix` in the tray enlarges the picked pictures with an upscaler and goes over them with the model. The button beside it opens its settings: `Upscaler`, `Upscale by`, `Denoising strength` and `Details`. Changes are saved automatically; `Reset` goes back to the first numbers.
+`Hires fix` in the tray enlarges the picked pictures with an upscaler and goes over them with the model. The button beside it opens its settings: `Upscaler`, `Upscale by`, `Denoising strength`, `Hires steps` and `Details`. Changes are saved automatically; `Reset` goes back to the first numbers.
 
 ![A picture after Hires fix on the left, its newest version on the right](docs/images/finished-compare.jpg)
 
@@ -574,12 +576,12 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 
 ## Merge
 
-- **Checkpoint merge**: `Weighted sum` or `Add difference`, with one share, a share for each part (`By blocks`) or for each block; the text encoder apart; LoRAs baked in. The new file's architecture, precision and size are said before it is written.
-- **Bake LoRA**: a new checkpoint with the LoRAs merged in; the files they come from stay as they are.
+- **Checkpoint merge**: `Weighted sum` or `Add difference`, with one share, a share for each part (`By blocks`) or for each block; the text encoder apart; LoRAs baked in. The new file's architecture, precision and size are said before it is written. In the model's own precision the new file draws what `Compare` shows; in another one the picture can differ. Where the text encoder of SD 1.5 or SDXL is changed too, it comes close but not the same: that encoder draws in fp32 and is saved in the file's precision.
+- **Bake LoRA**: a new checkpoint with the LoRAs merged in; the files they come from stay as they are. It works with an Anima model too, 2B or 2.9B, kept in bf16, fp16 or fp32: a LoRA made for 2B goes to the matching blocks of 2.9B, as at generation, and only the drawing model is changed, not the text encoder.
 - **Extract LoRA**: the difference of a trained checkpoint from the one it was trained from, at a rank of 4 to 256.
 - **Comparison on one seed** makes the first model, the merge and the second side by side, or the merge at several shares, without a merged checkpoint being saved. The row is one batch.
 
-Files go to a `NyxDiffusion` folder beside the models they were made from, with a note of how; none is written over. Checkpoints of two kinds are not merged, nor are models loaded in parts (Anima, FLUX.2 klein, Z-Image). A v-prediction checkpoint with one that is not marked as such can be merged, after a warning: the pictures usually come out washed out or broken.
+Files go to a `NyxDiffusion` folder beside the models they were made from, with a note of how; none is written over. Checkpoints of two kinds are not merged, nor are models loaded in parts (Anima, FLUX.2 klein, Z-Image); of those, LoRAs can be baked into Anima, whose new file stays among the diffusion models. A v-prediction checkpoint with one that is not marked as such can be merged, after a warning: the pictures usually come out washed out or broken.
 
 ## Settings
 

@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import detail
 from .cards import named as cards_named
+from .lora_names import LORA_TAG, number, said
 from .shared import settled
 
 # Version 2 may hold an example picture, the model files it was made with (their sha256) and the
@@ -151,6 +152,8 @@ def clean(given):
         kept["clipSkip"] = request["clipSkip"]
     if _text(request.get("vae"), MAX_FIELD):
         kept["vae"] = _text(request["vae"], MAX_FIELD)
+    if (_number(request.get("variation")) or 0) > 0 and _number(request.get("subseed")) is not None:
+        kept.update(variation=request["variation"], subseed=request["subseed"])
     if request.get("transparent") is True:
         kept["transparent"] = True
     if request.get("seamless") is True or request.get("seamless") == "across":
@@ -191,6 +194,8 @@ def clean(given):
             how["upscaler"] = finish["upscaler"][:MAX_FIELD]
         if isinstance(finish.get("detail"), bool):
             how["detail"] = finish["detail"]
+        if (_number(finish.get("hires_steps")) or 0) > 0:
+            how["hires_steps"] = finish["hires_steps"]
         for key in ("tiles", "enlarge_only", "pose"):
             if finish.get(key) is True:
                 how[key] = True  # only when on: a recipe without it finishes the plain way
@@ -367,9 +372,6 @@ def _drafts(records):
             and "imported" not in record.get("params", {})]
 
 
-LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
-
-
 def lora_key(name):
     # type: (Any) -> str
     """A LoRA as a picture's words and the model index both know it: its file's name without
@@ -404,12 +406,9 @@ def model_use(records):
         texts = [params.get("prompt")] + (list(prompts) if isinstance(prompts, list) else [])
         for text in texts:
             for match in LORA_TAG.finditer(text if isinstance(text, str) else ""):
-                weight = (match.group(2) or "").strip()
-                try:
-                    if weight and float(weight) == 0:
-                        continue
-                except ValueError:
-                    pass  # a weight over the steps: used
+                told = said(match.group(2))  # one over the steps is no number: used
+                if number(told.te) == 0 and number(told.unet) == 0:
+                    continue
                 found["loras"].add(lora_key(match.group(1)))
         for kind, keys in found.items():
             for key in keys:

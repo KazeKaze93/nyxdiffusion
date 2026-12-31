@@ -20,7 +20,7 @@
 
 **[观看实际操作,43 秒(YouTube)](https://youtu.be/SPy4vr-IcD0)**:36 张草稿,挑出三张做 Hires fix,其中一张用 inpaint 完成,画面上标有真实用时。
 
-> **本页介绍即将发布的 0.2.0。** 目前可下载的是 [0.1.1](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)，支持的模型较少，详见 [该版本的 README](https://github.com/KazeKaze93/nyxdiffusion/blob/v0.1.1/README.zh-CN.md)。
+> **本页介绍即将发布的 0.2.0。** 目前可下载的是 [0.1.2](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)，支持的模型较少，详见 [该版本的 README](https://github.com/KazeKaze93/nyxdiffusion/blob/v0.1.2/README.zh-CN.md)。
 >
 > **状态：开发中。** 每个页面在应用里都能用，下文按它们现在的样子描述。在重要的地方会说明试过什么、用的是哪些模型；还缺什么，列在 [限制](#限制) 中。接下来的计划见 [路线图](ROADMAP.md)（英文）。
 
@@ -156,13 +156,14 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 ### 提示词
 
-- 支持 A1111 语法：权重、`[a:b:when]`、`[a|b]`、`BREAK`；在 SD 1.5、SDXL、Anima 和 Z-Image 上还支持负权重 `(hat:-1)`（NegPiP）。
+- 支持 A1111 语法：权重、`[a:b:when]`、`[a|b]`、`BREAK`；在 SD 1.5、SDXL、Anima 和 Z-Image 上还支持负权重 `(hat:-1)`（NegPiP）。步数按 A1111 的方式计算：高清修复接着第一遍的步数继续（`[a:b:1.5]` 在其中途切换）；Heun、DPM2、DPM++ SDE 和 DPM++ 2S a 每步调用模型两次，因此 `[a:b:10]` 在第五步切换。
+- 在 SD 1.5 和 SDXL 上还支持 `a cat AND a dog:0.5`（每一部分按自己的权重影响画面），以及只写文件名的嵌入。其他模型把 `AND` 当作普通单词，也不接受 `BREAK`。提示词中未能使用的部分会在图片生成后说明，并显示在查看器中。
 - **自动补全**：每个提示词输入框都会提供所选 LoRA 的触发词、booru 标签和样式。上下键移动，Enter 或 Tab 插入；用句子写的提示词中按 `Ctrl+Space` 呼出。标签列表在 `设置` › `标签提示`。
 - **随机样式**：`{sg:lighting}` 为每张图抽取该分类的一个样式，`{sgd:lighting}` 依次发放，全部出现之前不会重复。
 - **变体和通配符**，写法同 Dynamic Prompts：`{red|blue|green}`、`{2$$hat|scarf|gloves}`、`{0.2::rare|common}`，`__places__` 取 `wildcards/places.txt` 中的一行。
 - `扩写` 用 TIPO 模型扩写短提示词，需要磁盘上有该模型（模型文件夹旁 `TIPO` 文件夹中的 `config.json`、`model.safetensors`、`tokenizer.model`、`added_tokens.json`）。它在处理器上运行。TIPO-100M 为 Apache-2.0，其余为 Kohaku License。
 - 工作区的 `打开图片…`、`Ctrl+O` 或 `Ctrl+V` 可把你自己的图片拿来处理：它会进入图库和工作区，`修复` 和 `文字` 从那里取用。一次打开多张时，它们会作为一批放在 `结果` 中，均未挑选；拖到工作区则直接放入工作区。
-- 把图片拖到提示词上会提供它的标签；拖到工作区会开始处理；拖到页面上会打开 `这个文件的内容`：A1111、ComfyUI 或 NyxDiffusion 文件中的设置，可整体取用或逐项取用。
+- 把图片拖到提示词上会提供它的标签；拖到工作区会开始处理；拖到页面上会打开 `这个文件的内容`：A1111、Forge、reForge、ComfyUI、SwarmUI、Fooocus、InvokeAI、NovelAI 或 NyxDiffusion 文件中的设置，可整体取用或逐项取用。A1111 系列的文件还会带入变异种子、第二遍处理及其 Hires steps，以及噪声的生成方式（其 RNG 和 ENSD 设置）：NyxDiffusion 只对这张图片照此生成，即采样选项 `A1111 noise`。
 
 ### 生成设置
 
@@ -171,7 +172,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 - **批次**：`批次数` 和 `每批数量` 在按钮上方，与 A1111 相同：前者是运行几次，后者是每次几张，每张都与其种子单独生成时相同；显存不足时会减半重试。
 - **第二个模型**：混入第一个，或作为 refiner 接手最后几步。
 - **采样选项**，默认全部关闭：SAG、PAG、FreSca、APG、TCFG、Perp-Neg、Detail Daemon、NAG（CFG 1 的 FLUX.2 klein）、跳层引导（Anima、Z-Image、FLUX.1 dev、Chroma、FLUX.2 klein、Krea 2、MOSS-Image、ERNIE-Image、Ideogram 4）；CFG Rescale、Dynamic Thresholding、AutomaticCFG、Skimmed CFG；Deep Shrink、HyperTile、FreeU；Cutoff；Skip late CFG、DeepCache、EasyCache、LazyCache 和 Spectrum。模型不支持的不会提供。
-- Clip skip、自选 VAE、Anima、Z-Image、FLUX.1、Chroma、FLUX.3 klein、Qwen-Image、Krea 2、MOSS-Image 与 ERNIE-Image 的 Shift，FLUX.1 dev 与 Krea dev 的 Distilled CFG，以及文件中没有注明的 v-pred。
+- Clip skip（SD 1.5、SDXL）、自选 VAE、Anima、Z-Image、FLUX.1、Chroma、FLUX.3 klein、Qwen-Image、Krea 2、MOSS-Image 与 ERNIE-Image 的 Shift，FLUX.1 dev 与 Krea dev 的 Distilled CFG，以及文件中没有注明的 v-pred。
 - 生成过程中，图块会显示每一步的画面。`跳过这张` 可放弃不满意的一张，本批其余图片继续生成。Hires fix 和 ADetailer 会标出正在处理的位置。将鼠标横向移过成品图片可回放其步骤，关闭应用前一直保留。两项都可在设置的 `实时预览` 中关闭。
 - `生成一半时显示图片` 在步数过半时显示图片，并在后台完成。`Turbo（TensorRT）` 为每组大模型、LoRA 和尺寸构建一次引擎，此后每步耗时约减少 45%。
 - `透明背景`（LayerDiffuse，仅 SDXL）需要模型的 `layer_model` 文件夹中有 `layer_xl_transparent_attn.safetensors` 和 `vae_transparent_decoder.safetensors`。
@@ -259,9 +260,10 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 生成过程与 ComfyUI 自带节点不同的地方：
 
-- 提示词中的 `<lora:name:weight>` 标签会被取出并加载对应的 LoRA。
-- 为 Anima 2B 制作的 LoRA 用在 Anima 2.9B 模型上时，会放到对应的块上，凡是提示词中的 LoRA 起作用的地方都是如此；文件不会被改动。它为哪一个制作由文件判断。文件没有说明时按 2.9B 使用，可在该 LoRA 设置的 `适用于` 中另行指定（提示词中写作 `<lora:name:1:lbw=2B>`）。按块权重和 `合并` 仅支持 SD 1.5 和 SDXL。
-- 对已有图片的处理（高清修复、修复页的各个工具）只运行与其强度相应比例的步数，与 A1111 系列一样：25 步、强度 0.4 就是 10 步。
+- 提示词中的 `<lora:name:weight>` 标签会被取出并加载对应的 LoRA。`<lora:name:0.5:1>` 表示文本编码器权重 0.5、模型权重 1；也支持 `te=0.5`、`unet=1` 和 `dyn=16`（只用这么多秩），`<lyco:…>` 与 `<lora:…>` 相同。名称也可以是训练时的名称（A1111 的 `Alias from file`）。同一 LoRA 写两次则叠加两次。不支持 Hypernetwork。
+- 为 Anima 2B 制作的 LoRA 用在 Anima 2.9B 模型上时，会放到对应的块上，凡是提示词中的 LoRA 起作用的地方都是如此；文件不会被改动。它为哪一个制作由文件判断。文件没有说明时按 2.9B 使用，可在该 LoRA 设置的 `适用于` 中另行指定（提示词中写作 `<lora:name:1:lbw=2B>`）。按块权重仅支持 SD 1.5 和 SDXL。
+- 用 diffusers 保存的 LoRA 把强度（`lora_alpha`）写在文件头里：图片、视频和 `合并` 都会从那里读取。若无法读取，任务完成后会有提示指出是哪个 LoRA。
+- 对已有图片的处理（高清修复、修复页的各个工具）只运行与其强度相应比例的步数：25 步、强度 0.4 就是 10 步。A1111、Forge 和 reForge 的 img2img 也是如此，但它们的高清修复会运行全部 25 步：在高清修复的设置中填写 `高清修复步数` 即可在这里也运行这么多步。从它们的图片取用设置时会自动填写。
 - Fix 的工具重绘某一处的方式与 A1111 系列的 “only masked” 相同：取它周围的一个正方形，放大、重绘后贴回，这一处之外什么都不变。
 
 ## 参考图
@@ -356,7 +358,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 
 ## 高清修复与细节修复
 
-工作区中的 `高清修复` 用放大算法放大挑中的图片，再由模型重绘一遍。旁边的按钮打开设置：`放大算法`、`放大倍数`、`重绘幅度` 和 `细节`。设置自动保存；`重置` 恢复最初的数值。
+工作区中的 `高清修复` 用放大算法放大挑中的图片，再由模型重绘一遍。旁边的按钮打开设置：`放大算法`、`放大倍数`、`重绘幅度`、`高清修复步数` 和 `细节`。设置自动保存；`重置` 恢复最初的数值。
 
 ![左为高清修复后的图片，右为它的最新版本](docs/images/finished-compare.jpg)
 
@@ -576,12 +578,12 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 
 ## 合并
 
-- **模型融合**：`加权求和` 或 `差值相加`，可用一个比例、各部分分别的比例（`按块`）或逐块比例；文本编码器单独设置；可烘焙 LoRA。写入前会说明新文件的架构、精度和大小。
-- **烘焙 LoRA**：生成一个并入了 LoRA 的新大模型，原文件保持不变。
+- **模型融合**：`加权求和` 或 `差值相加`，可用一个比例、各部分分别的比例（`按块`）或逐块比例；文本编码器单独设置；可烘焙 LoRA。写入前会说明新文件的架构、精度和大小。精度与原模型相同时，新文件生成的图片与 `对比` 所示一致；换用其他精度时图片可能不同。若 SD 1.5 或 SDXL 的文本编码器也有改动，图片会接近但不完全相同：该编码器以 fp32 计算，却按文件的精度保存。
+- **烘焙 LoRA**：生成一个并入了 LoRA 的新大模型，原文件保持不变。也适用于以 bf16、fp16 或 fp32 保存的 Anima 2B 和 2.9B 模型：为 2B 制作的 LoRA 会像生成时一样放到 2.9B 的对应块上。只改动绘图模型本身，文本编码器保持原样。
 - **提取 LoRA**：训练后的大模型与训练前的差，rank 为 4 到 256。
 - **同一种子对比** 并排显示第一个模型、合并结果和第二个模型，或不同比例的结果，不保存合并后的模型文件。整行是一个批次。
 
-文件写入来源模型旁的 `NyxDiffusion` 文件夹，并附上制作说明；不会覆盖任何文件。不同种类的大模型不能合并，分部件加载的模型（Anima、FLUX.2 klein、Z-Image）也不能。v-prediction 大模型可以与没有此标记的大模型合并，但程序会提醒：图片通常会发灰或损坏。
+文件写入来源模型旁的 `NyxDiffusion` 文件夹，并附上制作说明；不会覆盖任何文件。不同种类的大模型不能合并，分部件加载的模型（Anima、FLUX.2 klein、Z-Image）也不能；其中只有 Anima 可以烘焙 LoRA，新文件仍放在扩散模型之中。v-prediction 大模型可以与没有此标记的大模型合并，但程序会提醒：图片通常会发灰或损坏。
 
 ## 设置
 
