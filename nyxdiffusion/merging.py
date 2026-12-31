@@ -10,7 +10,11 @@ A recipe (request["merge"], and what is saved):
      "blocks": {"BASE": r, "IN00": r, ..., "M00": r, "OUT00": r, ...}, each one given in place of
                the ratio for that block (the A1111 family's names of the blocks),
      "clip": the share of the text encoder taken the same way, 0..1,
-     "loras": [{"name": a LoRA's name, "weight": -2..2}, ...] baked into the result}
+     "loras": [{"name": a LoRA's name, "weight": -2..2}, ...] baked into the result, each with
+              "made": "2B" or "2.9B" where the user says which Anima it was made for}
+
+Into an Anima model LoRAs are baked and nothing else: two of them are not mixed. Its file holds
+the drawing model alone, or the text encoder and the VAE too; those stay as they are.
 
 The model is put together by the host when the pass runs (nothing is written until it is saved);
 this file only checks a recipe, tells a weight's block, and writes the note kept beside a file.
@@ -21,7 +25,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional
 
-from . import model_index
+from . import anima_blocks, model_index
 
 METHODS = ("sum", "difference")
 MOST_LORAS = 8
@@ -39,6 +43,11 @@ PRECISIONS = {"fp16": ("float16", 2), "bf16": ("bfloat16", 2), "fp32": ("float32
 MOST_FOLDERS = 200
 # The empty weights that mark a checkpoint as a v-prediction one, as ComfyUI and the A1111 family read them.
 V_KEYS = {"v_pred", "edm_vpred.sigma_max"}
+# The precisions of a file LoRAs can be baked into, as its header names them; the rest are packed.
+PLAIN = ("f16", "bf16", "f32", "f64")
+# What the drawing model's weights are called in a file: ComfyUI's name, Anima's own, and without any.
+DRAWING = ("model.diffusion_model.", "net.", "diffusion_model.")
+WORDS = re.compile(r"^(lora_te\d?_|text_encoders?\.|text_encoder_\d\.|te\d?_|clip_[lg]\.)")
 BLOCK = re.compile(r"^(?:model\.)?(?:diffusion_model\.)?(input_blocks|middle_block|output_blocks)\.(\d+)\.")
 
 
@@ -77,6 +86,26 @@ def blocks_of(path):
     return sorted(found, key=_order)
 
 
+def drawing_name(names):
+    # type: (Any) -> str
+    """What stands before the names of the drawing model's weights in a file; "" for nothing."""
+    names = list(names)
+    return next((head for head in DRAWING if any(name.startswith(head) for name in names)), "")
+
+
+def beside_drawing(names):
+    # type: (Any) -> List[str]
+    """The tensors of a whole checkpoint that are not of its drawing model: its text encoder, its VAE."""
+    head = drawing_name(names)
+    return [name for name in names if head and not name.startswith(head)]
+
+
+def reads_words(path):
+    # type: (str) -> bool
+    """Whether a LoRA's file changes the text encoder too."""
+    return any(WORDS.match(name) for name in model_index.read_safetensors_shapes(path)[1])
+
+
 def about_file(path, ranks=()):
     # type: (str, Any) -> Dict[str, Any]
     """What is said of a checkpoint before a merge: its size, the precision most of its UNet is
@@ -86,9 +115,11 @@ def about_file(path, ranks=()):
     kinds = {}  # type: Dict[str, int]
     sizes = dict((rank, 0) for rank in ranks)
     names = set()
-    for key, kind, shape in model_index.read_safetensors_kinds(path):
+    found = list(model_index.read_safetensors_kinds(path))
+    head = drawing_name(key for key, _, _ in found)
+    for key, kind, shape in found:
         names.add(key)
-        unet = key.startswith("model.diffusion_model.")
+        unet = key.startswith(head)
         if unet:
             kinds[kind] = kinds.get(kind, 0) + _count(shape)
         if (unet or key.startswith(("conditioner.", "cond_stage_model."))) and len(shape) >= 2 and key.endswith(".weight"):
@@ -173,7 +204,12 @@ def clean(given, models, loras=None):
         if isinstance(weight, bool) or not isinstance(weight, (int, float)) or weight != weight \
                 or not LORA_WEIGHT[0] <= weight <= LORA_WEIGHT[1]:
             raise Refused("A LoRA's weight is from %g to %g." % LORA_WEIGHT)
-        found_loras.append({"name": one["name"], "weight": round(float(weight), 3)})
+        kept = {"name": one["name"], "weight": round(float(weight), 3)}
+        if one.get("made") not in (None, ""):
+            if not isinstance(one["made"], str) or one["made"] not in anima_blocks.CHOICES:
+                raise Refused("A LoRA is made for Anima 2B or 2.9B.")
+            kept["made"] = one["made"]
+        found_loras.append(kept)
     return {"a": names["a"], "b": names["b"], "c": names["c"], "method": method,
             "ratio": _share(given.get("ratio"), "The share", 0.5), "blocks": kept_blocks,
             "clip": _share(given.get("clip"), "The share of the text encoder", 0.0), "loras": found_loras}

@@ -251,6 +251,11 @@ class Host(object):
         """The file of a checkpoint the host lists, "" when it is not found."""
         return ""
 
+    def merge_words(self, name, loras):
+        # type: (str, List[str]) -> List[str]
+        """Those of `loras` whose layers of the text encoder are not baked into the checkpoint `name`."""
+        return []
+
     def merge_path(self, kind, name, near, folder="NyxDiffusion"):
         # type: (str, str, str, str) -> str
         """Where a saved merge ("checkpoints") or a LoRA taken out ("loras") named so is written:

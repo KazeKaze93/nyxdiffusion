@@ -379,6 +379,8 @@ export interface MergeAbout {
   folders?: string[]
   free: number | null
   taken: boolean
+  /** The LoRAs whose layers of the text encoder are left out of the file. */
+  words?: string[]
 }
 
 export interface MergeRecipe {
@@ -389,7 +391,14 @@ export interface MergeRecipe {
   ratio: number
   blocks: Record<string, number>
   clip: number
-  loras: { name: string; weight: number }[]
+  loras: BakedLora[]
+}
+
+/** A LoRA baked into a checkpoint; `made`: which Anima the user says it was made for ('2B' or '2.9B'). */
+export interface BakedLora {
+  name: string
+  weight: number
+  made?: string
 }
 
 /** The colours of a picture in Lab, as Adjust's colour_match step keeps them. */

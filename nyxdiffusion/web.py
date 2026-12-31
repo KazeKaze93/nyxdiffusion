@@ -1146,9 +1146,10 @@ class Works(object):
 
     def answer_merge_about(self, body):
         """What is known before a merge or an extraction is written: {"models": [names], "kind":
-        "checkpoints" or "loras", "name", "folder"}. Each model's file (its size, its precision and
+        "checkpoints" or "loras", "name", "folder", "loras": [names]}. Each model's file (its size, its precision and
         about how large a LoRA out of it would be at each rank), the folder it goes to, the folders
-        it could go to, the free space there and whether the name is taken."""
+        it could go to, the free space there, whether the name is taken, and the LoRAs whose layers
+        of the text encoder are left out."""
         body = body or {}
         if not self.host.merges():
             return 200, {"files": {}, "folder": "", "folders": [], "free": None, "taken": False}
@@ -1177,7 +1178,9 @@ class Works(object):
             free = shutil.disk_usage(there).free if there else None
         except (OSError, RuntimeError):
             pass
+        loras = [name for name in (body.get("loras") if isinstance(body.get("loras"), list) else []) if name in self.host.loras()][:merging.MOST_LORAS]
         return 200, {"files": files, "folder": folder, "folders": folders, "free": free,
+                     "words": self.host.merge_words(models[0], loras) if models and loras else [],
                      "taken": bool(name and folder and (merging.taken(os.path.join(folder, name + ".safetensors")) or
                                                    self._merging(kind, os.sep.join((asked.split("/") if asked else []) + [name + ".safetensors"]))))}
 
