@@ -6,6 +6,13 @@ import { goTo, notice, open, settled, sheets } from './helpers'
 
 /* Settings read from the pictures of other programs: what the page shows of them, and what it takes. */
 
+// The form is that of the last batch made: the files after this one get it as it was.
+let before: Record<string, unknown> = {}
+test.beforeAll(async ({ request }) => void (before = (await (await request.get('/nyxdiffusion/options')).json()).settings))
+test.afterAll(async ({ request }) => {
+  await request.post('/nyxdiffusion/sheet', { data: { request: { ...before, prompt: before.prompt || 'a harbour', count: 1, cards: [], refs: [], controls: [], regions: null } } })
+  await settled(request)
+})
 test.beforeEach(({ request }) => settled(request))
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
