@@ -454,7 +454,7 @@ class ComfyEditTest(unittest.TestCase):
         host.family = lambda name: host._in_parts().get(name)
         host._for_pass = lambda params: seen.__setitem__("pass", params) or seen.__setitem__("all", [])
         host._settings = lambda sampler, scheduler, steps, cfg: {"steps": steps, "cfg": cfg, "sampler": sampler, "scheduler": scheduler}
-        host._conditioning = lambda name, words, negative, steps: (seen.__setitem__("words", (name, words, negative, steps)) or "model", Vae(), "positive", "negative")
+        host._conditioning = lambda name, words, negative, steps, change: (seen.__setitem__("words", (name, words, negative, steps)) or "model", Vae(), "positive", "negative")
 
         def sample(model, positive, negative, latent, settings, seed, **rest):
             seen["sample"] = (model, positive, negative, tuple(latent["samples"].shape), settings, seed, rest)
