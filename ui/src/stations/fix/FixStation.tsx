@@ -12,7 +12,8 @@ import { onEditorMessage } from './bridge'
 import { Canvas } from './components/Canvas'
 import { TOOLS, ToolRail, VariantStrip } from './components/Bars'
 import { SidePanel } from './components/SidePanel'
-import { close, comeBack, leaveOn, redoMarks, removeSelected, setTool, start, toGallery, undoMarks, useStore } from './store'
+import { sampledAs, useAnatomyCheckpoint } from './checkpoint'
+import { close, comeBack, leaveOn, madeWith, redoMarks, removeSelected, setTool, start, toGallery, undoMarks, useStore } from './store'
 import { t } from '@/lib/i18n'
 
 function typing(target: EventTarget | null) {
@@ -88,9 +89,17 @@ export function FixStation() {
     return onEditorMessage((message) => {
       const { closeFix, keepFix } = useWorks.getState()
       if (message.type === 'AF_CLOSE') closeFix()
-      else if (message.type === 'AF_TO_GALLERY') void keepFix(message.session)
+      else if (message.type === 'AF_TO_GALLERY') void keepFix(message.session, message.checkpoint)
     })
   }, [])
+
+  // The pass is drawn with the picture's checkpoint as it was sampled there, or with the one chosen for the repair as that is.
+  const chosen = useAnatomyCheckpoint(picture)
+  const ready = useWorks((state) => !!state.options)
+  useEffect(() => {
+    if (fixing && picture && ready) madeWith(fixing, chosen, sampledAs(useWorks.getState().options, chosen, picture))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fixing, chosen, ready])
 
   // The editor opens what the tray sent. It keeps its own picture while one is kept from it,
   // so going on fixing does not start over.

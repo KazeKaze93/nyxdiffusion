@@ -23,6 +23,7 @@ import type {
   CatalogFont,
   FontCut,
   OpenversePicture,
+  Place,
   HdriItem,
   PoseFigure,
   Finds,
@@ -380,9 +381,9 @@ export const api = {
       unwrap<{ picture: Picture; request: SheetRequest; read: boolean; unknown?: string[] }>(response),
     ),
   /** Keep what the Fix station made of a picked picture. */
-  /** `from`: the version the tool was opened on. */
-  keep: (session: string, id: string, tool: FixTool, from: string) =>
-    post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id, tool, from }),
+  /** `from`: the version the tool was opened on. `model`: another checkpoint than the picture's own it was made with. */
+  keep: (session: string, id: string, tool: FixTool, from: string, model = '') =>
+    post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id, tool, from, ...(model ? { model } : {}) }),
   versions: (id: string) => get<{ draft: string; versions: Version[] }>(`/picture/versions?id=${encodeURIComponent(id)}`),
   /** What the QR code in a picture says; null where none can be read.
    * `drawn` false: its QR guide was a shape, not a code. */
@@ -412,10 +413,14 @@ export const api = {
     face_box?: Box
     /** A mask from /fix/mask, as it came. */
     mask?: string
+    /** Another checkpoint than the picture's own, for this repair alone. */
+    model?: string
   }) => post<{ job: Job }>('/fix/repaint', body),
   /** A mask of a thing on a picked picture: by clicks on it (SAM) or by what the host's detectors find. */
   mask: (body: { id: string; points?: { x: number; y: number; on: boolean }[]; find?: Finds }) =>
     post<{ mask: string; score?: number; found?: number; model: string }>('/fix/mask', body),
+  /** The hands and faces of a picture, each by itself. `session`: as Anatomy has it open. */
+  places: (body: { id: string; session?: string }) => post<{ places: Place[] }>('/fix/places', body),
   /** A picked picture with its background taken away, as a PNG with alpha. */
   cutout: async (id: string): Promise<Blob> => {
     const response = await fetch(BASE + '/fix/cutout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })

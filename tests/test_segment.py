@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image, ImageDraw  # noqa: E402
 
-from nyxdiffusion import detail, segment  # noqa: E402
+from nyxdiffusion import canvas, detail, segment  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 
@@ -132,6 +132,33 @@ class MaskRouteTest(unittest.TestCase):
             status, made = self.works.answer_mask({"id": self.picture["id"], "find": "face"})
             self.assertEqual((status, made["found"], made["model"]), (200, 1, "face_yolov8n.pt"))
             self.assertEqual(self.works.answer_mask({"id": self.picture["id"], "find": "hand"})[0], 400)
+
+    def test_each_hand_and_face_is_told_by_itself(self):
+        """[FIX-065] A spot on a part of a hand was mended as it was, though the whole hand comes out right more often."""
+        def finder(image, path, confidence):
+            if "face" in path:
+                return [(0.9, square(image.size, (100, 20, 140, 60)))]
+            return [(0.8, square(image.size, (10, 100, 69, 219))), (0.7, square(image.size, (150, 200, 180, 230)))]
+
+        with mock.patch.object(FakeHost, "detectors", lambda host: ["/m/hand_a.pt", "/m/hand_b.pt", "/m/face_a.pt"]), \
+                mock.patch.object(detail, "available", lambda: True), mock.patch.object(detail, "find", finder):
+            status, made = self.works.answer_places({"id": self.picture["id"]})
+            self.assertEqual((status, [(one["what"], one["box"]) for one in made["places"]]),
+                             (200, [("hand", [10, 100, 70, 220]), ("hand", [150, 200, 181, 231]), ("face", [100, 20, 141, 61])]))
+            other = Image.new("RGB", (300, 300))
+            self.assertEqual(len(self.works.answer_places({}, other)[1]["places"]), 3)
+        self.assertEqual(self.works.answer_places({"id": self.picture["id"]}), (200, {"places": []}))   # no detector
+        self.assertEqual(self.works.answer_places({"id": "nope"})[0], 404)
+
+    def test_the_whole_of_a_thing_is_one_stroke_that_covers_it(self):
+        """[FIX-065]"""
+        for box in ((10, 100, 70, 220), (20, 30, 220, 110), (40, 40, 90, 90)):
+            stroke = segment.whole_stroke(box)
+            mask = canvas.spot_with_colours((256, 320), [stroke], [])
+            left, top, right, bottom = mask.getbbox()
+            self.assertTrue(all(abs(one - other) <= 2 for one, other in zip((left, top, right, bottom), box)), (box, mask.getbbox()))
+            area = (box[2] - box[0]) * (box[3] - box[1])
+            self.assertGreater(sum(mask.histogram()[128:]) / area, 0.95, box)
 
     def test_the_figure_and_the_background_and_a_cut_out(self):
         def figure_mask(host, image, model):

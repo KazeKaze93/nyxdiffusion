@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
 import { goTo, open, settled, sheets } from './helpers'
+import { simplify } from '../src/stations/fix/strokes'
 
 /* The panels of the tools of Fix: one width for all, sliders that take a typed value, and what
  * each tool shows of what it is going to do. */
@@ -704,4 +705,12 @@ test('[FIX-001] Inpaint: what makes the mask stands in a column beside the pictu
   await expect(bar.getByRole('radio', { name: 'Eraser' })).toBeFocused()
   await side(page).getByRole('radio', { name: 'Remove it' }).click()
   await expect(bar.getByRole('radio', { name: 'Colour' })).toHaveCount(0)
+})
+
+test('[FIX-072] a closed stroke keeps its shape', () => {
+  const circle = Array.from({ length: 41 }, (_, i): [number, number] => [100 + 50 * Math.cos((i * Math.PI) / 20), 100 + 50 * Math.sin((i * Math.PI) / 20)])
+  const kept = simplify(circle, 0.75)
+  expect(kept.length).toBeGreaterThan(8)
+  expect(Math.max(...kept.map((p) => p[0])) - Math.min(...kept.map((p) => p[0]))).toBeGreaterThan(95)
+  expect(simplify([[0, 0], [50, 0.2], [100, 0]], 0.75)).toEqual([[0, 0], [100, 0]])
 })

@@ -17,6 +17,7 @@ import {
 import { Views } from '@/stations/fix/components/Bars'
 import { eyeFrom, lids, radiusHandle } from '@/stations/fix/eyes'
 import { POSES } from '@/stations/fix/store'
+import { round, simplify } from '../strokes'
 import type { DonorItem, EyeItem, Line, MouthItem, Point, Preset } from '@/stations/fix/types'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -53,29 +54,6 @@ function capture(element: HTMLElement | null, pointerId: number) {
 }
 
 const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
-const round = (p: Point): Point => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]
-
-/** A dragged path cut down to the points that carry its shape: its ends, and a bend
- * point where it leaves the straight line by more than `tolerance`. */
-export function simplify(points: Point[], tolerance: number): Point[] {
-  if (points.length <= 2) return points.map(round)
-  const [a, b] = [points[0], points[points.length - 1]]
-  const length = Math.max(dist(a, b), 1e-6)
-  let far = 0
-  let at = -1
-  for (let i = 1; i < points.length - 1; i++) {
-    const p = points[i]
-    const d = Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / length
-    if (d > far) {
-      far = d
-      at = i
-    }
-  }
-  if (far <= tolerance || at < 0) return [round(a), round(b)]
-  const left = simplify(points.slice(0, at + 1), tolerance)
-  const right = simplify(points.slice(at), tolerance)
-  return [...left.slice(0, -1), ...right]
-}
 
 /** A stroke cut to three points: its ends and the joint between them, where it bends most,
  * or its middle when it runs straight. */

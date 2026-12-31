@@ -168,6 +168,9 @@ pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
         ("Model", get("model")),
         ("Clip skip", or_none("clipSkip")),
         ("VAE", or_none("vae")),
+        // Another checkpoint than the picture's own, taken for a repair alone.
+        ("Inpaint checkpoint", params.get("repaint").and_then(|made| made.get("model")).cloned().unwrap_or(Value::Null)),
+        ("Anatomy checkpoint", params.get("repair").and_then(|made| made.get("model")).cloned().unwrap_or(Value::Null)),
         ("Variation seed", if truthy(params.get("variation")) { get("subseed") } else { Value::Null }),
         ("Variation seed strength", or_none("variation")),
         ("ENSD", drawn("ensd")),
