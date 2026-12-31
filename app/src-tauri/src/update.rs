@@ -244,8 +244,13 @@ pub fn looked<T>(answer: Result<Option<T>, tauri_plugin_updater::Error>, status:
 /// The status an address answers with; None when it does not.
 async fn status_of(address: Url) -> Option<u16> {
     let client = reqwest::Client::builder().user_agent("NyxDiffusion").timeout(LOOK_LIMIT);
-    let client = on_its_way(client, nyxd_server::proxy::way()).build().ok()?;
+    let client = on_its_way(client, way().await).build().ok()?;
     client.get(address).send().await.ok().map(|answer| answer.status().as_u16())
+}
+
+/// The way of the whole program; the system's store may be waited for.
+async fn way() -> Way {
+    tauri::async_runtime::spawn_blocking(nyxd_server::proxy::way).await.unwrap_or(Way::AsItIs)
 }
 
 /// The way to the web of the whole program, for a client of the updater's.
@@ -352,7 +357,7 @@ pub async fn check(app: &AppHandle, lock: Option<&Path>) -> View {
     // Not in a build of the repository: its folder is no install.
     let folder = std::env::current_exe().ok().filter(|_| !cfg!(debug_assertions)).and_then(|program| into_folder(&program));
     let mut builder = app.updater_builder();
-    let way = nyxd_server::proxy::way();
+    let way = way().await;
     if let Some(entry) = own_package(cfg!(target_os = "linux"), std::env::consts::ARCH, tauri::utils::platform::bundle_type()) {
         builder = builder.target(entry);
     }

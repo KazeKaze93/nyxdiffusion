@@ -22,6 +22,7 @@
   "The kept key cannot be read by this user on this computer. Paste it again.": "此用户在此电脑上无法读取已保存的密钥。请重新粘贴。",
   "The kept password cannot be read by this user on this computer. Type it in again.": "此用户在此电脑上无法读取已保存的密码。请重新输入。",
   "The kept password of the proxy {0} could not be read, so {1} cannot be reached. Type the password in again in Settings › Connection.": "无法读取代理 {0} 已保存的密码，因此无法访问 {1}。请在“设置 › 网络连接”中重新输入密码。",
+  "The kept password of your own proxy cannot be read by this user on this computer. Type it in again under “Own address”.": "此用户在此电脑上无法读取您自己的代理已保存的密码。请在“自定义地址”中重新输入。",
   "The kept token cannot be read by this user on this computer. Paste it again.": "此用户在此电脑上无法读取已保存的令牌。请重新粘贴。",
   "Type it in again": "重新输入",
   "Type the password in again": "请重新输入密码",

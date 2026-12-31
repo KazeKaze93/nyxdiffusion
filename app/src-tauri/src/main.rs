@@ -372,17 +372,20 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
 
 /// The proxy as Settings › Connection shows it (nyxd_server::proxy), for the start page: the
 /// packages of the first install may need one before the page of the engine can be opened.
+/// Off the window's thread, both: the keyring of the system may ask for its password first.
 #[tauri::command]
-fn proxy_state() -> serde_json::Value {
-    nyxd_server::proxy::shown()
+async fn proxy_state() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(nyxd_server::proxy::shown).await.map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-fn proxy_set(state: tauri::State<AppState>, proxy: serde_json::Map<String, serde_json::Value>) -> Result<serde_json::Value, String> {
+async fn proxy_set(state: tauri::State<'_, AppState>, proxy: serde_json::Map<String, serde_json::Value>) -> Result<serde_json::Value, String> {
     if state.library.run != library::Run::Usual {
         return Err("The library is not in its place yet.".into());
     }
-    match nyxd_server::proxy::answer_set(&state.places.library, &proxy) {
+    let library = state.places.library.clone();
+    let answer = tauri::async_runtime::spawn_blocking(move || nyxd_server::proxy::answer_set(&library, &proxy)).await.map_err(|error| error.to_string())?;
+    match answer {
         (200, kept) => Ok(kept),
         (_, said) => Err(said["error"].as_str().unwrap_or_default().to_string()),
     }

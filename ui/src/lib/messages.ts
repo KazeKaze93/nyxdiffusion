@@ -66,6 +66,8 @@ useStore.subscribe((state, before) => {
   current = entry.id
   // The same words again are the same message, unless each has something of its own to undo.
   const kept = said().filter((one) => !(one === last && passing) && !(one.text === entry.text && !one.undo))
-  const over = kept.length + 1 - MOST
-  useMessages.setState({ said: [...kept.slice(Math.max(0, over)), entry] })
+  // What the user still has to do gives no place up to what is only told.
+  const passes = kept.filter((one) => !one.undo?.stays)
+  const pushed = new Set(passes.slice(0, Math.max(0, kept.length + 1 - MOST)))
+  useMessages.setState({ said: [...kept.filter((one) => !pushed.has(one)), entry] })
 })
