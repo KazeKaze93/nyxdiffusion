@@ -87,6 +87,11 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
     line('sampler', t('Sampler'), t('sampler'), value, [request.sampler, request.scheduler].filter(Boolean).join(' · '), change, Object.keys(change).length > 0)
   }
   if (s.cfg != null) line('cfg', 'CFG', 'CFG', String(s.cfg), String(request.cfg), { cfg: take.cfg }, take.cfg !== undefined && take.cfg !== request.cfg)
+  // What a file of these two leaves out was the model's own: nothing of the file before stays.
+  const whole = s.seed != null && (read.format === 'a1111' || read.format === 'nyxdiffusion')
+  if (whole && !s.guidance && request.guidance) line('guidance', 'Distilled CFG', 'Distilled CFG', t('the model’s'), String(request.guidance), { guidance: undefined }, true)
+  if (whole && s.clipSkip == null && request.clipSkip) line('clipSkip', t('Clip skip'), t('clip skip'), t('the model’s'), String(request.clipSkip), { clipSkip: 0 }, true)
+  if (whole && !s.vae && request.vae) line('vae', 'VAE', 'VAE', t('the model’s own'), request.vae, { vae: '' }, true)
   if (s.guidance) line('guidance', 'Distilled CFG', 'Distilled CFG', String(s.guidance), request.guidance ? String(request.guidance) : t('the model’s'), { guidance: take.guidance }, take.guidance !== undefined && take.guidance !== request.guidance)
   if (s.clipSkip != null) {
     const now = request.clipSkip ?? 0

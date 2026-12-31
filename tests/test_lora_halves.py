@@ -179,6 +179,7 @@ import comfy.model_patcher
 import folder_paths
 from nyxdiffusion import lora_steps
 from nyxdiffusion.comfy import ComfyHost
+from nyxdiffusion.lora_names import Weight
 
 # A small model with two SDXL layers at their places, and SDXL's UNet settings, so that ComfyUI
 # gives each layer both of its names.
@@ -273,7 +274,25 @@ found = seen[0][0][0]
 print("steps", type(found["diffusion_model.input_blocks.4.1.proj_in"]).__name__,
       len(getattr(found["diffusion_model.input_blocks.4.1.proj_in"], "parts", [])), type(found["diffusion_model.output_blocks.0.1.proj_out"]).__name__)
 
+# The same LoRA on some of its blocks: each block's change by its own weight, whatever puts it on.
+blocks = "1,0.5,1,1,1,1,0.25,1,1,1,1,1"
+def whole(delta):
+    return sum((whole(one) for one in delta.parts), 0) if hasattr(delta, "parts") else delta.full if getattr(delta, "full", None) is not None else delta.up @ delta.down * delta.scale
+def shares(found):
+    return near(whole(found["diffusion_model.input_blocks.4.1.proj_in"]), 0.5 * both), near(whole(found["diffusion_model.output_blocks.0.1.proj_out"]), 0.25 * out)
+ComfyHost._over_steps(patcher, None, [("doubled", [(0.0, 0.0), (1.0, 1.0)], Weight(1.0, blocks=blocks))])
+print("steps-blocks", *shares(seen[-1][0][0]))
+ComfyHost._over_steps(patcher, None, [("doubled", [(0.0, 0.0), (1.0, 1.0)], Weight(1.0, blocks="OUTALL"))])
+print("steps-some", *sorted(seen[-1][0][0]))
 clip = types.SimpleNamespace(cond_stage_model=torch.nn.Module())
+print("regions-blocks", *shares(ComfyHost._region_loras(patcher, clip, {"prompts": ["a <lora:doubled:1:lbw=%%s>" %% blocks]})[0][0]))
+print("regions-none", len(ComfyHost._region_loras(patcher, clip, {"prompts": ["a <lora:doubled:1:lbw=NONE>"]})[0][0]))
+try:
+    tiny.model_config.unet_config = {"image_model": "lumina2"}
+    ComfyHost._over_steps(patcher, None, [("doubled", [(0.0, 0.0), (1.0, 1.0)], Weight(1.0, blocks="OUTALL"))])
+except RuntimeError as error:
+    print("steps-other", "Block weights work" in str(error))
+tiny.model_config.unet_config = config
 on_unet, on_clip = ComfyHost._region_loras(patcher, clip, {"prompts": ["a <lora:doubled:1>", "b"]})
 print("regions", type(on_unet[0]["diffusion_model.input_blocks.4.1.proj_in"]).__name__,
       len(getattr(on_unet[0]["diffusion_model.input_blocks.4.1.proj_in"], "parts", [])), len(on_unet[1]), len(on_clip[0]))
@@ -290,7 +309,7 @@ class HostTest(unittest.TestCase):
             self.skipTest(done.stderr.strip().splitlines()[-1])
         self.assertEqual(done.returncode, 0, done.stderr[-3000:])
         said = dict(line.split(" ", 1) for line in done.stdout.strip().splitlines() if line.split(" ", 1)[0] in
-                    ("loras", "weight", "blocks", "converted", "text", "steps", "regions"))
+                    ("loras", "weight", "blocks", "converted", "text", "steps", "regions", "steps-blocks", "steps-some", "regions-blocks", "regions-none", "steps-other"))
         self.assertEqual(said["loras"], "1 1")
         self.assertEqual(said["weight"], "0 0")  # a LoRA at 0 is not put on at all
         self.assertEqual(said["blocks"], "1 1")
@@ -298,6 +317,10 @@ class HostTest(unittest.TestCase):
         self.assertEqual(said["text"], "2")
         self.assertEqual(said["steps"], "Several 2 Delta")
         self.assertEqual(said["regions"], "Several 2 0 0")
+        # [MODEL-251] A LoRA on some blocks stays on them with a weight over the steps and in a region.
+        self.assertEqual((said["steps-blocks"], said["regions-blocks"], said["regions-none"]), ("1 1", "1 1", "0"))
+        self.assertEqual(said["steps-some"], "diffusion_model.output_blocks.0.1.proj_out")
+        self.assertEqual(said["steps-other"], "True")
 
 
 if __name__ == "__main__":

@@ -3375,7 +3375,7 @@ async fn reference_from(State(shared): State<Shared>, body: axum::body::Bytes) -
             return Ok((404, json!({"error": "That picture is not in the library."})));
         };
         let params = record.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
-        let seed = params.get("subseed").or_else(|| params.get("seed")).cloned().unwrap_or_else(|| json!(""));
+        let seed = crate::library::told_seed(&params).cloned().unwrap_or_else(|| json!(""));
         let name = if seed == json!("") { String::new() } else { format!("Seed {}", py::py_str(&seed)) };
         Ok(match references::add_with(&data, &picture, &name, serde_json::Map::from_iter([("from".to_string(), json!(id))])) {
             Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),

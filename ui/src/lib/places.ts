@@ -78,27 +78,38 @@ async function under(size: { width: number; height: number }, strokes: Stroke[],
   return best && { what: best.what, part: best.part, stroke: best.stroke }
 }
 
-/** What the painted spot lies on, or null. The hands and faces are looked for once a version, after the first stroke. */
-export function useUnder(picture: { id: string; version: string; session?: string } | null, size: { width: number; height: number } | null, strokes: Stroke[], mask: string | null, wanted: boolean): Under | null {
+/** What the painted spot lies on, or null. The hands and faces are looked for once a version, after the first stroke.
+ * `onAsked` is given the answer still to come, for what is not to begin before it; null where nothing is looked for. */
+export function useUnder(picture: { id: string; version: string; session?: string } | null, size: { width: number; height: number } | null, strokes: Stroke[], mask: string | null, wanted: boolean, onAsked?: (coming: Promise<Under | null> | null) => void): Under | null {
   const [found, setFound] = useState<Under | null>(null)
   const marks = useMemo(() => strokes.filter((stroke) => !stroke.colour), [strokes])
   const [id, version, session] = [picture?.id ?? '', picture?.version ?? '', picture?.session]
   const [width, height] = [size?.width ?? 0, size?.height ?? 0]
   const asks = wanted && !!id && !!width && (marks.some((stroke) => !stroke.erase) || !!mask)
   useEffect(() => {
-    if (!asks) return setFound(null)
+    if (!asks) {
+      onAsked?.(null)
+      return setFound(null)
+    }
     let gone = false
+    let tell: (made: Under | null) => void = () => {}
+    onAsked?.(new Promise((done) => (tell = done)))
+    const say = (made: Under | null) => {
+      tell(made)
+      if (!gone) setFound(made)
+    }
     // A moment after the last point of the stroke, not at each of them.
     const timer = window.setTimeout(() => {
       placesOf(id, version, session)
         .then((places) => (places.length ? under({ width, height }, marks, mask, places) : null))
-        .then((made) => !gone && setFound(made))
-        .catch(() => !gone && setFound(null))
+        .then(say)
+        .catch(() => say(null))
     }, 250)
     return () => {
       gone = true
+      tell(null)
       window.clearTimeout(timer)
     }
-  }, [asks, id, version, session, width, height, marks, mask])
+  }, [asks, id, version, session, width, height, marks, mask, onAsked])
   return found
 }

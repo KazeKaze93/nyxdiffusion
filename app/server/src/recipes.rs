@@ -22,7 +22,9 @@ pub const MARK: &str = "nyxdiffusion-recipe";
 const OLD_MARK: &str = "nyxxworks-recipe";
 /// Version 2 may hold an example picture, the model files it was made with (their sha256) and the
 /// pictures it was made from. A file of a newer version is read as far as it is understood.
-const VERSION: i64 = 2;
+/// Version 3 has something of NEW, or the steps of a Hires fix: a program of before then says what of it is not read there.
+const VERSION: i64 = 3;
+const NEW: [&str; 4] = ["guidance", "variation", "subseed", "asWritten"];
 /// The largest recipe file taken: an example and eight pictures of recipe_pictures.rs fit in it.
 pub const MAX_FILE: u64 = 4 * 1024 * 1024;
 const MAX_NAME: usize = 80;
@@ -160,7 +162,7 @@ pub fn clean(given: &Value) -> Option<Recipe> {
     let created = number(given.get("created")).filter(truthy).unwrap_or_else(|| json!(py::seconds_now()));
     let mut recipe: Recipe = Map::new();
     recipe.insert("kind".into(), json!(MARK));
-    recipe.insert("version".into(), json!(VERSION));
+    recipe.insert("version".into(), json!(2)); // or 3, below
     recipe.insert("name".into(), json!(if name.is_empty() { "Recipe" } else { name }));
     recipe.insert("note".into(), json!(text(given.get("note"), MAX_NOTE)));
     recipe.insert("created".into(), created);
@@ -231,6 +233,9 @@ pub fn clean(given: &Value) -> Option<Recipe> {
             kept.insert(key.into(), value.clone());
         }
     }
+    if NEW.iter().any(|key| kept.contains_key(*key)) {
+        recipe.insert("version".into(), json!(VERSION));
+    }
     recipe.insert("request".into(), Value::Object(kept));
     if let Some(look @ Value::Object(_)) = given.get("look") {
         // A look without its brush parts: their masks are of one picture.
@@ -253,6 +258,7 @@ pub fn clean(given: &Value) -> Option<Recipe> {
         }
         if let Some(steps) = above(finish.get("hires_steps")) {
             how.insert("hires_steps".into(), steps);
+            recipe.insert("version".into(), json!(VERSION));
         }
         for key in ["tiles", "enlarge_only", "pose"] {
             if finish.get(key) == Some(&Value::Bool(true)) {

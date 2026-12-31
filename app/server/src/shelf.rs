@@ -87,6 +87,12 @@ fn names(kind: &str, file: &str, said: &str) -> bool {
     }
 }
 
+/// The same with the names a LoRA was trained under, which the engine takes for it too.
+fn asked_for(kind: &str, file: &str, facts: &Value, said: &str) -> bool {
+    let trained = || crate::lora_names::name_of(facts, file).unwrap_or_else(|| stem(file)).to_string();
+    names(kind, file, said) || (kind == "loras" && crate::lora_names::aliases_of(facts, &trained()).iter().any(|alias| names(kind, &format!("{alias}.safetensors"), said)))
+}
+
 /// What changes whenever a file of any kind of model came, went or was written: the lists of the
 /// page are read again then. Not what is loaded, nor the memory of the card.
 pub fn revision(index: &ModelIndex, facts: &Value) -> String {
@@ -165,7 +171,7 @@ impl Shelf {
             return (404, json!({"error": NONE}));
         }
         let loaded = |file: &str| kind == "checkpoints" && facts["model"].as_str().is_some_and(|model| names(kind, file, model));
-        if found.iter().any(|(file, _)| line.asks(&|said| names(kind, file, said)) || (loaded(file) && line.busy())) {
+        if found.iter().any(|(file, _)| line.asks(&|said| asked_for(kind, file, facts, said)) || (loaded(file) && line.busy())) {
             return (409, json!({"error": "The work in progress uses it. Wait until that ends, or cancel it first."}));
         }
         let yes = |key: &str| body.get(key) == Some(&json!(true));
@@ -260,6 +266,11 @@ mod tests {
             ("loras", "Ink.safetensors", "Ink high", false),
         ] {
             assert_eq!(names(kind, file, said), wanted, "{kind} {file} in {said}");
+        }
+        // [MODEL-255] By the name it was trained under too.
+        let facts = json!({"loras": ["Ink", "fog"], "loraAliases": {"Ink_Train": "Ink", "fog": "Ink"}});
+        for (said, wanted) in [("a cat, <lora:ink_train:1>", true), ("ink_train", true), ("<lora:fog:1>", false), ("<lora:ink_trainer:1>", false)] {
+            assert_eq!(asked_for("loras", "style/Ink.safetensors", &facts, said), wanted, "{said}");
         }
     }
 }

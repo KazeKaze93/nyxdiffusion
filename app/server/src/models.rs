@@ -1293,7 +1293,13 @@ pub fn answer_models(index: &ModelIndex, data: &Path, facts: &Value, use_of: Opt
         map.insert("mine".into(), note_of(&notes, &kind, &file, &sha, size));
         if let Some(table) = table {
             let key = if kind == "loras" { lora_key(&text_of(&Value::Object(map.clone()), "name")) } else { model_file(&file).to_lowercase() };
-            let row = table.get(&key).copied().unwrap_or_default();
+            let mut row = table.get(&key).copied().unwrap_or_default();
+            // Pictures made by the name it was trained under are its pictures too.
+            for alias in (kind == "loras").then(|| crate::lora_names::aliases_of(facts, &key)).into_iter().flatten() {
+                if let Some(more) = table.get(&lora_key(&alias)) {
+                    row = Use { used: row.used + more.used, picked: row.picked + more.picked, last: row.last.max(more.last) };
+                }
+            }
             map.insert("use".into(), json!({"used": row.used, "picked": row.picked, "last": row.last}));
         }
         found.push(entry);
@@ -1487,6 +1493,27 @@ mod tests {
         assert_ne!(base(&["blocks.0.attn.to_gate_compress.weight"]), "Krea 2");
         assert_eq!(said("modelspec.architecture", "krea2/lora"), "Krea 2");
         assert_eq!(base(&["conditioner.embedders.1.model.ln_final.weight", "model.diffusion_model.out.0.weight"]), "SDXL");
+    }
+
+    /// [MODEL-256] Pictures made by the name a LoRA was trained under are counted as its own.
+    #[test]
+    fn a_lora_is_counted_by_its_other_name() {
+        let root = std::env::temp_dir().join(format!("nyxd-alias-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (data, loras) = (root.join("data"), root.join("loras"));
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&loras).unwrap();
+        for name in ["ink", "fog"] {
+            std::fs::write(loras.join(format!("{name}.safetensors")), name).unwrap();
+        }
+        let facts = json!({"loras": ["ink", "fog"], "loraAliases": {"Ink_Train": "ink", "fog": "ink"}, "modelFolders": {"loras": [loras.to_string_lossy()]}});
+        let row = |used, picked, last| Use { used, picked, last };
+        let table = [HashMap::new(), HashMap::from([("ink".to_string(), row(1, 1, 5)), ("ink_train".to_string(), row(3, 0, 9)), ("fog".to_string(), row(7, 0, 2))])];
+        let answer = answer_models(&ModelIndex::new(&data), &data, &facts, Some(&table), &HashMap::new()).1;
+        let used: HashMap<&str, (u64, u64, i64)> = answer["models"].as_array().unwrap().iter()
+            .map(|one| (one["file"].as_str().unwrap(), (one["use"]["used"].as_u64().unwrap(), one["use"]["picked"].as_u64().unwrap(), one["use"]["last"].as_i64().unwrap()))).collect();
+        assert_eq!(used, HashMap::from([("ink.safetensors", (4, 1, 9)), ("fog.safetensors", (7, 0, 2))]));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

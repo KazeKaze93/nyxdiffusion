@@ -1,20 +1,14 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { goTo, makeSheet, open, sheets } from './helpers'
+import { clearTray, goTo, makeSheet, open, sheets } from './helpers'
 
 /* A hand mended in Inpaint and Anatomy: its words, the whole of it, and a strength that leaves nothing of it. */
 
 /** The words of the place, then those of the picture that is open (one of the tray). */
 const HAND = /hand, five fingers, one thumb and four fingers, detailed hand, a \w+/
 
-/** An empty tray: Fix opens a picture of it, and one left there by another test has other sides. */
-async function clearTray(request: APIRequestContext) {
-  const { tray } = await (await request.get('/nyxdiffusion/library')).json()
-  for (const { id } of tray) await request.post('/nyxdiffusion/mark', { data: { id, picked: false } })
-}
-
 /** The Fix station with a picture whose middle is a hand, as a detector would say it. */
-async function withHand(page: Page, request: APIRequestContext, tool: string, fits = '') {
+async function withHand(page: Page, request: APIRequestContext, tool: string, fits = '', finds = ['hand']) {
   await clearTray(request)
   await makeSheet(request, 'a woman waving in a street', 1)
   const picture = (await sheets(request))[0].pictures[0] as unknown as { id: string; width: number; height: number; params: { steps: number } }
@@ -22,7 +16,7 @@ async function withHand(page: Page, request: APIRequestContext, tool: string, fi
   await page.route('**/nyxdiffusion/options', async (route) => {
     const answer = await route.fetch()
     const options = await answer.json()
-    options.repaint.mask = { ...options.repaint.mask, finds: ['hand'] }
+    options.repaint.mask = { ...options.repaint.mask, finds }
     if (fits) options.repaint.fits = Object.fromEntries(options.models.map((name: string) => [name, fits]))
     await route.fulfill({ response: answer, json: options })
   })
@@ -100,6 +94,44 @@ test('[FIX-067] Anatomy: a hand painted over is mended with the words of a hand 
   await page.getByRole('button', { name: /^Erase · 1 variant$/ }).click()
   await expect.poll(() => asked.length).toBe(3)
   expect(asked[2].job.paint).toBe('erase')
+})
+
+test('[FIX-079] Anatomy: Fix pressed before the hand under the paint is found waits for it, and goes with its words', async ({ page, request }) => {
+  await withHand(page, request, 'Anatomy')
+  let found = () => {}
+  const looked = new Promise<void>((done) => (found = done))
+  await page.route('**/nyxdiffusion/fix/places', async (route) => {
+    await looked
+    await route.fallback()
+  })
+  const asked: { model: { prompt: string } }[] = []
+  await page.route('**/nyxdiffusion/anatomy/run', async (route) => {
+    asked.push(route.request().postDataJSON())
+    await route.fulfill({ status: 400, json: { error: 'Not now.' } })
+  })
+  await page.getByRole('navigation', { name: 'Tools of Anatomy' }).getByRole('button', { name: 'Mask' }).click()
+  await stroke(page, page.locator('[data-canvas] img').first())
+  const fix = page.getByRole('button', { name: /^Fix · 1 variant$/ })
+  await fix.click()
+  await expect(page.getByText('Looking for a hand or a face in what is painted…')).toBeVisible()
+  await expect(fix).toBeDisabled()
+  expect(asked).toHaveLength(0)
+  found()
+  await expect.poll(() => asked.length).toBe(1)
+  expect(asked[0].model.prompt).toMatch(HAND)
+  await expect(fix).toBeEnabled()
+  // The user's own words wait for nothing.
+  await page.getByPlaceholder('e.g. an open hand, five fingers').fill('a closed fist')
+  await fix.click()
+  await expect.poll(() => asked.length).toBe(2)
+})
+
+test('[FIX-078] Anatomy: with no detector of hands the page says so, once something is painted', async ({ page, request }) => {
+  await withHand(page, request, 'Anatomy', '', ['face'])
+  await page.getByRole('navigation', { name: 'Tools of Anatomy' }).getByRole('button', { name: 'Mask' }).click()
+  await expect(page.locator('[data-no-hands]')).toHaveCount(0)
+  await stroke(page, page.locator('[data-canvas] img').first())
+  await expect(page.locator('[data-no-hands]')).toContainText('No hand detector is installed')
 })
 
 test('[FIX-068] Inpaint: a strength that keeps nothing of the spot makes it fit by itself, or warns', async ({ page, request }) => {

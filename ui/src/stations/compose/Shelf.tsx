@@ -154,7 +154,7 @@ function LargePicture({ entry, onClose }: { entry: ModelEntry; onClose: () => vo
           event.stopPropagation()
           if (event.key === 'Escape') onClose()
         }}
-        className="flex size-full cursor-zoom-out items-center justify-center p-8 outline-none"
+        className="flex size-full cursor-zoom-out items-center justify-center p-8 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring"
       >
         <img src={api.modelPictureUrl(entry.kind, entry.file)} alt="" className="max-h-full max-w-full rounded-[6px] object-contain" />
       </button>

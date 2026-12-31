@@ -89,11 +89,16 @@ class Bar(object):
 @contextlib.contextmanager
 def by_core():
     # type: () -> Iterator[None]
-    """What ComfyUI's own nodes count goes to the stage."""
+    """What ComfyUI's own nodes count goes to the stage, and a job told to stop stops there."""
+    import comfy.model_management
     import comfy.utils
 
+    def heard(*given, **named):
+        comfy.model_management.throw_exception_if_processing_interrupted()
+        counted(*given, **named)
+
     theirs = comfy.utils.PROGRESS_BAR_HOOK
-    comfy.utils.set_progress_bar_global_hook(counted)
+    comfy.utils.set_progress_bar_global_hook(heard)
     try:
         yield
     finally:

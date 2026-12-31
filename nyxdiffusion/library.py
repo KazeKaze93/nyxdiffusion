@@ -1555,7 +1555,7 @@ def read_parameters(text, other=None):
 
 def describe(params, size):
     """The generation parameters as the A1111 family writes them into a PNG."""
-    parts = [("Steps", params.get("steps")), ("Sampler", params.get("sampler")), ("Schedule type", params.get("scheduler")),
+    parts = [("Steps", params.get("steps")), ("Sampler", params.get("sampler")), ("Schedule type", None if params.get("ownSchedule") else params.get("scheduler")),
              ("CFG scale", params.get("cfg")), ("Distilled CFG Scale", params.get("guidance") or None), ("Seed", params.get("seed")), ("Size", "%dx%d" % tuple(size)),
              ("Model", params.get("model")),
              # Made on a merge that was not saved: the model is its first checkpoint alone.
@@ -1565,7 +1565,9 @@ def describe(params, size):
              ("Inpaint checkpoint", (params.get("repaint") or {}).get("model")),
              ("Anatomy checkpoint", (params.get("repair") or {}).get("model")),
              ("Variation seed", params.get("subseed") if params.get("variation") else None),
-             ("Variation seed strength", params.get("variation") or None)]
+             ("Variation seed strength", params.get("variation") or None),
+             # "More like" a picture with variations: those come first. A1111 has no field for them.
+             ("Variations before", "; ".join("%s at %s" % (seed, share) for share, seed in params.get("starts") or []) or None)]
     noise = (params.get("sampling") or {}).get("a1111noise") if isinstance(params.get("sampling"), dict) else None
     if isinstance(noise, dict):
         parts += [("ENSD", noise.get("ensd") or None), ("RNG", noise.get("source"))]

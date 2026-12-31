@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { Square } from 'lucide-react'
 
 import { ToolPanel } from '@/components/ToolPanel'
-import { Button } from '@/components/ui/button'
+import { Button, QUIET_LINK } from '@/components/ui/button'
 import { NumberStepper, SeedField } from '@/components/ui/number'
 import { KitInstall, KitOffer } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
 import { Field, Input, Section, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
-import { POSES, clearMarks, copyAgain, endSlide, isEmpty, modelFor, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
+import { POSES, clearMarks, copyAgain, endSlide, isEmpty, levelsChanged, modelFor, resetLevels, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, setUnderComing, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
@@ -38,6 +38,7 @@ function PaintField() {
   const under = useStore((s) => s.under)
   const prompt = useStore((s) => s.prompts.prompt)
   const instead = useStore(standIn)
+  const hands = usePage((state) => !state.options?.repaint?.mask || state.options.repaint.mask.finds.includes('hand'))
   const lama = usePage((state) => state.options?.repaint?.take?.lama ?? '')
   if (marks.bones.length || marks.models.length || marks.donors.length)
     return (
@@ -62,6 +63,7 @@ function PaintField() {
         <>
           <p className="text-xs text-muted-foreground">{t('What is there is painted anew by the prompt in Model pass below.')}</p>
           <SpotHint under={under} words={prompt} instead={instead} onWhole={paintWhole} />
+          {!hands && marks.mask.length > 0 && <p className="text-xs leading-snug text-muted-foreground" data-no-hands>{t('No hand detector is installed, so a painted hand is not recognized: name it in the prompt. Detectors are in Catalog.')}</p>}
           {under?.what === 'hand' && (
             <div className="flex flex-col gap-1.5" data-hand-model>
               <p className="text-xs leading-snug text-muted-foreground">{t('Still the wrong number of fingers? Lay a 3D hand over it: the model then keeps to its fingers.')}</p>
@@ -434,14 +436,17 @@ function RunButton() {
   const erases = useStore(erasesOnly)
   if (node) return null
   const running = !!run?.run && !run.done
-  const canRun = !!options?.canInpaint && !isEmpty(marks) && !busy
+  const looking = useStore((s) => s.looking)
+  const canRun = !!options?.canInpaint && !isEmpty(marks) && !busy && !looking
   const reason = !options?.canInpaint
     ? t('The model pass is not available on this engine.')
     : isEmpty(marks)
       ? t('Mark what to fix on the picture first.')
       : busy
         ? t('Waiting for the draft.')
-        : ''
+        : looking
+          ? t('Looking for a hand or a face in what is painted…')
+          : ''
   return (
     <div className="flex flex-col gap-1.5 border-t p-3">
       {running ? (
@@ -524,6 +529,7 @@ function GuideSection() {
 function LookSection({ only }: { only: 'draft' | 'strength' }) {
   const look = useStore((s) => s.look)
   const levels = useStore((s) => s.levels)
+  const changed = useStore(levelsChanged)
   return (
     <>
       {only === 'draft' && (
@@ -554,7 +560,16 @@ function LookSection({ only }: { only: 'draft' | 'strength' }) {
       </Section>
       )}
       {only === 'strength' && (
-      <Section title={t('Strength')} defaultOpen={false}>
+      <Section
+        title={t('Strength')}
+        defaultOpen={false}
+        aside={changed && (
+          <>
+            <span className="text-xs text-muted-foreground">{t('not the usual values')}</span>
+            <button type="button" onClick={resetLevels} title={t('Put these fields back to their usual values')} className={cn(QUIET_LINK, 'shrink-0 rounded')}>{t('Reset')}</button>
+          </>
+        )}
+      >
         <SliderField label={t('Drawn fingers')} hint={t('Used where nothing is painted over. Low keeps the count and place you drew; high lets the model redraw more.')} value={levels.drawn} min={0.1} max={0.9} step={0.05} format={pct} onChange={(drawn) => setLevels({ drawn })} />
         <SliderField label={t('Fixed place')} hint={t('Around 75% the pose is kept. Lower leaves the mistake, near 100% the model paints something else.')} value={levels.mended} min={0.1} max={1} step={0.05} format={pct} onChange={(mended) => setLevels({ mended })} />
         <SliderField label={t('Erased place')} hint={t('Higher hides more of what was erased, but the model may draw something of its own there.')} value={levels.erased} min={0.3} max={1} step={0.05} format={pct} onChange={(erased) => setLevels({ erased })} />
@@ -628,7 +643,7 @@ function useUnderMask() {
   const strokes = useStore((s) => s.marks.mask)
   const picture = usePage((state) => state.fixing)
   const can = usePage((state) => !!state.options?.repaint?.mask?.finds.some((what) => what === 'hand' || what === 'face'))
-  const found = useUnder(session && picture ? { id: picture, version: `${session.session}:${session.version}`, session: session.session } : null, session, strokes, null, can)
+  const found = useUnder(session && picture ? { id: picture, version: `${session.session}:${session.version}`, session: session.session } : null, session, strokes, null, can, setUnderComing)
   useEffect(() => setUnder(found), [found])
 }
 

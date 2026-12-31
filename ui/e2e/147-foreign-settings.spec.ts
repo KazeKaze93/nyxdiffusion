@@ -69,12 +69,63 @@ test('[GEN-201] an A1111 picture gives its noise, its variation and its second p
   await expect(page.getByLabel('Variation seed', { exact: true })).toHaveValue('99')
   await expect(page.getByRole('spinbutton', { name: 'Variation strength (empty: none)' })).toHaveValue('0.2')
   await expect.poll(async () => { const { scale, denoise, upscaler, hires_steps } = await finish(request); return { scale, denoise, upscaler, hires_steps } }).toEqual({ scale: 1.5, denoise: 0.4, upscaler: 'Lanczos', hires_steps: 12 })
-  // Both are gone when the strength is emptied.
+  // The variation is gone from the form when the strength is emptied; its fields stay open.
   await page.getByRole('spinbutton', { name: 'Variation strength (empty: none)' }).fill('')
   await page.getByRole('spinbutton', { name: 'Variation strength (empty: none)' }).press('Enter')
-  await expect(page.getByLabel('Variation seed', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('spinbutton', { name: 'Variation strength (empty: none)' })).toHaveValue('')
+  await expect(page.getByRole('button', { name: 'Variation', exact: true })).toBeVisible()
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect.poll(async () => { const now = await finish(request); return [now.scale, now.denoise, now.hires_steps ?? 0] }).toEqual([before.scale, before.denoise, before.hires_steps ?? 0])
+})
+
+test('[GEN-234] the Clip skip, the VAE and the Distilled CFG of one file do not stay for the next', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Generate')
+  const plain = 'a harbour at dawn\nNegative prompt: blurry\nSteps: 20, Sampler: Euler a, Schedule type: Karras, CFG scale: 6.5, Seed: 7, Size: 512x768, Model: harbour_xl'
+  await read(page, png('parameters', `${plain}, Clip skip: 2, Distilled CFG Scale: 3.5, Version: v1.10.1`))
+  await reading(page).getByRole('button', { name: 'Use its settings' }).click()
+  await page.getByRole('button', { name: /^Generation settings/ }).first().click()
+  const skip = page.getByRole('spinbutton', { name: /^Clip skip/ })
+  await expect(skip).toHaveValue('2')
+  await page.keyboard.press('Escape')
+  await read(page, png('parameters', `${plain}, Version: v1.10.1`))
+  await expect(row(page, 'Clip skip')).toContainText('the model’s')
+  await expect(row(page, 'Distilled CFG')).toContainText('the model’s')
+  await reading(page).getByRole('button', { name: 'Use its settings' }).click()
+  await page.getByRole('button', { name: /^Generation settings/ }).first().click()
+  await expect(skip).toHaveValue('0')
+})
+
+test('[GEN-235] the variation seed is found beside the seed; opening it changes nothing', async ({ page, request }) => {
+  await open(page)
+  await goTo(page, 'Generate')
+  await page.locator('textarea').first().fill('a harbour')
+  await page.getByRole('button', { name: /^Generation settings/ }).first().click()
+  const second = page.getByLabel('Variation seed', { exact: true })
+  const strength = page.getByRole('spinbutton', { name: 'Variation strength (empty: none)' })
+  // The pin of the field lies beside the word, not on it.
+  const [word, pin] = [await page.getByRole('button', { name: 'Variation', exact: true }).boundingBox(), await page.getByRole('button', { name: 'Pin: Seed' }).boundingBox()]
+  expect(word!.x + word!.width).toBeLessThanOrEqual(pin!.x)
+  await page.getByRole('button', { name: 'Variation', exact: true }).click()
+  await expect(strength).toHaveValue('')
+  const sent = async (from: typeof second) => {
+    const [asked] = await Promise.all([page.waitForRequest((one) => one.url().endsWith('/nyxdiffusion/sheet')), from.press('Control+Enter')])
+    await settled(request)
+    const { variation, subseed } = asked.postDataJSON().request
+    return [variation, subseed === undefined ? undefined : Number(subseed)]
+  }
+  await second.fill('99')
+  await second.press('Tab')
+  expect(await sent(second)).toEqual([undefined, undefined])
+  await strength.fill('0.3')
+  await strength.press('Tab')
+  expect(await sent(strength)).toEqual([0.3, 99])
+  // Emptied, the fields stay to be used again, and fold at one press.
+  await strength.fill('')
+  await strength.press('Enter')
+  await expect(second).toHaveValue('99')
+  await page.getByRole('button', { name: 'Variation', exact: true }).click()
+  await expect(second).toHaveCount(0)
 })
 
 test('[GEN-202] a variation set in the form is made and kept with the picture under its own seed', async ({ page, request }) => {

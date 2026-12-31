@@ -12,10 +12,16 @@ import json
 import os
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Optional
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None  # type: ignore
 
 # Seconds after which a lock left behind by a program that died is taken over. On Windows one that
-# lives keeps the file open and nobody can take it away, so the wait need not be long.
+# lives keeps the file open and nobody can take it away, so the wait need not be long. Elsewhere it is
+# told by the system's own lock on the file (_alive()), and this is for a disk that has none.
 STALE = 2.0 if os.name == "nt" else 15.0
 PATIENCE = 10.0  # seconds to wait for another program; what is read is then read without it, a write is refused (Guard.sure)
 # On Windows a lock file another program is just taking away cannot be made for that moment
@@ -74,6 +80,57 @@ class Busy(OSError):
                                "Nothing was changed. Try again in a moment.")
 
 
+def _own(path, handle):
+    # type: (str, int) -> bool
+    """Whether the lock file that is open here is still the one of that name."""
+    try:
+        return os.path.samestat(os.fstat(handle), os.stat(path))
+    except OSError:
+        return False
+
+
+def _made(path):
+    # type: (str) -> int
+    """The lock file made, only if it is not there, and open while it is held: Windows then lets nobody take it
+    away, elsewhere the system's lock on it goes when its program ends, however it ends (lockfile.rs has the same)."""
+    handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    if fcntl is not None:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            taken = False
+        except BlockingIOError:
+            taken = True  # another looked at it before it was locked, and takes it for one left behind
+        except OSError:
+            taken = False  # a disk without such locks
+        if taken or not _own(path, handle):
+            os.close(handle)
+            raise FileExistsError(path)
+    return handle
+
+
+def _alive(path):
+    # type: (str) -> Optional[bool]
+    """Whether the program that made a lock file lives: False once the file was taken away here, None where it
+    cannot be told and its age has to do."""
+    if fcntl is None:
+        return None
+    try:
+        handle = os.open(path, os.O_RDONLY)
+    except OSError:
+        return None
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if _own(path, handle):
+            os.remove(path)
+        return False
+    except BlockingIOError:
+        return True
+    except OSError:
+        return None
+    finally:
+        os.close(handle)
+
+
 class Guard(object):
     def __init__(self, path, reload):
         # type: (str, Callable[[], None]) -> None
@@ -99,12 +156,14 @@ class Guard(object):
         denied, self._nowhere = None, False
         while True:
             try:
-                # Kept open while it is held: Windows then lets nobody take it away, however long it takes.
-                return os.open(self._lock_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                return _made(self._lock_file)
             except FileExistsError:
                 denied = None  # it can be made here: the next refusal is counted anew
+                lives = _alive(self._lock_file)
+                if lives is False and time.time() <= end:
+                    continue
                 try:
-                    if time.time() - os.path.getmtime(self._lock_file) > STALE:
+                    if lives is None and time.time() - os.path.getmtime(self._lock_file) > STALE:
                         os.remove(self._lock_file)
                         continue
                 except FileNotFoundError:
@@ -145,17 +204,18 @@ class Guard(object):
         self._depth -= 1
         if self._depth == 0 and self._held is not None:
             held, self._held = self._held, None
-            try:
-                # Elsewhere than on Windows it may have been taken over: another's is not taken away.
-                own = os.name == "nt" or os.path.samestat(os.fstat(held), os.stat(self._lock_file))
-            except OSError:
-                own = False
-            os.close(held)
+            # Elsewhere than on Windows it may have been taken over: another's is not taken away. And there the
+            # file goes before the lock on it, or the next one finds a file nobody holds.
+            own = os.name == "nt" or _own(self._lock_file, held)
+            if os.name == "nt":
+                os.close(held)
             try:
                 if own:
                     os.remove(self._lock_file)
             except OSError:
                 pass
+            if os.name != "nt":
+                os.close(held)
         self._thread.release()
         return False
 

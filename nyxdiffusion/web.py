@@ -1401,7 +1401,8 @@ class Works(object):
         # type: (Dict[str, Any]) -> Dict[str, Any]
         """What the Anatomy tool's passes over given["picture"] are drawn with beside the tool's own
         settings: the checkpoint of the picture, or given["checkpoint"] for this repair alone ("lent"),
-        with what belongs to it. "refused": why it cannot be."""
+        with what belongs to it. "loras": the tags of the picture's LoRAs, put on by the pass itself, so
+        that they go on once whatever words the tool gives it. "refused": why it cannot be."""
         source = self.library.latest(str(given.get("picture") or ""))
         record = self.library.get(source) if source else None
         if record is None:
@@ -1412,7 +1413,7 @@ class Works(object):
         own = self._checkpoint_of(record["params"]).name or ""
         lent = bool(other) and other != own
         params = self._lent(record, other)["params"] if lent else record["params"]
-        kept = dict((key, params[key]) for key in ("scheduler", "guidance", "clipSkip", "vae", "shift", "prediction", "merge", "mix") if key in params)
+        kept = dict((key, params[key]) for key in ("scheduler", "guidance", "clipSkip", "vae", "shift", "prediction", "merge", "mix", "sampling") if key in params)
         tags = ""
         # The LoRAs the picture was made with; they do not go on a model of another kind. The page says which are left out.
         kinds = [self._made_for(own), self._made_for(other)] if lent else []
@@ -2532,7 +2533,8 @@ class Works(object):
         """Ask for a sheet of pictures. A seed of -1 is settled here, so the sheet can be made again.
 
         With body["like"] = {"id", "strength", "count", "batch"} the sheet is of pictures like that one:
-        its prompt and settings, its seed, and a variation seed for each."""
+        its prompt and settings, its seed, and a variation seed for each. Where it had variations itself, they
+        come first: request["starts"], [[strength, variation seed], ...], mixed into the seed's noise in that order."""
         body = body or {}
         like = body.get("like") if isinstance(body.get("like"), dict) else None
         if like is not None:
@@ -2549,6 +2551,12 @@ class Works(object):
             strength = like.get("strength")
             if isinstance(strength, bool) or not isinstance(strength, (int, float)) or strength != strength:
                 strength = VARIATION_DEFAULT
+            # A picture with a variation of its own: the likes start from its noise, not from that of its seed.
+            starts = [list(pair) for pair in base["params"].get("starts") or []]
+            if request.get("variation") and request.get("subseed", -1) >= 0:
+                starts.append([request["variation"], request["subseed"]])
+            if starts:
+                request["starts"] = starts
             request["variation"] = round(max(VARIATION[0], min(VARIATION[1], float(strength))), 3)
             request["subseed"] = random.randrange(0, 2 ** 31)
             request["parent"] = base["id"]
@@ -2691,6 +2699,11 @@ class Works(object):
         used = [axis for axis in (x, y, z) if axis is not None]
         if any(axes.same(axis, other) for number, axis in enumerate(used) for other in used[number + 1:]):
             return 400, {"error": "Two axes use the same setting. Change one."}
+        if any(axis["kind"] == "scheduler" for axis in used):
+            families, own = self.host.model_defaults(), self.host.sample_settings().get("ownSchedule") or ()
+            models = next(([value["model"] for value in axis["values"]] for axis in used if axis["kind"] == "model"), [request.get("model") or self.host.model()])
+            if all((families.get(name) or {}).get("family") in own for name in models):
+                return 400, {"error": "This model has a schedule of its own: every picture of a Schedule type axis would be the same. Change the axis."}
         both = axes.schedule_twice(used)
         if both:
             return 400, {"error": "The sampler “%s” names a schedule type too, and another axis changes it. Take one of them out." % both}
@@ -2768,7 +2781,9 @@ class Works(object):
         alpha = self.library.alpha(record["id"])
         if alpha is not None:
             image.putalpha(alpha)
-        seed = record["params"].get("subseed", record["params"].get("seed", ""))
+        params = record["params"]
+        liked = "subseed" in params and not {"own", "imported"} & set(params)  # library.rs told_seed
+        seed = params["subseed"] if liked else params.get("seed", "")
         card = self.references.add(image, "Seed %s" % seed if seed != "" else "", source=record["id"])
         return 200, {"card": card, "cards": self.references.list()}
 
@@ -5101,6 +5116,7 @@ class Works(object):
             params = dict(given, prompt=request["prompt"], negative=request["negative"], seed=seeds.after(request["seed"], index))
             params.pop("variation", None)
             params.pop("subseed", None)
+            params.pop("starts", None)
             out, infotext = self.host.finish(image, params, how)
             if job.stop:
                 return  # given up half-way: not kept
@@ -6605,7 +6621,6 @@ def attach_anatomy(folder, repair_params=None):
     set here before its routes are made, so it never shares them with an installed
     sd-anatomy-fix. repair_params: Works.repair_params, how the picture a run is of was made,
     which the tool does not know. Returns the tool's web module."""
-    from .tools.anatomy import passes
     from .tools.anatomy import web as anatomy
 
     anatomy.PREFIX = PREFIX + "/anatomy"
@@ -6621,12 +6636,7 @@ def attach_anatomy(folder, repair_params=None):
             given = given if isinstance(given, dict) else {}
             whole = dict(anatomy.short_model(given), **{key: str(given.get(key) or "") for key in ("prompt", "background", "negative")})
             if given.get("picture") and anatomy.repair_params:
-                whole["params"] = params = anatomy.repair_params(given)
-                tags = params.pop("loras", "")
-                if tags:
-                    names = [match.group(1).strip() for match in lora_blocks.TAG.finditer(tags)]
-                    plain = {"prompt": whole["prompt"], "background": whole["background"] or passes.PLAIN_BACKGROUND}
-                    whole.update((key, lora_blocks.carried_on(words, tags, names)[0]) for key, words in plain.items())
+                whole["params"] = anatomy.repair_params(given)
             return whole
 
         anatomy.clean_model = whole_model

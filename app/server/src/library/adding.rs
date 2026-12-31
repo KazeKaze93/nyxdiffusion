@@ -159,7 +159,7 @@ pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
     let parts = [
         ("Steps", get("steps")),
         ("Sampler", get("sampler")),
-        ("Schedule type", get("scheduler")),
+        ("Schedule type", if truthy(params.get("ownSchedule")) { Value::Null } else { get("scheduler") }),
         ("CFG scale", get("cfg")),
         // Forge's name for the guidance of FLUX.1.
         ("Distilled CFG Scale", or_none("guidance")),

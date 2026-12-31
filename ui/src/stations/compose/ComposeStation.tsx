@@ -30,7 +30,8 @@ import { cn } from '@/lib/utils'
 import { styleTags } from '@/lib/styleTags'
 import { described, styleWords } from '@/lib/styleWords'
 import { WordsField } from '@/components/WordsField'
-import { cardTargetOf, controlBaseOf, requestBlock, useStore } from '@/store'
+import { weighed } from '@/lib/weights'
+import { cardTargetOf, controlBaseOf, familyOf, requestBlock, useStore } from '@/store'
 import type { Card, CardGroup, CardRef, Composed, ModelKind, Pack } from '@/types'
 
 import { CardMark, HoverPicture, useCardMarks } from '@/components/CardMark'
@@ -1315,6 +1316,8 @@ export function ComposeStation() {
   if (!request) return null
   const title = (card: CardRef) => composed?.used.find((entry) => same(entry, card))
   // The words or a card are enough: the prompt as it will be comes a moment later.
+  /** Whether the model in the form has no use for a thing the form offers. */
+  const deaf = (what: 'noNegative' | 'noWeights') => !!useStore.getState().options?.sampledAs?.[what]?.includes(familyOf(useStore.getState()))
   const ready = !!prompt.trim() || cards.length > 0 || !!composed?.prompt.trim()
   /** Why Generate cannot be pressed, '' when it can. */
   const why = blocked || (noModel ? t('No model is installed to make pictures with.') : ready ? '' : t('Write a prompt or choose a style to generate.'))
@@ -1894,6 +1897,9 @@ export function ComposeStation() {
                         onBlur={() => useStore.getState().takeTags()}
                       />
                     </TagDrop>
+                    {deaf('noWeights') && weighed([prompt, composed?.prompt ?? ''].join('\n')) && (
+                      <p className="text-xs leading-snug text-muted-foreground">{t('This model does not read weights: (word:1.3) goes to it as word.')}</p>
+                    )}
                     {!form && <TourHint steps={['prompt']} />}
                 </div>
                 {tipo && (
@@ -1932,8 +1938,8 @@ export function ComposeStation() {
                     spellCheck={false}
                     onChange={(text) => setRequest({ negative: text })}
                   />
-                  {request.cfg <= 1 && !request.sampling?.nag && !!request.negative.trim() && (
-                    <p className="text-xs leading-snug text-muted-foreground">{t('At CFG 1 the negative prompt does nothing.')}</p>
+                  {!!request.negative.trim() && (deaf('noNegative') || (request.cfg <= 1 && !request.sampling?.nag)) && (
+                    <p className="text-xs leading-snug text-muted-foreground">{deaf('noNegative') ? t('This model does not read a negative prompt.') : t('At CFG 1 the negative prompt does nothing.')}</p>
                   )}
                 </div>
               ),

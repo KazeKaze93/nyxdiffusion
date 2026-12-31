@@ -25,7 +25,8 @@ from .shared import settled
 
 # Version 2 may hold an example picture, the model files it was made with (their sha256) and the
 # pictures it was made from: the app's server reads those (recipes.rs), here they are only kept.
-VERSION = 2
+VERSION = 3
+NEW = ("guidance", "variation", "subseed", "asWritten")  # with one of these, or the steps of a Hires fix, it is version 3; else 2
 MARK = "nyxdiffusion-recipe"
 # Recipes saved before the rename (NyxxWorks) carry this mark: still taken in.
 OLD_MARK = "nyxxworks-recipe"
@@ -138,7 +139,7 @@ def clean(given):
     if not isinstance(given, dict) or given.get("kind") not in (MARK, OLD_MARK):
         return None
     request = given.get("request") if isinstance(given.get("request"), dict) else {}
-    recipe = {"kind": MARK, "version": VERSION, "name": _text(given.get("name"), MAX_NAME).strip() or "Recipe",
+    recipe = {"kind": MARK, "version": 2, "name": _text(given.get("name"), MAX_NAME).strip() or "Recipe",
               "note": _text(given.get("note"), MAX_NOTE), "created": _number(given.get("created")) or time.time()}
     kept = {"prompt": _text(request.get("prompt"), MAX_TEXT), "negative": _text(request.get("negative"), MAX_TEXT)}
     for key in NUMBERS:
@@ -232,6 +233,8 @@ def clean(given):
         recipe["inputs"] = inputs
     if isinstance(given.get("from_file"), str) and SHA256.match(given["from_file"]):
         recipe["from_file"] = given["from_file"]  # the sha256 of the file it was taken in from
+    if any(key in recipe["request"] for key in NEW) or "hires_steps" in recipe.get("finish", {}):
+        recipe["version"] = VERSION
     return recipe
 
 

@@ -29,7 +29,7 @@ class Host(FakeHost):
 
     def __init__(self):
         FakeHost.__init__(self)
-        self._lock = threading.Lock()
+        self._lock, self._aside_lock, self._asides = threading.Lock(), threading.Lock(), 0
         self._checkpoint, self._loaded, self._aside, self._merge = "", None, None, None
         self.loads, self.used, self.meanwhile = [], [], []
 

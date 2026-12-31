@@ -92,12 +92,17 @@ const AGAIN: [&str; 3] = ["temporary", "small", "cache"];
 /// A file of work not finished is one of work cut off when nothing wrote to it for this long.
 const CUT_OFF: std::time::Duration = std::time::Duration::from_secs(3600);
 
+/// Whether a file of images/ is one that is still being made, or was when the program was stopped.
+fn unfinished(name: &str) -> bool {
+    static NAME: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| regex::Regex::new(r"^[0-9a-f]{32}\.(making\.(mp4|flac|glb|gif|webm|png)|taking)$").expect("a fixed pattern")).is_match(name)
+}
+
 /// What work that was cut off left: half-made films, sounds and meshes, and archives of an export
 /// in tmp/ (one that is being made, or that was just handed out, is younger).
 fn cut_off(data: &Path) -> Vec<PathBuf> {
-    let name = regex::Regex::new(r"^[0-9a-f]{32}\.(making\.(mp4|flac|glb|gif|webm|png)|taking)$").expect("a fixed pattern");
     let half = std::fs::read_dir(data.join("images")).into_iter().flatten().flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()) && name.is_match(&entry.file_name().to_string_lossy())).map(|entry| entry.path());
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()) && unfinished(&entry.file_name().to_string_lossy())).map(|entry| entry.path());
     half.chain(files_in(&data.join("tmp").join("exports"), false))
         .filter(|path| std::fs::metadata(path).and_then(|about| about.modified()).is_ok_and(|time| time.elapsed().is_ok_and(|ago| ago > CUT_OFF))).collect()
 }
@@ -146,7 +151,7 @@ fn made(data: &Path, lost: &HashSet<String>) -> [Vec<PathBuf>; 4] {
     let files: Vec<(String, PathBuf)> = std::fs::read_dir(data.join("images")).into_iter().flatten().flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()) && ours(&entry.path()))
         .map(|entry| (entry.file_name().to_string_lossy().to_lowercase(), entry.path()))
-        .filter(|(name, _)| !lost.contains(&name[..32])).collect();
+        .filter(|(name, _)| !lost.contains(&name[..32]) && !unfinished(name)).collect();
     let id_of = |name: &str| name.split(['.', '-']).next().unwrap_or_default().to_string();
     let kind_of = |name: &str| match name.rsplit('.').next().unwrap_or("") {
         "mp4" | "webm" | "gif" => 1,
@@ -671,6 +676,8 @@ mod tests {
         }
         let of = |id: &str| parts(&data, None, &HashSet::new()).into_iter().find(|part| part.id == id).unwrap().count;
         assert_eq!((of("small"), of("temporary"), of("cache")), (1, 2, 1));
+        // [STORAGE-050] A film that is being made, or was cut off, is no film of the library yet.
+        assert_eq!(made(&data, &HashSet::new()).map(|files| files.len())[1], 0);
         let ask = |asked: Value| answer_clear(&library, &data, None, asked.as_object().unwrap()).ok().unwrap();
         for wrong in [json!({}), json!({"parts": {}}), json!({"parts": {"pictures": 3}}), json!({"parts": {"cache": 1, "backups": 1}})] {
             assert_eq!(ask(wrong.clone()).0, 400, "{wrong}");

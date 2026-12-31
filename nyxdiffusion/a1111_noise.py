@@ -77,8 +77,8 @@ class Drawn(object):
 
     NAMES = ("default_noise_sampler", "BrownianTreeNoiseSampler")
 
-    def __init__(self, options, seeds, subseeds=None, strength=0.0, device=None):
-        # type: (Any, List[int], Optional[List[int]], float, Any) -> None
+    def __init__(self, options, seeds, subseeds=None, strength=0.0, device=None, starts=None):
+        # type: (Any, List[int], Optional[List[int]], float, Any, Any) -> None
         if device is None:
             import comfy.model_management
 
@@ -88,6 +88,8 @@ class Drawn(object):
         self.streams = [_Stream(seed, self.source, device) for seed in self.seeds]
         self.others = [_Stream(seed, self.source, device) for seed in subseeds] if subseeds and strength > 0 else None
         self.strength = float(strength)
+        # The variations a picture had before this one, [strength, seed] each: mixed in first, in their order.
+        self.starts = [(float(share), [_Stream(int(seed), self.source, device) for _ in self.seeds]) for share, seed in starts or []]
         self.kept = []  # type: List[Tuple[Any, str, Any]]
         self.highest = None  # type: Optional[float]
 
@@ -97,6 +99,8 @@ class Drawn(object):
 
         shape = tuple(latent.shape[1:])
         noises = [stream.draw(shape) for stream in self.streams]
+        for share, streams in self.starts:
+            noises = [_mixed(one, stream.draw(shape), share) for one, stream in zip(noises, streams)]
         if self.others is not None:
             noises = [_mixed(one, other.draw(shape), self.strength) for one, other in zip(noises, self.others)]
         if self.ensd:

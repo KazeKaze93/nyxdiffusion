@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -567,6 +568,26 @@ class SecondStepTest(Temp):
         self.assertEqual((made[0]["params"]["prompt"], made[0]["width"], made[0]["height"]), ("a cat", 256, 320))
         # The form's own request is not replaced by the one of the picture.
         self.assertEqual(works.settings()["count"], 2)
+
+    def test_more_like_a_picture_with_a_variation_starts_from_its_noise(self):
+        """[GEN-233] The likes started from the seed all pictures of the batch share: any of them gave the same likes."""
+        works = Works(FakeHost(), self.folder)
+        base = self.sheet(works)[1]
+
+        def like(picture, strength):
+            status, body = works.answer_sheet({"like": {"id": picture, "strength": strength, "count": 1}})
+            self.assertEqual(status, 200, body)
+            self.assertTrue(wait_for(lambda: not works.queue.busy()))
+            made = works.answer_library()[1]["sheets"][0]["pictures"][0]
+            return made["id"], works.library.get(made["id"])["params"]
+        first, one = like(base["id"], 0.3)
+        self.assertNotIn("starts", one)
+        second, two = like(first, 0.5)
+        self.assertEqual((two["starts"], two["variation"]), ([[0.3, one["subseed"]]], 0.5))
+        _, three = like(second, 0.2)
+        self.assertEqual(three["starts"], [[0.3, one["subseed"]], [0.5, two["subseed"]]])
+        from nyxdiffusion.library import describe
+        self.assertIn("Variations before: %s at 0.3; %s at 0.5" % (one["subseed"], two["subseed"]), describe(three, (64, 64)))
 
     def test_more_like_this_says_what_it_goes_without(self):
         """[GEN-154] A VAE, a second checkpoint and a reference deleted since: made without them, and told."""
@@ -2852,6 +2873,29 @@ class TwoHostsTest(Temp):
         library.add(self.picture(), {"prompt": "a"}, "s1")
         self.assertLess(time.time() - started, 2.0)
         self.assertEqual(len(Library(self.folder).records()), 1)
+
+    @unittest.skipIf(os.name == "nt", "there the open file itself says that its program lives")
+    def test_a_lock_just_left_by_a_program_that_died_holds_nobody_up(self):
+        """[STORAGE-051] It was waited out, fifteen seconds, longer than a write waits: the first ones after the
+        next start were refused. One that a program holds is still waited for, however old."""
+        from unittest import mock
+
+        from nyxdiffusion import shared
+
+        os.makedirs(self.folder, exist_ok=True)
+        path = os.path.join(self.folder, "settings.json")
+        script = "import os, sys; sys.path.insert(0, %r); from nyxdiffusion import shared; shared.Guard(sys.argv[1], lambda: None).__enter__(); os._exit(0)" % sys.path[0]
+        self.assertEqual(subprocess.run([sys.executable, "-c", script, path]).returncode, 0)
+        self.assertTrue(os.path.exists(path + ".lock"), "it was left behind")
+        guard, other = shared.Guard(path, lambda: None), shared.Guard(path, lambda: None)
+        started = time.time()
+        with guard:
+            guard.sure()
+            self.assertLess(time.time() - started, 1.0)
+            os.utime(path + ".lock", (1, 1))
+            with mock.patch.object(shared, "PATIENCE", 0.3), other:
+                self.assertRaises(shared.Busy, other.sure)
+        self.assertFalse(os.path.exists(path + ".lock"))
 
     @unittest.skipUnless(os.name == "nt", "a file deleted while open is a Windows matter")
     def test_a_lock_refused_twice_apart_is_still_waited_for(self):

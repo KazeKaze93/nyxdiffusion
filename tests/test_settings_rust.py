@@ -25,6 +25,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from held_lock import hold  # noqa: E402
 from test_host_facts import Engine, Host  # noqa: E402
 from test_library_rust import BINARY, REPO, free_port, setUpModule  # noqa: E402,F401
 from test_request_rust import Maker, HOSTS  # noqa: E402
@@ -201,26 +202,26 @@ class SettingsTest(unittest.TestCase):
         """While another program holds settings.json.lock, the server waits, then writes."""
         put(self.served, FILES["a request"])
         lock = os.path.join(self.served, "settings.json.lock")
-        open(lock, "w").close()
+        let_go = hold(lock)
         done = []
         thread = threading.Thread(target=lambda: done.append(post(self.port, "/finish/settings", b'{"how": {"scale": 3, "own": ["scale"]}}')))
         thread.start()
         time.sleep(1.0)
         self.assertEqual(done, [])
         self.assertEqual(read(self.served), FILES["a request"])
-        os.remove(lock)
+        let_go()
         thread.join(15)
         self.assertEqual(done[0][0], 200)
         self.assertEqual(json.loads(read(self.served))["finish"]["scale"], 3.0)
 
     def test_the_engine_waits_for_the_servers_lock_too(self):
         lock = os.path.join(self.served, "settings.json.lock")
-        open(lock, "w").close()
+        let_go = hold(lock)
         thread = threading.Thread(target=lambda: self.works._remember(request={"prompt": "late"}))
         thread.start()
         time.sleep(1.0)
         self.assertIsNone(read(self.served))
-        os.remove(lock)
+        let_go()
         thread.join(15)
         self.assertEqual(json.loads(read(self.served)), {"prompt": "late"})
 

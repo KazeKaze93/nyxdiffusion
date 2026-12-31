@@ -90,6 +90,8 @@ function startLanguage() {
   const invoke = (window as unknown as { __TAURI__?: { core?: { invoke?: (command: string, args: unknown) => Promise<unknown> } } }).__TAURI__?.core?.invoke
   invoke?.('set_language', { code }).catch(() => undefined)
   if (code === 'en') return
+  // The texts are English after all: so is what the page says of itself, and its lists. The choice stays for the next start.
+  const english = () => void (document.documentElement.lang = 'en')
   try {
     const request = new XMLHttpRequest()
     request.open('GET', `${BASE}/locale?code=${encodeURIComponent(code)}`, false)
@@ -98,9 +100,9 @@ function startLanguage() {
       const answer = JSON.parse(request.responseText) as { strings?: Record<string, string>; server?: string[] }
       strings = answer.strings ?? {}
       learn(answer.server ?? [])
-    }
+    } else english()
   } catch {
-    // No server or no such language: the page is in English.
+    english() // no server, or not a translation
   }
 }
 

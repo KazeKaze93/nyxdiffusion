@@ -52,7 +52,7 @@ MODEL_DEFAULTS = {
     "seed": -1, "soft": False,
 }
 LIMITS = {
-    "steps": (4, 80), "cfg": (1.0, 15.0), "resolution": (512, 1536), "padding": (8, 256), "blur": (0, 32),
+    "steps": (1, 150), "cfg": (0.0, 30.0), "resolution": (512, 1536), "padding": (8, 256), "blur": (0, 32),
     "count": (1, 64), "seed": (-1, 2 ** 64 - 1),
     "outline": (0.0, 6.0), "shading": (0.0, 1.0), "surface": (0.0, 1.0), "depth": (0.0, 1.0), "lash": (0.0, 0.6),
     "drawn": (0.1, 0.9), "erased": (0.3, 1.0), "behind": (0.3, 1.0), "mended": (0.1, 1.0), "split": (0.1, 0.9),
@@ -217,8 +217,9 @@ def load_settings():
         data = {}
     data = data if isinstance(data, dict) else {}
     levels = data.get("levels")
-    if isinstance(levels, dict) and "mended" not in levels and levels.get("erased") == 0.9:
-        levels = dict((key, value) for key, value in levels.items() if key != "erased")  # the default before 0.3.0
+    if isinstance(levels, dict) and "mended" not in levels:
+        # Saved before 0.3.0: chosen for another way of erasing ("Large area: erase fully" kept 1.0).
+        levels = dict((key, value) for key, value in levels.items() if key != "erased")
     job = clean_job({"look": data.get("look"), "levels": levels})
     job["look"].pop("color", None)  # a color belongs to one picture, not to the user's habits
     model = clean_model(data.get("model"))

@@ -85,8 +85,8 @@ const TOOLS: ToolSettings = {
 interface State {
   options: Options | null
   session: SessionInfo | null
-  /** The marks of the pictures gone on from, the last one last: they come back with theirs. */
-  behind: Pick<State, 'marks' | 'past' | 'future' | 'gaze' | 'paint'>[]
+  /** The marks and the prompt of the pictures gone on from, the last one last: they come back with theirs. */
+  behind: (Pick<State, 'marks' | 'past' | 'future' | 'gaze' | 'paint' | 'drawnWith'> & { prompt: string })[]
   /** The picture of the tray, and how its checkpoint, or the one taken for the repair, is sampled. */
   picture: string
   checkpoint: string
@@ -118,6 +118,8 @@ interface State {
   paint: Paint
   /** What the painted place lies on: a hand or a face; null for neither. */
   under: Under | null
+  /** Fix was pressed while it is still being looked for. */
+  looking: boolean
   guide: GuideSettings
 
   draft: DraftInfo | null
@@ -159,6 +161,7 @@ export const useStore = create<State>(() => ({
   gaze: [0, 0],
   paint: 'mend',
   under: null,
+  looking: false,
   guide: { kind: 'none', weight: 0.6, end: 0.6, model: '' },
 
   draft: null,
@@ -391,6 +394,11 @@ export function setLevels(change: Partial<Levels>) {
   persist()
 }
 
+/** The strengths as they are for everybody, and whether one of them was changed. */
+const usualLevels = (options: Options | null): Levels => ({ ...LEVELS, ...options?.defaults.levels })
+export const levelsChanged = ({ levels, options }: State) => Object.entries(usualLevels(options)).some(([key, value]) => Math.abs(levels[key as keyof Levels] - value) > 0.001)
+export const resetLevels = () => setLevels(usualLevels(get().options))
+
 export function setGuide(change: Partial<GuideSettings>) {
   set({ guide: { ...get().guide, ...change } })
   schedulePreview()
@@ -413,6 +421,27 @@ export function standIn({ marks, under, session }: State): string {
 
 export function setUnder(under: Under | null) {
   set({ under })
+}
+
+let underComing: Promise<Under | null> | null = null
+/** What the painted place lies on is being looked for: the answer to come, null when it is known already. */
+export function setUnderComing(coming: Promise<Under | null> | null) {
+  underComing = coming
+}
+
+/** The longest that Fix waits for it: loading the detector takes seconds, and another job may be on the card. */
+const LONGEST_LOOK = 30_000
+
+/** Fix pressed right after painting went with the words of the whole picture, and drew a person in the place of the hand. */
+async function untilUnder() {
+  const end = Date.now() + LONGEST_LOOK
+  for (let asked = null as typeof underComing; asked !== underComing; ) {
+    asked = underComing
+    let late = 0
+    const found = await Promise.race([asked, new Promise<null>((done) => (late = window.setTimeout(done, Math.max(0, end - Date.now()), null)))])
+    window.clearTimeout(late)
+    if (asked === underComing && asked) set({ under: found })
+  }
 }
 
 /** The rest of the hand painted over too. */
@@ -541,7 +570,7 @@ export async function start(embedded: boolean) {
       options,
       // A colour belongs to the open picture, which may be here already: it is no setting.
       look: { ...LOOK, ...options.defaults.look, ...saved.look, color: get().look.color },
-      levels: { ...LEVELS, ...options.defaults.levels, ...saved.levels },
+      levels: { ...usualLevels(options), ...saved.levels },
       // How many variants: 1 the first time, then the last choice.
       model: { ...MODEL, ...options.defaults.model, ...saved.model, ...known(get().made, options), count: readVariants('anatomy') },
       prompts: { ...get().prompts, background: saved.model.background || '' },
@@ -555,10 +584,12 @@ export async function start(embedded: boolean) {
   }
 }
 
-/** How a checkpoint is sampled, without a sampler that is not here. */
+/** How a checkpoint is sampled. A sampler that is not here: the usual one, not that of the picture before. */
 function known(made: State['made'], options: Options | null): State['made'] {
   const { sampler, ...rest } = made
-  return sampler && options?.samplers.includes(sampler) ? made : rest
+  if (!sampler || !options || options.samplers.includes(sampler)) return made
+  const usual = [options.defaults.model.sampler, options.samplers[0]].find((one) => options.samplers.includes(one))
+  return usual ? { ...rest, sampler: usual } : rest
 }
 
 /** The picture worked on, the checkpoint of the repair ('' for its own) and how that one is sampled. What was
@@ -725,10 +756,17 @@ export async function runVariants() {
   const { session: before, model, prompts, picture, checkpoint } = get()
   if (!before) return
   const session = before.session
+  if (get().looking) return
   window.clearTimeout(pollTimer)
   set({ error: '', seed: null })
   try {
-    const run = await ask(session, (id) => api.run(id, currentJob(), { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras() }))
+    const job = currentJob()
+    if (!prompts.prompt.trim() && job.paint !== 'erase' && underComing) {
+      set({ looking: true })
+      await untilUnder().finally(() => set({ looking: false }))
+      if (!isOpen(session)) return
+    }
+    const run = await ask(session, (id) => api.run(id, job, { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras() }))
     give(session, { run, drawnWith: checkpoint })
     if (isOpen(session)) poll()
   } catch (error) {
@@ -800,7 +838,7 @@ export async function goOn() {
   if (!session || !(await useVariant())) return
   try {
     const answer = await ask(session, (id) => api.apply(id), false)
-    if (answer) give(session, (state) => ({ ...fresh(state, answer), behind: [...state.behind, { marks: state.marks, past: state.past, future: state.future, gaze: state.gaze, paint: state.paint }], status: t('Going on from the chosen variant. Undo image brings the old one back.') }))
+    if (answer) give(session, (state) => ({ ...fresh(state, answer), behind: [...state.behind, { marks: state.marks, past: state.past, future: state.future, gaze: state.gaze, paint: state.paint, drawnWith: state.drawnWith, prompt: state.prompts.prompt }], drawnWith: '', status: t('Going on from the chosen variant. Undo image brings the old one back.') }))
   } catch (error) {
     failOn(session, error)
   }
@@ -812,12 +850,18 @@ export async function undoImage() {
   try {
     const answer = await ask(session, (id) => api.undo(id), false)
     if (!answer) return
-    give(session, (state) => ({ ...fresh(state, answer), ...state.behind[state.behind.length - 1], behind: state.behind.slice(0, -1) }))
+    give(session, (state) => {
+      const { prompt = '', ...last } = state.behind[state.behind.length - 1] ?? {}
+      return { ...fresh(state, answer), ...last, prompts: { ...state.prompts, prompt, negative: answer.negative }, drawnWith: '', behind: state.behind.slice(0, -1) }
+    })
     if (isOpen(session)) schedulePreview()
   } catch (error) {
     failOn(session, error)
   }
 }
+
+/** The checkpoint other than the picture's own that was drawn with last, in what was gone on from too. */
+const repairedWith = ({ behind, drawnWith }: State) => [...behind.map((one) => one.drawnWith), drawnWith].filter(Boolean).pop() ?? ''
 
 export async function toGallery() {
   const { session: before, seed } = get()
@@ -833,7 +877,7 @@ export async function toGallery() {
       // Keeping says itself what is wrong.
     }
   }
-  if (isOpen(session) && nameOf(session) === session) tellHost({ type: 'AF_TO_GALLERY', session, checkpoint: get().drawnWith })
+  if (isOpen(session) && nameOf(session) === session) tellHost({ type: 'AF_TO_GALLERY', session, checkpoint: repairedWith(get()) })
 }
 
 export async function save() {

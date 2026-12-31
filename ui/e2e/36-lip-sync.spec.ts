@@ -62,6 +62,11 @@ test('a picture speaks a sound of the Audio station', async ({ page, request }) 
 
   // The film that speaks is a voice too: it is offered among them, and a joined film without
   // words of its own by what it is; back to none sends none.
+  const edited = page.getByRole('option', { name: 'Edited video', exact: true })
+  await voices.click()
+  await expect(page.getByRole('option').first()).toBeVisible()
+  const others = await edited.count() // the film editor's tests may have left some
+  await page.keyboard.press('Escape')
   const joined = await request.post('/nyxdiffusion/video/edit', {
     data: { edit: { clips: [{ id: made.id, from: 0, to: 0.2, speed: 1, fade: 0 }], music: null, sound: true, titles: [], shape: 'film', fit: 'crop' } },
   })
@@ -73,7 +78,7 @@ test('a picture speaks a sound of the Audio station', async ({ page, request }) 
   await form.getByLabel('Prompt', { exact: true }).fill('she hums softly')
   await voices.click()
   await expect(page.getByRole('option', { name: /^Video: she hums softly/ })).toHaveCount(1)
-  await expect(page.getByRole('option', { name: 'Edited video', exact: true })).toHaveCount(1)
+  await expect(edited).toHaveCount(others + 1)
   await expect(page.getByRole('option', { name: 'Video:', exact: true })).toHaveCount(0)
   await expect(page.getByRole('option', { name: /quiet circles/ })).toHaveCount(0)
   // A voice, then none again: none is sent.

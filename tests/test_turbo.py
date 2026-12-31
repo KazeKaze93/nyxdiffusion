@@ -13,7 +13,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxdiffusion import turbo  # noqa: E402
+from nyxdiffusion import lora_names, turbo  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 
@@ -89,6 +89,16 @@ class KeyTest(unittest.TestCase):
     def test_the_same_set_has_the_same_key_whatever_the_order_of_its_loras(self):
         one = turbo.key(self.file, [("Ink", 0.8), ("Rain", 1.0)], 896, 1152)
         self.assertEqual(one, turbo.key(self.file, [("rain", 1), ("ink", 0.8)], 896, 1152))
+
+    def test_a_lora_on_some_blocks_is_another_set(self):
+        """[MODEL-249] The engine of a whole LoRA is not taken for one on some blocks; all of its blocks is the LoRA as it was."""
+        plain = turbo.key(self.file, [("ink", 0.8)], 896, 1152)
+        of = lambda blocks: turbo.key(self.file, [("ink", lora_names.Weight(0.8, blocks=blocks))], 896, 1152)
+        self.assertEqual([of(None), of("all")], [plain, plain])
+        self.assertNotEqual(of("OUTALL"), plain)
+        self.assertEqual(of("OUTALL"), of(" outall "))
+        self.assertNotEqual(of("OUTALL"), of("INALL"))
+        self.assertNotEqual(of("no such"), plain)
 
     def test_a_lora_weight_a_size_or_a_changed_file_is_another_set(self):
         one = turbo.key(self.file, [("ink", 0.8)], 896, 1152)

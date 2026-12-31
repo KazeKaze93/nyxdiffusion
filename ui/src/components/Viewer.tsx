@@ -411,7 +411,7 @@ function Made({ picture, sheet, finished, shown }: { picture: Picture | undefine
     params.prediction ? predictionWords(params.prediction) : '',
     params.vae ? `VAE ${modelName(params.vae)}` : '',
     named('sampler'),
-    named('scheduler'),
+    params.ownSchedule ? '' : named('scheduler'),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -548,11 +548,15 @@ const CHIP = cn(SMALL_GHOST, 'px-2 font-normal')
  *
  * What is said about the picture and what can be done with it stands beside it when it leaves
  * room at both sides, and in a bar under it when it does not, or when two are shown. */
+const earlyWords = () => t('It is still shown at halfway and has no file yet. It is finished when the queue is free.')
+/** A key that has nothing to save or copy yet says so. */
+const sayEarly = () => useStore.setState({ notice: earlyWords(), noticeUndo: null })
+
 /** Save the picture on show: the very version seen. */
 const saveShown = (id: string) => {
   const { draftOf, tray, versions } = useStore.getState()
   const picture = draftOf(id) ?? tray.find((entry) => entry.id === id || entry.final === id) ?? tray.find((entry) => versions[id]?.some((version) => version.id === entry.id))
-  if (picture?.early && picture.id === id) return
+  if (picture?.early && picture.id === id) return sayEarly()
   void savePictures([picture ?? ({ id, params: {} } as Picture)], id)
 }
 
@@ -561,12 +565,23 @@ const earlyShown = (id: string) => {
   const picture = useStore.getState().draftOf(id)
   return !!picture?.early && picture.id === id
 }
-const copyShown = (id: string) => void (earlyShown(id) || copyPicture(id))
+const copyShown = (id: string) => void (earlyShown(id) ? sayEarly() : copyPicture(id))
 
 /** The picture on show deleted; the next one is shown after it. */
 const deleteShown = (id: string) => {
   const { draftOf, tray, versions } = useStore.getState()
   if (draftOf(id) || versions[id]?.some((one) => one.id === id) || tray.some((entry) => entry.id === id || entry.final === id)) deletePictures([id])
+}
+
+/** Tab goes round inside the view: what lies under it cannot be seen. */
+function keepFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
+  if (event.key !== 'Tab' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return
+  const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex="0"]')].filter((one) => !one.hasAttribute('disabled') && one.tabIndex >= 0 && one.offsetParent !== null)
+  const [first, last] = [stops[0], stops[stops.length - 1]]
+  const from = document.activeElement
+  if (!first || (event.shiftKey ? from !== first && from !== event.currentTarget : from !== last)) return
+  event.preventDefault()
+  ;(event.shiftKey ? last : first).focus()
 }
 
 export function Viewer() {
@@ -603,6 +618,17 @@ export function Viewer() {
   const opening = useRef(false)
   useLayoutEffect(() => {
     opening.current = !!viewing
+  }, [!!viewing])
+  // The keyboard is in the view while it is open, and back where it was after it.
+  const dialog = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!viewing) return
+    const before = document.activeElement as HTMLElement | null
+    dialog.current?.focus({ preventScroll: true })
+    return () => {
+      const now = document.activeElement
+      if ((!now || now === document.body) && before?.isConnected) before.focus({ preventScroll: true })
+    }
   }, [!!viewing])
   const id = viewing ? viewing.ids[viewing.index] : null
   const versions = useStore((state) => (id ? state.versions[id] : undefined))
@@ -1005,7 +1031,7 @@ export function Viewer() {
           <Key>B</Key>
         </button>
       )}
-      <button type="button" onClick={() => saveShown(id)} title={t('Download as PNG with its settings (Ctrl+S)')} aria-label={t('Download')} className={CHIP}>
+      <button type="button" onClick={() => saveShown(id)} aria-disabled={earlyShown(id) || undefined} title={earlyShown(id) ? earlyWords() : t('Download as PNG with its settings (Ctrl+S)')} aria-label={t('Download')} className={cn(CHIP, 'aria-disabled:text-disabled-foreground')}>
         <Download className="size-3.5" aria-hidden />
         {words && t('Download')}
       </button>
@@ -1156,10 +1182,13 @@ export function Viewer() {
 
   return (
     <div
+      ref={dialog}
       role="dialog"
       aria-modal="true"
       aria-label={t('Picture, large')}
-      className="nx-enter absolute inset-0 z-30 flex flex-col bg-canvas"
+      tabIndex={-1}
+      onKeyDown={keepFocus}
+      className="nx-enter absolute inset-0 z-30 flex flex-col bg-canvas outline-none"
       onMouseDownCapture={(event) => {
         if (event.detail < 2) opening.current = false
       }}

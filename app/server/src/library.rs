@@ -138,6 +138,12 @@ pub fn model_file(name: &str) -> String {
     plain.rsplit('/').next().unwrap_or("").to_string()
 }
 
+/// The seed a picture is named and found by: the variation seed of one "more like this" made, which is all its
+/// batch differs by; else its seed, also where a variation was asked for in the form or came with a file.
+pub fn told_seed(params: &Map<String, Value>) -> Option<&Value> {
+    params.get("subseed").filter(|_| !params.contains_key("own") && !params.contains_key("imported")).or_else(|| params.get("seed"))
+}
+
 /// The LoRAs a prompt's <lora:NAME:...> tags name, by the file alone, each once
 /// (library_search.loras_of).
 pub fn loras_of(prompt: Option<&Value>) -> Vec<String> {
@@ -361,7 +367,7 @@ impl Rec {
             loras: loras_of(params.get("prompt")),
             uses: models_used(params),
             source: source_of(params),
-            seed: params.get("subseed").filter(|_| !params.contains_key("own")).or_else(|| params.get("seed")).map(py_str).unwrap_or_default(),
+            seed: told_seed(params).map(py_str).unwrap_or_default(),
             width: float_of(record.get("width")),
             height: float_of(record.get("height")),
             body: if gone { None } else { Some(record) },

@@ -7410,6 +7410,24 @@
   "variation seed {0}, strength {1}": "сид вариации {0}, сила {1}",
   "Variation strength (empty: none)": "Сила вариации (пусто: нет)",
   "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} указана в промпте несколько раз: её веса складываются.",
-  "Log in to the WebUI first.": "Сначала войдите в WebUI."
+  "Log in to the WebUI first.": "Сначала войдите в WebUI.",
+  "not the usual values": "не обычные значения",
+  "No hand detector is installed, so a painted hand is not recognized: name it in the prompt. Detectors are in Catalog.": "Детектора рук нет, поэтому закрашенная рука не распознаётся: назовите её в промпте. Детекторы есть в «Каталоге».",
+  "It is still shown at halfway and has no file yet. It is finished when the queue is free.": "Пока это картинка на середине генерации, файла у неё ещё нет. Она доделается, когда освободится очередь.",
+  "Variation": "Вариация",
+  "Variation seed and its strength: the same picture, a little different": "Сид вариации и её сила: та же картинка, немного другая",
+  "It was made like a picture that had a variation already: the form holds only the last one, so the same pictures will not come out.": "Она сделана по картинке, у которой уже была вариация. В форму помещается только последняя, поэтому те же картинки не выйдут.",
+  "Ideogram 4 does not read a negative prompt: it was left out.": "Ideogram 4 не читает негативный промпт: он не использован.",
+  "The ControlNet model {0} does not work in a repair on {1}: take it off, or choose an SDXL or SD 1.5 checkpoint for the repair.": "Модель ControlNet {0} не работает при исправлении на {1}: уберите её или выберите для исправления чекпоинт SDXL или SD 1.5.",
+  "This model does not read a negative prompt.": "Эта модель не читает негативный промпт.",
+  "This model does not read weights: (word:1.3) goes to it as word.": "Эта модель не читает веса: (слово:1.3) дойдёт до неё как слово.",
+  "This model does not read weights: (word:1.3) was read as word.": "Эта модель не читает веса: (слово:1.3) прочитано как слово.",
+  "This model has a schedule of its own: every picture of a Schedule type axis would be the same. Change the axis.": "У этой модели свой Schedule type: по этой оси все картинки вышли бы одинаковыми. Смените ось.",
+  "This model has a schedule of its own: Schedule type changes nothing.": "У этой модели свой Schedule type: выбор здесь ничего не меняет.",
+  "This model has a schedule of its own.": "У этой модели свой Schedule type.",
+  "With reference images this model reads the prompt once: words that change over the steps stay as at the first one.": "С референсами эта модель читает промпт один раз: слова, которые меняются по шагам, остаются как на первом шаге.",
+  "A weight below 0 is not read by this model: “{0}” was left out.": "Вес ниже 0 эта модель не читает: «{0}» пропущено.",
+  "Turn off {0}: it works on diffusion transformers (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), and {1} is not one.": "Выключите {0}: опция работает на диффузионных трансформерах (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), а {1} к ним не относится.",
+  "Looking for a hand or a face in what is painted…": "Ищем руку или лицо под закрашенным…"
  }
 }

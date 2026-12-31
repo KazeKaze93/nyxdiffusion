@@ -17,6 +17,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from held_lock import hold  # noqa: E402
 from test_cards_read_rust import Folders, GridHost, post  # noqa: E402
 from test_library_rust import setUpModule  # noqa: E402,F401
 
@@ -235,7 +236,7 @@ class CardsWriteTest(Folders):
 
     def test_the_server_waits_for_the_engines_lock(self):
         lock = os.path.join(self.server_folder, "card_pictures", "card_pictures.json.lock")
-        open(lock, "w").close()
+        let_go = hold(lock)
         said = []
         asking = threading.Thread(target=lambda: said.append(post(self.port, "/cards/picture/hide",
                                                                   json.dumps(card("pack.csv", "light_soft_glow")).encode("utf-8"))))
@@ -243,7 +244,7 @@ class CardsWriteTest(Folders):
         time.sleep(0.6)
         self.assertEqual(said, [], "held while the engine holds the index")
         self.assertNotIn(card_pictures.key_of("pack.csv", "light_soft_glow"), self.index(self.server_folder)["cards"])
-        os.remove(lock)
+        let_go()
         asking.join(15)
         self.assertEqual(said[0][0], 200)
         self.assertFalse(os.path.exists(lock), "let go after")

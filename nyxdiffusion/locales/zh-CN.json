@@ -7410,6 +7410,24 @@
   "variation seed {0}, strength {1}": "变异种子 {0}，强度 {1}",
   "Variation strength (empty: none)": "变异强度（留空：无）",
   "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} 在提示词中出现多次：其权重相加。",
-  "Log in to the WebUI first.": "请先登录 WebUI。"
+  "Log in to the WebUI first.": "请先登录 WebUI。",
+  "not the usual values": "不是默认值",
+  "No hand detector is installed, so a painted hand is not recognized: name it in the prompt. Detectors are in Catalog.": "没有安装手部检测器，因此无法识别涂抹处的手：请在提示词中写明。检测器可在“模型库”中找到。",
+  "It is still shown at halfway and has no file yet. It is finished when the queue is free.": "图片还停在生成一半，尚无文件。队列空闲后会自动完成。",
+  "Variation": "变异",
+  "Variation seed and its strength: the same picture, a little different": "变异种子及其强度：同一张图片，略有不同",
+  "It was made like a picture that had a variation already: the form holds only the last one, so the same pictures will not come out.": "它是按一张已有变异的图片生成的。表单只能保存最后一次变异，因此不会得到相同的图片。",
+  "Ideogram 4 does not read a negative prompt: it was left out.": "Ideogram 4 不读取负面提示词：已忽略。",
+  "The ControlNet model {0} does not work in a repair on {1}: take it off, or choose an SDXL or SD 1.5 checkpoint for the repair.": "ControlNet 模型 {0} 不能在使用 {1} 修复时工作：请移除它，或为修复选择 SDXL 或 SD 1.5 大模型。",
+  "This model does not read a negative prompt.": "此模型不读取负面提示词。",
+  "This model does not read weights: (word:1.3) goes to it as word.": "此模型不读取权重：(词:1.3) 会按“词”传给它。",
+  "This model does not read weights: (word:1.3) was read as word.": "此模型不读取权重：(词:1.3) 已按“词”读取。",
+  "This model has a schedule of its own: every picture of a Schedule type axis would be the same. Change the axis.": "此模型自带调度器：以调度器为轴，所有图片都会相同。请更换该轴。",
+  "This model has a schedule of its own: Schedule type changes nothing.": "此模型自带调度器：在此选择不起作用。",
+  "This model has a schedule of its own.": "此模型自带调度器。",
+  "With reference images this model reads the prompt once: words that change over the steps stay as at the first one.": "使用参考图时，此模型只读取一次提示词：随步数变化的词保持第一步时的样子。",
+  "A weight below 0 is not read by this model: “{0}” was left out.": "此模型不读取小于 0 的权重：已忽略“{0}”。",
+  "Turn off {0}: it works on diffusion transformers (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), and {1} is not one.": "请关闭 {0}：它只适用于扩散 Transformer（Anima、Z-Image、FLUX.1、FLUX.2 Klein、Krea 2、MOSS-Image、Chroma、ERNIE-Image、Ideogram 4），而 {1} 不是。",
+  "Looking for a hand or a face in what is painted…": "正在涂抹处查找手或脸…"
  }
 }

@@ -16,6 +16,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from held_lock import hold  # noqa: E402
 from test_library_rust import setUpModule  # noqa: E402,F401
 from test_models_read_rust import ModelFolders, ModelsHost  # noqa: E402
 
@@ -156,13 +157,13 @@ class NotesTest(ModelFolders):
 
     def test_the_server_waits_for_the_engines_lock(self):
         lock = os.path.join(self.server_folder, "model-notes.json.lock")
-        open(lock, "w").close()
+        let_go = hold(lock)
         said = []
         asking = threading.Thread(target=lambda: said.append(self.post(self.lora(note="waited"))))
         asking.start()
         time.sleep(0.6)
         self.assertEqual(said, [], "held while the engine holds the notes")
-        os.remove(lock)
+        let_go()
         asking.join(20)
         self.assertEqual((said[0][0], said[0][1]["mine"]["note"]), (200, "waited"))
         self.assertFalse(os.path.exists(lock))

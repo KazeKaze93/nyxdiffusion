@@ -215,6 +215,14 @@ with torch.inference_mode():
     told["variation"] = far(made(subseed=99, strength=0.3)[1][0], mixed * share)
     both = made(seeds=[7, 8], subseeds=[99, 100], strength=0.3)[1]
     told["variation of a batch"] = max(far(both[0], mixed * share), far(both[1], a1111_noise._mixed(randn(8), randn(100), 0.3) * share))
+    starts = {"starts": [[0.4, 55], [0.2, 66]]}
+    twice = a1111_noise._mixed(a1111_noise._mixed(randn(7), randn(55), 0.4), randn(66), 0.2)
+    told["after variations"] = far(made(more_request=starts, subseed=99, strength=0.3)[1][0], a1111_noise._mixed(twice, randn(99), 0.3) * share)
+    # The likes of a picture lie about it: at a small strength the noise is that picture's own.
+    own = host._slerp(host._slerp(randn(7)[None], randn(55)[None], 0.4), randn(66)[None], 0.2)
+    told["about the picture"] = far(made(options={}, more_request=starts, subseed=99, strength=1e-6)[1], own)
+    several = made(options={}, more_request=starts, seeds=[7, 7], subseeds=[99, 100], strength=0.3)[1]
+    told["a batch about it"] = max(far(several[:1], host._slerp(own, randn(99)[None], 0.3)), far(several[1:], host._slerp(own, randn(100)[None], 0.3)))
     told["without the option"] = far(made(options={})[1][0], randn(7))
     told["steps"] = [made(denoise=0.5)[2], made(denoise=0.5, more_request={"whole": True})[2]]
 
@@ -249,9 +257,10 @@ class PassTest(unittest.TestCase):
         cls.told = json.loads([line for line in done.stdout.splitlines() if line.startswith("TOLD ")][0][5:])
 
     def test_the_pass_begins_with_it(self):
-        """[GEN-226] The engine's pass begins with the family's noise at its scale, the variation's by its strength, a batch's each by its own."""
+        """[GEN-226] The engine's pass begins with the family's noise at its scale, the variation's by its strength, a batch's each by its own.
+        [GEN-233] More like a picture with variations of its own: those come first."""
         self.assertGreater(self.told["scale"], 1e-3)  # what the scale is told from
-        for one in ("begins", "begins at a strength", "variation", "variation of a batch", "without the option"):
+        for one in ("begins", "begins at a strength", "variation", "variation of a batch", "without the option", "after variations", "about the picture", "a batch about it"):
             self.assertLess(self.told[one], 1e-4, one)
 
     def test_the_steps_go_on_with_it(self):

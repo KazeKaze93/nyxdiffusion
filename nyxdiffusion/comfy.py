@@ -369,6 +369,11 @@ def parts_of(family, tensors):
     return parts
 
 
+# The families whose text encoder takes (word:1.3) as a weight; the core turns that off for the others, which read
+# sentences (prompt_syntax.reads_weights asks the encoder itself while a picture is made).
+WEIGHED = ("anima", "flux1", "flux1schnell", "chroma")
+
+
 def own_schedule(family):
     # type: (Optional[str]) -> str
     """The schedule a family brings along; a model only the core knows (OTHER) has the ones of the page."""
@@ -1461,6 +1466,16 @@ def lora_fits(key, patch, weights):
     return up.shape[0] == shape[0] and up.shape[0] * down.flatten(start_dim=1).shape[1] == math.prod(shape)
 
 
+def with_loras_of(prompt, params):
+    # type: (str, Dict[str, Any]) -> str
+    """The words of a repair with the LoRAs its picture was made with (params["loras"], their tags); one the words
+    name themselves stays as they have it."""
+    from . import lora_blocks
+
+    tags = str(params.get("loras") or "")
+    return lora_blocks.carried_on(prompt, tags, [match.group(1).strip() for match in lora_blocks.TAG.finditer(tags)])[0]
+
+
 class ComfyHost(Host):
     name = "comfyui"
     _guidance = None   # type: Optional[float]  # the guidance of the pass going on (_for_pass), None: the model's own
@@ -1480,6 +1495,8 @@ class ComfyHost(Host):
         self._turn = threading.RLock()  # what keeps passes one at a time (_here)
         self._background_lock = threading.Lock()  # figure_mask's, called beside the queue
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
+        self._aside_lock = threading.Lock()
+        self._asides = 0            # how many such works are on their way at once
         self._aside = None          # type: Optional[str]  # that one while work of the watched folder uses another (aside)
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
         self._clip_skip = 0         # the Clip skip of the pass going on (_for_pass), 0: the model's own
@@ -1515,11 +1532,19 @@ class ComfyHost(Host):
 
     @contextlib.contextmanager
     def aside(self):
-        self._aside = self._checkpoint
+        # Several at once (a file of the watched folder, a repair) lend from the same one: the first puts
+        # it by, the last brings it back.
+        with self._aside_lock:
+            if not self._asides:
+                self._aside = self._checkpoint
+            self._asides += 1
         try:
             yield
         finally:
-            self._checkpoint, self._aside = self._aside, None
+            with self._aside_lock:
+                self._asides -= 1
+                if not self._asides:
+                    self._checkpoint, self._aside = self._aside, None
 
     def models(self):
         """The checkpoints, then the models loaded in parts that NyxDiffusion can put together.
@@ -2149,7 +2174,9 @@ class ComfyHost(Host):
         return self._layer_files() is not None
 
     def sample_settings(self):
-        return {"shifts": dict(SHIFTS), "prediction": True, "guided": list(GUIDED), "captioned": list(ideogram.CAPTIONED)}
+        return {"shifts": dict(SHIFTS), "prediction": True, "guided": list(GUIDED), "captioned": list(ideogram.CAPTIONED),
+                "ownSchedule": [family for family in FAMILIES if own_schedule(family)], "noNegative": [ideogram.FAMILY],
+                "noWeights": [family for family in FAMILIES if family not in WEIGHED]}
 
     def faces(self):
         # The model's own attention reads the face (_like): SD and SDXL checkpoints, inside ComfyUI.
@@ -4890,6 +4917,7 @@ class ComfyHost(Host):
         self._guidance = float(guidance) if isinstance(guidance, (int, float)) and not isinstance(guidance, bool) and guidance >= 0 else None
         self._prediction = params.get("prediction") if params.get("prediction") in PREDICTIONS else ""
         self._as_written = params.get("asWritten") is True
+        self._change_caption = None
         merge = params.get("merge")
         self._merge = merge if isinstance(merge, dict) else None
 
@@ -5114,20 +5142,42 @@ class ComfyHost(Host):
         return found
 
     @staticmethod
+    def _block_weights(model, value, name):
+        # type: (Any, str, str) -> Dict[str, float]
+        """The weight of each block of this model for the value of a LoRA's lbw=."""
+        config = getattr(getattr(model.model, "model_config", None), "unet_config", None) or {}
+        mult = config.get("channel_mult")
+        if not mult or "context_dim" not in config:
+            raise RuntimeError("Block weights work with LoRAs of SD 1.5 and SDXL checkpoints, not on this model (%s)." % name)
+        try:
+            return lora_blocks.factors(value, "sdxl" if len(mult) == 3 else "sd15")
+        except ValueError as error:
+            raise RuntimeError("%s: %s" % (name, error))
+
+    @staticmethod
+    def _deltas(patches, strength, weight_of, weights=None):
+        """The differences of a loaded LoRA on the model (masked_lora.deltas), each block's by its own weight when
+        there are some (_block_weights)."""
+        from . import masked_lora
+
+        if weights is None:
+            return masked_lora.deltas(patches, strength, weight_of)[0]
+        by, found = {}, {}  # type: Dict[float, Dict[Any, Any]], Dict[str, Any]
+        for key, patch in patches.items():
+            target = key if isinstance(key, str) else key[0]
+            by.setdefault(weights.get(merging.block_of(target[len("diffusion_model."):]), weights["BASE"]), {})[key] = patch
+        for share, some in by.items():
+            if share:
+                found.update(masked_lora.deltas(some, strength * share, weight_of)[0])
+        return found
+
+    @staticmethod
     def _lora_on_blocks(model, clip, file_name, weight, value, name):
         """A LoRA put on with a weight of its own for each block (<lora:NAME:W:lbw=VALUE>): its
         patches, as ComfyUI's LoraLoader reads them, grouped by the block each one changes."""
         import comfy.lora
 
-        config = getattr(getattr(model.model, "model_config", None), "unet_config", None) or {}
-        mult = config.get("channel_mult")
-        if not mult or "context_dim" not in config:
-            raise RuntimeError("Block weights work with LoRAs of SD 1.5 and SDXL checkpoints, not on this model (%s)." % name)
-        kind = "sdxl" if len(mult) == 3 else "sd15"
-        try:
-            weights = lora_blocks.factors(value, kind)
-        except ValueError as error:
-            raise RuntimeError("%s: %s" % (name, error))
+        weights = ComfyHost._block_weights(model, value, name)
         key_map = comfy.lora.model_lora_keys_unet(model.model, {})
         if clip is not None:
             key_map = comfy.lora.model_lora_keys_clip(clip.cond_stage_model, key_map)
@@ -5187,7 +5237,8 @@ class ComfyHost(Host):
         name = self._krea_lora("look")
         if name is None:
             raise RuntimeError("Krea 2 can no longer follow a person. It needs the LoRA krea2_identity_edit in the loras folder.")
-        if lora_name(name).lower() not in [tag.lower() for tag, _ in tags]:  # twice, it draws noise
+        files = _files("loras")
+        if name not in [lora_names.file_of(tag, files, _lora_aliases) for tag, _ in tags]:  # twice, it draws noise
             model = self._with_loras(model, None, [(lora_name(name), 1.0)])[0]
         model = model.clone()
         model.set_model_post_input_patch(krea_beside)
@@ -5234,6 +5285,8 @@ class ComfyHost(Host):
         theirs elsewhere (_like, _like_anima).
         `change`: the pictures the words want changed, the one that is drawn anew first (edit).
         `sampler` and `hires` (the steps of a second pass) place the prompt's editing (prompt_syntax.schedule)."""
+        from . import prompt_syntax
+
         checkpoint = self._checkpoint_for(request_model)
         family = self.family(checkpoint)
         looks = (looks or []) if family in READING_FAMILIES else []
@@ -5247,7 +5300,11 @@ class ComfyHost(Host):
             model = ideogram.Second(lambda: self._second_of(checkpoint)).apply(model)
         model = self._mixed(model, mix)
         bare = clip
+        if self._unread is not None and family == ideogram.FAMILY and split_loras(negative)[0].strip():
+            self._unread.append("Ideogram 4 does not read a negative prompt: it was left out.")
         if family in ideogram.CAPTIONED and not self._as_written:
+            if self._unread is not None:
+                self._unread += prompt_syntax.weights_unread(split_loras(prompt)[0])
             pictures = change or [one["image"] for one in looks]
             prompt = self._captioned(checkpoint, bare, prompt, steps, pictures if family == ideogram.NEXT else ())
         model, (positive, negative_c) = self._worded(model, clip, prompt, negative, steps, sampler, hires)
@@ -5261,12 +5318,16 @@ class ComfyHost(Host):
                 bare = self._with_loras(None, clip, split_loras(prompt)[1])[1]
             if family == "krea2":
                 model = self._krea_look(model, split_loras(prompt)[1])
-            positive, negative_c = self._reading(looks, bare, vae, split_loras(prompt)[0], split_loras(negative)[0], positive, negative_c, family)
+            # Read with the pictures, the words are one text for all the steps.
+            words = [prompt_syntax.still(split_loras(one)[0], steps, bare, self._unread) for one in (prompt, negative)]
+            positive, negative_c = self._reading(looks, bare, vae, words[0], words[1], positive, negative_c, family)
         return model, vae, positive, negative_c
 
     _unread = None  # type: Optional[List[str]]  # gets what of the prompt was left out, while a picture is generated
 
     _captions = {}  # type: Dict[Tuple[str, str], str]  # (model, words): the caption written of them
+
+    _change_caption = None  # type: Optional[str]  # the caption written of the words and the reference pictures of this pass
 
     _spot = None  # type: Any  # (the piece of a picture, the box of the spot in it, whether it is a whole side) that the words of a masked pass are for
 
@@ -5305,6 +5366,7 @@ class ComfyHost(Host):
             return prompt
         if pictures:
             made = ideogram.write_change(clip, ideogram.bare(prompt_syntax._plain(words)), [edit_pixels(one, one.width, one.height) for one in pictures])
+            self._change_caption = made
             return " ".join([made or words] + re.findall(r"<[^<>]+>", prompt))
         if self._spot is not None:  # a spot in a picture: its own each time, not kept
             plain = ideogram.bare(prompt_syntax._plain(words))
@@ -5379,14 +5441,18 @@ class ComfyHost(Host):
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
             weight = own[0] if own else None
             words = weight.te if weight is not None else max(one for _, one in schedule)
+            value = _blocks_of(name, weight, blocks)
+            weights = ComfyHost._block_weights(patched, value, name) if value and value not in anima_blocks.CHOICES else None
+            if weights is not None:
+                words *= weights["BASE"]
             parts = []
-            for part in ComfyHost._lora_parts(file_name, patched, clip, _blocks_of(name, weight, blocks), getattr(weight, "rank", None)):
+            for part in ComfyHost._lora_parts(file_name, patched, clip, value, getattr(weight, "rank", None)):
                 if words:
                     clip = comfy.sd.load_lora_for_models(None, clip, part, 0.0, words)[1]
-                parts.append(masked_lora.deltas(comfy.lora.load_lora(part, keys, log_missing=False), 1.0,
-                                                lambda key: comfy.utils.get_attr(patched.model, key))[0])
+                parts.append(ComfyHost._deltas(comfy.lora.load_lora(part, keys, log_missing=False), 1.0,
+                                               lambda key: comfy.utils.get_attr(patched.model, key), weights))
             found = masked_lora.merged(parts)
-            if not found:
+            if not found and weights is None:
                 raise RuntimeError("The LoRA %s does not fit this checkpoint." % name)
             loras.append((found, schedule))
         made = lora_steps.OverSteps(loras, lora_steps.share_from_options())
@@ -5506,13 +5572,15 @@ class ComfyHost(Host):
                     state = comfy.lora_convert.convert_lora(flux3.usual_names(flux1.usual_names(_lora_state(path, os.path.basename(path)))))
                     loaded[path] = (lora_halves.parts(state, unet_keys), lora_halves.parts(state, clip_keys))
                 unet_halves, clip_halves = loaded[path]
-                found = masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, unet_keys, log_missing=False), weight,
-                                                               lambda key: comfy.utils.get_attr(patched.model, key))[0]
+                value = _blocks_of("", weight)
+                weights = ComfyHost._block_weights(patched, value, lora_name(os.path.basename(path))) if value and value not in anima_blocks.CHOICES else None
+                found = masked_lora.merged([ComfyHost._deltas(comfy.lora.load_lora(part, unet_keys, log_missing=False), weight,
+                                                              lambda key: comfy.utils.get_attr(patched.model, key), weights)
                                             for part in (lora_names.fewer_ranks(one, weight.rank) for one in unet_halves)])
-                if not found:
+                if not found and weights is None:
                     raise RuntimeError("The LoRA %s does not fit this checkpoint." % os.path.basename(path))
                 unet_parts.append(found)
-                clip_parts.append(masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, clip_keys, log_missing=False), weight.te,
+                clip_parts.append(masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, clip_keys, log_missing=False), weight.te * (1.0 if weights is None else weights["BASE"]),
                                                                          lambda key: comfy.utils.get_attr(clip.cond_stage_model, key))[0]
                                                       for part in (lora_names.fewer_ranks(one, weight.rank) for one in clip_halves)]))
             on_unet.append(masked_lora.merged(unet_parts))
@@ -5654,7 +5722,7 @@ class ComfyHost(Host):
         steps are run at any strength, as that family's Hires steps are."""
         a1111 = (request.get("sampling") or {}).get("a1111noise")
         if a1111 and drawn_by is None and resume is None:
-            with a1111_noise.Drawn(a1111, seeds or [seed], subseeds or ([subseed] if subseed is not None else None), strength) as drawn_by:
+            with a1111_noise.Drawn(a1111, seeds or [seed], subseeds or ([subseed] if subseed is not None else None), strength, starts=request.get("starts")) as drawn_by:
                 return self._sample(model, positive, negative, latent, request, seed, denoise, subseed, strength, switch, early, resume,
                                     seeds, subseeds, turns, apart, drawn_by)
         import comfy.sample
@@ -5682,16 +5750,23 @@ class ComfyHost(Host):
         def drawn(one):
             return comfy.sample.prepare_noise(own, noise_apart(one, apart) if apart else int(one))
 
+        def begun(one):
+            """The noise of a seed; "more like" a picture with variations: moved by them first, in their order."""
+            noise = drawn(one)
+            for share, other in request.get("starts") or []:
+                noise = _slerp(noise, drawn(other), float(share))
+            return noise
+
         if drawn_by is not None:
             noise = drawn_by.first(own, model, float(denoise))
         elif seeds is not None and len(seeds) > 1:
             # A batch: each picture's own noise (the noise of its steps: _NoisePerPicture).
-            noises = [drawn(one) for one in seeds]
+            noises = [begun(one) for one in seeds]
             if subseeds is not None and strength > 0:
                 noises = [_slerp(one, drawn(other), float(strength)) for one, other in zip(noises, subseeds)]
             noise = torch.cat(noises)
         else:
-            noise = drawn(seed)
+            noise = begun(seed)
             if subseed is not None and strength > 0:
                 noise = _slerp(noise, drawn(subseed), float(strength))
         if latent_image.shape[0] > 1 and noise.shape[0] < latent_image.shape[0]:
@@ -6055,6 +6130,9 @@ class ComfyHost(Host):
             base = model_index.WIDTHS.get(int(positive[0][0].shape[-1]), "")
             made_for = self.control_bases().get(guide["model"], "")
             if made_for and base != made_for:
+                if not base:
+                    raise RuntimeError("The ControlNet model %s does not work in a repair on %s: take it off, or choose an SDXL or SD 1.5 checkpoint for the repair."
+                                       % (os.path.basename(guide["model"]), os.path.basename(self._checkpoint_for(checkpoint))))
                 raise RuntimeError("The ControlNet model %s is made for %s checkpoints: it does not work with %s."
                                    % (os.path.basename(guide["model"]), made_for, os.path.basename(self._checkpoint_for(checkpoint))))
             if guide.get("kind") == "repaint":
@@ -6385,7 +6463,7 @@ class ComfyHost(Host):
                 raise RuntimeError("%s works on FLUX.2 Klein here; %s is not one: turn it off." % (sampling._label(option), name))
         dit = sampling.dit_only(request["sampling"])
         if dit and self.family(name) not in sampling.SLG_FIRST:
-            raise RuntimeError("%s works on diffusion transformers (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image); %s is not one: turn it off."
+            raise RuntimeError("Turn off %s: it works on diffusion transformers (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), and %s is not one."
                                % (sampling._label(dit[0]), name))
 
     def _empty(self, request_model):
@@ -6776,6 +6854,9 @@ class ComfyHost(Host):
                 params.pop("guidance", None)
                 if guidance is not None:
                     params["guidance"] = guidance  # what it was made with, the model's own said too
+                params.pop("ownSchedule", None)
+                if own_schedule(self.family(made[1])):
+                    params["ownSchedule"] = True  # the Schedule type of the form was not used
                 params.pop("unread", None)
                 if self._unread:
                     params["unread"] = list(dict.fromkeys(self._unread))  # what of its prompt was left out
@@ -6785,7 +6866,7 @@ class ComfyHost(Host):
                     if request.get("regions"):
                         caption = self._laid_out(made[1], request, int(params["width"]), int(params["height"]))
                     elif not request.get("asWritten"):
-                        caption = self.caption_of(made[1], str(request.get("prompt") or ""))
+                        caption = self._change_caption or self.caption_of(made[1], str(request.get("prompt") or ""))
                 if caption:
                     params["caption"] = caption  # what the model read in place of the prompt
                 step = size_step(self.family(made[1]))
@@ -7098,6 +7179,12 @@ class ComfyHost(Host):
                                    turbo.wrapper(module, model.model.get_dtype(), (height // 8, width // 8)))
         return model
 
+    def _read_by(self, name, params):
+        # type: (str, Dict[str, Any]) -> str
+        """What a picture is taken in by, for the key of a prepared finish: the model, the VAE of the request and
+        the parts chosen for the model."""
+        return "\n".join([name, str(params.get("vae") or ""), json.dumps(self.parts_chosen().get(name, {}), sort_keys=True)])
+
     def prepare_finish(self, image, params, how):
         """Work out ahead what a finish starts from: the picture enlarged and taken in by the VAE
         (finish() then takes it, the same tensor). True when it is there now."""
@@ -7105,7 +7192,7 @@ class ComfyHost(Host):
             return False
         width, height = finish_size(image.width, image.height, float(how["scale"]), size_step(self.family(self._checkpoint_for(params.get("model")))))
         name = self._checkpoint_for(params.get("model"))
-        key = prepared_key(image, width, height, how.get("upscaler") or "", name + "\n" + str(params.get("vae") or "") + "\n" + str(bool(how.get("tiles"))))
+        key = prepared_key(image, width, height, how.get("upscaler") or "", self._read_by(name, params) + "\n" + str(bool(how.get("tiles"))))
         if key in _PREPARED:
             return True
 
@@ -7141,7 +7228,7 @@ class ComfyHost(Host):
         model, starting from the enlarged picture, with the prompt and settings it was made with."""
         width, height = finish_size(image.width, image.height, float(how["scale"]), size_step(self.family(self._checkpoint_for(params.get("model")))))
         key = prepared_key(image, width, height, how.get("upscaler") or "",
-                           self._checkpoint_for(params.get("model")) + "\n" + str(params.get("vae") or "") + "\n" + str(bool(how.get("tiles"))))
+                           self._read_by(self._checkpoint_for(params.get("model")), params) + "\n" + str(bool(how.get("tiles"))))
         seed = params.get("seed")
         request = self._settings(params.get("sampler"), params.get("scheduler"), params.get("steps"), params.get("cfg"))
         request["sampling"] = params.get("sampling")  # "Discard penultimate sigma" is the schedule's own
@@ -7150,6 +7237,8 @@ class ComfyHost(Host):
             request.update(steps=int(how["hires_steps"]), whole=True)
         # The A1111 family begins the second pass from the noise of the first one's seeds, the variation's too.
         varied = params.get("variation") if (params.get("sampling") or {}).get("a1111noise") else None
+        if varied and params.get("starts"):
+            request["starts"] = params["starts"]
         self._check_sampling(params)
         self._check_mix(params.get("model"), params.get("mix"))
 
@@ -7346,6 +7435,10 @@ class ComfyHost(Host):
                 if params.get("refused"):
                     raise RuntimeError(params["refused"])
                 settings = host._settings(model.get("sampler"), params.get("scheduler"), model.get("steps"), model.get("cfg"))
+                prompt = with_loras_of(prompt, params)
+                if params.get("sampling"):  # those the picture was made with, as in Inpaint
+                    settings["sampling"] = params["sampling"]
+                    host._check_sampling(dict(params, regions=None, prompt=prompt))
                 follow = None
                 if guide is not None:
                     if not guide.model:
@@ -7354,6 +7447,12 @@ class ComfyHost(Host):
                               "image": guide.image}
 
                 def work():
+                    # The checkpoint of this repair alone does not become the one in use. Lent on the
+                    # engine's turn, not before it: what is drawn meanwhile keeps its own.
+                    with host.aside() if params.get("lent") else contextlib.nullcontext():
+                        return repaired()
+
+                def repaired():
                     host._for_pass(params)
                     used = host._checkpoint_for(params.get("model")) == host._checkpoint_for(None)
                     # Turbo: a built engine of a sheet with these words takes the pass when it fits.
@@ -7363,9 +7462,7 @@ class ComfyHost(Host):
                                         levels=model.get("levels"), guide=follow, turbo=sheet,
                                         checkpoint=params.get("model") or None, mix=params.get("mix"))
 
-                # The checkpoint of this repair alone does not become the one in use.
-                with host.aside() if params.get("lent") else contextlib.nullcontext():
-                    return host._run(work)
+                return host._run(work)
 
         return ComfyAnatomy()
 

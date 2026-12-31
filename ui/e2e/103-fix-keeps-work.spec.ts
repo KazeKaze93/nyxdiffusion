@@ -609,6 +609,64 @@ test('[FIX-032] Anatomy: Undo image brings back the marks of the picture gone on
   await expect.poll(drawn).toBe(none)
 })
 
+test('[FIX-076] Anatomy: Undo image brings back the prompt of the spot, and what was drawn before with another checkpoint is still named', async ({ page, request }) => {
+  await two(page, request, 1030251, 'Anatomy')
+  const run = { run: true, done: true, count: 1, made: 1, expected: null, error: '', variants: [{ seed: 7, tips: null, asymmetry: null }] }
+  await page.route(/\/anatomy\/run(\/state)?$/, (route) => route.fulfill({ json: run }))
+  await page.route('**/nyxdiffusion/anatomy/pick', (route) => route.fulfill({ json: { version: 1 } }))
+  for (const [step, history] of [['apply', 1], ['undo', 0]] as const)
+    await page.route(`**/nyxdiffusion/anatomy/${step}`, (route) => route.fulfill(stepped(route.request().postDataJSON().session, history)))
+  const kept: { model?: string }[] = []
+  await page.route('**/nyxdiffusion/fix/keep', async (route) => {
+    kept.push(route.request().postDataJSON())
+    const { tray } = await (await request.get('/nyxdiffusion/library')).json()
+    await route.fulfill({ json: { tray, picture: tray[0] } })
+  })
+  const words = side(page).getByPlaceholder('e.g. an open hand, five fingers')
+  const checkpoint = side(page).getByRole('combobox', { name: 'Checkpoint for this repair' })
+  const goOn = async () => {
+    await marking(page, 'Bones')
+    await paint(page, [0.4, 0.6], [0.4, 0.4])
+    await words.fill('a closed fist')
+    await side(page).getByRole('button', { name: /^Fix · / }).click()
+    await canvas(page).page().locator('button').filter({ has: page.locator('img[src*="variant-7"]') }).first().click()
+    await page.getByRole('button', { name: 'Continue here' }).click()
+    await expect(top(page, 'Undo')).toBeDisabled()
+  }
+  await side(page).getByRole('button', { name: 'Model pass', exact: true }).click()
+  await checkpoint.click()
+  await page.getByRole('option', { name: 'fake-b' }).click()
+  await goOn()
+  await expect(words).toHaveValue('')
+  await side(page).getByRole('button', { name: 'Undo image' }).click()
+  await expect(words).toHaveValue('a closed fist')
+  // With the other one, then with the picture's own: the version says the other one.
+  await goOn()
+  await checkpoint.click()
+  await page.getByRole('option', { name: /^The picture’s own/ }).click()
+  await goOn()
+  await top(page, 'Keep').click()
+  await expect.poll(() => kept.length).toBe(1)
+  expect(kept[0].model).toMatch(/^fake-b/)
+})
+
+test('[FIX-077] Anatomy: Strength says that a value is not the usual one, and puts all back at one press', async ({ page, request }) => {
+  await two(page, request, 1030261, 'Anatomy')
+  const reset = side(page).getByRole('button', { name: 'Reset', exact: true })
+  await expect(reset).toHaveCount(0)
+  await side(page).getByRole('button', { name: 'Strength', exact: true }).click()
+  const erased = side(page).getByRole('slider', { name: 'Erased place' })
+  const usual = await erased.getAttribute('aria-valuenow')
+  await erased.focus()
+  await page.keyboard.press('End')
+  await expect(side(page).getByText('not the usual values')).toBeVisible()
+  await side(page).getByRole('button', { name: 'Strength', exact: true }).click() // said with the part shut too
+  await reset.click()
+  await expect(reset).toHaveCount(0)
+  await side(page).getByRole('button', { name: 'Strength', exact: true }).click()
+  await expect(erased).toHaveAttribute('aria-valuenow', usual!)
+})
+
 test('[FIX-033] Text: a step back from “Use as the image” brings back the lines written before it', async ({ page, request }) => {
   await two(page, request, 1030241, 'Text')
   for (const [step, history] of [['apply', 1], ['undo', 0]] as const)

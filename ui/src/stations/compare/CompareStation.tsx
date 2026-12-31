@@ -58,6 +58,8 @@ function axisProblem(form: AxisForm, options: Options, family: string, kinds: st
   if ((form.kind === 'lora' || form.kind === 'lora_blocks') && !form.lora) return form.kind === 'lora' ? t('Choose which LoRA’s weight changes.') : t('Choose which LoRA’s blocks change.')
   const values = valuesOfAxis(form)
   const kind = form.kind
+  // With several checkpoints the server looks at all of them.
+  if (kind === 'scheduler' && !kinds.includes('model') && options.sampledAs?.ownSchedule?.includes(family)) return t('This model has a schedule of its own: Schedule type changes nothing.')
   if (kind === 'sampler' || kind === 'scheduler') return values.map((value) => settingProblem(kind, value, options, kinds)).find(Boolean) ?? ''
   if (kind === 'model') return values.filter((value) => !options.models.includes(value)).map((value) => t('“{0}” is not here.', value))[0] ?? ''
   if (form.kind === 'lora_blocks') return values.map((value) => blocksProblem(value, presetsOf(options))).find(Boolean) ?? ''

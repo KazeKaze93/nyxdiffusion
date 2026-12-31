@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Download, Check, ChevronDown, CopyPlus, Eraser, History, Images, Loader2, Maximize2, Pin, PinOff, SlidersHorizontal, TriangleAlert, Undo2, Wand2, X } from 'lucide-react'
 
+import { create } from 'zustand'
+
 import { api } from '@/api'
 import { LiveFinish, LiveTile } from '@/components/LiveTile'
 import { BatchMenu } from '@/components/BatchMenu'
@@ -15,6 +17,7 @@ import { NumberStepper, SeedField } from '@/components/ui/number'
 import { BatchStepper } from '@/components/BatchFields'
 import { countOf, sizeOf } from '@/lib/batches'
 import { lastSeedOf } from '@/lib/numbers'
+import type { Seed } from '@/lib/seeds'
 import { EmptyState } from '@/components/ui/empty'
 import { Kbd } from '@/components/ui/kbd'
 import { ownSeed } from '@/lib/captions'
@@ -372,6 +375,20 @@ function ListField({ name, label, choices }: { name: 'sampler' | 'scheduler'; la
   )
 }
 
+/** The schedule, for the models that take one; FLUX.2 and Ideogram have their own. */
+function ScheduleField() {
+  const choices = useStore((state) => state.options?.schedulers) ?? []
+  const own = useStore((state) => !!state.options?.sampledAs?.ownSchedule?.includes(familyOf(state)))
+  const label = t('Schedule type')
+  if (!own) return <ListField name="scheduler" label={label} choices={choices} />
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="truncate text-xs text-muted-foreground">{label}</span>
+      <p className="flex min-h-8 items-center text-xs leading-snug text-muted-foreground">{t('This model has a schedule of its own.')}</p>
+    </div>
+  )
+}
+
 /** What the model in the form is: its family ('' a checkpoint) and the shift it has of its own,
  * where a request can set one (options.sampledAs), its own guidance likewise. */
 function useSampledAs() {
@@ -387,36 +404,54 @@ function ClipSkipField() {
   return family ? null : <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />
 }
 
+/** Whether the fields of the variation are opened, and a seed written there while the strength is still empty. */
+const useVariation = create<{ open: boolean; seed: Seed }>(() => ({ open: false, seed: -1 }))
+
 /** The seed: random, or a number; the last picture's own is one press away. */
 function SeedOf() {
   const value = useStore((state) => state.request?.seed) ?? -1
   const last = useStore((state) => lastSeedOf(state.sheets))
   const setRequest = useStore((state) => state.setRequest)
+  const share = useStore((state) => state.request?.variation)
+  const open = useVariation((state) => state.open)
   const entry = useField('seed')
   return (
-    <Labeled label={t('Seed')} describe={{ name: t('Seed'), value: String(value), entry }}>
+    <Labeled
+      label={t('Seed')}
+      describe={{ name: t('Seed'), value: String(value), entry }}
+      aside={!share && (
+        <button type="button" aria-expanded={open} onClick={() => useVariation.setState({ open: !open })} title={t('Variation seed and its strength: the same picture, a little different')} className={cn(QUIET_LINK, 'mr-7 rounded')}>
+          {t('Variation')}</button>
+      )}
+    >
       {(id) => <SeedField id={id} value={value} last={last} onChange={(seed) => setRequest({ seed })} />}
     </Labeled>
   )
 }
 
-/** A1111's variation seed and its strength, shown once a picture's settings brought one: emptying the strength leaves both out. */
+/** A1111's variation seed and its strength, opened beside the seed or brought by a picture's settings. With the
+ * strength empty there is none: opening them changes nothing. */
 function VariationFields() {
   const share = useStore((state) => state.request?.variation)
-  const seed = useStore((state) => state.request?.subseed) ?? -1
+  const { open, seed: written } = useVariation()
+  const seed = useStore((state) => state.request?.subseed) ?? written
   const setRequest = useStore((state) => state.setRequest)
   const entry = useField('subseed')
-  if (!share) return null
+  if (!share && !open) return null
+  const none = () => {
+    useVariation.setState({ open: true, seed })
+    setRequest({ variation: undefined, subseed: undefined })
+  }
   const [name, strength] = [t('Variation seed'), t('Variation strength (empty: none)')]
   return (
     <>
       <Labeled label={name} describe={{ name, value: String(seed), entry }}>
-        {(id) => <SeedField id={id} label={name} value={seed} onChange={(subseed) => setRequest({ subseed })} />}
+        {(id) => <SeedField id={id} label={name} value={seed} onChange={(to) => (share ? setRequest({ subseed: to }) : useVariation.setState({ seed: to }))} />}
       </Labeled>
-      <Labeled label={strength} describe={{ name: strength, value: String(share), entry }}>
+      <Labeled label={strength} describe={{ name: strength, value: share ? String(share) : '', entry }}>
         {(id) => (
-          <NumberStepper id={id} label={strength} value={share} min={0} max={1} step={0.05} onClear={() => setRequest({ variation: undefined, subseed: undefined })}
-            onChange={(to) => setRequest(to > 0 ? { variation: to } : { variation: undefined, subseed: undefined })} />
+          <NumberStepper id={id} label={strength} value={share} min={0} max={1} step={0.05} onClear={none}
+            onChange={(to) => (to > 0 ? setRequest({ variation: to, subseed: seed }) : none())} />
         )}
       </Labeled>
     </>
@@ -678,7 +713,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
     shift: <ShiftField />,
     prediction: <PredictionField />,
     sampler: <ListField name="sampler" label={t('Sampler')} choices={options.samplers} />,
-    scheduler: <ListField name="scheduler" label={t('Schedule type')} choices={options.schedulers} />,
+    scheduler: <ScheduleField />,
     seed: (
       <>
         <SeedOf />
