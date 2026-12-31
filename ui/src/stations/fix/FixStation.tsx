@@ -80,7 +80,7 @@ export function FixStation() {
     redoHint: t('Redo (Ctrl+Y)'),
     keep: () => void toGallery(),
     canKeep: changed,
-    keepHint: changed ? t('Keep the chosen variant. It replaces the current picture in the tray.') : t('Nothing to keep yet: mark a spot, make variants and choose one.'),
+    keepHint: changed ? t('Keep the selected variant as the current version in the tray.') : t('Nothing to keep yet: mark a spot, make variants and choose one.'),
     close,
   })
 

@@ -87,7 +87,7 @@ test('[UI-115] of two recipes deleted one after the other neither comes back', a
     const card = page.locator('article').filter({ has: page.locator(`input[value="${name}"]`) })
     await card.getByRole('button', { name: 'More for this recipe' }).click()
     await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-    await card.getByRole('button', { name: 'Delete for good' }).click()
+    await card.getByRole('button', { name: 'Delete permanently' }).click()
   }
   await held.letGo()
   await expect(page.locator('article input[value^="Pier"]')).toHaveCount(0)

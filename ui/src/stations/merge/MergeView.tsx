@@ -869,7 +869,7 @@ export function MergeView() {
                 />
                 <div className="flex min-w-0 flex-col gap-2">
                   <h2 className="text-sm font-semibold">{t('LoRAs')}</h2>
-                  <p className="text-xs text-muted-foreground">{t('Put into the merged checkpoint for good, at these weights')}</p>
+                  <p className="text-xs text-muted-foreground">{t('Permanently merged into the checkpoint at these weights')}</p>
                   <Loras anima={anima} />
                   {animas.some(isGguf) && <p className="text-xs text-muted-foreground">{t('GGUF files are not in the list: nothing can be baked into them.')}</p>}
                 </div>

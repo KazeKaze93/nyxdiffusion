@@ -318,7 +318,7 @@ export function ComicStrip() {
   return (
     <section aria-label={t('Pages of the comic')} className="flex shrink-0 items-center gap-3 border-t border-cl-border bg-cl-surface px-3 py-2">
       {askedForever && (
-        <Ask title={t('Delete “{0}” for good?', askedForever)} yes={t('Delete for good')} destructive busy={false}
+        <Ask title={t('Permanently delete “{0}”?', askedForever)} yes={t('Delete permanently')} destructive busy={false}
           onClose={() => useStore.setState({ askedForever: null })} onYes={() => void deleteComic(askedForever, true)}>
           <p>{NO_BIN()}</p>
         </Ask>
@@ -451,7 +451,7 @@ function ExportMenu() {
       <Popover.Portal>
         <Popover.Content role="menu" aria-label={t('Export')} align="end" sideOffset={6} collisionPadding={8} className={`${MENU} w-60`}>
           <span className={head}>{t('This page as a picture')}</span>
-          <MenuItem onClick={toTray}>{t('Into the tray')}</MenuItem>
+          <MenuItem onClick={toTray}>{t('Add to tray')}</MenuItem>
           <MenuItem onClick={toFile}>{t('PNG file')}</MenuItem>
           <span className={`${head} mt-1 border-t border-border`}>{t('The whole comic, {0} {0|page|pages}', count)}</span>
           <MenuItem disabled={!count} onClick={whole('pdf')}>{t('PDF')}</MenuItem>

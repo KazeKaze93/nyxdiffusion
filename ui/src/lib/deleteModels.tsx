@@ -112,7 +112,7 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
 
   const title = asked && (asked.entries.length === 1 ? t('Delete “{0}”?', modelTitle(asked.entries[0].name)) : t('Delete {0} {0|model|models}?', asked.entries.length))
   const dialog: ReactNode = asked && (
-    <Ask key={asked.forever.length ? 'forever' : 'sure'} title={asked.forever.length ? t('Delete for good?') : title!} yes={asked.forever.length ? t('Delete for good') : t('Delete')} destructive busy={busy}
+    <Ask key={asked.forever.length ? 'forever' : 'sure'} title={asked.forever.length ? t('Delete permanently?') : title!} yes={asked.forever.length ? t('Delete permanently') : t('Delete')} destructive busy={busy}
       onClose={() => setAsked(null)} onYes={() => void go(asked.entries, true, asked.forever.length > 0)}>
       {asked.loaded.length > 0 && <p>{t('It is loaded now: {0}.', asked.loaded.join(', '))}</p>}
       {asked.folders.length > 0 && (

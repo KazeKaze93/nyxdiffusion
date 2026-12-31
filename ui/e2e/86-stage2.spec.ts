@@ -102,7 +102,7 @@ test('[CN-007] the picture of a ControlNet deleted and another added: its settin
   await main(page).getByRole('button', { name: 'Replace the picture' }).click()
   await fromReferences(page)
   await main(page).getByRole('button', { name: `Delete ${name}`, exact: true }).click()
-  await main(page).getByRole('button', { name: 'Delete for good' }).click()
+  await main(page).getByRole('button', { name: 'Delete permanently' }).click()
   await expect(panel(page).getByRole('button', { name: /^Open ControlNet 1/ })).toHaveCount(0)
   await main(page).locator('input[type=file]').first().setInputFiles({ name: 'second pose.png', mimeType: 'image/png', buffer: PICTURE })
   await expect(main(page).getByText('ControlNet 1 ·')).toBeVisible()

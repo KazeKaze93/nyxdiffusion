@@ -214,12 +214,15 @@ export function useRecentPictures() {
   return sheets.flatMap((sheet) => sheet.pictures).slice(0, PAGE)
 }
 
+/** What is left out in a low window, so that the pictures are in sight; said in a tooltip there. */
+export const LOW_HIDDEN = '[@media(max-height:640px)]:hidden'
+
 const TILE = cn('block w-full overflow-hidden rounded-md bg-muted hover:ring-2 hover:ring-input disabled:cursor-progress disabled:opacity-60', FOCUS)
 
 function Tiles({ wide, children }: { wide?: boolean; children: ReactNode }) {
   return (
-    <div className={cn('scroll-thin overflow-y-auto p-0.5', wide ? 'min-h-0 flex-1' : 'max-h-72')}>
-      <div className={cn('grid', wide ? 'grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-2' : 'grid-cols-5 gap-1.5')}>{children}</div>
+    <div className={cn('scroll-thin overflow-y-auto p-0.5', wide ? 'min-h-[150px] flex-1' : 'max-h-72 min-h-24')}>
+      <div className={cn('grid', wide ? 'grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-2' : 'grid-cols-5 gap-1.5')}>{children}</div>
     </div>
   )
 }
@@ -287,11 +290,11 @@ export function PictureSources({ takes, onPick, wide, references = takes === 'ca
   return (
     <div {...drop} aria-busy={busy || undefined} data-picture-sources className={cn('flex min-h-0 flex-col gap-2 rounded-md', wide && 'flex-1 gap-3', over && 'ring-2 ring-chosen ring-offset-4 ring-offset-background')}>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <Button variant="outline" size={wide ? 'default' : 'sm'} busy={busy} onClick={() => file.current?.click()}>
+        <Button variant="outline" size={wide ? 'default' : 'sm'} busy={busy} title={t('or drop it here, or press Ctrl+V')} onClick={() => file.current?.click()}>
           <ImagePlus aria-hidden />
           {t('Choose a file')}</Button>
         {beside}
-        <span className="text-xs text-muted-foreground">{t('or drop it here, or press Ctrl+V')}</span>
+        <span className={cn('text-xs text-muted-foreground', wide && LOW_HIDDEN)}>{t('or drop it here, or press Ctrl+V')}</span>
         <input ref={file} type="file" accept="image/*" multiple hidden aria-label={t('A picture file')}
           onChange={(event) => {
             const files = Array.from(event.target.files ?? []).filter(isPicture)
@@ -323,7 +326,7 @@ export function PicturePicker({ label, children, takes = 'picture', references, 
       <Popover.Trigger asChild>{children}</Popover.Trigger>
       <Popover.Portal>
         <Popover.Content aria-label={label} side="bottom" align="center" sideOffset={6} collisionPadding={8}
-          className="z-50 flex w-80 flex-col rounded-panel border bg-popover p-3 shadow-elevation-3 outline-none">
+          className="scroll-thin z-50 flex max-h-[var(--radix-popover-content-available-height)] w-80 flex-col overflow-y-auto rounded-panel border bg-popover p-3 shadow-elevation-3 outline-none">
           <PictureSources takes={takes} references={references} onPick={(id) => { setOpen(false); onPick(id) }} />
         </Popover.Content>
       </Popover.Portal>

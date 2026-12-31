@@ -124,7 +124,7 @@ function keepHeld() {
     if (isOthers(error)) return notOver(picture)
     if (held?.picture === picture) held.sign = 'not kept' // the next change tries again
     useWorks.setState({
-      error: isGone(error) ? t('This picture is no longer in the library: what is lettered on it is not kept.') : t('What is lettered could not be kept with the picture yet: {0}', error.message),
+      error: isGone(error) ? t('This picture is no longer in Library. Your lettering was not saved.') : t('The lettering could not be saved with the picture yet: {0}', error.message),
     })
   })
 }

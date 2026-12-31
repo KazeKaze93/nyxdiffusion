@@ -83,7 +83,7 @@ function DeletePart({ part, bin, onClose, onDeleted }: { part: StoragePart; bin:
       </ul>
       {LOSES[part.id] && <p>{LOSES[part.id]}</p>}
       {part.shared && <p className="text-warning">{t('Some files are outside the NyxDiffusion folder. Deleting them also removes them from any other program that uses them.')}</p>}
-      <p>{recycled ? t('The files go to the Recycle Bin. Any that do not fit are deleted for good.') : t('The files are deleted for good.')}</p>
+      <p>{recycled ? t('The files go to the Recycle Bin. Any that do not fit are permanently deleted.') : t('The files will be permanently deleted.')}</p>
     </Ask>
   )
 }
@@ -117,7 +117,7 @@ function ClearAgain({ parts, onClose, onCleared }: { parts: StoragePart[]; onClo
           </li>
         ))}
       </ul>
-      <p>{t('These files are deleted for good. Your pictures, models, recipes, settings and backups are not touched.')}</p>
+      <p>{t('These files will be permanently deleted. Your pictures, models, recipes, settings and backups are not touched.')}</p>
     </Ask>
   )
 }
@@ -202,7 +202,7 @@ function Keeping({ state, onKept }: { state: StorageState; onKept: () => void })
       </div>
       {asked !== null && (
         <div role="alertdialog" aria-label={t('Delete older drafts?')} className="flex max-w-md flex-col gap-2 rounded-md border border-destructive p-3 text-xs">
-          <p>{t('The next batch will delete {0} {0|draft|drafts} ({1}) from the disk for good.', drafts(asked).drafts, fileSize(drafts(asked).bytes))}</p>
+          <p>{t('The next batch will permanently delete {0} {0|draft|drafts} ({1}) from the disk.', drafts(asked).drafts, fileSize(drafts(asked).bytes))}</p>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" autoFocus onClick={() => setAsked(null)}>{t('Cancel')}</Button>
             <Button variant="destructive" size="sm" onClick={() => void keep(asked)}>{t('Delete older drafts')}</Button>
