@@ -1543,6 +1543,13 @@ export interface Stroke {
   erase?: boolean
 }
 
+/** A hand or a face found on a picture: its box in pixels, and one stroke of a brush over all of it. */
+export interface Place {
+  what: 'hand' | 'face'
+  box: [number, number, number, number]
+  stroke: { points: [number, number][]; width: number }
+}
+
 // ------------------------------------------------------------------ Civitai (nyxdiffusion/civitai.py)
 
 /** A model in Civitai's search, as `civitai.summary` gives it. */

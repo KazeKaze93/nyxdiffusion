@@ -22,6 +22,9 @@ export function RepairCheckpoint({ own, value, onChange, disabled }: { own: stri
   }, [])
   const others = forRepair(options).filter((name) => name !== own)
   if (!others.length) return null
+  // A picture from elsewhere, or a checkpoint deleted since: the one in use goes over the spot.
+  const here = !own || !!options?.models.some((name) => modelName(name).toLowerCase() === modelName(own).toLowerCase())
+  const usual = !own ? t('The picture’s own') : here ? t('The picture’s own: {0}', modelName(own)) : t('{0} is not here: {1} instead', modelName(own), modelName(options?.model ?? ''))
   return (
     <Labeled label={t('Checkpoint for this repair')} hint={t('Another checkpoint can draw what the picture’s own is bad at, such as hands. The checkpoint chosen in Generate stays as it is')}>
       {(id) => (
@@ -31,7 +34,7 @@ export function RepairCheckpoint({ own, value, onChange, disabled }: { own: stri
           value={value}
           onValueChange={onChange}
           disabled={disabled}
-          items={[{ value: '', label: own ? t('The picture’s own: {0}', modelName(own)) : t('The picture’s own') }, ...others.map((name) => ({ value: name, label: name }))]}
+          items={[{ value: '', label: usual }, ...others.map((name) => ({ value: name, label: name }))]}
         />
       )}
     </Labeled>

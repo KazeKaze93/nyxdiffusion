@@ -1370,7 +1370,6 @@
   "Hide this picture": "隐藏这张图片",
   "High": "高",
   "High kick": "高踢腿",
-  "High, so the shape of what was erased does not come back.": "调高，以免被擦掉的形状又长回来。",
   "Highest rated": "评分最高",
   "Highlights": "高光",
   "Hints beside the buttons, from a model to a saved file. Your prompt, models and pictures stay as they are.": "按钮旁的提示，从模型到保存文件。提示词、模型和图片保持不变。",
@@ -7295,6 +7294,24 @@
   "Left out: made for {0}, the checkpoint of this repair is {1}.": "不使用：它们适用于 {0}，而本次修复的大模型是 {1}。",
   "The picture’s own": "图片自身的",
   "The picture’s own: {0}": "图片自身的：{0}",
-  "The checkpoint {0} is not here: choose another for this repair.": "这里没有大模型 {0}：请为本次修复另选一个。"
+  "The checkpoint {0} is not here: choose another for this repair.": "这里没有大模型 {0}：请为本次修复另选一个。",
+  "{0} is not here: {1} instead": "{0} 不在此处：改用 {1}",
+  "Around 75% the pose is kept. Lower leaves the mistake, near 100% the model paints something else.": "75% 左右会保留姿势。更低会留下错误，接近 100% 时模型会画出别的东西。",
+  "At this strength nothing of the spot is kept, and hands and faces rarely come out. Lower it to about 0.75.": "在此强度下原内容完全不保留，手和脸很少能画好。请降到 0.75 左右。",
+  "At this strength nothing of the spot is kept, and hands and faces rarely come out. Turn on “Fit what is around” or lower it to about 0.75.": "在此强度下原内容完全不保留，手和脸很少能画好。请开启「与周围相融」，或降到 0.75 左右。",
+  "Blend in what is drawn": "融合所画内容",
+  "Erase · {0} {0|variant|variants}": "擦除 · {0} 个变体",
+  "Erase into the background": "擦除为背景",
+  "Fix what is there": "修复原有内容",
+  "Fixed place": "修复处",
+  "Higher hides more of what was erased, but the model may draw something of its own there.": "越高越能掩盖擦除痕迹，但模型可能会在那里画出自己的东西。",
+  "Only a part of the hand is painted. Repainted whole, a hand comes out right much more often.": "只涂抹了手的一部分。整只手一起重绘，成功率高得多。",
+  "Paint the whole hand": "涂抹整只手",
+  "The painted area": "涂抹区域",
+  "The prompt is empty. It will be:": "提示词为空，将使用：",
+  "What is there is painted anew by the prompt in Model pass below.": "此处将按下方「模型处理」中的提示词重新绘制。",
+  "What is there is taken away and the background is painted in its place. The prompt is not used: name what is behind it in Background below (a wall, the sky, a sleeve).": "此处的内容会被去除，并画上背景。不使用提示词：请在下方「背景」中写明后面是什么（墙、天空、袖子）。",
+  "What should be in the marked place, not in the whole picture": "标记处应有的内容，而不是整张图片",
+  "What you paint over makes room for what you placed: the background is painted there, and the bones, the 3D model or the copy go on top.": "涂抹处会为您放置的内容腾出位置：先画上背景，再叠加骨骼、3D 模型或副本。"
  }
 }

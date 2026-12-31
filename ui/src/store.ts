@@ -337,7 +337,7 @@ name`. */
   takeFrame: (id: string, at: number) => Promise<void>
   closeFix: () => void
   /** Keep what the station on the page made: `session` is the editor's name for its work. */
-  keepFix: (session: string) => Promise<void>
+  keepFix: (session: string, model?: string) => Promise<void>
   /** Keep a lettered comic page: a new picture of its own in the library and the tray. */
   /** Keep a comic page of Letter as a new picture; `page` says where it is saved, to open it again. */
   keepPage: (session: string, name: string, page?: { project: string; number: number }) => Promise<boolean>
@@ -2276,7 +2276,7 @@ ${one.name}`, one])) } }))
       }
     },
 
-    keepFix: async (session) => {
+    keepFix: async (session, model) => {
       const id = get().fixing
       if (!id) return
       const lettered = get().station === 'letter'
@@ -2286,7 +2286,7 @@ ${one.name}`, one])) } }))
         // others the newest one (LetterStation, FixStation).
         const picture = get().tray.find((entry) => entry.id === id)
         const from = picture ? (lettered ? picture.clean || picture.id : picture.final || picture.id) : ''
-        const { tray } = await api.keep(session, id, (lettered ? 'letter' : get().fixTool) as Parameters<typeof api.keep>[2], from)
+        const { tray } = await api.keep(session, id, (lettered ? 'letter' : get().fixTool) as Parameters<typeof api.keep>[2], from, model)
         set(keptAs(picture, tray, lettered ? t('Kept: the lettered picture replaces its source picture in the tray.') : t('Kept: the fixed picture replaces its source picture in the tray.')))
       } catch (error) {
         fail(error)

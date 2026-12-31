@@ -1534,7 +1534,8 @@ def describe(params, size):
              ("Merge", json.dumps(merging.short(params["merge"]), ensure_ascii=False) if params.get("merge") else None),
              ("Clip skip", params.get("clipSkip") or None), ("VAE", params.get("vae") or None),
              # Another checkpoint than the picture's own, taken for a repair alone.
-             ("Inpaint checkpoint", (params.get("repaint") or {}).get("model"))]
+             ("Inpaint checkpoint", (params.get("repaint") or {}).get("model")),
+             ("Anatomy checkpoint", (params.get("repair") or {}).get("model"))]
     line = ", ".join("%s: %s" % (name, value) for name, value in parts if value not in (None, ""))
     text = str(params.get("prompt") or "")
     if params.get("negative"):

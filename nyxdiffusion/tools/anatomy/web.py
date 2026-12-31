@@ -44,15 +44,15 @@ MISSING_PAGE = ("<html><body style='font-family:sans-serif;background:#111;color
                 "extension, or build the editor with <code>npm run build</code> in the ui folder.</p></body></html>")
 
 MODEL_DEFAULTS = {
-    "steps": 28, "cfg": 5.0, "sampler": "Euler a", "resolution": 1024, "padding": 48, "blur": 6, "count": 1,
+    "steps": 28, "cfg": 5.0, "sampler": "Euler a", "resolution": 1024, "padding": 48, "blur": 6, "count": 4,
     "seed": -1, "soft": False,
 }
 LIMITS = {
     "steps": (4, 80), "cfg": (1.0, 15.0), "resolution": (512, 1536), "padding": (8, 256), "blur": (0, 32),
     "count": (1, 64), "seed": (-1, 2 ** 64 - 1),
     "outline": (0.0, 6.0), "shading": (0.0, 1.0), "surface": (0.0, 1.0), "depth": (0.0, 1.0), "lash": (0.0, 0.6),
-    "drawn": (0.1, 0.9), "erased": (0.3, 1.0), "split": (0.1, 0.9), "copy": (0.1, 0.9), "edge": (0.1, 0.9),
-    "eye": (0.1, 0.9), "teeth": (0.1, 0.9), "top": (0.0, 1.0), "bottom": (0.0, 1.0), "gaps": (0, 24),
+    "drawn": (0.1, 0.9), "erased": (0.3, 1.0), "mended": (0.1, 1.0), "split": (0.1, 0.9),
+    "copy": (0.1, 0.9), "edge": (0.1, 0.9), "eye": (0.1, 0.9), "teeth": (0.1, 0.9), "top": (0.0, 1.0), "bottom": (0.0, 1.0), "gaps": (0, 24),
     "width": (1.0, 600.0), "radius": (1.0, 400.0), "cover": (0.0, 0.9), "lower": (0.0, 0.9),
     "gaze": (-1.5, 1.5), "guide_weight": (0.0, 2.0), "guide_end": (0.05, 1.0),
 }
@@ -104,8 +104,8 @@ def clean_job(given):
     """The job as the page sent it, with anything malformed left out and numbers kept in
     their limits."""
     given = given if isinstance(given, dict) else {}
-    job = {"mask": [], "bones": [], "creases": [], "donors": [], "eyes": [], "gaze": [0.0, 0.0], "mouths": [],
-           "look": {}, "levels": {}}
+    job = {"mask": [], "paint": "mend" if given.get("paint") == "mend" else "erase", "bones": [], "creases": [],
+           "donors": [], "eyes": [], "gaze": [0.0, 0.0], "mouths": [], "look": {}, "levels": {}}
     for stroke in given.get("mask") or []:
         if isinstance(stroke, dict):
             pts = _points(stroke.get("points"))
@@ -212,7 +212,10 @@ def load_settings():
     except (IOError, OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
-    job = clean_job({"look": data.get("look"), "levels": data.get("levels")})
+    levels = data.get("levels")
+    if isinstance(levels, dict) and "mended" not in levels and levels.get("erased") == 0.9:
+        levels = dict((key, value) for key, value in levels.items() if key != "erased")  # the default before 0.3.0
+    job = clean_job({"look": data.get("look"), "levels": levels})
     job["look"].pop("color", None)  # a color belongs to one picture, not to the user's habits
     model = clean_model(data.get("model"))
     for key in ("prompt", "negative"):
@@ -425,7 +428,7 @@ class Host(object):
         """One masked inpaint: RGB uint8 in and out, `area` a bool mask. `guide`: a
         passes.Guide to follow with a ControlNet, or None. `model["levels"]`, when not None,
         is the strength map: repaint each pixel as strongly as it says (passes.soft_mask)."""
-        raise RuntimeError("The model pass is not available on this engine.")
+        raise RuntimeError("The model pass is not available here.")
 
     def samplers(self):
         return []

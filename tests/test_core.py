@@ -3427,7 +3427,12 @@ class ComfyPartsTest(Temp):
         self.assertIs(call["levels"], levels)
         self.assertEqual((call["guide"]["model"], call["guide"]["kind"], call["guide"]["weight"], call["guide"]["end"]),
                          ("promax.safetensors", "depth", 0.7, 0.5))
-        self.assertIsNone(call["checkpoint"])   # the one NyxDiffusion used last
+        self.assertIsNone(call["checkpoint"])   # nothing is known of the picture: the one used last
+        tool.inpaint(rgb, area, "hand", "bad", 0.45, 9, dict(model, params={"model": "a.safetensors", "scheduler": "karras", "lent": True}))
+        call = calls.pop()
+        self.assertEqual((call["checkpoint"], call["settings"]["scheduler"]), ("a.safetensors", "karras"))
+        with self.assertRaisesRegex(RuntimeError, "gone"):
+            tool.inpaint(rgb, area, "hand", "bad", 0.45, 9, dict(model, params={"refused": "gone"}))
         with self.assertRaises(RuntimeError):   # a guide with no model named must not pass for one
             tool.inpaint(rgb, area, "hand", "bad", 0.45, 9, model, guide=passes.Guide(rgb, "depth"))
 

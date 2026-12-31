@@ -953,7 +953,7 @@ class Works(object):
         params = dict(carried(pieces[0]["params"]))
         # What was this piece's own and not the collage's: its own words and cards, its regions,
         # what was done to it.
-        for key in ("own", "drawn", "repaint", "redraw", "instruct", "extend", "addon_tool", "fixed", "regions", "imported", "like", "references", "controls"):
+        for key in ("own", "drawn", "repaint", "redraw", "instruct", "extend", "addon_tool", "repair", "fixed", "regions", "imported", "like", "references", "controls"):
             params.pop(key, None)
         words = collage.words_of([str(record["params"].get("prompt") or "") for record in pieces],
                                  str(behind["params"].get("prompt") or "") if behind is not None else "")
@@ -1318,6 +1318,19 @@ class Works(object):
         mask, score = found.mask(image, source, points[:32])
         return 200, {"mask": segment.to_data_url(mask), "score": score, "model": found.name}
 
+    def answer_places(self, body, opened=None):
+        # type: (Any, Any) -> Tuple[int, Dict[str, Any]]
+        """The hands and faces of the newest version of a picked picture (body["id"]), each by itself, for
+        a spot painted on one: {"places": segment.places()}. `opened`: the picture as Anatomy has it
+        open, in place of the library's. None of them where the engine has no detector for them."""
+        source = self.library.latest(str((body or {}).get("id") or ""))
+        image = opened if opened is not None else self.library.open(source) if source else None
+        if image is None:
+            return 404, {"error": "That picture is not in the library."}
+        if not set(self._finds()) & {"hand", "face"}:
+            return 200, {"places": []}
+        return 200, {"places": segment.places(image, self.host.detectors(), detail.find)}
+
     def _inpaint_model(self):
         # type: () -> str
         """The host's inpainting ControlNet (Host.inpaint_model()), or "" where it has none."""
@@ -1351,6 +1364,24 @@ class Works(object):
         usual.update((key, value) for key, value in (self.checkpoint_defaults().get(model) or {}).items() if value not in (None, ""))
         params.update((key, usual[key]) for key in ("steps", "cfg", "guidance", "sampler", "scheduler") if usual.get(key) is not None)
         return dict(record, params=dict(params, model=model))
+
+    def repair_params(self, given):
+        # type: (Dict[str, Any]) -> Dict[str, Any]
+        """What the Anatomy tool's passes over given["picture"] are drawn with beside the tool's own
+        settings: the checkpoint of the picture, or given["checkpoint"] for this repair alone ("lent"),
+        with what belongs to it. "refused": why it cannot be."""
+        source = self.library.latest(str(given.get("picture") or ""))
+        record = self.library.get(source) if source else None
+        if record is None:
+            return {}
+        other, why = self._asked_checkpoint({"model": given.get("checkpoint")})
+        if why:
+            return {"refused": why}
+        own = self._checkpoint_of(record["params"]).name or ""
+        lent = bool(other) and other != own
+        params = self._lent(record, other)["params"] if lent else record["params"]
+        kept = dict((key, params[key]) for key in ("scheduler", "guidance", "clipSkip", "vae", "shift", "prediction", "merge", "mix") if key in params)
+        return dict(kept, model=other if lent else own, lent=lent)
 
     def _fit_ways(self):
         # type: () -> Dict[str, str]
@@ -4686,7 +4717,12 @@ class Works(object):
         text = info.get("parameters") if isinstance(info.get("parameters"), str) else ""
         tool = str(body.get("tool") or "tool")[:40]
         # What the tool was opened on, as the page says; the library checks it (Library.add).
-        final = self.library.add(image, dict(carried(record["params"]), fixed=tool), record["sheet"], text,
+        made = dict(carried(record["params"]), fixed=tool)
+        made.pop("repair", None)
+        other = self._asked_checkpoint(body)[0]
+        if other and other != self._checkpoint_of(record["params"]).name:
+            made["repair"] = {"model": other}  # what it was drawn with; the picture's own settings stay as they were
+        final = self.library.add(image, made, record["sheet"], text,
                                  parent=record["id"], kind="final", made_from=str(body.get("from") or ""))
         self.library.mark(record["id"], {"station": "done" if tool == LETTERED else "letter"})
         return 200, {"picture": final, "tray": self.library.tray()}
@@ -6081,6 +6117,10 @@ def routes(works, tools):
             return 400, {"error": "There is no such tool."}
         return works.answer_keep(body, tool.result_image)
 
+    def places(body):
+        session = body.get("session") and tools["anatomy"].get_session(str(body["session"]))
+        return works.answer_places(body, session.image if session else None)
+
     # The setups (/setup, /setups and what is done to them) are the app's server's too
     # (setups.rs), held to Works.answer_setup* by tests/test_setups_rust.py. So are Adjust's
     # looks (/adjust/looks and save, rename, delete, restore: looks.rs), held to
@@ -6151,7 +6191,7 @@ def routes(works, tools):
     for path, function in (("/sheet", works.answer_sheet), ("/worker/jobs/stop", works.answer_worker_stop),
                            ("/turbo/for", works.answer_turbo), ("/turbo/install", works.answer_turbo_install), ("/gguf/install", works.answer_gguf_install),
                            ("/finish", works.answer_finish),
-                           ("/fix/repaint", works.answer_repaint), ("/fix/addon", works.answer_fix_addon), ("/fix/mask", works.answer_mask), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/adjust/addon", works.answer_worker_adjust_addon), ("/worker/subject", works.answer_worker_subject), ("/merge/about", works.answer_merge_about), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
+                           ("/fix/repaint", works.answer_repaint), ("/fix/addon", works.answer_fix_addon), ("/fix/mask", works.answer_mask), ("/fix/places", places), ("/fix/cutout", works.answer_cutout), ("/worker/figure", works.answer_worker_figure), ("/worker/depth", works.answer_worker_depth), ("/worker/colour", works.answer_worker_colour), ("/worker/adjust/addon", works.answer_worker_adjust_addon), ("/worker/subject", works.answer_worker_subject), ("/merge/about", works.answer_merge_about), ("/merge/save", works.answer_merge_save), ("/merge/extract", works.answer_merge_extract), ("/fix/redraw", works.answer_redraw), ("/fix/instruct", works.answer_instruct), ("/fix/extend", works.answer_extend),
                            ("/matrix", works.answer_matrix), ("/matrix/beside", works.answer_beside),
                            ("/cards/pictures/make", works.answer_card_pictures_make),
                            ("/regions/from-pose", works.answer_regions_from_pose),
@@ -6319,7 +6359,7 @@ def register_aiohttp(table, host):
     works = Works(host)
 
     lettering = attach_lettering(works.folder)
-    anatomy, textfix = attach_anatomy(works.folder), attach_textfix(works.folder)
+    anatomy, textfix = attach_anatomy(works.folder, works.repair_params), attach_textfix(works.folder)
     hook_addon_fonts(works.addons)
     anatomy.register_aiohttp(table, host.anatomy() or anatomy.Host())
     textfix.register_aiohttp(table, host.text() or textfix.Host())
@@ -6482,16 +6522,18 @@ def find_text_again(textfix, body):
     return 200, {"found": found, "held": sorted(held)}
 
 
-def attach_anatomy(folder):
+def attach_anatomy(folder, repair_params=None):
     """Point the anatomy tool at NyxDiffusion's own address and data folder. The tool is a copy of
     sd-anatomy-fix that is not edited: its address and its settings file are module values,
     set here before its routes are made, so it never shares them with an installed
-    sd-anatomy-fix. Returns the tool's web module."""
+    sd-anatomy-fix. repair_params: Works.repair_params, how the picture a run is of was made,
+    which the tool does not know. Returns the tool's web module."""
     from .tools.anatomy import web as anatomy
 
     anatomy.PREFIX = PREFIX + "/anatomy"
     anatomy.SETTINGS_FILE = os.path.join(folder, "anatomy-settings.json")
     anatomy.BASE_DIR = BASE_DIR
+    anatomy.MODEL_DEFAULTS["count"] = 1  # as every tool here
     # The tool cuts what is written for the model at 4000 characters. Its settings are cleaned as
     # it does, the words are then put back whole.
     if not hasattr(anatomy, "short_model"):
@@ -6499,8 +6541,12 @@ def attach_anatomy(folder):
 
         def whole_model(given):
             given = given if isinstance(given, dict) else {}
-            return dict(anatomy.short_model(given), **{key: str(given.get(key) or "") for key in ("prompt", "background", "negative")})
+            whole = dict(anatomy.short_model(given), **{key: str(given.get(key) or "") for key in ("prompt", "background", "negative")})
+            if given.get("picture") and anatomy.repair_params:
+                whole["params"] = anatomy.repair_params(given)
+            return whole
 
         anatomy.clean_model = whole_model
+    anatomy.repair_params = repair_params
     os.makedirs(folder, exist_ok=True)
     return anatomy

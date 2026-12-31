@@ -106,6 +106,33 @@ class RepairCheckpointTest(unittest.TestCase):
         job, kept = self.repair(model="fake-b", loras=True)
         self.assertEqual((self.asked[-1][1]["prompt"], job.notes.get("loras_other")), ("a tree, <lora:example_style:0.8>", None))
 
+    def test_anatomy_draws_with_the_picture_s_checkpoint_or_the_chosen_one(self):
+        """[FIX-066] Anatomy drew with whichever checkpoint was used last, with one schedule for every family."""
+        given = self.works.repair_params
+        own = given({"picture": self.picture})
+        self.assertEqual(own, {"model": "fake-a", "lent": False, "scheduler": "karras", "vae": "old.vae", "clipSkip": 2})
+        self.assertEqual(given({"picture": self.picture, "checkpoint": "fake-a"}), own)
+        self.assertEqual(given({"picture": self.picture, "checkpoint": "fake-b"}), {"model": "fake-b", "lent": True, "scheduler": "simple"})
+        self.assertIn("gone", given({"picture": self.picture, "checkpoint": "gone.safetensors"})["refused"])
+        self.assertEqual(given({"picture": "nope"}), {})
+        # The tool hands it to the pass, and does not keep it among its settings.
+        from nyxdiffusion.web import attach_anatomy
+        anatomy = attach_anatomy(self.root, given)
+        self.addCleanup(attach_anatomy, self.root)
+        self.assertEqual(anatomy.clean_model({"picture": self.picture, "checkpoint": "fake-b", "steps": 4})["params"]["model"], "fake-b")
+        self.assertNotIn("params", anatomy.clean_model({"steps": 4}))
+
+    def test_a_version_of_anatomy_says_its_checkpoint(self):
+        """[FIX-066] and the version kept says so."""
+        def keep(**more):
+            made = self.works.answer_keep(dict({"session": "s", "id": self.picture, "tool": "anatomy"}, **more), lambda session: Image.new("RGB", (256, 256)))
+            return made[1]["picture"]["params"]
+        kept = keep(model="fake-b")
+        self.assertEqual((kept["repair"], kept["model"], kept["steps"]), ({"model": "fake-b"}, "fake-a", 41))
+        self.assertIn("Anatomy checkpoint: fake-b", describe(kept, (256, 256)))
+        for more in ({}, {"model": "fake-a"}):
+            self.assertNotIn("repair", keep(**more))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -178,6 +178,32 @@ def found_mask(image, paths, finder, confidence=0.3, grow=4):
     return mask, count
 
 
+def places(image, detectors, finder, confidence=0.3):
+    # type: (Image.Image, Sequence[str], Any, float) -> List[Dict[str, Any]]
+    """Every hand and face by itself, for a spot painted on one of them: {"what", "box" (left, top,
+    right, bottom in pixels), "stroke" (a stroke of a brush over all of it)}, the surest first.
+    `finder` is detail.find."""
+    found = []  # type: List[Dict[str, Any]]
+    for what in ("hand", "face"):
+        for path in detectors_for(detectors, what):
+            for _, one in finder(image, path, confidence):
+                box = one.convert("L").resize(image.size).getbbox()
+                if box and not any(other["what"] == what and _shared(box, tuple(other["box"])) > 0.6 for other in found):
+                    found.append({"what": what, "box": list(box), "stroke": whole_stroke(box)})
+    return found
+
+
+def whole_stroke(box):
+    # type: (Sequence[int]) -> Dict[str, Any]
+    """One stroke that covers a box and does not leave it: around its edge, then along its middle."""
+    x0, y0, x1, y1 = box
+    width = max(2, int(round(min(x1 - x0, y1 - y0) / 3.0)))
+    left, top, right, bottom = x0 + width / 2.0, y0 + width / 2.0, x1 - width / 2.0, y1 - width / 2.0
+    across, down = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    middle = [[left + width, down], [right - width, down]] if x1 - x0 >= y1 - y0 else [[across, top + width], [across, bottom - width]]
+    return {"points": [[left, top], [right, top], [right, bottom], [left, bottom], [left, top]] + middle, "width": width}
+
+
 def _shared(one, other):
     # type: (Tuple[int, ...], Tuple[int, ...]) -> float
     """How much of the smaller of two boxes lies in the other (0 to 1)."""

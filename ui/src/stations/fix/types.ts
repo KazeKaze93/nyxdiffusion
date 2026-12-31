@@ -107,6 +107,7 @@ export interface Look {
 export interface Levels {
   drawn: number
   erased: number
+  mended: number
   split: number
   copy: number
   edge: number
@@ -133,9 +134,14 @@ export interface Prompts {
   negative: string
 }
 
+/** What the mask does where nothing is drawn or copied into it: mend what is there with the prompt,
+ * or take it away and paint the background. */
+export type Paint = 'mend' | 'erase'
+
 /** What the server builds the draft from. */
 export interface Job {
   mask: MaskStroke[]
+  paint: Paint
   bones: Omit<BoneItem, 'id'>[]
   creases: Omit<CreaseItem, 'id'>[]
   donors: { source: Point[]; from: Line; to: Line; mirror: boolean }[]
@@ -178,7 +184,7 @@ export interface SessionInfo {
 }
 
 export interface PlannedPass {
-  role: 'background' | 'subject'
+  role: 'background' | 'mend' | 'subject'
   strength: number
   pixels: number
 }

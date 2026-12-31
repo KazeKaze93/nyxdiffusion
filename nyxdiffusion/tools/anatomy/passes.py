@@ -8,13 +8,15 @@ with a soft edge) and feeds the result of one pass into the next.
 Erased areas get a pass of their own, first, with a prompt that names only the background.
 A single pass over everything gives the erased place the full prompt, and with "hand" and
 "fingers" in it the model draws a finger into a hole the shape of the finger just erased.
+
+A place only painted over is not erased: it gets a pass with the user's own prompt, over what
+is there. (It was taken for erased once, and a painted hand came back as a wall.)
 """
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 import cv2
 import numpy as np
 
-# Words added to the negative prompt of a background pass.
 # Words added to the negative prompt of a background pass: no hands or people in the place
 # something was erased from, and no bare skin or body shapes either: with nothing in the
 # prompt to follow, a large erased place drew rounded skin-colored blobs.
@@ -42,6 +44,7 @@ class Pass(object):
     area      bool mask of the pixels the model may change
     strength  denoise
     role      "background": the prompt names only what lies behind (the erased place);
+              "mend": the full prompt, over a place painted to be mended, with no draft in it;
               "subject": the full prompt (the drawn fingers, the copy, the crease)
     guide     a Guide for a subject pass, or None
     """
@@ -56,13 +59,15 @@ class Pass(object):
         return "Pass(%s, %.2f, %d px)" % (self.role, self.strength, int(self.area.sum()))
 
 
-def plan(levels, erased=None, floor=0.02, guide=None):
-    # type: (np.ndarray, Optional[np.ndarray], float, Optional[Guide]) -> List[Pass]
+def plan(levels, erased=None, floor=0.02, guide=None, mended=None):
+    # type: (np.ndarray, Optional[np.ndarray], float, Optional[Guide], Optional[np.ndarray]) -> List[Pass]
     """Passes from a strength map (float, 0..1, as the tools' strength_map gives it).
 
     erased  bool mask of what a tool painted over (bones.erased_area). It gets a background
             pass first, at the map's top level there. Which pixels were erased is the
             tool's to say: a high level alone does not mean it (a copy's edge is high too).
+    mended  bool mask of what the user painted over to be mended. It gets a pass of its own
+            with the user's prompt, before the drawn parts, which are kept at a lower level.
     Everything else that may change gets one subject pass, at the level most of it has,
     with the `guide` when there is one (a background pass has nothing to follow).
     """
@@ -73,7 +78,10 @@ def plan(levels, erased=None, floor=0.02, guide=None):
     erased = (erased & used) if erased is not None else np.zeros(levels.shape, bool)
     if erased.any():
         passes.append(Pass(erased, float(levels[erased].max()), "background"))
-    rest = used & ~erased
+    mended = (mended & used & ~erased) if mended is not None else np.zeros(levels.shape, bool)
+    if mended.any():
+        passes.append(Pass(mended, float(levels[mended].max()), "mend"))
+    rest = used & ~erased & ~mended
     if rest.any():
         # Most of the area sits at the tool's level; its soft edges pull the median down.
         passes.append(Pass(rest, float(np.percentile(levels[rest], 75)), "subject", guide))
@@ -169,6 +177,31 @@ def crop(image, area, side=1024, pad=48, blur=6.0, step=8):
     soft = soft_edge(area, blur)[y0:y0 + height, x0:x0 + width]
     mask = cv2.resize(soft, size, interpolation=cv2.INTER_LINEAR)
     return piece, (np.clip(mask, 0, 1) * 255).astype(np.uint8), (x0, y0, width, height)
+
+
+def guide_end(end, strength, percent_to_sigma=None, sigmas=None):
+    # type: (float, float, Any, Any) -> float
+    """Where a guide lets go, as ComfyUI counts it. `end` is the share of the steps this pass
+    runs, as the A1111 family has it; ComfyUI counts from pure noise, and a pass over a picture
+    starts further on: at the strength of 0.5 a guide "until 0.6" was over before the first step.
+    `sigmas`: the noise of each step of this pass, `percent_to_sigma` the model's own measure of
+    it. Without them the share is counted from the strength."""
+    end, strength = min(1.0, max(0.0, float(end))), min(1.0, max(0.0, float(strength)))
+    if end >= 1.0:
+        return 1.0
+    if percent_to_sigma is None or sigmas is None or len(sigmas) < 3:
+        return 1.0 - strength * (1.0 - end)
+    steps = len(sigmas) - 1
+    last = min(steps, max(1, int(round(end * steps))))  # the first step without the guide
+    wanted = (float(sigmas[last - 1]) + float(sigmas[last])) / 2.0
+    low, high = 0.0, 1.0
+    for _ in range(24):  # the noise only falls as the percent grows
+        middle = (low + high) / 2.0
+        if float(percent_to_sigma(middle)) > wanted:
+            low = middle
+        else:
+            high = middle
+    return high
 
 
 def paste(image, result, area, box, blur=6.0):

@@ -1370,7 +1370,6 @@
   "Hide this picture": "Скрыть эту картинку",
   "High": "Высокий",
   "High kick": "Удар ногой",
-  "High, so the shape of what was erased does not come back.": "Высокая, чтобы форма стёртого не вернулась.",
   "Highest rated": "С лучшей оценкой",
   "Highlights": "Света",
   "Hints beside the buttons, from a model to a saved file. Your prompt, models and pictures stay as they are.": "Подсказки рядом с кнопками, от модели до сохранённого файла. Промпт, модели и картинки остаются как есть.",
@@ -7295,6 +7294,24 @@
   "Left out: made for {0}, the checkpoint of this repair is {1}.": "Не применяются: сделаны для {0}, а чекпоинт этой правки {1}.",
   "The picture’s own": "Свой у картинки",
   "The picture’s own: {0}": "Свой у картинки: {0}",
-  "The checkpoint {0} is not here: choose another for this repair.": "Чекпоинта {0} здесь нет: выберите другой для этой правки."
+  "The checkpoint {0} is not here: choose another for this repair.": "Чекпоинта {0} здесь нет: выберите другой для этой правки.",
+  "{0} is not here: {1} instead": "{0} здесь нет, вместо него {1}",
+  "Around 75% the pose is kept. Lower leaves the mistake, near 100% the model paints something else.": "Около 75% поза сохраняется. Ниже ошибка остаётся, ближе к 100% модель рисует что-то своё.",
+  "At this strength nothing of the spot is kept, and hands and faces rarely come out. Lower it to about 0.75.": "При такой силе от места ничего не остаётся, и руки с лицами редко удаются. Снизьте примерно до 0.75.",
+  "At this strength nothing of the spot is kept, and hands and faces rarely come out. Turn on “Fit what is around” or lower it to about 0.75.": "При такой силе от места ничего не остаётся, и руки с лицами редко удаются. Включите «Вписать в окружение» или снизьте примерно до 0.75.",
+  "Blend in what is drawn": "Вписать нарисованное",
+  "Erase · {0} {0|variant|variants}": "Стереть · {0} {0|вариант|варианта|вариантов}",
+  "Erase into the background": "Стереть до фона",
+  "Fix what is there": "Исправить то, что есть",
+  "Fixed place": "Исправляемое место",
+  "Higher hides more of what was erased, but the model may draw something of its own there.": "Чем выше, тем меньше следов стёртого, но модель может нарисовать там что-то своё.",
+  "Only a part of the hand is painted. Repainted whole, a hand comes out right much more often.": "Закрашена только часть кисти. Целиком кисть удаётся намного чаще.",
+  "Paint the whole hand": "Закрасить всю кисть",
+  "The painted area": "Закрашенное место",
+  "The prompt is empty. It will be:": "Промпт пуст. Вместо него пойдёт:",
+  "What is there is painted anew by the prompt in Model pass below.": "Это место рисуется заново по промпту из раздела «Проход модели» ниже.",
+  "What is there is taken away and the background is painted in its place. The prompt is not used: name what is behind it in Background below (a wall, the sky, a sleeve).": "То, что здесь есть, убирается, на его месте рисуется фон. Промпт не используется: назовите, что позади, в поле «Фон» ниже (стена, небо, рукав).",
+  "What should be in the marked place, not in the whole picture": "Что должно быть в отмеченном месте, а не на всей картинке",
+  "What you paint over makes room for what you placed: the background is painted there, and the bones, the 3D model or the copy go on top.": "Закрашенное освобождает место для того, что вы поставили: там рисуется фон, а кости, 3D-модель или копия ложатся сверху."
  }
 }

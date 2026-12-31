@@ -150,6 +150,7 @@ pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
         ("VAE", or_none("vae")),
         // Another checkpoint than the picture's own, taken for a repair alone.
         ("Inpaint checkpoint", params.get("repaint").and_then(|made| made.get("model")).cloned().unwrap_or(Value::Null)),
+        ("Anatomy checkpoint", params.get("repair").and_then(|made| made.get("model")).cloned().unwrap_or(Value::Null)),
     ];
     let line: Vec<String> = parts
         .iter()

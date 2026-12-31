@@ -20,6 +20,7 @@ import type {
   MaskStroke,
   Model,
   Options,
+  Paint,
   Point,
   Prompts,
   RunState,
@@ -33,6 +34,7 @@ import type { Seed } from '@/lib/seeds'
 import { keptSoon } from '@/lib/keptSoon'
 import { leftWork } from '@/lib/leftWork'
 import { isGone } from '@/lib/refused'
+import { PLACE_WORDS, type Under } from '@/lib/places'
 
 /** The marks the user placed: what Undo steps through. */
 export interface Marks {
@@ -66,7 +68,7 @@ export const POSES: Record<'hand' | 'foot', Record<string, [number[], number]>> 
 }
 
 const LOOK: Look = { outline: 0, shading: 0.6, surface: 0.5, depth: 0.5, lash: 0.3, color: null }
-const LEVELS: Levels = { drawn: 0.5, erased: 0.9, split: 0.45, copy: 0.35, edge: 0.45, eye: 0.5, teeth: 0.45 }
+const LEVELS: Levels = { drawn: 0.5, erased: 0.6, mended: 0.75, split: 0.45, copy: 0.35, edge: 0.45, eye: 0.5, teeth: 0.45 }
 const MODEL: Model = { steps: 28, cfg: 5, sampler: t('Euler a'), resolution: 1024, padding: 48, blur: 6, count: 1, seed: -1, soft: false }
 const TOOLS: ToolSettings = {
   brush: 40,
@@ -83,7 +85,13 @@ interface State {
   options: Options | null
   session: SessionInfo | null
   /** The marks of the pictures gone on from, the last one last: they come back with theirs. */
-  behind: Pick<State, 'marks' | 'past' | 'future' | 'gaze'>[]
+  behind: Pick<State, 'marks' | 'past' | 'future' | 'gaze' | 'paint'>[]
+  /** The picture of the tray, and how its checkpoint, or the one taken for the repair, is sampled. */
+  picture: string
+  checkpoint: string
+  made: Partial<Pick<Model, 'steps' | 'cfg' | 'sampler'>>
+  /** The checkpoint the variants on show were made with; '' for the picture's own. */
+  drawnWith: string
   /** How the open picture was opened: again so when the server has let go of it. */
   from: HostMessage | null
   tab: string
@@ -106,6 +114,9 @@ interface State {
   prompts: Prompts
   /** Where the redrawn irises look, in iris radii. */
   gaze: [number, number]
+  paint: Paint
+  /** What the painted place lies on: a hand or a face; null for neither. */
+  under: Under | null
   guide: GuideSettings
 
   draft: DraftInfo | null
@@ -122,6 +133,10 @@ export const useStore = create<State>(() => ({
   options: null,
   session: null,
   behind: [],
+  picture: '',
+  checkpoint: '',
+  made: {},
+  drawnWith: '',
   from: null,
   tab: 'txt2img',
   embedded: false,
@@ -141,6 +156,8 @@ export const useStore = create<State>(() => ({
   model: MODEL,
   prompts: { prompt: '', background: '', negative: '' },
   gaze: [0, 0],
+  paint: 'mend',
+  under: null,
   guide: { kind: 'none', weight: 0.6, end: 0.6, model: '' },
 
   draft: null,
@@ -247,10 +264,12 @@ export function jobOf(
   gaze: [number, number] = [0, 0],
   guide: GuideSettings | null = null,
   models: string[] = [],
+  paint: Paint = 'mend',
 ): Job {
   const model = guide && guide.kind !== 'none' ? modelFor(guide.kind, guide.model, models) : ''
   return {
     mask: marks.mask,
+    paint,
     bones: marks.bones.map(({ points, width, preset }) => ({ points, width, preset })),
     creases: marks.creases.map(({ points, width }) => ({ points, width })),
     donors: marks.donors
@@ -267,8 +286,8 @@ export function jobOf(
 }
 
 export function currentJob(): Job {
-  const { marks, look, levels, gaze, guide, options } = get()
-  return jobOf(marks, look, levels, gaze, guide, options?.controlnets ?? [])
+  const { marks, look, levels, gaze, guide, options, paint } = get()
+  return jobOf(marks, look, levels, gaze, guide, options?.controlnets ?? [], paint)
 }
 
 export function isEmpty(marks: Marks) {
@@ -374,6 +393,30 @@ export function setLevels(change: Partial<Levels>) {
 export function setGuide(change: Partial<GuideSettings>) {
   set({ guide: { ...get().guide, ...change } })
   schedulePreview()
+}
+
+export function setPaint(paint: Paint) {
+  set({ paint })
+  schedulePreview()
+}
+
+/** What the model is told where the prompt is empty: of the hand or foot drawn there, of what the painted place
+ * lies on, else what the whole picture was made with. */
+export function standIn({ marks, under, session }: State): string {
+  if (marks.bones.some((bone) => bone.preset === 'finger') || marks.models.some((model) => model.kind === 'hand')) return PLACE_WORDS.hand
+  if (marks.bones.some((bone) => bone.preset === 'toe') || marks.models.some((model) => model.kind === 'foot')) return 'foot, five toes, detailed foot'
+  const alone = !marks.bones.length && !marks.donors.length && !marks.eyes.length && !marks.mouths.length
+  return alone && under ? PLACE_WORDS[under.what] : (session?.prompt ?? '')
+}
+
+export function setUnder(under: Under | null) {
+  set({ under })
+}
+
+/** The rest of the hand painted over too. */
+export function paintWhole() {
+  const { under } = get()
+  if (under) edit((m) => ({ ...m, mask: [...m.mask, { points: under.stroke.points, width: under.stroke.width, erase: false }] }))
 }
 
 export function setGaze(gaze: [number, number]) {
@@ -498,7 +541,7 @@ export async function start(embedded: boolean) {
       look: { ...LOOK, ...options.defaults.look, ...saved.look, color: get().look.color },
       levels: { ...LEVELS, ...options.defaults.levels, ...saved.levels },
       // How many variants: 1 the first time, then the last choice.
-      model: { ...MODEL, ...options.defaults.model, ...saved.model, count: readVariants('anatomy') },
+      model: { ...MODEL, ...options.defaults.model, ...saved.model, ...known(get().made, options), count: readVariants('anatomy') },
       prompts: { ...get().prompts, background: saved.model.background || '' },
     })
     const { model } = get()
@@ -508,6 +551,20 @@ export async function start(embedded: boolean) {
   } catch (error) {
     fail(error)
   }
+}
+
+/** How a checkpoint is sampled, without a sampler that is not here. */
+function known(made: State['made'], options: Options | null): State['made'] {
+  const { sampler, ...rest } = made
+  return sampler && options?.samplers.includes(sampler) ? made : rest
+}
+
+/** The picture worked on, the checkpoint of the repair ('' for its own) and how that one is sampled. What was
+ * changed by hand stays until another picture or another checkpoint comes. */
+export function madeWith(picture: string, checkpoint: string, made: State['made']) {
+  const now = get()
+  if (now.picture === picture && now.checkpoint === checkpoint) return
+  set({ picture, checkpoint, made, model: { ...now.model, ...known(made, now.options) } })
 }
 
 let opened = 0
@@ -573,7 +630,7 @@ export async function hostOpened(message: HostMessage) {
   }
   // The picture before is no longer here: nothing of it can be kept as the one being opened.
   window.clearTimeout(pollTimer)
-  set({ session: null, from: message, look: { ...get().look, color: null }, draft: null, showing: 'image', gaze: [0, 0], seed: null, run: null, resultVersion: 0, marks: EMPTY, past: [], future: [], busy: true, status: t('Opening the image…'), error: '' })
+  set({ session: null, from: message, look: { ...get().look, color: null }, draft: null, showing: 'image', gaze: [0, 0], paint: 'mend', seed: null, run: null, drawnWith: '', resultVersion: 0, marks: EMPTY, past: [], future: [], busy: true, status: t('Opening the image…'), error: '' })
   try {
     const blob = await fetch(message.image.url).then((response) => {
       if (!response.ok) throw new Error(t('Could not read the gallery image ({0}).', response.status))
@@ -589,13 +646,13 @@ export async function hostOpened(message: HostMessage) {
 
 /** The editor is left on a version of a picture of the tray. */
 export function leaveOn(picture: string, shown: string) {
-  const { session, behind, from, look, marks, past, future, selected, draft, showing, run, seed, resultVersion, gaze, prompts, status } = get()
+  const { session, behind, from, look, marks, past, future, selected, draft, showing, run, seed, resultVersion, gaze, paint, prompts, status, drawnWith } = get()
   opened += 1 // a picture still on its way is not opened over the next one
   previewAsked += 1
   sliding = ''
   window.clearTimeout(pollTimer)
   window.clearTimeout(previewTimer)
-  if (session) lefts.leave(picture, { shown, state: { session, behind, from, look, marks, past, future, selected, draft: drawnFor === marks ? draft : null, showing, run, seed, resultVersion, gaze, prompts, status } })
+  if (session) lefts.leave(picture, { shown, state: { session, behind, from, look, marks, past, future, selected, draft: drawnFor === marks ? draft : null, showing, run, seed, resultVersion, gaze, paint, prompts, status, drawnWith } })
   set({ session: null }) // an answer that comes from now on goes to the work left
 }
 
@@ -652,7 +709,9 @@ function fresh(state: State, session: SessionInfo): Partial<State> {
     resultVersion: 0,
     showing: 'image',
     gaze: [0, 0],
-    prompts: { ...state.prompts, prompt: session.prompt, negative: session.negative },
+    paint: 'mend',
+    // The words are of the spot, not of the whole picture: with those a person came out in the place of a hand.
+    prompts: { ...state.prompts, prompt: '', negative: session.negative },
   }
 }
 
@@ -661,14 +720,14 @@ function fresh(state: State, session: SessionInfo): Partial<State> {
 let pollTimer = 0
 
 export async function runVariants() {
-  const { session: before, model, prompts } = get()
+  const { session: before, model, prompts, picture, checkpoint } = get()
   if (!before) return
   const session = before.session
   window.clearTimeout(pollTimer)
   set({ error: '', seed: null })
   try {
-    const run = await ask(session, (id) => api.run(id, currentJob(), { ...model, ...prompts }))
-    give(session, { run })
+    const run = await ask(session, (id) => api.run(id, currentJob(), { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint }))
+    give(session, { run, drawnWith: checkpoint })
     if (isOpen(session)) poll()
   } catch (error) {
     failOn(session, error)
@@ -739,7 +798,7 @@ export async function goOn() {
   if (!session || !(await useVariant())) return
   try {
     const answer = await ask(session, (id) => api.apply(id), false)
-    if (answer) give(session, (state) => ({ ...fresh(state, answer), behind: [...state.behind, { marks: state.marks, past: state.past, future: state.future, gaze: state.gaze }], status: t('Going on from the chosen variant. Undo image brings the old one back.') }))
+    if (answer) give(session, (state) => ({ ...fresh(state, answer), behind: [...state.behind, { marks: state.marks, past: state.past, future: state.future, gaze: state.gaze, paint: state.paint }], status: t('Going on from the chosen variant. Undo image brings the old one back.') }))
   } catch (error) {
     failOn(session, error)
   }
@@ -772,7 +831,7 @@ export async function toGallery() {
       // Keeping says itself what is wrong.
     }
   }
-  if (isOpen(session) && nameOf(session) === session) tellHost({ type: 'AF_TO_GALLERY', session })
+  if (isOpen(session) && nameOf(session) === session) tellHost({ type: 'AF_TO_GALLERY', session, checkpoint: get().drawnWith })
 }
 
 export async function save() {

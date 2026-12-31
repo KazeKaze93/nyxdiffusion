@@ -4,6 +4,7 @@ The editor sends a plain description (a dict, as JSON):
 
     {
       "mask":    [{"points": [[x, y], ...], "width": 30, "erase": false}, ...],
+      "paint":   "mend",
       "bones":   [{"points": [[x, y], ...], "width": 22, "preset": "finger"}, ...],
       "creases": [{"points": [[x, y], ...], "width": 22}, ...],
       "donors":  [{"source": [[x, y], ...], "from": [[x, y], [x, y]],
@@ -18,11 +19,15 @@ The editor sends a plain description (a dict, as JSON):
       "guide":   {"kind": "depth", "weight": 0.6, "end": 0.6, "model": ""},
       "look":    {"outline": 0, "shading": 0.6, "surface": 0.5, "depth": 0.5, "lash": 0.3,
                   "color": null},
-      "levels":  {"drawn": 0.5, "erased": 0.9, "split": 0.45, "copy": 0.35, "edge": 0.45,
+      "levels":  {"drawn": 0.5, "erased": 0.6, "mended": 0.75, "split": 0.45, "copy": 0.35, "edge": 0.45,
                   "eye": 0.5, "teeth": 0.45}
     }
 
 mask     brush strokes over the bad area; an "erase" stroke takes a part away again
+paint    what the mask means where nothing is drawn or copied into it: "mend" repaints what is
+         there with the user's prompt, "erase" takes it away and paints the background. Under
+         bones, a 3D hand or a copy the mask always makes room for them. A job without it was
+         made before 0.3.0, when the mask alone always erased, and still does
 bones    strokes from base to tip; the fingers are drawn along them
 creases  dividing lines over fused fingers
 donors   a good fragment outlined as a polygon ("source"), carried from the line "from"
@@ -60,7 +65,9 @@ from . import variants as V
 from .common import polygon_mask
 from .erase import erase
 
-LEVELS = {"drawn": 0.5, "erased": 0.9, "split": 0.45, "copy": 0.35, "edge": 0.45, "eye": 0.5, "teeth": 0.45}
+# "erased" is over a fill, not over what was there: at 0.9 the model drew bushes and lamps of its own into it.
+LEVELS = {"drawn": 0.5, "erased": 0.6, "mended": 0.75, "split": 0.45, "copy": 0.35, "edge": 0.45,
+          "eye": 0.5, "teeth": 0.45}
 LOOK = {"outline": 0.0, "shading": 0.6, "surface": 0.5, "depth": 0.5, "lash": 0.3, "color": None}
 
 
@@ -89,6 +96,7 @@ class Built(object):
     draft     RGB uint8: the picture with every tool applied, as the model gets it
     levels    float32 0..1: how strongly the model may repaint each pixel
     erased    bool: what was painted over (it gets a background pass first)
+    mended    bool: what was painted over to be mended (it gets a pass with the user's prompt)
     mask      bool: the user's brushed area
     bones     the Bone objects (for counting tips)
     skin      the hand's color, or None without bones
@@ -98,7 +106,7 @@ class Built(object):
     """
 
     def __init__(self, draft, levels, erased, mask, bones, skin, width, eyes=None, donors=None, guide=None,
-                 models=None):
+                 models=None, mended=None):
         self.draft = draft
         self.levels = levels
         self.erased = erased
@@ -110,9 +118,10 @@ class Built(object):
         self.donors = donors or []  # (source mask, from line, to line, mirror)
         self.guide = guide  # a passes.Guide, or None
         self.models = models or []  # model3d.Model
+        self.mended = mended
 
     def plan(self):
-        return P.plan(self.levels, self.erased, guide=self.guide)
+        return P.plan(self.levels, self.erased, guide=self.guide, mended=self.mended)
 
     def counting(self, source):
         # type: (np.ndarray) -> Optional[Dict]
@@ -265,16 +274,27 @@ def build(rgb, job):
     skin = None
     width = None
     models = _models(job)
+    copies = [d for d in job.get("donors") or []
+              if len(d.get("source") or []) >= 3 and len(d.get("from") or []) >= 2 and len(d.get("to") or []) >= 2]
+    # Painted over with nothing to put there: what is there is mended, unless erasing was chosen.
+    mend = job.get("paint") == "mend" and not (bones or models or copies)
+    mended = mask.copy() if mend else np.zeros(shape[:2], bool)
 
     if bones:
         skin = tuple(int(v) for v in (color or B.hand_color(rgb, bones, mask if mask.any() else None)))
         width = float(np.median([b.width for b in bones]))
-        image = B.draft(rgb, bones, mask if mask.any() else None, color=skin, outline=float(look["outline"]),
+        # The old fingers make room for the new ones; the hand they grow out of stays, and is
+        # only repainted with them, as lightly.
+        palm = mask & B.palm_area(shape, bones)
+        room = (mask & ~palm) if (mask & ~palm).any() else None
+        image = B.draft(rgb, bones, room, color=skin, outline=float(look["outline"]),
                         shading=float(look["shading"]), surface=float(look["surface"]))
-        maps.append(B.strength_map(shape, bones, mask if mask.any() else None, levels_of["drawn"],
-                                   levels_of["erased"]))
-        erased = B.erased_area(shape, bones, mask if mask.any() else None)
-    elif mask.any() and not models:
+        maps.append(B.strength_map(shape, bones, room, levels_of["drawn"], levels_of["erased"]))
+        level = np.zeros(shape[:2], np.float32)
+        level[palm] = levels_of["drawn"]
+        maps.append(level)
+        erased = B.erased_area(shape, bones, room) & ~palm
+    elif mask.any() and not models and not mend:
         # Erase alone: the brushed area is painted over and handed to a background pass.
         image = erase(rgb, mask)
         level = np.zeros(shape[:2], np.float32)
@@ -316,6 +336,7 @@ def build(rgb, job):
             image = EY.draw(image, [one], colors, lash=float(look["lash"]), shading=float(look["shading"]))
         maps.append(EY.strength_map(shape, moved, levels_of["eye"]))
         erased &= ~EY.area(shape, moved)
+        mended &= ~EY.area(shape, moved)
         eyes = [(m, True) for m in moved] + [(e, False) for e, redraw in eyes if not redraw]
 
     mouths = _mouths(job)
@@ -323,13 +344,11 @@ def build(rgb, job):
         image = TE.draw(image, mouths, None, shading=float(look["shading"]))
         maps.append(TE.strength_map(shape, mouths, levels_of["teeth"]))
         erased &= ~TE.area(shape, mouths)
+        mended &= ~TE.area(shape, mouths)
 
     donors = []
-    for item in job.get("donors") or []:
-        source = item.get("source") or []
-        if len(source) < 3 or len(item.get("from") or []) < 2 or len(item.get("to") or []) < 2:
-            continue
-        source_mask = polygon_mask(shape, source)
+    for item in copies:
+        source_mask = polygon_mask(shape, item["source"])
         donors.append((source_mask, item["from"], item["to"], bool(item.get("mirror"))))
         image, alpha = D.place(image, source_mask, item["from"], item["to"],
                                bool(item.get("mirror")), source_image=rgb)
@@ -341,6 +360,12 @@ def build(rgb, job):
         maps.append(SP.strength_map(shape, creases, levels_of["split"]))
         for crease in creases:
             erased &= ~SP.area(shape, crease, 0.6)
+            mended &= ~SP.area(shape, crease, 0.6)
+
+    if mended.any():
+        level = np.zeros(shape[:2], np.float32)
+        level[mended] = levels_of["mended"]
+        maps.append(level)
 
     levels = P.combine(*maps) if maps else np.zeros(shape[:2], np.float32)
     guide = None
@@ -354,4 +379,5 @@ def build(rgb, job):
         if picture is not None:
             guide = P.Guide(picture, wanted["kind"], float(wanted.get("weight", 0.6)),
                             float(wanted.get("end", 0.6)), str(wanted.get("model") or ""))
-    return Built(image, levels, erased, mask, bones, skin, width, [e for e, _ in eyes], donors, guide, models)
+    return Built(image, levels, erased, mask, bones, skin, width, [e for e, _ in eyes], donors, guide, models,
+                 mended)

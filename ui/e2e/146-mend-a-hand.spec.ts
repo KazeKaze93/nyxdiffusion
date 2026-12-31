@@ -1,0 +1,107 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+
+import { goTo, makeSheet, open, sheets } from './helpers'
+
+/* A hand mended in Inpaint and Anatomy: its words, the whole of it, and a strength that leaves nothing of it. */
+
+const HAND = 'hand, five fingers, one thumb and four fingers, detailed hand'
+
+/** The Fix station with a picture whose middle is a hand, as a detector would say it. */
+async function withHand(page: Page, request: APIRequestContext, tool: string, fits = '') {
+  await makeSheet(request, 'a woman waving in a street', 1)
+  const picture = (await sheets(request))[0].pictures[0] as unknown as { id: string; width: number; height: number; params: { steps: number } }
+  expect((await request.post('/nyxdiffusion/mark', { data: { id: picture.id, picked: true } })).ok()).toBe(true)
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await route.fetch()
+    const options = await answer.json()
+    options.repaint.mask = { ...options.repaint.mask, finds: ['hand'] }
+    if (fits) options.repaint.fits = Object.fromEntries(options.models.map((name: string) => [name, fits]))
+    await route.fulfill({ response: answer, json: options })
+  })
+  const [w, h] = [picture.width, picture.height]
+  const box = [w * 0.3, h * 0.35, w * 0.7, h * 0.65].map(Math.round)
+  const width = Math.round(Math.min(box[2] - box[0], box[3] - box[1]) / 3)
+  const [x0, y0, x1, y1] = [box[0] + width / 2, box[1] + width / 2, box[2] - width / 2, box[3] - width / 2]
+  const points = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0], [w / 2, y0 + width], [w / 2, y1 - width]]
+  await page.route('**/nyxdiffusion/fix/places', (route) => route.fulfill({ json: { places: [{ what: 'hand', box, stroke: { points, width } }] } }))
+  await page.setViewportSize({ width: 1000, height: 700 })
+  await open(page)
+  await goTo(page, 'Fix')
+  await page.getByRole('button', { name: tool, exact: true }).click()
+  return picture
+}
+
+/** A short stroke in the middle of the picture. */
+async function stroke(page: Page, at = page.locator('[data-canvas] svg').first()) {
+  const box = (await at.boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.5)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.5, { steps: 4 })
+  await page.mouse.up()
+}
+
+test('[FIX-065] Inpaint: a part of a hand painted offers the whole of it, and an empty prompt says what goes in its place', async ({ page, request }) => {
+  await withHand(page, request, 'Inpaint')
+  const asked: { prompt: string; strokes: unknown[] }[] = []
+  page.on('request', (one) => one.url().endsWith('/fix/repaint') && asked.push(one.postDataJSON()))
+  const run = page.getByRole('button', { name: /^Inpaint · \d+ variants?$/ })
+  await expect(run).toBeDisabled()
+  await stroke(page)
+  const hint = page.locator('[data-spot-hint]')
+  await expect(hint).toContainText('Only a part of the hand is painted')
+  await expect(hint).toContainText(HAND)
+  await hint.getByRole('button', { name: 'Paint the whole hand' }).click()
+  await expect(hint).not.toContainText('Only a part')
+  await run.click()
+  await expect.poll(() => asked.length).toBe(1)
+  expect([asked[0].prompt, asked[0].strokes.length]).toEqual([HAND, 2])
+  // The user's own words have the last say, and the whole hand is one step of Undo.
+  await page.getByRole('textbox', { name: 'What should be here' }).fill('a fist')
+  await expect(hint).toHaveCount(0)
+})
+
+test('[FIX-067] Anatomy: a hand painted over is mended with the words of a hand or the user’s, and erased only when asked', async ({ page, request }) => {
+  const picture = await withHand(page, request, 'Anatomy')
+  type Run = { job: { paint: string }; model: { prompt: string; picture: string; steps: number } }
+  const asked: Run[] = []
+  await page.route('**/nyxdiffusion/anatomy/run', async (route) => {
+    asked.push(route.request().postDataJSON())
+    await route.fulfill({ status: 400, json: { error: 'Not now.' } })
+  })
+  await page.getByRole('navigation', { name: 'Tools of Anatomy' }).getByRole('button', { name: 'Mask' }).click()
+  await stroke(page, page.locator('[data-canvas] img').first())
+  await expect(page.locator('[data-spot-hint]')).toContainText('Only a part of the hand is painted')
+  await expect(page.getByText(HAND)).toBeAttached()
+  await page.getByRole('button', { name: /^Fix · 1 variant$/ }).click()
+  await expect.poll(() => asked.length).toBe(1)
+  expect([asked[0].job.paint, asked[0].model.prompt, asked[0].model.steps]).toEqual(['mend', HAND, picture.params.steps])
+  expect(asked[0].model.picture, 'whose checkpoint it is drawn with').toMatch(/^[0-9a-f]{32}$/)
+  await page.getByPlaceholder('e.g. an open hand, five fingers').fill('a closed fist')
+  await page.getByRole('button', { name: /^Fix · 1 variant$/ }).click()
+  await expect.poll(() => asked.length).toBe(2)
+  expect(asked[1].model.prompt).toBe('a closed fist')
+  await page.getByRole('radio', { name: 'Erase' }).click()
+  await page.getByRole('button', { name: /^Erase · 1 variant$/ }).click()
+  await expect.poll(() => asked.length).toBe(3)
+  expect(asked[2].job.paint).toBe('erase')
+})
+
+test('[FIX-068] Inpaint: a strength that keeps nothing of the spot makes it fit by itself, or warns', async ({ page, request }) => {
+  await withHand(page, request, 'Inpaint', 'turns')
+  const strength = page.getByRole('slider', { name: 'Denoising strength' })
+  const fit = page.getByRole('switch', { name: /Fit what is around/ })
+  const warned = page.locator('[data-from-nothing]')
+  await strength.focus()
+  await expect(fit).not.toBeChecked()
+  await page.keyboard.press('End')
+  await expect(fit).toBeChecked()
+  await expect(warned).toHaveCount(0)
+  await fit.click() // off by hand: it stays off, and says what comes of it
+  await expect(fit).not.toBeChecked()
+  await expect(warned).toContainText('Turn on “Fit what is around”')
+  await fit.click()
+  await strength.focus()
+  for (let step = 0; step < 6; step += 1) await page.keyboard.press('ArrowLeft')
+  await expect(fit).toBeChecked() // on by hand: it stays on
+  await expect(warned).toHaveCount(0)
+})
