@@ -56,6 +56,28 @@ class Line(unittest.TestCase):
         self.assertEqual(foreign.options_of(found["settings"])["a1111noise"], {"source": "GPU", "ensd": 0})
         self.assertNotIn("options", self.read("Discard penultimate sigma: False, Skip Early CFG: 0")["settings"])
 
+    def test_the_schedule_that_was_not_named(self):
+        """[GEN-212] "Automatic", and a line of before 1.9 without a schedule, left the schedule of the page; DPM++ 3M SDE drops a step unsaid."""
+        def of(label):
+            return file_read.read(next(data for name, data, _ in made.files() if name == label))["settings"]
+        self.assertEqual([of(label).get("scheduler") for label in ("automatic", "automatic DDIM", "before 1.9", "before 1.9, Karras", "3M SDE")], ["Normal", "DDIM", "Normal", None, "Karras"])
+        self.assertEqual([of(label).get("options") for label in ("automatic", "3M SDE")], [None, {"discardsigma": True}])
+
+    def test_a_line_in_another_order(self):
+        """[GEN-209] A last line that does not begin with Steps went into the prompt whole."""
+        found = file_read.read(made.png({"parameters": made.TURNED}))
+        self.assertEqual((found["words"], found["negative"]), ("a harbour at dawn", "blurry"))
+        self.assertEqual([found["settings"].get(key) for key in ("steps", "sampler", "cfg", "seed", "width")], [20, "Euler a", 6.5, 7, 512])
+        # Weights read as keys too: reForge takes such a line for settings, here it stays words.
+        for words in ("a harbour\n(red hat:1.2), (blue sky:1.1), (old town:1.3)", "a harbour, seed: 5"):
+            self.assertEqual(file_read.read(made.png({"parameters": words}))["words"], words)
+
+    def test_junk_beside_a_graph(self):
+        """[GEN-210] A text of no program in "parameters" hid the ComfyUI graph beside it."""
+        found = file_read.read(made.png({"parameters": "junk", "prompt": made.COMFY}))
+        self.assertEqual((found["format"], found["words"], found["settings"]["seed"]), ("comfyui", "a harbour at dawn", 7))
+        self.assertEqual(others(found)["parameters"], "junk")
+
     def test_written_and_read_again(self):
         """[GEN-195] A picture made here with a variation and the family's noise says both, in its keys."""
         params = {"prompt": "a", "steps": 20, "seed": 7, "variation": 0.2, "subseed": 99, "sampling": {"a1111noise": {"source": "CPU", "ensd": 5}}}
@@ -164,6 +186,21 @@ class Taken(unittest.TestCase):
         found = self.works.answer_picture_read(made.png({"parameters": text.replace("Lanczos", "Latent")}))[1]
         self.assertFalse(found["host"]["upscaler"])
         self.assertNotIn("upscaler", found["take_finish"])
+
+    def test_a_model_by_its_hash_alone(self):
+        """[GEN-211] A file with a Model hash and no name of the model: the checkpoint here with that hash is taken."""
+        host = FakeHost()
+        name = host.models()[0]
+        self.works.host = host
+        self.works._checkpoint_shas = lambda: lambda one: "0123456789" + "0" * 54 if one == name else "f" * 64
+        data = made.png({"parameters": made.a1111().replace(", Model: harbour_xl", "")})
+        found = self.works.answer_picture_read(data)[1]
+        self.assertEqual((found["host"]["model"]["here"], found["take"].get("model")), (True, name))
+        found = self.works.answer_picture_read(made.png({"parameters": made.a1111().replace(", Model: harbour_xl", "").replace("0123456789", "aaaaaaaaaa")}))[1]
+        self.assertEqual(found["host"]["model"], {"here": False, "name": "[aaaaaaaaaa]"})
+        record = self.works.answer_import(data, "x.png")[1]["picture"]
+        self.assertEqual(self.works._host_checkpoint(record["params"]["model"]), None)
+        self.assertEqual(self.works._checkpoint_of(record["params"]).name, name)
 
     def test_into_the_library(self):
         """[GEN-199] A picture of another program comes in with its words and settings, written into the kept file the A1111 way."""

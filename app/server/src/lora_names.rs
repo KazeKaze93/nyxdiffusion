@@ -53,7 +53,11 @@ pub fn twice(answer: &Value) -> bool {
 pub fn find(facts: &Value, name: &str) -> Option<String> {
     let wanted = name.trim().replace('\\', "/").to_lowercase();
     let listed = || facts.get("loras").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
-    let found = listed().find(|one| one.to_lowercase() == wanted);
+    let found = listed().find(|one| one.to_lowercase() == wanted).or_else(|| {
+        // The name its file was trained under (the facts' "loraAliases").
+        let aliases = facts.get("loraAliases").and_then(Value::as_object).into_iter().flatten();
+        aliases.filter(|(alias, _)| alias.to_lowercase() == wanted).find_map(|(_, name)| name.as_str())
+    });
     if found.is_some() || !wanted.contains('/') {
         return found.map(str::to_string);
     }
@@ -111,5 +115,14 @@ mod tests {
         assert_eq!((name_of(&facts, "Style\\ink.safetensors"), name_of(&facts, "fog.safetensors")), (Some("style/ink"), None));
         assert_eq!(file(&facts, "style/ink"), Some("style/ink.safetensors"));
         assert_eq!(find(&json!({}), "ink"), None);
+    }
+
+    /// [GEN-207] A LoRA is found by the name it was trained under; a file's own name goes first.
+    #[test]
+    fn by_its_alias() {
+        let facts = json!({"loras": ["ink", "fog"], "loraAliases": {"Ink_Train": "ink", "fog": "ink"}});
+        for (said, here) in [("ink_train", Some("ink")), ("fog", Some("fog")), ("other", None)] {
+            assert_eq!(find(&facts, said).as_deref(), here, "{said}");
+        }
     }
 }

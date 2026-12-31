@@ -337,12 +337,12 @@ class PassTest(unittest.TestCase):
         host._for_pass = lambda params: None
         host._settings = lambda *_: {}
         host.family = lambda name: None
-        host._conditioning = lambda *_: ("model", "vae", "positive", "negative")
+        host._conditioning = lambda *_, **__: ("model", "vae", "positive", "negative")
 
         class Mixed(Exception):
             pass
 
-        def mixed(*given):
+        def mixed(*given, **_):
             raise Mixed(given[0], given[4])
 
         host._conditioning = mixed
@@ -369,7 +369,7 @@ class PassTest(unittest.TestCase):
             host.family = lambda name: None
             host._checkpoint_for = lambda name: "one"
 
-            def words(*given):
+            def words(*given, **_):
                 raise Asked(given[3])
 
             host._conditioning = words
@@ -453,8 +453,8 @@ class PassTest(unittest.TestCase):
         host._check_sampling = host._check_mix = lambda *_: None
         host.family = lambda name: family
         host.live = types.SimpleNamespace(box=None)
-        host._conditioning = lambda *_: ("model", "vae", "p", "n")
-        host._regional = lambda model, positive, negative, *_: (model, positive, negative)
+        host._conditioning = lambda *_, **__: ("model", "vae", "p", "n")
+        host._regional = lambda model, positive, negative, *_, **__: (model, positive, negative)
         host._sampling_helpers = lambda: {}
         host._turbo_on = lambda model, *_: model
         host._start_of_finish = lambda *_: "own"
@@ -501,9 +501,9 @@ class PassTest(unittest.TestCase):
         host._check_sampling = host._check_mix = lambda *_: None
         host.family = lambda name: None
         host.live = types.SimpleNamespace(box=None)
-        host._conditioning = lambda *_: ("model", "vae", "p", "n")
+        host._conditioning = lambda *_, **__: ("model", "vae", "p", "n")
         host._mixed = lambda model, mix: model
-        host._regional = lambda model, positive, negative, *_: (model, positive, negative)
+        host._regional = lambda model, positive, negative, *_, **__: (model, positive, negative)
         host._sampling_helpers = lambda: {}
         host._turbo_on = lambda model, *_: model
         host._start_of_finish = lambda *_: "latent"
@@ -631,8 +631,8 @@ class PassTest(unittest.TestCase):
         host._checkpoint_for = lambda name: "one"
         host.family = lambda name: "anima"
         host._mixed = lambda model, mix: model
-        host._conditioning = lambda *_: ("model", "vae", "p", "n")
-        host._regional = lambda model, positive, negative, *_: (model, positive, negative)
+        host._conditioning = lambda *_, **__: ("model", "vae", "p", "n")
+        host._regional = lambda model, positive, negative, *_, **__: (model, positive, negative)
         host._sampling_helpers = lambda: {}
         done = []
         host._like_anima = lambda model, looks, again=False: done.append("on") or model

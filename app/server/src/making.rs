@@ -206,7 +206,7 @@ pub fn answer_from(recipes: &Recipes, library: &Library, body: &Map<String, Valu
     recipe.insert("note".into(), body.get("note").cloned().unwrap_or(Value::Null));
     // The checkpoint by its name here; where that is not certain, as written, which is said when
     // the recipe is used.
-    let wanted = crate::importing::text_or_empty(params.get("model"));
+    let wanted = checkpoint_names::wanted(&crate::importing::text_or_empty(params.get("model")), &crate::importing::text_or_empty(params.get(checkpoint_names::HASH)));
     let models: Vec<String> = here.facts.get("models").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     let meant = checkpoint_names::find(&wanted, &crate::importing::text_or_empty(params.get(checkpoint_names::HASH)), &models, sha_of);
     let certain = meant.alike == 1 && !meant.other;

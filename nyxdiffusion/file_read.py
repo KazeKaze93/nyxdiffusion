@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from PIL import Image
 
 from . import foreign, seeds
-from .library import read_parameters
+from .library import is_parameters, read_parameters
 from .lora_names import LORA_TAG, weight_of
 
 CHUNK = "nyxdiffusion"
@@ -144,7 +144,8 @@ def texts_of(image):
     # type: (Image.Image) -> Tuple[str, str, Dict[str, Any], Optional[Dict[str, Any]]]
     """All the texts of an opened file: the A1111 family's and how it was written (written_text), every
     text by its name, and what another program wrote (nyxdiffusion.foreign), None for none. Where the
-    file has none that is read, the one hidden in its alpha."""
+    file has none that is read, the one hidden in its alpha. A text that is not of that family gives way to
+    a ComfyUI graph that says how the picture was made."""
     info = image.info if isinstance(image.info, dict) else {}
     text, how = written_text(image)
     found = foreign.read(info, text, image.size)
@@ -152,7 +153,22 @@ def texts_of(image):
         info = foreign.hidden(image)
         text, how = str(info.get("parameters") or ""), ""
         found = foreign.read(info, text, image.size)
+    if found is None and text.strip() and not is_parameters(text) and isinstance(info.get("prompt"), str) and _tells(info["prompt"]):
+        return "", "", info, None
     return text, how, info, found
+
+
+def _tells(prompt):
+    # type: (str) -> bool
+    """Whether a ComfyUI graph says how its picture was made."""
+    graph = _graph_of(prompt)
+    if not isinstance(graph, dict):
+        return False
+    try:
+        read = read_graph(graph)
+    except Exception:
+        return False
+    return bool(read.get("words") or read.get("settings"))
 
 
 def names_here(named, sampler, scheduler):
@@ -572,6 +588,9 @@ def read(data):
                 found["comfy"] = {"samplers": 0, "read_from": None, "why": "its graph could not be read"}
         else:
             found["comfy"] = {"samplers": 0, "read_from": None, "why": "its graph could not be read"}
+        beside = info.get("parameters")
+        if isinstance(beside, str) and beside.strip():  # not used: shown
+            found["other"] = list(found["other"]) + [{"key": "parameters", "value": beside}]
     mine = info.get(CHUNK) or info.get(OLD_CHUNK)
     if isinstance(mine, str):
         try:

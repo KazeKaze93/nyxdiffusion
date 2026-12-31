@@ -1498,6 +1498,23 @@ def unquoted(value):
     return value
 
 
+def _is_settings(line):
+    # type: (str) -> bool
+    """Whether a line is the A1111 family's settings: from "Steps" on, or in another order, which that family takes
+    from three keys on. Weights read as keys there too, "(red hat:1.2), (sky:1.1)": two of them must be known ones."""
+    if re.match(r"^\s*Steps: \d", line):
+        return True
+    names = [name for name, _ in PARAM.findall(line)]
+    return not line.startswith("Negative prompt:") and len(names) >= 3 and sum(name in READ or name in ("Size", "Model hash", "Version") for name in names) >= 2
+
+
+def is_parameters(text):
+    # type: (str) -> bool
+    """Whether a text is of the A1111 family: with its settings or its negative prompt."""
+    lines = (text or "").replace("\r", "").strip().split("\n")
+    return any(line.startswith("Negative prompt:") for line in lines) or _is_settings(lines[-1])
+
+
 def read_parameters(text, other=None):
     # type: (str, Optional[List[Dict[str, str]]]) -> Dict[str, Any]
     """What a PNG of the A1111 family says of how it was made, as far as NyxDiffusion uses it:
@@ -1506,7 +1523,7 @@ def read_parameters(text, other=None):
     the last line is added to it in order, {"key", "value"}, a quoted value without its quotes."""
     lines = (text or "").replace("\r", "").strip().split("\n")
     found = {}  # type: Dict[str, Any]
-    if lines and re.match(r"^\s*Steps: \d", lines[-1]):
+    if lines and _is_settings(lines[-1]):
         for name, value in PARAM.findall(lines.pop()):
             value = unquoted(value)
             if name == "Size" and re.match(r"^\d+x\d+$", value):

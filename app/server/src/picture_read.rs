@@ -664,6 +664,12 @@ fn read_text_graph(text: &str, found: &mut Map<String, Value>) -> bool {
     true
 }
 
+/// `file_read._tells`: whether a ComfyUI graph says how its picture was made.
+fn tells(prompt: &str) -> bool {
+    let mut read = Map::new();
+    read_text_graph(prompt, &mut read) && (truthy(read.get("words")) || truthy(read.get("settings")))
+}
+
 /// `params_of_graph`: what a ComfyUI graph says for certain, as `library::read_parameters` gives
 /// it: a key it does not say is not there. The sampler and the schedule by the names `named` has
 /// for them here, else as written; the LoRAs apart, as tags.
@@ -753,6 +759,10 @@ impl Written {
         let (text, how) = written_text(opened, data);
         let size = (opened.rgb.width, opened.rgb.height);
         let other = foreign::read(&|key| opened.texts.get(key).map(Value::from), &text, size);
+        if other.is_none() && !py::strip(&text).is_empty() && !library::is_parameters(&text) && opened.texts.get("prompt").is_some_and(tells) {
+            // Not of that family, beside a graph that says how the picture was made: that is read.
+            return Written::default();
+        }
         if other.is_some() || !py::strip(&text).is_empty() || ["prompt", CHUNK, OLD_CHUNK].iter().any(|key| opened.texts.get(key).is_some()) {
             return Written { text, how, other, hidden: None };
         }
@@ -814,6 +824,10 @@ pub fn read(data: &[u8]) -> Result<Map<String, Value>, &'static str> {
         found.insert("raw".into(), json!(prompt));
         if !read_text_graph(prompt, &mut found) {
             found.insert("comfy".into(), json!({"samplers": 0, "read_from": null, "why": "its graph could not be read"}));
+        }
+        // Not used: shown.
+        if let (Some(beside), Some(Value::Array(other))) = (texts.get("parameters").filter(|text| !py::strip(text).is_empty()), found.get_mut("other")) {
+            other.push(json!({"key": "parameters", "value": beside}));
         }
     }
     let mine = texts.get(CHUNK).filter(|mine| !mine.is_empty()).or_else(|| texts.get(OLD_CHUNK));
@@ -923,9 +937,9 @@ pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Pat
     found.insert("name".into(), json!(name.chars().take(MAX_NAME).collect::<String>()));
     let settings = found["settings"].as_object().cloned().unwrap_or_default();
     let models = listed(here.facts, "models");
-    let wanted = settings.get("model").and_then(Value::as_str).filter(|wanted| !wanted.is_empty());
     let code = checkpoint_names::hash_in(found["other"].as_array().map_or(&[], Vec::as_slice));
-    let meant = wanted.map_or_else(Default::default, |wanted| {
+    let wanted = checkpoint_names::wanted(settings.get("model").and_then(Value::as_str).unwrap_or(""), &code);
+    let meant = Some(wanted.as_str()).filter(|wanted| !wanted.is_empty()).map_or_else(Default::default, |wanted| {
         let meant = checkpoint_names::find(wanted, &code, &models, sha_of);
         // The same name with another ending.
         if meant.name.is_some() { meant } else { checkpoint_names::find(&short(wanted), "", &models, sha_of) }
@@ -933,7 +947,7 @@ pub fn answer_read(data: &[u8], name: &str, here: &Here, folder: &std::path::Pat
     let (sampler, scheduler) = names_here(&|key, name| here_name(here.facts, folder, key, Some(name)), settings.get("sampler"), settings.get("scheduler"));
     let shown_model = match settings.get("model") {
         Some(model) if truthy(Some(model)) => short(&py::py_str(model)),
-        _ => String::new(),
+        _ => wanted.clone(),
     };
     let mut about = json!({"here": meant.name.is_some(), "name": shown_model});
     if meant.alike > 1 {

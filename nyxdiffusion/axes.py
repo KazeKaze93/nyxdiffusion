@@ -127,14 +127,16 @@ def with_lora_weight(text, name, weight):
     # type: (str, str, float) -> str
     """The words with the LoRA `name` at `weight`: its tag's weight changed where the words
     have it (a weight over the steps too; the model's alone where the text encoder has one of its
-    own, lora_names.with_weight), its block weights kept; else the tag added at the end."""
+    own, lora_names.with_weight), its block weights kept; else the tag added at the end. Of a LoRA named
+    twice the other tags go, for their weights would add up."""
     pattern = re.compile(r"<(?:lora|lyco):%s((?::[^:>]*)*)>" % re.escape(name), re.IGNORECASE)
 
     def tag(match):
         return "<lora:%s%s>" % (name, lora_names.with_weight(match.group(1) if match else "", weight))
 
     if pattern.search(text or ""):
-        return pattern.sub(tag, text, count=1)
+        first = pattern.search(text).start()
+        return pattern.sub(lambda match: tag(match) if match.start() == first else "", text)
     return join_words([text or "", tag(None)])
 
 

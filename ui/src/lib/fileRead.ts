@@ -108,10 +108,10 @@ export function readLines(read: FileRead, request: SheetRequest, options: Option
     const all = { ...kept, ...take.sampling }
     if (mine || (now && read.format !== 'nyxdiffusion')) line('sampling', t('Sampling options'), t('sampling options'), mine || t('off'), now, { sampling: Object.keys(all).length ? all : undefined }, mine !== now)
   }
-  if (s.model) {
+  if (s.model || read.host.model.here) {
     const loaded = request.model || options?.model || ''
     const differs = take.model !== undefined && shortModel(take.model) !== shortModel(loaded)
-    line('model', t('Model'), t('model'), read.host.model.name || shortModel(s.model), shortModel(loaded), { model: take.model }, differs)
+    line('model', t('Model'), t('model'), read.host.model.name || shortModel(s.model ?? ''), shortModel(loaded), { model: take.model }, differs)
   }
   if (s.hires) {
     const mine = read.take_finish

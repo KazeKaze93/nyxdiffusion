@@ -3504,7 +3504,8 @@ class Works(object):
     def _checkpoint_of(self, params):
         # type: (Dict[str, Any]) -> checkpoint_names.Found
         """The checkpoint a picture names, by its name and the hash A1111 wrote beside it."""
-        return checkpoint_names.find(str(params.get("model") or ""), str(params.get(checkpoint_names.HASH) or ""), self.host.models(), self._checkpoint_shas())
+        return checkpoint_names.find(checkpoint_names.wanted(str(params.get("model") or ""), str(params.get(checkpoint_names.HASH) or "")),
+                                     str(params.get(checkpoint_names.HASH) or ""), self.host.models(), self._checkpoint_shas())
 
     def _checkpoint_shas(self):
         # type: () -> Callable[[str], str]
@@ -3781,7 +3782,7 @@ class Works(object):
             if options:
                 found["sampling"] = options
         if other:
-            if found.get("model") and checkpoint_names.hash_in(other):
+            if checkpoint_names.hash_in(other):
                 found[checkpoint_names.HASH] = checkpoint_names.hash_in(other)
         if other_program is None and not text.strip() and isinstance(prompt, str):  # ComfyUI's graph
             found, tags = file_read.params_of_graph(prompt, self._here_name, MAX_TEXT)
@@ -3833,7 +3834,7 @@ class Works(object):
     def _here_lora(self, name):
         # type: (str) -> Optional[str]
         """This host's name of the LoRA a tag names, None when it is not here."""
-        return lora_names.find(name, self.host.loras(), self.host.lora_files())
+        return lora_names.find(name, self.host.loras(), self.host.lora_files(), self.host.lora_aliases())
 
     def _here_name(self, key, wanted):
         # type: (str, Any) -> Optional[str]
@@ -3877,7 +3878,7 @@ class Works(object):
             """A model by its file, without the ending: the A1111 family's text writes none."""
             return re.sub(r"\.(safetensors|ckpt|pt|pth|sft|gguf)$", "", recipes.model_file(name), flags=re.IGNORECASE)
         models = self.host.models()
-        wanted = settings.get("model")
+        wanted = checkpoint_names.wanted(settings.get("model") or "", checkpoint_names.hash_in(found["other"]))
         meant = checkpoint_names.Found(None, 0, False)
         if isinstance(wanted, str) and wanted:
             meant = checkpoint_names.find(wanted, checkpoint_names.hash_in(found["other"]), models, self._checkpoint_shas())
@@ -3885,7 +3886,7 @@ class Works(object):
                 meant = checkpoint_names.find(short(wanted), "", models, self._checkpoint_shas())
         match = meant.name
         sampler, scheduler = file_read.names_here(self._here_name, settings.get("sampler"), settings.get("scheduler"))
-        about = {"here": match is not None, "name": short(wanted) if wanted else ""}  # type: Dict[str, Any]
+        about = {"here": match is not None, "name": short(settings["model"]) if settings.get("model") else wanted}  # type: Dict[str, Any]
         if meant.alike > 1:
             about["alike"] = meant.alike
         if meant.other:
@@ -4070,7 +4071,7 @@ class Works(object):
     def _video_loras(self, request):
         # type: (Dict[str, Any]) -> str
         """What stops a film with the LoRAs of its prompt, before the job waits for its turn; ""."""
-        return video.lora_problem(request["prompt"], self.host.loras(), self.host.lora_files())
+        return video.lora_problem(request["prompt"], self.host.loras(), self.host.lora_files(), self.host.lora_aliases())
 
     def _video_lacks(self, request):
         # type: (Dict[str, Any]) -> str

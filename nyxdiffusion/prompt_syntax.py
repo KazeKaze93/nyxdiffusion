@@ -76,7 +76,11 @@ from . import ideogram
 NEGPIP_KEY = "nyxdiffusion_negpip"         # the tokens of the negative-weight tags, (1, n, C)
 STEPS_KEY = "nyxdiffusion_steps"            # (start, stop): shares of the steps, stop not included
 FULL_SIGMAS_KEY = "nyxdiffusion_full_sigmas"  # transformer_options: the whole schedule a part runs on
-LAST_TEXT_KEY = "nyxdiffusion_last_text"      # transformer_options: a finish, on the last texts
+CALLS_KEY = "nyxdiffusion_calls"              # transformer_options: how often the sampler asks the model in a step, where not once
+CALLED_KEY = "nyxdiffusion_called"            # transformer_options: the calls of the run so far
+# The samplers of the A1111 family that ask the model twice in each step ("second_order" there). It counts the
+# steps of a prompt by those calls, so [a:b:10] of 20 steps changes at the fifth, and [a|b] within each step.
+TWO_CALLS = ("heun", "dpm_2", "dpm_2_ancestral", "dpmpp_2s_ancestral", "dpmpp_sde", "dpmpp_sde_gpu", "restart")
 VALUES_KEY = "nyxdiffusion_negpip_values"     # language-model encoders: each text token's factor
 VALUES_COND = "c_nyxdiffusion_negpip_values"  # the same, as the model's conditioning
 AND_KEY = "nyxdiffusion_and"                  # (which part of an AND, its weight)
@@ -277,14 +281,23 @@ def _render(parts, step, whens):
     return "".join(out)
 
 
-def schedule(prompt, steps):
-    # type: (str, int) -> List[Tuple[int, str]]
+def calls_of(sampler):
+    # type: (Any) -> int
+    """How many steps of a prompt's schedule one step of the sampler is."""
+    return 2 if sampler in TWO_CALLS else 1
+
+
+def schedule(prompt, steps, hires=None):
+    # type: (str, int, Optional[int]) -> List[Tuple[int, str]]
     """[(end_at_step, text)] as the A1111 family's get_learned_conditioning_prompt_schedules
     gives it: a text is used while the step (counted from 0) is at most its end_at_step and
-    above the one before's. A prompt the grammar does not take is one text."""
+    above the one before's. A prompt the grammar does not take is one text. hires: the steps of
+    the second pass of Hires fix, when the schedule is that pass's: a share counts from 1.0 on
+    there ([a:b:1.5] changes half-way), a step from the first pass's `steps` on."""
     if _PREFIX.search(prompt):
-        return [(end, _freed(text)) for end, text in schedule(_held(prompt), steps)]
-    steps = max(1, int(steps))
+        return [(end, _freed(text)) for end, text in schedule(_held(prompt), steps, hires)]
+    before = 0 if hires is None else int(steps)
+    steps = max(1, int(steps if hires is None else hires))
     try:
         parts, end = _sequence(prompt, 0, True)
     except _Unparsed:
@@ -298,7 +311,7 @@ def schedule(prompt, steps):
     for part in found:
         if part[0] == "scheduled":
             value = float(part[3])
-            value = value * steps if "." in part[3] else value
+            value = (value - (0.0 if hires is None else 1.0)) * steps if "." in part[3] else value - before
             when = min(steps, int(value))
             whens[id(part)] = when
             if when >= 1:
@@ -308,14 +321,15 @@ def schedule(prompt, steps):
     return [(end_at, _render(parts, end_at, whens)) for end_at in sorted(ends)]
 
 
-def ranges(prompt, steps):
-    # type: (str, int) -> List[Tuple[str, float, float]]
+def ranges(prompt, steps, hires=None):
+    # type: (str, int, Optional[int]) -> List[Tuple[str, float, float]]
     """(text, start, stop) for each text of the schedule, start and stop shares of the steps
-    (stop not included). The same text in a row is one range."""
-    steps = max(1, int(steps))
+    (stop not included). The same text in a row is one range. hires: as schedule()'s."""
+    texts = schedule(prompt, steps, hires)
+    steps = max(1, int(steps if hires is None else hires))
     made = []  # type: List[Tuple[str, float, float]]
     before = -1
-    for end_at, text in schedule(prompt, steps):
+    for end_at, text in texts:
         start, stop = before + 1, min(steps, end_at + 1)
         before = end_at
         if stop <= start:
@@ -831,37 +845,38 @@ def _plain(text):
     return re.sub(BREAK, " ", text).strip()
 
 
-def encode(clip, text, steps, cutoff=None, composed=False, said=None):
-    # type: (Any, str, int, Optional[Dict[str, Any]], bool, Optional[List[str]]) -> List[Any]
+def encode(clip, text, steps, cutoff=None, composed=False, said=None, hires=None):
+    # type: (Any, str, int, Optional[Dict[str, Any]], bool, Optional[List[str]], Optional[int]) -> List[Any]
     """The conditioning of `text`: one entry per text of its schedule, marked with its share
     of the steps when there is more than one. cutoff: Cutoff's settings ("weight", "strong")
     when it is on; it works on CLIP models only. composed: AND parts the words, which the
     sampling puts together (with_steps); for the prompt alone, as in AUTOMATIC1111. said: gets
-    what of the words was left out or read otherwise than the A1111 family does, in sentences."""
+    what of the words was left out or read otherwise than the A1111 family does, in sentences.
+    hires: as schedule()'s."""
     parts = _clip_parts(clip)
     if parts is not None:
         parts = _Encoders(parts)
         if composed and has_and(text):
             made = []
             for number, (one, weight) in enumerate(subprompts(text)):
-                for tensor, extra in encode(clip, one, steps, cutoff, said=said):
+                for tensor, extra in encode(clip, one, steps, cutoff, said=said, hires=hires):
                     made.append([tensor, dict(extra, **{AND_KEY: (number, weight)})])
             return made
-        made = _encoded(clip, parts, _held(text), steps, cutoff)
+        made = _encoded(clip, parts, _held(text), steps, cutoff, hires)
         if said is not None:
             said += ["The embedding %s is not here or was made for another kind of model: it was left out." % name for name in dict.fromkeys(parts.missed)]
         return made
     if said is not None and not ideogram.is_caption(text):
         said += (["This model reads AND as a word: it does not part the prompt."] if composed and has_and(text) else []) \
             + (["This model does not read a prompt in chunks: BREAK was left out."] if re.search(r"\bBREAK\b", text or "") else [])
-    return _encoded(clip, None, text, steps, None)
+    return _encoded(clip, None, text, steps, None, hires)
 
 
-def _encoded(clip, parts, text, steps, cutoff):
-    # type: (Any, Any, str, int, Optional[Dict[str, Any]]) -> List[Any]
+def _encoded(clip, parts, text, steps, cutoff, hires=None):
+    # type: (Any, Any, str, int, Optional[Dict[str, Any]], Optional[int]) -> List[Any]
     """encode() of one prompt; parts: _Encoders of a CLIP model, None for any other."""
     # A prompt that is a JSON object (Ideogram 4, FLUX.2) goes in as it is: its brackets are not this syntax.
-    spans = [(text.strip(), 0.0, 1.0)] if parts is None and ideogram.is_caption(text) else ranges(text or "", steps)
+    spans = [(text.strip(), 0.0, 1.0)] if parts is None and ideogram.is_caption(text) else ranges(text or "", steps, hires)
     llm = _llm_kind(clip) if parts is None else None
     targets = [negative_targets(one) if parts is not None or llm == "zimage" else [] for one, _, _ in spans]
     if parts is not None or llm == "zimage":
@@ -880,7 +895,7 @@ def _encoded(clip, parts, text, steps, cutoff):
         # The A1111 family encodes all the texts of a schedule (repeats too) as one batch,
         # and its emphasis takes the mean over the batch, a shorter text's missing chunks
         # standing in as empty ones: first the sums of each, then each scaled with them.
-        batch = [one for _, one in schedule(text, steps)]
+        batch = [one for _, one in schedule(text, steps, hires)]
         unique = list(dict.fromkeys(texts))
         sums = {}
         for one in set(batch) | set(unique):
@@ -1137,13 +1152,11 @@ def _boundary(sigmas, step):
     return (float(sigmas[step - 1]) + float(sigmas[step])) / 2.0
 
 
-def levels(start, stop, sigmas, last=False):
-    # type: (float, float, Sequence[float], bool) -> Optional[Tuple[Optional[float], Optional[float]]]
+def levels(start, stop, sigmas):
+    # type: (float, float, Sequence[float]) -> Optional[Tuple[Optional[float], Optional[float]]]
     """(timestep_start, timestep_end) for a text over [start, stop) of the steps of the whole
     schedule `sigmas`: noise levels, so they hold in a part of it too; None when the text is
-    not used in the run at all. `last`: a finish, which takes the last text only."""
-    if last:
-        return (None, None) if stop >= 1.0 else None
+    not used in the run at all."""
     steps = len(sigmas) - 1
     first, end = int(round(start * steps)), int(round(stop * steps))
     if end <= first:
@@ -1158,7 +1171,7 @@ def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs)
     guider = executor.class_obj
     options = (guider.model_options or {}).get("transformer_options", {})
     full = options.get(FULL_SIGMAS_KEY)
-    last = bool(options.get(LAST_TEXT_KEY))
+    calls = int(options.get(CALLS_KEY) or 1)
     whole = [float(one) for one in (full if full is not None else sigmas)]
     negpip = bool(options.get(NEGPIP_KEY))
     for kind, conds in list(guider.conds.items()):
@@ -1168,11 +1181,11 @@ def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs)
                 cond = _side_by_side(cond)
             if AND_KEY in cond and cond[AND_KEY][1]:
                 cond = dict(cond, strength=cond.get("strength", 1.0) * abs(cond[AND_KEY][1]))
-            if STEPS_KEY not in cond:
+            if STEPS_KEY not in cond or calls > 1:
                 kept.append(cond)
                 continue
             start, stop = cond[STEPS_KEY]
-            found = levels(start, stop, whole, last)
+            found = levels(start, stop, whole)
             if found is None:
                 continue
             cond = dict(cond)
@@ -1196,12 +1209,39 @@ def place_steps(executor, noise, latent_image, sampler, sigmas, *args, **kwargs)
                 cond["timestep_end"] = until
             kept.append(cond)
         guider.conds[kind] = kept
+    if calls > 1:
+        options[CALLED_KEY] = {"sigmas": whole}
     return executor(noise, latent_image, sampler, sigmas, *args, **kwargs)
 
 
-def with_steps(model, positive, negative, full_sigmas=None, last=False):
+def _by_calls(executor, x, timestep, *args, **kwargs):
+    """ComfyUI's PREDICT_NOISE wrapper, for a sampler that asks the model twice in a step: of the
+    marked conditionings those of this call alone. The first call of a run tells by its noise
+    level which step it is, so a run in parts goes on where it was."""
+    guider = executor.class_obj
+    options = guider.model_options["transformer_options"]
+    run = options.get(CALLED_KEY)
+    if not run:
+        return executor(x, timestep, *args, **kwargs)
+    steps = len(run["sigmas"]) - 1
+    total = steps * int(options[CALLS_KEY])
+    if "next" not in run:
+        now = float(timestep.max()) if hasattr(timestep, "max") else float(timestep)
+        run["next"] = min(range(steps), key=lambda step: abs(run["sigmas"][step] - now)) * int(options[CALLS_KEY])
+    call = min(run["next"], total - 1)
+    run["next"] += 1
+    whole = guider.conds
+    guider.conds = dict((kind, [cond for cond in conds if STEPS_KEY not in cond or round(cond[STEPS_KEY][0] * total) <= call < round(cond[STEPS_KEY][1] * total)])
+                        for kind, conds in whole.items())
+    try:
+        return executor(x, timestep, *args, **kwargs)
+    finally:
+        guider.conds = whole
+
+
+def with_steps(model, positive, negative, full_sigmas=None, calls=1):
     """`model`, or a clone that places the marked conditionings' steps and puts NegPiP on
-    when the words have either."""
+    when the words have either. calls: how often the sampler asks the model in a step (calls_of)."""
     negpip = has_negpip(positive) or has_negpip(negative)
     values = has_values(positive) or has_values(negative)
     parts = dict(one[1][AND_KEY] for one in positive or [] if AND_KEY in one[1])
@@ -1229,6 +1269,7 @@ def with_steps(model, positive, negative, full_sigmas=None, last=False):
             model.model_options["disable_cfg1_optimization"] = True  # at CFG 1 too it goes from the negative
     if full_sigmas is not None:
         options[FULL_SIGMAS_KEY] = [float(one) for one in full_sigmas]
-    if last:
-        options[LAST_TEXT_KEY] = True
+    if calls > 1 and (has_steps(positive) or has_steps(negative)):
+        options[CALLS_KEY] = int(calls)
+        model.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.PREDICT_NOISE, "nyxdiffusion_prompt_calls", _by_calls)
     return model

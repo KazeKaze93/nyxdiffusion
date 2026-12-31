@@ -521,7 +521,15 @@ def a1111(params, other):
         # Where the noise was drawn is written only when it is not the card.
         params["noise"] = {"source": source, "ensd": ensd or 0}
         used.update(("RNG", "ENSD"))
+    # Automatic is written where the sampler has no schedule of its own, and before 1.9 nothing was: even steps
+    # of time, which is Normal here, and DDIM's own for DDIM.
+    sampler = str(params.get("sampler") or "")
+    if params.get("scheduler") == "Automatic" or (not params.get("scheduler") and re.match(r"^v1\.[0-8](\.|-|$)", version)
+                                                  and sampler and not sampler.endswith((" Karras", " Exponential"))):
+        params["scheduler"] = "DDIM" if sampler.startswith("DDIM") else "Normal"
     options = {}  # type: Dict[str, Any]
+    if sampler.startswith("DPM++ 3M SDE") and A1111_VERSION.match(version):
+        options["discardsigma"] = True  # it does that for this sampler unasked and unsaid
     if line.get("Discard penultimate sigma") == "True":
         options["discardsigma"] = True
         used.add("Discard penultimate sigma")

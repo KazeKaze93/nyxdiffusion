@@ -84,6 +84,14 @@ def hidden(text, size=(120, 90), broken=0):
     return buffer.getvalue()
 
 
+COMFY = json.dumps({
+    "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "harbour_xl.safetensors"}},
+    "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "a harbour at dawn", "clip": ["1", 1]}}, "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry", "clip": ["1", 1]}},
+    "4": {"class_type": "EmptyLatentImage", "inputs": {"width": 512, "height": 768, "batch_size": 1}},
+    "5": {"class_type": "KSampler", "inputs": {"seed": 7, "steps": 20, "cfg": 6.5, "sampler_name": "euler", "scheduler": "karras", "denoise": 1.0, "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0]}},
+    "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}}, "7": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "filename_prefix": "x"}}})
+TURNED = "a harbour at dawn\nNegative prompt: blurry\nSampler: Euler a, Schedule type: Karras, Steps: 20, CFG scale: 6.5, Seed: 7, Size: 512x768"
+
 WORDS = [  # NovelAI's or InvokeAI's own signs, whole, broken and nested
     "{{{a}}} b, [c], 1.5::d::, {e}:: f (g)", "-1::snow::, a", "{open", "3::a 2::b:: c", "a::b", "20::", "}{", "{" * 80 + "x" + "}" * 80, "1.2.3::a::", "0.5::{a::b}", "лодки {море}", "\\(a\\) {b}",
     "a cat++ on (red mat)1.3, (group), dog-", "a-b c--, (a (b)++ c)1.2", "x (open", "a) b", '("a","b").and()', "(a).blend(1, 2)", "<my-emb>, (x)", "<a b> <c:d>", "well-known (thing)+", "C++ code",
@@ -122,6 +130,14 @@ def files():
         ("a1111 hidden", hidden(a1111("RNG: CPU")), "a1111"), ("hidden text broken", hidden(a1111(), broken=60), None), ("too small", png(mode="RGBA", size=(8, 8)), "none"),
         ("not NovelAI's", png({"Comment": novelai()["Comment"]}), "none"), ("NovelAI without a comment", png({"Software": "NovelAI", "Comment": "x"}), "none"),
         ("a list", png({"parameters": "[1]"}), "a1111"), ("another object", png({"parameters": '{"a": 1}'}), "a1111"), ("swarm cut", png({"parameters": swarm()[:200]}), "a1111"),
+        ("another order", png({"parameters": TURNED}), "a1111"), ("weights on the last line", png({"parameters": "a harbour\n(red hat:1.2), (blue sky:1.1), (old town:1.3)"}), "a1111"),
+        ("keys in the negative", png({"parameters": "a harbour\nNegative prompt: Seed: 5, Steps: 3, Size: 4"}), "a1111"),
+        ("a hash and no name", png({"parameters": a1111().replace(", Model: harbour_xl", "")}), "a1111"),
+        ("junk beside a graph", png({"parameters": "junk", "prompt": COMFY}), "comfyui"), ("words beside a graph that says nothing", png({"parameters": "a harbour", "prompt": '{"1": {"class_type": "Note", "inputs": {}}}'}), "a1111"),
+        ("automatic", png({"parameters": a1111().replace("Karras", "Automatic")}), "a1111"), ("automatic DDIM", png({"parameters": a1111().replace("Karras", "Automatic").replace("Euler a", "DDIM")}), "a1111"),
+        ("before 1.9", png({"parameters": a1111("", "v1.8.0").replace("Schedule type: Karras, ", "")}), "a1111"), ("before 1.9, Karras", png({"parameters": a1111("", "v1.8.0").replace("Schedule type: Karras, ", "").replace("Euler a", "DPM++ 2M Karras")}), "a1111"),
+        ("3M SDE", png({"parameters": a1111().replace("Euler a", "DPM++ 3M SDE")}), "a1111"),
+        ("junk beside no graph", png({"parameters": "junk", "prompt": "x"}), "a1111"), ("a line beside a graph", png({"parameters": a1111(), "prompt": COMFY}), "a1111"),
     ]
     lines = {
         "plain": "", "cpu": "RNG: CPU", "nv, ensd": "RNG: NV, ENSD: 31337", "another rng": "RNG: TPU", "variation": "Variation seed: 99, Variation seed strength: 0.2", "variation of nothing": "Variation seed: 99, Variation seed strength: 0",

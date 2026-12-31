@@ -66,15 +66,15 @@ class Words(object):
         tensor = torch.full((1, len(text), WIDTH[self.kind]), float(ord(text[0]) - 96)) if text else torch.zeros(1, 1, WIDTH[self.kind])
         return [[tensor, {}]]
 
-def encode(clip, text, steps, cutoff=None, **_):
-    made, spans = [], prompt_syntax.ranges(text, steps)
+def encode(clip, text, steps, cutoff=None, hires=None, **_):
+    made, spans = [], prompt_syntax.ranges(text, steps, hires)
     for one, start, stop in spans:
         for tensor, extra in clip.encode(one):
             made.append([tensor, dict(extra, **({prompt_syntax.STEPS_KEY: (start, stop)} if len(spans) > 1 else {}))])
     return made
 
 # Which words the picture's attention sees at each step, at the far left and at the far right.
-def seen(kind, base, negative, prompts, last=False):
+def seen(kind, base, negative, prompts, hires=None):
     model, clip = tiny(kind), Words(kind)
     given = {"layout": "bands", "across": True, "ratios": [1, 1], "prompts": prompts, "negatives": ["", ""], "strength": 0.0, "bound": 0.0, "until": 1.0}
     size = 256
@@ -86,7 +86,7 @@ def seen(kind, base, negative, prompts, last=False):
     channels, down = {"sdxl": (4, 8), "anima": (16, 8), "zimage": (16, 8), "flux2klein": (128, 16)}[kind]
     latent = torch.zeros(*((1, channels, 1) if kind == "anima" else (1, channels)), size // down, size // down)
     with mock.patch.object(prompt_syntax, "encode", encode):
-        out = me._regional(model, encode(clip, base, STEPS), encode(clip, negative, STEPS), {"regions": given, "steps": STEPS, "prompt": base}, size, size)
+        out = me._regional(model, encode(clip, base, STEPS, hires=hires), encode(clip, negative, STEPS, hires=hires), {"regions": given, "steps": STEPS, "prompt": base}, size, size, hires=hires)
     patched, positive, negative = out
     import torch.nn.functional as F
     # The words are read where they enter the model, before any projection of it.
@@ -138,7 +138,7 @@ def seen(kind, base, negative, prompts, last=False):
                 note(mask[:, :, -picture:, :text], context)
             return inner(q, k, v, heads, mask=mask, **kw)
         patches = [mock.patch.object(attention, "attention_pytorch", product)]
-    ready = prompt_syntax.with_steps(patched, positive, negative, last=last)
+    ready = prompt_syntax.with_steps(patched, positive, negative)
     noise = comfy.sample.prepare_noise(latent, 5)
     for one in patches:
         one.start()
@@ -158,7 +158,7 @@ for kind in ("sdxl", "anima", "zimage", "flux2klein"):
                         ("region", ("aa", "n", ["[ll:kkkk:2]", "rrr"])),
                         ("both", ("[aa:bbb:0.25]", "n", ["[ll:kkkk:0.5]", "rrr"]))):
         print("==", kind, name, seen(kind, *words))
-    print("==", kind, "last", seen(kind, "[aa:bbb:0.5]", "n", ["[ll:kkkk:2]", "rrr"], last=True))
+    print("==", kind, "hires", seen(kind, "[aa:bbb:0.5]", "n", ["[ll:kkkk:1.5]", "rrr"], hires=STEPS))
 """
 
 # For each of the four steps: the first letters of the words the picture sees at its left edge and
@@ -172,7 +172,7 @@ WANTED = [
     ("negative", "al,ar;n | al,ar;n | al,ar;n | al,ar;m"),
     ("region", "al,ar;n | al,ar;n | al,ar;n | ak,ar;n"),
     ("both", "al,ar;n | al,ar;n | bl,br;n | bk,br;n"),
-    ("last", "bk,br;n | bk,br;n | bk,br;n | bk,br;n"),
+    ("hires", "bl,br;n | bl,br;n | bl,br;n | bk,br;n"),
 ]
 
 

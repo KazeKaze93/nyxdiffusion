@@ -684,7 +684,19 @@ pub fn a1111(params: &mut Map<String, Value>, other: &mut Vec<Value>) -> Option<
             params.insert("noise".into(), json!({"source": source, "ensd": ensd.unwrap_or(json!(0))}));
             used.extend(["RNG", "ENSD"]);
         }
+        // Automatic is written where the sampler has no schedule of its own, and before 1.9 nothing was: even steps
+        // of time, which is Normal here, and DDIM's own for DDIM.
+        let sampler = params.get("sampler").and_then(Value::as_str).unwrap_or("").to_string();
+        let unsaid = !crate::library::truthy(params.get("scheduler"));
+        if params.get("scheduler").is_some_and(|schedule| schedule == "Automatic")
+            || (unsaid && pattern!(r"^v1\.[0-8](\.|-|$)").is_match(&version) && !sampler.is_empty() && !sampler.ends_with(" Karras") && !sampler.ends_with(" Exponential"))
+        {
+            params.insert("scheduler".into(), json!(if sampler.starts_with("DDIM") { "DDIM" } else { "Normal" }));
+        }
         let mut options = Map::new();
+        if sampler.starts_with("DPM++ 3M SDE") && pattern!(r"^([fv][0-9]+\.[0-9]|neo)").is_match(&version) {
+            options.insert("discardsigma".into(), json!(true)); // it does that for this sampler unasked and unsaid
+        }
         if line("Discard penultimate sigma").as_deref() == Some("True") {
             options.insert("discardsigma".into(), json!(true));
             used.push("Discard penultimate sigma");

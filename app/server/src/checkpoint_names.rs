@@ -92,6 +92,12 @@ pub fn with_hash(name: &str, code: &str) -> String {
     if code.is_empty() || written().is_match(name) { name.to_string() } else { format!("{name} [{code}]") }
 }
 
+/// The name to look for: the one written, else the hash alone as `find` takes it. Older versions' eight signs tell nothing.
+pub fn wanted(name: &str, code: &str) -> String {
+    let code = code.trim().to_lowercase();
+    if name.is_empty() && (10..=64).contains(&code.len()) && code.bytes().all(|byte| byte.is_ascii_hexdigit()) { format!("[{code}]") } else { name.to_string() }
+}
+
 /// What A1111 wrote as "Model hash", of the keys `read_parameters` does not use.
 pub fn hash_in(other: &[Value]) -> String {
     let found = other.iter().find(|one| one["key"] == "Model hash").and_then(|one| one["value"].as_str());
@@ -127,6 +133,10 @@ mod tests {
         assert_eq!(find("two.safetensors", "", &models, &none), Found::default());
         assert_eq!(find("gone", "", &models, &none), Found::default());
         assert_eq!(find("", "0123456789", &models, &sha), Found::default());
+        // No name, the hash alone.
+        assert_eq!(find(&wanted("", "0123456789"), "", &models, &sha), is("b\\nyx.safetensors", 1, false));
+        assert_eq!(find(&wanted("", "aaaaaaaaaa"), "", &models, &sha), Found::default());
+        assert_eq!((wanted("", "01234567"), wanted("nyx", "0123456789")), (String::new(), "nyx".to_string()));
         // Two of one name: by the folder, by the hash, else the first with the number of them.
         assert_eq!(find("b/nyx.safetensors", "", &models, &none), is("b\\nyx.safetensors", 1, false));
         assert_eq!(find("nyx", "0123456789", &models, &sha), is("b\\nyx.safetensors", 1, false));

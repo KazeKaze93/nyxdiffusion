@@ -398,26 +398,28 @@ def lora_halves(names, files=None):
     return found
 
 
-def lora_places(tags, names, files=None, pair=False):
-    # type: (Iterable[Tuple[str, float]], Iterable[str], Optional[Mapping[str, str]], bool) -> List[Dict[str, Any]]
+def lora_places(tags, names, files=None, pair=False, aliases=None):
+    # type: (Iterable[Tuple[str, float]], Iterable[str], Optional[Mapping[str, str]], bool, Optional[Mapping[str, str]]) -> List[Dict[str, Any]]
     """Where the LoRAs of a film's words go: [{"name", "weight", "on"}] in the order of the tags, "on"
     the name of the LoRA for each file of the model, None for a file it does not touch. On a model of
     two files (`pair`) one of a pair brings the other half with it, at the same weight, unless the
     words name that one too; one whose other half is not here goes on its own half alone; one that
-    does not say a half goes on both. A name that is not here has "on": []."""
+    does not say a half goes on both. One named twice has its weights added up. A name that is not here has
+    "on": []. aliases: lora_names.Aliases."""
     names, files = list(names), files or {}
     halves = lora_halves(names, files) if pair else {}
-    called = [(lora_names.find(name, names, files), name, weight) for name, weight in tags]
+    called = [(lora_names.find(name, names, files, aliases), name, weight) for name, weight in tags]
     asked = set(name for name, _written, _weight in called if name)
-    places, seen = [], set()  # type: List[Dict[str, Any]], set
+    places, seen = [], {}  # type: List[Dict[str, Any]], Dict[str, Dict[str, Any]]
     for name, written, weight in called:
-        if name in seen:  # the same file under another way of writing it
+        if name in seen:
+            seen[name]["weight"] = round(float(seen[name]["weight"]) + float(weight), 4)
             continue
         place = {"name": name or written, "weight": weight, "on": []}  # type: Dict[str, Any]
         places.append(place)
         if name is None:
             continue
-        seen.add(name)
+        seen[name] = place
         half = halves.get(name)
         if half:
             other = half.get("other")
@@ -451,15 +453,15 @@ def loras_told(places, layers=None):
     return told
 
 
-def lora_problem(prompt, names, files=None):
-    # type: (str, Iterable[str], Optional[Mapping[str, str]]) -> str
+def lora_problem(prompt, names, files=None, aliases=None):
+    # type: (str, Iterable[str], Optional[Mapping[str, str]], Optional[Mapping[str, str]]) -> str
     """Why no film can be made with the LoRAs of a prompt, for the page; "" for nothing: one that is
     not here, a weight that changes over the steps or by block, a weight that is no number."""
     names = list(names)
     for tag in lora_names.LORA_TAG.finditer(prompt or ""):
         name, told = tag.group(1).strip(), lora_names.said(tag.group(2))
         weight = told.unet  # a film's LoRAs are put on the model alone
-        if lora_names.find(name, names, files or {}) is None:
+        if lora_names.find(name, names, files or {}, aliases) is None:
             return "The LoRA %s is not here: put it in the loras folder, or take it out of the prompt." % name
         if "@" in weight + told.te:
             return "The weight of the LoRA %s changes over the steps: a video takes one weight for the whole of it." % name

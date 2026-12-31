@@ -30,7 +30,7 @@ pub(crate) mod safety;
 mod speed;
 pub use patching::Patch;
 pub use deleting::clear_aside;
-pub use adding::{can_remake, beside_ending, Beside, chunk_of, describe, read_parameters, read_parameters_with_other, token, unquoted, CardOf, Keep, Made, CHUNK, THUMB_SIDE};
+pub use adding::{can_remake, beside_ending, Beside, chunk_of, describe, is_parameters, read_parameters, read_parameters_with_other, token, unquoted, CardOf, Keep, Made, CHUNK, THUMB_SIDE};
 
 pub const KEEP_SHEETS: usize = 12;
 pub const STATIONS: [&str; 4] = ["pick", "fix", "letter", "done"];

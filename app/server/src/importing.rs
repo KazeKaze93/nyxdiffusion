@@ -151,7 +151,7 @@ pub fn said(written: Written, prompt: Option<&str>, (width, height): (u32, u32),
         _ => Map::new(),
     };
     let code = checkpoint_names::hash_in(&other);
-    if library::truthy(found.get("model")) && !code.is_empty() {
+    if !code.is_empty() {
         found.insert(checkpoint_names::HASH.into(), json!(code));
     }
     // The sampler and the schedule by this host's names; one it does not have stays as written.
