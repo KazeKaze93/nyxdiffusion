@@ -5145,7 +5145,7 @@ class ComfyHost(Host):
 
     _captions = {}  # type: Dict[Tuple[str, str], str]  # (model, words): the caption written of them
 
-    _spot = None  # type: Any  # (the piece of a picture, the box of the spot in it) that the words of a masked pass are for
+    _spot = None  # type: Any  # (the piece of a picture, the box of the spot in it, whether it is a whole side) that the words of a masked pass are for
 
     _as_written = False  # the request's "asWritten": no caption is written of the prompt (_for_pass)
 
@@ -5166,7 +5166,7 @@ class ComfyHost(Host):
         if any(len(prompt_syntax.ranges(text, steps)) > 1 for text in [prompt] + list(given["prompts"]) if not ideogram.is_caption(text)):
             raise RuntimeError("Words that change over the steps do not go together with regions on Ideogram 4: remove one of the two.")
         words = prompt if ideogram.is_caption(prompt) else ideogram.bare(prompt_syntax._plain(prompt))
-        places = ideogram.boxes(regions.hard_masks(given, max(1, width // 8), max(1, height // 8)))
+        places = ideogram.boxes(regions.hard_masks(given, max(1, width // 8), max(1, height // 8)), self.family(name))
         caption = None if self._as_written else self.caption_of(name, prompt)
         return ideogram.with_regions(words, caption, [ideogram.bare(prompt_syntax._plain(text)) for text in given["prompts"]], places)
 
@@ -5184,7 +5184,8 @@ class ComfyHost(Host):
             made = ideogram.write_change(clip, ideogram.bare(prompt_syntax._plain(words)), [edit_pixels(one, one.width, one.height) for one in pictures])
             return " ".join([made or words] + re.findall(r"<[^<>]+>", prompt))
         if self._spot is not None:  # a spot in a picture: its own each time, not kept
-            made = ideogram.write_caption(clip, ideogram.bare(prompt_syntax._plain(words)), self._spot)
+            plain = ideogram.bare(prompt_syntax._plain(words))
+            made = ideogram.of_place(plain) if self._spot[2] and self.family(name) == ideogram.NEXT else ideogram.write_caption(clip, plain, self._spot[:2])
             tags = " ".join(re.findall(r"<[^<>]+>", prompt))
             return " ".join(one for one in (made or words, tags) if one)
         if (name, words) not in self._captions:
@@ -5871,7 +5872,8 @@ class ComfyHost(Host):
         if self.family(self._checkpoint_for(checkpoint)) in ideogram.CAPTIONED and strength >= ideogram.SPOT_FROM and (mask > 127).any():
             rows, columns = np.nonzero(mask > 127)
             sides = (rows.min() / mask.shape[0], columns.min() / mask.shape[1], (rows.max() + 1) / mask.shape[0], (columns.max() + 1) / mask.shape[1])
-            self._spot = (torch.from_numpy(piece[:, :, :3].astype(np.float32) / 255.0)[None], [int(1000 * side) for side in sides])
+            self._spot = (torch.from_numpy(piece[:, :, :3].astype(np.float32) / 255.0)[None], [int(1000 * side) for side in sides],
+                          any(bool((side > 127).all()) for side in (mask[0], mask[-1], mask[:, 0], mask[:, -1])))
         try:
             model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
         finally:

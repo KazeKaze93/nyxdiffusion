@@ -172,10 +172,12 @@ MARGIN = 0.03
 REACH = 0.12
 
 
-def boxes(shapes):
-    # type: (Any) -> List[List[int]]
+def boxes(shapes, family=FAMILY):
+    # type: (Any, str) -> List[List[int]]
     """The box of each region, as captions give one: top, left, bottom, right in thousandths of the frame. `shapes`:
-    a tensor (regions, height, width), true where the region is. One that is nowhere has the whole frame."""
+    a tensor (regions, height, width), true where the region is. One that is nowhere has the whole frame. For
+    Ideogram 4.6 a box goes up to the edge of the frame, where it would paint the free space as a strip, and the cells
+    of a grid reach into one another."""
     found, spans = [], []
     for shape in shapes:
         sides = []
@@ -189,8 +191,10 @@ def boxes(shapes):
         for axis in (0, 1):
             first, last = sides[axis]
             row = sum(1 for other in spans if other[1 - axis] == sides[1 - axis]) > 2 and last - first < 1
-            free = (last - first) * (-REACH if row else MARGIN)
-            box.append((max(0, int(round((first + free) * 1000))), min(1000, int(round((last - free) * 1000)))))
+            grid = family == NEXT and all(end - start < 1 for start, end in sides)
+            free = (last - first) * (-REACH if row or grid else MARGIN)
+            low, high = (0.0 if family == NEXT and first <= 0 else free), (0.0 if family == NEXT and last >= 1 else free)
+            box.append((max(0, int(round((first + low) * 1000))), min(1000, int(round((last - high) * 1000)))))
         found.append([box[0][0], box[1][0], box[0][1], box[1][1]])
     return found
 
@@ -275,6 +279,14 @@ def in_spot(caption, box):
     kept = [one for place, one in enumerate(parts["elements"]) if not place or one["type"] == "text"]
     parts["elements"] = [dict({"type": one["type"], "bbox": [int(side) for side in box]}, **one) for one in kept]
     return json.dumps(made, ensure_ascii=False, separators=(",", ":"))
+
+
+def of_place(words):
+    # type: (str) -> str
+    """The caption of what continues a picture beyond its edge: the place alone. With the rest of the picture told,
+    Ideogram 4.6 draws its subjects once more in the margin."""
+    return json.dumps({"high_level_description": words, "compositional_deconstruction": {"background": words, "elements": [{"type": "obj", "desc": words}]}},
+                      ensure_ascii=False, separators=(",", ":"))
 
 
 def write_caption(clip, words, spot=None, family=FAMILY):

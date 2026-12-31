@@ -107,11 +107,20 @@ class WritingTest(unittest.TestCase):
         self.assertIn('"elements":[{"type":"obj","bbox":[10,20,30,40],"desc":"a sign"},{"type":"text","bbox":[10,20,30,40],"text":"OPEN","desc":"white"}]', made)
         self.assertIsNone(ideogram.in_spot(None, (0, 0, 1000, 1000)))
         host = comfy.ComfyHost.__new__(comfy.ComfyHost)
-        host._captions, host._spot, asked = {}, ("piece", [1, 2, 3, 4]), []
+        host._captions, host._spot, asked = {}, ("piece", [1, 2, 3, 4], False), []
+        host.family = lambda name: ideogram.NEXT if name == "next" else ideogram.FAMILY
         with mock.patch.object(ideogram, "write_caption", lambda clip, words, spot=None: asked.append((words, spot)) or '{"a":1}'):
             self.assertEqual(host._captioned("m", None, "a (sign:1.2) <lora:arc:0.8>", 20), '{"a":1} <lora:arc:0.8>')
         self.assertEqual(asked, [("a sign", ("piece", [1, 2, 3, 4]))])
         self.assertIsNone(host.caption_of("m", "a (sign:1.2)"))
+        with mock.patch.object(ideogram, "write_caption", lambda clip, words, spot=None: asked.append(spot) or '{"a":1}'):
+            host._captioned("next", None, "a sign", 20)
+            host._spot = ("piece", [0, 0, 1000, 200], True)
+            host._captioned("m", None, "a wood", 20)
+            self.assertEqual(len(asked), 3, "4, and a spot inside the picture, go by the piece")
+            made = json.loads(host._captioned("next", None, "a (misty:1.2) wood", 20))
+        self.assertEqual(len(asked), 3, "a whole side on 4.6: the place alone, nothing is asked")
+        self.assertEqual(made["compositional_deconstruction"], {"background": "a misty wood", "elements": [{"type": "obj", "desc": "a misty wood"}]})
 
     def host(self, answers):
         host = comfy.ComfyHost.__new__(comfy.ComfyHost)
@@ -231,6 +240,19 @@ class RegionsTest(unittest.TestCase):
         import torch
 
         self.assertEqual(ideogram.boxes(torch.zeros(1, 10, 10, dtype=torch.bool)), [[30, 30, 970, 970]], "nowhere: the whole frame")
+
+    def test_the_boxes_of_4_6(self):
+        """Up to the edge of the frame, where free space came out as a strip; the cells of a grid reach into one another."""
+        import torch
+
+        from nyxdiffusion import regions
+
+        def of(**given):
+            return ideogram.boxes(regions.hard_masks(given, 100, 50), ideogram.NEXT)
+
+        self.assertEqual(of(ratios=[1, 1], prompts=["a", "b"]), [[0, 0, 1000, 485], [0, 515, 1000, 1000]])
+        self.assertEqual(of(layout="grid", ratios=[0.5, 0.5], prompts=["a"] * 4), [[0, 0, 560, 560], [0, 440, 560, 1000], [440, 0, 1000, 560], [440, 440, 1000, 1000]])
+        self.assertEqual(ideogram.boxes(torch.zeros(1, 10, 10, dtype=torch.bool), ideogram.NEXT), [[0, 0, 1000, 1000]])
 
     def test_the_caption(self):
         import json
