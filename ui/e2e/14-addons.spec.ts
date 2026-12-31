@@ -48,7 +48,7 @@ test('an add-on: shown first, added, on Compose while on, gone when off and dele
   await expect(page.getByText('1 installed, 0 on')).toBeVisible()
   await card.getByRole('button', { name: 'More for Quiet places' }).click()
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-  await card.getByRole('button', { name: 'Delete for good' }).click()
+  await card.getByRole('button', { name: 'Delete permanently' }).click()
   await expect(page.getByText(/^No add-ons yet/)).toBeVisible()
 })
 
@@ -91,7 +91,7 @@ test('an archive let go on the page is checked first; its tools stand apart from
   await expect(row).toBeVisible()
   await row.getByRole('button', { name: 'More for Mixed kit' }).click()
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-  await row.getByRole('button', { name: 'Delete for good' }).click()
+  await row.getByRole('button', { name: 'Delete permanently' }).click()
   await expect(page.getByRole('article')).toHaveCount(0)
 })
 

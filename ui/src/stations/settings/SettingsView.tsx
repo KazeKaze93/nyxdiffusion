@@ -349,7 +349,7 @@ function SetupCard({ setup }: { setup: SavedSetup }) {
         {!setup.addon &&
           (sure ? (
             <Button variant="outline" className="h-8 border-destructive text-destructive" onClick={() => void deleteSetup(setup.id)}>
-              {t('Delete for good')}</Button>
+              {t('Delete permanently')}</Button>
           ) : (
             <Button variant="outline" className="h-8" onClick={() => setSure(true)}>
               {t('Delete')}</Button>

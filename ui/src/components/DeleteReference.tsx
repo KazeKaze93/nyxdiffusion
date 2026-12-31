@@ -22,7 +22,7 @@ export function DeleteReference({ id, name }: { id: string; name?: string }) {
         onBlur={() => setSure(false)}
         className={cn('absolute right-1.5 top-1.5 rounded bg-destructive px-1.5 py-1 text-2xs text-destructive-foreground', FOCUS)}
       >
-        {t('Delete for good')}</button>
+        {t('Delete permanently')}</button>
     )
   return (
     <button

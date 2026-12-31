@@ -207,7 +207,7 @@ function KitCare({ kit }: { kit: Kit }) {
       {asking ? (
         <div role="group" aria-label={t('Delete the files of {0}?', kit.name)} className="flex flex-col gap-2">
           <p className="font-medium">
-            {asking === 'forever' ? t('Delete these files for good ({0})?', shortSize(going.reduce((sum, file) => sum + file.size, 0))) : t('Move these files to the Recycle Bin ({0})?', shortSize(going.reduce((sum, file) => sum + file.size, 0)))}
+            {asking === 'forever' ? t('Permanently delete these files ({0})?', shortSize(going.reduce((sum, file) => sum + file.size, 0))) : t('Move these files to the Recycle Bin ({0})?', shortSize(going.reduce((sum, file) => sum + file.size, 0)))}
           </p>
           <ul className="flex flex-col gap-0.5">{going.map((file) => <li key={file.path} className="break-all">{file.path}</li>)}</ul>
           {asking === 'forever' && <p>{t('{0|This file|These files} cannot go to the Recycle Bin. What is deleted now cannot be brought back.', going.length)}</p>}
@@ -226,7 +226,7 @@ function KitCare({ kit }: { kit: Kit }) {
           )}
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={() => setAsking('')}>{t('Cancel')}</Button>
-            <Button variant="destructive" size="sm" busy={busy === 'remove'} onClick={() => void remove()}>{asking === 'forever' ? t('Delete for good') : t('Delete')}</Button>
+            <Button variant="destructive" size="sm" busy={busy === 'remove'} onClick={() => void remove()}>{asking === 'forever' ? t('Delete permanently') : t('Delete')}</Button>
           </div>
         </div>
       ) : (

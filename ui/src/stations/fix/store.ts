@@ -237,8 +237,8 @@ async function putAgain(lost: string) {
     seed: null,
     resultVersion: 0,
     status: before.history > 0
-      ? t('The engine had let go of the picture: it is opened again from the tray with the marks on it. What you went on from is gone.')
-      : t('The engine had let go of the picture: it is opened again, with the marks on it.'),
+      ? t('The engine no longer had this picture, so it was reopened from the tray with your marks. The variant you were working from is lost.')
+      : t('The engine no longer had this picture, so it was reopened with your marks.'),
   })
   schedulePreview()
   return true

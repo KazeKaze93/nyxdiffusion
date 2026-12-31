@@ -263,12 +263,12 @@ function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boo
       {handing && <RecipeHandout recipe={recipe} onClose={() => setHanding(false)} />}
       {sure && (
         <div role="group" aria-label={sure === 'delete' ? t('Delete the recipe?') : t('Update the recipe?')} className="flex items-center gap-2 border-t py-2 pl-[3.75rem] pr-4">
-          <p className="min-w-0 flex-1 text-xs">{sure === 'delete' ? t('Delete this recipe for good?') : t('Put the current prompt and settings in place of what it holds?')}</p>
+          <p className="min-w-0 flex-1 text-xs">{sure === 'delete' ? t('Permanently delete this recipe?') : t('Put the current prompt and settings in place of what it holds?')}</p>
           <Button variant="ghost" size="sm" onClick={() => setSure('')}>
             {t('Keep')}</Button>
           {sure === 'delete' ? (
             <Button variant="destructive" size="sm" onClick={() => void deleteRecipe(recipe.id)}>
-              {t('Delete for good')}</Button>
+              {t('Delete permanently')}</Button>
           ) : (
             <Button
               size="sm"

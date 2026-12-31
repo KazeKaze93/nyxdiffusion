@@ -77,7 +77,7 @@ test('[FIX-065] Inpaint: a part of a hand painted has the whole of it painted, w
   await page.getByRole('textbox', { name: 'What should be here' }).fill('a fist')
   await expect(hint).not.toContainText('The prompt is empty')
   await expect(page.getByRole('button', { name: 'Variant 1', exact: true })).toBeVisible()
-  await hint.getByRole('switch', { name: 'More around the hand' }).click()
+  await hint.getByRole('switch', { name: 'More context around the hand' }).click()
   await run.click()
   await expect.poll(() => asked.length).toBe(2)
   expect([asked[1].prompt, asked[1].hand]).toEqual(['a fist', undefined])
@@ -131,7 +131,7 @@ test('[FIX-083] a hand whose stroke leaves gaps stays a hand once the whole of i
   await expect(hint.getByRole('switch', { name: 'Whole hand' })).toBeChecked()
   await page.waitForTimeout(800) // the spot is measured anew with the hand painted
   await expect(hint.getByRole('switch', { name: 'Whole hand' })).toBeChecked()
-  await expect(hint.getByRole('switch', { name: 'More around the hand' })).toBeChecked()
+  await expect(hint.getByRole('switch', { name: 'More context around the hand' })).toBeChecked()
   await page.getByRole('button', { name: /^Inpaint · \d+ variants?$/ }).click()
   await expect.poll(() => asked.length).toBe(1)
   expect([asked[0].strokes.length, asked[0].hand]).toEqual([2, true])
@@ -187,7 +187,7 @@ test('[FIX-079] Anatomy: Fix pressed before the hand under the paint is found wa
   await stroke(page, page.locator('[data-canvas] img').first())
   const fix = page.getByRole('button', { name: /^Fix · 1 variant$/ })
   await fix.click()
-  await expect(page.getByText('Looking for a hand or a face in what is painted…')).toBeVisible()
+  await expect(page.getByText('Looking for a hand or face in the painted area…')).toBeVisible()
   await expect(fix).toBeDisabled()
   expect(asked).toHaveLength(0)
   found()
@@ -231,6 +231,16 @@ test('[FIX-078] Anatomy: with no detector of hands the page says so, once someth
   await expect(page.locator('[data-no-hands]')).toHaveCount(0)
   await stroke(page, page.locator('[data-canvas] img').first())
   await expect(page.locator('[data-no-hands]')).toContainText('No hand detector is installed')
+})
+
+test('[FIX-084] Inpaint: with no detector of hands the page says so, once something is painted over, and not where it is removed', async ({ page, request }) => {
+  await withHand(page, request, 'Inpaint', '', ['face'])
+  await expect(page.locator('[data-tool-panel] aside').getByRole('radio', { name: 'Redraw it' })).toBeVisible()
+  await expect(page.locator('[data-no-hands]')).toHaveCount(0)
+  await stroke(page)
+  await expect(page.locator('[data-no-hands]')).toContainText('No hand detector is installed')
+  await page.locator('[data-tool-panel] aside').getByRole('radio', { name: 'Remove it' }).click()
+  await expect(page.locator('[data-no-hands]')).toHaveCount(0)
 })
 
 test('[FIX-068] Inpaint: a strength that keeps nothing of the spot makes it fit by itself, or warns', async ({ page, request }) => {

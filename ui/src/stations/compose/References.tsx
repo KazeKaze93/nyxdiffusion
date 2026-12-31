@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { KitOffer } from '@/components/KitInstall'
 import { DeleteReference } from '@/components/DeleteReference'
 import { BoxOf, FaceChoice } from '@/components/FaceChoice'
-import { PicturePicker, PictureSources, useDroppedPictures, usePastedPictures, usePictureIntake } from '@/components/PicturePicker'
+import { LOW_HIDDEN, PicturePicker, PictureSources, useDroppedPictures, usePastedPictures, usePictureIntake } from '@/components/PicturePicker'
 import { GOING_ON, controlBaseOf, familyOf, useStore } from '@/store'
 import { canControl, kindsFor } from '@/lib/controls'
 import type { RefKind } from '@/types'
@@ -107,14 +107,14 @@ export function PickForGuide({ title, about, poses, onPick, onBack }: { title: s
   const [qr, setQr] = useState(false)
   const [posing, setPosing] = useState(false)
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+    <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
       <div className="flex shrink-0 items-center gap-3">
         <button type="button" onClick={onBack} className={SMALL_OUTLINE}>
           <ArrowLeft className="size-3.5" aria-hidden />
           {t('Back')}</button>
-        <h2 className="min-w-0 text-sm font-bold">{title}</h2>
+        <h2 className="min-w-0 text-sm font-bold" title={about}>{title}</h2>
       </div>
-      <p className="shrink-0 text-xs leading-snug text-muted-foreground">{about}</p>
+      <p className={cn('shrink-0 text-xs leading-snug text-muted-foreground', LOW_HIDDEN)}>{about}</p>
       {qr && <QrForm onMade={onPick} onClose={() => setQr(false)} />}
       <PictureSources wide takes="card" onPick={onPick} beside={<>{poses && <PosesButton onClick={() => setPosing(true)} />}<QrButton open={qr} onClick={() => setQr(!qr)} /></>} />
       {posing && <PoseShelf onClose={() => setPosing(false)} onMade={onPick} />}

@@ -32,7 +32,7 @@ import { RepairCheckpoint, repairModel } from '@/components/RepairCheckpoint'
 import { modelName } from '@/lib/modelName'
 import { spotMask, touches } from '@/lib/spotMask'
 import { handStandIn, keepsHand, madeWhole, onlyPainted, PLACE_WORDS, standInOf, useUnder } from '@/lib/places'
-import { SpotHint } from '@/components/SpotHint'
+import { NoHands, SpotHint } from '@/components/SpotHint'
 
 /** The buttons of Find, and what each makes a mask of. */
 const FIND_NAMES: Record<Finds, string> = { face: t('Faces'), hand: t('Hands'), body: t('Bodies'), figure: t('Figure'), background: t('Background') }
@@ -652,6 +652,7 @@ export function RepaintStation() {
             keeps,
           }}
         />
+        <NoHands painted={mode === 'repaint' && (painted || !!mask)} />
         <section aria-label={t('Mask')} className="flex flex-col gap-2 border-t border-divider pt-2.5">
           <h3 className="text-sm font-semibold">{t('Mask')}</h3>
           {hand === 'click' ? (

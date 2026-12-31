@@ -277,7 +277,7 @@ test('a recipe holds what was chosen, is used in parts, updated and copied', asy
   await expect(card(page, 'Recipe (copy)')).toBeVisible()
   await card(page, 'Recipe (copy)').getByRole('button', { name: 'More for this recipe' }).click()
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
-  await card(page, 'Recipe (copy)').getByRole('button', { name: 'Delete for good' }).click()
+  await card(page, 'Recipe (copy)').getByRole('button', { name: 'Delete permanently' }).click()
   await expect(page.locator('article')).toHaveCount(1)
 })
 
