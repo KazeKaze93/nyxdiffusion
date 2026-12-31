@@ -3,6 +3,7 @@ import { Upload } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { t } from '@/lib/i18n'
+import { stopSaving, useSaveFilms } from '@/lib/saveFilms'
 import { FILM_FILES, stopFilm, takeFilms, useTakeFilms } from '@/lib/takeFilms'
 import type { Picture } from '@/types'
 
@@ -20,6 +21,30 @@ export function AddFilm({ onAdded, variant = 'ghost', className }: { onAdded?: (
         {t('Add a video…')}
       </Button>
     </>
+  )
+}
+
+/** The GIFs and WebMs being made to be saved: how far each is, and a way to stop it. */
+export function FilmsSaving() {
+  const saving = useSaveFilms((state) => state.saving)
+  if (!saving.length) return null
+  return (
+    <ul aria-label={t('Files being made')} className="flex w-full flex-col gap-1 py-1">
+      {saving.map((one) => {
+        const share = Math.round(one.done * 100)
+        return (
+          <li key={one.token} className="flex items-center gap-2 text-xs tabular-nums">
+            <span className="min-w-0 flex-1">
+              <span className="flex gap-2"><span className="min-w-0 truncate" title={one.name}>{one.name}</span><span className="shrink-0 text-muted-foreground">{share}%</span></span>
+              <span className="mt-0.5 block h-1 overflow-hidden rounded-full bg-border" aria-hidden>
+                <span className="block h-full bg-progress" style={{ width: `${share}%` }} />
+              </span>
+            </span>
+            <Button variant="outline" size="sm" aria-label={t('Cancel: {0}', one.name)} onClick={() => stopSaving(one.token)}>{t('Cancel')}</Button>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 

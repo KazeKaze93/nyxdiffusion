@@ -54,6 +54,7 @@ import { followEnded } from './lib/endedElsewhere'
 import { followSounds } from './lib/soundEvents'
 import { choosePictures, windowOpen } from './lib/openPictures'
 import { sayLibraryMoved } from './lib/libraryPlace'
+import { lookRestored } from './lib/restored'
 import { followSaves } from './lib/saving'
 import { sayWhatIsNew } from './lib/releaseNotes'
 import { followUpdate } from './lib/update'
@@ -101,6 +102,10 @@ export default function App() {
       update()
     }
   }, [])
+  // Once the engine is there: it is the one that puts a damaged library right.
+  useEffect(() => {
+    if (ready) lookRestored()
+  }, [ready])
   useEffect(() => keepOwnMenus('__TAURI__' in window), [])
 
   // Back from the folders, where a model may have been put meanwhile.
@@ -159,6 +164,12 @@ export default function App() {
           .then((text) => (JSON.parse(text.replace(/^\uFEFF/, '')) as { kind?: unknown }).kind === 'nyxdiffusion-setup')
           .catch(() => false)
           .then((setup) => (setup ? useStore.getState().importSetup(recipe) : useStore.getState().openRecipe(recipe)))
+      // What nothing here opens is named: a file dropped is never passed over in silence.
+      const strange = dropped.filter((entry) => entry !== recipe && !pictures.includes(entry) && !films.includes(entry) && !entry.name.toLowerCase().endsWith('.json'))
+      if (strange.length) {
+        const names = strange.slice(0, 3).map((entry) => entry.name).join(', ') + (strange.length > 3 ? '…' : '')
+        useStore.setState({ error: t('Not opened: {0}. Pictures, videos, recipes and layouts (.json) can be dropped here.', names) })
+      }
       if (pictures.length) void useStore.getState().readFiles(pictures)
       if (films.length) {
         takeFilms(films)

@@ -203,7 +203,7 @@ def clean(given):
         for key in ("x", "y", "z"):
             form = axes.get(key)
             if isinstance(form, dict) and isinstance(form.get("kind"), str):
-                forms[key] = {"kind": form["kind"][:MAX_FIELD], "values": _text(form.get("values"), 8000)}
+                forms[key] = {"kind": form["kind"][:MAX_FIELD], "values": _text(form.get("values"), 40000)}
                 # A LoRA axis says whose weight changes, a sampling axis which option and setting.
                 for more in AXIS_FIELDS.get(form["kind"], ()):
                     if isinstance(form.get(more), str):

@@ -3,7 +3,7 @@ import { Check } from 'lucide-react'
 
 import { Select, SliderField } from '@/components/ui/controls'
 import { useLoraPlace } from '@/lib/loraPlace'
-import { FIT_WORDS, firstWeight, fitOf, fitWords, otherBase, overSteps, scheduleProblem, triggersOf, weightText } from '@/lib/loras'
+import { ANIMA_KINDS, FIT_WORDS, animaNote, firstWeight, fitOf, fitWords, otherBase, overSteps, scheduleProblem, triggersOf, weightText } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { GOING_ON, useStore } from '@/store'
 import type { LoraChip, ModelEntry } from '@/types'
@@ -74,7 +74,7 @@ export function useLoraChip(chip: LoraChip): { shown: string; problem: string } 
   const entry = useEntry(chip.name)
   const problem = useChipProblem(chip, entry)
   const presets = useStore((state) => state.options?.loraBlocks?.presets)
-  const part = chip.blocks ? ` · ${presets?.find((preset) => preset.value === chip.blocks?.toUpperCase())?.label.toLowerCase() ?? t('some blocks')}` : ''
+  const part = chip.blocks && ANIMA_KINDS.includes(chip.blocks.toUpperCase()) ? ` · ${chip.blocks.toUpperCase()}` : chip.blocks ? ` · ${presets?.find((preset) => preset.value === chip.blocks?.toUpperCase())?.label.toLowerCase() ?? t('some blocks')}` : ''
   return { shown: (overSteps(chip) ? t('over the steps') : weightText(firstWeight(chip) ?? 1)) + part, problem: problem || scheduleProblem(chip) }
 }
 
@@ -99,7 +99,10 @@ function useChipProblem(chip: LoraChip, entry: ModelEntry | undefined) {
 export function LoraSettings({ chip, index }: { chip: LoraChip; index: number }) {
   const entry = useEntry(chip.name)
   const goingOn = useStore((state) => !!state.request?.switch)
-  const { set: setChip, film } = useLoraPlace()
+  const { set: setChip, film, against, model } = useLoraPlace()
+  const options = useStore((state) => state.options)
+  const said = chip.blocks?.toUpperCase()
+  const anima = animaNote(entry, options, model, said)
   const { noteModel } = useStore.getState()
   const problem = useChipProblem(chip, entry)
   const words = triggersOf(entry)
@@ -161,7 +164,20 @@ export function LoraSettings({ chip, index }: { chip: LoraChip; index: number })
           onCommit={(weight) => change({ weight: Math.round(weight * 100) / 100 })}
         />
       )}
-      {!film && <BlocksField chip={chip} index={index} />}
+      {anima.note && <p data-anima className="text-xs leading-snug text-muted-foreground">{anima.note}</p>}
+      {anima.choice && (
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-muted-foreground" htmlFor={`chip-anima-${index}`}>{t('Made for')}</label>
+          <Select
+            id={`chip-anima-${index}`}
+            value={said && ANIMA_KINDS.includes(said) ? said : 'file'}
+            onValueChange={(next) => setChip(index, { blocks: next === 'file' ? undefined : next })}
+            items={[{ value: 'file', label: t('As its file says') }, ...ANIMA_KINDS.map((kind) => ({ value: kind, label: `Anima ${kind}` }))]}
+          />
+        </div>
+      )}
+      {/* Block weights are of SD and SDXL; one written by hand can still be taken off. */}
+      {!film && (against.base !== 'Anima' || (said && !ANIMA_KINDS.includes(said))) && <BlocksField chip={chip} index={index} />}
       {words.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <span className="text-xs text-muted-foreground">{t('Trigger words that go with it')}</span>

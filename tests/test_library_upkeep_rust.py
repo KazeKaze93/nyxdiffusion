@@ -42,6 +42,8 @@ class Served(Both):
         status, answer = Both.ask(self, path, body)
         for key in ("name", "seed"):  # of the first, for the page's words
             (answer.get("ask") or {}).pop(key, None)
+        # What a question is about, and whether it is asked again: test_a_picture_changed_since_the_question.
+        self.rev, self.changed = answer.pop("rev", None), answer.pop("changed", None)
         return status, answer
 
     def image(self, name):
@@ -62,7 +64,7 @@ class Served(Both):
         self.fail("nyxd-serve did not start again")
 
 
-ASK = {"pictures": 1, "versions": 0, "used": 0, "voiced": 0, "picked": 0, "busy": 0, "forever": False, "version": None}
+ASK = {"pictures": 1, "versions": 0, "used": 0, "voiced": 0, "picked": 0, "busy": 0, "forever": False, "lost": False, "version": None}
 
 
 class DeletingTest(Served):
@@ -302,6 +304,41 @@ class PicturesTest(Served):
         self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]})[0], 200)
         self.assertEqual((self.get("/library"), self.found(words="mill")), (before, found))
 
+    def test_a_picture_changed_since_the_question(self):
+        """[SAFE-026] Between the question and "Delete" a version was made or the picture picked, here or by another
+        program: it went too, and nobody had been told of it."""
+        ids = self.build()
+        self.start()
+        library = Library(self.server_folder)
+        self.addCleanup(library.close)
+        cover = Image.new("RGB", (64, 48), (10, 80, 90))
+        one, other = ids["plain"][:2]
+
+        def asked(body):
+            status, answer = self.ask("/library/delete", dict(body, look=True))
+            self.assertEqual((status, list(answer), self.changed), (200, ["ask"], False))
+            return self.rev
+
+        # A version made meanwhile.
+        since = asked({"ids": [one]})
+        version = library.add(cover, {"prompt": "a jug"}, "%032x" % 20, kind="final", parent=one)["id"]
+        self.assertEqual(self.ask("/library/delete", {"ids": [one], "sure": True, "forever": True, "since": since}), (200, {"ask": dict(ASK, versions=1, version=version)}))
+        self.assertTrue(self.changed)
+        # Picked meanwhile, as the question was asked anew.
+        since = self.rev
+        library.mark(one, {"picked": True})
+        self.assertEqual(self.ask("/library/delete", {"ids": [one, other], "sure": True, "since": since}), (200, {"ask": dict(ASK, pictures=2, versions=1, picked=1)}))
+        self.assertEqual([len(self.files(id)) for id in (one, version, other)], [2, 2, 2])
+        # What was written of others changes nothing, and nor do the parts of one deletion.
+        since = self.rev
+        library.mark(ids["plain"][2], {"picked": True})
+        first = self.ask("/library/delete", {"ids": [other], "sure": True, "since": since})[1]
+        self.assertEqual(first["deleted"], [other])
+        second = self.ask("/library/delete", {"ids": [one], "sure": True, "since": since, "undo": first["undo"]})[1]
+        self.assertEqual(sorted(second["deleted"]), sorted([one, version]))
+        # A question about a library that was put back since from an older copy.
+        self.assertIn("ask", self.ask("/library/delete", {"ids": [ids["plain"][2]], "sure": True, "since": 10 ** 9})[1])
+
     def test_many_go_in_parts_and_come_back_together(self):
         """[LIB-028] Ten are asked about, and so are two when one of them is picked; the parts of many have
         one Undo, and the last five deletions keep theirs."""
@@ -437,6 +474,43 @@ class PicturesTest(Served):
                 self.assertEqual((answer["deleted"], answer["binned"], os.path.exists(self.bin)), ([one], False, False))
                 self.assertEqual(self.ask("/library/restore", {"undo": answer["undo"]})[0], 200)
                 os.environ.pop(env)
+
+    def test_nothing_goes_without_a_word_when_undo_has_no_copy(self):
+        """[LIB-049] With no bin and no room for the copies of Undo either, the page had promised that only
+        Undo brings it back, and the files went for good."""
+        ids = self.build()
+        os.environ.pop("NYXD_BIN")
+        os.environ["NYXD_NO_BIN"] = "1"
+        self.addCleanup(os.environ.pop, "NYXD_NO_BIN", None)
+        self.start()
+        tmp = os.path.join(self.server_folder, "tmp")
+        os.makedirs(tmp, exist_ok=True)
+        with open(os.path.join(tmp, "deleted"), "w"):
+            pass  # a file in the way of the folder: no copy can be laid there
+        one = ids["plain"].pop()
+        before = self.files(one)
+        self.assertEqual(self.ask("/library/delete", {"ids": [one], "sure": True, "forever": True}), (200, {"ask": dict(ASK, forever=True, lost=True)}))
+        self.assertEqual((self.files(one), self.found()["total"] > 0), (before, True))
+        self.assertTrue(self.ask("/library/delete", {"id": ids["mesh"], "sure": True, "forever": True})[1]["ask"]["lost"])
+        self.assertTrue(os.path.exists(self.image(ids["mesh"] + ".glb")))
+        answer = self.ask("/library/delete", {"ids": [one], "sure": True, "forever": True, "lost": True})[1]
+        self.assertEqual((answer["deleted"], answer["binned"], answer["undo"], self.files(one)), ([one], False, "", []))
+
+    def test_a_part_without_copies_leaves_the_undo_of_the_parts_before(self):
+        """[LIB-050] A second part whose copies could not be made took the first part's away with it, and went itself."""
+        first, second = self.build()["plain"][:2]
+        self.start()
+        undo = self.ask("/library/delete", {"ids": [first], "sure": True})[1]["undo"]
+        folder = os.path.join(self.server_folder, "tmp", "deleted", undo)
+        kept = sorted(os.listdir(folder))
+        blocked = sorted(self.files(second))[-1]
+        os.makedirs(os.path.join(folder, blocked))
+        there = self.files(second)
+        self.assertEqual(self.ask("/library/delete", {"ids": [second], "sure": True, "undo": undo})[0], 500)
+        self.assertEqual(self.files(second), there)  # one Undo is offered for all: what it could not bring back stays
+        self.assertEqual(sorted(os.listdir(folder)), sorted(kept + [blocked]))
+        os.rmdir(os.path.join(folder, blocked))
+        self.assertEqual(self.ask("/library/restore", {"undo": undo})[1]["restored"], [first])
 
     def test_many_a_part_at_a_time_are_counted_together(self):
         """[LIB-043] Each part fitted the bin alone, and the first were thrown out of it for good."""

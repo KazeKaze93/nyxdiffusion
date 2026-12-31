@@ -37,7 +37,7 @@ class SeedsTest(unittest.TestCase):
             job = self.works.queue.get(answer[1]["job"]["id"])
             if job is not None and job.state in ("done", "failed", "cancelled"):
                 self.assertEqual(job.state, "done", job.error)
-                return
+                return job.pictures
             time.sleep(0.02)
         self.fail("the job did not end")
 
@@ -64,8 +64,20 @@ class SeedsTest(unittest.TestCase):
         self.done(self.works.answer_sheet({"like": {"id": pictures[1]["id"], "strength": 0.2, "count": 2}}))
         self.assertEqual([one["params"]["seed"] for one in self.works.answer_library()[1]["sheets"][0]["pictures"]], [MOST, MOST])
         picture = pictures[1]["id"]
-        self.done(self.works.answer_redraw({"id": picture, "prompt": "a tower", "count": 2, "seed": MOST}))
-        self.done(self.works.answer_extend({"id": picture, "sides": {"right": 64, "left": 64}, "count": 2, "seed": MOST}))
+        # What the engine was asked for, what the record says and what the file says.
+        host, asked = self.works.host, []
+        finish, repaint = host.finish, host.repaint
+        host.finish = lambda image, params, how: asked.append(params["seed"]) or finish(image, params, how)
+        host.repaint = lambda image, mask, params, how: asked.append(how["seed"]) or repaint(image, mask, params, how)
+        made = [self.works.library.get(one) for one in self.done(self.works.answer_redraw({"id": picture, "prompt": "a tower", "count": 2, "seed": MOST}))]
+        self.assertEqual((asked, [one["params"]["seed"] for one in made], [one["params"]["redraw"]["seed"] for one in made]), ([MOST, 0], [MOST, 0], [MOST, 0]))
+        asked.clear()
+        made = [self.works.library.get(one) for one in self.done(self.works.answer_extend({"id": picture, "sides": {"right": 64, "left": 64}, "count": 2, "seed": MOST}))]
+        # Two sides, each with a seed of its own.
+        self.assertEqual((asked, [one["params"]["extend"]["seed"] for one in made]), ([MOST, 999, 0, 1000], [MOST, 0]))
+        again = Library(self.works.library.folder)
+        self.addCleanup(again.close)
+        self.assertEqual([again.get(one["id"])["params"]["extend"]["seed"] for one in made], [MOST, 0])
 
     @unittest.skipIf(torch is None, "no torch here")
     def test_torch_draws_from_each_of_them(self):

@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, tiled, video
+from . import anima_blocks, around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -841,7 +841,7 @@ def _imagesr_enlarged(image, width, height, name):
 
     factor = imagesr.factor_for(max(float(width) / image.width, float(height) / image.height))
     with torch.no_grad():
-        return imagesr.enlarge(image, width, height, flow, encode, decode, factor)
+        return imagesr.enlarge(image, width, height, flow, encode, decode, factor, say=stages.counted)
 
 
 def _upscale_half(model, pixels):
@@ -866,10 +866,11 @@ def _upscale_half(model, pixels):
     image = pixels[..., :3].movedim(-1, -3).to(device)
     tile = 512
     while True:
+        bar = stages.Bar(image.shape[0] * comfy.utils.get_tiled_scale_steps(image.shape[3], image.shape[2], tile_x=tile, tile_y=tile, overlap=32))
         try:
             with torch.autocast(device_type="cuda", dtype=torch.float16):
                 made = comfy.utils.tiled_scale(image, lambda part: model(part.half()).float(), tile_x=tile, tile_y=tile, overlap=32,
-                                               upscale_amount=model.scale, output_device=mm.intermediate_device())
+                                               upscale_amount=model.scale, output_device=mm.intermediate_device(), pbar=bar)
             break
         except Exception as error:
             mm.raise_non_oom(error)
@@ -1673,7 +1674,11 @@ class ComfyHost(Host):
         return dict(told, **dict(self._whole(), **self._in_parts()))
 
     def model_defaults(self):
-        return dict((name, dict(made_for(name, family), family=family)) for name, family in self._families().items())
+        told = dict((name, dict(made_for(name, family), family=family)) for name, family in self._families().items())
+        for name, about in told.items():
+            if about["family"] == "anima":
+                about["blocks"] = self._anima_depth(name, ("diffusion_models", "checkpoints"))
+        return told
 
     def edit_models(self):
         drawing = [name for name, family in self._families().items() if family in EDIT_FAMILIES]
@@ -1898,8 +1903,9 @@ class ComfyHost(Host):
 
             self._for_pass({})
             model, clip, vae = self._relight_parts(base, name)
-            positive = prompt_syntax.encode(clip, text, settings["steps"])
-            negative = prompt_syntax.encode(clip, ICLIGHT["negative"], settings["steps"])
+            # Each pass has steps of its own, and words over the steps change at theirs.
+            denoises = (1.0 if background is not None else ICLIGHT["denoise"], ICLIGHT["finer_denoise"])
+            worded = [[prompt_syntax.encode(clip, one, steps_for(settings["steps"], denoise)) for one in (text, ICLIGHT["negative"])] for denoise in denoises]
 
             def pixels(picture, size):
                 seen = picture.convert("RGB").resize(size, Image.LANCZOS)
@@ -1911,24 +1917,24 @@ class ComfyHost(Host):
                 grey = Image.new("RGB", original.size, (127, 127, 127))
                 return Image.composite(original.convert("RGB"), grey, how["figure"].convert("L").resize(original.size, Image.BILINEAR))
 
-            def made(size, start, denoise):
+            def made(size, start, number):
                 if background is not None:
                     cover = ImageOps.fit(background.convert("RGB"), size, Image.LANCZOS)
                     beside = torch.cat([model.model.latent_format.process_in(vae.encode(pixels(figure_on_grey(size), size))),
                                         model.model.latent_format.process_in(vae.encode(pixels(cover, size)))], dim=1)
                 else:
                     beside = model.model.latent_format.process_in(vae.encode(pixels(original, size)))
-                both = [node_helpers.conditioning_set_values(one, {"noise_concat": beside}) for one in (positive, negative)]
+                both = [node_helpers.conditioning_set_values(one, {"noise_concat": beside}) for one in worded[number]]
                 return self._sample(model, both[0], both[1], {"samples": vae.encode(pixels(start, size))}, settings,
-                                    int(how["seed"]), denoise=denoise)
+                                    int(how["seed"]), denoise=denoises[number])
 
             start = light_map(how["light"], first) if isinstance(how.get("light"), dict) and background is None else image
             if how.get("painted") is not None and isinstance(how.get("light"), dict) and background is None:
                 # The light painted by hand beside the dial's: the brighter of the two.
                 painted = how["painted"].convert("RGB").resize(start.size, Image.BILINEAR)
                 start = Image.fromarray(np.maximum(np.asarray(start.convert("RGB")), np.asarray(painted)))
-            rough = self._picture(vae, made(first, start, 1.0 if background is not None else ICLIGHT["denoise"]))
-            return self._picture(vae, made(finer, rough, ICLIGHT["finer_denoise"]))
+            rough = self._picture(vae, made(first, start, 0))
+            return self._picture(vae, made(finer, rough, 1))
 
         out = self._run(work)
         return (out if out.size == image.size else out.resize(image.size, Image.LANCZOS)), ""
@@ -2322,12 +2328,12 @@ class ComfyHost(Host):
             pass
         return None
 
-    def _anima_depth(self, name):
-        # type: (Any) -> int
-        """How many blocks the Anima model `name` has."""
+    def _anima_depth(self, name, kinds=("diffusion_models",)):
+        # type: (Any, Tuple[str, ...]) -> int
+        """How many blocks the Anima model `name` of those folders has; 0 when it cannot be read."""
         try:
             import folder_paths
-            return depth_of(tensors_of(folder_paths.get_full_path("diffusion_models", name) or ""))
+            return depth_of(tensors_of(next(filter(None, (folder_paths.get_full_path(kind, name) for kind in kinds)), "")))
         except Exception:
             return 0
 
@@ -2456,6 +2462,8 @@ class ComfyHost(Host):
             # the node runs in inference mode, and dynamic VRAM's buffers are reset after it.
             comfy.model_management.interrupt_current_processing(False)
             comfy.model_management.cleanup_models_gc()
+            stages.watch_loaders()
+            self._part = 0.0  # what the pass before got to is not this one's
             try:
                 with commit.watched(comfy.system_memory, comfy.model_management.free_pins), torch.inference_mode():
                     try:
@@ -3654,7 +3662,8 @@ class ComfyHost(Host):
         the frames resized (Lanczos), padded, encoded in tiles, sampled one step in chunks of time
         the free memory allows, decoded in tiles, cropped back; the film's sound kept."""
         def work():
-            return (self._relayed_video if request.get("factor") else self._upscaled_video)(request, source, path)
+            with stages.doing("enlarge"):
+                return (self._relayed_video if request.get("factor") else self._upscaled_video)(request, source, path)
 
         return self._on_queue(lambda: self._told_plainly(work), stopped)
 
@@ -3713,6 +3722,7 @@ class ComfyHost(Host):
 
         def drawn(done, total, *_given, **_named):
             self._part = min(1.0, done / float(max(1, total)))
+            stages.counted(done, total)
 
         theirs = comfy.utils.PROGRESS_BAR_HOOK
         comfy.utils.set_progress_bar_global_hook(drawn)  # the decoder counts its frames
@@ -3751,7 +3761,8 @@ class ComfyHost(Host):
         del film  # each copy of a long film is gigabytes: none is held longer than it is used
         resized = resized.clamp_(0, 1)
         padded = out(nodes_seedvr.SeedVR2Preprocess.execute(resized))[0]
-        latent = nodes.VAEEncodeTiled().encode(vae, padded, 512, 128, 64, 8)[0]
+        with stages.doing("read"), stages.by_core():
+            latent = nodes.VAEEncodeTiled().encode(vae, padded, 512, 128, 64, 8)[0]
         del padded
         chunks, overlap = out(nodes_seedvr.SeedVR2TemporalChunk.execute(latent, 0, {"chunking_mode": "auto"}))[:2]
         made = []
@@ -3763,10 +3774,12 @@ class ComfyHost(Host):
                 made.append(nodes.common_ksampler(model, int(request["seed"]), 1, 1.0, "euler", "simple", positive, negative, chunk,
                                                   denoise=1.0, disable_noise=False)[0])
                 self._part = (number + 1) / float(len(chunks))
+                stages.counted(number + 1, len(chunks))
         finally:
             self._part = 0.0
         merged = out(nodes_seedvr.SeedVR2TemporalMerge.execute(made, [overlap]))[0]
-        decoded = nodes.VAEDecodeTiled().decode(vae, merged, 512, 128, 64, 8)[0]
+        with stages.doing("decode"), stages.by_core():
+            decoded = nodes.VAEDecodeTiled().decode(vae, merged, 512, 128, 64, 8)[0]
         images = out(nodes_seedvr.SeedVR2PostProcessing.execute(decoded, resized, "none"))[0]
         if images.dim() == 5:
             images = images.reshape(-1, *images.shape[-3:])
@@ -4953,21 +4966,22 @@ class ComfyHost(Host):
             file_name = lora_names.file_of(name, files)
             if file_name is None:
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
-            value = (blocks or {}).get(name.lower())
-            if value:
+            value = (blocks or {}).get(name.lower()) or ""
+            if value and value not in anima_blocks.CHOICES:
                 model, clip = ComfyHost._lora_on_blocks(model, clip, file_name, weight, value, name)
             elif weight:
-                for part in ComfyHost._lora_parts(file_name, model, clip):
+                for part in ComfyHost._lora_parts(file_name, model, clip, value):
                     model, clip = comfy.sd.load_lora_for_models(model, clip, part, weight, weight)
         return model, clip
 
     @staticmethod
-    def _lora_parts(file_name, model, clip):
+    def _lora_parts(file_name, model, clip, choice=""):
         """A LoRA of the loras folder as ComfyUI reads it, in parts that each change a layer of
         the model once (nyxdiffusion.lora_halves): one part for nearly every file, more for a
         file that names a layer under two names, so both halves are put on. Read each time, not
         kept: the file is mapped, not copied, so reading is quick, and a file kept open could
-        not be replaced on Windows."""
+        not be replaced on Windows. One made for Anima 2B gets the numbers its blocks have in a
+        2.9B model (nyxdiffusion.anima_blocks), `choice` being which of them the words say it is for."""
         import comfy.lora
         import comfy.lora_convert
         import comfy.utils
@@ -4988,6 +5002,12 @@ class ComfyHost(Host):
             state = others.lora_names_for(state, key_map)
             if not others.changes_something(state, key_map):
                 raise RuntimeError("The LoRA %s has no layer of this model: it would change nothing. Remove it from the prompt." % lora_name(file_name))
+        built = getattr(getattr(getattr(model, "model", None), "model_config", None), "unet_config", None) or {}
+        if built.get("image_model") == "anima":
+            placed = anima_blocks.placed(state, built.get("num_blocks") or 0, model_index.read_safetensors_shapes(path)[0], lora_name(file_name), choice)
+            if placed is not state:
+                logging.info("[NyxDiffusion] The LoRA %s was made for Anima 2B: put on the same blocks of this 2.9B model.", file_name)
+            state = placed
         found = lora_halves.parts(state, key_map)
         if len(found) > 1:
             logging.info("[NyxDiffusion] The LoRA %s changes some layers under two names: both are put on, added up (%d parts).", file_name, len(found))
@@ -5225,7 +5245,7 @@ class ComfyHost(Host):
         later = dict((name.lower(), schedule) for name, schedule in over)
         model, clip = self._with_loras(model, clip, [tag for tag in tags if tag[0].lower() not in later], blocks)
         if over:
-            model, clip = self._over_steps(model, clip, over)
+            model, clip = self._over_steps(model, clip, over, blocks)
         from . import prompt_syntax
 
         steps = int(steps or 25)
@@ -5234,7 +5254,7 @@ class ComfyHost(Host):
         return model, (prompt_syntax.encode(clip, text, steps, self._cutoff), prompt_syntax.encode(clip, negative, steps))
 
     @staticmethod
-    def _over_steps(model, clip, over):
+    def _over_steps(model, clip, over, blocks=None):
         """The LoRAs whose weight changes over the steps: on the text encoder alone at their
         highest weight (ComfyUI's LoraLoader), and on a clone of the model as differences added
         at each step's weight (nyxdiffusion.lora_steps.OverSteps)."""
@@ -5254,7 +5274,7 @@ class ComfyHost(Host):
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
             highest = max(weight for _, weight in schedule)
             parts = []
-            for part in ComfyHost._lora_parts(file_name, patched, clip):
+            for part in ComfyHost._lora_parts(file_name, patched, clip, (blocks or {}).get(name.lower()) or ""):
                 if highest:
                     clip = comfy.sd.load_lora_for_models(None, clip, part, 0.0, highest)[1]
                 parts.append(masked_lora.deltas(comfy.lora.load_lora(part, keys, log_missing=False), 1.0,
@@ -5570,6 +5590,7 @@ class ComfyHost(Host):
         def callback(step, x0, x, total_steps):
             self._part = min(1.0, (step + 1) / float(max(1, total_steps)))
             self._steps = (step + 1, total_steps)
+            stages.counted(step + 1, total_steps)
             frame = None
             if look["format"] is not None:
                 try:
@@ -5582,6 +5603,7 @@ class ComfyHost(Host):
             shown(step, x0, x, total_steps)
 
         self._part = 0.0
+        stages.counted(0, 1)
         self._kept = None
         quiet = not comfy.utils.PROGRESS_BAR_ENABLED
         family = self._drawing_family()
@@ -5710,6 +5732,11 @@ class ComfyHost(Host):
 
     @staticmethod
     def _enlarged(image, width, height, upscaler):
+        with stages.doing("enlarge"), stages.by_core():
+            return ComfyHost._larger(image, width, height, upscaler)
+
+    @staticmethod
+    def _larger(image, width, height, upscaler):
         """The picture at another size, by one of PIL's ways or through an upscale model."""
         import numpy as np
         import torch
@@ -5875,7 +5902,8 @@ class ComfyHost(Host):
             self._spot = (torch.from_numpy(piece[:, :, :3].astype(np.float32) / 255.0)[None], [int(1000 * side) for side in sides],
                           any(bool((side > 127).all()) for side in (mask[0], mask[-1], mask[:, 0], mask[:, -1])))
         try:
-            model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
+            # The steps this pass runs, not those of a whole picture: words over the steps change at their own step.
+            model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, steps_for(settings.get("steps") or 25, float(strength)), mix, looks)
         finally:
             self._spot = None
         if self.family(self._checkpoint_for(checkpoint)) in READING_FAMILIES:

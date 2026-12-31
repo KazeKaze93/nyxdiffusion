@@ -102,13 +102,15 @@ export const api = {
   /** Write the page into the host's outputs: comic-pages/<project>/page_NN.png. */
   /** `fresh`: a page not in the comic yet. It never takes the place of another: the answer says its comic and number.
    * `over`: the copy it was opened from. With another one there the page is a new one too, and `stayed` is true. */
-  exportPage: (session: string, project: string, number: number, fresh: boolean, over: string | undefined, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts; settings: Settings }) =>
+  /** `mark` names this save; `sent` is that of the save before, when its answer never came: the copy it wrote is this page's own. */
+  exportPage: (session: string, project: string, number: number, fresh: boolean, over: string | undefined, marks: { mark: string; sent?: string }, debug: boolean, doc?: PageDoc, lettering?: { pins: Record<string, Pin>; regions: Region[]; flags: Record<string, Flags>; texts: Texts; settings: Settings }) =>
     post<{ path: string; replaced: boolean; files: string[]; warnings: string[]; edit?: string; kept?: Record<string, string>; project: string; number: number; stamp?: string; stayed?: boolean }>('/page/export', {
       session,
       project,
       number,
       fresh,
       over,
+      ...marks,
       debug,
       doc: doc && { ...doc, tray: undefined },
       lettering,
@@ -116,9 +118,9 @@ export const api = {
 
   /** The pages saved to open again, newest first. */
   savedPages: () => fetch(`${BASE}/page/saved`).then((response) => unwrap<{ pages: ComicPageEntry[] }>(response)),
-  comicThumbUrl: (page: ComicPageEntry) => `${BASE}/comic/thumb?project=${encodeURIComponent(page.project)}&number=${page.number}&v=${page.mtime}`,
+  comicThumbUrl: (page: ComicPageEntry) => `${BASE}/comic/thumb?project=${encodeURIComponent(page.project)}&number=${page.number}&v=${page.drawn ?? ''}`,
   /** Change the pages of a comic: what moved, old numbers to new, and the number of the page that came. */
-  changeComic: (what: 'arrange' | 'duplicate' | 'delete' | 'restore', body: { project: string; order?: number[]; number?: number }) =>
+  changeComic: (what: 'arrange' | 'duplicate' | 'delete' | 'restore', body: { project: string; order?: number[]; number?: number; seen?: string }) =>
     post<{ number: number | null; moved: [number, number][] }>(`/comic/${what}`, body),
   /** Change a comic as a whole; `project` in the answer is what it is called now. `ask`: the Recycle Bin does
    * not take it, nothing was deleted yet; `forever` answers it. */

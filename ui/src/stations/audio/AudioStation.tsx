@@ -5,7 +5,7 @@ import { KitInstall } from '@/components/KitInstall'
 import { NoModel } from '@/components/NoModel'
 import { jobLine } from '@/components/Shell'
 import { EmptyState } from '@/components/ui/empty'
-import { Button, QUIET_LINK } from '@/components/ui/button'
+import { Button, QUIET_LINK, ReasonButton } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { lastSeedOf } from '@/lib/numbers'
 import type { Seed } from '@/lib/seeds'
@@ -40,7 +40,7 @@ const languageName = (code: string) => {
   return name[0].toUpperCase() + name.slice(1)
 }
 /** What a voice is made of, for the engines that know only these (their `traits`, in this order). */
-const TRAIT_NAMES = [t('Voice'), t('Age'), t('Pitch'), t('Manner'), t('Accent, in English')]
+const TRAIT_NAMES = [t('Voice type'), t('Age'), t('Pitch'), t('Manner'), t('Accent, in English')]
 const TRAITS: Record<string, string> = {
   female: t('Female'), male: t('Male'),
   child: t('Child'), teenager: t('Teenager'), 'young adult': t('Young adult'), 'middle-aged': t('Middle-aged'), elderly: t('Elderly'),
@@ -191,7 +191,15 @@ export function AudioStation() {
   const sample = family?.hears && (!found || heard.has(form.sample)) ? form.sample : ''
   // The words of a sample that was said here are known; those of any other are asked for.
   const from = String((heard.get(sample)?.params as { family?: string } | undefined)?.family ?? '')
-  const askWords = Boolean(family?.words && sample && !sound.families[from]?.speech)
+  // Only the beginning of a long sample is listened to, so words of the whole of it would mislead.
+  const sampled = heard.get(sample)
+  const wordless = Boolean(family?.words && sample && (sampled?.audio?.seconds ?? sampled?.video?.seconds ?? 0) > sound.wordsSeconds)
+  const askWords = Boolean(family?.words && sample && !wordless && !sound.families[from]?.speech)
+  // Why nothing can be made yet, the first of it.
+  const why = speaking && family?.needs && !sample ? t('Choose a voice sample: this engine speaks in the voice of a sound.')
+    : speaking && wordless && family?.words === 'must' ? t('This engine takes a voice sample of {0} seconds at most: choose a shorter one.', sound.wordsSeconds)
+    : !(speaking ? form.text : form.prompt).trim() ? (speaking ? t('Write the text to be said.') : t('Write what the sound should be.'))
+    : long ? t('The text is too long: shorten it.') : ''
   const takeIn = async (chosen: File | undefined, asVoice = false) => {
     if (!chosen) return
     setError('')
@@ -323,8 +331,8 @@ export function AudioStation() {
               </Field>
             )}
             {ready && !sample && (
-              <Field label={t('Voice')}>
-                <Select label={t('Voice')} value={ready} options={voices} renderOption={readyVoice}
+              <Field label={t('Voice preset')}>
+                <Select label={t('Voice preset')} value={ready} options={voices} renderOption={readyVoice}
                   onValueChange={(voice) => setForm({ ready: { ...form.ready, [model.family]: voice } })} />
               </Field>
             )}
@@ -338,6 +346,9 @@ export function AudioStation() {
                 {taking ? t('Adding the sound…') : t('A voice from a file…')}
               </Button>
             </Field>
+            )}
+            {wordless && family.words !== 'must' && (
+              <p data-wordless className="text-xs leading-snug text-muted-foreground">{t('The sample is longer than {0} seconds, so the words said in it are not used: the voice is taken by the sound alone. With a shorter sample it comes out closer.', sound.wordsSeconds)}</p>
             )}
             {askWords && (
               <Field label={t('Words of the sample')} hint={family.words === 'must'
@@ -364,11 +375,11 @@ export function AudioStation() {
               </div>
             )}
             {family.told && !family.traits.length && !(sample && family.told === 'alone') && (
-            <Field label={sample || ready ? t('How to speak') : t('Voice')}
+            <Field label={sample || ready ? t('How to speak') : t('Voice description')}
               hint={sample ? t('The mood and the pace, in your own words. Empty: as in the sample.')
                 : ready ? t('The mood and the pace, in your own words. Empty: in the voice’s own way.')
                 : t('Who speaks and how, in your own words. Empty: the model picks a voice, another one for each seed.')}>
-              <Textarea aria-label={sample || ready ? t('How to speak') : t('Voice')} value={form.voice} maxLength={500} rows={2} onChange={(event) => setForm({ voice: event.target.value })}
+              <Textarea aria-label={sample || ready ? t('How to speak') : t('Voice description')} value={form.voice} maxLength={500} rows={2} onChange={(event) => setForm({ voice: event.target.value })}
                 placeholder={t('e.g. {0}', sample || ready ? t('a little faster, cheerful') : t('an old man, warm and slow'))} />
             </Field>
             )}
@@ -376,13 +387,13 @@ export function AudioStation() {
         ) : (
           <>
         <Field
-          label={family.lyrics ? t('Style') : family.speaks.length ? t('What it sounds like, in English or Chinese') : t('What it sounds like')}
+          label={family.lyrics ? t('Music style') : family.speaks.length ? t('What it sounds like, in English or Chinese') : t('What it sounds like')}
           hint={!family.lyrics ? t('The sound, where it is, what makes it.')
             : family.tune ? t('The kind of music, the instruments, the voice and the mood.')
-            : t('The kind of music, the instruments, the voice and the mood; the tempo, key and language too. The song may end before its length.')}
+            : t('The kind of music, the instruments, the voice and the mood; the tempo, key and language too.')}
         >
           <Textarea
-            aria-label={family.lyrics ? t('Style') : t('What it sounds like')}
+            aria-label={family.lyrics ? t('Music style') : t('What it sounds like')}
             value={form.prompt}
             onChange={(event) => setForm({ prompt: event.target.value })}
             rows={4}
@@ -407,6 +418,8 @@ export function AudioStation() {
         )}
         <SliderField label={t('Duration')} value={seconds} min={shortest} max={longest} step={shortest >= 10 ? 5 : 1}
           format={(value) => t('{0} s', value.toFixed(0))} onChange={(value) => setForm({ seconds: value })} />
+        {/* Those that plan the song themselves end it where they see fit. */}
+        {family.lyrics && !family.tune && <p className="-mt-1 text-2xs text-muted-foreground">{t('The song may end before this length.')}</p>}
         {family.tune && (
           <>
             <SliderField label={t('Beats per minute')} value={form.bpm} min={40} max={240} step={1} format={(value) => String(value)}
@@ -436,9 +449,9 @@ export function AudioStation() {
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <VariantsField value={count} onChange={setCount} most={sound.most} className="justify-between" />
-        <Button onClick={() => void make()} disabled={!(speaking ? form.text : form.prompt).trim() || long}>
+        <ReasonButton onClick={() => void make()} reason={why}>
           {t('Generate {0} {0|sound|sounds}', count)}
-        </Button>
+        </ReasonButton>
         </div>
         </>
         )}

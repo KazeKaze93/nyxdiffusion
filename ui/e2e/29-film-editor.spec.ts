@@ -160,6 +160,11 @@ test('[VIDEO-020] subtitles are written from what is said, laid by the clips; ow
   await listen.click()
   await expect(editor.getByRole('alert')).toHaveText('Nothing is said in the parts of the videos that are kept.')
 
+  // [VIDEO-197] A video longer than what is listened to: said, when the part kept goes beyond it.
+  await page.route('**/nyxdiffusion/audio/words', (route) => route.fulfill({ json: { text: '', language: 'English', lines: [{ from: 0, to: 0.04, text: 'heard' }], upTo: 0.06 } }))
+  await listen.click()
+  await expect(editor.getByRole('alert')).toHaveText(/^Only the first 0 minutes of a video are listened to/)
+
   // Twelve lines, a few hundredths of a second each: rows, of which one opens to be set.
   const lines = Array.from({ length: 12 }, (_, n) => ({ from: n * 0.04, to: n * 0.04 + 0.04, text: `Line ${n + 1}` }))
   await page.route('**/nyxdiffusion/audio/words', (route) => route.fulfill({ json: { text: '', language: 'English', lines } }))

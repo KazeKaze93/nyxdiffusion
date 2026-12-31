@@ -339,8 +339,8 @@ function PartCard({ part, size }: { part: Part; size: { width: number; height: n
       {(part.mask.kind === 'luminance' || part.mask.kind === 'depth') && (
         <>
           <RangeBar part={part} mask={part.mask} />
-          <MaskSlider part={part} field="from" label={t('From')} min={0} max={100} />
-          <MaskSlider part={part} field="to" label={t('To')} min={0} max={100} />
+          <MaskSlider part={part} field="from" label={t('Lower limit')} min={0} max={100} />
+          <MaskSlider part={part} field="to" label={t('Upper limit')} min={0} max={100} />
           <MaskSlider part={part} field="soft" label={t('Soft')} min={0} max={50} />
         </>
       )}

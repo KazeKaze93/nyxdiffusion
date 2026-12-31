@@ -53,6 +53,8 @@ const NO_PAGE: Refused = (404, "That page is not in the comic.");
 const CHANGED: Refused = (409, "The comic has changed meanwhile. Try again.");
 const FULL: Refused = (400, "A comic holds up to 999 pages.");
 const NO_COMIC: Refused = (404, "That comic is no longer there.");
+const REPLACED: Refused = (409, "Another page has this number now: the comic was changed in another window. Nothing was deleted.");
+const LEFT_THERE: Refused = (409, "The comic that had this name has a deleted page in it, and the Recycle Bin cannot take it. Choose another name.");
 const TAKEN: Refused = (409, "There is already a comic of that name.");
 const STUCK: Refused = (409, "The comic could not be changed: another program is using its files.");
 
@@ -260,6 +262,11 @@ impl Comic {
         Ok((copy, moved))
     }
 
+    /// Whether the page under a number is still the one the strip showed (`stands` of `letter_page_saved`).
+    pub fn still(&self, number: i64, seen: &str) -> Result<(), Refused> {
+        if seen.is_empty() || !self.edit(number).is_file() || stands(&self.edit(number)) == seen { Ok(()) } else { Err(REPLACED) }
+    }
+
     /// A page taken out of the comic. The page deleted last is kept aside and can be brought back.
     pub fn delete(&self, number: i64) -> Result<Moved, Refused> {
         let mut numbers = self.numbers();
@@ -318,6 +325,11 @@ impl Comic {
         self.change(back, &moved, links)?;
         let _ = std::fs::remove_dir_all(&aside);
         Ok((number, moved))
+    }
+
+    /// Which copy of its picture a page has (`stands`), "" for none: the strip's small one is kept by it.
+    pub fn drawn(&self, number: i64) -> String {
+        stands(&self.picture(number))
     }
 
     /// A page's picture for the strip, or None where there is none that can be read.
@@ -411,6 +423,12 @@ impl Comic {
     }
 }
 
+/// Tells the copies of a page apart: a move keeps it, a save gives another.
+pub fn stands(file: &Path) -> String {
+    let written = std::fs::metadata(file).and_then(|found| found.modified()).ok();
+    written.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map(|since| since.as_nanos().to_string()).unwrap_or_default()
+}
+
 /// The whole comic: named otherwise, copied, deleted and brought back.
 impl Comic {
     fn beside(&self, name: &str) -> PathBuf {
@@ -429,6 +447,10 @@ impl Comic {
         let other = Comic::at(self.beside(&there));
         if !other.numbers().is_empty() {
             return Err(TAKEN);
+        }
+        // What can still be brought back there does not go for good unasked.
+        if recycle::there() && names_in(&other.deleted()).iter().any(|name| name != "page.txt") && !recycle::takes(std::slice::from_ref(&other.folder)) {
+            return Err(LEFT_THERE);
         }
         if recycle::delete_folder(&other.folder, recycle::there()) { Ok(()) } else { Err(STUCK) }
     }

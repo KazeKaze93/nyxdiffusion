@@ -72,7 +72,7 @@ function storedKept(): Partial<Kept> {
 }
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-placeholder focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 const down8 = (value: number) => Math.max(0, Math.floor(value / STEP) * STEP)
 const near8 = (value: number) => Math.max(0, Math.round(value / STEP) * STEP)
@@ -132,7 +132,7 @@ export function ExtendStation() {
   // Both opposite sides grow alike: the picture stays in the middle.
   const [both, setBoth] = useState(kept.both ?? false)
   const [focused, setFocused] = useState<Side | null>(null)
-  const { job, running, variants, asked, press, begun, pressed } = useToolJob('extend', source)
+  const { job, running, variants, asked, press, begun, pressed, jobId, former } = useToolJob('extend', source)
   const [shown, setShown] = useWork<string | null>('extend.shown', source, null)
   const drag = useRef<{ side: Side; x: number; y: number; from: number; scale: number } | null>(null)
 
@@ -244,8 +244,8 @@ export function ExtendStation() {
   const history = useHistory(sides, (next) => {
     setSides(next)
     setShown(null)
-  }, { of: source })
-  useUnkept(t('Outpaint has unsaved sides or variants'), grown || shown ? `${SIDES.map((which) => sides[which]).join(',')}:${shown ?? ''}` : '')
+  }, { of: source, tool: 'extend' })
+  useUnkept(t('Outpaint has unsaved sides or variants'), grown || shown || variants.length || running ? `${SIDES.map((which) => sides[which]).join(',')}:${shown ?? ''}:${jobId ?? ''}` : '', { job: grown || shown || variants.length || former ? null : jobId })
   useToolBar({
     seed: String(picture?.params.seed ?? ''),
     size: useVersionSize(picture, picture?.final),

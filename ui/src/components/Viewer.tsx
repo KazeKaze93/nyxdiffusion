@@ -1194,7 +1194,7 @@ export function Viewer() {
                         type="button"
                         aria-pressed={on}
                         disabled={item === 'split' && !fits}
-                        title={item === 'split' && !fits ? t('Split needs two pictures of the same size: this one was extended') : undefined}
+                        title={item === 'split' && !fits ? t('Split needs two pictures of the same aspect ratio') : undefined}
                         onClick={() => !on && switchMode()}
                         className={cn(
                           'flex h-6 items-center rounded-[4px] px-2 text-xs disabled:cursor-not-allowed disabled:text-disabled-foreground',

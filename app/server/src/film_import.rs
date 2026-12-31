@@ -6,11 +6,11 @@
 //! The file comes as a stream straight to the disk. How far it is is asked for by its token
 //! (`Takes`), and it is stopped by it; the page that asked for it leaving stops it too.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use regex::Regex;
@@ -38,18 +38,36 @@ pub struct Take {
     pub whole: AtomicU64,
     /// Of 1000; none of it before the file is here.
     pub written: AtomicU64,
-    pub stop: AtomicBool,
+    /// `OPEN`, then one of the other two for good: stopped, or too late to be.
+    state: AtomicU8,
 }
+
+const OPEN: u8 = 0;
+const STOPPED_HERE: u8 = 1;
+const KEPT: u8 = 2;
 
 impl Take {
     pub fn stopped(&self) -> bool {
-        self.stop.load(Ordering::Relaxed)
+        self.state.load(Ordering::SeqCst) == STOPPED_HERE
+    }
+
+    /// Stopped; false when it goes into the library already.
+    pub fn stop(&self) -> bool {
+        self.state.compare_exchange(OPEN, STOPPED_HERE, Ordering::SeqCst, Ordering::SeqCst).is_ok() || self.stopped()
+    }
+
+    /// From here on it goes into the library whatever is asked; false when it was stopped before.
+    pub fn keep(&self) -> bool {
+        self.state.compare_exchange(OPEN, KEPT, Ordering::SeqCst, Ordering::SeqCst).is_ok()
     }
 }
 
 /// The videos on their way, by the token their page gave them.
 #[derive(Default)]
-pub struct Takes(Mutex<HashMap<String, Arc<Take>>>);
+pub struct Takes(Mutex<HashMap<String, Arc<Take>>>, Mutex<VecDeque<String>>);
+
+/// So many of those that came in are remembered, for a `Cancel` that comes behind them.
+const REMEMBERED: usize = 50;
 
 impl Takes {
     fn all(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Take>>> {
@@ -62,14 +80,24 @@ impl Takes {
         take
     }
 
-    pub fn stop(&self, token: &str) {
-        if let Some(take) = self.all().get(token) {
-            take.stop.store(true, Ordering::Relaxed);
+    /// Stopped; false when it is in the library, or goes into it already.
+    pub fn stop(&self, token: &str) -> bool {
+        let all = self.all();
+        match all.get(token) {
+            Some(take) => take.stop(),
+            None => !self.1.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|one| one == token),
         }
     }
 
     pub fn end(&self, token: &str) {
-        self.all().remove(token);
+        let mut all = self.all();
+        if all.remove(token).is_some_and(|take| take.state.load(Ordering::SeqCst) == KEPT) {
+            let mut kept = self.1.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.push_back(token.to_string());
+            if kept.len() > REMEMBERED {
+                kept.pop_front();
+            }
+        }
     }
 
     /// {"copied", "written"}: the shares of it that came and that are written, 0 to 1.
@@ -93,7 +121,7 @@ pub struct Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        self.take.stop.store(true, Ordering::Relaxed);
+        self.take.stop();
         self.takes.end(&self.token);
         for file in &self.files {
             let _ = std::fs::remove_file(file);
@@ -103,6 +131,14 @@ impl Drop for Held {
 
 fn gb(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / f64::from(1 << 30))
+}
+
+/// The room a video of `size` bytes is asked for before a byte of it is written: the file itself and
+/// what is made of it stand side by side until it is in. A .mov or .avi is often of far more bytes
+/// than the video made of it, and of a beginning alone little is made: those are asked of again when read.
+pub fn room_for(name: &str, size: u64, whole: bool) -> u64 {
+    let ending = name.rsplit('.').next().unwrap_or_default().to_lowercase();
+    if whole && ["mp4", "m4v", "mkv", "webm"].contains(&ending.as_str()) { size.saturating_mul(2) } else { size }
 }
 
 /// Why `bytes` more cannot be put into `folder`, None when they can.
@@ -291,11 +327,12 @@ pub fn take_in(ffmpeg: &Path, given: &Path, out: &Path, most: Option<f64>, take:
     let asked = film::finished(film::quiet(&mut Command::new(ffmpeg)).args(["-hide_banner", "-i"]).arg(given).stdin(Stdio::null())).map_err(|error| error.to_string())?;
     let seen = seen(&String::from_utf8_lossy(&asked.stderr)).ok_or(NOT_FILM)?;
     let long = seen.seconds.map(|seconds| most.map_or(seconds, |most| seconds.min(most)));
-    if !(seen.plain() && most.is_none()) {
-        let bytes = (seen.bits() + 192_000) as f64 / 8.0 * long.unwrap_or(0.0);
-        if let Some(why) = no_room(out.parent().unwrap_or(out), bytes as u64) {
-            return Err(why);
-        }
+    let copied = seen.plain() && most.is_none();
+    let bytes = if copied { std::fs::metadata(given).map_or(0, |about| about.len()) } else { ((seen.bits() + 192_000) as f64 / 8.0 * long.unwrap_or(0.0)) as u64 };
+    if let Some(why) = no_room(out.parent().unwrap_or(out), bytes) {
+        return Err(why);
+    }
+    if !copied {
         if let Some(left) = memory_left().filter(|left| *left < seen.memory()) {
             return Err(format!("There is not enough memory for a video of this size: it needs {} GB, and {} GB are free. Close other programs and add it again.", gb(seen.memory()), gb(left)));
         }
@@ -316,7 +353,17 @@ pub fn take_in(ffmpeg: &Path, given: &Path, out: &Path, most: Option<f64>, take:
 
 /// ffmpeg run to its end or until it is stopped: the frames it wrote.
 fn written(ffmpeg: &Path, given: &Path, seen: &Seen, most: Option<f64>, long: Option<f64>, out: &Path, take: &Take) -> Result<u64, String> {
-    let mut child = film::started(film::quiet(&mut Command::new(ffmpeg)).args(arguments(given, seen, most, out)).stdin(Stdio::null())).map_err(|error| format!("ffmpeg could not start: {error}"))?;
+    let (frames, whole) = run(ffmpeg, arguments(given, seen, most, out), long, take, (0.0, 1.0))?;
+    if !whole || !out.is_file() {
+        return Err(NOT_FILM.into());
+    }
+    Ok(frames)
+}
+
+/// ffmpeg with `-progress pipe:1` run to its end or until `take` is stopped: the frames it wrote and
+/// whether it ended well. `share`: the part of the whole work this run is, from and to.
+pub(crate) fn run(ffmpeg: &Path, args: Vec<String>, long: Option<f64>, take: &Take, share: (f64, f64)) -> Result<(u64, bool), String> {
+    let mut child = film::started(film::quiet(&mut Command::new(ffmpeg)).args(args).stdin(Stdio::null())).map_err(|error| format!("ffmpeg could not start: {error}"))?;
     let mut wrong = child.stderr.take().ok_or("ffmpeg gave no word.")?;
     // Read aside: a damaged film has much said of it, and a full pipe would stop ffmpeg.
     let said = std::thread::spawn(move || {
@@ -343,7 +390,8 @@ fn written(ffmpeg: &Path, given: &Path, seen: &Seen, most: Option<f64>, long: Op
             frames = count;
         }
         if let (Some(at), Some(long)) = (line.strip_prefix("out_time_us=").and_then(|at| at.trim().parse::<f64>().ok()), long.filter(|long| *long > 0.0)) {
-            take.written.store((at / 1e6 / long * 1000.0).clamp(0.0, 1000.0) as u64, Ordering::Relaxed);
+            let done = share.0 + (at / 1e6 / long).clamp(0.0, 1.0) * (share.1 - share.0);
+            take.written.store((done * 1000.0) as u64, Ordering::Relaxed);
         }
     }
     let done = child.wait().map_err(|error| error.to_string())?;
@@ -354,10 +402,7 @@ fn written(ffmpeg: &Path, given: &Path, seen: &Seen, most: Option<f64>, long: Op
     if said.contains("No space left on device") {
         return Err(DISK_FULL.into());
     }
-    if !done.success() || !out.is_file() {
-        return Err(NOT_FILM.into());
-    }
-    Ok(frames)
+    Ok((frames, done.success()))
 }
 
 /// Why a part of the file could not be put on the disk, in words.
@@ -395,6 +440,12 @@ mod tests {
             let said = Command::new(ffmpeg()).args(["-hide_banner", "-i"]).arg(self.0.join("out.mp4")).output().unwrap();
             seen(&String::from_utf8_lossy(&said.stderr)).unwrap()
         }
+    }
+    /// The frames of a film as the bundled ffmpeg shows them.
+    fn frames(file: &Path) -> Vec<Vec<u8>> {
+        let size = seen(&String::from_utf8_lossy(&Command::new(ffmpeg()).args(["-hide_banner", "-i"]).arg(file).output().unwrap().stderr)).unwrap().size;
+        let raw = Command::new(ffmpeg()).args(["-v", "error", "-i"]).arg(file).args(["-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).output().unwrap().stdout;
+        raw.chunks((size.0 * size.1 * 3) as usize).map(<[u8]>::to_vec).collect()
     }
     impl Drop for Folder {
         fn drop(&mut self) {
@@ -434,14 +485,19 @@ mod tests {
     #[test]
     fn a_plain_film_is_copied_as_it_is() {
         let folder = Folder::new();
-        let mut args = vec!["-f", "lavfi", "-i", HALVES, "-f", "lavfi", "-i", "sine=duration=1", "-shortest"];
+        // Every frame another: its number and a bar on its way.
+        let mut args = vec!["-f", "lavfi", "-i", "testsrc=s=128x96:r=10:d=1", "-f", "lavfi", "-i", "sine=duration=1", "-shortest"];
         args.extend(H264);
         args.extend(["-c:a", "aac"]);
         let given = folder.made("plain.mkv", &args);
         let (cover, about, short) = folder.take(&given, None).unwrap();
         assert_eq!((cover.width, cover.height, short), (128, 96, None));
         assert_eq!((about["fps"].as_f64(), about["sound"].as_bool()), (Some(10.0), Some(true)));
-        assert!(arguments(&given, &folder.kept(), None, Path::new("o")).join(" ").contains("-c:v copy"));
+        // Not one pixel of any frame is another: written anew they would be.
+        let (before, after) = (frames(&given), frames(&folder.0.join("out.mp4")));
+        assert_eq!((before.len(), after.len()), (10, 10));
+        assert!(before == after, "the pictures were written anew");
+        assert!(before.windows(2).all(|two| two[0] != two[1]));
         // Only its beginning, as Fix's Face asks.
         let (_, about, short) = folder.take(&given, Some(0.5)).unwrap();
         assert_eq!((about["frames"].as_u64(), short), (Some(5), None));
@@ -468,12 +524,27 @@ mod tests {
     #[test]
     fn an_hdr_film_is_brought_to_ordinary_colours() {
         let folder = Folder::new();
-        let given = folder.made("hdr.webm", &["-f", "lavfi", "-i", "color=gray:s=64x64:r=10:d=1", "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv", "-c:v", "libvpx-vp9", "-profile:v", "2", "-b:v", "1M"]);
+        // Seven bars: four greys from dark to light, then red, green and blue.
+        let bars = ["0x303030", "0x606060", "0x909090", "0xC0C0C0", "0xB02020", "0x20B020", "0x2020B0"];
+        let source = bars.iter().enumerate().map(|(at, colour)| format!("color={colour}:s=32x64:r=10:d=1[b{at}];")).collect::<String>()
+            + &(0..bars.len()).map(|at| format!("[b{at}]")).collect::<String>() + "hstack=inputs=7";
+        let given = folder.made("hdr.webm", &["-f", "lavfi", "-i", &source, "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv", "-c:v", "libvpx-vp9", "-profile:v", "2", "-b:v", "1M"]);
         let said = Command::new(ffmpeg()).args(["-hide_banner", "-i"]).arg(&given).output().unwrap();
         assert!(seen(&String::from_utf8_lossy(&said.stderr)).unwrap().hdr);
         let (cover, ..) = folder.take(&given, None).unwrap();
-        let grey = &cover.data[..3];
-        assert!(grey.iter().all(|one| (30..225).contains(one)) && grey.iter().max().unwrap() - grey.iter().min().unwrap() < 12, "{grey:?}");
+        let frames = frames(&folder.0.join("out.mp4"));
+        assert_eq!(frames.len(), 10);
+        for frame in [&cover.data, &frames[0], &frames[9]] {
+            let bar = |at: usize| { let from = (32 * 224 + at * 32 + 16) * 3; [0, 1, 2].map(|part| i32::from(frame[from + part])) };
+            let all: Vec<_> = (0..7).map(bar).collect();
+            for grey in &all[..4] {
+                assert!(grey.iter().all(|one| (5..250).contains(one)) && grey.iter().max().unwrap() - grey.iter().min().unwrap() < 12, "{all:?}");
+            }
+            assert!(all[..4].windows(2).all(|two| two[1][1] - two[0][1] > 15), "each lighter than the one before: {all:?}");
+            for (own, colour) in all[4..].iter().enumerate() {
+                assert!((0..3).filter(|part| *part != own).all(|part| colour[own] - colour[part] > 40), "red, green and blue in their places: {all:?}");
+            }
+        }
         assert!(!folder.kept().hdr);
     }
 
@@ -496,14 +567,38 @@ mod tests {
         assert!(short.unwrap() < 7.0, "{short:?}");
     }
 
+    /// [VIDEO-192] `Cancel` as the film went into the library: the row went away, the film stayed, no word of it.
+    #[test]
+    fn a_film_that_is_in_cannot_be_stopped_and_that_is_said() {
+        let takes = Arc::new(Takes::default());
+        let held = |token: &str| {
+            let take = takes.begin(token);
+            Held { takes: takes.clone(), token: token.into(), take, files: Vec::new() }
+        };
+        let kept = held("a");
+        assert!(kept.take.keep());
+        assert!(!takes.stop("a") && !kept.take.stopped());
+        drop(kept);
+        assert!(!takes.stop("a")); // its answer is on the way still
+        let left = held("b");
+        assert!(takes.stop("b") && takes.stop("b"));
+        assert!(!left.take.keep());
+        drop(left);
+        assert!(takes.stop("b") && takes.stop("never seen"));
+    }
+
     #[test]
     fn a_film_is_stopped_and_too_large_a_one_is_refused() {
         let folder = Folder::new();
         let given = folder.made("long.webm", &["-f", "lavfi", "-i", "testsrc=s=320x240:r=30:d=20", "-c:v", "libvpx-vp9", "-b:v", "1M", "-cpu-used", "8", "-deadline", "realtime"]);
         let take = Take::default();
-        take.stop.store(true, Ordering::Relaxed);
+        take.stop();
         assert_eq!(take_in(&ffmpeg(), &given, &folder.0.join("out.mp4"), None, &take).unwrap_err(), STOPPED);
         assert!(no_room(&folder.0, 1).is_none());
+        // [VIDEO-191] A video that is copied stands twice while it is added; of a beginning, or of a file that is made smaller, one is asked.
+        for (name, whole, wanted) in [("a.MP4", true, 80), ("a.mkv", true, 80), ("a.mov", true, 40), ("a.mp4", false, 40), ("a", true, 40)] {
+            assert_eq!(room_for(name, 40, whole), wanted, "{name}");
+        }
         assert!(no_room(&folder.0, 1 << 60).unwrap().starts_with("There is not enough room for this video: it needs 1073741825.0 GB"));
         // How far it is is told by its token, and nothing once it is over.
         let takes = Arc::new(Takes::default());

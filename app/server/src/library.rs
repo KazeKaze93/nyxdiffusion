@@ -26,6 +26,8 @@ mod deleting;
 mod patching;
 #[cfg(test)]
 pub(crate) mod safety;
+#[cfg(test)]
+mod speed;
 pub use patching::Patch;
 pub use deleting::clear_aside;
 pub use adding::{can_remake, beside_ending, Beside, chunk_of, describe, read_parameters, read_parameters_with_other, token, unquoted, CardOf, Keep, Made, CHUNK, THUMB_SIDE};
@@ -411,6 +413,14 @@ impl Rec {
 
 // ------------------------------------------------------------------ the records in memory
 
+/// Up to so many changed rows are found by the index of the counter; more of them sooner by going over all
+/// in their order (100 000 records: ten rows 0.1 ms against 80, 50 000 rows 280 ms against 150).
+const FEW: i64 = 5000;
+const HOW_MANY_CHANGED: &str = "SELECT count(*) FROM (SELECT 1 FROM records WHERE rev > ?1 LIMIT 5001)";
+/// `+seq`: the order is no reason to take the index of `seq`, which SQLite otherwise takes and reads every row.
+const FEW_CHANGED: &str = "SELECT id, seq, body FROM records WHERE rev > ?1 ORDER BY +seq";
+const ALL_CHANGED: &str = "SELECT id, seq, body FROM records WHERE rev > ?1 ORDER BY seq";
+
 struct State {
     /// Open only while a question is answered: between them the file is free, so the engine
     /// can put a damaged one aside (Windows does not rename a file another program has open).
@@ -422,7 +432,18 @@ struct State {
     /// The records by their place in the order of making, and where each id is in it.
     order: BTreeMap<i64, (String, Rec)>,
     seqs: HashMap<String, i64>,
+    /// The choices of the filters as last counted; they hold until a record, a card's title or the names change.
+    choices: std::cell::RefCell<Option<Choices>>,
 }
+
+struct Choices {
+    rev: i64,
+    titles: Titles,
+    names: Names,
+    counted: Value,
+}
+
+type Titles = std::sync::Arc<HashMap<(String, String), std::sync::Arc<Known>>>;
 
 pub struct Library {
     folder: PathBuf,
@@ -438,7 +459,7 @@ pub type InUse = Box<dyn Fn() -> HashSet<String> + Send + Sync>;
 
 impl State {
     fn new() -> State {
-        State { db: None, rev: -1, born: None, order: BTreeMap::new(), seqs: HashMap::new() }
+        State { db: None, rev: -1, born: None, order: BTreeMap::new(), seqs: HashMap::new(), choices: Default::default() }
     }
 
     /// The database, never made here (the engine makes it), and only once the engine has
@@ -494,6 +515,7 @@ impl State {
         let born = std::fs::metadata(folder.join("library.db")).and_then(|meta| meta.created()).ok();
         let rev: i64 = self.db().query_row("SELECT rev FROM counter", [], |row| row.get(0))?;
         if self.rev < 0 || rev < self.rev || born != self.born {
+            self.choices.take();
             self.seqs.clear();
             self.order.clear();
             let rows: Vec<(String, i64, String)> = {
@@ -516,7 +538,8 @@ impl State {
                 self.drop_id(&id);
             }
             let rows: Vec<(String, i64, String)> = {
-                let mut query = self.db().prepare("SELECT id, seq, body FROM records WHERE rev > ?1 ORDER BY seq")?;
+                let many: i64 = self.db().query_row(HOW_MANY_CHANGED, [self.rev], |row| row.get(0))?;
+                let mut query = self.db().prepare(if many > FEW { ALL_CHANGED } else { FEW_CHANGED })?;
                 let rows = query.query_map([self.rev], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
                 rows.collect::<Result<_, _>>()?
             };
@@ -558,12 +581,30 @@ pub fn picture_file(folder: &Path, id: &str, thumb: bool) -> PathBuf {
 
 /// Whether a draft stays when its batch is cleared by itself: it is picked, something was made from it
 /// (`State::parents`), or a person lettered it. The one rule the clearing and the page's count go by.
-fn stays(folder: &Path, id: &str, rec: &Rec, parents: &HashSet<String>) -> bool {
-    rec.picked || parents.contains(id) || crate::lettered::there(folder, id)
+/// So does every one from before the base was put back from a copy (`since`, restored.rs): what was picked
+/// after that copy, or made from one, is not in it.
+fn stays(folder: &Path, id: &str, rec: &Rec, parents: &HashSet<String>, since: f64) -> bool {
+    rec.picked || rec.created <= since || parents.contains(id) || crate::lettered::there(folder, id)
 }
 
 /// The counter one on, for a write by what is known up to `seen`. Refused when another program wrote
 /// meanwhile without the lock: its change would be overwritten.
+impl State {
+    /// Whether one of these was written after `rev`, or the library is not the one that had it (an older copy put back).
+    fn written_since(&self, ids: &HashSet<&String>, rev: i64) -> Result<bool, Trouble> {
+        if rev > self.rev {
+            return Ok(true);
+        }
+        let mut query = self.db().prepare_cached("SELECT rev > ?1 FROM records WHERE id = ?2")?;
+        for id in ids {
+            if query.query_row(params![rev, id], |row| row.get(0))? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
 fn next_rev(transaction: &rusqlite::Transaction, seen: i64) -> Result<i64, Trouble> {
     transaction.execute("UPDATE counter SET rev = rev + 1", [])?;
     let rev: i64 = transaction.query_row("SELECT rev FROM counter", [], |row| row.get(0))?;
@@ -640,6 +681,33 @@ impl Library {
                 .last()
                 .map(|(_, rec)| whole(rec)))
         })
+    }
+
+    /// The way of finishing a version came by: its own, else that of the version it was made from, and
+    /// so on down. None where the picture itself was put on top again; for the picture itself, the
+    /// last one it has.
+    pub fn finished_as(&self, id: &str, draft: &str) -> Result<Option<Map<String, Value>>, Trouble> {
+        let down = self.with(|state| {
+            let mut at = id.to_string();
+            for _ in 0..200 {
+                if at == draft {
+                    return Ok(if at == id { None } else { Some(None) });
+                }
+                let Some(rec) = state.get(&at) else { return Ok(None) };
+                if rec.params().is_some_and(|params| params.contains_key("finish")) {
+                    return Ok(Some(Some(whole(rec))));
+                }
+                if rec.restored().is_some_and(|was| was.get("made").and_then(Value::as_str) == Some("draft")) {
+                    return Ok(Some(None));
+                }
+                at = rec.from();
+            }
+            Ok(None)
+        })?;
+        match down {
+            Some(found) => Ok(found),
+            None => self.final_of(draft),
+        }
     }
 
     /// `Library.made_with`: the pictures made with a card, (source, name) both: picked first,
@@ -889,11 +957,18 @@ impl Library {
         })
     }
 
+    /// The sizes of the files when they are to be sorted by. Asked of the disk before the library is held: a
+    /// slow one keeps nobody else waiting.
+    fn sizes_asked(&self, query: &Map<String, Value>) -> HashMap<String, u64> {
+        if one_of(query, "sort", &["size"]).is_empty() { HashMap::new() } else { sizes_of(&self.folder) }
+    }
+
     /// POST /library/search (library_search.search).
     pub fn answer_search(&self, places: &cards::Places, query: &Map<String, Value>) -> Result<Value, Trouble> {
         let titles = self.cards.all(places);
         let names = names(&self.folder);
-        self.with(|state| search(state, &self.folder, query, &titles, &names))
+        let sizes = self.sizes_asked(query);
+        self.with(|state| search(state, &sizes, query, &titles, &names))
     }
 
     /// GET /stats: recipes.statistics and what the folder holds; `query` counts only the pictures
@@ -973,7 +1048,7 @@ fn newest_first<'a>(drafts: Vec<(&'a String, &'a Rec)>) -> Vec<(Value, Vec<(&'a 
 /// those brought in are never deleted by themselves. The pinned one after them where it is older.
 fn sheets(state: &State, folder: &Path, limit: usize, medium: &str, pinned: &str) -> Vec<Value> {
     let drafts: Vec<(&String, &Rec)> = state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && rec.medium == medium).collect();
-    let parents = state.parents();
+    let (parents, since) = (state.parents(), crate::restored::at(folder));
     let mut finished: HashMap<&str, (&str, &str, &Rec)> = HashMap::new();
     for (id, rec) in state.in_order() {
         if rec.kind == "final" && rec.medium == medium && !rec.parent.is_empty() && !rec.gone {
@@ -998,7 +1073,7 @@ fn sheets(state: &State, folder: &Path, limit: usize, medium: &str, pinned: &str
         })
         .filter(|(near, held, ..)| *near || *held)
         .map(|(_, held, (taken, trial), sheet, pictures)| {
-            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || medium != "picture" || rec.is_taken() || stays(folder, id, rec, &parents))).map(|(id, _)| *id).collect();
+            let deletes: Vec<&String> = pictures.iter().filter(|(id, rec)| !(held || medium != "picture" || rec.is_taken() || stays(folder, id, rec, &parents, since))).map(|(id, _)| *id).collect();
             let created = pictures[0].1.body.as_ref().and_then(|body| body.get("created")).cloned().unwrap_or(Value::Null);
             let listed: Vec<Value> = pictures
                 .iter()
@@ -1410,7 +1485,14 @@ fn matches(rec: &Rec, query: &Query, worded: Option<&HashSet<String>>, id: &str,
     }
 }
 
-fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &HashMap<(String, String), std::sync::Arc<Known>>, names: &Names) -> Result<Value, Trouble> {
+/// The size of every picture's file, from the list of the folder: asked of each file by itself, 50 000 held
+/// the library for a second and a half.
+fn sizes_of(folder: &Path) -> HashMap<String, u64> {
+    let entries = std::fs::read_dir(folder.join("images")).into_iter().flatten().flatten();
+    entries.filter_map(|entry| Some((entry.file_name().to_str()?.strip_suffix(".png").filter(|id| !id.contains('.'))?.to_string(), entry.metadata().ok()?.len()))).collect()
+}
+
+fn search(state: &State, sizes: &HashMap<String, u64>, given: &Map<String, Value>, titles: &Titles, names: &Names) -> Result<Value, Trouble> {
     let query = clean(given);
     // Pictures only: films, sounds and meshes are not searched (Works.answer_library_search).
     let of_pictures = || state.in_order().filter(|(_, rec)| rec.medium == "picture");
@@ -1470,7 +1552,7 @@ fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &Has
         "oldest" => found.reverse(),
         "model" => found.sort_by_cached_key(|(_, rec)| rec.model.as_ref().map(|model| model_file(&py_str(model)).to_lowercase()).unwrap_or_default()),
         "resolution" => found.sort_by(|a, b| (b.1.width * b.1.height).total_cmp(&(a.1.width * a.1.height))),
-        "size" => found.sort_by_cached_key(|(id, _)| std::cmp::Reverse(std::fs::metadata(picture_file(folder, id, false)).map_or(0, |meta| meta.len()))),
+        "size" => found.sort_by_key(|(id, _)| std::cmp::Reverse(sizes.get(id.as_str()).copied().unwrap_or(0))),
         "edited" => {
             let at = |one: &(&String, &Rec)| made.get(one.0.as_str()).map_or(one.1.created, |found| found.1.max(one.1.created));
             found.sort_by(|a, b| at(b).total_cmp(&at(a)));
@@ -1497,8 +1579,21 @@ fn search(state: &State, folder: &Path, given: &Map<String, Value>, titles: &Has
             Value::Object(record)
         })
         .collect();
-    let kept: Vec<&Rec> = of_pictures().map(|(_, rec)| rec).filter(|rec| rec.is_draft() && !rec.gone).collect();
-    Ok(json!({"pictures": pictures, "total": total, "gone": gone, "offset": query.offset, "choices": choices(&kept, titles, names)}))
+    let mut last = state.choices.borrow_mut();
+    if !last.as_ref().is_some_and(|was| was.rev == state.rev && (std::sync::Arc::ptr_eq(&was.titles, titles) || was.titles.is_empty() && titles.is_empty()) && was.names == *names) {
+        let kept: Vec<&Rec> = of_pictures().map(|(_, rec)| rec).filter(|rec| rec.is_draft() && !rec.gone).collect();
+        #[cfg(test)]
+        COUNTED.with(|times| times.set(times.get() + 1));
+        *last = Some(Choices { rev: state.rev, titles: titles.clone(), names: names.clone(), counted: choices(&kept, titles, names) });
+    }
+    let counted = last.as_ref().map(|one| one.counted.clone());
+    Ok(json!({"pictures": pictures, "total": total, "gone": gone, "offset": query.offset, "choices": counted}))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often the choices of the filters were counted.
+    static COUNTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Counts in the order first met, then the most first (a stable sort, as Python's).

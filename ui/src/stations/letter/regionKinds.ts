@@ -8,7 +8,7 @@ export const KINDS: { value: RegionKind; label: string }[] = [
   { value: 'mark', label: t('Mark') },
   { value: 'censor', label: t('Censor') },
   { value: 'tone', label: t('Tone') },
-  { value: 'lines', label: t('Lines') },
+  { value: 'lines', label: t('Effect lines') },
   { value: 'frame', label: t('Window') },
   { value: 'keepout', label: t('Keep out') },
   { value: 'voice', label: t('Voice box') },
@@ -27,7 +27,7 @@ export const LOOKS: Partial<Record<RegionKind, { value: RegionLook; label: strin
   ],
   tone: [
     { value: 'dots', label: t('Dots') },
-    { value: 'hatch', label: t('Lines') },
+    { value: 'hatch', label: t('Hatching') },
     { value: 'cross', label: t('Cross') },
     { value: 'fade', label: t('Fade') },
   ],

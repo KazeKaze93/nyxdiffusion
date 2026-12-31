@@ -220,7 +220,7 @@ export function DraftPost() {
                         }
                       }}
                       onBlur={() => tagText.trim() && addTags(tagText)}
-                      className="h-6 min-w-[90px] flex-1 bg-transparent px-1 outline-none placeholder:text-faint"
+                      className="h-6 min-w-[90px] flex-1 bg-transparent px-1 outline-none placeholder:text-placeholder"
                     />
                   </div>
                 </div>

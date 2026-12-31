@@ -29,6 +29,8 @@ const MAX_NAME: usize = 80;
 const MAX_NOTE: usize = 600;
 const MAX_TEXT: usize = 20000;
 const MAX_FIELD: usize = 200;
+/// The values of one axis: a hundred of them, file names and words among them.
+const MAX_AXIS: usize = 40000;
 const MAX_CARDS: usize = 200;
 const NUMBERS: [&str; 8] = ["width", "height", "steps", "cfg", "seed", "count", "shift", "guidance"];
 /// How pictures are made besides, kept only when it is set: a recipe without them is made the plain way.
@@ -260,7 +262,7 @@ pub fn clean(given: &Value) -> Option<Recipe> {
             let Some(Value::String(kind)) = form.get("kind") else { continue };
             let mut one = Map::new();
             one.insert("kind".into(), json!(text(form.get("kind"), MAX_FIELD)));
-            one.insert("values".into(), json!(text(form.get("values"), 8000)));
+            one.insert("values".into(), json!(text(form.get("values"), MAX_AXIS)));
             // A LoRA axis says whose weight changes, a sampling axis which option and setting.
             let more: &[&str] = match kind.as_str() {
                 "lora" | "lora_blocks" => &["lora"],

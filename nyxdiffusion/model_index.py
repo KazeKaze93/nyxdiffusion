@@ -20,6 +20,7 @@ import struct
 import threading
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
 
+from . import anima_blocks
 from .shared import Guard
 
 KINDS = ("checkpoints", "loras", "embeddings")
@@ -28,7 +29,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 14   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: FLUX.3 told; 11: LoRAs of HunyuanVideo 1.5 have a line; 12: LoRAs of Chroma told from FLUX.1's; 13: ERNIE-Image told; 14: Ideogram 4 told
+CACHE_VERSION = 15   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: FLUX.3 told; 11: LoRAs of HunyuanVideo 1.5 have a line; 12: LoRAs of Chroma told from FLUX.1's; 13: ERNIE-Image told; 14: LoRAs of Anima say for how many blocks; 15: Ideogram 4 told
 
 
 def read_safetensors_shapes(path):
@@ -462,6 +463,7 @@ def describe_file(kind, root, path):
         if isinstance(version, int) or str(version or "").isdigit() else None,
         "base": base,
         "line": film if base == "Video" and kind == "loras" else line_of(meta, os.path.basename(stem), str(side.get("baseModel") or "")) if kind != "embeddings" else "",
+        "blocks": anima_blocks.made_for(shapes, meta, os.path.basename(stem)) if kind == "loras" and base == "Anima" else None,
         "tags": tags_of(meta) if kind == "loras" else [],
         "title": str(meta.get("modelspec.title") or meta.get("ss_output_name") or "").strip(),
     }

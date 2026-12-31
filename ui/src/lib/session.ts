@@ -204,3 +204,15 @@ export function restored(kept: Record<string, unknown>, base: SheetRequest, here
   if (pictures) gone(t('{0} reference {0|image|images}', pictures))
   return { request, missing }
 }
+
+const TOLD_KEY = 'nyxdiffusion.told-of-start'
+/** Whether what this start of the engine has to say was said by a page before; it counts as said from now on. */
+export const toldOfStart = (start = ''): boolean => {
+  try {
+    if (start && window.localStorage.getItem(TOLD_KEY) === start) return true
+    window.localStorage.setItem(TOLD_KEY, start)
+  } catch {
+    // Nothing is kept here: it is said again.
+  }
+  return false
+}

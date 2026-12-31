@@ -10,7 +10,7 @@ import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
 import { FamilyChoice, FamilyWhy, hasFamily } from '@/components/FamilyChoice'
 import { useLoraPlace } from '@/lib/loraPlace'
-import { MAKES, embeddingWord, entryOfCheckpoint, fitOf, fitWords, makesOf, makesPictures, type Makes, otherBase, ownSettingsLine, recommendedOf, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
+import { MAKES, animaNote, embeddingWord, entryOfCheckpoint, fitOf, fitWords, makesOf, makesPictures, type Makes, otherBase, ownSettingsLine, recommendedOf, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
 import { useDeleteModels } from '@/lib/deleteModels'
 import { modelTitle } from '@/lib/modelTitle'
 import { cn } from '@/lib/utils'
@@ -475,7 +475,7 @@ function Detail({
   onClose: () => void
 }) {
   const options = useStore((state) => state.options)
-  const { chips, set: setChip, against, film } = useLoraPlace()
+  const { chips, set: setChip, against, model, film } = useLoraPlace()
   const { noteModel } = useStore.getState()
   const [large, setLarge] = useState(false)
   // The preview could not be read: then there is nothing to open large.
@@ -488,6 +488,8 @@ function Detail({
       if (mine) onChange({ ...entry, mine })
     })
   const words = triggersOf(entry)
+  const inUse = chips.find((chip) => chip.name.toLowerCase() === entry.name.toLowerCase())
+  const anima = animaNote(entry, options, model, inUse?.blocks?.toUpperCase()).note
   const chipAt = chips.findIndex((chip) => chip.name.toLowerCase() === entry.name.toLowerCase())
   const ticked = chipAt >= 0 ? chips[chipAt].triggers : (entry.mine.triggers ?? words.slice(0, 1))
   const weight = chipAt >= 0 && chips[chipAt].weight !== null && !chips[chipAt].text ? (chips[chipAt].weight ?? 1) : startWeight(entry)
@@ -527,6 +529,7 @@ function Detail({
         {entry.file} · {megabytes(entry.size)} · {baseLine(entry)}
       </p>
       {fit && <p data-fit={fit} className={cn('text-xs leading-snug', fit === 'no' ? 'text-destructive' : fit === 'architecture' ? 'text-warning' : 'text-muted-foreground')}>{fitWords(fit, !!film)}</p>}
+      {anima && <p data-anima className="text-xs leading-snug text-muted-foreground">{anima}</p>}
       {half && <p className="text-xs leading-snug text-muted-foreground [overflow-wrap:anywhere]">{half}</p>}
       {entry.description.trim() && <Described text={entry.description} />}
       {entry.kind === 'loras' && (

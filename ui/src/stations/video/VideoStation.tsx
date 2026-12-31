@@ -5,13 +5,14 @@ import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
 import { NoModel } from '@/components/NoModel'
 import { EmptyState } from '@/components/ui/empty'
-import { Button } from '@/components/ui/button'
+import { Button, QUIET_LINK, ReasonButton } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { weightText } from '@/lib/loras'
 import { lastSeedOf } from '@/lib/numbers'
 import type { Seed } from '@/lib/seeds'
 import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
 import { useVariants, VariantsField } from '@/components/Variants'
+import { percent, standing } from '@/lib/stage'
 import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { useStationChoice } from '@/components/ModelPart'
@@ -21,7 +22,8 @@ import { VIDEO_KITS } from '@/lib/kits'
 import { shortModel } from '@/components/CardMark'
 import { GgufNote, JobBar } from '@/components/Sheet'
 import { jobLine, roughly } from '@/components/Shell'
-import { AddFilm, FilmsComing } from '@/components/AddFilm'
+import { AddFilm, FilmsComing, FilmsSaving } from '@/components/AddFilm'
+import { saveFilm } from '@/lib/saveFilms'
 import { useTakeFilms } from '@/lib/takeFilms'
 import { MadeActions, MadeWords } from '@/components/MadeWith'
 import { filmFile, filmLabel, filmParameters, filmTitle, goneOf, madeByModel, paramsOf, saidTaken } from '@/lib/made'
@@ -387,10 +389,10 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
   // The version made in full has the steps of its own and no fast LoRA or EasyCache.
   const made = showing === film.finished ? { ...film, params: { ...film.params, steps: film.finishedSteps, fast: false, sampling: undefined, skipped: undefined } } : film
   const { model, steps: stepsMade, fast, seed, lora } = paramsOf(made)
-  const saves: { label: string; href: string; name: string; hint?: string }[] = [
+  const saves: { label: string; href: string; name: string; hint?: string; as?: 'gif' | 'webm' }[] = [
     { label: t('Save the file'), href: api.toSave(api.videoUrl(showing), `${file}.mp4`), name: `${file}.mp4` },
-    { label: t('Save as GIF'), href: api.toSave(api.gifUrl(showing), `${file}.gif`), name: `${file}.gif`, hint: t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview') },
-    { label: t('Save as WebM'), href: api.toSave(api.webmUrl(showing), `${file}.webm`), name: `${file}.webm`, hint: t('VP9 with Opus audio: smaller files for the web') },
+    { label: t('Save as GIF'), href: api.toSave(api.gifUrl(showing), `${file}.gif`), name: `${file}.gif`, as: 'gif', hint: t('A looping GIF, 480 pixels at most on its long side, for an avatar or a preview') },
+    { label: t('Save as WebM'), href: api.toSave(api.webmUrl(showing), `${file}.webm`), name: `${file}.webm`, as: 'webm', hint: t('VP9 with Opus audio: smaller files for the web') },
     { label: t('Save as a wallpaper'), href: api.wallpaperUrl(showing), name: `${file.replace(/^film/, 'wallpaper')}.zip`, hint: t('A zip with the video folder, project file and preview. Unpack it into the Wallpaper Engine projects\\myprojects folder. The wallpaper appears with its title and preview.') },
   ]
   return (
@@ -541,11 +543,16 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
       )}
       {!film.params.motion && !film.params.loop && !film.params.warp_loop && <LoopMaker onLoop={(settings) => onLoop(showing, settings)} />}
       <div className="flex flex-col border-t pt-2">
-        {saves.map(({ label, href, name, hint }) => (
-          <a key={label} href={href} download={name} title={hint} className={ROW}>
+        {saves.map(({ label, href, name, hint, as }) => (
+          <a key={label} href={href} download={name} title={hint} className={ROW} onClick={(event) => {
+            if (!as) return
+            event.preventDefault()
+            void saveFilm(showing, as, name)
+          }}>
             <Download aria-hidden />{label}
           </a>
         ))}
+        <FilmsSaving />
         <SceneWallpaper id={showing} file={file.replace(/^film-?/, '')} />
       </div>
       <div className="border-t pt-2">
@@ -616,8 +623,14 @@ export function sizeLike(sizes: { width: number; height: number }[], width: numb
   return alike.reduce((best, one) => (Math.abs(one.width * one.height - area) < Math.abs(best.width * best.height - area) ? one : best))
 }
 
+/** How many of the newest are shown before the rest is asked for. */
+const FILMS_FIRST = 24
+
 /** A film of the station chosen by its first frame: the film whose motion a picture takes. */
 function FilmPicker({ label, value, films, empty, onChange }: { label: string; value: string; films: Picture[]; empty?: string; onChange: (id: string, film?: Picture) => void }) {
+  const [all, setAll] = useState(false)
+  // The one chosen is always seen, wherever it stands.
+  const shown = all ? films : films.filter((film, index) => index < FILMS_FIRST || film.id === value)
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-muted-foreground">{label}</span>
@@ -625,7 +638,7 @@ function FilmPicker({ label, value, films, empty, onChange }: { label: string; v
         <p className="text-xs text-muted-foreground">{empty ?? t('Make or edit a video first. The picture\'s character will follow its motion.')}</p>
       ) : (
         <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
-          {films.map((film) => (
+          {shown.map((film) => (
             <button
               key={film.id}
               type="button"
@@ -635,10 +648,14 @@ function FilmPicker({ label, value, films, empty, onChange }: { label: string; v
               className={cn('size-12 overflow-hidden rounded-[5px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                 value === film.id ? 'ring-2 ring-chosen' : 'opacity-80 hover:opacity-100')}
             >
-              <img src={api.imageUrl(film.id, 'thumb')} alt="" className="size-full object-cover" />
+              <img src={api.imageUrl(film.id, 'thumb')} alt="" loading="lazy" className="size-full object-cover" />
             </button>
           ))}
         </div>
+      )}
+      {films.length > shown.length && (
+        <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => setAll(true)}>
+          {t('Show all ({0})', films.length)}</button>
       )}
       <AddFilm variant="outline" className="w-full" onAdded={(film) => onChange(film.id, film)} />
     </div>
@@ -795,7 +812,7 @@ export function VideoStation() {
           <span>{jobLine(now, jobs)}</span>
           {now.state === 'running' && (
             <>
-              <span aria-hidden className="text-muted-foreground">{now.progress > 0 ? `${Math.round(now.progress * 100)}%` : t('getting ready')}</span>
+              <span aria-hidden className="text-muted-foreground">{[standing(now).doing, percent(standing(now).share)].filter(Boolean).join(' · ')}</span>
               <JobBar job={now} className="min-w-0 max-w-60 flex-1" />
             </>
           )}
@@ -1034,6 +1051,13 @@ export function VideoStation() {
   const carried = family.firstFrame && after ? allFilms.find((one) => one.id === after || one.finished === after) : undefined
   const wantsPicture = !!family.pictureNeeded && !first && !last && !carried
   const talking = family.talk && !!form.voice
+  // Why nothing can be made yet, the first of it.
+  const why = wantsPicture ? t('This model makes a video from a picture: choose a first or a last frame.')
+    : family.motion && !form.motion ? t('Choose a video to copy the motion from.')
+    : family.motion && !first && !carried ? t('Choose a picture to animate. Its character follows the video\'s motion.')
+    : family.voiceNeeded && !talking ? t('Choose a voice: the picture moves to it.')
+    : talking && !first && !carried ? t('Choose the picture that speaks.')
+    : !form.prompt.trim() ? t('Write what the video should show.') : ''
   const twoTalking = talking && !!family.talkTwo && !!form.voice2
   // A film that follows another one (Wan VACE), in a way there is here.
   const ways = family.follow ?? []
@@ -1134,7 +1158,7 @@ export function VideoStation() {
         </Field>
         <FilmLoras choosing={choosing} onChoose={() => setChoosing(!choosing)} />
         {family.motion && (
-          <FilmPicker label={t('Motion from')} value={form.motion} films={allFilms.slice(0, 24)} onChange={(id, added) => {
+          <FilmPicker label={t('Motion from')} value={form.motion} films={allFilms} onChange={(id, added) => {
             const film = added ?? allFilms.find((one) => one.id === id)
             const like = film ? sizeLike(sizes, film.width, film.height, size) : size
             setForm({ motion: id, size: sizeKey(like.width, like.height) })
@@ -1153,7 +1177,7 @@ export function VideoStation() {
         )}
         {ways.length > 0 && (
           <>
-            <FilmPicker label={t('Video to follow')} value={form.motion} films={allFilms.slice(0, 24)} empty={t('No videos here yet. Add one, and the new video repeats its movement.')} onChange={(id, added) => {
+            <FilmPicker label={t('Video to follow')} value={form.motion} films={allFilms} empty={t('No videos here yet. Add one, and the new video repeats its movement.')} onChange={(id, added) => {
               const film = added ?? allFilms.find((one) => one.id === id)
               const like = film ? sizeLike(sizes, film.width, film.height, size) : size
               setForm({ motion: id, size: sizeKey(like.width, like.height) })
@@ -1248,11 +1272,10 @@ export function VideoStation() {
         )}
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-        {wantsPicture && <p className="text-xs text-muted-foreground">{t('This model makes a video from a picture: choose a first or a last frame.')}</p>}
         <VariantsField value={count} onChange={setCount} most={video.most} className="justify-between" />
-        <Button onClick={() => void make()} disabled={!form.prompt.trim() || wantsPicture || (family.motion && (!form.motion || (!first && !carried))) || (talking && !first && !carried) || (!!family.voiceNeeded && !talking)}>
+        <ReasonButton onClick={() => void make()} reason={why}>
           {t('Generate {0} {0|video|videos}', count)}
-        </Button>
+        </ReasonButton>
         </div>
       </aside>
       {shown(stage)}

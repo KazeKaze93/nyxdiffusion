@@ -184,6 +184,8 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
   const [marks, setMarks] = useState<string[]>([])
   const [preview, setPreview] = useState<{ url: string; size: string } | null>(null)
   const [problem, setProblem] = useState('')
+  /** The picture on show cannot be read: of several the others are written all the same. */
+  const [unseen, setUnseen] = useState(false)
   const [run, setRun] = useState<ExportRun | null>(null)
   const [at, setAt] = useState(0) // the picture on show
   /** The file downloaded last, once the app's window has written it. */
@@ -283,12 +285,17 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
         .exportPreview(ids[at], JSON.parse(wired), control.signal)
         .then(({ blob, size }) => {
           setProblem('')
+          setUnseen(false)
           setPreview((was) => {
             if (was) URL.revokeObjectURL(was.url)
             return { url: URL.createObjectURL(blob), size }
           })
         })
-        .catch((error) => !control.signal.aborted && setProblem(said(error)))
+        .catch((error) => {
+          if (control.signal.aborted) return
+          setProblem(said(error))
+          setUnseen(true)
+        })
     }, 250)
     return () => {
       window.clearTimeout(timer)
@@ -622,7 +629,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                   {!!run.unread && <span className="text-destructive"> {t('{0} {0|picture|pictures} could not be read and {0|was|were} left out.', run.unread)}</span>}
                 </span>
               ) : ended && run.state === 'cancelled' ? (
-                <span className="text-muted-foreground">{t('Stopped: {0} written.', run.done)}</span>
+                <span className="text-muted-foreground">{run.folder ? t('Stopped: {0} written.', run.names.length) : t('Stopped: nothing was written.')}</span>
               ) : ended && run.state === 'failed' ? (
                 <span className="text-destructive">{run.why}</span>
               ) : choices.words === null ? (
@@ -641,7 +648,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
               <Button variant="outline" className="h-9" onClick={() => void api.exportCancel(run.id).catch(() => undefined)}>
                 {t('Stop')}</Button>
             ) : (
-              <Button className={cn('h-9', DISABLED)} disabled={choices.words === null || (!!problem && !missed && run?.state !== 'failed')} onClick={() => void start()}>
+              <Button className={cn('h-9', DISABLED)} disabled={choices.words === null || (!!problem && !missed && !(many && unseen) && run?.state !== 'failed')} onClick={() => void start()}>
                 {many ? t('Export {0}', ids.length) : t('Export')}</Button>
             )}
           </div>

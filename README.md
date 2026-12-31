@@ -63,7 +63,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Models** | Checkpoints, LoRAs and embeddings with previews, trigger words, notes, favourites, a checkpoint's own settings, and how often each was used and picked. |
 | **Sampling options and a refiner** | Deep Shrink, HyperTile, FreeU, SAG, PAG, NAG, Detail Daemon, CFG Rescale, step caches and the rest; a second checkpoint mixed in, or taking over the last steps. |
 | **Speed** | Pictures shown at half of their steps and carried on in the background; Turbo (TensorRT) for a series with one checkpoint and size. |
-| **Reference images and ControlNet** | A picture followed for its pose, its character or its style, and up to four ControlNet units, each showing what the model sees. |
+| **Reference images and ControlNet** | A picture followed for its pose, its character or its face, as the model can, and up to four ControlNet units, each showing what the model sees. |
 | **Regional Prompter** | Two to four characters with prompts of their own: columns, rows, a 2 × 2 grid, a painted mask, or one region per figure of a pose. |
 | **Fix** | Fifteen tools for a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), inpaint, retouch, outpaint, img2img, changes said in plain words, relighting, colorizing, LivePortrait, colour and tone, crop, motion, puppet warp and pixel art. Or the picture opened in Photoshop, Krita or GIMP, each save coming back as a new version. |
 | **Before and after** | Any version of a picture beside the newest, side by side or under one line to drag. |
@@ -71,7 +71,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Video** | Text to video, image to video, first and last frame, keyframes, a picture that speaks, motion taken from another video: MiniMax H3, Wan 2.1 and 2.2, Wan VACE, Wan Animate 2, SCAIL-2, HunyuanVideo 1.5, LTX-Video, LTX-2.3 and 2.5 with sound. Upscaling, frame interpolation, loops, an editor, Wallpaper Engine export. |
 | **Audio** | Sounds and songs from text: Stable Audio 3 and Open, ACE-Step 1.5, ACE Music V1 Flash, MiniMax Music 3, YuE2. Speech in a ready voice or in the voice of a recording, by VoxCPM2, Qwen3-TTS, OmniVoice, Supertonic 3 and more. |
 | **3D** | A model of an object from one picture: Hunyuan 3D 2.1, TRELLIS.2 and Pixal3D, saved as `.glb`. |
-| **X/Y/Z plot** | Up to three axes on one seed, shown as a table, zoomed together, saved as one PNG with its headings. |
+| **X/Y/Z plot** | Up to three axes, on one seed unless the seed is an axis, shown as a table, zoomed together, saved as one PNG with its headings. |
 | **Library, recipes, statistics** | Every picture you picked is kept, and found by prompt, styles, model and date; a whole setup as one `.nyxd.json` file; which styles and settings get picked and which never do. |
 | **Catalog** | Models found on Civitai and Hugging Face, downloaded into the right folder and kept up to date; draft posts to Civitai. |
 | **Merge** | Checkpoints merged by blocks, LoRAs baked in, a LoRA extracted; compared on one seed before anything is saved. |
@@ -258,6 +258,7 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
 Where a pass differs from ComfyUI's own nodes:
 
 - `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded.
+- A LoRA made for Anima 2B is put on the matching blocks of an Anima 2.9B model, wherever a prompt's LoRAs act; the file is not changed. Which of the two it was made for is told from its file. Where that does not say, it is used as one for 2.9B, and `Made for` in the LoRA's settings (`<lora:name:1:lbw=2B>` in the prompt) says otherwise. Weights by block and `Merge` work with SD 1.5 and SDXL only.
 - A pass over an existing picture (Hires fix, the tools of Fix) runs the share of the steps that its strength is, as on the A1111 family: 25 steps at strength 0.4 are 10 steps.
 - The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes.
 
@@ -274,17 +275,16 @@ A reference image is a picture the model is asked to follow. Add one from your d
 | Pose | The pose of the body. Who it is and where comes from the prompt |
 | Character | Who is in the picture: the hair, the face, how they are drawn. The prompt sets the scene |
 | Face | The face found in the picture and the hair around it. The scene comes from the prompt, and the clothes when it names them. The likeness is close, not exact |
-| Style | The palette and the light |
 
 What a model can follow, and with what:
 
-| | Pose | Character | Face | Style |
-|---|---|---|---|---|
-| SD and SDXL | DWPose with an `openpose` ControlNet | The model's own attention, needs no model | Not offered | Not offered |
-| Anima | The outlines of the reference, with Anima's control patch | Anima's IP-Adapter with SigLIP2 | Not offered | Not offered |
-| FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1, Ideogram 4.6 and MiniMax H3 Image | Not offered | The model reads the picture itself | The model reads the face itself | Not offered |
-| Krea 2 | DWPose with the LoRA `krea2_turbo_openpose_controlnet` | The LoRA `krea2_identity_edit_v2_r64` | The same LoRA, given the face | Not offered |
-| Z-Image, FLUX.1, Chroma, Qwen-Image, MOSS-Image, ERNIE-Image and Ideogram 4 | Not offered | Not offered | Not offered | Not offered |
+| | Pose | Character | Face |
+|---|---|---|---|
+| SD and SDXL | DWPose with an `openpose` ControlNet | The checkpoint's own attention, no further model needed | Not offered |
+| Anima | The outlines of the reference, with Anima's control patch | Anima's IP-Adapter with SigLIP2 | Not offered |
+| FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1, Ideogram 4.6 and MiniMax H3 Image | Not offered | The model reads the picture itself | The model reads the face itself |
+| Krea 2 | DWPose with the LoRA `krea2_turbo_openpose_controlnet` | The LoRA `krea2_identity_edit_v2_r64` | The same LoRA, given the face |
+| Z-Image, FLUX.1, Chroma, Qwen-Image, MOSS-Image, ERNIE-Image and Ideogram 4 | Not offered | Not offered | Not offered |
 
 With several faces in a reference, the page shows them and you choose one. Where none is found, it says so and offers the whole picture.
 
@@ -348,7 +348,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 
 ![Two pictures side by side in the large view, zoomed and moved together](docs/images/viewer-compare.jpg)
 
-**Before and after.** A picture opened from the tray can stand beside any of its earlier versions, in two panes that move together or under one line to drag. Split needs two pictures of one shape. `Make … the current version` in the list of versions puts an older one on top again as a new version, and `Undo` in the notice after `Keep` does the same; nothing is deleted.
+**Before and after.** A picture opened from the tray can stand beside any of its earlier versions, in two panes that move together or under one line to drag. `Split` needs two pictures of the same aspect ratio. `Make … the current version` in the list of versions puts an older one on top again as a new version, and `Undo` in the notice after `Keep` does the same; nothing is deleted.
 
 ![A lettered picture against its earlier version, under one line](docs/images/before-after.jpg)
 
@@ -364,7 +364,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 - Kandinsky ImageSR 2.0 is offered as an upscaler when its file is among the diffusion models and FLUX.1's `ae.safetensors` among the VAEs: 2× or 4× in one step, with fine detail drawn back.
 - `Hires fix for a folder…` does the same for every picture of a folder.
 - `Hires fix again…` in the menu of a picture makes it once more with other settings, from the version before it was enlarged. The former result stays among the versions.
-- `Watch the folder for new pictures…` (under `Hires fix for a folder…`, and where a preset of Adjust is put on a folder) goes on with it: each new picture that comes into the folder is put through Hires fix or the preset, after your own jobs. Its sign in the top bar opens how it stands and pauses it. The originals are only read; the results are in the Library, `Made with` › `Watched folder`, and push no batch of yours out of the kept ones. A picture whose checkpoint is not here is done with the one that was in use when the watch was turned on, and the block says so; the checkpoint you work with stays as it is. A folder NyxDiffusion saves into (`Downloads`, unless you chose another in `Settings` › `Storage`) cannot be watched. After a restart it waits, paused.
+- `Watch the folder for new pictures…` (under `Hires fix for a folder…`, and where a preset of Adjust is put on a folder) goes on with it: each new picture that comes into the folder is put through Hires fix or the preset, after your own jobs. Its sign in the top bar opens how it stands and pauses it: what is being done with the picture (the model loaded, upscaling, Hires fix, ADetailer) and how much of that is done. The originals are only read; the results are in the Library, `Made with` › `Watched folder`, and push no batch of yours out of the kept ones. A picture whose checkpoint is not here is done with the one that was in use when the watch was turned on, and the block says so; the checkpoint you work with stays as it is. A folder NyxDiffusion saves into (`Downloads`, unless you chose another in `Settings` › `Storage`) cannot be watched. After a restart it waits, paused.
 
 `Details` is what ADetailer does: detectors find the places, and each is redrawn large with the picture's prompt.
 
@@ -382,7 +382,7 @@ Send a picked picture to `Fix` from the tray. The tools stand at the left in fou
 | **Retouch** | Spots, blotches and rough skin mended by brush with no model: tones and texture are treated apart. |
 | **Outpaint** | New margins on any side, up to 1024 px each and 4096 px in all. |
 | **img2img** | The whole picture redrawn by a prompt. About 0.4 keeps it with new light and colours, about 0.75 draws the scene anew. |
-| **Change** | Say what to change in plain words (`make it night`) to an edit model: FLUX.2 klein, FLUX.3 klein, Qwen-Image 2.1, Ideogram 4.6, Qwen-Image-Edit or FLUX.1 Kontext. Up to two more pictures can be named in the prompt, the person can be put into the clothes of one picture and the pose of another, and a character sheet is drawn: four sides, the clothes laid out, the main colours. |
+| **Change** | Say what to change in plain words (`make it night`) to an edit model: FLUX.2 klein, FLUX.3 klein, Qwen-Image 2.1, MiniMax H3 Image, Ideogram 4.6, Qwen-Image-Edit or FLUX.1 Kontext. Up to two more pictures can be named in the prompt, the person can be put into the clothes of one picture and the pose of another, and a character sheet is drawn: four sides, the clothes laid out, the main colours. |
 | **Relight** | Up to three lights set on a sphere, or light painted by hand, shown at once; an edit model or IC-Light then makes it believable. |
 | **Colorize** | Colour for a black and white photo by DDColor. Line art coloured by a few strokes, with no model, or after another picture by an edit model. |
 | **Adjust** | Colour, tone and sharpness with no model, see [below](#adjust). |
@@ -491,20 +491,20 @@ The Audio station makes sounds and songs from words with an audio model of Comfy
 | ACE-Step 1.5 | `acestep_v1.5_...` in `diffusion_models` | `qwen_0.6b_ace15` and `qwen_1.7b_ace15` (or `_4b_`) in `text_encoders`; `ace_1.5_vae` in `vae`; nothing beside `ace_step_1.5_..._aio` in `checkpoints`, which has them inside | songs with words, or instrumentals, 10 to 240 seconds; tempo, key, metre and language; 8 steps |
 | ACE Music V1 Flash | `ace_music_v1_flash_...` in `checkpoints`, its text encoders and VAE inside | nothing | songs with words, or instrumentals, up to 10 minutes, 48 kHz stereo; it plans tempo, key and language itself from the style (name them there), writes a score, then the music; the length is a ceiling, the song may end sooner; 15 steps |
 | MiniMax Music 3 | `minimax_music3_dit...` in `diffusion_models` | `minimax_music3_text_encoder...` in `text_encoders`; `minimax_music3_dav...` in `vae` | songs with words, or instrumentals, up to 5 minutes, 44.1 kHz stereo; tempo, key and language are said in the style; the song may end sooner; 30 steps, CFG 1.7; about as long to make as the song itself, a little less, with 15 GB of the card |
-| YuE2 (3B) | `yue2_3b...` in `checkpoints`, all inside | nothing | songs up to 6 minutes, 48 kHz stereo, best in English and Chinese; it always sings, without words it makes up its own; it writes a score first; the song may end sooner; 32 steps; not for commercial use; a minute in 13 to 32 s, with 8 GB of the card |
+| YuE2 (3B) | `yue2_3b...` in `checkpoints`, all inside | nothing | songs up to 6 minutes, 48 kHz stereo, made for English and Chinese, other languages work too (one song in Russian was tried and sounded clean); it always sings, without words it makes up its own; it writes a score first; the song may end sooner; 32 steps; not for commercial use; a minute in 13 to 32 s, with 8 GB of the card |
 | VoxCPM2 | its four files in `voxcpm`, 5 GB; `Settings › Optional models › Audio` or the Audio station downloads them | nothing | speech, 48 kHz, as long as the text; 10 steps, CFG 2 |
 | Supertonic 3 | its files in `speech`, 0.4 GB; downloaded the same way | nothing | speech, 44.1 kHz, in ten ready voices, on the processor; 8 steps |
 | OmniVoice | its files in `speech`, 3 GB; downloaded the same way | nothing | speech, 24 kHz, over 600 languages; the weights are not for commercial use; 32 steps |
 | Qwen3-TTS 1.7B, ready voices | its files in `speech`, 4.2 GB; downloaded the same way | nothing | speech, 24 kHz, 10 languages, nine voices told in words how to speak |
 | Qwen3-TTS 1.7B, voice of a sample | its files in `speech`, 4.2 GB; downloaded the same way | nothing | speech, 24 kHz, 10 languages |
 | MOSS-SoundEffect v2 | one file in `speech`, 4 GB; downloaded the same way | nothing | sounds from words in English or Chinese, 1 to 30 seconds, 48 kHz; 50 steps |
-| KittenTTS 2 Mini, GigaEdge, Kokoro 82M, PocketTTS | one file in `speech`, 0.3 to 1 GB; downloaded the same way | nothing | speech, 24 kHz, in ready voices: 16 languages, Russian, 7 languages, English |
+| KittenTTS 2 Mini, GigaEdge, Kokoro 82M, PocketTTS | one file in `speech`, 0.3 to 1 GB; downloaded the same way | nothing | speech, 24 kHz, in ready voices: KittenTTS 2 Mini in 15 languages, GigaEdge in Russian, Kokoro 82M in 7 languages, PocketTTS in English |
 | Ming 3.0 TTS, Zonos 3 Mini, CosyVoice 3, Chatterbox, VibeVoice 1.5B, dots.tts, IndexTTS 2.5 | one to three files in `speech`, 1.2 to 3.5 GB; downloaded the same way | nothing | speech in the voice of a sample; Ming also in a voice told in words, dots.tts also in one it picks; IndexTTS under a licence of bilibili's own |
 | MOSS-TTS-Local v1.5 | one file in `speech`, 7.5 GB; downloaded the same way | nothing | speech in 17 languages, Russian among them, 48 kHz, in the voice of a sample or one it picks itself |
 | Higgs Audio v3, Fish Audio S2 Pro, Kitten TTS 2, Voxtral TTS, Breeze TTS 2 | one file in `speech`, 3.3 to 6.3 GB; downloaded the same way | nothing | speech in the voice of a sample, Russian among the languages of the first three; Kitten also in 92 ready voices, Voxtral only in its 20, Breeze also in a voice told in words. The weights are not for commercial use, but for Kitten's, free below a million dollars a year |
 
-- `Speech` says a text aloud. VoxCPM2 speaks 30 languages: in a voice you describe (`an old man, warm and slow`), in the voice of a recording (`Voice sample`, its first 30 seconds), or in one the model picks for the seed. A long text is said in pieces in one voice. A phrase the model cannot finish is said again by itself, and named if it still did not end. Supertonic 3 speaks 31 languages, without Chinese, in ready voices, and leaves the graphics card alone. OmniVoice takes a voice picked by sex, age, pitch and accent, or that of a sample of 30 seconds at most, whose words it must be told (`Write down what is said` does it, with the same download as the subtitles); Qwen3-TTS copies a sample closer with its words. The words of a sample said here are known already.
-- OmniVoice, Qwen3-TTS and the engines of the last three rows run in a process of their own, with their packages from their own folder; it ends when the card is needed for something else. The last three rows run on [audio.cpp](https://github.com/0xShug0/audio.cpp), 40 MB, downloaded with the first of them: on any card with Vulkan, on Apple's with Metal.
+- `Speech` says a text aloud. VoxCPM2 speaks 30 languages: in a voice you describe (`an old man, warm and slow`), in the voice of a recording (`Voice sample`, its first 30 seconds), or in one the model picks for the seed. A long text is said in pieces in one voice. A phrase the model cannot finish is said again by itself, and named if it still did not end. Supertonic 3 speaks 31 languages, without Chinese, in ready voices, and leaves the graphics card alone. OmniVoice takes a voice picked by sex, age, pitch and accent, or that of a sample of 30 seconds at most, whose words it must be told (`Write down what is said` does it, with the same download as the subtitles); Qwen3-TTS copies a sample closer with its words, but takes only the sound of one longer than 30 seconds, and says so. The words of a sample said here are known already.
+- OmniVoice, Qwen3-TTS and MOSS-SoundEffect v2 and all below it in the table run in a process of their own, with their packages from their own folder; it ends when the card is needed for something else. MOSS-SoundEffect v2 and all below it run on [audio.cpp](https://github.com/0xShug0/audio.cpp), 40 MB, downloaded with the first of them: on any card with Vulkan, on Apple's with Metal.
 - `Speaks` under the text names the languages an engine is offered for: those that were heard to come out well. A text in letters it does not read is refused with a word about it. `Language` is there for the engines that want it named; `By the text` guesses it.
 - Say what it should sound like and, for a song, its words; then the duration and the seed, and for ACE-Step the tempo, the beats per bar, the key and the language.
 - Sounds come as rows with a player and their wave, newest first, and are saved as `.flac`. `Add a sound file` takes in one of your own, 256 MB at most. `How it was made` shows the model, the words, the tempo and the key, with `Use its prompt and settings` and `Copy all metadata`.
@@ -534,9 +534,9 @@ Each model has a licence of its own, named before a download: Hunyuan 3D's, for 
 
 ![An X/Y/Z plot: one seed, each cell its place on the axes](docs/images/compare.jpg)
 
-Every picture has the same seed and settings and differs only by its place on one, two or three axes: text added to the prompt, Prompt S/R, one style of a category at a time, styles left out in turn, emotions, CFG, steps, sampler, schedule, seed, a LoRA's weight or blocks, a sampling option.
+Every picture has the same settings and differs only by its place on one, two or three axes; the seed is the same too, unless it is an axis: text added to the prompt, Prompt S/R, one style of a category at a time, styles left out in turn, emotions, CFG, steps, sampler, schedule, seed, a LoRA's weight or blocks, a sampling option.
 
-- Numbers take A1111's ranges (`3-9 (+2)`, `3-9 [4]`), a pasted list, or `From` and `Until` with a step. `With the original beside them` adds an unchanged picture.
+- Numbers take A1111's ranges (`3-9 (+2)`, `3-9 [4]`), a pasted list, or `Start value`, `End value` and `Increment`. `With the original beside them` adds an unchanged picture.
 - The plot is shown before it is made, with how many pictures it takes and about how long.
 - `Zoom all`, or `Ctrl`+wheel over a cell, zooms every picture at the same place; a drag moves them together.
 - A cell's settings are put into the form with `A`. A plot can be made again with a new seed, a stopped one completed, and any saved as one PNG with its headings.
@@ -575,9 +575,9 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 ## Merge
 
 - **Checkpoint merge**: `Weighted sum` or `Add difference`, with one share, a share for each part (`By blocks`) or for each block; the text encoder apart; LoRAs baked in. The new file's architecture, precision and size are said before it is written.
-- **Bake LoRA**: LoRAs written into one checkpoint for good.
+- **Bake LoRA**: a new checkpoint with the LoRAs merged in; the files they come from stay as they are.
 - **Extract LoRA**: the difference of a trained checkpoint from the one it was trained from, at a rank of 4 to 256.
-- **Comparison on one seed** makes the first model, the merge and the second side by side, or the merge at several shares, with nothing written. The row is one batch.
+- **Comparison on one seed** makes the first model, the merge and the second side by side, or the merge at several shares, without a merged checkpoint being saved. The row is one batch.
 
 Files go to a `NyxDiffusion` folder beside the models they were made from, with a note of how; none is written over. Checkpoints of two kinds are not merged, nor are models loaded in parts (Anima, FLUX.2 klein, Z-Image). A v-prediction checkpoint with one that is not marked as such can be merged, after a warning: the pictures usually come out washed out or broken.
 
@@ -596,7 +596,7 @@ Files go to a `NyxDiffusion` folder beside the models they were made from, with 
 - **Sounds**: off at first; the volume, and each event by itself.
 - **Updates**, in the app: whether to look for a new version, and what is new in this one.
 - **Storage**: how much room each kind of file takes, where what you save goes, `Move to another folder…` for the whole library, `Use another library…`, and `Clear all of it…` for what the program makes again by itself: small copies of pictures, temporary files, samples of fonts.
-- **Connection**: the proxy for everything the program downloads: the system's, an address of your own, or none (the GGUF loader and add-ons follow the system's alone); `Check the connection` says whether it works.
+- **Connection**: the proxy for everything the program downloads: the system's, an address of your own, or none (the GGUF loader, Turbo and add-ons follow the system's alone); `Check the connection` says whether it works.
 - **Diagnostics**: what the program runs on, `Report a problem…` and the logs.
 
 ### Themes
@@ -649,7 +649,7 @@ The library can be moved to another folder or disk in Settings, `Storage`, with 
 ## Limits
 
 - Style packs are not edited here.
-- Reference pictures: no style; the face alone only with FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1, Ideogram 4.6 and Krea 2; nothing with Z-Image, FLUX.1, Chroma, Qwen-Image and MOSS-Image but ControlNet, and nothing at all with ERNIE-Image and Ideogram 4; no pose with MiniMax H3 Image, whose Extend also leaves a seam that shows, as Chroma's does; with Krea 2 a pose goes without regions and without other references; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
+- Reference pictures: no style; the face alone only with FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1, MiniMax H3 Image, Ideogram 4.6 and Krea 2; nothing with Z-Image, FLUX.1, Chroma, Qwen-Image and MOSS-Image but ControlNet, and nothing at all with ERNIE-Image and Ideogram 4; no pose with MiniMax H3 Image, whose Extend also leaves a seam that shows, as Chroma's does; with Krea 2 a pose goes without regions and without other references; with Anima only models of the published depth (28 blocks). A model trained further from Anima with another number of blocks is offered none.
 - Not put together: FLUX.1's Fill, Canny, Depth and Redux, Qwen-Image-Layered. They are not listed. FLUX.2 dev is listed as a model of another family: its text encoder has to be chosen by hand, and it was not run.
 - Video: MiniMax H3, Wan 2.1 (text to video, image to video 14B, FLF2V, VACE without repainting a part of a video), Wan 2.2 14B, 5B and S2V, Wan Animate 2, SCAIL-2, HunyuanVideo 1.5, LTX-Video 0.9.x, LTX-2.3 and LTX-2.5 distilled only; not LTX-2 (19B), the full LTX-2.5 (dev), the first HunyuanVideo, Wan Fun or AnimateDiff. Videos are enlarged by SeedVR2 and RelayVSR alone.
 - With models loaded in parts the Guide of the anatomy tool has no ControlNet to follow, and LoRAs made for SDXL do nothing.
@@ -668,8 +668,8 @@ The library can be moved to another folder or disk in Settings, `Storage`, with 
 | A LoRA is missing on the shelf | It is made for another base than the checkpoint: look in the folded lists at the end, or set the checkpoint's `Family` |
 | A reference kind is not offered | The model cannot follow it, or a file it needs is not on disk: see [docs/REFERENCES.md](docs/REFERENCES.md) |
 | A sampling option is not offered | The model or the request cannot take it: FreeU, SAG and PAG need a UNet model, SAG and PAG go without regions |
-| `Split` is grey in the large view | The two versions have different shapes, as after Outpaint: they show side by side |
-| Downloads fail behind a proxy | The proxy of Windows and the variables `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` are followed. Another one is set in Settings › `Connection`, where `Check the connection` says what is wrong. A setup script (PAC) is not read: write the address by hand. When the first install cannot reach the web, the start page asks for the proxy itself: set it there and press `Start again`. The GGUF loader and add-ons follow only the system's proxy |
+| `Split` is grey in the large view | The two versions have different aspect ratios, as after Outpaint: they show side by side |
+| Downloads fail behind a proxy | The proxy of Windows and the variables `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` are followed. Another one is set in Settings › `Connection`, where `Check the connection` says what is wrong. A setup script (PAC) is not read: write the address by hand. When the first install cannot reach the web, the start page asks for the proxy itself: set it there and press `Start again`. The GGUF loader, Turbo and add-ons follow only the system's proxy |
 | Something else is wrong | `Report a problem…` in Settings › `Diagnostics`, in Ctrl+K, beside a failed job and in the tray: it shows what would be sent, without keys, and opens GitHub |
 | Civitai: a download or a draft post is refused | It needs an API key: paste one in the Catalog |
 | A job says a text encoder or a VAE is missing | A model loaded in parts needs both beside it: see the table under [Models](#models) |

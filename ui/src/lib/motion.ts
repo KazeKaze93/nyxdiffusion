@@ -55,11 +55,20 @@ export function arrive(element: HTMLElement | null, key: string, token: 'instant
   if (performance.now() - BORN < 1500) return
   const ms = duration(token)
   if (!ms || typeof element.animate !== 'function') return
-  const box = element.getBoundingClientRect()
-  if (box.bottom < 0 || box.top > window.innerHeight || box.right < 0 || box.left > window.innerWidth) return
-  // To the opacity it rests at (a rejected picture stays faint).
-  const to = Number(getComputedStyle(element).opacity) || 1
-  element.animate([{ opacity: from * to }, { opacity: to }], { duration: ms, easing: EASE_OUT })
+  arrived.push({ element, ms, from })
+  if (arrived.length === 1) requestAnimationFrame(shown)
+}
+
+/** Those that came since the last frame. Looked at together, before that frame is drawn: each by itself had the
+ * whole list laid out again. */
+const arrived: { element: HTMLElement; ms: number; from: number }[] = []
+function shown() {
+  const seen = arrived.splice(0).map((one) => ({ ...one, box: one.element.getBoundingClientRect(), to: Number(getComputedStyle(one.element).opacity) || 1 }))
+  for (const { element, ms, from, box, to } of seen) {
+    if (box.bottom < 0 || box.top > window.innerHeight || box.right < 0 || box.left > window.innerWidth) continue
+    // To the opacity it rests at (a rejected picture stays faint).
+    element.animate([{ opacity: from * to }, { opacity: to }], { duration: ms, easing: EASE_OUT })
+  }
 }
 
 /** Whether the half-way picture of this one was shown. */

@@ -78,8 +78,8 @@ test('[MODEL-201] what is missing is named, chosen by hand and kept with the set
   await choose(page, part(page).getByRole('combobox', { name: 'VAE' }), 'ae.safetensors')
   await expect.poll(() => kept.at(-1)).toMatchObject({ encoders: ['clip_l.safetensors', 't5xxl.safetensors'], vae: 'ae.safetensors' })
   // The server keeps them, and gives them back with the options.
-  const options = await (await request.get('/nyxdiffusion/options')).json()
-  expect(options.checkpointDefaults['fake-a.safetensors']).toMatchObject({ encoders: ['clip_l.safetensors', 't5xxl.safetensors'], vae: 'ae.safetensors' })
+  const onServer = async () => (await (await request.get('/nyxdiffusion/options')).json()).checkpointDefaults['fake-a.safetensors']
+  await expect.poll(onServer).toMatchObject({ encoders: ['clip_l.safetensors', 't5xxl.safetensors'], vae: 'ae.safetensors' })
   // Back to what is found by itself.
   await choose(page, part(page).getByRole('combobox', { name: 'VAE' }), 'None found')
   await expect.poll(() => kept.at(-1)?.vae).toBeUndefined()

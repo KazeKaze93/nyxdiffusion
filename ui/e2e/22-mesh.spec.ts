@@ -191,6 +191,34 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   expect(ids).not.toContain(made[0].pictures[0].id)
 })
 
+test('[MESH-008] a new model is shown though the station was left while it was made', async ({ page, request }) => {
+  await open(page)
+  const station = (name: string) => page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name, exact: true }).click()
+  await station('3D')
+  const tiles = page.locator('[data-shape]')
+  const before = await tiles.count()
+  expect(before).toBeGreaterThan(1)
+  await tiles.nth(1).click()
+  await expect(tiles.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  const form = page.getByRole('complementary', { name: 'The 3D model to make' })
+  await form.getByRole('group', { name: 'From the picture' }).getByRole('button').first().click()
+  // Any of them: one that was fixed is shown by its newest version, not by the id of its draft.
+  await page.getByRole('dialog', { name: 'From the picture' }).getByRole('button').filter({ has: page.locator('img') }).first().click()
+  const asked = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/mesh') && answer.ok())
+  await form.getByRole('button', { name: /^Generate/ }).click()
+  await asked
+  await station('X/Y/Z plot')
+  await settled(request)
+  await station('3D')
+  await expect.poll(() => tiles.count()).toBeGreaterThan(before)
+  await expect(tiles.first()).toHaveAttribute('aria-pressed', 'true')
+  // One looked at again since stays.
+  await tiles.nth(1).click()
+  await station('X/Y/Z plot')
+  await station('3D')
+  await expect(tiles.nth(1)).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('[MESH-004] a model that does not lie around zero is put into the middle of the view', () => {
   const { scale, shift } = placed([10, -4, 2], [13, 0, 2])
   expect(scale).toBeCloseTo(0.4)

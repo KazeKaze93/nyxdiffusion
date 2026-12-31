@@ -538,6 +538,19 @@ fn another_library_is_opened_and_the_one_left_is_offered() {
     assert_eq!(desk.here(), desk.library());
     assert!(open(&desk.root, &desk.top, true).unwrap_err().contains("no library"));
     assert!(open(&desk.root, &desk.library(), true).unwrap_err().contains("open already"));
+    // [STORAGE-048] One a newer version kept would not start here: refused, and the present one stays.
+    let version = |number: i64| {
+        let db = rusqlite::Connection::open(desk.there().join("library.db")).unwrap();
+        let was: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+        db.execute_batch(&format!("PRAGMA user_version = {number}")).unwrap();
+        was
+    };
+    let was = version(999);
+    for sure in [false, true] {
+        assert!(open(&desk.root, &desk.there(), sure).unwrap_err().contains("newer NyxDiffusion"));
+    }
+    assert_eq!(desk.here(), desk.library());
+    version(was);
     open(&desk.root, &desk.there(), true).unwrap();
     assert_eq!((desk.here(), number(&desk.there()), earlier(&desk.root)), (desk.there(), 7, Some(desk.library())));
     // The place lost: asked, as after a move, and the one left is not opened unsaid.

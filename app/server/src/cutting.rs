@@ -664,18 +664,6 @@ pub fn webm_arguments(film: &Path, out: &Path) -> Vec<String> {
     args
 }
 
-/// A film of the library written into `out` as a WebM.
-pub fn webm(ffmpeg: &Path, film: &Path, out: &Path) -> Result<(), String> {
-    let done = crate::film::finished(crate::film::quiet(&mut Command::new(ffmpeg)).args(webm_arguments(film, out)).stdin(Stdio::null()));
-    match done {
-        Ok(done) if done.status.success() && out.is_file() => Ok(()),
-        _ => {
-            let _ = std::fs::remove_file(out);
-            Err("The WebM could not be made.".into())
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1203,12 +1191,6 @@ mod tests {
         let missing = Sources { films: vec![scratch("gone.mp4")], sounds: vec![false], music: None };
         assert!(render(&ffmpeg, &work, None, &plain, &missing, (96, 160), 10, &out).unwrap_err().starts_with("ffmpeg could not write the film: "));
         assert!(!out.exists() && !work.exists());
-        // As a WebM.
-        let webm_out = scratch("edit.webm");
-        assert_eq!(webm(&ffmpeg, &a, &webm_out), Ok(()));
-        assert_eq!(&std::fs::read(&webm_out).unwrap()[..4], &[0x1A, 0x45, 0xDF, 0xA3]);
-        assert_eq!(webm(&ffmpeg, &scratch("gone.mp4"), &webm_out), Err("The WebM could not be made.".into()));
-        assert!(!webm_out.exists());
         let _ = std::fs::remove_dir_all(a.parent().unwrap());
     }
 }

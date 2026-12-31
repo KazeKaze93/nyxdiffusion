@@ -243,8 +243,31 @@ class FrameTest(unittest.TestCase):
             self.assertGreater(got.reshape(-1, 3).sum(axis=1).min(), 30, angle)
 
     def test_all_together(self):
+        def framed(flip=True, turns=1, angle=10, crop=(0.1, 0.1, 0.6, 0.5), size=None):
+            """The same by Pillow, in the order the frame says: flip, turn, straighten, crop."""
+            image = Image.fromarray(BASE["arrays"]["smooth"])
+            image = ImageOps.mirror(image) if flip else image
+            image = image.rotate(-90 * turns, expand=True)
+            s, c = abs(math.sin(math.radians(angle))), abs(math.cos(math.radians(angle)))
+            scale = min(image.width / (image.width * c + image.height * s), image.height / (image.width * s + image.height * c))
+            wide, tall = int(image.width * scale), int(image.height * scale)
+            image = image.rotate(-angle, resample=Image.BICUBIC, expand=True)
+            left, top = (image.width - wide) / 2.0 + crop[0] * wide, (image.height - tall) / 2.0 + crop[1] * tall
+            size = size or (int(round(crop[2] * wide)), int(round(crop[3] * tall)))
+            return np.asarray(image.crop((int(round(left)), int(round(top)), int(round(left)) + size[0], int(round(top)) + size[1])))
+
+        def apart(one, other):
+            return np.abs(one[4:-4, 4:-4].astype(int) - other[4:-4, 4:-4].astype(int)).mean()
+
+        got, _ = self.pixels("smooth", {"flip_x": True, "turns": 1, "angle": 10, "crop": [0.1, 0.1, 0.6, 0.5]})
+        right = framed()
+        self.assertEqual(got.shape, right.shape)
+        self.assertLess(apart(got, right), 6.0)
+        # What a step left out or turned round would give is far from it.
+        size = (got.shape[1], got.shape[0])
+        for wrong in ({"flip": False}, {"turns": 3}, {"angle": -10}, {"crop": (0.0, 0.0, 0.6, 0.5)}, {"crop": (0.1, 0.3, 0.6, 0.5)}):
+            self.assertGreater(apart(got, framed(size=size, **wrong)), 12.0, wrong)
         got, answer = self.pixels("wide", {"flip_x": True, "turns": 1, "angle": 10, "crop": [0.1, 0.1, 0.6, 0.5]})
-        self.assertEqual(got.shape[2], 3)
         record = answer["picture"]
         self.assertEqual((record["kind"], record["parent"]), ("final", BASE["ids"]["wide"]))
         self.assertEqual(record["params"]["fixed"], "frame")

@@ -74,6 +74,12 @@ LEAVING = "leaving"
 SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library.sql")
 SCHEMA_VERSION = 2
 COLUMNS = "id, seq, sheet, created, kind, parent, medium, picked, rejected, station, gone, body, rev"
+# Up to so many changed rows are found by the index of the counter; more of them sooner by going over all in
+# their order. The same rule as in app/server/src/library.rs. `+seq`: the order is no reason to take the index
+# of seq, which SQLite otherwise takes and reads every row.
+FEW = 5000
+FEW_CHANGED = "SELECT id, seq, body FROM records WHERE rev > ? ORDER BY +seq"
+ALL_CHANGED = "SELECT id, seq, body FROM records WHERE rev > ? ORDER BY seq"
 UPSERT = ("INSERT INTO records (%s) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
           "seq=excluded.seq, sheet=excluded.sheet, created=excluded.created, kind=excluded.kind, parent=excluded.parent, "
           "medium=excluded.medium, picked=excluded.picked, rejected=excluded.rejected, station=excluded.station, "
@@ -124,6 +130,20 @@ def kept_sheets(folder):
     if type(batches) is not int or batches <= 0:
         return None
     return max(KEEP_SHEETS, batches)
+
+
+def restored_at(folder):
+    # type: (str) -> float
+    """When the base was last put back from a copy (Library._note_restored()), 0 for never: of a note that
+    cannot be read, when it was written. As `at` of app/server/src/restored.rs."""
+    path = os.path.join(folder, "restored.json")
+    try:
+        with io.open(path, encoding="utf-8") as file:
+            return float(json.load(file)["at"])
+    except FileNotFoundError:
+        return 0.0
+    except (OSError, ValueError, KeyError, TypeError):
+        return os.path.getmtime(path) if os.path.exists(path) else 0.0
 
 
 def pinned_sheet(folder):
@@ -247,12 +267,30 @@ class Library(object):
             if not self._records_in(fresh):
                 raise OSError("The library's daily copy %s could not be copied whole." % os.path.basename(copy))
             print("library.db was damaged or gone: %s is taken in its place" % os.path.basename(copy), flush=True)
+        self._note_restored(copy)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         for end in ("-wal", "-shm", ""):
             if os.path.exists(self.index_file + end):
                 os.replace(self.index_file + end, "%s.damaged-%s%s" % (self.index_file, stamp, end))
         if copy is not None:
             os.replace(fresh, self.index_file)
+
+    def _note_restored(self, copy):
+        # type: (Optional[str]) -> None
+        """Say in restored.json of which day the copy is, "" for none: pictures made after it may lie in images/
+        without a record, and what was picked since is not picked in it. The app's server tells the page and
+        brings them back (app/server/src/restored.rs). A first start has no pictures and nothing to say."""
+        if copy is None and not any(re.match(r"^[0-9a-f]{32}\.png$", name) for name in os.listdir(self.images)):
+            return
+        day = re.search(r"(\d{4})(\d{2})(\d{2})\.db$", copy) if copy else None
+        path = os.path.join(self.folder, "restored.json")
+        try:
+            with io.open(path + ".tmp", "w", encoding="utf-8") as handle:
+                handle.write(json.dumps({"day": "-".join(day.groups()) if day else "", "at": time.time(), "seen": False}))
+                settled(handle)
+            os.replace(path + ".tmp", path)
+        except OSError as error:  # no reason to stay without the library
+            print("That the library was put back could not be noted: %s" % error, flush=True)
 
     @staticmethod
     def _rows(db):
@@ -427,7 +465,8 @@ class Library(object):
         for (picture_id,) in self._db.execute("SELECT id FROM removed WHERE rev > ?", (self._rev,)):
             self._records.pop(picture_id, None)
             self._seq.pop(picture_id, None)
-        for picture_id, seq, body in self._db.execute("SELECT id, seq, body FROM records WHERE rev > ? ORDER BY seq", (self._rev,)):
+        many = self._db.execute("SELECT count(*) FROM (SELECT 1 FROM records WHERE rev > ? LIMIT ?)", (self._rev, FEW + 1)).fetchone()[0]
+        for picture_id, seq, body in self._db.execute(ALL_CHANGED if many > FEW else FEW_CHANGED, (self._rev,)):
             self._last = max(self._last, seq)
             record = self._usable(picture_id, body)
             if record is None:
@@ -530,9 +569,10 @@ class Library(object):
                     if medium_of(record) == "sound" and (record.get("params") or {}).get("sample"))
         return made
 
-    def _survives(self, record, parents):
-        """survives_pruning(), or a person lettered it in Letter."""
-        return survives_pruning(record, parents) or any(
+    def _survives(self, record, parents, since):
+        """survives_pruning(), or it is from before the base was put back from a copy (`since`, restored_at():
+        what was picked after that copy, or made from one, is not in it), or a person lettered it in Letter."""
+        return survives_pruning(record, parents) or record["created"] <= since or any(
             os.path.isfile(os.path.join(self.images, record["id"] + end)) for end in (".letter.json", ".letter-damaged.json"))
 
     def _leave(self, record, drop):
@@ -612,11 +652,11 @@ class Library(object):
                  if not pinned or sheet != pinned]
         if not older:
             return []
-        parents, needed = self._parents(), self.needed()
+        parents, needed, since = self._parents(), self.needed(), restored_at(self.folder)
         thrown = []
         for pictures in older:
             for record in pictures:
-                if self._survives(record, parents) or record["id"] in needed or record["sheet"] in needed:
+                if self._survives(record, parents, since) or record["id"] in needed or record["sheet"] in needed:
                     continue  # what a job waits with is left for a later time
                 self._leave(record, False)
                 thrown.append(record["id"])
@@ -1008,6 +1048,26 @@ class Library(object):
         found.sort(key=lambda one: (not one["picked"], -one["at"]))
         return found[:max(0, int(limit))]
 
+    def finished_as(self, picture_id, draft):
+        # type: (str, str) -> Optional[Dict[str, Any]]
+        """The record a version has its way of finishing from: its own, else that of the version it
+        was made from, and so on down. None where the picture itself was put on top again; for the
+        picture itself, the last one it has (final_of)."""
+        with self._lock:
+            at = picture_id
+            for _ in range(200):
+                if at == draft and at != picture_id:
+                    return None
+                record = self._records.get(at) if at != draft else None
+                if record is None:
+                    break
+                if "finish" in (record.get("params") or {}):
+                    return dict(record)
+                if (record.get("restored") or {}).get("made") == "draft":
+                    return None
+                at = str(record.get("from") or "")
+        return self.final_of(draft)
+
     def final_of(self, picture_id):
         # type: (str) -> Optional[Dict[str, Any]]
         """The record of what was finished from a picture last by the model (enlarged and gone
@@ -1084,7 +1144,7 @@ class Library(object):
         with self._lock:
             records = [dict(record) for record in self._records.values()
                        if record.get("kind", "draft") == "draft" and not record.get("gone") and not watched(record) and medium_of(record) == medium]
-            parents = self._parents()
+            parents, since = self._parents(), restored_at(self.folder)
             lost = {}  # type: Dict[str, List[List[int]]]
             for record in self._records.values():
                 if record.get("kind", "draft") == "draft" and record.get("gone") and trial(record):
@@ -1113,7 +1173,7 @@ class Library(object):
         held = lambda sheet: bool(pinned) and sheet == pinned  # nothing of it is thrown away
         found = []
         for sheet, pictures, of in latest:
-            deletes = [picture["id"] for picture in pictures if not (medium != "picture" or held(sheet) or taken(picture) or self._survives(picture, parents))]
+            deletes = [picture["id"] for picture in pictures if not (medium != "picture" or held(sheet) or taken(picture) or self._survives(picture, parents, since))]
             found.append({"id": sheet, "created": pictures[0]["created"], "pictures": pictures, "deletable": len(deletes), "deletes": deletes})
             if of:
                 found[-1][of] = True

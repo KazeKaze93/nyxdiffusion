@@ -516,7 +516,7 @@ function SaveModel({ baking }: { baking: boolean }) {
     <section aria-label={t('Save the model')} className="flex flex-col gap-1.5">
       <h2 className="text-base font-semibold">{t('Save the model')}</h2>
       <Field label={t('Name')}>
-        <Input aria-label={t('The new checkpoint\'s name')} placeholder={suggested || t('Its name')} value={name} onChange={(event) => set({ name: event.target.value })} className="h-9" />
+        <Input aria-label={t('The new checkpoint\'s name')} placeholder={suggested || t('Its name')} maxLength={80} value={name} onChange={(event) => set({ name: event.target.value })} className="h-9" />
       </Field>
       <FolderChoice folders={about?.folders ?? []} value={folder} where={about?.folder ?? ''} onChange={(next) => set({ folder: next })} />
       <Row label={t('Precision')}>

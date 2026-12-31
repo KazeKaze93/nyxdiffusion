@@ -78,7 +78,7 @@ function lineOf(guide: Guide, modes: number, steps: number, ranged: boolean) {
     t('weight {0}', guide.weight.toFixed(2)),
     ranged ? t('steps {0}–{1}', ...stepsOf(guide.start, guide.end, steps)) : '',
     modes > 1 ? MODES[guide.mode].label : '',
-    guide.mask ? t('mask') : '',
+    guide.mask ? t('with a mask') : '',
   ]
     .filter(Boolean)
     .join(' · ')

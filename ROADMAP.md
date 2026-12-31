@@ -87,5 +87,20 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 - A choice of size for LoRA cards
 - A sound file of your own for each event
 
+## For everyone
+- The whole way from a prompt to a saved picture without a mouse
+- Everything moved by dragging can also be moved another way
+- Work at 200 % size with nothing out of reach
+- Pictures, buttons and progress named for a screen reader
+
 ## Storage
 - Keep series for a number of days or up to a size
+
+## Before it is called 1.0
+No date, only conditions:
+- It is known to work on other people's computers: cards with 8 and 12 GB, AMD, Linux
+- Several updates in a row have kept everybody's pictures and settings
+- Fix mends hands and faces reliably
+- Its own code has been through a security review
+- The stable part of the local API and the format of saved data no longer break between versions
+- Someone new gets to a first picture without instructions

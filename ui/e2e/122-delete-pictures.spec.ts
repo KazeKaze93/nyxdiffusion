@@ -207,13 +207,42 @@ test('[LIB-035] the menu of a picture deletes in Results and in the library; tha
   await mark(request, two, { picked: false })
 })
 
+test('[SAFE-026] a version made while the question stood is asked about before it goes too', async ({ page, request }) => {
+  const [id] = await pictures(request, 1, 'newer')
+  const { finish } = await (await request.get('/nyxdiffusion/options')).json()
+  const version = async () => {
+    expect((await request.post('/nyxdiffusion/finish', { data: { ids: [id], how: { scale: 2, enlarge_only: true, detail: false } } })).ok()).toBe(true)
+    // Hires fix keeps the settings it was last pressed with: back to those before, for the files after this one.
+    await request.post('/nyxdiffusion/finish/settings', { data: { how: finish } })
+    await settled(request)
+  }
+  await version()
+  await toLibrary(page)
+  await page.locator('[data-found]').first().getByRole('button', { name: /press to open/ }).focus()
+  await page.keyboard.press('Delete')
+  await expect(asks(page)).toContainText('The picture and its versions (1)')
+  await version()
+  await asks(page).getByRole('button', { name: 'Delete', exact: true }).click()
+  // Nothing went: the question again, with what is there now.
+  await expect(asks(page)).toContainText('Something was changed here since the question.')
+  await expect(asks(page)).toContainText('The picture and its versions (2)')
+  expect((await request.get(`/nyxdiffusion/image/${id}/full`)).status()).toBe(200)
+  await asks(page).getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(asks(page)).toHaveCount(0)
+  await expect(notice(page)).toContainText('It is in the Recycle Bin.')
+  expect((await request.get(`/nyxdiffusion/image/${id}/full`)).status()).toBe(404)
+})
+
 test('[LIB-036] all found are selected and go a part at a time: how far it is, Stop, and those that stayed by name', async ({ page, request }) => {
   await pictures(request, 1, 'many')
   const drafts = Array.from({ length: 1000 }, (_, at) => `p${at}`)
   await page.route('**/nyxdiffusion/library/search', async (route) => {
     if (route.request().postDataJSON().ids) return route.fulfill({ json: { ids: drafts, drafts, imported: [3], total: 1000 } })
-    const answer = await route.fetch()
-    return route.fulfill({ json: { ...(await answer.json()), total: 1000 } })
+    // The thousand has further pages: with one that ends sooner the page counts what there is, and says that.
+    const { offset = 0, ...first } = route.request().postDataJSON()
+    const answer = await (await route.fetch({ postData: first })).json()
+    const shown = answer.pictures.map((one: { id: string }) => (offset ? { ...one, id: `${one.id}-${offset}` } : one))
+    return route.fulfill({ json: { ...answer, pictures: shown, total: 1000 } })
   })
   const sent: { ids: string[]; sure?: boolean; undo?: string; look?: boolean }[] = []
   let go: (() => void) | null = null
@@ -295,6 +324,28 @@ test('[LIB-037] what the bin does not take is asked about apart, of a picture an
   await expect(asks(page)).toContainText('for good?')
   await asks(page).getByRole('button', { name: 'Delete for good' }).click()
   await expect(page.locator(`[data-film="${id}"]`)).toHaveCount(0)
+})
+
+test('[LIB-049] with no copy for Undo either, the question says that nothing brings it back', async ({ page, request }) => {
+  const [one] = await pictures(request, 1, 'forever')
+  const ask = { pictures: 1, versions: 0, used: 0, picked: 0, busy: 0, forever: true, version: null, name: 'forever-0.png', seed: '' }
+  const sent: { forever?: boolean; lost?: boolean }[] = []
+  await page.route('**/nyxdiffusion/library/delete', (route) => {
+    const asked = route.request().postDataJSON()
+    sent.push(asked)
+    return asked.lost ? route.continue() : route.fulfill({ json: { ask: { ...ask, lost: !!asked.forever } } })
+  })
+  await toLibrary(page)
+  await button(page, one).focus()
+  await page.keyboard.press('Delete')
+  await expect(asks(page)).toContainText('Only Undo, right after, brings it back.')
+  await asks(page).getByRole('button', { name: 'Delete for good' }).click()
+  await expect(asks(page)).toContainText('What is deleted now is gone for good.')
+  await expect(asks(page)).not.toContainText('Only Undo')
+  await expect(tile(page, one)).toHaveCount(1)
+  await asks(page).getByRole('button', { name: 'Delete for good' }).click()
+  await expect(tile(page, one)).toHaveCount(0)
+  expect(sent.map((one) => [!!one.forever, !!one.lost])).toEqual([[false, false], [true, false], [true, true]])
 })
 
 test('[LIB-038] work on it that was not kept is named first, and one deleted leaves Fix', async ({ page, request }) => {

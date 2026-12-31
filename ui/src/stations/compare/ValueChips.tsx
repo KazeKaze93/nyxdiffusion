@@ -95,7 +95,7 @@ export function ValueChips({
           value={text}
           spellCheck={false}
           placeholder={values.length ? undefined : placeholder}
-          className="h-7 min-w-12 flex-1 bg-transparent px-1.5 text-sm outline-none placeholder:text-faint"
+          className="h-7 min-w-12 flex-1 bg-transparent px-1.5 text-sm outline-none placeholder:text-placeholder"
           onChange={(event) => (numbers && /[,;]$/.test(event.target.value) ? take(event.target.value) : setText(event.target.value))}
           onPaste={(event) => {
             const pasted = event.clipboardData.getData('text')
@@ -158,9 +158,9 @@ function Range({ label, step, whole, limits, onAdd }: { label: string; step: num
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-input p-2">
       <div className="flex gap-1.5">
-        {part('from', t('From'))}
-        {part('to', t('To'))}
-        {part('step', t('Step'))}
+        {part('from', t('Start value'))}
+        {part('to', t('End value'))}
+        {part('step', t('Increment'))}
       </div>
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-xs tabular-nums text-muted-foreground">{inside.join(' · ')}</span>

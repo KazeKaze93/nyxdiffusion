@@ -31,13 +31,13 @@ const UPSERT: &str = "INSERT INTO records (id, seq, sheet, created, kind, parent
 
 /// Where a test ends the program in the middle of a write (NYXD_DIE_AT: the step's name).
 #[cfg(test)]
-fn stop_here(step: &str) {
+pub(super) fn stop_here(step: &str) {
     if std::env::var("NYXD_DIE_AT").is_ok_and(|at| at == step) {
         std::process::exit(77);
     }
 }
 #[cfg(not(test))]
-fn stop_here(_step: &str) {}
+pub(super) fn stop_here(_step: &str) {}
 
 /// A picture to keep: its colours, and its alpha channel when it has one (kept in its PNG).
 pub struct Made {
@@ -475,7 +475,7 @@ fn next_seq(state: &State) -> Result<i64, Trouble> {
 /// as kept with, and what cannot be kept is not deleted by itself. The batch pinned in Results is never among them, nor is a picture brought in
 /// from outside, which counts for no batch either.
 fn older<'a>(state: &'a State, folder: &Path, kept: usize, pinned: &str) -> Vec<(&'a String, &'a Rec)> {
-    let parents = state.parents();
+    let (parents, since) = (state.parents(), crate::restored::at(folder));
     let drafts: Vec<(&String, &Rec)> =
         state.in_order().filter(|(_, rec)| rec.is_draft() && !rec.gone && !rec.is_watched() && !rec.is_taken() && rec.medium == "picture").collect();
     // Plots and comparisons are counted apart: as many of them, and none pushes a batch of Generate out.
@@ -486,7 +486,7 @@ fn older<'a>(state: &'a State, folder: &Path, kept: usize, pinned: &str) -> Vec<
         .chain(trials.into_iter().skip(kept))
         .filter(|(sheet, _)| pinned.is_empty() || sheet.as_str() != Some(pinned))
         .flat_map(|(_, pictures)| pictures)
-        .filter(|(id, rec)| !stays(folder, id, rec, &parents))
+        .filter(|(id, rec)| !stays(folder, id, rec, &parents, since))
         .collect()
 }
 
@@ -714,6 +714,7 @@ impl Library {
                 return Err(Trouble::Database(error.to_string()));
             }
         }
+        stop_here("written");
         let kind = if KINDS.contains(&keep.kind) { keep.kind } else { "draft" };
         let mut record = Map::new();
         record.insert("id".into(), json!(id));
@@ -855,6 +856,31 @@ impl Library {
             remove_files(&self.folder, &copied);
         }
         done
+    }
+
+    /// The ids the base knows of, those of pictures thrown away and of rows deleted too.
+    pub fn known_ids(&self) -> Result<HashSet<String>, Trouble> {
+        self.with(|state| {
+            let mut query = state.db().prepare("SELECT id FROM records UNION ALL SELECT id FROM removed")?;
+            let rows = query.query_map([], |row| row.get(0))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+    }
+
+    /// Records of pictures the base lost (restored.rs), under the ids they have, in one transaction; how many.
+    pub fn bring_back(&self, records: Vec<Map<String, Value>>) -> Result<usize, Trouble> {
+        let _held = self.hold(LONG)?;
+        let known = self.known_ids()?;
+        self.with(|state| {
+            let first = next_seq(state)?;
+            let records = records.into_iter().map(|record| (text_or_empty(record.get("id")), record)).filter(|(id, _)| !known.contains(id));
+            let rows: Vec<Row> = records.zip(first..).map(|((id, record), seq)| (id, seq, record)).collect();
+            let many = rows.len();
+            if many > 0 {
+                save(state, rows, &[])?;
+            }
+            Ok(many)
+        })
     }
 
     /// The records of a medium still there.

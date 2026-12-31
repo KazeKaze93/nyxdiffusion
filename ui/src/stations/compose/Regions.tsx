@@ -55,7 +55,7 @@ import { BlockHead, BlockOpen, Fold } from './PanelBlock'
 /** A button of the bar over the frame; the one in force is told by `aria-pressed`. */
 const CHIP = cn(SMALL_OUTLINE, 'font-normal text-muted-foreground')
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-placeholder focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** The ways to split, by Regional Prompter's own names. Columns and rows are one layout, `bands`, either way round. */
 const KINDS: { layout: RegionLayout; across?: boolean; label: string; Icon: typeof Columns2 }[] = [
@@ -498,18 +498,20 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
     // A region taken out and added again is a new one.
     setVisited((now) => now.slice(0, next))
     const made = withCount(regions, next)
+    let painted = Promise.resolve()
     if (layout === 'paint') {
       // The ground of the parts taken out is no part's; a part added has nothing painted yet.
       if (paint && next < count) {
         const map = { ...paint, data: paint.data.map((value) => (value > next ? 0 : value)) }
         undo.current.push(paint.data.slice())
         setPaint(map)
-        void savePaint(map)
+        painted = savePaint(map)
       }
       change({ prompts: made.prompts, negatives: made.negatives, cards: made.cards, ratios: equalShares(next) })
       if (current >= next) setCurrent(0)
     } else change({ ...made, ratios: equalShares(next) })
-    if (gone.length) noticeWithUndo(takenOut(gone), before)
+    // Once the mask is kept: Undo would take it for a change made since, and leave it cut.
+    if (gone.length) void painted.then(() => noticeWithUndo(takenOut(gone), before))
   }
 
   const fromPose = async () => {

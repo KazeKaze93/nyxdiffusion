@@ -78,6 +78,44 @@ class FamiliesTest(unittest.TestCase):
                 self.assertIsNone(audio.family_of("x.safetensors", names[:lacking] + names[lacking + 1:], checkpoint))
 
     def test_a_sound_is_as_long_as_asked(self):
+        """[AUDIO-034] From the length asked to the file: a latent counted for 2048 samples a step, a model of 4096."""
+        import av
+        import torch
+
+        from nyxdiffusion import comfy
+
+        family = next(name for name, parts in audio.FAMILIES.items() if parts.get("graph") == "stable_audio3")
+        core, extras = mock.MagicMock(), mock.MagicMock()
+
+        def empty(seconds, _count):
+            return ({"samples": torch.zeros(1, 64, round(seconds * 44100 / 2048 / 2) * 2), "type": "audio", "downscale_ratio_temporal": 2048},)
+
+        def fitted(_model, samples, _spacial=None, temporal=None):
+            return samples if temporal is None else torch.zeros(1, 256, max(1, round(samples.shape[2] * temporal / 4096)))
+
+        extras.nodes_audio.EmptyLatentAudio.execute = empty
+        extras.nodes_audio.VAEDecodeAudio.execute = lambda _vae, made: ({"waveform": torch.zeros(1, 2, made["samples"].shape[2] * 4096), "sample_rate": 44100},)
+        core.sample.fix_empty_latent_channels = fitted
+        core.model_management.intermediate_device.return_value = "cpu"
+        core.samplers.CFGGuider.return_value.sample.side_effect = lambda _noise, samples, *_, **__: samples
+        core.samplers.calculate_sigmas().cpu().shape = (9,)
+        host = object.__new__(comfy.ComfyHost)
+        host._audio_models = lambda *_: (mock.MagicMock(),) * 3
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "made.flac")
+        for seconds in (1.0, 7.3, 30.0):
+            with mock.patch.dict(sys.modules, {"comfy": core, "comfy.sample": core.sample, "comfy.samplers": core.samplers, "comfy.model_management": core.model_management,
+                                               "comfy_extras": extras, "comfy_extras.nodes_custom_sampler": extras.nodes_custom_sampler, "nodes": mock.MagicMock()}):
+                made = host._made_sound({"family": family, "model": "x", "prompt": "rain", "seconds": seconds, "steps": 8, "seed": 1}, path)
+            with av.open(path) as kept:
+                rate = kept.streams.audio[0].rate
+                written = sum(frame.samples for frame in kept.decode(audio=0)) / float(rate)
+            # To the nearest step of the empty latent, two of its 2048 samples.
+            self.assertAlmostEqual(written, seconds, delta=4096 / 44100)
+            self.assertAlmostEqual(made["seconds"], written, delta=0.01)
+
+    def test_the_count_of_an_empty_sound_reaches_the_core(self):
         """[AUDIO-034] The empty sound says for which model its length is counted; not passed on, a sound of Stable Audio 3 came out twice as long."""
         from nyxdiffusion import comfy
 
@@ -516,6 +554,11 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual((answer["lines"][0]["from"], answer["lines"][0]["to"], answer["lines"][1]["from"]), (0.0, 0.1, 0.1))
         self.assertIn("no longer in the library", works.answer_words({"id": "gone"})[1]["error"])
         self.assertEqual(works.answer_words(None)[0], 400)
+        self.assertNotIn("upTo", answer)
+        # [AUDIO-040] Of a sound of more than half an hour only the beginning is listened to, and that is told.
+        works._voice_of = lambda voice, own=works._voice_of: (own(voice)[0], 1801.0)
+        self.assertEqual(works.answer_words({"id": first["id"]})[1]["upTo"], 1800)
+        del works._voice_of
         host.words_in = lambda path: {"text": " ", "language": "", "words": []}
         self.assertIn("Nothing is said", works.answer_words({"id": first["id"]})[1]["error"])
         host.sounds = False

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { Box, Download, Trash2 } from 'lucide-react'
 import { api } from '@/api'
 import { KitInstall, KitOffer } from '@/components/KitInstall'
 import { NoModel } from '@/components/NoModel'
 import { jobLine } from '@/components/Shell'
 import { EmptyState } from '@/components/ui/empty'
-import { Button } from '@/components/ui/button'
+import { Button, ReasonButton } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { lastSeedOf } from '@/lib/numbers'
 import type { Seed } from '@/lib/seeds'
@@ -172,9 +172,9 @@ function MeshForm({ shapes, form, model, setForm, lastSeed, error, setError, onA
       <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       <VariantsField value={count} onChange={setCount} most={shapes.most} className="justify-between" />
-      <Button onClick={() => void make()} disabled={!chosen}>
+      <ReasonButton onClick={() => void make()} reason={chosen ? '' : t('Choose a picture to make the model from.')}>
         {t('Generate {0} {0|3D model|3D models}', count)}
-      </Button>
+      </ReasonButton>
       </div>
     </>
   )
@@ -188,7 +188,8 @@ export function MeshStation() {
   const [sheets, setSheets] = useState<Sheet[]>([])
   const [picked, setPicked] = useWork('mesh:picked', '', '')
   // Asked for from here: the first model of the new batch is shown when it comes.
-  const awaited = useRef(false)
+  // Kept over a change of station: the newest batch there was when it was asked for.
+  const [awaited, setAwaited] = useWork<string | null>('mesh:awaited', '', null)
   const [error, setError] = useState('')
   const modelName = form?.model ?? ''
   useEffect(() => {
@@ -211,21 +212,18 @@ export function MeshStation() {
     api.meshes().then(({ sheets }) => setSheets(sheets), (failed: Error) => setError(failed.message))
   }, [])
   const newest = sheets[0]?.id ?? ''
-  const before = useRef(newest)
   useEffect(() => {
-    if (before.current && before.current !== newest && awaited.current) {
-      awaited.current = false
-      setPicked('')
-    }
-    before.current = newest
-  }, [newest])
+    if (!newest || awaited === null || awaited === newest) return
+    setAwaited(null)
+    setPicked('')
+  }, [newest, awaited, setAwaited, setPicked])
   const made = jobs.filter((job) => job.kind === 'mesh').map((job) => `${job.id}:${job.done}:${job.state}`).join(',')
   useEffect(() => {
     load()
   }, [load, made, madeChanged])
   const all = useMemo(() => sheets.flatMap((sheet) => sheet.pictures), [sheets])
   const deleting = useDeleteMade('data-shape', all, (_, next) => {
-    awaited.current = false
+    setAwaited(null)
     setPicked(next?.id ?? '')
   })
 
@@ -246,7 +244,7 @@ export function MeshStation() {
       <aside aria-label={t('The 3D model to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
         {shapes && form && model ? (
           <MeshForm shapes={shapes} form={form} model={model} setForm={setForm} lastSeed={lastSeedOf(sheets)} error={error} setError={setError}
-            onAsked={() => { awaited.current = true }} />
+            onAsked={() => setAwaited(newest)} />
         ) : (
           <div className="flex flex-col gap-2 text-xs text-muted-foreground">
             {error && <p role="alert" className="text-destructive">{error}</p>}
@@ -296,7 +294,7 @@ export function MeshStation() {
               {sheet.pictures.map((one) => (
                 <ShapeRow key={one.id} shape={one} shown={one.id === shown?.id} onKeyDown={(event) => deleting.onKey(event, one, shapeTitle(one))}
                   onShow={() => {
-                    awaited.current = false
+                    setAwaited(null)
                     setPicked(one.id)
                   }} />
               ))}

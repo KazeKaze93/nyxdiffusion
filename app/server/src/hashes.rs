@@ -7,14 +7,15 @@
 //!   rest of the line, say how far they are read, and can be let go of.
 //! - Two files at a time, each on a thread of its own that ends when nothing is left to do.
 //! - Kept in `<data>/model-hashes.json` by where the file really is, with its size and time: a
-//!   file that changed is read again, one changed while it was read is not kept.
+//!   file that changed is read again, one changed while it was read is not kept. Written every
+//!   WRITE_EVERY while a line is read and at its end, and only then without the files that are gone.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -25,6 +26,8 @@ const FILE: &str = "model-hashes.json";
 const VERSION: u64 = 1;
 /// Files read at once.
 const READERS: usize = 2;
+/// What a program closed in the middle of a long line may have to read again.
+const WRITE_EVERY: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 struct State {
@@ -36,9 +39,16 @@ struct State {
     /// Being read now.
     going: HashMap<PathBuf, Arc<Reading>>,
     readers: usize,
-    /// Files read so far.
+    /// When the cache was written last, and whether something is known since.
+    written: Option<Instant>,
+    unwritten: bool,
+    /// Files read so far, and writings of the cache with the files asked after for them.
     #[cfg(test)]
     reads: usize,
+    #[cfg(test)]
+    writes: usize,
+    #[cfg(test)]
+    looks: usize,
 }
 
 /// How far a file is read.
@@ -194,7 +204,12 @@ impl Hashes {
                 let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 let next = state.wanted.pop_front();
                 match &next {
-                    None => state.readers -= 1,
+                    None => {
+                        state.readers -= 1;
+                        if state.readers == 0 {
+                            self.keep(&mut state, true);
+                        }
+                    }
                     Some(path) => {
                         let total = std::fs::metadata(path).map_or(0, |meta| meta.len());
                         state.going.insert(path.clone(), Arc::new(Reading { total, ..Reading::default() }));
@@ -225,18 +240,88 @@ impl Hashes {
             let key = path.to_string_lossy().into_owned();
             let known = self.known(&mut state);
             known.insert(key, json!({"stamp": before, "sha256": sha}));
-            // Files no longer there are dropped as it is written.
-            known.retain(|key, _| Path::new(key).is_file());
-            let text = py::dumps_line(&json!({"version": VERSION, "files": known}));
-            let _ = py::write_whole(&self.path, &text);
+            state.unwritten = true;
+            let last = state.pending.is_empty();
+            if last || state.written.is_none_or(|at| at.elapsed() >= WRITE_EVERY) {
+                self.keep(&mut state, last);
+            }
         }
+    }
+
+    /// Writes what is known, if there is news. `clean`: without the files no longer there, asked after once
+    /// for a whole line and not with each of its files.
+    fn keep(&self, state: &mut State, clean: bool) {
+        if !state.unwritten {
+            return;
+        }
+        #[cfg(test)]
+        {
+            state.writes += 1;
+            state.looks += if clean { state.known.as_ref().map_or(0, Map::len) } else { 0 };
+        }
+        let known = self.known(state);
+        if clean {
+            known.retain(|key, _| Path::new(key).is_file());
+        }
+        let text = py::dumps_line(&json!({"version": VERSION, "files": known}));
+        let _ = py::write_whole(&self.path, &text);
+        state.unwritten = false;
+        state.written = Some(Instant::now());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
+
+    /// [SPEED-005] A long line of files: the cache is not written with each of them, and those known are asked
+    /// after once, at the end. What the end leaves is whole, without the file that is gone; and what was
+    /// known before the end is on the disk already.
+    #[test]
+    fn a_long_line_is_not_written_with_each_file() {
+        let folder = crate::tests::scratch("hashes-line");
+        let hashes = Hashes::new(&folder);
+        let gone = folder.join("gone.safetensors");
+        std::fs::write(&gone, "gone").unwrap();
+        hashes.sha_of(&gone);
+        settled(&hashes);
+        std::fs::remove_file(&gone).unwrap();
+        let files: Vec<PathBuf> = (0..300).map(|n| folder.join(format!("m{n}.safetensors"))).collect();
+        for (n, file) in files.iter().enumerate() {
+            std::fs::write(file, format!("model {n}")).unwrap();
+        }
+        let before = {
+            let state = hashes.state.lock().unwrap();
+            (state.writes, state.looks)
+        };
+        // All in line before the first is read, as the page asks for them.
+        hashes.first(&files);
+        settled(&hashes);
+        {
+            let state = hashes.state.lock().unwrap();
+            // By the clock now and then, and once at the end: far from once a file, or a file for a file.
+            assert!(state.writes - before.0 <= 30, "{} writings", state.writes - before.0);
+            assert!(state.looks - before.1 <= 2 * 301, "{} looks", state.looks - before.1);
+        }
+        let kept = hashes.read();
+        assert_eq!(kept.len(), 300);
+        assert!(!kept.keys().any(|path| path.contains("gone")));
+        // In the middle of a line, with the last writing some time ago: written before the end.
+        let (small, large) = (folder.join("small.safetensors"), folder.join("large.safetensors"));
+        std::fs::write(&small, "small").unwrap();
+        std::fs::File::create(&large).unwrap().set_len(3 << 30).unwrap();
+        hashes.state.lock().unwrap().written = Instant::now().checked_sub(WRITE_EVERY);
+        hashes.first(&[large.clone(), small.clone()]);
+        let end = Instant::now() + Duration::from_secs(20);
+        while hashes.known_sha(&small).is_none() {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(hashes.progress(&large).is_some(), "the large one is still read");
+        assert_eq!(hashes.read().len(), 301);
+        hashes.let_go(&[large]);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     fn settled(hashes: &Arc<Hashes>) {
         let end = Instant::now() + Duration::from_secs(10);

@@ -14,7 +14,8 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 
 use regex::Regex;
 use serde_json::{json, Map, Value};
@@ -28,8 +29,8 @@ const SEPARATOR: char = ',';
 const PASSES: usize = 3;
 const DEPTH: usize = 20;
 const LIST_FILE: &str = ".txt";
-const MAX_LIST_FILES: usize = 5000;
-const MAX_LIST_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_LIST_FILES: usize = 50_000;
+const MAX_LIST_BYTES: u64 = 32 * 1024 * 1024;
 /// Python's `\s` (str.isspace) as a class: Unicode's white space and \x1c-\x1f.
 const SPACE: &str = r"[\t\n\x0B\x0C\r\x1C-\x1F \x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}]";
 
@@ -45,7 +46,9 @@ pub struct Card {
 /// Every card of every pack by its category in lower case, in the order of the packs.
 pub type ByCategory = HashMap<String, Vec<Card>>;
 /// The wildcard lists by name in lower case; sorted, as `sorted(lists)` goes over them.
-pub type Lists = BTreeMap<String, Vec<String>>;
+pub type Lists = BTreeMap<String, Arc<Vec<String>>>;
+/// The files of the lists as last read, with their size and time then.
+type Known = HashMap<PathBuf, ((u64, Option<SystemTime>), Arc<Vec<String>>)>;
 /// (kind, category, spec normalized) and the card a token drew.
 type Pick = ((String, String, String), Card);
 
@@ -81,6 +84,11 @@ pub fn has_tokens(text: &str) -> bool {
 /// The categories the tokens of the words draw from, as they are written, in lower case.
 pub fn categories(text: &str) -> Vec<String> {
     token().captures_iter(text).map(|found| parse(&found[2]).0).filter(|category| !category.is_empty()).collect()
+}
+
+/// The wildcard lists named in a text, as they are written: "__hair__".
+pub fn lists(text: &str) -> Vec<String> {
+    wildcard().find_iter(text).map(|found| found.as_str().to_string()).collect()
 }
 
 /// Whether the words have a variant or a wildcard list to draw.
@@ -345,7 +353,8 @@ fn walk(root: &Path, relative: &str, paths: &mut Vec<(PathBuf, String)>) {
     let (mut folders, mut files) = (Vec::new(), Vec::new());
     for entry in entries.flatten() {
         let Some(name) = entry.file_name().to_str().map(str::to_string) else { continue };
-        if std::fs::metadata(entry.path()).map(|meta| meta.is_dir()).unwrap_or(false) {
+        let kind = entry.file_type().ok();
+        if kind.is_some_and(|kind| kind.is_dir()) || kind.is_some_and(|kind| kind.is_symlink()) && entry.path().is_dir() {
             folders.push(name);
         } else {
             files.push(name);
@@ -369,13 +378,16 @@ fn walk(root: &Path, relative: &str, paths: &mut Vec<(PathBuf, String)>) {
 }
 
 /// `read_lists`: the .txt lists of `folder` and its folders, then `extra` (path, name); a name
-/// found twice keeps the first.
+/// found twice keeps the first. A file that did not change is not read again.
 pub fn read_lists(folder: Option<&Path>, extra: &[(PathBuf, String)]) -> Lists {
     let mut paths = Vec::new();
     if let Some(folder) = folder.filter(|folder| folder.is_dir()) {
         walk(folder, "", &mut paths);
     }
     paths.extend(extra.iter().cloned());
+    static READ: Mutex<Option<Known>> = Mutex::new(None);
+    let before = READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take().unwrap_or_default();
+    let mut kept = Known::new();
     let mut found = Lists::new();
     for (path, name) in paths.into_iter().take(MAX_LIST_FILES) {
         let key = name.to_lowercase();
@@ -386,10 +398,19 @@ pub fn read_lists(folder: Option<&Path>, extra: &[(PathBuf, String)]) -> Lists {
         if meta.len() > MAX_LIST_BYTES {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&path) else { continue };
-        let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-        found.insert(key, lines_of(&String::from_utf8_lossy(bytes)));
+        let stamp = (meta.len(), meta.modified().ok());
+        let entries = match before.get(&path) {
+            Some((then, entries)) if *then == stamp => entries.clone(),
+            _ => {
+                let Ok(bytes) = std::fs::read(&path) else { continue };
+                let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+                Arc::new(lines_of(&String::from_utf8_lossy(bytes)))
+            }
+        };
+        kept.insert(path, (stamp, entries.clone()));
+        found.insert(key, entries);
     }
+    *READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(kept);
     found
 }
 
@@ -420,14 +441,14 @@ fn glob_matches(name: &[char], pattern: &[char]) -> bool {
 fn list_entries(name: &str, lists: &Lists) -> Option<Vec<String>> {
     let key = name.to_lowercase();
     if !key.contains('*') {
-        return lists.get(&key).cloned();
+        return lists.get(&key).map(|entries| entries.to_vec());
     }
     let pattern: Vec<char> = key.chars().collect();
-    let matched: Vec<&Vec<String>> = lists.iter().filter(|(one, _)| glob_matches(&one.chars().collect::<Vec<_>>(), &pattern)).map(|(_, entries)| entries).collect();
+    let matched: Vec<&Arc<Vec<String>>> = lists.iter().filter(|(one, _)| glob_matches(&one.chars().collect::<Vec<_>>(), &pattern)).map(|(_, entries)| entries).collect();
     if matched.is_empty() {
         return None;
     }
-    Some(matched.into_iter().flatten().cloned().collect())
+    Some(matched.into_iter().flat_map(|entries| entries.iter().cloned()).collect())
 }
 
 fn wildcard_char(char: char) -> bool {
@@ -781,16 +802,39 @@ mod tests {
         assert_eq!(wildcard_at(&"___a__".chars().collect::<Vec<_>>(), 0), Some(("_a".into(), 6)));
         assert_eq!(wildcard_whole("__a__b__"), Some("a__b".into()));
         assert_eq!(wildcard_whole("____"), None);
-        let lists: Lists = [("people/a".to_string(), vec!["x".to_string()]), ("people/b/c".to_string(), vec!["y".to_string()]), ("pets".to_string(), vec![])].into_iter().collect();
+        let lists: Lists = [("people/a", vec!["x".to_string()]), ("people/b/c", vec!["y".to_string()]), ("pets", vec![])].into_iter().map(|(name, entries)| (name.to_string(), Arc::new(entries))).collect();
         assert_eq!(list_entries("PEOPLE/*", &lists), Some(vec!["x".to_string(), "y".to_string()]));
         assert_eq!(list_entries("nobody*", &lists), None);
         assert!(has_variants("{a|b}") && !has_variants("\\{a} {sg:x}") && has_variants("__a__"));
     }
 
+    /// [SPEED-006] [SPEED-007] A list that did not change is the one read before; one changed, new or gone is
+    /// seen at once. A list over 2 MB is read, one over the limit is not.
+    #[test]
+    fn a_list_that_did_not_change_is_not_read_again() {
+        let folder = crate::tests::scratch("lists-kept");
+        let put = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+        put("a.txt", "one\ntwo\n");
+        put("b.txt", "three\n");
+        put("large.txt", &"a line of a large list\n".repeat(130_000));
+        std::fs::File::create(folder.join("huge.txt")).unwrap().set_len(MAX_LIST_BYTES + 1).unwrap();
+        // Another test may read other lists in between: then all are read anew, so it is tried again.
+        let (first, second) = (0..20).map(|_| (read_lists(Some(&folder), &[]), read_lists(Some(&folder), &[]))).find(|(one, two)| Arc::ptr_eq(&one["a"], &two["a"])).expect("read each time");
+        assert!(["a", "b", "large"].iter().all(|name| Arc::ptr_eq(&first[*name], &second[*name])));
+        assert_eq!((first["large"].len(), first.contains_key("huge")), (130_000, false));
+        put("a.txt", "one\ntwo\nfour\n");
+        put("c.txt", "five");
+        std::fs::remove_file(folder.join("b.txt")).unwrap();
+        let third = read_lists(Some(&folder), &[]);
+        assert_eq!(third.keys().collect::<Vec<_>>(), ["a", "c", "large"]);
+        assert_eq!(*third["a"], ["one", "two", "four"]);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
     #[test]
     fn a_json_caption_is_no_variant() {
         // [MODEL-214] The outer braces were taken off as those of a variant with one choice; lists in it are drawn still.
-        let lists: Lists = [("pets".to_string(), vec!["fox".to_string()])].into_iter().collect();
+        let lists: Lists = [("pets".to_string(), Arc::new(vec!["fox".to_string()]))].into_iter().collect();
         let caption = r#"{"high_level_description":"a __pets__","elements":[{"type":"text","text":"A | B"}, { "bbox" : [1,2,3,4]}]}"#;
         assert_eq!(expand(caption, &lists, 5, 0, ""), caption.replace("__pets__", "fox"));
         assert!(!has_variants(&caption.replace("__pets__", "fox")) && has_variants(caption));

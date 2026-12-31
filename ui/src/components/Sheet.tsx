@@ -9,6 +9,7 @@ import { menuOf } from '@/components/PictureMenu'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { ofGenerate, nameOf, ownJob, waitingOf } from '@/components/Queue'
 import { active, DISABLED, jobLine } from '@/components/Shell'
+import { Progress } from '@/components/ui/progress'
 import { Button, FOCUS, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { NumberStepper, SeedField } from '@/components/ui/number'
 import { BatchStepper } from '@/components/BatchFields'
@@ -31,6 +32,7 @@ import { ControlChip } from '@/components/ControlMark'
 import { pointAt, pointAway } from '@/lib/pointedKeys'
 import { keyOf } from '@/lib/keyOf'
 import { newestOf, savePictures } from '@/lib/saving'
+import { percent, standing } from '@/lib/stage'
 import { cn } from '@/lib/utils'
 import { TourHint, TourOffer } from '@/components/Tour'
 import { useTour, writePrompt } from '@/lib/tour'
@@ -1214,6 +1216,7 @@ function naming(sheet: SheetData): { what: string; more: string } {
   const compare = first?.params.compare
   if (compare) return { what: compare.labels.join(' · '), more: t('Compare · seed {0}', String(first.params.seed ?? '')) }
   if (first?.parent) return { what: t('Like seed {0}', String(first.params.seed ?? '')), more: '' }
+  if (first?.found) return { what: t('Brought back from the disk'), more: '' }
   if (first?.params.imported !== undefined) return { what: t('Taken in: {0}', first.params.imported || t('a picture')), more: '' }
   // The words as written, apart from what the cards added, when the picture keeps them apart.
   const own = first?.params.own?.prompt ?? first?.params.prompt ?? ''
@@ -1235,23 +1238,18 @@ export const onTiles = (job: Job) => !!job.sheet && (job.kind === 'sheet' || job
 
 /** How far a job at work has got, as a bar. */
 export function JobBar({ job, className }: { job: Job; className?: string }) {
-  const share = Math.round(job.progress * 100)
-  return (
-    <span role="progressbar" aria-label={t('Generating')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} className={cn('h-1 overflow-hidden rounded-full bg-input', className)}>
-      <span className="nx-fill block h-full bg-progress" style={{ transform: `scaleX(${share / 100})` }} />
-    </span>
-  )
+  return <Progress label={t('Generating')} share={standing(job).share} className={className} />
 }
 
 /** How far a batch has got, on the tile being made: which picture, the step, the share of it all. */
 function Making({ job }: { job: Job }) {
   if (job.state !== 'running') return <>{t('Waiting')}</>
-  const share = Math.round(job.progress * 100)
+  const now = standing(job)
   const said = [
     t('{0} of {1}', placeIn(job), job.total),
     job.steps ? t('step {0} of {1}', job.step ?? 0, job.steps) : '',
-    // Nothing counted yet: the model is being loaded, the prompt read.
-    job.progress > 0 ? `${share}%` : t('getting ready'),
+    now.doing,
+    percent(now.share),
   ]
   return (
     <>

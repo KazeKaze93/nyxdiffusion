@@ -57,7 +57,8 @@ test('a picture speaks a sound of the Audio station', async ({ page, request }) 
   const { sheets: after } = await (await request.get('/nyxdiffusion/videos')).json()
   const made = after.find((one: { id: string }) => one.id === sheet).pictures[0]
   expect([made.params.voice, made.params.fps, made.video.sound]).toEqual([voice.id, 25, true])
-  expect(made.params.seconds).toBeLessThanOrEqual(2)
+  // As long as the voice, which the fake engine makes one second long whatever is asked.
+  expect([voice.audio.seconds, made.params.seconds]).toEqual([1, 1])
 
   // The film that speaks is a voice too: it is offered among them, and a joined film without
   // words of its own by what it is; back to none sends none.

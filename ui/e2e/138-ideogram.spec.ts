@@ -103,7 +103,7 @@ const PLACES_46 = {
 }
 for (const colorScheme of ['dark', 'light'] as const)
   for (const [locale, place] of Object.entries(PLACES_46))
-    test(`[MODEL-224] the set of 4.6 says its terms and that it edits (${colorScheme}, ${locale})`, async ({ page }, info) => {
+    test(`[MODEL-230] the set of 4.6 says its terms and that it edits (${colorScheme}, ${locale})`, async ({ page }, info) => {
       await page.addInitScript(([theme, language]) => {
         localStorage.setItem('nyxdiffusion.theme', theme)
         localStorage.setItem('nyxdiffusion.language', language)

@@ -664,7 +664,7 @@ class LetterTest(Both):
         lettering = web.attach_lettering(self.engine_folder)
         status, answer = self.get("/letter/page/saved")
         self.assertEqual(status, 200)
-        self.same(answer["pages"], lettering.saved_pages(os.path.join(self.engine_folder, "letter")), "saved")
+        self.same([dict((key, value) for key, value in page.items() if key not in ("stands", "drawn")) for page in answer["pages"]], lettering.saved_pages(os.path.join(self.engine_folder, "letter")), "saved")
 
     def test_a_whole_comic_is_renamed_copied_deleted_and_brought_back(self):
         """[LETTER-039] Only its pages could be; the pictures kept from them follow the comic."""
@@ -764,6 +764,52 @@ class LetterTest(Both):
         self.assertEqual(len(os.listdir(folder)), 4)
         # No such comic: nothing to ask about.
         self.assertEqual(self.post("/letter/comic/bin", {"project": "None"})[0], 404)
+
+    def test_a_name_whose_comic_has_a_deleted_page_the_bin_does_not_take(self):
+        """[LETTER-061] A comic of no pages made room for its name, its deleted page gone for good unasked."""
+        root = os.path.join(self.engine_folder, "letter", "comic-pages")
+        for project, size in (("Book", 10), ("Heavy", 5000), ("Light", 10)):
+            os.makedirs(os.path.join(root, project, "_edit"))
+            with io.open(os.path.join(root, project, "_edit", "page_01.json"), "w") as handle:
+                handle.write("{}")
+            with io.open(os.path.join(root, project, "page_01.png"), "wb") as handle:
+                handle.write(b"x" * size)
+        self.env = {"NYXD_BIN": os.path.join(self.root, "bin"), "NYXD_BIN_ROOM": "2500"}
+        web.Works(Host(), self.engine_folder).library.close()
+        self.start()
+        root = os.path.join(self.server_folder, "letter", "comic-pages")
+        for project in ("Heavy", "Light"):
+            self.assertEqual(self.post("/letter/comic/delete", {"project": project, "number": 1})[0], 200)
+        status, refused = self.post("/letter/comic/rename", {"project": "Book", "name": "heavy"})
+        self.assertEqual((status, "deleted page" in refused["error"]), (409, True), refused)
+        self.assertEqual(self.post("/letter/comic/restore", {"project": "Heavy"})[0], 200)
+        self.assertEqual(os.path.getsize(os.path.join(root, "Heavy", "page_01.png")), 5000)
+        self.assertEqual(self.post("/letter/comic/rename", {"project": "Book", "name": "Light"}), (200, {"project": "Light"}))
+        self.assertTrue(os.path.isdir(os.path.join(self.root, "bin", "Light")))
+
+    def test_a_page_is_deleted_only_while_it_is_the_one_seen(self):
+        """[LETTER-060] The comic was changed in another window: `Delete` took the page that has the number now."""
+        folder = os.path.join(self.engine_folder, "letter", "comic-pages", "Book")
+        os.makedirs(os.path.join(folder, "_edit"))
+        for number in (1, 2):
+            with io.open(os.path.join(folder, "_edit", "page_%02d.json" % number), "w") as handle:
+                handle.write(str(number))
+            time.sleep(0.05)
+        web.Works(Host(), self.engine_folder).library.close()
+        self.start()
+        folder = os.path.join(self.server_folder, "letter", "comic-pages", "Book")
+        seen = lambda: dict((page["number"], page["stands"]) for page in self.get("/letter/page/saved")[1]["pages"])
+        ask = lambda what, **body: self.post("/letter/comic/" + what, dict({"project": "Book"}, **body))
+        was = seen()
+        self.assertEqual(ask("arrange", order=[2, 1])[0], 200)
+        self.assertEqual(seen(), {1: was[2], 2: was[1]})  # a move keeps it
+        self.assertEqual(ask("delete", number=1, seen=was[1])[0], 409)
+        self.assertEqual(len(seen()), 2)
+        self.assertEqual(ask("delete", number=1, seen=was[2])[0], 200)
+        with io.open(os.path.join(folder, "_edit", "page_01.json")) as handle:
+            self.assertEqual(handle.read(), "1")
+        self.assertEqual(ask("delete", number=9, seen=was[2])[0], 404)
+        self.assertEqual(ask("delete", number=1)[0], 200)
 
     def test_what_is_lettered_on_a_picture_is_kept_beside_it(self):
         """[LETTER-034] It was in the browser alone, of the last forty pictures."""

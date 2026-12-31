@@ -32,6 +32,7 @@ pub mod export;
 pub mod saved;
 pub mod film;
 pub mod film_import;
+pub mod film_save;
 pub mod frame;
 pub mod openverse;
 mod catalog_pictures;
@@ -77,6 +78,7 @@ pub mod page;
 pub mod page_settings;
 pub mod importing;
 pub mod rereading;
+pub mod restored;
 pub mod picture_read;
 pub mod character_sheet;
 pub mod collage;
@@ -271,7 +273,9 @@ struct Shared {
     watching: Arc<watching::Watching>,
     exports: Arc<export::Exports>,
     rereading: Arc<rereading::Rereading>,
+    returning: Arc<restored::Returning>,
     takes: Arc<film_import::Takes>,
+    made_films: Arc<film_save::Made>,
 }
 
 impl Shared {
@@ -304,7 +308,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports, rereading: Default::default(), shelf: Default::default(), takes: Default::default() };
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports, rereading: Default::default(), returning: Default::default(), shelf: Default::default(), takes: Default::default(), made_films: Default::default() };
     let line = shared.line.clone();
     shared.library.ask_in_use(Box::new(move || line.in_use()));
     library::clear_aside(&data_folder);
@@ -352,6 +356,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         )
         .route(&format!("{PREFIX}/videos/import"), get(videos_import_told).post(videos_import).layer(axum::extract::DefaultBodyLimit::disable()))
         .route(&format!("{PREFIX}/videos/import/stop"), axum::routing::post(videos_import_stop))
+        .route(&format!("{PREFIX}/videos/made"), axum::routing::post(videos_made))
+        .route(&format!("{PREFIX}/videos/made/{{token}}"), get(videos_made_file))
         .route(&format!("{PREFIX}/fix/promote"), axum::routing::post(library_promote))
         .route(&format!("{PREFIX}/picture/current"), axum::routing::post(library_current))
         .route(&format!("{PREFIX}/collage"), axum::routing::post(collage_make))
@@ -376,6 +382,10 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/library/reread/write"), axum::routing::post(reread_write))
         .route(&format!("{PREFIX}/library/reread/stop"), axum::routing::post(reread_stop))
         .route(&format!("{PREFIX}/library/reread/back"), axum::routing::post(reread_back))
+        .route(&format!("{PREFIX}/library/restored"), get(restored_told))
+        .route(&format!("{PREFIX}/library/restored/seen"), axum::routing::post(restored_seen))
+        .route(&format!("{PREFIX}/library/restored/return"), axum::routing::post(restored_return))
+        .route(&format!("{PREFIX}/library/restored/stop"), axum::routing::post(restored_stop))
         .route(&format!("{PREFIX}/stats"), get(library_stats))
         .route(&format!("{PREFIX}/storage"), get(storage_list))
         .route(&format!("{PREFIX}/storage/keep"), axum::routing::post(storage_keep))
@@ -1201,7 +1211,7 @@ async fn letter_page_recent(State(shared): State<Shared>) -> Response {
     }
 }
 
-/// The comic pages saved to open again, [{project, number, mtime}] newest first, from
+/// The comic pages saved to open again, [{project, number, mtime, stands, drawn}] newest first, from
 /// letter/comic-pages of the data folder (lettering's saved_pages).
 async fn letter_page_saved(State(shared): State<Shared>) -> Response {
     let root = shared.config.data.join("letter");
@@ -1226,11 +1236,12 @@ async fn letter_page_saved(State(shared): State<Shared>) -> Response {
             if !folder.is_dir() {
                 continue;
             }
+            let comic = comics::Comic::new(&root, &project);
             for name in names(&folder) {
                 // Python's \d matches any decimal digit and int() reads it.
                 let Some(number) = page.captures(&name).and_then(|hit| py::int_of_digits(&hit[1])) else { continue };
                 let mtime = whole_mtime(&folder.join(&name)).unwrap_or(0);
-                found.push((mtime, json!({"project": project, "number": number, "mtime": mtime})));
+                found.push((mtime, json!({"project": project, "number": number, "mtime": mtime, "stands": comics::stands(&folder.join(&name)), "drawn": number.as_i64().map(|number| comic.drawn(number)).unwrap_or_default()})));
             }
         }
         found.sort_by_key(|(mtime, _)| -mtime);
@@ -1332,13 +1343,21 @@ async fn letter_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     }
 }
 
-/// A page of a comic as a small picture for the strip (?project=, ?number=).
+/// A page of a comic as a small picture for the strip (?project=, ?number=). With `v`, the `drawn` of the
+/// list of the pages, the browser keeps it: a page saved anew has another, and so another address.
 async fn comic_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
     let mut asked = card_answers::query_of(pairs);
     let comic = comics::Comic::new(&shared.config.data.join("letter"), &asked.remove("project").unwrap_or_default());
     let Some(number) = asked.remove("number").and_then(|number| number.parse::<i64>().ok()) else { return not_here() };
-    match on_files(move || comic.thumb(number)).await {
-        Some(bytes) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+    let drawn = asked.remove("v").unwrap_or_default();
+    // The same before and after it is made: saved meanwhile, it is not the picture of that time.
+    let made = move || {
+        let same = || !drawn.is_empty() && comic.drawn(number) == drawn;
+        let before = same();
+        comic.thumb(number).map(|bytes| (bytes, before && same()))
+    };
+    match on_files(made).await {
+        Some((bytes, stays)) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, if stays { FOREVER } else { "no-store" })], bytes).into_response(),
         None => not_here(),
     }
 }
@@ -1495,7 +1514,10 @@ async fn comic_change(State(shared): State<Shared>, axum::extract::Path(what): a
                 comic.arrange(&order).map(|moved| (None, moved))
             }
             "duplicate" => comic.duplicate(number).map(|(copy, moved)| (Some(copy), moved)),
-            "delete" => comic.delete(number).map(|moved| (None, moved)),
+            "delete" => {
+                let seen = given.get("seen").and_then(Value::as_str).unwrap_or("");
+                comic.still(number, seen).and_then(|()| comic.delete(number)).map(|moved| (None, moved))
+            }
             "restore" => comic.restore().map(|(number, moved)| (Some(number), moved)),
             _ => Err((404, "There is no such thing here.")),
         };
@@ -1719,11 +1741,15 @@ async fn watching_told(State(shared): State<Shared>) -> Response {
             shared.line.live(live.get("jobs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]));
         }
     }
-    let progress = shared.line.get(&id).and_then(|job| job.describe().get("progress").cloned());
+    let job = shared.line.get(&id).map(|job| job.describe());
     let engine = shared.worker.port().is_some();
     let mut told = on_files(move || shared.watching.told()).await;
-    if let (Some(progress), Some(Value::Object(now))) = (progress, told.get_mut("now")) {
-        now.insert("progress".into(), progress);
+    if let (Some(job), Some(Value::Object(now))) = (job, told.get_mut("now")) {
+        for key in ["progress", "stage", "share"] {
+            if let Some(said) = job.get(key) {
+                now.insert(key.into(), said.clone());
+            }
+        }
     }
     told.insert("engine".into(), json!(engine));
     answered(200, Value::Object(told))
@@ -2383,7 +2409,16 @@ async fn storage_delete(State(shared): State<Shared>, body: axum::body::Bytes) -
     }
     let facts = facts_of(&shared).await.ok();
     let (data, given) = (shared.config.data.clone(), object_of(&body));
-    match ask_library(&shared, move |library, _| storage::answer_delete(library, &data, facts.as_ref(), &given)).await {
+    let watching = shared.watching.clone();
+    let deleted = ask_library(&shared, move |library, _| {
+        let before = library.of_medium("picture")?;
+        let answer = storage::answer_delete(library, &data, facts.as_ref(), &given)?;
+        // As with one picture deleted: a file of the watched folder that waits with its copy is let be.
+        let left: std::collections::HashSet<String> = library.of_medium("picture")?.into_iter().collect();
+        watching.let_be(&before.into_iter().filter(|id| !left.contains(id)).collect::<Vec<_>>());
+        Ok(answer)
+    });
+    match deleted.await {
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
@@ -3492,6 +3527,51 @@ async fn reread_back(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     }
 }
 
+/// GET /library/restored: whether the library was put back from a copy, and what it does not know since.
+async fn restored_told(State(shared): State<Shared>) -> Response {
+    let (returning, data) = (shared.returning.clone(), shared.config.data.clone());
+    match ask_library(&shared, move |library, _| returning.told(library, &data)).await {
+        Ok(told) => answered(200, told),
+        Err(response) => response,
+    }
+}
+
+/// POST /library/restored/seen: the page need not say it again.
+async fn restored_seen(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
+    let (status, answer) = on_files(move || restored::answer_seen(&shared.config.data)).await;
+    answered(status, answer)
+}
+
+async fn restored_stop(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
+    shared.returning.stop();
+    restored_told(State(shared)).await
+}
+
+/// POST /library/restored/return: the pictures the base does not know, back in the library.
+async fn restored_return(State(shared): State<Shared>, body: Body) -> Response {
+    read_away(body).await;
+    let facts = match facts_of(&shared).await {
+        Ok(facts) => facts,
+        Err(response) => return response,
+    };
+    if shared.returning.begin() {
+        let world = shared.clone();
+        tokio::task::spawn_blocking(move || {
+            let (library, packs) = (&world.library, world.packs());
+            let reader = restored::Reader {
+                data: &world.config.data,
+                clean: &|given| request::clean_here(given, &facts, &library.cards, &packs),
+                named: &|key, name| picture_read::here_name(&facts, &world.config.data, key, Some(name)),
+                ffmpeg: film::find(&world.config.code),
+            };
+            world.returning.run(library, &reader);
+        });
+    }
+    restored_told(State(shared)).await
+}
+
 /// POST /sounds/import?name=: a sound from outside (the file as the body) kept as a sound of the
 /// library on a sheet of its own, as the Audio station keeps the sounds it makes; a voice to
 /// speak with in the Video station.
@@ -3537,10 +3617,12 @@ async fn videos_import_told(State(shared): State<Shared>, Query(query): Query<st
     answered(200, shared.takes.told(query.get("take").map_or("", String::as_str)))
 }
 
-/// POST /videos/import/stop {"take"}
+/// POST /videos/import/stop {"take"}: {"late"}, true for one that is in the library, or goes into it already.
 async fn videos_import_stop(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
-    shared.takes.stop(&importing::text_or_empty(object_of(&body).get("take")));
-    answered(200, json!({}))
+    let token = importing::text_or_empty(object_of(&body).get("take"));
+    let stopped = shared.takes.stop(&token);
+    drop(shared.made_films.take(&token)); // a GIF or a WebM that was ready by then
+    answered(200, json!({"late": !stopped}))
 }
 
 /// POST /videos/import?name=&take=&seconds=: a video from outside (the file as the body, of any
@@ -3551,7 +3633,8 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
     let images = shared.config.data.join("images");
     let said = |why: String| answered(400, json!({"error": why}));
     let size = headers.get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
-    if let Some(why) = film_import::no_room(&images, size) {
+    let most = query.get("seconds").and_then(|seconds| seconds.parse::<f64>().ok()).filter(|seconds| seconds.is_finite() && *seconds > 0.0);
+    if let Some(why) = film_import::no_room(&images, film_import::room_for(query.get("name").map_or("", String::as_str), size, most.is_none())) {
         return said(why);
     }
     let own = library::token();
@@ -3563,13 +3646,13 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
     if let Err(why) = film_kept(body, &given, &take).await {
         return said(why);
     }
-    let most = query.get("seconds").and_then(|seconds| seconds.parse::<f64>().ok()).filter(|seconds| seconds.is_finite() && *seconds > 0.0);
     let (code, made) = (shared.config.code.clone(), out.clone());
     let taken = on_files(move || {
         let done = film::find(&code).ok_or_else(|| film::NO_FFMPEG.to_string()).and_then(|ffmpeg| film_import::take_in(&ffmpeg, &given, &made, most, &take));
+        let done = done.and_then(|done| if take.keep() { Ok(done) } else { Err(film_import::STOPPED.into()) });
         // Here too: a page that left could not delete what ffmpeg still held.
         let _ = std::fs::remove_file(&given);
-        if done.is_err() || take.stopped() {
+        if done.is_err() {
             let _ = std::fs::remove_file(&made);
         }
         done
@@ -3581,6 +3664,7 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
     };
     let name: String = query.get("name").map_or("", String::as_str).chars().take(200).collect();
     let answer = ask_library(&shared, move |library, packs| {
+        let _held = held; // to the end of it: a page that leaves now takes no file from under the library
         let mut params = serde_json::Map::new();
         params.insert("prompt".into(), json!(sound_import::words_of(&name)));
         params.insert("imported".into(), json!(name));
@@ -3593,7 +3677,6 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
         Ok(json!({"film": kept, "short": short}))
     })
     .await;
-    drop(held);
     match answer {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
@@ -5586,71 +5669,99 @@ async fn video_edit(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     }
 }
 
+/// A film written as a GIF or a WebM into a file of its own (film_save.rs), with its record. `token`:
+/// how far it is and its stop go by it; a page that leaves stops it too.
+async fn film_written(shared: &Shared, id: String, kind: film_save::Kind, token: String, saving: Option<String>) -> Result<(film_save::Gone, serde_json::Map<String, Value>), Response> {
+    let asked = id.clone();
+    let (film, record) = match ask_library(shared, move |library, _| film_of(library, &asked)).await {
+        Ok(Ok((film, record, _, _))) => (film, record),
+        Ok(Err(_)) => return Err(not_here()),
+        Err(response) => return Err(response),
+    };
+    let long = record.get("video").and_then(|about| about.get("seconds")).and_then(Value::as_f64);
+    let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
+    let out = data.join("images").join(format!("{}.making.{}", library::token(), kind.ending()));
+    let take = shared.takes.begin(&token);
+    let _held = film_import::Held { takes: shared.takes.clone(), token, take: take.clone(), files: Vec::new() };
+    let made = on_files(move || {
+        let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
+        film_save::make(&ffmpeg, &film, kind, long, &out, &take)?;
+        // From here on it is deleted with what holds it, whoever has left meanwhile.
+        let file = film_save::Gone(out);
+        if let Some(name) = saving {
+            if let (Ok(sha), Ok(about)) = (hashes::sha256_of(&file.0), std::fs::metadata(&file.0)) {
+                saved::keep(&data, &sha, about.len(), &id, &name, &json!({"kind": kind.ending()}));
+            }
+        }
+        Ok::<_, String>(file)
+    })
+    .await;
+    made.map(|file| (file, record)).map_err(|why| answered(400, json!({"error": why})))
+}
+
+/// A file that was made to be sent once: from the disk, and deleted after it. Without a name here it
+/// takes the one the page saves it under: a name in the answer goes before that.
+async fn send_once(file: film_save::Gone, kind: film_save::Kind, name: Option<&str>) -> Response {
+    use http_body_util::BodyExt;
+    let mut answer = send_file(file.0.clone(), kind.media(), "no-store", Request::new(Body::empty())).await;
+    if let Ok(named) = HeaderValue::from_str(&name.map_or("attachment".to_string(), |name| format!("attachment; filename=\"{name}\""))) {
+        answer.headers_mut().insert(header::CONTENT_DISPOSITION, named);
+    }
+    answer.map(|body| {
+        Body::new(body.map_frame(move |frame| {
+            let _ = &file; // held as long as it is read
+            frame
+        }))
+    })
+}
+
+async fn library_film_as(shared: Shared, id: String, kind: film_save::Kind, request: Request) -> Response {
+    match film_written(&shared, id, kind, library::token(), saved_as(&request)).await {
+        Ok((file, record)) => {
+            let seed = record.get("params").and_then(|params| params.get("seed")).filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
+            send_once(file, kind, Some(&format!("film{seed}.{}", kind.ending()))).await
+        }
+        Err(response) => response,
+    }
+}
+
 /// GET /library/{id}/webm: the film as a WebM (VP9 pictures, Opus sound), named by the
 /// picture's seed.
 async fn library_webm(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>, request: Request) -> Response {
-    let asked = id.clone();
-    let found = ask_library(&shared, move |library, _| film_of(library, &asked)).await;
-    let (film, record) = match found {
-        Ok(Ok((film, record, _, _))) => (film, record),
-        Ok(Err(_)) => return not_here(),
-        Err(response) => return response,
-    };
-    let code = shared.config.code.clone();
-    let (saving, data) = (saved_as(&request), shared.config.data.clone());
-    let made = on_files(move || {
-        let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
-        let out = std::env::temp_dir().join(format!("nyxd-webm-{}.webm", library::token()));
-        let done = cutting::webm(&ffmpeg, &film, &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
-        let _ = std::fs::remove_file(&out);
-        if let (Ok(made), Some(name)) = (&done, saving) {
-            saved::keep(&data, &saved::sha_of(made), made.len() as u64, &id, &name, &json!({"kind": "webm"}));
-        }
-        done
-    })
-    .await;
-    match made {
-        Ok(data) => {
-            let seed = record.get("params").and_then(|params| params.get("seed")).filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
-            let disposition = format!("attachment; filename=\"film{seed}.webm\"");
-            ([(header::CONTENT_TYPE, "video/webm".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
-                .into_response()
-        }
-        Err(why) => answered(400, json!({"error": why})),
-    }
+    library_film_as(shared, id, film_save::Kind::Webm, request).await
 }
 
 /// GET /library/{id}/gif: the film as a looping GIF for an avatar or a preview, 480 pixels on
 /// its long side at most, 15 frames a second, named by the picture's seed.
 async fn library_gif(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>, request: Request) -> Response {
-    let asked = id.clone();
-    let found = ask_library(&shared, move |library, _| film_of(library, &asked)).await;
-    let (film, record) = match found {
-        Ok(Ok((film, record, _, _))) => (film, record),
-        Ok(Err(_)) => return not_here(),
-        Err(response) => return response,
-    };
-    let code = shared.config.code.clone();
-    let (saving, data) = (saved_as(&request), shared.config.data.clone());
-    let made = on_files(move || {
-        let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
-        let out = std::env::temp_dir().join(format!("nyxd-gif-{}.gif", library::token()));
-        let done = film::gif(&ffmpeg, &film, &out, 480, 15, None).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
-        let _ = std::fs::remove_file(&out);
-        if let (Ok(made), Some(name)) = (&done, saving) {
-            saved::keep(&data, &saved::sha_of(made), made.len() as u64, &id, &name, &json!({"kind": "gif"}));
+    library_film_as(shared, id, film_save::Kind::Gif, request).await
+}
+
+/// POST /videos/made {"id", "as": "gif" or "webm", "take", "save"}: the film written so and left for
+/// `videos_made_file`; `take` is the page's token, by which it is asked of and stopped as a video
+/// that is added is. `save`: the name it is saved under.
+async fn videos_made(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let text = |key: &str| importing::text_or_empty(given.get(key));
+    let (Some(kind), token) = (film_save::Kind::of(&text("as")), text("take")) else { return answered(400, json!({"error": "Save it as a GIF or a WebM."})) };
+    if token.is_empty() {
+        return not_here();
+    }
+    let saving = Some(text("save")).filter(|name| !name.is_empty());
+    match film_written(&shared, text("id"), kind, token.clone(), saving).await {
+        Ok((file, _)) => {
+            shared.made_films.put(&token, kind, file);
+            answered(200, json!({}))
         }
-        done
-    })
-    .await;
-    match made {
-        Ok(data) => {
-            let seed = record.get("params").and_then(|params| params.get("seed")).filter(|seed| seed.is_i64() || seed.is_u64()).map(|seed| format!("-{seed}")).unwrap_or_default();
-            let disposition = format!("attachment; filename=\"film{seed}.gif\"");
-            ([(header::CONTENT_TYPE, "image/gif".to_string()), (header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_DISPOSITION, disposition)], data)
-                .into_response()
-        }
-        Err(why) => answered(400, json!({"error": why})),
+        Err(response) => response,
+    }
+}
+
+/// GET /videos/made/{take}: the file made for that token, once.
+async fn videos_made_file(State(shared): State<Shared>, axum::extract::Path(token): axum::extract::Path<String>) -> Response {
+    match shared.made_films.take(&token) {
+        Some((kind, file)) => send_once(file, kind, None).await,
+        None => not_here(),
     }
 }
 

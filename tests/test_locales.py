@@ -127,6 +127,34 @@ class BuiltInTest(unittest.TestCase):
                  if "in a series" not in english and re.search("сери[йяиею]|лот(ок|к)|«выбранных»", text.lower())]
         self.assertEqual(wrong, [])
 
+    def test_a_word_of_two_meanings_has_a_key_for_each(self):
+        """[I18N-007] The key of a Civitai account was called the key of a song in Russian and Chinese: one
+        English word, two meanings, one translation. Each of these words stays with the meaning its
+        translations have; another one gets words of its own (`API key`, `Hatching`, `Next step`)."""
+        meant = {
+            "Key": ("stations/audio/",), "Split": ("components/Viewer.tsx",), "Shape": ("stations/extend/", "stations/video/"),
+            "To": ("components/DraftPost.tsx",), "Step": ("components/Shell.tsx", "stations/warp/"), "Caption": ("stations/letter/",),
+            "Style": ("stations/compose/", "stations/instruct/", "stations/recipes/contents.ts"), "Voice": ("stations/video/",),
+            "Large": ("components/Sheet.tsx", "stations/compare/"), "Lines": ("lib/controls.ts",), "Next": ("stations/compose/",),
+            "Less": (), "Reading": (), "mask": ("stations/text/",),
+        }
+        source = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "src")
+        wrong, seen = [], set()
+        for place, _names, files in os.walk(source):
+            for name in files:
+                if not name.endswith((".ts", ".tsx")):
+                    continue
+                path = os.path.join(place, name)
+                shown = os.path.relpath(path, source).replace(os.sep, "/")
+                with io.open(path, encoding="utf-8") as handle:
+                    said = set(re.findall(r"\bt\('([^'\\]+)'[,)]", handle.read()))
+                for word in said & set(meant):
+                    seen.add(word)
+                    if not shown.startswith(meant[word] or ("-",)):
+                        wrong.append((word, shown))
+        self.assertEqual(sorted(wrong), [])
+        self.assertEqual(seen, {word for word in meant if meant[word]}, "a word no longer used: take it off the list")
+
 
 if __name__ == "__main__":
     unittest.main()

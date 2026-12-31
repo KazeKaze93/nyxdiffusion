@@ -29,7 +29,7 @@ import { Segmented } from '../adjust/controls'
  * tries. The engine runs the add-on's code; what it makes are variants, kept as Repaint's are. */
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-placeholder focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null

@@ -20,7 +20,7 @@ type Tool = { id: ToolId; name: string; about: string; key: string; icon: React.
 export const TOOL_GROUPS: { name: string; tools: Tool[] }[] = [
   { name: t('Mark'), tools: [
     { id: 'mask', name: t('Mask'), about: t('Paint over the bad area'), key: 'KeyM', icon: <Brush /> },
-    { id: 'split', name: t('Split'), about: t('Part two fused fingers'), key: 'KeyS', icon: <Scissors /> },
+    { id: 'split', name: t('Separate fingers'), about: t('Part two fused fingers'), key: 'KeyS', icon: <Scissors /> },
   ] },
   { name: t('Hands and limbs'), tools: [
     { id: 'bones', name: t('Bones'), about: t('One stroke per finger, base to tip'), key: 'KeyB', icon: <Spline /> },

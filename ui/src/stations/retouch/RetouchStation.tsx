@@ -72,7 +72,7 @@ function Retouching({ picture }: { picture: Picture }) {
       useStore.setState({ error: error instanceof Error ? error.message : String(error) })
     }
   }
-  const history = useHistory(settings, setSettings, { of: source })
+  const history = useHistory(settings, setSettings, { of: source, tool: 'retouch' })
   useUnkept(t('Retouch has unsaved changes'), strokes.length ? JSON.stringify(settings) : '')
   useToolBar({
     seed: String(picture.params.seed ?? ''),

@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { api, type Deleted, type ToDelete } from '@/api'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup } from '@/components/ui/controls'
-import { NO_BIN, useMade } from '@/lib/deleteMade'
+import { CHANGED, NO_BIN, NO_UNDO, useMade } from '@/lib/deleteMade'
 import { t } from '@/lib/i18n'
 import { heldOf, letGo } from '@/lib/unkept'
 import { Ask } from '@/stations/settings/Ask'
@@ -24,6 +24,9 @@ const NAMED = 5
 interface Asked {
   ids: string[]
   ask: ToDelete
+  /** The library it was asked of, and whether it is asked again because one of them changed since. */
+  rev?: number
+  changed?: boolean
   /** The tool with work on one of them that was not kept, or ''. */
   held: string
   /** Told what went and what did not, by the ids they were asked for with. */
@@ -58,7 +61,7 @@ export function deletePictures(ids: string[], then?: Asked['then']) {
   api
     .deletePictures({ ids, look: !!held || ids.length > PART })
     .then((answer) => {
-      if (answer.ask) useRun.setState({ ...NOTHING, asked: { ids, ask: answer.ask, held, then } })
+      if (answer.ask) useRun.setState({ ...NOTHING, asked: { ids, ask: answer.ask, rev: answer.rev, held, then } })
       else ended([answer], { ids, then })
     })
     .catch((error) => {
@@ -145,12 +148,15 @@ async function go(asked: Asked, alone: boolean) {
   for (let at = 0; at < ids.length; at += PART) {
     if (useRun.getState().stop) return ended(answers, asked, { stopped: true })
     try {
-      const answer = await api.deletePictures({ ids: ids.slice(at, at + PART), alone, sure: true, forever: asked.ask.forever, undo })
+      const answer = await api.deletePictures({ ids: ids.slice(at, at + PART), alone, sure: true, forever: asked.ask.forever, lost: asked.ask.lost, since: asked.rev, undo })
       if (answer.ask) {
-        // The bin does not take them any more: nothing more goes without another word.
+        // The bin does not take them any more, or one has changed: nothing more goes without another word.
         if (answers.some((one) => one.deleted?.length)) ended(answers, asked, { stopped: true })
         const left = ids.slice(at)
-        useRun.setState({ ...NOTHING, asked: { ...asked, ids: left, ask: { ...answer.ask, pictures: left.length } } })
+        // The answer counts one part: all that is left is counted together.
+        const all = left.length > PART ? await api.deletePictures({ ids: left, alone, look: true }) : answer
+        if (!all.ask) return ended([], asked, {})
+        useRun.setState({ ...NOTHING, asked: { ...asked, ids: left, ask: { ...all.ask, forever: answer.ask.forever || all.ask.forever, lost: answer.ask.lost || all.ask.lost }, rev: all.rev, changed: answer.changed } })
         return
       }
       undo ||= answer.undo
@@ -199,7 +205,8 @@ export function DeletePictures() {
     : several ? t('Delete {0} pictures?', ask.pictures) : t('Delete “{0}”?', title)
   return (
     <Ask title={heading} yes={ask.forever ? t('Delete for good') : t('Delete')} destructive busy={busy} onClose={() => useRun.setState(NOTHING)} onYes={() => void go(asked, !all)}>
-      {ask.forever && <p>{NO_BIN()}</p>}
+      {asked.changed && <p>{CHANGED()}</p>}
+      {ask.forever && <p>{ask.lost ? NO_UNDO() : NO_BIN()}</p>}
       {ask.versions > 0 && (ask.version ? (
         <ToggleGroup label={t('What to delete')} columns={2} value={what} onValueChange={(value) => setWhat(value as 'all' | 'one')}
           items={[

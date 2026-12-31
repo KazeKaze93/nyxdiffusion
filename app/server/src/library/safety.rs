@@ -207,6 +207,7 @@ fn child() {
     let of = |kind: &str| library.with(|state| Ok(state.in_order().find(|(_, rec)| rec.kind == kind && (kind == "final" || rec.body.as_ref().is_some_and(|body| body.contains_key("early")))).map(|(id, rec)| (id.clone(), rec.parent.clone())))).unwrap();
     match std::env::var("NYXD_DIE_WHAT").unwrap().as_str() {
         "add" => drop(add(&library, "newest", "draft", "")),
+        "delete" => drop(library.answer_delete(json!({"ids": library.of_medium("picture").unwrap()[..1], "sure": true, "forever": true}).as_object().unwrap(), &Default::default())),
         "carry" => drop(library.carried_on(&of("draft").unwrap().0, &made(BLUE), None, &|_, _| None)),
         _ => {
             let (version, parent) = of("final").unwrap();
@@ -267,6 +268,32 @@ fn a_program_that_dies_leaves_the_old_one_or_the_new_one() {
     }
 }
 
+/// [SAFE-028] Killed between the file and the base: with the picture written and no record of it yet, and with
+/// the files of a deletion gone and the record still there. Neither shows half a picture, nor costs another.
+#[test]
+fn a_program_that_dies_between_the_file_and_the_base() {
+    let (folder, library) = begun("safe-died-written");
+    let before = full(&library);
+    let again = died(&folder, "add", "written");
+    again.answer_library().unwrap();
+    assert_eq!(again.of_medium("picture").unwrap(), before, "no old draft went for a batch that was never kept");
+    assert!(before.iter().all(|id| picture_file(&folder, id, false).is_file()));
+    assert_eq!(names(&folder).len(), before.len() * 2 + 2, "what was made lies there, to be found");
+
+    std::env::set_var("NYXD_NO_BIN", "1");
+    let (folder, library) = begun("safe-died-binned");
+    let ids: Vec<String> = (0..2).map(|_| add(&library, "s", "draft", "").unwrap()).collect();
+    let again = died(&folder, "delete", "binned");
+    let shown = again.answer_library().unwrap().to_string();
+    assert!(!shown.contains(&ids[0]) && shown.contains(&ids[1]), "{shown}");
+    assert_eq!(again.of_medium("picture").unwrap(), ids[1..]);
+    assert!(picture_file(&folder, &ids[1], false).is_file());
+    // The file put back by hand: the picture is there again.
+    let aside = fs::read_dir(folder.join("tmp/deleted")).unwrap().next().unwrap().unwrap().path();
+    fs::copy(aside.join(format!("{}.png", ids[0])), picture_file(&folder, &ids[0], false)).unwrap();
+    assert!(Library::new(folder).answer_library().unwrap().to_string().contains(&ids[0]));
+}
+
 /// [SAFE-013] Many are deleted a part at a time: when a second name could not be given to the files of a
 /// later part, those of the first went too, with what Undo would have brought back.
 #[test]
@@ -287,7 +314,9 @@ fn a_part_that_cannot_be_kept_for_undo_leaves_the_first() {
     // A folder in the place of one of its files: neither a link nor a copy can be made.
     let way = folder.join("tmp/deleted").join(&undo).join(format!("{}-thumb.jpg", ids[1]));
     fs::create_dir_all(&way).unwrap();
-    assert_eq!(ask(&ids[1], Some(&undo)).0, 500);
+    // Without the bin it is asked about first ([LIB-049]); with one it is refused ([LIB-050]).
+    let (status, asked) = ask(&ids[1], Some(&undo));
+    assert_eq!((status, &asked["ask"]["lost"], &asked["deleted"]), (200, &json!(true), &Value::Null));
     assert!(picture_file(&folder, &ids[1], false).is_file(), "not deleted: it could not be brought back");
     fs::remove_dir(&way).unwrap();
     assert_eq!(ask(&ids[1], Some(&undo)).0, 200);
@@ -295,4 +324,55 @@ fn a_part_that_cannot_be_kept_for_undo_leaves_the_first() {
     assert_eq!((status, back["restored"].as_array().unwrap().len()), (200, 2));
     assert!(ids.iter().all(|id| picture_file(&folder, id, false).is_file()));
     let _ = fs::remove_dir_all(folder);
+}
+
+/// The base put back from an older copy, as nyxdiffusion/library.py does it: these pictures are on the
+/// disk, and it never heard of them.
+pub(crate) fn put_back_without(folder: &Path, ids: &[String]) {
+    let db = base(folder);
+    for id in ids {
+        db.execute("DELETE FROM records WHERE id = ?1", [id]).unwrap();
+        db.execute("DELETE FROM removed WHERE id = ?1", [id]).unwrap();
+    }
+    db.execute_batch("UPDATE counter SET rev = 0").unwrap();
+    fs::write(folder.join("restored.json"), json!({"day": "2026-12-29", "at": crate::py::seconds_now() + 0.01, "seen": false}).to_string()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+}
+
+/// [SAFE-020] Nothing done unasked touches a picture the base does not know: neither a new one, nor the
+/// pruning, nor what a start clears.
+#[test]
+fn files_without_a_record_are_left_alone() {
+    let (folder, library) = begun("safe-unknown");
+    let lost = add(&library, "after the copy", "draft", "").unwrap();
+    let images = folder.join("images");
+    let ends = [".png", "-thumb.jpg", ".letter.json", ".mp4", ".flac", ".glb", ".depth.png", ".early"];
+    for end in &ends[2..] {
+        fs::write(images.join(format!("{lost}{end}")), "mine").unwrap();
+    }
+    put_back_without(&folder, std::slice::from_ref(&lost));
+    let was: Vec<Vec<u8>> = ends.iter().map(|end| fs::read(images.join(format!("{lost}{end}"))).unwrap()).collect();
+    let library = Library::new(folder.clone());
+    library.answer_library().unwrap();
+    for n in 0..KEEP_SHEETS + 3 {
+        assert_ne!(add(&library, &format!("new{n}"), "draft", "").unwrap(), lost);
+    }
+    library.clear_up().unwrap();
+    let now: Vec<Vec<u8>> = ends.iter().map(|end| fs::read(images.join(format!("{lost}{end}"))).unwrap()).collect();
+    assert_eq!(now, was);
+}
+
+/// [SAFE-021] What was picked after the copy is not picked in it: the next batches threw such drafts away.
+#[test]
+fn drafts_of_a_base_put_back_are_not_pruned() {
+    let (folder, library) = begun("safe-unpicked");
+    let old = full(&library);
+    put_back_without(&folder, &[]);
+    let library = Library::new(folder.clone());
+    let new: Vec<String> = (0..KEEP_SHEETS + 1).map(|n| add(&library, &format!("new{n}"), "draft", "").unwrap()).collect();
+    for id in &old {
+        assert!(picture_file(&folder, id, false).is_file() && library.record(id).unwrap().is_some());
+    }
+    assert!(library.record(&new[0]).unwrap().is_none(), "those made since go as ever");
+    assert_eq!(library.outside(&[1]).unwrap()[0].0, KEEP_SHEETS - 1, "and the count of Storage says so");
 }

@@ -209,6 +209,8 @@ export interface ModelEntry {
   civitai?: { model: number | null; version: number } | null
   base: string
   line: string
+  /** Of a LoRA for Anima: for how many blocks it was made, 28 (2B) or 40 (2.9B); 0 when its file does not say. */
+  blocks?: number | null
   tags: string[]
   title: string
   /** NyxDiffusion's own note on it. */
@@ -687,7 +689,7 @@ export interface Options {
   model: string
   models: string[]
   /** For the models not made for the usual values of a request: what each of them is made for. */
-  modelDefaults: Record<string, { family: string; steps: number; cfg: number; sampler: string; scheduler: string; width: number; height: number; guidance?: number }>
+  modelDefaults: Record<string, { family: string; steps: number; cfg: number; sampler: string; scheduler: string; width: number; height: number; guidance?: number; blocks?: number }>
   /** The size of a picture for the checkpoints made for a smaller one than SDXL's. */
   usualSizes?: Record<string, { width: number; height: number }>
   /** The families whose shift a request can set, with the model's own, those with a guidance of their own, and whether a checkpoint's prediction can be set. */
@@ -798,9 +800,12 @@ export interface Options {
   fixAddons?: FixAddonTool[]
   /** The add-ons this start left out and switched off: the last one ended while loading them. */
   stoppedAddons?: string[]
+  /** The start of the engine this is of: another after each. */
+  startedAs?: string
   /** The wildcard lists for __name__ in the words: their number of entries by name, and the
-   * folder the user's own .txt lists go in. */
-  wildcards?: { folder: string; lists: Record<string, number> }
+   * folder the user's own .txt lists go in. Not read: the lists over `mostMB` (`large`), and `more` files
+   * past the first `mostFiles`. */
+  wildcards?: { folder: string; lists: Record<string, number>; large?: string[]; more?: number; mostFiles?: number; mostMB?: number }
   /** What every setting and every value of the lists means. */
   descriptions?: Descriptions
 }
@@ -944,6 +949,8 @@ export interface Handout {
   example: { width: number; height: number; size: number } | null
   /** The categories its words draw styles from at random: they stay in the packs here. */
   random?: string[]
+  /** Its wildcard lists, as they are written: their files stay here too. */
+  lists?: string[]
   token?: string
 }
 export type RecipePart = 'prompt' | 'styles' | 'model' | 'settings' | 'seed' | 'finish' | 'axes'
@@ -1002,6 +1009,22 @@ export interface Rereading {
   error: string
   /** How many pictures have former values to go back to. */
   former: number
+}
+
+/** The library put back from a daily copy, and the bringing back of what it lost (app/server/src/restored.rs). */
+export interface Restored {
+  /** The day of the copy, '' when there was none, null when the library was never put back. */
+  day: string | null
+  seen: boolean
+  /** Those on the disk without a record, and how many of them are no pictures. */
+  found: number
+  others: number
+  state: '' | 'returning' | 'done' | 'failed'
+  done: number
+  total: number
+  back: number
+  unread: number
+  error: string
 }
 
 /** What a search over the library found: a page of pictures, the newest first. */
@@ -1117,6 +1140,8 @@ export interface Picture {
     /** A film made by Fix's Face: the picture (and its version) whose face moves as the film's does. */
     portrait?: { picture: string; source: string; film: string; strength: number }
   }
+  /** Brought back from the disk after the library was put back from a copy. */
+  found?: boolean
   picked: boolean
   rejected: boolean
   station: Station
@@ -1270,6 +1295,8 @@ export interface AudioOptions {
   mostSpeech: number
   /** Characters of a description, and of the words of a song, at most. */
   mostText: number
+  /** The longest voice sample whose words are of use, in seconds. */
+  wordsSeconds: number
 }
 
 export interface MeshOptions {
@@ -1446,6 +1473,9 @@ export interface Job {
   /** The step the picture being made is on, and of how many; only while the engine counts them. */
   step?: number
   steps?: number
+  /** What it is doing (lib/stage.ts), and the share of that done where it is counted. */
+  stage?: string
+  share?: number
   error: string
   pictures: string[]
   sheet: string
@@ -1456,8 +1486,8 @@ export interface Job {
   /** A card-pictures run's mean seconds per picture so far; 0 before the first. */
   each?: number
   cards?: CardRef[]
-  /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `skipped`: its pictures left out while they were made. */
-  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; moved?: boolean; loras_gone?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
+  /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `without`: a VAE or a second checkpoint of the picture that is not here; `skipped`: its pictures left out while they were made. */
+  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; without?: string[]; moved?: boolean; loras_gone?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
   /** The words it was asked for with, as written; '' when it has none. */
