@@ -43,6 +43,8 @@ def split_tags(text):
         return ""
 
     words = TAG.sub(take, text or "")
+    if words == (text or ""):
+        return words.strip(), found
     words = re.sub(r"\s*,\s*(,\s*)+", ", ", words).strip().strip(",").strip()
     return words, found
 

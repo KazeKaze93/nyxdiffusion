@@ -7325,10 +7325,10 @@
   "Hypernetworks do not work here: {0} was left out.": "Hypernetwork здесь не поддерживается: {0} пропущена.",
   "Not used of the prompt": "Что из промпта не использовано",
   "The embedding {0} is not here or was made for another kind of model: it was left out.": "Эмбеддинга {0} здесь нет или он сделан для модели другого вида: он пропущен.",
-  "The LoRA {0} is in the prompt more than once: the first one was used.": "LoRA {0} указана в промпте несколько раз: использована первая.",
   "The LoRA {0}: {1} in its tag is not used here.": "LoRA {0}: часть тега {1} здесь не используется.",
   "The LoRA {0}: its weight {1} is not a number, so 1 was used.": "LoRA {0}: вес {1} не число, взят вес 1.",
   "This model does not read a prompt in chunks: BREAK was left out.": "Эта модель не делит промпт на части: BREAK пропущен.",
-  "This model reads AND as a word: it does not part the prompt.": "Для этой модели AND обычное слово: промпт на части не делится."
+  "This model reads AND as a word: it does not part the prompt.": "Для этой модели AND обычное слово: промпт на части не делится.",
+  "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} указана в промпте несколько раз: её веса складываются."
  }
 }

@@ -3,6 +3,7 @@ embeddings among weights and BREAK, AND."""
 import os
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -11,7 +12,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = os.path.join(REPO, "app", "core")
 sys.path.insert(0, REPO)
 
-from nyxdiffusion import axes, comfy as engine, lora_names, lora_steps, prompt_syntax  # noqa: E402
+from nyxdiffusion import axes, comfy as engine, lora_names, lora_steps, masked_lora, prompt_syntax, video  # noqa: E402
 
 try:
     import torch
@@ -40,7 +41,7 @@ class TagTest(unittest.TestCase):
         self.assertEqual(lora_names.unread("a <lora:ink:0.5:1:8:lbw=OUTALL>, <lora:fog:0@0,1@0.5>, (x:1.2)"), [])
         said = lora_names.unread("<lora:ink:o.5>, <lora:fog:1:1:1:9:start=0.2>, <lora:INK:1>, <hypernet:old:1>, <lora:sun:1:dyn=many>")
         self.assertEqual(len(said), 6)
-        for one in ("o.5", "start=0.2", " 9 ", "INK is in the prompt more than once", "old", "dyn=many"):
+        for one in ("o.5", "start=0.2", " 9 ", "INK is in the prompt more than once: its weights add up", "old", "dyn=many"):
             self.assertTrue(any(one in sentence for sentence in said), one)
 
     def test_a_plot_changes_the_models_weight(self):
@@ -56,6 +57,40 @@ class TagTest(unittest.TestCase):
         self.assertEqual(read(lora_steps.flat("a <lora:ink:0.3:0@0,1@0.5>", 20)), [("ink", 0.3, 1, None)])
         text, over = lora_steps.split("a <lora:ink:0@0,1@0.5>", 20)
         self.assertEqual((read(text), len(over)), ([("ink", 1, 0, None)], 1))
+
+
+    def test_one_named_twice_is_put_on_twice(self):
+        """[GEN-205] Of a LoRA named twice the first tag alone was used."""
+        self.assertEqual(read("a <lora:ink:0.5>, <lora:INK:0.3:1>"), [("ink", 0.5, 0.5, None), ("INK", 0.3, 1, None)])
+        plain, over = lora_steps.apart("<lora:ink:0.5:lbw=OUTALL> <lora:ink:0.2:0@0,1@1> <lora:fog:1>", 20)
+        self.assertEqual(([(name, float(weight), weight.blocks) for name, weight in plain], [(name, schedule, weight.te) for name, schedule, weight in over]),
+                         ([("ink", 0.5, "OUTALL"), ("fog", 1, "")], [("ink", [(0.0, 0.0), (1.0, 1.0)], 0.2)]))
+        places = video.lora_places(lora_names.split_loras("<lora:ink:0.5><lora:ink:0.3>")[1], ["ink"])
+        self.assertEqual([(one["name"], one["weight"]) for one in places], [("ink", 0.8)])
+        # An axis over its weight is the whole of its weight.
+        self.assertEqual(lora_names.split_loras(axes.with_lora_weight("a, <lora:ink:0.5>, b, <lora:ink:0.3>", "ink", 0.9)), ("a, b", [("ink", 0.9)]))
+
+    def test_commas_of_a_prompt_without_loras_stay(self):
+        """[GEN-206] The commas of a prompt were cut though no LoRA tag had stood between them: other tokens than in AUTOMATIC1111."""
+        for text in (", a cat,, sun ,", "a, , b", "a,\n,b"):
+            self.assertEqual(lora_names.split_loras(text), (text, []))
+            self.assertEqual(masked_lora.split_tags(text), (text, []))
+        self.assertEqual(lora_names.split_loras("a cat, <lora:ink:1>, sun,"), ("a cat, sun", [("ink", 1)]))
+
+    def test_one_is_found_by_the_name_it_was_trained_under(self):
+        """[GEN-207] "Alias from file": the tag of a LoRA whose file was called otherwise since stopped the picture."""
+        read_, names = [], {"ink.safetensors": "Ink_Train", "fog.safetensors": "both", "sun.safetensors": "both", "sea.safetensors": "ink", "sky.safetensors": ""}
+        with tempfile.TemporaryDirectory() as folder:
+            paths = {}
+            for file in names:
+                paths[file[:-12]] = os.path.join(folder, file)
+                open(paths[file[:-12]], "w").close()
+            aliases = lora_names.Aliases(lambda path: read_.append(path) or names[os.path.basename(path)])
+            self.assertEqual(aliases.now(paths), {})  # read meanwhile, not waited for
+            self.assertEqual((aliases.all(paths), len(read_)), ({"Ink_Train": "ink"}, 5))
+            self.assertEqual((aliases.now(paths), len(read_)), ({"Ink_Train": "ink"}, 5))
+        find = lambda name: lora_names.file_of(name, list(names), lambda: {"Ink_Train": "ink"})
+        self.assertEqual([find(name) for name in ("ink_train", "sea", "gone")], ["ink.safetensors", "sea.safetensors", None])
 
 
 @unittest.skipIf(torch is None, "needs torch")
@@ -222,6 +257,30 @@ print("AND", close(made([("a", 1.0, {}), ("b", 1.0, {})], 5.0), wanted(5.0, a=1,
       close(made([("a", 0.0, {}), ("b", 0.0, {})], 5.0), one["n"]),
       close(made([("a", -0.5, {}), ("b", -1.0, {})], 5.0), wanted(5.0, a=-0.5, b=-1)),
       close(made([("a", 0.7, {}), ("b", 0.8, {})], 1.0), wanted(1.0, a=0.7, b=0.8)))
+
+# Which words each call of the model hears. The negative hears its own.
+import comfy.samplers
+def heard(text, sampler, steps, hires=None, parts=False):
+    calls, found = prompt_syntax.calls_of(sampler), []
+    marked = lambda text: [[words[one], {prompt_syntax.STEPS_KEY: (start, stop)}] for one, start, stop in prompt_syntax.ranges(text, steps * calls, None if hires is None else hires * calls)]
+    positive, negative = marked(text), [[words["n"], {}]]
+    run = hires or steps
+    def wrapper(apply, args):
+        for row, kind in enumerate(args["cond_or_uncond"]):
+            if kind == 0:
+                found.append(next(name for name in "abc" if torch.allclose(args["c"]["c_crossattn"][row], words[name])))
+        return apply(args["input"], args["timestep"], **args["c"])
+    own = model.clone()
+    own.set_model_unet_function_wrapper(wrapper)
+    sigmas = comfy.samplers.KSampler(own, steps=run, device=torch.device("cpu"), sampler=sampler, scheduler="simple", denoise=1.0 if hires is None else 0.4).sigmas
+    ready = prompt_syntax.with_steps(own, positive, negative, full_sigmas=sigmas, calls=calls)
+    with torch.inference_mode():
+        for piece in ((sigmas[:3], sigmas[2:]) if parts else (sigmas,)):
+            comfy.sample.sample_custom(ready, noise, 5.0, comfy.samplers.sampler_object(sampler), piece, positive, negative, latent, disable_pbar=True, seed=5)
+    return "".join(found)
+print("CALLS", heard("[a|b]", "euler", 4), heard("[a|b]", "heun", 4), heard("[a:b:2]", "heun", 4), heard("[a:b:0.5]", "heun", 4), heard("[a:b:2]", "dpmpp_sde", 4),
+      heard("[a|b]", "heun", 4, parts=True))
+print("HIRES", heard("[a|b]", "euler", 8, 4), heard("[a:b:1.5]", "euler", 8, 4), heard("[a:b:0.5]", "euler", 8, 4), heard("[a:b:9]", "euler", 8, 4), heard("[a:b:9]", "heun", 8, 4))
 """
 
 WANTED = [
@@ -262,7 +321,16 @@ class CoreTest(unittest.TestCase):
 
     def test_and_goes_towards_each_part_by_its_weight(self):
         """[GEN-189] negative + CFG x the sum of weight x (part - negative), as in AUTOMATIC1111."""
-        self.assertEqual(self.done.stdout.strip().splitlines()[-1], "AND " + " ".join(["1"] * 7), self.done.stderr[-2000:])
+        self.assertIn("AND " + " ".join(["1"] * 7), self.done.stdout.splitlines(), self.done.stderr[-2000:])
+
+    def test_the_second_pass_of_hires_fix_has_steps_of_its_own(self):
+        """[GEN-204] It went on the last text of the first pass: [a|b] stood still and [a:b:1.5] never changed."""
+        self.assertIn("HIRES aaba aaab bbbb aabb bbbbbbb", self.done.stdout.splitlines(), self.done.stderr[-2000:])
+
+    def test_a_sampler_that_asks_twice_a_step(self):
+        """[GEN-208] The A1111 family counts the steps of a prompt by the calls of the model: on Heun [a:b:2] of 4 steps
+        changes in the second of them, and [a|b] within each."""
+        self.assertIn("CALLS aaba aababab aaabbbb aaaaabb aaabbbb aababab", self.done.stdout.splitlines(), self.done.stderr[-2000:])
 
 
 if __name__ == "__main__":

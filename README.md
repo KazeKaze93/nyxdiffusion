@@ -154,7 +154,7 @@ Packs are read from `Library/style_grid` (the copy made on the first start) and 
 
 ### Prompt
 
-- The A1111 syntax works: weights, `[a:b:when]`, `[a|b]`, `BREAK`; on SD 1.5, SDXL, Anima and Z-Image also a negative weight, `(hat:-1)` (NegPiP).
+- The A1111 syntax works: weights, `[a:b:when]`, `[a|b]`, `BREAK`; on SD 1.5, SDXL, Anima and Z-Image also a negative weight, `(hat:-1)` (NegPiP). The steps are counted as A1111 counts them: Hires fix goes on from the steps of the first pass (`[a:b:1.5]` changes half-way through it), and on Heun, DPM2, DPM++ SDE and DPM++ 2S a, which ask the model twice in a step, `[a:b:10]` changes at the fifth step.
 - On SD 1.5 and SDXL also `a cat AND a dog:0.5`, where each part pulls the picture by its own weight, and embeddings written by their file's name alone. Other models read `AND` as a word and take no `BREAK`. What of a prompt could not be used is said when the picture is made and stands with it in the viewer.
 - **Autocomplete** offers the trigger words of the chosen LoRAs, booru tags and styles in every prompt field. Up and Down move, Enter or Tab takes one, `Ctrl+Space` asks for it in a prompt written as sentences. The tag lists are in `Settings` › `Tag suggestions`.
 - **Random styles**: `{sg:lighting}` draws a style of that category for each picture, `{sgd:lighting}` deals them so that none comes twice before every one has come.
@@ -258,7 +258,7 @@ The folders are named here as in ComfyUI's `models`; in Stability Matrix's layou
 
 Where a pass differs from ComfyUI's own nodes:
 
-- `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded. `<lora:name:0.5:1>` gives the text encoder 0.5 and the model 1; `te=0.5`, `unet=1` and `dyn=16` (only so many of its ranks) work too, and `<lyco:…>` means the same as `<lora:…>`. Hypernetworks do not work.
+- `<lora:name:weight>` tags in a prompt are taken out and the LoRAs loaded. `<lora:name:0.5:1>` gives the text encoder 0.5 and the model 1; `te=0.5`, `unet=1` and `dyn=16` (only so many of its ranks) work too, and `<lyco:…>` means the same as `<lora:…>`. The name may also be the one the LoRA was trained under (`Alias from file` in A1111). A LoRA named twice is put on twice. Hypernetworks do not work.
 - A LoRA made for Anima 2B is put on the matching blocks of an Anima 2.9B model, wherever a prompt's LoRAs act; the file is not changed. Which of the two it was made for is told from its file. Where that does not say, it is used as one for 2.9B, and `Made for` in the LoRA's settings (`<lora:name:1:lbw=2B>` in the prompt) says otherwise. Weights by block and `Merge` work with SD 1.5 and SDXL only.
 - A pass over an existing picture (Hires fix, the tools of Fix) runs the share of the steps that its strength is: 25 steps at strength 0.4 are 10 steps. In A1111, Forge and reForge img2img does the same, but Hires fix there runs all 25.
 - The tools of Fix repaint a spot as the A1111 family's "only masked" does: a square around it, enlarged, repainted and put back, so nothing outside the spot changes.

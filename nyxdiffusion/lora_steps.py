@@ -22,7 +22,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .lora_names import LORA_TAG as TAG
-from .lora_names import said
+from .lora_names import Weight, said, split_loras
 from .masked_lora import module_at
 
 Schedule = List[Tuple[float, float]]   # (when, 0..1 of the steps; weight), by when
@@ -80,6 +80,21 @@ def split(text, steps):
         return _plain(match, words, "0")
 
     return TAG.sub(take, text or ""), found
+
+
+def apart(text, steps):
+    # type: (str, int) -> Tuple[List[Tuple[str, Weight]], List[Tuple[str, Schedule, Weight]]]
+    """The LoRA tags of the words, one named twice there twice: the plain ones as (name, weight), and those over
+    the steps as (name, list, weight), the weight being what split() leaves of the tag."""
+    plain, over = [], []
+    for match in TAG.finditer(text or ""):
+        words, found = split(match.group(0), steps)
+        for name, weight in split_loras(words)[1]:
+            if found:
+                over.append((name, found[0][1], weight))
+            else:
+                plain.append((name, weight))
+    return plain, over
 
 
 def flat(text, steps):

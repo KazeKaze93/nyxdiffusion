@@ -156,7 +156,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 ### 提示词
 
-- 支持 A1111 语法：权重、`[a:b:when]`、`[a|b]`、`BREAK`；在 SD 1.5、SDXL、Anima 和 Z-Image 上还支持负权重 `(hat:-1)`（NegPiP）。
+- 支持 A1111 语法：权重、`[a:b:when]`、`[a|b]`、`BREAK`；在 SD 1.5、SDXL、Anima 和 Z-Image 上还支持负权重 `(hat:-1)`（NegPiP）。步数按 A1111 的方式计算：高清修复接着第一遍的步数继续（`[a:b:1.5]` 在其中途切换）；Heun、DPM2、DPM++ SDE 和 DPM++ 2S a 每步调用模型两次，因此 `[a:b:10]` 在第五步切换。
 - 在 SD 1.5 和 SDXL 上还支持 `a cat AND a dog:0.5`（每一部分按自己的权重影响画面），以及只写文件名的嵌入。其他模型把 `AND` 当作普通单词，也不接受 `BREAK`。提示词中未能使用的部分会在图片生成后说明，并显示在查看器中。
 - **自动补全**：每个提示词输入框都会提供所选 LoRA 的触发词、booru 标签和样式。上下键移动，Enter 或 Tab 插入；用句子写的提示词中按 `Ctrl+Space` 呼出。标签列表在 `设置` › `标签提示`。
 - **随机样式**：`{sg:lighting}` 为每张图抽取该分类的一个样式，`{sgd:lighting}` 依次发放，全部出现之前不会重复。
@@ -260,7 +260,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 生成过程与 ComfyUI 自带节点不同的地方：
 
-- 提示词中的 `<lora:name:weight>` 标签会被取出并加载对应的 LoRA。`<lora:name:0.5:1>` 表示文本编码器权重 0.5、模型权重 1；也支持 `te=0.5`、`unet=1` 和 `dyn=16`（只用这么多秩），`<lyco:…>` 与 `<lora:…>` 相同。不支持 Hypernetwork。
+- 提示词中的 `<lora:name:weight>` 标签会被取出并加载对应的 LoRA。`<lora:name:0.5:1>` 表示文本编码器权重 0.5、模型权重 1；也支持 `te=0.5`、`unet=1` 和 `dyn=16`（只用这么多秩），`<lyco:…>` 与 `<lora:…>` 相同。名称也可以是训练时的名称（A1111 的 `Alias from file`）。同一 LoRA 写两次则叠加两次。不支持 Hypernetwork。
 - 为 Anima 2B 制作的 LoRA 用在 Anima 2.9B 模型上时，会放到对应的块上，凡是提示词中的 LoRA 起作用的地方都是如此；文件不会被改动。它为哪一个制作由文件判断。文件没有说明时按 2.9B 使用，可在该 LoRA 设置的 `适用于` 中另行指定（提示词中写作 `<lora:name:1:lbw=2B>`）。按块权重和 `合并` 仅支持 SD 1.5 和 SDXL。
 - 对已有图片的处理（高清修复、修复页的各个工具）只运行与其强度相应比例的步数：25 步、强度 0.4 就是 10 步。A1111、Forge 和 reForge 的 img2img 也是如此，但它们的高清修复会运行全部 25 步。
 - Fix 的工具重绘某一处的方式与 A1111 系列的 “only masked” 相同：取它周围的一个正方形，放大、重绘后贴回，这一处之外什么都不变。
