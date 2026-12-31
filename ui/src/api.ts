@@ -128,7 +128,7 @@ export interface WatchTold {
    * tiles, and what the job said when it failed after Hires fix. */
   noted?: { name: string; notes: { gone?: string; why?: string[]; said?: string } | null }[]
   notedAll?: number
-  now?: { name: string; job: string; progress: number } | null
+  now?: { name: string; job: string; progress: number; stage?: string; share?: number } | null
   /** The user's own jobs go first, or there is no engine. */
   held?: boolean
   engine?: boolean

@@ -315,6 +315,55 @@ test('[AUDIO-007] a voice is picked by its traits; the words of a sample are ask
   await settled(request)
 })
 
+test('[AUDIO-042] words of a voice sample longer than 30 seconds: said that they are not used, not dropped in silence', async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.audio.form'))
+  // One sound of a file of 41 seconds among the sounds.
+  await page.route((url) => url.pathname.endsWith('/nyxdiffusion/sounds') || url.pathname.endsWith('/nyxdiffusion/audio'), async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const answer = await route.fetch()
+    const body = await answer.json()
+    for (const sheet of body.sheets ?? []) for (const one of sheet.pictures) if (one.audio) { one.audio.seconds = 41; one.params.family = 'file' }
+    await route.fulfill({ response: answer, json: body })
+  })
+  // One of the engines can do without the words, as Qwen3-TTS.
+  await page.route('**/nyxdiffusion/options', async (route) => {
+    const answer = await route.fetch()
+    const body = await answer.json()
+    body.audio.families.chatterbox.words = 'may'
+    await route.fulfill({ response: answer, json: body })
+  })
+  await open(page)
+  await goTo(page, 'Audio')
+  const form = page.getByRole('complementary', { name: 'The sound to make' })
+  await form.getByRole('radio', { name: 'Speech' }).click()
+  await form.getByLabel('Text', { exact: true }).fill('The lamp is lit.')
+  const note = form.locator('[data-wordless]')
+  const make = form.getByRole('button', { name: /^Generate \d+ sounds?$/ })
+  const model = form.getByRole('combobox', { name: 'Model' })
+  const seen = { used: 0, must: 0 }
+  await model.click()
+  const engines = await page.getByRole('option').allTextContents()
+  await page.keyboard.press('Escape')
+  for (const engine of engines) {
+    await choose(page, model, engine)
+    const sample = form.getByRole('combobox', { name: 'Voice sample' })
+    if (!(await sample.count())) continue
+    await sample.click()
+    await page.getByRole('option').last().click()
+    await expect(form.getByLabel('Words of the sample')).toHaveCount(0)
+    if (await note.count()) {
+      seen.used++
+      await expect(note).toContainText('longer than 30 seconds')
+      await expect(make).not.toHaveAttribute('aria-disabled')
+    } else if (await make.getAttribute('aria-disabled')) {
+      seen.must++
+      await expect(make).toHaveAccessibleDescription('This engine takes a voice sample of 30 seconds at most: choose a shorter one.')
+    }
+  }
+  expect(seen.used).toBeGreaterThan(0)
+  expect(seen.must).toBeGreaterThan(0)
+})
+
 test('[AUDIO-006] an engine with ready voices asks for one of them alone; the voice of a sound goes to an engine that listens', async ({ page, request }) => {
   await page.addInitScript(() => { if (!sessionStorage.getItem('kept')) { localStorage.removeItem('nyxdiffusion.audio.form'); sessionStorage.setItem('kept', '1') } })
   await open(page)
@@ -404,9 +453,9 @@ test('[AUDIO-008] a voice bound to a language is found by it; an engine told the
   await expect(language).toContainText('By the text')
   await expect(form.getByRole('combobox', { name: 'Voice sample' })).toContainText('Choose a sound')
   await text.fill('Der Abend ist ruhig.')
-  expect((await sent()).language).toBeUndefined()
-  await expect(form.getByRole('alert')).toContainText('in the voice of a sample: choose one')
+  await expect(form.getByRole('button', { name: /^Generate \d+ sounds?$/ })).toHaveAccessibleDescription('Choose a voice sample: this engine speaks in the voice of a sound.')
   await choose(page, form.getByRole('combobox', { name: 'Voice sample' }), /Паром уходит/)
+  expect((await sent()).language).toBeUndefined()
   await choose(page, language, 'German')
   expect((await sent()).language).toBe('de')
   await expect(form.getByRole('alert')).toHaveCount(0)

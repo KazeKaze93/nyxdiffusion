@@ -70,7 +70,7 @@ function PromptRows({ label, which, replace }: { label: string; which: AxisKey; 
                 rows={row.length > 30 ? 2 : 1}
                 spellCheck={false}
                 areaRef={(element) => void (areas.current[index] = element)}
-                className="block w-full resize-y rounded-md border border-input bg-background px-2 py-1 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+                className="block w-full resize-y rounded-md border border-input bg-background px-2 py-1 text-sm outline-none placeholder:text-placeholder focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                 value={row}
                 placeholder={replace ? (index === 0 ? t('Find in the prompt') : t('Replace with')) : ['from above', 'from below', 'from side'][index % 3]}
                 onChange={(text) => put([...rows.slice(0, index), ...text.replace(/\r/g, '').split('\n'), ...rows.slice(index + 1)])}

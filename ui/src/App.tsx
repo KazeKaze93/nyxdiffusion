@@ -164,6 +164,12 @@ export default function App() {
           .then((text) => (JSON.parse(text.replace(/^\uFEFF/, '')) as { kind?: unknown }).kind === 'nyxdiffusion-setup')
           .catch(() => false)
           .then((setup) => (setup ? useStore.getState().importSetup(recipe) : useStore.getState().openRecipe(recipe)))
+      // What nothing here opens is named: a file dropped is never passed over in silence.
+      const strange = dropped.filter((entry) => entry !== recipe && !pictures.includes(entry) && !films.includes(entry) && !entry.name.toLowerCase().endsWith('.json'))
+      if (strange.length) {
+        const names = strange.slice(0, 3).map((entry) => entry.name).join(', ') + (strange.length > 3 ? '…' : '')
+        useStore.setState({ error: t('Not opened: {0}. Pictures, videos, recipes and layouts (.json) can be dropped here.', names) })
+      }
       if (pictures.length) void useStore.getState().readFiles(pictures)
       if (films.length) {
         takeFilms(films)

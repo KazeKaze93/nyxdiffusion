@@ -5,8 +5,10 @@ import { Popover } from 'radix-ui'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { STATIONS } from '@/components/Rail'
 import { active, counted, jobLine, jobName } from '@/components/Shell'
+import { Progress } from '@/components/ui/progress'
 import { Button, FOCUS } from '@/components/ui/button'
 import { t } from '@/lib/i18n'
+import { percent, standing } from '@/lib/stage'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { StationId, ToolId } from '@/lib/layout'
@@ -74,7 +76,7 @@ function QueueRow({ job, jobs }: { job: Job; jobs: Job[] }) {
   const waits = job.state === 'waiting'
   const name = nameOf(job)
   const place = placeOf(job)
-  const share = Math.round(job.progress * 100)
+  const now = standing(job)
   return (
     <li className="flex items-center gap-2 py-1.5">
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -82,15 +84,13 @@ function QueueRow({ job, jobs }: { job: Job; jobs: Job[] }) {
           <span className="min-w-0 truncate text-sm" title={name}>{name}</span>
           {place && place !== name && <span className="shrink-0 text-xs text-muted-foreground">{place}</span>}
           <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
-            {waits ? (job.total > 1 ? counted(job.total) : '') : job.state === 'paused' ? '' : `${t('{0} of {1}', placeIn(job), job.total)} · ${share}%`}
+            {waits ? (job.total > 1 ? counted(job.total) : '') : job.state === 'paused' ? '' : [t('{0} of {1}', placeIn(job), job.total), now.doing, percent(now.share)].filter(Boolean).join(' · ')}
           </span>
         </span>
         {job.words && <span className="truncate text-xs text-muted-foreground" title={job.words}>{job.words}</span>}
         {job.state === 'paused' && <span className="text-xs text-muted-foreground">{jobLine(job)}</span>}
         {job.state === 'running' && (
-          <span role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} className="h-1 overflow-hidden rounded-full bg-input">
-            <span className="nx-fill block h-full bg-progress" style={{ transform: `scaleX(${share / 100})` }} />
-          </span>
+          <Progress label={name} share={now.share} />
         )}
       </span>
       {waits ? (
@@ -166,7 +166,7 @@ export function QueuePill() {
   const waiting = waitingOf(jobs).length
   const now = all.find((job) => job.state === 'running')
   const share = now ? `${Math.round(now.progress * 100)}%` : ''
-  const said = [now && [placeOf(now), jobLine(now, jobs), share].filter(Boolean).join(' · '), waiting ? t('{0} waiting', waiting) : ''].filter(Boolean).join(', ')
+  const said = [now && [placeOf(now), jobLine(now, jobs), standing(now).doing, share].filter(Boolean).join(' · '), waiting ? t('{0} waiting', waiting) : ''].filter(Boolean).join(', ')
   return (
     <QueueList>
       <button

@@ -100,7 +100,7 @@ function PageTile({ entry, index, count, open, changed, ordering }: { entry: Com
   )
 }
 
-const FIELD = 'h-7 min-w-0 flex-1 rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text placeholder:text-faint'
+const FIELD = 'h-7 min-w-0 flex-1 rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text placeholder:text-placeholder'
 
 /** A saved comic in the list: a click opens it, its menu names it otherwise, copies and deletes it. */
 function ComicRow({ project, count, open, onOpen, onDone }: { project: string; count: number; open: boolean; onOpen: () => void; onDone: () => void }) {

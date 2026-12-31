@@ -22,14 +22,14 @@ use serde_json::{json, Map, Value};
 use crate::addons::Addons;
 use crate::locales::{json_files, read_json};
 
-const TOKENS: [&str; 67] = [
+const TOKENS: [&str; 68] = [
     "background", "foreground", "canvas", "card", "card-foreground", "popover", "popover-foreground",
     "primary", "primary-foreground", "secondary", "secondary-foreground", "muted", "muted-foreground",
     "accent", "accent-foreground", "destructive", "destructive-foreground", "border", "input", "ring",
     "found", "chosen", "mask", "warning", "region-1", "region-2", "region-3", "region-4", "primary-text",
     "hand",
     // The redesign's (2026-12) surfaces, states and the colours of the picture tools.
-    "rail", "sunken", "raised", "faint", "selected", "selected-foreground", "primary-hover",
+    "rail", "sunken", "raised", "faint", "placeholder", "selected", "selected-foreground", "primary-hover",
     "chosen-foreground", "chosen-soft", "chosen-text", "divider", "warning-foreground", "success", "disabled", "disabled-foreground",
     "progress", "shadow", "highlight", "overlay", "on-overlay", "temp-cool", "temp-warm",
     "tint-green", "tint-magenta", "range-red", "range-orange", "range-yellow", "range-green", "range-aqua",

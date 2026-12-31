@@ -169,7 +169,7 @@ export function NumberStepper({
             undo()
           }
         }}
-        className={cn(TEXT, 'placeholder:text-faint', inside ? 'px-2 text-right' : 'pl-2.5 pr-1 text-left')}
+        className={cn(TEXT, 'placeholder:text-placeholder', inside ? 'px-2 text-right' : 'pl-2.5 pr-1 text-left')}
       />
       {unit && <span aria-hidden className={cn('flex items-center pr-1 text-xs', !disabled && 'text-muted-foreground')}>{unit}</span>}
       {!inside && (

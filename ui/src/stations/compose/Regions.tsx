@@ -55,7 +55,7 @@ import { BlockHead, BlockOpen, Fold } from './PanelBlock'
 /** A button of the bar over the frame; the one in force is told by `aria-pressed`. */
 const CHIP = cn(SMALL_OUTLINE, 'font-normal text-muted-foreground')
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-placeholder focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** The ways to split, by Regional Prompter's own names. Columns and rows are one layout, `bands`, either way round. */
 const KINDS: { layout: RegionLayout; across?: boolean; label: string; Icon: typeof Columns2 }[] = [
