@@ -23,6 +23,7 @@ import time
 import traceback
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote
 
 import numpy as np
 from PIL import Image, PngImagePlugin
@@ -48,11 +49,14 @@ MODEL_DEFAULTS = {
     "steps": 28, "cfg": 5.0, "sampler": "Euler a", "resolution": 1024, "padding": 48, "blur": 6, "count": 4,
     "seed": -1, "soft": False,
 }
+# Where the host has a model for removing things, the place behind a drawn part is filled well already:
+# more strength only adds things of its own (leaves, a stub of a finger).
+FILLED_BEHIND = 0.45
 LIMITS = {
     "steps": (4, 80), "cfg": (1.0, 15.0), "resolution": (512, 1536), "padding": (8, 256), "blur": (0, 32),
     "count": (1, 64), "seed": (-1, 2 ** 64 - 1),
     "outline": (0.0, 6.0), "shading": (0.0, 1.0), "surface": (0.0, 1.0), "depth": (0.0, 1.0), "lash": (0.0, 0.6),
-    "drawn": (0.1, 0.9), "erased": (0.3, 1.0), "mended": (0.1, 1.0), "split": (0.1, 0.9),
+    "drawn": (0.1, 0.9), "erased": (0.3, 1.0), "behind": (0.3, 1.0), "mended": (0.1, 1.0), "split": (0.1, 0.9),
     "copy": (0.1, 0.9), "edge": (0.1, 0.9), "eye": (0.1, 0.9), "teeth": (0.1, 0.9), "top": (0.0, 1.0), "bottom": (0.0, 1.0), "gaps": (0, 24),
     "width": (1.0, 600.0), "radius": (1.0, 400.0), "cover": (0.0, 0.9), "lower": (0.0, 0.9),
     "gaze": (-1.5, 1.5), "guide_weight": (0.0, 2.0), "guide_end": (0.05, 1.0),
@@ -205,8 +209,14 @@ def clean_model(given):
     return model
 
 
-def load_settings():
-    # type: () -> Dict[str, Any]
+def levels_for(host):
+    # type: (Host) -> Dict[str, float]
+    return dict(J.LEVELS, behind=FILLED_BEHIND) if host.filler() is not None else dict(J.LEVELS)
+
+
+def load_settings(defaults=None):
+    # type: (Optional[Dict[str, float]]) -> Dict[str, Any]
+    """What the user left set. `defaults`: the host's strengths, for those never saved."""
     try:
         with io.open(SETTINGS_FILE, encoding="utf-8") as handle:
             data = json.load(handle)
@@ -216,6 +226,7 @@ def load_settings():
     levels = data.get("levels")
     if isinstance(levels, dict) and "mended" not in levels and levels.get("erased") == 0.9:
         levels = dict((key, value) for key, value in levels.items() if key != "erased")  # the default before 0.3.0
+    levels = dict(defaults or J.LEVELS, **(levels if isinstance(levels, dict) else {}))
     job = clean_job({"look": data.get("look"), "levels": levels})
     job["look"].pop("color", None)  # a color belongs to one picture, not to the user's habits
     model = clean_model(data.get("model"))
@@ -460,8 +471,8 @@ def answer_options(host):
     return 200, {"samplers": host.samplers(), "canInpaint": host.can_inpaint(), "host": host.name,
                  "canSoften": host.can_soften(),
                  "controlnets": host.controlnets(),
-                 "settings": load_settings(), "defaults": {"model": MODEL_DEFAULTS, "look": J.LOOK,
-                                                           "levels": J.LEVELS},
+                 "settings": load_settings(levels_for(host)), "defaults": {"model": MODEL_DEFAULTS, "look": J.LOOK,
+                                                                              "levels": levels_for(host)},
                  "limits": LIMITS}
 
 
@@ -689,12 +700,21 @@ def answer_settings(body):
         return 500, {"error": "Could not keep the settings: %s" % error}
 
 
+def files_base():
+    # type: () -> str
+    """Where the A1111 family serves the page's files: by the path from its own folder, and by the
+    whole path when the extensions lie elsewhere (--data-dir). There the editor opened empty."""
+    if os.path.isfile(os.path.join("extensions", EXTENSION, "ui", "dist", "index.html")):
+        return "/file=extensions/%s/ui/dist" % EXTENSION
+    return "/file=%s/ui/dist" % quote(BASE_DIR.replace(os.sep, "/"), safe="/:")
+
+
 def ui_html(base=None):
     """The built page, with its relative asset addresses turned into addresses of the host.
     A fresh ?v= on each call keeps the browser from showing an old build."""
     with io.open(os.path.join(BASE_DIR, "ui", "dist", "index.html"), encoding="utf-8") as handle:
         html = handle.read()
-    base = base or "/file=extensions/%s/ui/dist" % EXTENSION
+    base = base or files_base()
     stamp = str(int(time.time()))
 
     def swap(match):

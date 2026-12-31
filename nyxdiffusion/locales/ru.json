@@ -7348,6 +7348,8 @@
   "Still the wrong number of fingers? Lay a 3D hand over it: the model then keeps to its fingers.": "Пальцев всё равно не столько, сколько нужно? Наложите 3D-кисть: модель будет держаться её пальцев.",
   "Take the 3D hand": "Взять 3D-кисть",
   "Fix it": "Исправить",
-  "Erase it": "Стереть"
+  "Erase it": "Стереть",
+  "Behind a drawn part": "Фон за фигурой",
+  "The area painted over around bones, a 3D hand or a copy. Lower leaves a flat fill. Higher paints the background anew, but may add something of its own.": "Место, закрашенное вокруг костей, 3D-кисти или копии. Ниже: останется ровная заливка. Выше: фон рисуется заново, но модель может добавить что-то своё."
  }
 }

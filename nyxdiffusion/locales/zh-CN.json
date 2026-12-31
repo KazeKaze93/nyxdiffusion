@@ -7348,6 +7348,8 @@
   "Still the wrong number of fingers? Lay a 3D hand over it: the model then keeps to its fingers.": "手指数量还是不对？把 3D 手叠放上去，模型就会按照它的手指来画。",
   "Take the 3D hand": "使用 3D 手",
   "Fix it": "修复",
-  "Erase it": "擦除"
+  "Erase it": "擦除",
+  "Behind a drawn part": "图形后面的背景",
+  "The area painted over around bones, a 3D hand or a copy. Lower leaves a flat fill. Higher paints the background anew, but may add something of its own.": "骨骼、3D 手或副本周围被涂抹的区域。较低：保留平整的填充。较高：重新绘制背景，但模型可能会添加自己的内容。"
  }
 }

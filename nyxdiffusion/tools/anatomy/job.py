@@ -19,8 +19,8 @@ The editor sends a plain description (a dict, as JSON):
       "guide":   {"kind": "depth", "weight": 0.6, "end": 0.6, "model": ""},
       "look":    {"outline": 0, "shading": 0.6, "surface": 0.5, "depth": 0.5, "lash": 0.3,
                   "color": null},
-      "levels":  {"drawn": 0.5, "erased": 0.3, "mended": 0.75, "split": 0.45, "copy": 0.35, "edge": 0.45,
-                  "eye": 0.5, "teeth": 0.45}
+      "levels":  {"drawn": 0.5, "erased": 0.3, "behind": 0.6, "mended": 0.75, "split": 0.45, "copy": 0.35,
+                  "edge": 0.45, "eye": 0.5, "teeth": 0.45}
     }
 
 mask     brush strokes over the bad area; an "erase" stroke takes a part away again
@@ -66,7 +66,9 @@ from .common import polygon_mask
 from .erase import erase
 
 # "erased" is over a fill, not over what was there: at 0.6 the model drew fingers back into it, at 0.9 bushes and lamps.
-LEVELS = {"drawn": 0.5, "erased": 0.3, "mended": 0.75, "split": 0.45, "copy": 0.35, "edge": 0.45,
+# "erased" is for taking a thing away; "behind" for the room made around a drawn part, where a whole old
+# hand may have been painted over: at the low level the flat fill stayed there as a smooth blot.
+LEVELS = {"drawn": 0.5, "erased": 0.3, "behind": 0.6, "mended": 0.75, "split": 0.45, "copy": 0.35, "edge": 0.45,
           "eye": 0.5, "teeth": 0.45}
 LOOK = {"outline": 0.0, "shading": 0.6, "surface": 0.5, "depth": 0.5, "lash": 0.3, "color": None}
 
@@ -106,7 +108,7 @@ class Built(object):
     """
 
     def __init__(self, draft, levels, erased, mask, bones, skin, width, eyes=None, donors=None, guide=None,
-                 models=None, mended=None):
+                 models=None, mended=None, back=None):
         self.draft = draft
         self.levels = levels
         self.erased = erased
@@ -119,9 +121,10 @@ class Built(object):
         self.guide = guide  # a passes.Guide, or None
         self.models = models or []  # model3d.Model
         self.mended = mended
+        self.back = back  # the strength of the pass over what was erased
 
     def plan(self):
-        return P.plan(self.levels, self.erased, guide=self.guide, mended=self.mended)
+        return P.plan(self.levels, self.erased, guide=self.guide, mended=self.mended, back=self.back)
 
     def counting(self, source):
         # type: (np.ndarray) -> Optional[Dict]
@@ -279,6 +282,7 @@ def build(rgb, job):
     # Painted over with nothing to put there: what is there is mended, unless erasing was chosen.
     mend = job.get("paint") == "mend" and not (bones or models or copies)
     mended = mask.copy() if mend else np.zeros(shape[:2], bool)
+    back = levels_of["behind" if bones or models or copies else "erased"]
 
     if bones:
         skin = tuple(int(v) for v in (color or B.hand_color(rgb, bones, mask if mask.any() else None)))
@@ -289,7 +293,7 @@ def build(rgb, job):
         room = (mask & ~palm) if (mask & ~palm).any() else None
         image = B.draft(rgb, bones, room, color=skin, outline=float(look["outline"]),
                         shading=float(look["shading"]), surface=float(look["surface"]))
-        maps.append(B.strength_map(shape, bones, room, levels_of["drawn"], levels_of["erased"]))
+        maps.append(B.strength_map(shape, bones, room, levels_of["drawn"], back))
         level = np.zeros(shape[:2], np.float32)
         level[palm] = levels_of["drawn"]
         maps.append(level)
@@ -298,7 +302,7 @@ def build(rgb, job):
         # Erase alone: the brushed area is painted over and handed to a background pass.
         image = erase(rgb, mask)
         level = np.zeros(shape[:2], np.float32)
-        level[mask] = levels_of["erased"]
+        level[mask] = back
         maps.append(level)
         erased = mask.copy()
     else:
@@ -316,7 +320,7 @@ def build(rgb, job):
                           cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r3 + 1,) * 2)) > 0
         level = np.zeros(shape[:2], np.float32)
         if mask.any() and not bones:
-            level[mask] = levels_of["erased"]
+            level[mask] = back
         level[near] = levels_of["drawn"]
         maps.append(cv2.GaussianBlur(level, (0, 0), max(1.0, 0.15 * width3d)))
         if not bones:
@@ -380,4 +384,4 @@ def build(rgb, job):
             guide = P.Guide(picture, wanted["kind"], float(wanted.get("weight", 0.6)),
                             float(wanted.get("end", 0.6)), str(wanted.get("model") or ""))
     return Built(image, levels, erased, mask, bones, skin, width, [e for e, _ in eyes], donors, guide, models,
-                 mended)
+                 mended, back)

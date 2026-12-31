@@ -73,6 +73,30 @@ class PaintedPlaceTest(unittest.TestCase):
         self.assertEqual((made.shape, tuple(made[0, 0])), ((40, 60, 3), (7, 7, 7)))
         self.assertEqual(lama.asked, ((60, 40), 255, 0))
 
+    def test_the_3d_hand_spreads_and_the_place_behind_it_is_painted(self):
+        """[FIX-070] A wider Spread moved the fingertips together, and the room around a 3D hand or bones stayed a flat blot."""
+        import numpy as np
+
+        from nyxdiffusion.tools.anatomy import job, model3d
+
+        line = [[150, 250], [150, 60]]
+
+        def tips(kind, thumb, spread):
+            ends = {part: b[0] for _a, b, _ra, _rb, part in model3d.Model(kind, line, thumb, None, spread).parts()
+                    if part.startswith(("finger", "toe"))}
+            return np.array([ends[name] for name in sorted(ends)]) * (1 if thumb == "left" else -1)
+
+        for kind in ("hand", "foot"):
+            for thumb in ("left", "right"):
+                self.assertTrue((np.diff(tips(kind, thumb, 1.8)) > np.diff(tips(kind, thumb, 0))).all(), (kind, thumb))
+
+        mask = [{"points": [[60, 150], [240, 150]], "width": 150}]
+        picture = np.full((300, 300, 3), 120, np.uint8)
+        for part in ({"models": [{"kind": "hand", "line": line}]}, {"bones": [{"points": [[150, 250], [150, 120]], "width": 20}]}):
+            first = job.build(picture, dict(part, mask=mask, paint="mend")).plan()[0]
+            self.assertEqual((first.role, first.strength), ("background", job.LEVELS["behind"]))
+        self.assertGreater(job.LEVELS["behind"], job.LEVELS["erased"])
+
 
 class RepairCheckpointTest(unittest.TestCase):
     def setUp(self):

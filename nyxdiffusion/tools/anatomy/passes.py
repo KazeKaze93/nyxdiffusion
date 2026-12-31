@@ -59,12 +59,13 @@ class Pass(object):
         return "Pass(%s, %.2f, %d px)" % (self.role, self.strength, int(self.area.sum()))
 
 
-def plan(levels, erased=None, floor=0.02, guide=None, mended=None):
-    # type: (np.ndarray, Optional[np.ndarray], float, Optional[Guide], Optional[np.ndarray]) -> List[Pass]
+def plan(levels, erased=None, floor=0.02, guide=None, mended=None, back=None):
+    # type: (np.ndarray, Optional[np.ndarray], float, Optional[Guide], Optional[np.ndarray], Optional[float]) -> List[Pass]
     """Passes from a strength map (float, 0..1, as the tools' strength_map gives it).
 
     erased  bool mask of what a tool painted over (bones.erased_area). It gets a background
-            pass first, at the map's top level there. Which pixels were erased is the
+            pass first, at the level `back`: next to a drawn part the map is softened, so its top
+            level there may be the part's own. None takes that top level. Which pixels were erased is the
             tool's to say: a high level alone does not mean it (a copy's edge is high too).
     mended  bool mask of what the user painted over to be mended. It gets a pass of its own
             with the user's prompt, before the drawn parts, which are kept at a lower level.
@@ -77,7 +78,7 @@ def plan(levels, erased=None, floor=0.02, guide=None, mended=None):
     passes = []
     erased = (erased & used) if erased is not None else np.zeros(levels.shape, bool)
     if erased.any():
-        passes.append(Pass(erased, float(levels[erased].max()), "background"))
+        passes.append(Pass(erased, float(levels[erased].max() if back is None else back), "background"))
     mended = (mended & used & ~erased) if mended is not None else np.zeros(levels.shape, bool)
     if mended.any():
         passes.append(Pass(mended, float(levels[mended].max()), "mend"))

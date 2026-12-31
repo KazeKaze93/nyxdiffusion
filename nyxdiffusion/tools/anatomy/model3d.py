@@ -136,7 +136,7 @@ class Model(object):
         # Fingers: fanned in the palm's plane, bent towards the palm (the viewer's side).
         for k, ((x, y), lengths, r, fan) in enumerate(_FINGERS):
             c = self.curl[k + 1]
-            angle = np.radians(fan * self.spread * (1.0 - 0.6 * c))
+            angle = -np.radians(fan * self.spread * (1.0 - 0.6 * c))  # a positive turn goes to -x, the thumb's side
             p = np.array([x, y, 0.0])
             joints.append(p.copy())
             bend = 0.0
@@ -158,7 +158,7 @@ class Model(object):
         joints = []
         for k, ((x, y), lengths, r, fan) in enumerate(_TOES):
             c = self.curl[k]
-            angle = np.radians(fan * self.spread)
+            angle = -np.radians(fan * self.spread)
             p = np.array([x, y, 0.0])
             bend = 0.0
             for i, (length, flex) in enumerate(zip(lengths, (60.0, 70.0))):
