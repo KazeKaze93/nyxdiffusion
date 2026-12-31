@@ -5,7 +5,7 @@ import { crc32, deflateSync } from 'node:zlib'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { choose, chooseFolder, current, goTo, inApp, makeSheet, open, ownSettings, results, settled, sheets, station } from './helpers'
+import { choose, chooseFolder, current, goTo, inApp, makeSheet, open, ownSettings, results, settled, sheets, station, withTheModelInUse } from './helpers'
 
 // The watched folder: new pictures of one folder go through Hires fix or a preset of Adjust.
 
@@ -126,7 +126,8 @@ test('those already there too, one that cannot be read named with its reason, an
   expect((await watched(page)).total).toBe(before + 1)
 })
 
-test('[GEN-081] a picture whose checkpoint is not here is done with the one of the watch, and that is said', async ({ page }) => {
+test('[GEN-081] a picture whose checkpoint is not here is done with the one of the watch, and that is said', async ({ page, request }) => {
+  await withTheModelInUse(request)
   await open(page)
   await setUp(page)
   await chooseFolder(page, field(page), folder)
@@ -268,7 +269,8 @@ for (const [name, told, word, said] of STATES)
     if (process.env.SHOTS) await page.waitForTimeout(500).then(() => page.screenshot({ path: `${process.env.SHOTS}/small-${name}.png` }))
   })
 
-test('[GEN-080] the checkpoint of a picture of the folder is not taken for the one in use', async ({ page }) => {
+test('[GEN-080] the checkpoint of a picture of the folder is not taken for the one in use', async ({ page, request }) => {
+  await withTheModelInUse(request)
   // An older server told it so: the page keeps to its own.
   await answers(page, { loaded: 'fake-b.safetensors' })
   await open(page)

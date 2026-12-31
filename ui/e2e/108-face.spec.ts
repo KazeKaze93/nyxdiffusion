@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { goTo, open, results, settled, sheets } from './helpers'
+import { goTo, open, results, settled, sheets, withTheModelInUse } from './helpers'
 
 /* A face taken from a reference image: which one is followed is always shown, and nothing else is
  * taken for the face without the user's word. The fake engine has no detector: what it would find
@@ -166,6 +166,7 @@ test('[GEN-070] Face among the reference images: the face found is followed and 
 })
 
 test('[GEN-071] a model that reads the reference itself has no weight, and the words it is told are shown; one with no way says which have', async ({ page, request }) => {
+  await withTheModelInUse(request)
   const one = await card(request, 'a-neighbour')
   let family = 'flux2klein'
   let ways: unknown[] = ['character', 'face'].map((kind) => ({ kind, with: 'itself', weight: false, words: 'The person is the one in the reference image.' }))

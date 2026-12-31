@@ -1417,6 +1417,9 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(len(works.answer_videos()[1]["sheets"][0]["pictures"]), 1)
         # A film gone before it is smoothed fails the job.
         works.host.smooth_video = FakeHost.smooth_video.__get__(works.host)
+        # Another is made before it: else it may be smoothed already when its film goes.
+        works.host.delay = 0.3
+        works.answer_video({"prompt": "y", "model": "fake-video.safetensors", "count": 1, "seconds": 1})
         status, answer = works.answer_video_smooth({"id": film})
         os.remove(works.library.video_path(film))
         job = self.wait(works, answer["job"]["id"])

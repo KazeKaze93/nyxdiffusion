@@ -94,6 +94,17 @@ export async function makeSheet(request: APIRequestContext, prompt: string, coun
   await settled(request)
 }
 
+/** The form begins as the last batch was made. For a test that speaks of the model in use: a batch with it, as another
+ * file may have ended with one of another model. */
+export async function withTheModelInUse(request: APIRequestContext) {
+  await settled(request)
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  if (!settings.model) return
+  const answer = await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, model: '', prompt: 'the model in use', count: 1, cards: [], refs: [], controls: [], regions: null } } })
+  expect(answer.ok()).toBe(true)
+  await settled(request)
+}
+
 /** An empty tray, for a test that speaks of the first picture there or of how many there are: other files leave
  * theirs, and the row shows only as many as fit. */
 export async function clearTray(request: APIRequestContext) {

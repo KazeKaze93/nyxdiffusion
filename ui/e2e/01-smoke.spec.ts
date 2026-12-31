@@ -1,10 +1,16 @@
 import { expect, test } from '@playwright/test'
 
-import { current, goTo, notice, onResults, open, results, settled, sheets, station, unfold } from './helpers'
+import { clearTray, current, goTo, makeSheet, notice, onResults, open, results, settled, sheets, station, unfold } from './helpers'
 
 // The smoke checklist (docs: "NyxDiffusion — смоук и e2e", section 3), from an empty library:
 // one path through every station, as a person new to NyxDiffusion would take it.
 test.describe.configure({ mode: 'serial' })
+// Run after other files it has what they left: their tray, and the count of the last batch in the form.
+test.beforeAll(async ({ request }) => {
+  await clearTray(request)
+  const { settings } = await (await request.get('/nyxdiffusion/options')).json()
+  if ((settings.count ?? 1) !== 1) await makeSheet(request, 'one picture', 1)
+})
 
 test('an empty library opens on Compose', async ({ page }) => {
   await open(page)
@@ -49,7 +55,9 @@ test('a sheet is made, picked from, and finished', async ({ page, request }) => 
   await page.locator('aside [aria-label="Batch count"]').fill('4')
   await page.getByRole('button', { name: /^Generate 4$/ }).click()
   await onResults(page)
-  const tiles = page.getByRole('button', { name: /: press to pick$/ })
+  // This batch alone: other files leave theirs below it.
+  const batch = page.locator('main section').filter({ hasText: 'a knight on a hill' }).first()
+  const tiles = batch.getByRole('button', { name: /: press to pick$/ })
   await expect(tiles).toHaveCount(4, { timeout: 20_000 })
   await settled(request)
 
@@ -66,14 +74,14 @@ test('a sheet is made, picked from, and finished', async ({ page, request }) => 
   await expect(page.locator('footer')).toContainText('Tray2')
 
   // A double click opens it large; Esc closes.
-  await page.locator('[data-tile]').last().dblclick()
+  await batch.locator('[data-tile]').last().dblclick()
   await expect(page.getByRole('dialog', { name: 'Picture, large' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Picture, large' })).toHaveCount(0)
 
   // Finish both: they leave the tray, and their tiles show the finished pictures.
   await page.getByRole('button', { name: /^Hires fix 2$/ }).click()
-  await expect(page.locator('main [data-made="finished"]')).toHaveCount(2, { timeout: 30_000 })
+  await expect(batch.locator('[data-made="finished"]')).toHaveCount(2, { timeout: 30_000 })
   await expect(page.locator('footer')).toContainText('Tray2')
 })
 
@@ -119,7 +127,7 @@ test('a reload keeps the sheets and the tray, and starts the request empty', asy
   await page.reload()
   await expect(current(page)).toHaveText('Statistics')
   await results(page)
-  await expect(page.locator('[data-tile]')).toHaveCount(4)
+  await expect(page.locator('main section').filter({ hasText: 'a knight on a hill' }).first().locator('[data-tile]')).toHaveCount(4)
   await expect(page.locator('footer')).toContainText('Tray1')
   await goTo(page, 'Generate')
   await expect(page.locator('aside ul button')).toHaveCount(0)

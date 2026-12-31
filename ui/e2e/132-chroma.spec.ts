@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, open, setAlone } from './helpers'
+import { goTo, open, setAlone, withTheModelInUse } from './helpers'
 import { unclear } from './look'
 
 /* Chroma: its LoRAs stand for it and those of FLUX.1, whose blocks they have, do not; the form keeps its own
  * numbers and its set says the memory. The fake engine has no such model: its family and two LoRAs are
  * given here, the set is the program's own. */
 
+test.beforeEach(({ request }) => withTheModelInUse(request))
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 
 async function play(page: Page, family = 'chroma') {
