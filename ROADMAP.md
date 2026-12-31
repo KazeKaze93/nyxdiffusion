@@ -69,6 +69,7 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 - DAAM: see where in the picture each word of the prompt acted, to find why something leaks from one place to another (*trial first*)
 
 ## Video and sound
+- Recipes for videos, as in Generate: the model, LoRAs, settings and prompt kept under a name and used again with one press
 - Wan VACE 2.1: repainting a part of a film
 - A flaw in a finished film mended by itself: paint over it, and only that place in those frames is drawn anew, on MiniMax H3 too (*trial first*)
 - More ways to enlarge a film: ObsSplat, TaoMate-RefVSR (*trial first*)
