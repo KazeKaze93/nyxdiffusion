@@ -112,16 +112,17 @@ pub fn hidden(folders: &[String]) -> usize {
 
 /// (root, path) of every model file of the folders, following linked folders, each file once
 /// by where it really is (ModelIndex.files: os.walk, the files of a folder in name order), and
-/// every folder walked for them, by where it really is.
-fn walked_files(roots: &[PathBuf]) -> (Vec<(PathBuf, PathBuf)>, Vec<PathBuf>) {
-    fn walk(root: &Path, folder: &Path, seen: &mut Vec<PathBuf>, walked: &mut Vec<PathBuf>, found: &mut Vec<(PathBuf, PathBuf)>) {
+/// every folder walked for them, by where it really is, with its time from before it was read.
+fn walked_files(roots: &[PathBuf]) -> (Vec<(PathBuf, PathBuf)>, Vec<Walked>) {
+    fn walk(root: &Path, folder: &Path, seen: &mut Vec<PathBuf>, walked: &mut Vec<Walked>, found: &mut Vec<(PathBuf, PathBuf)>) {
         // A folder reached a second time (a link back up) is not walked again: its files are
         // already in, and Python's walk would not end.
         if let Some(real) = realpath(folder) {
-            if walked.contains(&real) {
+            if walked.iter().any(|(one, _)| *one == real) {
                 return;
             }
-            walked.push(real);
+            let time = time_of(&real);
+            walked.push((real, time));
         }
         let Ok(entries) = std::fs::read_dir(folder) else { return };
         let (mut folders, mut names) = (Vec::new(), Vec::new());
@@ -148,18 +149,31 @@ fn walked_files(roots: &[PathBuf]) -> (Vec<(PathBuf, PathBuf)>, Vec<PathBuf>) {
             walk(root, &inner, seen, walked, found);
         }
     }
-    let (mut seen, mut found, mut all) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut seen, mut found, mut all) = (Vec::new(), Vec::new(), Vec::<Walked>::new());
     for root in roots {
         let mut walked = Vec::new();
         walk(root, root, &mut seen, &mut walked, &mut found);
         for folder in walked {
-            if !all.contains(&folder) {
+            if !all.iter().any(|(one, _)| *one == folder.0) {
                 all.push(folder);
             }
         }
     }
     (found, all)
 }
+
+/// A folder walked, and its time (`time_of`) from before its files were read.
+type Walked = (PathBuf, Option<SystemTime>);
+
+/// When a folder last had something added, removed or renamed in it. None when that cannot be told: also
+/// when it was only just now, as what comes in the same moment would leave the time as it is.
+fn time_of(folder: &Path) -> Option<SystemTime> {
+    let time = std::fs::metadata(folder).and_then(|meta| meta.modified()).ok()?;
+    SystemTime::now().duration_since(time).map_or(true, |since| since > SAME_MOMENT).then_some(time)
+}
+
+/// How far apart two changes of a folder must be to leave different times: Linux stamps by its own tick.
+const SAME_MOMENT: Duration = Duration::from_millis(50);
 
 /// How long a kept list is used without a word from its folders.
 const KEPT_FOR: Duration = Duration::from_secs(60);
@@ -173,20 +187,32 @@ struct Listing {
     /// The cache file as it was when the list was made.
     index: Option<(SystemTime, u64)>,
     changed: Arc<AtomicBool>,
+    /// The folders by their times. The watch tells of a change a little after it, and it begins after the
+    /// folders were read: a model put there and asked for at once would not be listed.
+    folders: Vec<Walked>,
     _watch: notify::RecommendedWatcher,
+}
+
+impl Listing {
+    fn holds(&self, index: Option<(SystemTime, u64)>) -> bool {
+        !self.changed.load(Ordering::SeqCst)
+            && self.at.elapsed() < KEPT_FOR
+            && self.index == index
+            && self.folders.iter().all(|(folder, time)| time.is_some() && std::fs::metadata(folder).and_then(|meta| meta.modified()).ok() == *time)
+    }
 }
 
 /// A watch on each folder (not into its subfolders, which are watched themselves) that marks
 /// `changed` on any change: a file or folder made, removed, renamed or written. Reading is no
 /// change. None when a folder cannot be watched.
-fn watch(folders: &[PathBuf], changed: Arc<AtomicBool>) -> Option<notify::RecommendedWatcher> {
+fn watch(folders: &[Walked], changed: Arc<AtomicBool>) -> Option<notify::RecommendedWatcher> {
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         if !matches!(event, Ok(notify::Event { kind: notify::EventKind::Access(_), .. })) {
             changed.store(true, Ordering::SeqCst);
         }
     })
     .ok()?;
-    for folder in folders {
+    for (folder, _) in folders {
         watcher.watch(folder, notify::RecursiveMode::NonRecursive).ok()?;
     }
     Some(watcher)
@@ -684,13 +710,13 @@ impl ModelIndex {
             let listings = self.listings.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             listings
                 .get(&key)
-                .filter(|listing| !listing.changed.load(Ordering::SeqCst) && listing.at.elapsed() < KEPT_FOR && listing.index == stamp_of(&self.path))
+                .filter(|listing| listing.holds(stamp_of(&self.path)))
                 .map(|listing| listing.made.clone())
         };
         let mut made = match kept {
             Some(made) => made,
             None => {
-                // A change between the walk and the watch is seen when the minute is up.
+                // A sidecar written in place between the walk and the watch is seen when the minute is up.
                 let changed = Arc::new(AtomicBool::new(false));
                 let (made, walked) = self.made(kind, folders);
                 #[cfg(test)]
@@ -705,7 +731,7 @@ impl ModelIndex {
                     if listings.len() >= MOST_KEPT {
                         listings.clear();
                     }
-                    listings.insert(key, Listing { made: made.clone(), at: Instant::now(), index, changed, _watch: watcher });
+                    listings.insert(key, Listing { made: made.clone(), at: Instant::now(), index, changed, folders: walked, _watch: watcher });
                 }
                 made
             }
@@ -735,7 +761,7 @@ impl ModelIndex {
     }
 
     /// Every model of a kind in these folders, sorted by folder and name, and the folders walked.
-    fn made(&self, kind: &str, folders: &[String]) -> (Vec<(Value, PathBuf)>, Vec<PathBuf>) {
+    fn made(&self, kind: &str, folders: &[String]) -> (Vec<(Value, PathBuf)>, Vec<Walked>) {
         let mut made: Vec<(Value, PathBuf)> = Vec::new();
         let walked;
         {
@@ -1516,6 +1542,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// [MODEL-257] A model put into a folder and asked for at once was not listed: the word of the change
+    /// was still on its way. Here it never comes.
+    #[test]
+    fn a_new_model_is_listed_before_the_watch_tells_of_it() {
+        let root = std::env::temp_dir().join(format!("nyxd-unheard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (data, loras) = (root.join("data"), root.join("loras"));
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(loras.join("sub")).unwrap();
+        std::fs::write(loras.join("a.safetensors"), b"x").unwrap();
+        let index = ModelIndex::new(&data);
+        let unheard = || {
+            std::thread::sleep(SAME_MOMENT * 2);
+            let listed = names(&index, &loras, "");
+            for listing in index.listings.lock().unwrap().values_mut() {
+                listing._watch = notify::recommended_watcher(|_| {}).unwrap();
+                listing.changed = Default::default();
+            }
+            listed
+        };
+        assert_eq!(unheard(), ["a.safetensors="]);
+        std::fs::write(loras.join("b.safetensors"), b"x").unwrap();
+        assert_eq!(names(&index, &loras, ""), ["a.safetensors=", "b.safetensors="]);
+        // Another in the very same moment as the one before.
+        std::fs::write(loras.join("c.safetensors"), b"x").unwrap();
+        assert_eq!(names(&index, &loras, "").len(), 3);
+        assert_eq!(unheard().len(), 3);
+        std::fs::write(loras.join("sub").join("d.safetensors"), b"x").unwrap();
+        assert_eq!(names(&index, &loras, "").len(), 4);
+        assert_eq!(unheard().len(), 4);
+        std::fs::remove_file(loras.join("a.safetensors")).unwrap();
+        assert_eq!(names(&index, &loras, "").len(), 3);
+        drop(index);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn a_list_is_kept_until_its_folders_change_or_a_minute_goes_by() {
         let root = std::env::temp_dir().join(format!("nyxd-watch-{}", std::process::id()));
@@ -1525,6 +1587,8 @@ mod tests {
         std::fs::create_dir_all(&loras).unwrap();
         std::fs::write(loras.join("a.safetensors"), b"x").unwrap();
         let index = ModelIndex::new(&data);
+        // A folder changed this very moment is read again each time.
+        std::thread::sleep(SAME_MOMENT * 2);
         assert_eq!(names(&index, &loras, ""), ["a.safetensors="]);
         assert_eq!(index.listings.lock().unwrap().len(), 1);
         let made = || index.made_count.load(Ordering::SeqCst);
@@ -1562,6 +1626,7 @@ mod tests {
         std::fs::rename(loras.join("sub").join("c.safetensors"), loras.join("sub").join("e.safetensors")).unwrap();
         until(&index, &loras, &["a.safetensors=hard look", "sub/d.safetensors=", "sub/e.safetensors="]);
         // A minute without a word: made again.
+        std::thread::sleep(SAME_MOMENT * 2);
         names(&index, &loras, "");
         let before = made();
         names(&index, &loras, "");
