@@ -1456,7 +1456,8 @@ export const useStore = create<State>((set, get) => {
     loadFile: async (file, name, of) => {
       opening += 1
       const mine = opening
-      set({ busy: true, error: null })
+      // Opened behind a page (the picture of the tray): what went wrong with the page stays said.
+      set((state) => ({ busy: true, error: state.source === 'page' ? state.error : null }))
       try {
         const created = await api.upload(file, name)
         if (mine !== opening) return false
