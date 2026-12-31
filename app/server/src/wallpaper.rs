@@ -20,7 +20,7 @@ const PREVIEW_SECONDS: u32 = 4;
 /// before 60 characters, or a plain name when there is none.
 pub fn title(params: &serde_json::Map<String, Value>) -> String {
     static LORA: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let lora = LORA.get_or_init(|| regex::Regex::new(r"(?i)<lora:[^>]*>").unwrap());
+    let lora = LORA.get_or_init(|| regex::Regex::new(r"(?i)<(?:lora|lyco):[^>]*>").unwrap());
     let prompt = lora.replace_all(params.get("prompt").and_then(Value::as_str).unwrap_or(""), ",");
     let words = prompt.split(|c: char| c.is_whitespace() || c == ',').filter(|word| !word.is_empty());
     let mut title = String::new();

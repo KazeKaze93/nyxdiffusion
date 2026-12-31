@@ -248,18 +248,20 @@ fn webp_exif(data: &[u8]) -> Option<Vec<u8>> {
 /// `loras_in`: the LoRAs named in words as <lora:name:weight>, in order, each once.
 pub fn loras_in(words: &str) -> Vec<Value> {
     static LORA: OnceLock<Regex> = OnceLock::new();
-    let lora = regex(&LORA, r"(?i)<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>");
+    let lora = regex(&LORA, crate::lora_names::TAG);
     let (mut found, mut seen) = (Vec::new(), HashSet::new());
     for captures in lora.captures_iter(words) {
         let name = py::strip(&captures[1]).to_string();
         if name.is_empty() || !seen.insert(name.clone()) {
             continue;
         }
-        let weight = match captures.get(2).map(|one| one.as_str()) {
-            None | Some("") => 1.0,
-            Some(text) => py::float(py::strip(text)).filter(|value| value.is_finite()).unwrap_or(1.0),
-        };
-        found.push(json!({"name": name, "weight": weight}));
+        let (te, unet) = crate::lora_names::weights(&captures[2]);
+        let [te, weight] = [te, unet].map(|text| py::float(&text).filter(|value| value.is_finite()).unwrap_or(1.0));
+        let mut lora = json!({"name": name, "weight": weight});
+        if te != weight {
+            lora["te"] = json!(te);
+        }
+        found.push(lora);
     }
     found
 }

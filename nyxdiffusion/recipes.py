@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import detail
 from .cards import named as cards_named
+from .lora_names import LORA_TAG, number, said
 from .shared import settled
 
 # Version 2 may hold an example picture, the model files it was made with (their sha256) and the
@@ -367,9 +368,6 @@ def _drafts(records):
             and "imported" not in record.get("params", {})]
 
 
-LORA_TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
-
-
 def lora_key(name):
     # type: (Any) -> str
     """A LoRA as a picture's words and the model index both know it: its file's name without
@@ -404,12 +402,9 @@ def model_use(records):
         texts = [params.get("prompt")] + (list(prompts) if isinstance(prompts, list) else [])
         for text in texts:
             for match in LORA_TAG.finditer(text if isinstance(text, str) else ""):
-                weight = (match.group(2) or "").strip()
-                try:
-                    if weight and float(weight) == 0:
-                        continue
-                except ValueError:
-                    pass  # a weight over the steps: used
+                told = said(match.group(2))  # one over the steps is no number: used
+                if number(told.te) == 0 and number(told.unet) == 0:
+                    continue
                 found["loras"].add(lora_key(match.group(1)))
         for kind, keys in found.items():
             for key in keys:

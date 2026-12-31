@@ -7328,6 +7328,16 @@
   "LoRAs are baked into a model kept in bf16, fp16 or fp32. {0} is packed smaller ({1}): take the full file of the same model.": "LoRA 只能融入以 bf16、fp16 或 fp32 保存的模型。{0} 压缩得更小（{1}）：请改用同一模型的完整文件。",
   "The LoRA {0} has no layer of this model: baked in, it would change nothing.": "LoRA {0} 没有这个模型的任何层：融入后也不会有任何变化。",
   "The text encoder layers of {0} are left out: Anima's text encoder stays as it is. Compare shows it so too.": "{0} 中的文本编码器层不会被融入：Anima 的文本编码器保持原样。对比图也是如此生成的。",
-  "Two Anima models cannot be mixed yet, nor a LoRA extracted from them: LoRAs can be baked into one.": "暂时不能混合两个 Anima 模型，也不能从中提取 LoRA：可以把 LoRA 融入其中一个。"
+  "Two Anima models cannot be mixed yet, nor a LoRA extracted from them: LoRAs can be baked into one.": "暂时不能混合两个 Anima 模型，也不能从中提取 LoRA：可以把 LoRA 融入其中一个。",
+  "{0}, text encoder {1}": "{0}，文本编码器 {1}",
+  "AND in the prompt does not work together with regions: remove the regions or AND.": "提示词中的 AND 不能与区域一起使用：请去掉区域或 AND。",
+  "Hypernetworks do not work here: {0} was left out.": "此处不支持 Hypernetwork：已略去 {0}。",
+  "Not used of the prompt": "提示词中未使用的部分",
+  "The embedding {0} is not here or was made for another kind of model: it was left out.": "嵌入 {0} 不在这里，或是为另一类模型制作的：已略去。",
+  "The LoRA {0}: {1} in its tag is not used here.": "LoRA {0}：标签中的 {1} 在此处不起作用。",
+  "The LoRA {0}: its weight {1} is not a number, so 1 was used.": "LoRA {0}：权重 {1} 不是数字，已按 1 使用。",
+  "This model does not read a prompt in chunks: BREAK was left out.": "此模型不分段读取提示词：已略去 BREAK。",
+  "This model reads AND as a word: it does not part the prompt.": "此模型把 AND 当作普通单词：不会拆分提示词。",
+  "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} 在提示词中出现多次：其权重相加。"
  }
 }

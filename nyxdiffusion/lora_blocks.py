@@ -26,6 +26,7 @@ import re
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from .anima_blocks import CHOICES
+from .lora_names import LORA_TAG as TAG
 
 KINDS = ("sd15", "sdxl")
 MOST = 2.0   # a block's weight, either way
@@ -52,7 +53,6 @@ PRESETS = {
 # The words of the page for NyxDiffusion's presets; the others are named as written.
 WORDS = {"NOSTYLE": "Without its style", "STYLE": "Its style only", "ALL": "All of it", "2B": "Made for Anima 2B", "2.9B": "Made for Anima 2.9B"}
 PART = re.compile(r"^\s*lbw\s*=\s*(.*?)\s*$", re.IGNORECASE)
-TAG = re.compile(r"<lora:([^:>]+)((?::[^:>]*)*)>", re.IGNORECASE)
 
 
 def carried_on(words, made_with, here):
@@ -162,7 +162,7 @@ def with_blocks(text, name, value):
     # type: (str, str, Optional[str]) -> str
     """The words with the LoRA `name` on the blocks `value` (None or "" for all of it): its tag
     changed where the words have it, its weight kept; else the tag added at the end."""
-    pattern = re.compile(r"<lora:%s((?::[^:>]*)*)>" % re.escape(name), re.IGNORECASE)
+    pattern = re.compile(r"<(?:lora|lyco):%s((?::[^:>]*)*)>" % re.escape(name), re.IGNORECASE)
     found = pattern.search(text or "")
     parts = [part for part in (found.group(1).split(":")[1:] if found else []) if not PART.match(part)]
     if not parts:

@@ -63,11 +63,46 @@ export const tagOf = (chip: LoraChip) => `<lora:${chip.name}:${chip.text || tagN
 /** How a LoRA is named among the chips of the request (lib/pieces.ts). */
 export const loraKey = (name: string) => `lora:${name.toLowerCase()}`
 
-/** The first weight a tag of another form says, for the chip. */
+/** The tags of LoRAs in words: the name, and what is after it (nyxdiffusion/lora_names.py). */
+export const LORA_TAG = /<(?:lora|lyco):([^:>]+)(?::([^>]*))?>/gi
+export const hasLora = (words: string) => /<(?:lora|lyco):[^>]*>/i.test(words)
+
+/** The weights a chip's tag gives the text encoder and the model, as written: the first two parts, or te= and unet=. */
+export function twoWeights(chip: LoraChip): { te: string; model: string } {
+  const placed: string[] = []
+  const named: Record<string, string> = {}
+  for (const part of (chip.text || String(chip.weight ?? 1)).split(':')) {
+    const [, key, value] = /^\s*(te|unet|dyn|\w+)\s*=(.*)$/i.exec(part) ?? []
+    if (key) named[key.toLowerCase()] = value.trim()
+    else placed.push(part.trim())
+  }
+  const te = named.te ?? placed[0] ?? ''
+  return { te: te || '1', model: (named.unet ?? placed[1]) || te || '1' }
+}
+
+/** What a LoRA weighs on the model, for the chip; null for a weight over the steps. */
 export function firstWeight(chip: LoraChip): number | null {
   if (!chip.text) return chip.weight
-  const first = Number(chip.text.split(/[:,@]/)[0])
-  return Number.isFinite(first) ? first : null
+  const model = Number(twoWeights(chip).model.split(/[,@]/)[0])
+  return Number.isFinite(model) ? model : null
+}
+
+/** A chip's weight as its tile says it: one number, or the text encoder's beside the model's where they differ. */
+export function weightsText(chip: LoraChip): string {
+  const { te, model } = twoWeights(chip)
+  const [words, drawn] = [Number(te), Number(model)]
+  return chip.text && Number.isFinite(words) && Number.isFinite(drawn) && words !== drawn
+    ? t('{0}, text encoder {1}', weightText(drawn), weightText(words)) : weightText(firstWeight(chip) ?? 1)
+}
+
+/** A chip's text with another weight, the text encoder's own kept (lora_names.py `with_weight`); '' where one number says it all. */
+export function withWeight(chip: LoraChip, weight: number): Pick<LoraChip, 'weight' | 'text'> {
+  const { te, model } = twoWeights(chip)
+  const rank = chip.text.split(':').map((part) => part.trim()).filter((part) => /^dyn\s*=/i.test(part))
+  const placed = chip.text.split(':').filter((part) => !part.includes('='))
+  if (placed[2]?.trim()) rank.push(`dyn=${placed[2].trim()}`)
+  const own = te !== model && te !== '' && Number.isFinite(Number(te))
+  return own || rank.length ? { weight: null, text: [...(own ? [te] : []), String(weight), ...rank.slice(0, 1)].join(':') } : { weight, text: '' }
 }
 
 /** The name the host lists a LoRA under, for a name a tag was written with: an alias of the
@@ -95,7 +130,8 @@ export function loraNameOf(options: Pick<Options, 'loras' | 'loraAliases' | 'lor
 /** What is wrong with a chip's weight over the steps, in the server's sentence; '' for nothing. */
 export function scheduleProblem(chip: LoraChip): string {
   if (!overSteps(chip)) return ''
-  for (const part of chip.text.split(',')) {
+  const { te, model } = twoWeights(chip)
+  for (const part of [...new Set([te, model])].filter((one) => one.includes('@')).flatMap((one) => one.split(','))) {
     if (!POINT.test(part)) return t('Write LoRA weight changes as WEIGHT@WHEN, e.g. 0@0,1@0.5. \'{0}\' is invalid.', part.trim())
   }
   return ''
@@ -297,7 +333,7 @@ export function finishingSentence(how: {
 export function plainWay(params: { regions?: { prompts?: string[] } | null; sampling?: Record<string, unknown> | null; refs?: { kind?: string }[]; controls?: { type?: string }[] }, poseKept: boolean): string {
   const regions = params.regions
   if (regions && Object.keys(regions).length) {
-    return (regions.prompts ?? []).some((text) => /<lora:/i.test(text)) ? t('a LoRA in a region') : t('regions')
+    return (regions.prompts ?? []).some(hasLora) ? t('a LoRA in a region') : t('regions')
   }
   if (params.sampling && 'hypertile' in params.sampling) return t('HyperTile')
   if (poseKept && ((params.refs ?? []).some((pick) => pick.kind === 'pose') || (params.controls ?? []).some((unit) => unit.type === 'pose'))) return t('a pose kept')

@@ -44,7 +44,7 @@ export function lorasGone(words: string): string[] {
   const { options } = useStore.getState()
   const nameOf = loraNameOf(options)
   const here = new Set((options?.loras ?? []).map((name) => name.toLowerCase()))
-  return [...new Set([...words.matchAll(/<lora:([^:>]+)/gi)].map((found) => found[1].trim()))].filter((name) => !here.has(nameOf(name).toLowerCase()))
+  return [...new Set([...words.matchAll(/<(?:lora|lyco):([^:>]+)/gi)].map((found) => found[1].trim()))].filter((name) => !here.has(nameOf(name).toLowerCase()))
 }
 
 /** Which half of Wan 2.2 14B a LoRA goes on, for the page (video.py lora_halves, lora_places); '' on any other model. */

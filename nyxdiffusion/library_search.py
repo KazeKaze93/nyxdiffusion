@@ -21,7 +21,7 @@ from .recipes import model_file
 PAGE = 60       # pictures in one answer
 MOST = 200      # the most one answer may hold
 MARKS = ("", "picked", "rejected", "unmarked")
-LORA = re.compile(r"<lora:([^:>]+)", re.IGNORECASE)
+LORA = re.compile(r"<(?:lora|lyco):([^:>]+)", re.IGNORECASE)
 
 
 def loras_of(prompt):
