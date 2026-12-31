@@ -97,6 +97,28 @@ class PaintedPlaceTest(unittest.TestCase):
             self.assertEqual((first.role, first.strength), ("background", job.LEVELS["behind"]))
         self.assertGreater(job.LEVELS["behind"], job.LEVELS["erased"])
 
+    def test_a_drawn_hand_gets_the_skin_and_the_run_a_background_with_texture(self):
+        """[FIX-071] With the wrist painted over the 3D hand came out in the color of the sleeve; the room around it was a smooth blot."""
+        import numpy as np
+
+        from nyxdiffusion.tools.anatomy import job
+        from nyxdiffusion.tools.anatomy.patch import patch_fill
+
+        picture = np.full((320, 300, 3), (60, 120, 60), np.uint8)
+        picture[60:, 120:180] = (214, 160, 128)
+        picture[270:, 60:240] = (200, 210, 220)
+        made = job.build(picture, {"mask": [{"points": [[150, 85], [150, 227]], "width": 90}], "paint": "mend",
+                                   "models": [{"kind": "hand", "line": [[150, 260], [150, 90]]}]})
+        shown = made.draft[170:200, 140:160].astype(float).mean(axis=(0, 1))
+        self.assertGreater(shown[0], shown[1] + 20)
+
+        leaves = np.kron(np.random.default_rng(3).integers(60, 200, (75, 75, 3), np.uint8), np.ones((4, 4, 1), np.uint8))
+        hole = np.zeros((300, 300), bool)
+        hole[110:190, 80:220] = True
+        filled = patch_fill(leaves, hole)
+        self.assertGreater(filled[130:170, 110:190].std(), 0.7 * leaves[130:170, 110:190].std())
+        self.assertTrue((filled[~hole] == leaves[~hole]).all())
+
 
 class RepairCheckpointTest(unittest.TestCase):
     def setUp(self):

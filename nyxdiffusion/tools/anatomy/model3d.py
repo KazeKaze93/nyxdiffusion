@@ -360,8 +360,14 @@ def draft(rgb, models, mask=None, color=None, outline=0.0, lines=None):
     rendered = render(rgb.shape, models)
     inside = rendered["silhouette"]
     if color is None:
-        # The skin where the model joins the arm: the wrist (the heel for a foot).
-        samples = [disk_pixels(rgb, m.line[0], max(3.0, 1.2 * m.width()), mask) for m in models]
+        # The skin where the model joins the arm: the wrist (the heel for a foot). When that is painted
+        # over too, it is taken from under the paint: around it are only the sleeve and the background.
+        def beside(m):
+            x, y = (int(round(v)) for v in m.line[0])
+            under = mask is not None and 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1] and mask[y, x]
+            return None if under else mask
+
+        samples = [disk_pixels(rgb, m.line[0], max(3.0, 1.2 * m.width()), beside(m)) for m in models]
         samples = [s for s in samples if len(s)]
         color = middle_color(np.concatenate(samples)) if samples else (220, 180, 160)
     skin = np.asarray(color, np.float32)

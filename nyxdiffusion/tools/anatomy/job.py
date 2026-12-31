@@ -19,7 +19,7 @@ The editor sends a plain description (a dict, as JSON):
       "guide":   {"kind": "depth", "weight": 0.6, "end": 0.6, "model": ""},
       "look":    {"outline": 0, "shading": 0.6, "surface": 0.5, "depth": 0.5, "lash": 0.3,
                   "color": null},
-      "levels":  {"drawn": 0.5, "erased": 0.3, "behind": 0.6, "mended": 0.75, "split": 0.45, "copy": 0.35,
+      "levels":  {"drawn": 0.5, "erased": 0.3, "behind": 0.45, "mended": 0.75, "split": 0.45, "copy": 0.35,
                   "edge": 0.45, "eye": 0.5, "teeth": 0.45}
     }
 
@@ -68,7 +68,7 @@ from .erase import erase
 # "erased" is over a fill, not over what was there: at 0.6 the model drew fingers back into it, at 0.9 bushes and lamps.
 # "erased" is for taking a thing away; "behind" for the room made around a drawn part, where a whole old
 # hand may have been painted over: at the low level the flat fill stayed there as a smooth blot.
-LEVELS = {"drawn": 0.5, "erased": 0.3, "behind": 0.6, "mended": 0.75, "split": 0.45, "copy": 0.35, "edge": 0.45,
+LEVELS = {"drawn": 0.5, "erased": 0.3, "behind": 0.45, "mended": 0.75, "split": 0.45, "copy": 0.35, "edge": 0.45,
           "eye": 0.5, "teeth": 0.45}
 LOOK = {"outline": 0.0, "shading": 0.6, "surface": 0.5, "depth": 0.5, "lash": 0.3, "color": None}
 

@@ -32,6 +32,7 @@ from . import job as J
 from . import passes
 from .erase import filling
 from .fan import fan
+from .patch import patch_fill
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTENSION = os.path.basename(BASE_DIR)
@@ -49,9 +50,6 @@ MODEL_DEFAULTS = {
     "steps": 28, "cfg": 5.0, "sampler": "Euler a", "resolution": 1024, "padding": 48, "blur": 6, "count": 4,
     "seed": -1, "soft": False,
 }
-# Where the host has a model for removing things, the place behind a drawn part is filled well already:
-# more strength only adds things of its own (leaves, a stub of a finger).
-FILLED_BEHIND = 0.45
 LIMITS = {
     "steps": (4, 80), "cfg": (1.0, 15.0), "resolution": (512, 1536), "padding": (8, 256), "blur": (0, 32),
     "count": (1, 64), "seed": (-1, 2 ** 64 - 1),
@@ -209,14 +207,8 @@ def clean_model(given):
     return model
 
 
-def levels_for(host):
-    # type: (Host) -> Dict[str, float]
-    return dict(J.LEVELS, behind=FILLED_BEHIND) if host.filler() is not None else dict(J.LEVELS)
-
-
-def load_settings(defaults=None):
-    # type: (Optional[Dict[str, float]]) -> Dict[str, Any]
-    """What the user left set. `defaults`: the host's strengths, for those never saved."""
+def load_settings():
+    # type: () -> Dict[str, Any]
     try:
         with io.open(SETTINGS_FILE, encoding="utf-8") as handle:
             data = json.load(handle)
@@ -226,7 +218,6 @@ def load_settings(defaults=None):
     levels = data.get("levels")
     if isinstance(levels, dict) and "mended" not in levels and levels.get("erased") == 0.9:
         levels = dict((key, value) for key, value in levels.items() if key != "erased")  # the default before 0.3.0
-    levels = dict(defaults or J.LEVELS, **(levels if isinstance(levels, dict) else {}))
     job = clean_job({"look": data.get("look"), "levels": levels})
     job["look"].pop("color", None)  # a color belongs to one picture, not to the user's habits
     model = clean_model(data.get("model"))
@@ -444,7 +435,7 @@ class Host(object):
 
     def filler(self):
         """The host's model for removing things, as fill(rgb, hole) -> rgb: a run fills what it
-        erases with it. None: the tool's own fill."""
+        erases with it. None: patch.py, pieces of the picture around it."""
         return None
 
     def samplers(self):
@@ -471,8 +462,8 @@ def answer_options(host):
     return 200, {"samplers": host.samplers(), "canInpaint": host.can_inpaint(), "host": host.name,
                  "canSoften": host.can_soften(),
                  "controlnets": host.controlnets(),
-                 "settings": load_settings(levels_for(host)), "defaults": {"model": MODEL_DEFAULTS, "look": J.LOOK,
-                                                                              "levels": levels_for(host)},
+                 "settings": load_settings(), "defaults": {"model": MODEL_DEFAULTS, "look": J.LOOK,
+                                                           "levels": J.LEVELS},
                  "limits": LIMITS}
 
 
@@ -599,8 +590,8 @@ def answer_run(body, host):
 
     def work():
         try:
-            drawn, way = built, host.filler()
-            if way is not None and built.erased is not None and built.erased.any():
+            drawn, way = built, host.filler() or patch_fill
+            if built.erased is not None and built.erased.any():
                 with filling(way):
                     drawn = J.build(session.rgb, job)
             for n in range(run.count):
