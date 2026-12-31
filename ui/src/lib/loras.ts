@@ -175,7 +175,9 @@ export function basesByFile(options: Options | null, checkpoints: ModelEntry[]):
     const { base } = madeFor(options, name, checkpoints)
     if (base) bases.set(file(name), base)
   }
-  return (name) => bases.get(file(name)) ?? ''
+  // The A1111 family writes a checkpoint into its pictures without the ending of its file.
+  const bare = new Map([...bases].map(([name, base]) => [shortName(name), base]))
+  return (name) => bases.get(file(name)) ?? bare.get(file(name)) ?? ''
 }
 
 /** A family nobody has named, as a filter keeps it. */
