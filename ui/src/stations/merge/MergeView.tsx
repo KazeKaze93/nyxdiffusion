@@ -51,6 +51,8 @@ interface MergeState {
    * apart; '' when the checkpoint of the recipe is baked into. */
   anima: string
   animaLoras: BakedLora[]
+  /** That model when its file is of packed numbers: nothing is baked into it. */
+  packed: string
   /** LoRAs left out for now, by name: they stay in the list with their weights. */
   off: string[]
   trials: Trial[]
@@ -78,6 +80,7 @@ const useMerge = create<MergeState>((set, get) => ({
   recipe: { a: '', b: '', c: '', method: 'sum', ratio: 0.5, blocks: {}, clip: 0, loras: [] },
   anima: '',
   animaLoras: [],
+  packed: '',
   name: '',
   folder: OWN_FOLDER,
   precision: '',
@@ -119,6 +122,7 @@ const isAnima = (options: Options | null, model: string) => options?.modelDefaul
 const isGguf = (model: string) => /\.gguf$/i.test(model)
 /** The precisions a file can be baked into, as its header names them. */
 const PLAIN = ['f16', 'bf16', 'f32', 'f64']
+const PACKED = t('LoRAs are baked into a file in bf16, fp16 or fp32. This one is packed smaller: take the full file of the same model.')
 
 /** The precisions a file is saved in, and the bytes a number takes in each. */
 const PRECISIONS = [
@@ -414,17 +418,20 @@ function MadeFor({ lora, model, onChange }: { lora: BakedLora; model: string; on
   const { note, choice } = animaNote(entry, options, model, lora.made)
   if (!note && !choice) return null
   return (
-    <div className="flex items-start justify-between gap-3 pl-12 text-xs text-muted-foreground">
-      <p data-anima className="min-w-0 leading-snug">{note}</p>
+    <div className="flex flex-col gap-1.5 pb-1 pl-12 text-xs text-muted-foreground">
+      {note && <p data-anima className="leading-snug">{note}</p>}
       {choice && (
+        <div className="flex items-center gap-2">
+        <span aria-hidden>{t('Made for')}</span>
         <Select
           label={t('Made for')}
           small
-          className="shrink-0"
+          className="w-48"
           value={lora.made ?? 'file'}
           onValueChange={(next) => onChange(next === 'file' ? '' : next)}
           items={[{ value: 'file', label: t('As its file says') }, ...ANIMA_KINDS.map((kind) => ({ value: kind, label: `Anima ${kind}` }))]}
         />
+        </div>
       )}
     </div>
   )
@@ -539,11 +546,13 @@ function SaveModel({ baking }: { baking: boolean }) {
   const about = useAbout([recipe.a, recipe.b, recipe.c], 'checkpoints', name.trim() || suggested, folder, recipe.loras.map((one) => one.name))
   const kinds = [...new Set([recipe.a, recipe.b, difference ? recipe.c : ''].map(kindOf).filter(Boolean))]
   const file = about?.files[recipe.a]
+  const packed = intoAnima && !!file && !PLAIN.includes(file.precision)
+  useEffect(() => set({ packed: packed ? anima : '' }), [packed, anima, set])
   const chosen = precision || (file?.precision === 'bf16' ? 'bf16' : 'fp16')
   const size = file ? Math.round((file.size * BYTES[chosen]) / (BYTES[file.precision] ?? BYTES[chosen])) : 0
   const warnings = [
     kinds.length > 1 && mixed(kinds),
-    intoAnima && !!file && !PLAIN.includes(file.precision) && t('LoRAs are baked into a file in bf16, fp16 or fp32. This one is packed smaller: take the full file of the same model.'),
+    packed && PACKED,
     !!about?.taken && t('A file with this name is there already: give another name.'),
     !!size && about?.free != null && about.free < size && t('Not enough room on the disk for this file.'),
   ].filter((one): one is string => !!one)
@@ -788,7 +797,7 @@ function rowOf(mix: MergeRecipe): { label: string; of: MergeRecipe | string; rat
 export function MergeView() {
   const options = useStore((state) => state.options)
   const jobs = useStore((state) => state.jobs)
-  const { tab, recipe, anima, animaLoras, off, tuned, base, set, change } = useMerge()
+  const { tab, recipe, anima, animaLoras, packed, off, tuned, base, set, change } = useMerge()
   const generates = useStore((state) => state.request?.model ?? '')
   useEffect(() => {
     const { readModels } = useStore.getState()
@@ -804,7 +813,8 @@ export function MergeView() {
   }
   const alone = choices.length < 2 && tab !== 'bake'
   const mix = asked({ recipe, anima, animaLoras, off }, tab === 'bake')
-  const ready = tab === 'bake' ? !!mix.a && mix.loras.length > 0 : !!mix.a && !!mix.b && (mix.method === 'sum' || !!mix.c)
+  const blocked = tab === 'bake' && !!anima && packed === anima
+  const ready = tab === 'bake' ? !!mix.a && mix.loras.length > 0 && !blocked : !!mix.a && !!mix.b && (mix.method === 'sum' || !!mix.c)
   // The LoRA taken out last of these two, tried on what it was taken out against.
   const taken = jobs.filter((job) => job.kind === 'lora_extract' && job.state === 'done' && job.notes?.file).at(-1)?.notes?.file
   const lora = taken && (options.loras ?? []).find((name) => name === loraNameOf(options)(taken.includes('/') || taken.includes('\\') ? taken : `./${taken}`))
@@ -887,7 +897,7 @@ export function MergeView() {
                   <Button
                     variant="outline"
                     disabled={!ready}
-                    title={ready ? undefined : tab === 'bake' ? t('Choose a checkpoint and a LoRA first') : t('Choose the models first')}
+                    title={ready ? undefined : blocked ? PACKED : tab === 'bake' ? t('Choose a checkpoint and a LoRA first') : t('Choose the models first')}
                     onClick={() => void tryRow(tab, tab === 'bake' ? [{ label: shortName(mix.a), of: mix.a }, { label: t('With the LoRAs'), of: mix }] : rowOf(mix))}
                   >
                     {t('Compare')}</Button>

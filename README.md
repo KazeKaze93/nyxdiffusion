@@ -575,11 +575,11 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 ## Merge
 
 - **Checkpoint merge**: `Weighted sum` or `Add difference`, with one share, a share for each part (`By blocks`) or for each block; the text encoder apart; LoRAs baked in. The new file's architecture, precision and size are said before it is written.
-- **Bake LoRA**: a new checkpoint with the LoRAs merged in; the files they come from stay as they are.
+- **Bake LoRA**: a new checkpoint with the LoRAs merged in; the files they come from stay as they are. It works with an Anima model too, 2B or 2.9B, kept in bf16, fp16 or fp32: a LoRA made for 2B goes to the matching blocks of 2.9B, as at generation, and only the drawing model is changed, not the text encoder.
 - **Extract LoRA**: the difference of a trained checkpoint from the one it was trained from, at a rank of 4 to 256.
 - **Comparison on one seed** makes the first model, the merge and the second side by side, or the merge at several shares, without a merged checkpoint being saved. The row is one batch.
 
-Files go to a `NyxDiffusion` folder beside the models they were made from, with a note of how; none is written over. Checkpoints of two kinds are not merged, nor are models loaded in parts (Anima, FLUX.2 klein, Z-Image). A v-prediction checkpoint with one that is not marked as such can be merged, after a warning: the pictures usually come out washed out or broken.
+Files go to a `NyxDiffusion` folder beside the models they were made from, with a note of how; none is written over. Checkpoints of two kinds are not merged, nor are models loaded in parts (Anima, FLUX.2 klein, Z-Image); of those, LoRAs can be baked into Anima, whose new file stays among the diffusion models. A v-prediction checkpoint with one that is not marked as such can be merged, after a warning: the pictures usually come out washed out or broken.
 
 ## Settings
 

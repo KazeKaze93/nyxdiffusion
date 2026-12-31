@@ -7319,6 +7319,15 @@
   "Its file does not say whether it was made for Anima 2B or 2.9B, so it is used as one for 2.9B. If pictures come out washed out, choose 2B in its settings.": "В файле не сказано, для Anima 2B она или для 2.9B, поэтому работает как для 2.9B. Если картинки выходят блёклыми, выберите 2B в её настройках.",
   "Made for Anima {0}. This model has another number of blocks, so it works only in part.": "Сделана для Anima {0}. В этой модели другое число блоков, поэтому она работает лишь частично.",
   "Made for": "Для какой модели",
-  "The detector {0} was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one.": "Детектор {0} не загружен: в файле есть лишнее для детектора, такой файл мог бы запустить свою программу. Возьмите другой."
+  "The detector {0} was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one.": "Детектор {0} не загружен: в файле есть лишнее для детектора, такой файл мог бы запустить свою программу. Возьмите другой.",
+  "A LoRA is made for Anima 2B or 2.9B.": "LoRA бывает для Anima 2B или 2.9B.",
+  "Anima models are not in this list: LoRAs can be baked into them, but mixing two of them or extracting a LoRA is not possible yet.": "Моделей Anima в этом списке нет: в них можно вшить LoRA, а смешать две такие модели или вытащить из них LoRA пока нельзя.",
+  "Generate is set up for another kind of model. Choose an Anima model there first, so that these pictures get its size, steps and CFG.": "«Генерация» настроена на модель другого вида. Сначала выберите там модель Anima, чтобы у этих картинок были её размер, шаги и CFG.",
+  "GGUF files are not in the list: nothing can be baked into them.": "Файлов GGUF в списке нет: в них ничего нельзя вшить.",
+  "LoRAs are baked into a file in bf16, fp16 or fp32. This one is packed smaller: take the full file of the same model.": "LoRA вшиваются в файл bf16, fp16 или fp32. Этот сжат сильнее: возьмите полный файл той же модели.",
+  "LoRAs are baked into a model kept in bf16, fp16 or fp32. {0} is packed smaller ({1}): take the full file of the same model.": "LoRA вшиваются в модель, сохранённую в bf16, fp16 или fp32. {0} сжата сильнее ({1}): возьмите полный файл той же модели.",
+  "The LoRA {0} has no layer of this model: baked in, it would change nothing.": "У LoRA {0} нет слоёв этой модели: если её вшить, ничего не изменится.",
+  "The text encoder layers of {0} are left out: Anima's text encoder stays as it is. Compare shows it so too.": "Слои энкодера текста из {0} не вшиваются: энкодер текста Anima остаётся прежним. По кнопке «Сравнить» картинки выходят такими же.",
+  "Two Anima models cannot be mixed yet, nor a LoRA extracted from them: LoRAs can be baked into one.": "Смешать две модели Anima или вытащить из них LoRA пока нельзя. Можно вшить LoRA в одну из них."
  }
 }

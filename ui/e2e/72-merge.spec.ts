@@ -372,3 +372,86 @@ test('[MODEL-108] a comparison goes off the screen by its menu and comes back; o
   await expect(tiles.nth(3)).toContainText('waiting')
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
+
+/** The first model of the page as an Anima of 2.9B, beside one in a GGUF file, with a LoRA that does not say which Anima it is for and one of SDXL. */
+async function anima(page: Page, about: Record<string, unknown> = {}) {
+  const made = await merging(page, about)
+  const [, whole] = await names(page)
+  const own = { steps: 30, cfg: 4, sampler: 'euler', scheduler: 'simple', width: 1024, height: 1024, family: 'anima', blocks: 40 }
+  await page.route('**/nyxdiffusion/options', async (route: Route) => {
+    const answer = await (await route.fetch()).json()
+    return route.fulfill({ json: { ...answer, models: [...answer.models, 'nyx.safetensors', 'small.gguf'], modelDefaults: { 'nyx.safetensors': own, 'small.gguf': own }, loras: ['style', 'eyes', 'words'], merge: { can: true, ranks: [4, 256], rank: 32, loraWeights: [-2, 2], mostLoras: 8, folder: 'NyxDiffusion' } } })
+  })
+  await page.route('**/nyxdiffusion/models?kind=loras*', async (route: Route) => {
+    const body = await (await route.fetch()).json()
+    const [first] = body.models
+    const entry = (name: string, base: string, blocks: number | null) => ({ ...first, name, file: `${name}.safetensors`, base, blocks, line: '', picture: '' })
+    return route.fulfill({ json: { ...body, models: [entry('style', 'Anima', 0), entry('eyes', 'SDXL', null), entry('words', 'Anima', 28)] } })
+  })
+  await open(page)
+  await expect(current(page)).toHaveText('Merge')
+  return { ...made, whole }
+}
+
+test('[MODEL-237] LoRAs are baked into an Anima model: those for it, for which Anima, and nothing else is offered', async ({ page }) => {
+  const { sent, saved, whole } = await anima(page, { words: ['words'] })
+  // Mixing: Anima is not in the list, and the page says so.
+  await expect(page.locator('[data-anima-only]')).toContainText('mixing two of them or extracting a LoRA is not possible yet')
+  await tileOf(page, 'A').click()
+  await expect(page.getByRole('list', { name: 'A', exact: true }).getByRole('button', { name: 'nyx.safetensors' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await pickModel(page, 'A', whole)
+  await page.getByRole('tab', { name: 'Bake a LoRA into a checkpoint' }).click()
+  await expect(page.locator('[data-anima-only]')).toHaveCount(0)
+  const form = page.getByRole('region', { name: 'The models' })
+  const file = page.getByRole('region', { name: 'Save the model' })
+  await choose(page, form.getByRole('combobox', { name: 'Bake in a LoRA' }), 'eyes')
+
+  // Its LoRAs are a list of their own: those of the other checkpoint stay with it.
+  await tileOf(page, 'Checkpoint').click()
+  await expect(page.getByRole('list', { name: 'Checkpoint', exact: true }).getByRole('button', { name: 'small.gguf' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'nyx.safetensors', exact: true }).click()
+  await expect(form.getByRole('group', { name: 'eyes' })).toHaveCount(0)
+  await expect(form).toContainText('GGUF files are not in the list')
+  await form.getByRole('combobox', { name: 'Bake in a LoRA' }).click()
+  await expect(page.getByRole('option', { name: 'eyes' })).toHaveCount(0)
+  await page.getByRole('option', { name: 'style' }).click()
+  await choose(page, form.getByRole('combobox', { name: 'Bake in a LoRA' }), 'words')
+  await expect(form.getByRole('group', { name: 'words' }).locator('[data-anima]')).toContainText('puts it on the matching blocks')
+  const style = form.getByRole('group', { name: 'style' })
+  await expect(style.locator('[data-anima]')).toContainText('does not say')
+  // The words have the width of the row, not what a field beside them leaves.
+  const [words, row] = await Promise.all([style.locator('[data-anima]').boundingBox(), style.boundingBox()])
+  expect(words!.width).toBeGreaterThan(row!.width * 0.7)
+  await choose(page, style.getByRole('combobox', { name: 'Made for' }), 'Anima 2B')
+  await expect(style.locator('[data-anima]')).toContainText('puts it on the matching blocks')
+
+  // Generate is set up for another model: said before the pictures are asked for.
+  await expect(page.getByRole('region', { name: 'What comes out' }).getByRole('note')).toContainText('Choose an Anima model there first')
+  await expect(file.getByRole('note')).toContainText('The text encoder layers of words are left out')
+  await comparing(page).click()
+  const loras = [{ name: 'style', weight: 1, made: '2B' }, { name: 'words', weight: 1 }]
+  await expect.poll(() => sent.map((one) => [one.model, one.merge?.a, one.merge?.loras])).toEqual([['nyx.safetensors', undefined, undefined], ['nyx.safetensors', 'nyx.safetensors', loras]])
+  await file.getByRole('button', { name: 'Save the checkpoint', exact: true }).click()
+  await expect.poll(() => saved.length).toBe(1)
+  expect(saved[0]).toMatchObject({ name: 'nyx-baked', merge: { a: 'nyx.safetensors', b: '', loras } })
+
+  // Back at mixing, the first model is the one chosen there.
+  await page.getByRole('tab', { name: 'Mix two models' }).click()
+  await expect(tileOf(page, 'A')).toHaveAccessibleName(`A: ${whole.replace(/\.[^.]+$/, '')}`)
+  await page.getByRole('tab', { name: 'Bake a LoRA into a checkpoint' }).click()
+  await pickModel(page, 'Checkpoint', whole)
+  await expect(form.getByRole('group', { name: 'eyes' })).toBeVisible()
+})
+
+test('[MODEL-238] an Anima file of packed numbers is not baked into, and the page says why', async ({ page }) => {
+  await anima(page, { files: { 'nyx.safetensors': { size: 3 * 1024 ** 3, precision: 'f8_e4m3', loraSizes: {} } } })
+  await page.getByRole('tab', { name: 'Bake a LoRA into a checkpoint' }).click()
+  await pickModel(page, 'Checkpoint', 'nyx.safetensors')
+  await choose(page, page.getByRole('region', { name: 'The models' }).getByRole('combobox', { name: 'Bake in a LoRA' }), 'style')
+  const file = page.getByRole('region', { name: 'Save the model' })
+  await expect(file.getByRole('note')).toContainText('take the full file of the same model')
+  await expect(file.getByRole('button', { name: 'Save the checkpoint', exact: true })).toBeDisabled()
+  // The pictures of it could not be made either.
+  await expect(comparing(page)).toBeDisabled()
+})
