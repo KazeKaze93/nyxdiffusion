@@ -385,14 +385,15 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
           laid && preview.state === 'done' && preview.url ? api.referenceUrl(guide.ref, 'full') : undefined,
         )
 
+  const heading = t('ControlNet {0} · {1}', index + 1, kindName(guide.type))
   return (
     <div className="nx-guide-room flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
         <button type="button" onClick={onBack} className={SMALL_OUTLINE}>
           <ArrowLeft className="size-3.5" aria-hidden />
           {overResults ? t('Back to the results') : t('Back to the styles')}</button>
-        <span className="shrink-0 text-sm font-bold tabular-nums">{t('ControlNet {0} · {1}', index + 1, kindName(guide.type))}</span>
-        <span className="min-w-0 truncate text-xs text-muted-foreground" title={card?.name}>
+        <span className="min-w-0 truncate text-sm font-bold tabular-nums" title={heading}>{heading}</span>
+        <span className="min-w-0 shrink-[9999] truncate text-xs text-muted-foreground" title={card?.name}>
           {t('What is found in the picture is repeated in the generation. Every change applies at once.')}</span>
       </div>
       <div className="nx-guide flex min-h-0 flex-1 gap-4 p-4">

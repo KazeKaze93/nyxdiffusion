@@ -115,3 +115,22 @@ test('[CN-020] a new unit starts where the makers of the family files say', asyn
   await add(page)
   await expect(panel(page)).toContainText('weight 0.70')
 })
+
+test('[CN-021] in the smallest window the heading of a ControlNet ends in an ellipsis, with the whole name in its tooltip', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 520 })
+  await stand(page, 'mossimage')
+  await open(page)
+  await goTo(page, 'Generate')
+  await add(page)
+  const heading = page.locator('.nx-guide-room').getByText('ControlNet 1 · Edges (Canny)', { exact: true })
+  const row = () =>
+    heading.evaluate((node) => {
+      const [own, room] = [node.getBoundingClientRect(), node.closest('.nx-guide-room')!.getBoundingClientRect()]
+      return { inside: own.right <= room.right, whole: node.scrollWidth <= node.clientWidth, dots: getComputedStyle(node).textOverflow === 'ellipsis' }
+    })
+  expect(await row()).toMatchObject({ inside: true, dots: true })
+  await expect(heading).toHaveAttribute('title', 'ControlNet 1 · Edges (Canny)')
+  // Where there is room it is whole: the hint beside it gives way first.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect.poll(async () => (await row()).whole).toBe(true)
+})
