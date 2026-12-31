@@ -1769,7 +1769,7 @@ class FixTest(Temp):
             self.assertEqual((status, refused["error"]), (400, "The page number is 1 to 999."))
         self.assertEqual(by_path[("POST", "/letter/page/keep")]({"session": "gone"})[0], 404)
         # Spec files name a path on the host's machine: read only from that machine.
-        specs = by_path[("GET", "/letter/page/specs")]
+        specs = by_path[("POST", "/letter/page/specs")]
         self.assertEqual(specs({"folder": self.folder, web.CLIENT: "192.168.1.20"})[0], 403)
         self.assertEqual(specs({"folder": self.folder, web.CLIENT: "127.0.0.1"})[0], 200)
         self.assertEqual(by_path[("POST", "/letter/page/import")]({"path": "x.txt", web.CLIENT: "10.0.0.2"})[0], 403)
