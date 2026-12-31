@@ -117,11 +117,11 @@ test('[CN-020] a new unit starts where the makers of the family files say', asyn
 })
 
 test('[CN-021] in the smallest window the heading of a ControlNet ends in an ellipsis, with the whole name in its tooltip', async ({ page }) => {
-  await page.setViewportSize({ width: 960, height: 520 })
   await stand(page, 'mossimage')
   await open(page)
   await goTo(page, 'Generate')
   await add(page)
+  await page.setViewportSize({ width: 960, height: 520 })
   const heading = page.locator('.nx-guide-room').getByText('ControlNet 1 · Edges (Canny)', { exact: true })
   const row = () =>
     heading.evaluate((node) => {
