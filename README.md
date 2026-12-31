@@ -576,7 +576,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 
 ## Merge
 
-- **Checkpoint merge**: `Weighted sum` or `Add difference`, with one share, a share for each part (`By blocks`) or for each block; the text encoder apart; LoRAs baked in. The new file's architecture, precision and size are said before it is written. In the model's own precision the new file draws what `Compare` shows; in another one the picture can differ.
+- **Checkpoint merge**: `Weighted sum` or `Add difference`, with one share, a share for each part (`By blocks`) or for each block; the text encoder apart; LoRAs baked in. The new file's architecture, precision and size are said before it is written. In the model's own precision the new file draws what `Compare` shows; in another one the picture can differ. Where the text encoder of SD 1.5 or SDXL is changed too, it comes close but not the same: that encoder draws in fp32 and is saved in the file's precision.
 - **Bake LoRA**: a new checkpoint with the LoRAs merged in; the files they come from stay as they are. It works with an Anima model too, 2B or 2.9B, kept in bf16, fp16 or fp32: a LoRA made for 2B goes to the matching blocks of 2.9B, as at generation, and only the drawing model is changed, not the text encoder.
 - **Extract LoRA**: the difference of a trained checkpoint from the one it was trained from, at a rank of 4 to 256.
 - **Comparison on one seed** makes the first model, the merge and the second side by side, or the merge at several shares, without a merged checkpoint being saved. The row is one batch.
