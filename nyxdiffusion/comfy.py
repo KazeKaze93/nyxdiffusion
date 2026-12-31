@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
+from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, lora_scale, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -1342,6 +1342,22 @@ class _Halves(object):
         return self._held[number]
 
 
+_UNSCALED = []  # type: List[str]  (LoRAs whose header could not be followed, since they were last told)
+
+
+def _lora_state(path, file_name):
+    # type: (str, str) -> Dict[str, Any]
+    """The tensors of a LoRA the user chose, with the scale its header gives it (nyxdiffusion.lora_scale)."""
+    import comfy.utils
+
+    state, why = lora_scale.applied(comfy.utils.load_torch_file(path, safe_load=True), model_index.read_safetensors_shapes(path)[0])
+    if why:
+        logging.warning("[NyxDiffusion] The LoRA %s: the scale in its header could not be read (%s), it works at a scale of 1.", file_name, why)
+        if lora_name(file_name) not in _UNSCALED:
+            _UNSCALED.append(lora_name(file_name))
+    return state
+
+
 class _FilmLoras(object):
     """The user's own LoRAs of one film, put on its model or on the halves of a pair (video.lora_places),
     on the model's layers alone, as ComfyUI's video workflows load them. One that fits no layer
@@ -1389,7 +1405,7 @@ class _FilmLoras(object):
         import folder_paths
 
         path = folder_paths.get_full_path_or_raise("loras", self.files[name])
-        state = comfy.lora_convert.convert_lora(comfy.utils.load_torch_file(path, safe_load=True))
+        state = comfy.lora_convert.convert_lora(_lora_state(path, self.files[name]))
         key_map = comfy.lora.model_lora_keys_unet(model.model, {})
         # Names without the "diffusion_model." before them, as DiffSynth writes them for Wan: ComfyUI
         # reads them for some models alone.
@@ -4605,6 +4621,11 @@ class ComfyHost(Host):
         kind = self._merge_folder(name)
         return (folder_paths.get_full_path(kind, name) if name in _files(kind) else None) or ""
 
+    def loras_unscaled(self):
+        # type: () -> List[str]
+        found, _UNSCALED[:] = list(_UNSCALED), []
+        return found
+
     def merge_words(self, name, loras):
         # type: (str, List[str]) -> List[str]
         """Those of `loras` whose layers of the text encoder are left out of a bake into `name`: an
@@ -5067,7 +5088,7 @@ class ComfyHost(Host):
         import folder_paths
 
         path = folder_paths.get_full_path_or_raise("loras", file_name)
-        state = comfy.utils.load_torch_file(path, safe_load=True)
+        state = _lora_state(path, file_name)
         tool = flux1.control_lora(file_name, state)
         if tool:
             raise RuntimeError("The LoRA %s is %s: it works from a second picture, which NyxDiffusion cannot give it yet. Remove it from the prompt." % (lora_name(file_name), tool))
@@ -5482,7 +5503,7 @@ class ComfyHost(Host):
             unet_parts, clip_parts = [], []
             for path, weight in region:
                 if path not in loaded:
-                    state = comfy.lora_convert.convert_lora(flux3.usual_names(flux1.usual_names(comfy.utils.load_torch_file(path, safe_load=True))))
+                    state = comfy.lora_convert.convert_lora(flux3.usual_names(flux1.usual_names(_lora_state(path, os.path.basename(path)))))
                     loaded[path] = (lora_halves.parts(state, unet_keys), lora_halves.parts(state, clip_keys))
                 unet_halves, clip_halves = loaded[path]
                 found = masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, unet_keys, log_missing=False), weight,

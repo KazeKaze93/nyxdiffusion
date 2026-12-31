@@ -251,6 +251,11 @@ class Host(object):
         """The file of a checkpoint the host lists, "" when it is not found."""
         return ""
 
+    def loras_unscaled(self):
+        # type: () -> List[str]
+        """The LoRAs read since this was last asked whose file gives a scale that could not be read."""
+        return []
+
     def merge_words(self, name, loras):
         # type: (str, List[str]) -> List[str]
         """Those of `loras` whose layers of the text encoder are not baked into the checkpoint `name`."""

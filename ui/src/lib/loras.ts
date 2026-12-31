@@ -351,6 +351,12 @@ export const checkpointSaid = (notes?: { alike?: [string, string]; other?: [stri
     .filter(Boolean)
     .join(' ')
 
+/** What a job says of LoRAs whose file gives a strength that could not be read. */
+export const unscaledSaid = (notes?: { loras_unscaled?: string[] } | null) =>
+  notes?.loras_unscaled?.length
+    ? t('The strength given in the file of {0} could not be read, so it may act stronger or weaker than its author meant. Set its weight by eye.', notes.loras_unscaled.join(', '))
+    : ''
+
 /** The server's sentence of why a picture went the plain way, in the same few words. */
 export function plainWhy(sentence: string): string {
   if (/LoRA in a region/i.test(sentence)) return t('a LoRA in a region')

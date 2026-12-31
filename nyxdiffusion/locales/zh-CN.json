@@ -7331,6 +7331,7 @@
   "The LoRA {0} has no layer of this model: baked in, it would change nothing.": "LoRA {0} 没有这个模型的任何层：融入后也不会有任何变化。",
   "The text encoder layers of {0} are left out: Anima's text encoder stays as it is. Compare shows it so too.": "{0} 中的文本编码器层不会被融入：Anima 的文本编码器保持原样。对比图也是如此生成的。",
   "Two Anima models cannot be mixed yet, nor a LoRA extracted from them: LoRAs can be baked into one.": "暂时不能混合两个 Anima 模型，也不能从中提取 LoRA：可以把 LoRA 融入其中一个。",
+  "The strength given in the file of {0} could not be read, so it may act stronger or weaker than its author meant. Set its weight by eye.": "无法读取 {0} 的文件中给出的强度，因此它的效果可能比作者预期的更强或更弱。请凭效果调整权重。",
   "{0}, text encoder {1}": "{0}，文本编码器 {1}",
   "AND in the prompt does not work together with regions: remove the regions or AND.": "提示词中的 AND 不能与区域一起使用：请去掉区域或 AND。",
   "Hypernetworks do not work here: {0} was left out.": "此处不支持 Hypernetwork：已略去 {0}。",

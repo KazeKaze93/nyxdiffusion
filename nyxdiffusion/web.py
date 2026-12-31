@@ -1522,6 +1522,9 @@ class Works(object):
             with stages.job():
                 self._run_kind(job)
         finally:
+            unscaled = self.host.loras_unscaled()
+            if unscaled:
+                job.notes["loras_unscaled"] = unscaled
             self.host.drawing = drew
             self._making.job = above
             if above is not None:
