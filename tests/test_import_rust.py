@@ -36,6 +36,7 @@ from PIL import Image, PngImagePlugin  # noqa: E402
 from test_library_rust import BINARY, PACK, REPO, free_port, lowered, setUpModule  # noqa: E402,F401
 from test_host_facts import Engine, Host  # noqa: E402
 
+import foreign_files  # noqa: E402
 from nyxdiffusion import card_pictures, web  # noqa: E402
 from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
 from nyxdiffusion.references import References  # noqa: E402
@@ -408,7 +409,8 @@ class ImportTest(Both):
                 ("Sampler: euler_ancestral, Schedule type: simple", "euler_ancestral", "simple", None),
                 ("Sampler: DDIM", "ddim", None, None),
                 ("Sampler: Own Thing Karras", "Own Thing Karras", None, ["Own Thing Karras"]),
-                ("Sampler: Euler, Schedule type: Automatic", "euler", "Automatic", ["Automatic"])):
+                ("Sampler: Euler, Schedule type: Automatic", "euler", "normal", None),  # A1111's name of even steps of time
+                ("Sampler: Euler, Schedule type: Own Thing", "euler", "Own Thing", ["Own Thing"])):
             with self.subTest(line):
                 data = enc(Image.fromarray(self.noise(8, 8)), "PNG", pnginfo=text_info(parameters="w\nSteps: 9, %s, Seed: 4" % line))
                 answer, kept = self.taken_in(line, data)
@@ -470,7 +472,7 @@ class ImportTest(Both):
                  "3": lora("Ink.safetensors", 1, "2"), "4": text("a harbour at dawn, лодки"), "5": text("blurry"),
                  "6": {"class_type": "EmptyLatentImage", "inputs": {"width": 832, "height": 1216, "batch_size": 1}}, "7": sampler(),
                  "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["1", 2]}}}
-        words, tags = "a harbour at dawn, лодки", "<lora:Glow:0.8>, <lora:Ink:1>"
+        words, tags = "a harbour at dawn, лодки", "<lora:Glow:1:0.8>, <lora:Ink:1>"
         settings = {"steps": 24, "cfg": 6.5, "seed": 7, "width": 832, "height": 1216, "sampler": "Euler a", "scheduler": "Karras"}
         model = "sub\\harbour_xl.safetensors"
         with_ = lambda **more: dict(plain, **{key[1:]: value for key, value in more.items()})  # noqa: E731
@@ -497,14 +499,14 @@ class ImportTest(Both):
             ("a seed as ComfyUI rolls it", with_(_7=sampler(seed=873214569871234)), words + ", " + tags, "blurry", dict(settings, seed=873214569871234), model, True),
             ("the largest seed", with_(_7=sampler(seed=2 ** 64 - 1)), words + ", " + tags, "blurry", dict(settings, seed=2 ** 64 - 1), model, True),
             ("past the largest seed", with_(_7=sampler(seed=2 ** 64)), words + ", " + tags, "blurry", dict(settings, seed=None), model, True),
-            ("Flux in parts", parts(), "A quiet harbour., <lora:Glow:0.8>", "", dict(settings, cfg=1, seed=12345678901234567891, sampler="Euler"), "flux1-dev.safetensors", True),
+            ("Flux in parts", parts(), "A quiet harbour., <lora:Glow:0:0.8>", "", dict(settings, cfg=1, seed=12345678901234567891, sampler="Euler"), "flux1-dev.safetensors", True),
             ("Qwen in parts, its numbers in boxes", parts(_22={"class_type": "CFGGuider", "inputs": {"model": ["2", 0], "positive": ["9", 0], "negative": ["5", 0], "cfg": ["31", 0]}},
                                                           _5=text("blurry"), _31={"class_type": "PrimitiveFloat", "inputs": {"value": 2.5}}, _21={"class_type": "RandomNoise", "inputs": {"noise_seed": ["32", 0]}},
                                                           _32={"class_type": "PrimitiveInt", "inputs": {"value": 9007199254740993}},
                                                           _6={"class_type": "EmptySD3LatentImage", "inputs": {"width": ["33", 0], "height": 1216}}, _33={"class_type": "PrimitiveInt", "inputs": {"value": 832}}),
-             "A quiet harbour., <lora:Glow:0.8>", "blurry", dict(settings, cfg=2.5, seed=9007199254740993, sampler="Euler"), "flux1-dev.safetensors", True),
+             "A quiet harbour., <lora:Glow:0:0.8>", "blurry", dict(settings, cfg=2.5, seed=9007199254740993, sampler="Euler"), "flux1-dev.safetensors", True),
             ("Flux.2 as its template has it: a switch for the fast LoRA", switched(False), "A quiet harbour., at dusk", "", dict(told, steps=20), "flux1-dev.safetensors", True),
-            ("the switch the other way", switched(True), "A quiet harbour., at dusk, <lora:Glow:0.8>", "", dict(told, steps=8), "flux1-dev.safetensors", True),
+            ("the switch the other way", switched(True), "A quiet harbour., at dusk, <lora:Glow:0:0.8>", "", dict(told, steps=8), "flux1-dev.safetensors", True),
             ("a switch nobody can tell", dict(switched(True), **{"41": {"class_type": "OddTest", "inputs": {}}}), "A quiet harbour., at dusk", "", told, "", True),
             ("switches in a circle", dict(switched(True), **{"42": {"class_type": "ComfySwitchNode", "inputs": {"switch": True, "on_true": ["42", 0]}}, "45": {"class_type": "StringConcatenate", "inputs": {"string_a": ["45", 0], "string_b": ["45", 0]}}}),
              "", "", dict(told, steps=8), "", True),
@@ -512,11 +514,11 @@ class ImportTest(Both):
              "A quiet harbour., at dusk", "", dict(told, steps=20), "flux1-dev.safetensors", True),
             ("parts nobody knows", parts(_21={"class_type": "DisableNoise", "inputs": {}}, _22={"class_type": "OddGuider", "inputs": {"model": ["2", 0], "cond": ["9", 0]}},
                                          _23={"class_type": "OddSampler", "inputs": {"sampler_name": "euler"}}, _24={"class_type": "ManualSigmas", "inputs": {"steps": 5}}),
-             "<lora:Glow:0.8>", "", {"width": 832, "height": 1216, "seed": None}, "flux1-dev.safetensors", True),
+             "<lora:Glow:0:0.8>", "", {"width": 832, "height": 1216, "seed": None}, "flux1-dev.safetensors", True),
             ("parts that go in a circle", parts(_21=["21", 0], _22={"class_type": "BasicGuider", "inputs": {"model": ["22", 0], "conditioning": ["22", 0]}}, _23=None), "", "",
              dict(cfg=1, steps=24, width=832, height=1216, seed=None), "", True),
             ("a second pass", second, words + ", " + tags, "blurry", settings, model, True),
-            ("the tag is in the words", with_(_4=text("ship <LORA:glow:0.8>")), "ship <LORA:glow:0.8>, <lora:Ink:1>", "blurry", settings, model, True),
+            ("the tag is in the words", with_(_4=text("ship <LORA:glow:1:0.8>")), "ship <LORA:glow:1:0.8>, <lora:Ink:1>", "blurry", settings, model, True),
             ("words of another node", with_(_4=text(["11", 0]), _11={"class_type": "Wildcards", "inputs": {}}), tags, "blurry", settings, model, True),
             ("Flux", {"1": {"class_type": "UNETLoader", "inputs": {"unet_name": "flux1-dev.safetensors"}}, "2": {"class_type": "ModelSamplingFlux", "inputs": {"model": ["1", 0]}},
                       "4": {"class_type": "FluxGuidance", "inputs": {"guidance": 3.5, "conditioning": ["9", 0]}}, "5": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["9", 0]}},
@@ -531,6 +533,22 @@ class ImportTest(Both):
             ("a million ways to the words", with_(_4=again["100"], _119=text("sea"), **{"_" + key: value for key, value in again.items()}), tags, "blurry", settings, model, True),
             ("a thousand samplers", with_(**{"_%d" % n: sampler() for n in range(200, 1200)}), "", "", {}, "", False),
         ]
+
+    def test_pictures_of_other_programs(self):
+        """[GEN-199] SwarmUI's, Fooocus', InvokeAI's and NovelAI's, and the longer lines of the A1111 family."""
+        self.build()
+        self.start()
+        for label, data, _ in foreign_files.files():
+            if label.startswith("words of"):
+                continue  # test_picture_read_rust reads them all
+            with self.subTest(label):
+                engine, server, given = self.import_both(data, {"name": label})
+                self.same_json([server[0], self.plain(server[1], given)], [engine[0], self.plain(engine[1], given)], label)
+                kept = []
+                for folder, answer in ((self.engine_folder, engine[1]), (self.server_folder, server[1])):
+                    with Image.open(os.path.join(folder, "images", answer["picture"]["id"] + ".png")) as image:
+                        kept.append(image.info.get("parameters"))
+                self.assertEqual(kept[0], kept[1], label)
 
     def test_pictures_of_comfyui(self):
         """[GEN-085] [GEN-094] The words, LoRAs, model and settings a ComfyUI graph says come in with its

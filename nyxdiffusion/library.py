@@ -1476,7 +1476,8 @@ def stroke_mask(size, strokes):
     return mask
 
 
-PARAM = re.compile(r'\s*([\w][\w \-/]*):\s*("(?:\\.|[^\\"])*"|[^,]*)(?:,|$)')
+# A key is begun where a run of its letters begins, not at each of them: a run without a colon took the square of its length.
+PARAM = re.compile(r'(?<![\w \-/])[ \-/]*(\w[\w \-/]*):\s*("(?:\\.|[^\\"])*"|[^,]*)(?:,|$)')
 READ = {"Steps": ("steps", int), "Sampler": ("sampler", str), "Schedule type": ("scheduler", str),
         "CFG scale": ("cfg", float), "Distilled CFG Scale": ("guidance", float), "Seed": ("seed", int), "Model": ("model", str), "Clip skip": ("clipSkip", int),
         "VAE": ("vae", str)}
@@ -1498,6 +1499,26 @@ def unquoted(value):
     return value
 
 
+KEY = re.compile(r"(?:^|,)\s*(\w[\w \-/]*):")
+
+
+def _is_settings(line):
+    # type: (str) -> bool
+    """Whether a line is the A1111 family's settings: from "Steps" on, or in another order, which that family takes
+    from three keys on. Weights read as keys there too, "(red hat:1.2), (sky:1.1)": two of them must be known ones."""
+    if re.match(r"^\s*Steps: \d", line):
+        return True
+    names = KEY.findall(line)
+    return not line.startswith("Negative prompt:") and len(names) >= 3 and sum(name in READ or name in ("Size", "Model hash", "Version") for name in names) >= 2
+
+
+def is_parameters(text):
+    # type: (str) -> bool
+    """Whether a text is of the A1111 family: with its settings or its negative prompt."""
+    lines = (text or "").replace("\r", "").strip().split("\n")
+    return any(line.startswith("Negative prompt:") for line in lines) or _is_settings(lines[-1])
+
+
 def read_parameters(text, other=None):
     # type: (str, Optional[List[Dict[str, str]]]) -> Dict[str, Any]
     """What a PNG of the A1111 family says of how it was made, as far as NyxDiffusion uses it:
@@ -1506,7 +1527,7 @@ def read_parameters(text, other=None):
     the last line is added to it in order, {"key", "value"}, a quoted value without its quotes."""
     lines = (text or "").replace("\r", "").strip().split("\n")
     found = {}  # type: Dict[str, Any]
-    if lines and re.match(r"^\s*Steps: \d", lines[-1]):
+    if lines and _is_settings(lines[-1]):
         for name, value in PARAM.findall(lines.pop()):
             value = unquoted(value)
             if name == "Size" and re.match(r"^\d+x\d+$", value):
@@ -1539,7 +1560,12 @@ def describe(params, size):
              ("Model", params.get("model")),
              # Made on a merge that was not saved: the model is its first checkpoint alone.
              ("Merge", json.dumps(merging.short(params["merge"]), ensure_ascii=False) if params.get("merge") else None),
-             ("Clip skip", params.get("clipSkip") or None), ("VAE", params.get("vae") or None)]
+             ("Clip skip", params.get("clipSkip") or None), ("VAE", params.get("vae") or None),
+             ("Variation seed", params.get("subseed") if params.get("variation") else None),
+             ("Variation seed strength", params.get("variation") or None)]
+    noise = (params.get("sampling") or {}).get("a1111noise") if isinstance(params.get("sampling"), dict) else None
+    if isinstance(noise, dict):
+        parts += [("ENSD", noise.get("ensd") or None), ("RNG", noise.get("source"))]
     line = ", ".join("%s: %s" % (name, value) for name, value in parts if value not in (None, ""))
     text = str(params.get("prompt") or "")
     if params.get("negative"):

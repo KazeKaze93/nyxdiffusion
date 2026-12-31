@@ -37,7 +37,7 @@ from .jobs import Job, ServerQueue, make_queue
 from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
-from . import audio, batching, checkpoint_names, detail, file_read, lora_blocks, lora_names, merging, mesh, outfit, seeds, stages, subtitles, video
+from . import audio, batching, checkpoint_names, detail, file_read, foreign, lora_blocks, lora_names, merging, mesh, outfit, seeds, stages, subtitles, video
 from .shared import Guard, read_kept, settled
 from .library import ADJUSTED, FIX_MARKS, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, pinned_sheet, read_parameters
 from .library import describe as a1111_text
@@ -79,7 +79,7 @@ PREDICTIONS = ("eps", "v", "vz")
 # Finishing a picked picture: enlarge it, then go over it with the model.
 # "detail": after that, go over the faces, the hands and the like (detail.py), where the host has detectors.
 # "steps": what was set by hand for the steps of detailing (detail.clean_steps).
-FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": True, "steps": {}}
+FINISH = {"scale": 1.5, "denoise": 0.4, "upscaler": "", "detail": True, "steps": {}, "hires_steps": 0}
 FINISH_LIMITS = {"scale": (1.0, 4.0), "denoise": (0.05, 1.0)}
 # Card pictures (card_pictures.py) are made at these sizes, then cut to 384 x 512; SD 1.5 smaller.
 CARD_PICTURE_SIZE = (768, 1024)
@@ -125,6 +125,7 @@ SAMPLING_SETTING_LABELS = {
     "spectrum": {"weight": "Follow the curve", "degree": "Curve degree", "ridge": "Smoothing", "window": "A pass every",
                  "growth": "Window growth", "warmup": "First steps worked out", "stop": "Worked out after"},
     "discardsigma": {},
+    "a1111noise": {"source": "Drawn on (RNG)", "ensd": "ENSD"},
 }
 
 
@@ -529,6 +530,12 @@ class Works(object):
         guidance = given.get("guidance")
         if isinstance(guidance, (int, float)) and not isinstance(guidance, bool) and guidance == guidance and guidance > 0:
             request["guidance"] = float(max(GUIDANCE_LIMITS[0], min(GUIDANCE_LIMITS[1], guidance)))
+        # A second noise mixed into the seed's, as A1111's variation seed: its strength, and its seed (-1: random).
+        variation, other = given.get("variation"), given.get("subseed")
+        if isinstance(variation, (int, float)) and not isinstance(variation, bool) and 0 < variation < float("inf") \
+                and isinstance(other, int) and not isinstance(other, bool):
+            request["variation"] = max(0.001, round(min(1.0, float(variation)), 3))
+            request["subseed"] = max(-1, min(seeds.MOST, other))
         if given.get("prediction") in PREDICTIONS:
             request["prediction"] = given["prediction"]
         # The recipe the form was set from: its pictures are shown on the recipe's card.
@@ -616,6 +623,10 @@ class Works(object):
         # Enlarging only: the upscaler alone, no pass of the model over the picture (detailing,
         # when on, still goes over the parts it finds). Off unless asked for.
         how["enlarge_only"] = given.get("enlarge_only") is True
+        # A1111's Hires steps: so many are run, all of them, at any strength. 0: the share of the
+        # picture's own steps that the strength is.
+        steps = given.get("hires_steps")
+        how["hires_steps"] = max(0, min(LIMITS["steps"][1], steps)) if isinstance(steps, int) and not isinstance(steps, bool) else 0
         how["steps"] = detail.clean_steps(given.get("steps"))
         how["detail"] = given.get("detail") is not False and bool(self.detail_plan(how["steps"]))
         return how
@@ -2517,6 +2528,8 @@ class Works(object):
         self._composed_regions(request)
         if request["seed"] < 0:
             request["seed"] = random.randrange(0, 2 ** 31)
+        if request.get("subseed", 0) < 0:
+            request["subseed"] = random.randrange(0, 2 ** 31)
         return request, ""
 
     def answer_beside(self, body):
@@ -2603,6 +2616,8 @@ class Works(object):
         self._composed_regions(request)
         if request["seed"] < 0:
             request["seed"] = random.randrange(0, 2 ** 31)
+        if request.get("subseed", 0) < 0:
+            request["subseed"] = random.randrange(0, 2 ** 31)
         request.pop("count")
         request["sheet"] = uuid.uuid4().hex
         # Whether what Prompt S/R looks for is there at all, as A1111 checks it.
@@ -3492,7 +3507,8 @@ class Works(object):
     def _checkpoint_of(self, params):
         # type: (Dict[str, Any]) -> checkpoint_names.Found
         """The checkpoint a picture names, by its name and the hash A1111 wrote beside it."""
-        return checkpoint_names.find(str(params.get("model") or ""), str(params.get(checkpoint_names.HASH) or ""), self.host.models(), self._checkpoint_shas())
+        return checkpoint_names.find(checkpoint_names.wanted(str(params.get("model") or ""), str(params.get(checkpoint_names.HASH) or "")),
+                                     str(params.get(checkpoint_names.HASH) or ""), self.host.models(), self._checkpoint_shas())
 
     def _checkpoint_shas(self):
         # type: () -> Callable[[str], str]
@@ -3751,18 +3767,27 @@ class Works(object):
         try:
             image = Image.open(io.BytesIO(data))
             image.load()
-            text = file_read.written_text(image)[0]
-            prompt = image.info.get("prompt") if isinstance(image.info, dict) else None
+            text, _, info, other_program = file_read.texts_of(image)
+            prompt = info.get("prompt")
             image = ImageOps.exif_transpose(image)  # a photo of a phone held upright
         except Exception:
             return 400, {"error": "That file is not a picture."}
         found, tags, graph = {}, [], False  # type: Dict[str, Any], List[str], bool
-        if text.strip():
-            other = []  # type: List[Dict[str, str]]
+        other = []  # type: List[Dict[str, str]]
+        if other_program is not None:  # SwarmUI, Fooocus, InvokeAI, NovelAI
+            found, tags = file_read.params_of_read(other_program, self._here_name, MAX_TEXT)
+            other, graph = other_program["other"], True
+        elif text.strip():
             found = read_parameters(text, other)
-            if found.get("model") and checkpoint_names.hash_in(other):
+            line = foreign.a1111(found, other)
+            tags = file_read.params_of_read({"words": None, "negative": None, "settings": {}, "loras": line["loras"] or []}, self._here_name, MAX_TEXT)[1]
+            options = foreign.options_of(found)
+            if options:
+                found["sampling"] = options
+        if other:
+            if checkpoint_names.hash_in(other):
                 found[checkpoint_names.HASH] = checkpoint_names.hash_in(other)
-        elif isinstance(prompt, str):  # ComfyUI's graph
+        if other_program is None and not text.strip() and isinstance(prompt, str):  # ComfyUI's graph
             found, tags = file_read.params_of_graph(prompt, self._here_name, MAX_TEXT)
             graph = bool(found or tags)
         # The sampler and the schedule by this host's names; one it does not have stays as written.
@@ -3776,12 +3801,12 @@ class Works(object):
         found.setdefault("height", image.height)
         if words.strip() and not str(found.get("prompt") or "").strip():
             found["prompt"] = words[:MAX_TEXT]
+        said = found.get("prompt") or ""
+        tags = [tag for tag in tags if tag.lower() not in said.lower()]
+        if tags:
+            found["prompt"] = ", ".join(([said] if said else []) + tags)
         if graph:
-            # Written into the kept picture as the A1111 family writes it: only what the graph says.
-            said = found.get("prompt") or ""
-            tags = [tag for tag in tags if tag.lower() not in said.lower()]
-            if tags:
-                found["prompt"] = ", ".join(([said] if said else []) + tags)
+            # Written into the kept picture as the A1111 family writes it: only what the file says.
             text = a1111_text(found, (image.width, image.height))
         request = self.clean(dict(found, count=self.settings()["count"]))
         if "seed" not in found:
@@ -3856,7 +3881,7 @@ class Works(object):
             """A model by its file, without the ending: the A1111 family's text writes none."""
             return re.sub(r"\.(safetensors|ckpt|pt|pth|sft|gguf)$", "", recipes.model_file(name), flags=re.IGNORECASE)
         models = self.host.models()
-        wanted = settings.get("model")
+        wanted = checkpoint_names.wanted(settings.get("model") or "", checkpoint_names.hash_in(found["other"]))
         meant = checkpoint_names.Found(None, 0, False)
         if isinstance(wanted, str) and wanted:
             meant = checkpoint_names.find(wanted, checkpoint_names.hash_in(found["other"]), models, self._checkpoint_shas())
@@ -3864,7 +3889,7 @@ class Works(object):
                 meant = checkpoint_names.find(short(wanted), "", models, self._checkpoint_shas())
         match = meant.name
         sampler, scheduler = file_read.names_here(self._here_name, settings.get("sampler"), settings.get("scheduler"))
-        about = {"here": match is not None, "name": short(wanted) if wanted else ""}  # type: Dict[str, Any]
+        about = {"here": match is not None, "name": short(settings["model"]) if settings.get("model") else wanted}  # type: Dict[str, Any]
         if meant.alike > 1:
             about["alike"] = meant.alike
         if meant.other:
@@ -3908,7 +3933,7 @@ class Works(object):
                 take["prompt"] = found["words"][:MAX_TEXT]
             if found["negative"] is not None:
                 take["negative"] = found["negative"][:MAX_TEXT]
-        for key in ("width", "height", "steps", "cfg", "guidance", "seed", "clipSkip"):
+        for key in ("width", "height", "steps", "cfg", "guidance", "seed", "clipSkip", "variation", "subseed"):
             if isinstance(settings.get(key), (int, float)) and not isinstance(settings.get(key), bool):
                 take[key] = settings[key]
         if sampler is not None:
@@ -3923,6 +3948,16 @@ class Works(object):
             vae = next((name for name in self.host.vaes() if os.path.splitext(os.path.basename(name))[0].lower() == stem), None)
             if vae is not None:
                 take["vae"] = vae
+        options = foreign.options_of(settings)
+        if options:
+            take["sampling"] = options
+        hires = settings.get("hires")
+        if hires:
+            upscaler = foreign.upscaler_here(hires["upscaler"], self.host.upscalers())
+            found["host"]["upscaler"] = upscaler is not None
+            own = ["scale", "denoise"] + (["upscaler"] if upscaler is not None else [])
+            how = self.clean_finish(dict(hires, upscaler=upscaler, own=own, hires_steps=hires["steps"], steps={}))
+            found["take_finish"] = dict((key, how[key]) for key in own + ["hires_steps", "own"])
         if take:
             # In the request's own terms and limits; only the keys the file gave.
             cleaned = self.clean(dict(take, cards=take.get("cards") or []))

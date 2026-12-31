@@ -569,11 +569,11 @@ export const hiddenInUse = (state: State): string => {
     vae: !!request.vae,
     transparent: !!request.transparent,
     scheduler: request.scheduler !== options.defaults.scheduler,
-    seed: request.seed !== -1,
+    seed: request.seed !== -1 || !!request.variation,
     shift: request.shift !== undefined,
     guidance: request.guidance !== undefined,
     prediction: !!request.prediction,
-    clipSkip: !!request.clipSkip,
+    clipSkip: !!request.clipSkip && !familyOf(state),
     sampling: Object.keys(request.sampling ?? {}).length > 0,
     early: state.early && !!options.early?.length,
     turbo: state.turbo,
@@ -597,6 +597,7 @@ export const resetHidden = () => {
     vae: '', transparent: false, seamless: false, asWritten: undefined, scheduler: options.defaults.scheduler, seed: -1, shift: undefined, guidance: undefined, prediction: undefined, clipSkip: 0, sampling: undefined,
   }
   const mine = Object.keys(usual).filter((id) => ids.includes(id)) as (keyof SheetRequest)[]
+  if (ids.includes('seed')) mine.push('variation', 'subseed')
   const pick = (from: Partial<SheetRequest>) => Object.fromEntries(mine.map((id) => [id, from[id]])) as Partial<SheetRequest>
   const was = pick(request)
   state.setRequest(pick(usual))
@@ -792,6 +793,7 @@ export const sendable = (state: Pick<State, 'request' | 'options'>, request: She
   let sent: SheetRequest = rest
   if (family && sent.controls?.length && !canControl(family, state.options?.controls)) sent = { ...sent, controls: [] }
   if (family === 'other' && sent.sampling) sent = { ...sent, sampling: undefined } // none is offered with it
+  if (family && sent.clipSkip) sent = { ...sent, clipSkip: 0 } // only the encoders of SD 1.5, SD 2 and SDXL have one
   if (sent.regions) sent = { ...sent, regions: regionsToSend(sent.regions, family) }
   return sent
 }
@@ -1275,7 +1277,7 @@ export const useStore = create<State>((write, get, store) => {
     // References that took turns: each picture has its own one, the batch had them all.
     params.refs = [...new Map(sheet.pictures.flatMap((picture) => picture.params.refs ?? []).map((pick) => [pick.id, pick])).values()]
     const words = own ?? { prompt: params.prompt, negative: params.negative }
-    const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, guidance: undefined, prediction: undefined, vae: '', clipSkip: 0, transparent: false, seamless: false, asWritten: undefined, batch: 1 }
+    const empty = { ...request, variation: undefined, subseed: undefined, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, guidance: undefined, prediction: undefined, vae: '', clipSkip: 0, transparent: false, seamless: false, asWritten: undefined, batch: 1 }
     const regions = params.regions?.own ? { ...params.regions, ...params.regions.own, own: undefined } : params.regions
     const made = await putBack({ ...params, ...words, regions, width: first.width, height: first.height, count: sheet.pictures.length } as Record<string, unknown>, empty, options)
     // A merge that was only tried is no part of the form.
@@ -2664,11 +2666,11 @@ ${one.name}`, one])) } }))
     },
 
     takeRead: async (key) => {
-      const { reading, request, options } = get()
+      const { reading, request, options, finish } = get()
       const read = reading?.reads[reading.at]
       if (!reading || !request || !read || typeof read === 'string') return
       const name = reading.files[reading.at].name
-      const lines = readLines(read, request, options).filter((line) => line.take && line.differs && (key === 'all' || line.key === key))
+      const lines = readLines(read, request, options, finish).filter((line) => line.take && line.differs && (key === 'all' || line.key === key))
       if (!lines.length) return
       let next = takeLines(read, request, lines, key === 'all')
       // The tags of LoRAs in the words taken become chips, as in a recipe.
@@ -2678,7 +2680,13 @@ ${one.name}`, one])) } }))
       const over = key === 'all' ? pinned(was, next) : null
       if (over) next = over.request
       const taken = freeLines(lines, over?.left ?? [])
-      const run = undoing(was, next)
+      const back = undoing(was, next)
+      const second = lines.find((line) => line.finish)?.finish
+      const run = () => {
+        back()
+        if (second && finish) get().setFinish(finish)
+      }
+      if (second) get().setFinish({ ...second, own: [...new Set([...(finish?.own ?? []), ...(second.own ?? [])])] })
       const notice =
         key === 'all'
           ? [taken.length ? t('Took its settings from {0}: {1}.', name, taken.map((line) => line.said).join(', ')) : '', over!.said].filter(Boolean).join(' ')

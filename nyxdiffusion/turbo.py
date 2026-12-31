@@ -50,7 +50,7 @@ SQUARE = 128  # a latent side every engine takes too: the 1024 square a spot is 
 STEP = 32  # sizes an engine takes, in pixels: a latent in steps of 4, which the UNet halves twice
 # Sampling options that work on what the model gives (the guidance), not inside the UNet: turbo
 # goes on with them. Every other option changes the UNet's inside.
-WITH_TURBO = ("fresca", "apg", "tcfg", "perpneg", "skipcfg", "latecfg", "discardsigma")
+WITH_TURBO = ("fresca", "apg", "tcfg", "perpneg", "skipcfg", "latecfg", "discardsigma", "a1111noise")
 
 
 def packages(torch_version, cuda):

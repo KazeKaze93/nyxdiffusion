@@ -16,7 +16,7 @@ const HOLDS: Record<Pin, (keyof SheetRequest)[]> = {
   cfg: ['cfg'],
   sampler: ['sampler'],
   scheduler: ['scheduler'],
-  seed: ['seed'],
+  seed: ['seed', 'variation', 'subseed'],
   count: ['count', 'batch'],
 }
 const PINS = Object.keys(HOLDS) as Pin[]

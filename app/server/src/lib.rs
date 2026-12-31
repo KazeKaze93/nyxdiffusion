@@ -33,6 +33,7 @@ pub mod saved;
 pub mod film;
 pub mod film_import;
 pub mod film_save;
+pub mod foreign;
 pub mod frame;
 pub mod openverse;
 mod catalog_pictures;
