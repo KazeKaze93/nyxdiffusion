@@ -7318,6 +7318,7 @@
   "Made for Anima 2B: NyxDiffusion puts it on the matching blocks of this 2.9B model.": "为 Anima 2B 制作：NyxDiffusion 会把它放到这个 2.9B 模型的对应块上。",
   "Its file does not say whether it was made for Anima 2B or 2.9B, so it is used as one for 2.9B. If pictures come out washed out, choose 2B in its settings.": "文件没有说明它是为 Anima 2B 还是 2.9B 制作的，因此按 2.9B 使用。如果图片发灰，请在它的设置中选择 2B。",
   "Made for Anima {0}. This model has another number of blocks, so it works only in part.": "为 Anima {0} 制作。这个模型的块数不同，因此它只能部分起作用。",
-  "Made for": "适用于"
+  "Made for": "适用于",
+  "The detector {0} was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one.": "检测器 {0} 未加载：文件中含有检测器不需要的内容，这样的文件可能会运行自己的程序。请换用另一个。"
  }
 }

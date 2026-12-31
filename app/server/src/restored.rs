@@ -102,7 +102,7 @@ pub struct Reader<'a> {
 
 /// What ffmpeg says of a file.
 fn told_of(ffmpeg: &Path, file: &Path) -> Option<String> {
-    let said = film::finished(film::quiet(&mut Command::new(ffmpeg)).args(["-hide_banner", "-i"]).arg(file).stdin(Stdio::null())).ok()?;
+    let said = film::finished(film::quiet(&mut Command::new(ffmpeg)).arg("-hide_banner").args(film::FROM_OUTSIDE).arg("-i").arg(file).stdin(Stdio::null())).ok()?;
     Some(String::from_utf8_lossy(&said.stderr).into_owned())
 }
 

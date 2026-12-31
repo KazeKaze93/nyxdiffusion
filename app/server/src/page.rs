@@ -53,6 +53,10 @@ pub fn kind_of(path: &Path) -> &'static str {
 
 /// (bytes, media type) of a file of the built page, or None for what is not one of them.
 pub fn file(code: &Path, path: &str) -> Option<(Vec<u8>, &'static str)> {
+    // Its own parts only: a drive, another computer's folder or ".." is refused before the disk is asked.
+    if path.contains(['\\', ':']) || !Path::new(path).components().all(|part| matches!(part, std::path::Component::Normal(_))) {
+        return None;
+    }
     let dist = code.join("ui").join("dist").canonicalize().ok()?;
     let full = dist.join(path).canonicalize().ok()?;
     if !full.starts_with(&dist) || full == dist || !full.is_file() {

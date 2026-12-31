@@ -8,8 +8,8 @@ finishing here, on every host.
 
 The detectors are YOLO models read through ultralytics, from the folders the host keeps them
 in (host.detectors()). Nothing is downloaded: with no detector file, or without ultralytics,
-there is no detailing. A detector file runs code when it is loaded, so only the user's own
-folders are read.
+there is no detailing. A detector file could run code when it is loaded: the library is told to
+read it strictly (__init__.py), and a file with anything but a model in it is refused.
 """
 import os
 import random
@@ -121,7 +121,13 @@ def find(image, path, confidence):
     model = _loaded.get(path)
     if model is None:
         _loaded.clear()  # one at a time: they are small, but the next picture rarely needs the last one's
-        model = _loaded[path] = YOLO(path)
+        try:
+            model = _loaded[path] = YOLO(path)
+        except TypeError as error:  # what the strict reading raises
+            if "references types outside" not in str(error):
+                raise
+            raise RuntimeError("The detector %s was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one."
+                               % os.path.basename(path))
     result = model(image.convert("RGB"), conf=float(confidence), verbose=False)[0]
     boxes = result.boxes
     scores = [float(value) for value in boxes.conf.tolist()] if boxes is not None else []

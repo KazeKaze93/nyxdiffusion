@@ -107,6 +107,17 @@ pub(crate) fn started(command: &mut Command) -> std::io::Result<Child> {
     Ok(child)
 }
 
+/// What ffmpeg is told before a file that came from outside: which kinds of file it may take it for.
+/// Those that only name other files (playlists of every sort) are not among them: ffmpeg would go
+/// and open what they name, wherever that is.
+pub(crate) const FROM_OUTSIDE: [&str; 2] = ["-format_whitelist", "\
+aac,ac3,ac4,aea,aiff,alaw,amr,amrnb,amrwb,ape,apng,asf,ast,au,av1,avi,avs2,avs3,bink,binka,bmp_pipe,caf,cavsvideo,cdg,cine,\
+dds_pipe,dhav,dirac,dnxhd,dsf,dts,dtshd,dv,eac3,evc,exr_pipe,flac,flic,flv,g722,g726,gif,gif_pipe,gsm,gxf,h261,h263,h264,\
+hdr_pipe,hevc,iamf,iff,ivf,j2k_pipe,jpeg_pipe,jpegls_pipe,jpegxl_anim,jpegxl_pipe,kux,lc3,libgme,libopenmpt,live_flv,loas,\
+m4v,matroska,mjpeg,mjpeg_2000,mlp,mov,mp3,mpc,mpc8,mpeg,mpegts,mpegvideo,mulaw,mxf,nsv,nut,nuv,obu,ogg,oma,osq,pam_pipe,pgm_pipe,\
+png_pipe,ppm_pipe,psd_pipe,qcp,qoa,qoi_pipe,rm,roq,sbc,shn,smk,sol,sox,spdif,svs,swf,tak,tiff_pipe,truehd,tta,vc1,vc1test,\
+vivo,voc,vqf,vvc,w64,wav,webp_anim,webp_pipe,wsaud,wtv,wv,xa,xwma,yuv4mpegpipe"];
+
 pub(crate) fn quiet(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
@@ -345,5 +356,15 @@ mod tests {
         assert_eq!(Format::parse("webm"), Some(Format::Webm));
         assert_eq!(Format::parse("MP4"), None);
         assert_eq!(Format::parse("mov"), None);
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod lists {
+    /// Lists of two sorts that name another film beside them, under the name of a film.
+    pub fn lists_of(other: &str) -> [(&'static str, String); 2] {
+        let dash = format!(r#"<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011" type="static" mediaPresentationDuration="PT1S" minBufferTime="PT1S"><Period id="0" duration="PT1S"><AdaptationSet contentType="video" mimeType="video/mp4"><Representation id="1" bandwidth="100000" codecs="avc1.42E01E" width="64" height="64"><BaseURL>{other}</BaseURL></Representation></AdaptationSet></Period></MPD>"#);
+        [("dash.mp4", dash), ("concat.mp4", format!("ffconcat version 1.0\nfile {other}\n"))]
     }
 }
