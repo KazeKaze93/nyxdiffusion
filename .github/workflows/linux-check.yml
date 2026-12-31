@@ -41,7 +41,7 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal -c clippy
           rustup default 1.100.1
           sudo apt-get update -q
-          sudo apt-get install -y -q libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y -q libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev gnome-keyring dbus-daemon
       - name: What the app ships
         run: for one in core uv ffmpeg; do node app/scripts/$one.mjs; done
       - name: The server
@@ -49,6 +49,12 @@ jobs:
         run: |
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
+      - name: The keys, in a keyring
+        working-directory: app/server
+        env:
+          NYXD_TEST_KEYRING: 1
+        run: |
+          dbus-run-session -- bash -c 'printf made-up | gnome-keyring-daemon --unlock --components=secrets > /dev/null; cargo test --locked --lib safe_0'
       - name: The shell
         if: ${{ !cancelled() }}
         working-directory: app/src-tauri

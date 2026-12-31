@@ -6,7 +6,7 @@ import { useStore } from '@/store'
 export interface Said {
   id: number
   text: string
-  undo: { label?: string; run: () => void; aside?: boolean } | null
+  undo: { label?: string; run: () => void; aside?: boolean; stays?: boolean } | null
 }
 
 /** As many notices as stand on the page at once. */
@@ -57,12 +57,12 @@ useStore.subscribe((state, before) => {
   const passing = !!last && !last.undo && last.text.endsWith('…')
   if (!state.notice) {
     // An error does not take away what was said before it, nor its Undo.
-    if (last && (passing || !state.error || state.error === before.error)) leave(last.id)
+    if (last && !last.undo?.stays && (passing || !state.error || state.error === before.error)) leave(last.id)
     current = 0
     return
   }
   const run = state.noticeUndo?.notice === state.notice ? state.noticeUndo : null
-  const entry: Said = { id: next++, text: state.notice, undo: run && { label: run.label, run: run.run, aside: run.aside } }
+  const entry: Said = { id: next++, text: state.notice, undo: run && { label: run.label, run: run.run, aside: run.aside, stays: run.stays } }
   current = entry.id
   // The same words again are the same message, unless each has something of its own to undo.
   const kept = said().filter((one) => !(one === last && passing) && !(one.text === entry.text && !one.undo))

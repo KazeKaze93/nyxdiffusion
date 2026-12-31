@@ -937,6 +937,8 @@ export const api = {
   hfAccount: () => get<SiteAccount>('/hf/account'),
   hfKey: () => get<CivitaiKey>('/hf/key'),
   setHfKey: (key: string) => post<CivitaiKey>('/hf/key', { key }),
+  /** The kept keys that cannot be read here. */
+  lostKeys: () => get<{ lost: ('civitai' | 'huggingface' | 'proxy')[] }>('/keys/lost'),
   proxy: () => get<ProxyState>('/proxy'),
   /** Without `password` the one kept stays, for the same proxy and name. */
   setProxy: (body: { mode: ProxyMode; address?: string; name?: string; password?: string }) => post<ProxyState>('/proxy', body),

@@ -342,10 +342,10 @@ function CloseMessage({ onClick }: { onClick: () => void }) {
 
 function Notice({ entry, undoable, held }: { entry: Said; undoable: boolean; held: boolean }) {
   useEffect(() => {
-    if (held) return
+    if (held || entry.undo?.stays) return
     const timer = window.setTimeout(() => leave(entry.id), NOTICE_MS)
     return () => window.clearTimeout(timer)
-  }, [entry.id, held])
+  }, [entry, held])
   return (
     <div role="status" className={cn(MESSAGE, 'nx-show border-input')}>
       <p className="min-w-0">{entry.text}</p>

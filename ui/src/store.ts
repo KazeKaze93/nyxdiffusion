@@ -169,10 +169,11 @@ interface State {
   setCollageOpen: (open: boolean) => void
   /** Asks the Civitai station to open its key's popover: counts up on each ask. */
   keyAsked: number
+  keySite: 'civitai' | 'huggingface'
   /** The tab, and the purpose of its search, the Catalog was asked to open with; null once it has. */
   catalogAsked: { tab: 'start' | 'huggingface'; purpose: string } | null
   openCatalog: (tab: 'start' | 'huggingface', purpose?: string) => void
-  askKey: () => void
+  askKey: (site?: 'civitai' | 'huggingface') => void
   /** A model Compose's shelf opens on, selected (a finished download's `Show on the shelf`). */
   shelfAsk: { kind: ModelKind; file: string } | null
   showOnShelf: (kind: ModelKind, file: string) => void
@@ -290,7 +291,7 @@ interface State {
   error: string
   notice: string
   /** What `Undo` in the notice does, while that notice is on the page. */
-  noticeUndo: { notice: string; run: () => void; label?: string; /** Undoes nothing (shows a file): never in the way of an Undo. */ aside?: boolean } | null
+  noticeUndo: { notice: string; run: () => void; label?: string; /** Undoes nothing (shows a file): never in the way of an Undo. */ aside?: boolean; /** Until it is closed or its button is pressed: something the user has to do. */ stays?: boolean } | null
   /** Goes up whenever a card's picture changes, for the tiles to read theirs again. */
   cardPictureStamp: number
   /** What the places outside the grid know of a card's picture, by `source
@@ -1454,9 +1455,10 @@ ${one.name}`, one])) } }))
     shelfAsk: null,
     showOnShelf: (kind, file) => set({ shelfAsk: { kind, file }, station: 'compose', error: '', notice: '' }),
     keyAsked: 0,
+    keySite: 'civitai',
     catalogAsked: null,
     openCatalog: (tab, purpose = '') => set({ catalogAsked: { tab, purpose }, station: 'civitai', error: '', notice: '' }),
-    askKey: () => set({ keyAsked: get().keyAsked + 1, draftOpen: false, station: 'civitai' }),
+    askKey: (keySite = 'civitai') => set({ keyAsked: get().keyAsked + 1, keySite, draftOpen: false, station: 'civitai' }),
 
     useExample: (settings) => {
       const { request, options } = get()

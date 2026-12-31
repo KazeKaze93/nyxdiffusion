@@ -2,8 +2,8 @@
 //! through `Connector`: straight, through the proxy of the system (the usual variables, else the
 //! settings of Windows) or through one set in Settings.
 //!
-//! What is chosen is kept in proxy.json of the data folder: {mode, address, name, password}, as
-//! the keys of Civitai and Hugging Face are. The password is never shown again, nor said in an
+//! What is chosen is kept in proxy.json of the data folder: {mode, address, name}, and the password
+//! closed by the system's own store, as the keys of Civitai and Hugging Face are (vault.rs). It is never shown again, nor said in an
 //! error, and `without_password` takes one out of what another program says (uv, the updater).
 //! This computer itself is never asked through a proxy.
 //!
@@ -25,7 +25,7 @@ use serde_json::{json, Map, Value};
 use tokio::net::TcpStream;
 use tower::Service;
 
-use crate::py;
+use crate::{py, vault};
 
 pub const FILE: &str = "proxy.json";
 const FORM: &str = "That does not look like the address of a proxy: write it as http://host:8080 or socks5://host:1080.";
@@ -61,6 +61,12 @@ struct Kept {
     address: String,
     name: String,
     password: String,
+    /// The password lies in the file as plain text.
+    plain: bool,
+    /// The file, or the password in it, could not be read.
+    lost: bool,
+    /// The seal of a password that could not be read: it stays until another is given.
+    seal: Option<(&'static str, String)>,
 }
 
 fn kept() -> &'static RwLock<Kept> {
@@ -69,7 +75,16 @@ fn kept() -> &'static RwLock<Kept> {
 }
 
 fn now() -> Kept {
-    kept().read().unwrap_or_else(|broken| broken.into_inner()).clone()
+    let mut found = kept().read().unwrap_or_else(|broken| broken.into_inner()).clone();
+    // A keyring that was locked at the start may be open by now.
+    if let Some((name, seal)) = &found.seal {
+        let there = vault::held(&Map::from_iter([(name.to_string(), json!(seal))]), &found.purpose(), "password");
+        if !there.lost {
+            found = Kept { password: there.secret, lost: false, seal: None, ..found };
+            *kept().write().unwrap_or_else(|broken| broken.into_inner()) = found.clone();
+        }
+    }
+    found
 }
 
 fn encoded(text: &str) -> String {
@@ -87,12 +102,25 @@ fn decoded(text: &str) -> String {
 }
 
 impl Kept {
+    /// What the password is for: it opens for no other proxy and no other name.
+    fn purpose(&self) -> String {
+        format!("proxy {} {}", self.address, self.name)
+    }
+
     /// What the file holds; one that is not there or cannot be read leaves it to the system.
     fn read(data: &Path) -> Kept {
-        let Some(Value::Object(said)) = std::fs::read(data.join(FILE)).ok().and_then(|raw| serde_json::from_slice(&raw).ok()) else { return Kept::default() };
+        let said = match vault::fields(&data.join(FILE)) {
+            Ok(Some(said)) => said,
+            Ok(None) => return Kept::default(),
+            Err(_) => return Kept { lost: true, ..Default::default() },
+        };
         let text = |name: &str| said.get(name).and_then(Value::as_str).unwrap_or("").to_string();
-        let kept = Kept { mode: Mode::of(&text("mode")).unwrap_or_default(), address: text("address"), name: text("name"), password: text("password") };
-        if kept.mode == Mode::Own && parsed(&kept.address).is_none() { Kept::default() } else { kept }
+        let kept = Kept { mode: Mode::of(&text("mode")).unwrap_or_default(), address: text("address"), name: text("name"), ..Default::default() };
+        if kept.mode == Mode::Own && parsed(&kept.address).is_none() {
+            return Kept { lost: true, ..Default::default() };
+        }
+        let there = vault::held(&said, &kept.purpose(), "password");
+        Kept { password: there.secret, plain: there.plain, lost: there.lost, seal: if there.lost { vault::seal_in(&said) } else { None }, ..kept }
     }
 
     /// The address with the name and the password in it, as other programs take it.
@@ -124,6 +152,7 @@ fn parsed(typed: &str) -> Option<(String, String, String)> {
 
 /// Take what is kept in the data folder as what is chosen now.
 pub fn open(data: &Path) {
+    vault::take_over(&data.join(FILE), &Kept::read(data).purpose(), "password");
     *kept().write().unwrap_or_else(|broken| broken.into_inner()) = Kept::read(data);
 }
 
@@ -267,6 +296,7 @@ impl Failed {
         let place = &self.place;
         match self.why {
             Why::Silent => format!("The proxy {place} does not answer, so {site} cannot be reached."),
+            Why::Locked(true) if now().lost => format!("The kept password of the proxy {place} could not be read, so {site} cannot be reached. Type the password in again in Settings › Connection."),
             Why::Locked(true) => format!("The proxy {place} did not take the name and the password, so {site} cannot be reached."),
             Why::Locked(false) => format!("The proxy {place} asks for a name and a password, so {site} cannot be reached."),
             Why::Refused => format!("The proxy {place} refused the connection, so {site} cannot be reached."),
@@ -434,11 +464,12 @@ pub fn without_password(text: &str) -> String {
 // ---------------------------------------------------------------------- the page
 
 /// GET /proxy: what is chosen (whether there is a password, never which) and what the system has.
+/// "plain", "lost": as of a key (civitai::shown_key).
 pub fn shown() -> Value {
     let (kept, system) = (now(), System::now());
     let found = if system.https.is_empty() { &system.http } else { &system.https };
     let found = parsed(found).map(|(address, _, _)| address).unwrap_or_default();
-    json!({"mode": kept.mode.word(), "address": kept.address, "name": kept.name, "password": !kept.password.is_empty(),
+    json!({"mode": kept.mode.word(), "address": kept.address, "name": kept.name, "password": !kept.password.is_empty(), "plain": kept.plain, "lost": kept.lost,
            "system": {"address": found, "from": if found.is_empty() { "" } else { system.from }, "script": system.script}})
 }
 
@@ -462,6 +493,10 @@ pub fn answer_set(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
                 None if (&address, &next.name) == (&had.address, &had.name) => had.password,
                 None => String::new(),
             };
+            // A password that could not be read waits for its own proxy alone.
+            if text("password").is_some() || (&address, &next.name) != (&had.address, &had.name) {
+                next.seal = None;
+            }
             next.address = address;
         }
     }
@@ -469,18 +504,21 @@ pub fn answer_set(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
         return (400, json!({"error": FORM}));
     }
     let path = data.join(FILE);
+    let mut fields = Map::from_iter([("mode", next.mode.word()), ("address", &next.address), ("name", &next.name)].map(|(name, value)| (name.to_string(), json!(value))));
     let done = if next == Kept::default() {
-        std::fs::remove_file(&path).or_else(|error| if error.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(error) })
+        vault::put(&path, None)
+    } else if next.password.is_empty() {
+        if let Some((name, seal)) = &next.seal {
+            fields.insert(name.to_string(), json!(seal));
+        }
+        vault::put(&path, Some(&fields))
     } else {
-        let whole = json!({"mode": next.mode.word(), "address": next.address, "name": next.name, "password": next.password}).to_string();
-        // Never half a file: the one kept before stays until the new one is whole.
-        let fresh = data.join("proxy.json.new");
-        std::fs::create_dir_all(data).and_then(|_| std::fs::write(&fresh, whole)).and_then(|_| std::fs::rename(&fresh, &path))
+        vault::keep(&path, &next.purpose(), "password", fields, &next.password)
     };
     if let Err(error) = done {
         return (500, json!({"error": format!("The proxy could not be kept: {error}.")}));
     }
-    *kept().write().unwrap_or_else(|broken| broken.into_inner()) = next;
+    *kept().write().unwrap_or_else(|broken| broken.into_inner()) = Kept::read(data);
     crate::civitai::forget_connections();
     (200, shown())
 }

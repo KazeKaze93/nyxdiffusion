@@ -74,6 +74,11 @@ export function ConnectionSection() {
         <p className="text-xs leading-snug text-muted-foreground">
           {t('For the Catalog, models, fonts, tags, updates and the Python packages.')}</p>
       </div>
+      {kept.lost && (
+        <p role="alert" className="text-sm text-destructive">
+          {kept.name ? t('The kept password cannot be read by this user on this computer. Type it in again.') : t('What was set here cannot be read any more. Set it again.')}
+        </p>
+      )}
       {mode === 'system' && (
         <p className="text-sm [overflow-wrap:anywhere]">
           {system.address
@@ -101,7 +106,8 @@ export function ConnectionSection() {
             </Labeled>
           </div>
           <p className="text-xs leading-snug text-muted-foreground">
-            {t('Also https:// and socks5://. The password is kept on this computer beside the keys, not encrypted, and is never shown or written into the logs.')}</p>
+            {t('Also https:// and socks5://. The password is never shown or written into the logs.')}{' '}
+            {kept.plain ? t('It is kept on this computer as plain text: the system has no protected place for it, or did not take it.') : t('It is kept in the protected store of the system.')}</p>
           <div>
             <Button type="submit" variant="outline" busy={busy === 'keep'} disabled={!unsaved || !address.trim()} title={!address.trim() ? t('Write the address first') : undefined}>{t('Save')}</Button>
           </div>

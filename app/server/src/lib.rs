@@ -113,6 +113,7 @@ pub mod strokes;
 pub mod tags;
 pub mod transfer;
 pub mod themes;
+mod vault;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -552,6 +553,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/civitai/downloads"), get(civitai_downloads))
         .route(&format!("{PREFIX}/civitai/downloads/cancel"), axum::routing::post(civitai_cancel))
         .route(&format!("{PREFIX}/hf/key"), get(hf_key).post(hf_key_set))
+        .route(&format!("{PREFIX}/keys/lost"), get(keys_lost))
         .route(&format!("{PREFIX}/proxy"), get(proxy_shown).post(proxy_set))
         .route(&format!("{PREFIX}/proxy/check"), axum::routing::post(proxy_check))
         .route(&format!("{PREFIX}/hf/search"), get(hf_search))
@@ -678,6 +680,12 @@ pub fn router(config: Config, worker: Worker) -> Router {
 /// Serve on a listener until the process ends.
 pub async fn serve(listener: tokio::net::TcpListener, config: Config, worker: Worker) -> std::io::Result<()> {
     proxy::open(&config.data);
+    // Not waited for: a locked keyring may ask for its password first.
+    let data = config.data.clone();
+    tokio::task::spawn_blocking(move || {
+        civitai::take_over(&data.join(civitai::KEY_FILE));
+        civitai::take_over(&data.join(hf::KEY_FILE));
+    });
     axum::serve(listener, router(config, worker)).await
 }
 
@@ -2267,6 +2275,21 @@ async fn hf_key_set(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     }
     let (status, answer) = on_files(move || hf::answer_key_set(&shared.config.data, &given)).await;
     answered(status, answer)
+}
+
+/// Which of the kept keys cannot be read here (vault.rs): the page asks for them after its start.
+async fn keys_lost(State(shared): State<Shared>) -> Response {
+    let lost = on_files(move || {
+        let data = &shared.config.data;
+        [("civitai", civitai::shown(data)), ("huggingface", hf::shown(data)), ("proxy", proxy::shown())]
+            .into_iter()
+            // With a key in the environment nothing is wanting.
+            .filter(|(_, shown)| shown["lost"] == true && shown["set"] != true)
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>()
+    })
+    .await;
+    answered(200, json!({"lost": lost}))
 }
 
 /// The proxy the sites are asked through (proxy.rs).

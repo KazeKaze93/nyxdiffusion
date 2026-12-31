@@ -571,7 +571,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 - A model of a family that is not put together here says `Does not run here` in the place of `Fits, …`; it can be downloaded all the same. For one loaded in parts the page names the text encoder and the VAE it needs. After a download the file's header is read: one of another kind goes to the folder of that kind, and one that will not run is named under `Downloads`.
 - **Downloads** go two at a time into your model folders. One that broke off goes on from where it stood when you ask for the file again, also after a restart, wherever the whole file can be checked at the end. A file Civitai's scan did not pass is marked. A language model of no use here is said to be one.
 - **Updates**: `Look for newer versions` sends the hashes of your files to Civitai, only when you press it.
-- **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment; one pasted on the page goes first. A key goes only to the site it was given for, over https; the engine and add-ons do not get it.
+- **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment; one pasted on the page goes first. A key goes only to the site it was given for, over https; the engine and add-ons do not get it. Kept keys open only for your user on this computer: with the data folder on another one, give them again. A Linux without a keyring keeps them as plain text, and the page says so.
 - **Posting**: `Post a draft to Civitai…` in the tray's menu. Publishing stays on Civitai's site.
 
 ## Merge
@@ -635,9 +635,9 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 | Comics | `letter/comic-pages/` of the data folder; the page being worked on is also kept in the browser |
 | LUTs taken in on Adjust | `luts/` of the data folder |
 | Your notes on models | `model-notes.json` of the data folder |
-| The Civitai key, when pasted on the page | `civitai-key.json` of the data folder |
-| The Hugging Face token, when pasted on the page | `hf-token.json` of the data folder |
-| The proxy, when set in Settings, its password too (not encrypted) | `proxy.json` of the data folder |
+| The Civitai key, when pasted on the page: closed by the system for your user (DPAPI on Windows, the keyring on Linux) | `civitai-key.json` of the data folder |
+| The Hugging Face token, when pasted on the page, closed the same way | `hf-token.json` of the data folder |
+| The proxy, when set in Settings; its password is closed the same way | `proxy.json` of the data folder |
 | What you save and export | `Downloads`, or the folders chosen in Settings, `Storage`, for each kind of file (`save-folders.json` of the data folder) |
 | Watermark pictures | `marks/` of the data folder |
 | Fonts and HDRIs fetched, tag lists | `fonts/`, `hdri/` and `tags/` of the data folder |
