@@ -169,6 +169,18 @@ class Programs(unittest.TestCase):
         self.assertEqual(file_read.read(made.png({"prompt": __import__("json").dumps(graph)}))["notes"], [])
 
 
+class Noise(unittest.TestCase):
+    def test_a_variation_of_a_latent_with_frames(self):
+        """[GEN-213] The latent of Anima has frames before its rows: a variation drawn as A1111 does was no number, the picture black."""
+        import torch
+
+        from nyxdiffusion import a1111_noise
+        flat = a1111_noise.Drawn({"source": "CPU"}, [7], [9], 0.3, device=torch.device("cpu")).first(torch.zeros(1, 16, 24, 16))
+        framed = a1111_noise.Drawn({"source": "CPU"}, [7], [9], 0.3, device=torch.device("cpu")).first(torch.zeros(1, 16, 1, 24, 16))
+        self.assertFalse(bool(framed.isnan().any()))
+        self.assertTrue(torch.equal(flat, framed[:, :, 0]))
+
+
 class Taken(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()

@@ -59,15 +59,16 @@ class _Stream(object):
 
 
 def _mixed(first, second, amount):
-    """The family's slerp: along each column of the latent by itself."""
+    """The family's slerp: along each column of the latent by itself. The columns are counted from the end: the
+    latent of Anima, Qwen Image and the video models has frames between its channels and its rows."""
     import torch
 
-    dot = (first / first.norm(dim=1, keepdim=True) * second / second.norm(dim=1, keepdim=True)).sum(1)
+    dot = (first / first.norm(dim=-2, keepdim=True) * second / second.norm(dim=-2, keepdim=True)).sum(-2, keepdim=True)
     if dot.mean() > 0.9995:
         return first * amount + second * (1 - amount)  # as written there
     omega = torch.acos(dot)
     so = torch.sin(omega)
-    return (torch.sin((1.0 - amount) * omega) / so).unsqueeze(1) * first + (torch.sin(amount * omega) / so).unsqueeze(1) * second
+    return (torch.sin((1.0 - amount) * omega) / so) * first + (torch.sin(amount * omega) / so) * second
 
 
 class Drawn(object):
