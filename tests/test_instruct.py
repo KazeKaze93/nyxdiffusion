@@ -1064,14 +1064,15 @@ class ComfyRelightTest(unittest.TestCase):
         self.assertEqual((out.size, info), ((1024, 1280), ""))
         self.assertEqual(self.seen["parts"], ("dream.safetensors", "ic.safetensors"))
         self.assertEqual(self.seen["pass"], {})
-        positive = ("enc", "a cat , sitting, warm light from the left, best quality", 25)
-        negative = ("enc", "lowres, bad anatomy, bad hands, cropped, worst quality", 25)
+        # The words laid over the steps each pass runs, 22 and 12 of the 25.
+        positive = [("enc", "a cat , sitting, warm light from the left, best quality", steps) for steps in (22, 12)]
+        negative = [("enc", "lowres, bad anatomy, bad hands, cropped, worst quality", steps) for steps in (22, 12)]
         settings = {"steps": 25, "cfg": 2.0, "sampler": "dpmpp_2m_sde", "scheduler": "karras"}
         # The picture before the light beside the noise, the lit one (then the first pass) the start.
         self.assertEqual(self.seen["encoded"], [((1, 640, 512, 3), 0.0), ((1, 640, 512, 3), 1.0), ((1, 960, 768, 3), 0.0), ((1, 960, 768, 3), 0.353)])
         self.assertEqual(self.seen["passes"], [
-            ([positive, {"noise_concat": "in:latent1"}], [negative, {"noise_concat": "in:latent1"}], {"samples": "latent2"}, settings, 7, {"denoise": 0.9}),
-            ([positive, {"noise_concat": "in:latent3"}], [negative, {"noise_concat": "in:latent3"}], {"samples": "latent4"}, settings, 7, {"denoise": 0.5}),
+            ([positive[0], {"noise_concat": "in:latent1"}], [negative[0], {"noise_concat": "in:latent1"}], {"samples": "latent2"}, settings, 7, {"denoise": 0.9}),
+            ([positive[1], {"noise_concat": "in:latent3"}], [negative[1], {"noise_concat": "in:latent3"}], {"samples": "latent4"}, settings, 7, {"denoise": 0.5}),
         ])
 
     def test_the_light_map_is_the_start_when_light_set_it(self):

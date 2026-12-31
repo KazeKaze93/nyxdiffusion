@@ -303,7 +303,6 @@ ADDON_TOOL_MOST = 64
 VARIATION = (0.02, 1.0)   # how different "more like this" may be
 VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
-MAX_LISTED = 2000  # wildcard lists named in the options
 COPIES = 8               # the smaller copies Adjust's preview keeps
 COMIC_PAGE = "A comic page is adjusted panel by panel: adjust its pictures, then open the page again."
 MAX_FINISH = 64           # pictures taken from a folder by one job
@@ -1872,12 +1871,21 @@ class Works(object):
                     traceback.print_exc()
             job.done += 1
 
-    def wildcard_lists(self):
-        # type: () -> Dict[str, List[str]]
+    def wildcards_told(self):
+        # type: () -> Dict[str, Any]
+        """The wildcard lists for __name__ in the words, by name with their number of entries, the folder
+        the user puts their own .txt lists in, and what of it is not read."""
+        left_out = {"large": [], "more": 0}  # type: Dict[str, Any]
+        lists = dict((name, len(entries)) for name, entries in sorted(self.wildcard_lists(left_out).items()))
+        return {"folder": self.wildcard_folder, "lists": lists, "large": left_out["large"], "more": left_out["more"],
+                "mostFiles": wildcards.MAX_LIST_FILES, "mostMB": wildcards.MAX_LIST_BYTES >> 20}
+
+    def wildcard_lists(self, left_out=None):
+        # type: (Optional[Dict[str, Any]]) -> Dict[str, List[str]]
         """{name: entries} of the wildcard lists: <data>/wildcards and its folders, then the
         add-ons' (named by the file alone)."""
         extra = [(path, os.path.splitext(os.path.basename(path))[0]) for path, _, _ in self.addons.files("wildcards")]
-        return wildcards.read_lists(self.wildcard_folder, extra)
+        return wildcards.read_lists(self.wildcard_folder, extra, left_out)
 
     def _composed_regions(self, request):
         # type: (Dict[str, Any]) -> None
@@ -2370,10 +2378,7 @@ class Works(object):
                      # The add-ons this start left out, as the last one ended while loading them.
                      "stoppedAddons": self.stopped_addons,
                      "startedAs": self.started_as,
-                     # The wildcard lists for __name__ in the words, by name with their number of
-                     # entries, and the folder the user puts their own .txt lists in.
-                     "wildcards": {"folder": self.wildcard_folder,
-                                   "lists": dict((name, len(entries)) for name, entries in sorted(self.wildcard_lists().items())[:MAX_LISTED])},
+                     "wildcards": self.wildcards_told(),
                      # The user's own defaults of each checkpoint, for the form when one is picked.
                      "checkpointDefaults": self.checkpoint_defaults(),
                      # The line of models each checkpoint belongs to, where its note or its files say it.

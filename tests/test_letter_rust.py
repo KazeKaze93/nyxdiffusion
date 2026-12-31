@@ -664,7 +664,7 @@ class LetterTest(Both):
         lettering = web.attach_lettering(self.engine_folder)
         status, answer = self.get("/letter/page/saved")
         self.assertEqual(status, 200)
-        self.same([dict((key, value) for key, value in page.items() if key != "stands") for page in answer["pages"]], lettering.saved_pages(os.path.join(self.engine_folder, "letter")), "saved")
+        self.same([dict((key, value) for key, value in page.items() if key not in ("stands", "drawn")) for page in answer["pages"]], lettering.saved_pages(os.path.join(self.engine_folder, "letter")), "saved")
 
     def test_a_whole_comic_is_renamed_copied_deleted_and_brought_back(self):
         """[LETTER-039] Only its pages could be; the pictures kept from them follow the comic."""

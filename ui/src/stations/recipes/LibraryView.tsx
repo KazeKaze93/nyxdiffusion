@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useFamilies } from '@/lib/families'
 import { NO_BASE } from '@/lib/loras'
 import { Popover } from 'radix-ui'
@@ -67,6 +67,8 @@ const MORE: { key: MoreKey; name: string; say: (value: string) => string }[] = [
 ]
 /** The most pictures one export takes (the server's export.rs MOST). */
 const MOST = 2000
+/** The most pictures one search answers with (the server's library.rs MOST). */
+const PART = 200
 
 /** A day as 'YYYY-MM-DD' as seconds since 1970, at the start of that day here; with
  * `next`, the start of the day after it. */
@@ -243,12 +245,15 @@ export function LibraryView() {
     })
   }, [])
 
-  /** Where the page stood before each deletion, for its Undo. */
-  const before = useRef<{ top: number; many: number }[]>([])
+  /** What was shown before each deletion, and where the page stood, for its Undo. */
+  const before = useRef<{ top: number; pictures: Found[] }[]>([])
+  /** Which of the fillings up is the last one: an earlier answer knows less. */
+  const filling = useRef(0)
   /** The picture the keys go to once the list is there anew. */
   const focus = useRef('')
-  // Their data read anew or put back, or some deleted or brought back: those shown are asked for again,
-  // each in its place, and what is selected and is still there stays.
+  // Some deleted or brought back: only what fills the list up is asked for, the rest stays as it is loaded.
+  // Their data read anew, or what is shown does not add up: all of them asked for again, each in its place.
+  // What is selected and is still there stays.
   const reread = useReadAnew((state) => state.changed)
   const made = useMade((state) => state.changed)
   const seen = useRef(`${reread} ${made}`)
@@ -258,28 +263,67 @@ export function LibraryView() {
     seen.current = `${reread} ${made}`
     const number = asking.current
     const { back, gone } = useMade.getState()
-    let many = found?.pictures.length ?? 0
+    const shownNow = found?.pictures ?? []
+    let many = shownNow.length
     let top: number | null = null
+    let kept: Found[] | null = null
+    // The parts of the list whose pictures lost a version: they stay, with another one shown.
+    const parts = new Set<number>()
     if (deleted && back) {
       const was = before.current.pop()
-      if (was) [many, top] = [Math.max(many, was.many), was.top]
-    } else if (deleted) {
-      before.current.push({ top: scroll.current?.scrollTop ?? 0, many })
+      if (was) {
+        const now = new Map(shownNow.map((one) => [one.id, one]))
+        const there = new Set(was.pictures.map((one) => one.id))
+        const first = shownNow.findIndex((one) => there.has(one.id))
+        // Made meanwhile, at the top; then as it was; then what had filled the list up.
+        kept = withMore([...shownNow.slice(0, Math.max(0, first)), ...was.pictures.map((one) => now.get(one.id) ?? one)], shownNow)
+        many = kept.length
+        top = was.top
+      }
+    } else if (deleted && gone.length) {
+      before.current.push({ top: scroll.current?.scrollTop ?? 0, pictures: shownNow })
       const away = new Set(gone)
       setSelected((now) => new Set([...now].filter((id) => !away.has(id))))
-      setFound((now) => (now ? { ...now, pictures: now.pictures.filter((one) => !away.has(one.id)), total: now.total - now.pictures.filter((one) => away.has(one.id)).length } : now))
+      kept = shownNow.filter((one) => !away.has(one.id))
+      kept.forEach((one, at) => (away.has(one.final) || one.made?.some((id) => away.has(id))) && parts.add(Math.floor(at / PART)))
+      const left = kept
+      setFound((now) => (now ? { ...now, pictures: left, total: now.total - (shownNow.length - left.length) } : now))
+      // By its versions a picture is found, or has its place: it may stand elsewhere now, or nowhere.
+      if (parts.size && (filters.more.stage || look.sort === 'edited')) kept = null
     }
-    void (async () => {
+    const all = async () => {
       const fresh: Found[] = []
       let answer: LibraryFound
       do {
-        answer = await api.searchLibrary({ ...query(fresh.length), limit: 200 })
+        answer = await api.searchLibrary({ ...query(fresh.length), limit: PART })
         fresh.push(...answer.pictures)
       } while (fresh.length < many && fresh.length < answer.total && answer.pictures.length > 0)
-      if (number !== asking.current) return
-      setFound({ ...answer, pictures: withMore([], fresh) })
+      return { ...answer, pictures: withMore([], fresh) }
+    }
+    const some = async (stay: Found[]) => {
+      const news = new Map<string, Found>()
+      for (const part of parts) for (const one of (await api.searchLibrary({ ...query(part * PART), limit: PART })).pictures) news.set(one.id, one)
+      const answer = await api.searchLibrary({ ...query(stay.length), limit: Math.min(PART, stay.length ? Math.max(1, many - stay.length) : 60) })
+      const pictures = withMore(stay.map((one) => news.get(one.id) ?? one), answer.pictures)
+      return pictures.length > answer.total ? all() : { ...answer, pictures }
+    }
+    const turn = ++filling.current
+    void (kept ? some(kept) : all()).then((answer) => {
+      if (number !== asking.current || turn !== filling.current) return
+      setFound((now) => {
+        if (!kept || !now) return answer
+        // While this was asked for some came in at the top or further down, and some were marked.
+        const there = new Map(now.pictures.map((one) => [one.id, one]))
+        const had = new Set(kept.map((one) => one.id))
+        const above = now.pictures.slice(0, Math.max(0, now.pictures.findIndex((one) => had.has(one.id))))
+        const pictures = answer.pictures.map((one) => {
+          const { picked, rejected } = there.get(one.id) ?? one
+          return { ...one, picked, rejected }
+        })
+        return { ...answer, pictures: withMore([...above.filter((one) => !had.has(one.id)), ...pictures], now.pictures) }
+      })
       if (top !== null) requestAnimationFrame(() => scroll.current?.scrollTo({ top: top! }))
-    })().catch((error: Error) => useStore.setState({ error: error.message }))
+    }).catch((error: Error) => useStore.setState({ error: error.message }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reread, made])
   useEffect(() => {
@@ -437,7 +481,14 @@ export function LibraryView() {
 
   const ids = inOrder.map(shown)
   const imported = chosen.filter((one) => one.imported).map((one) => one.id)
-  let index = 0
+  const now = useRef({ open: (_id: string) => undefined as void, picked, select })
+  now.current = { open: (id) => useStore.getState().view({ ids, index: Math.max(0, inOrder.findIndex((one) => one.id === id)), beside: null }), picked, select }
+  // The same functions at every drawing, so that a tile whose picture did not change stays.
+  const [tileDo] = useState(() => ({
+    open: (id: string) => now.current.open(id),
+    picked: (id: string) => now.current.picked(id),
+    select: (id: string, range: boolean) => now.current.select(id, range),
+  }))
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex min-h-12 flex-wrap items-center gap-2 border-b border-divider px-4 py-2">
@@ -560,19 +611,18 @@ export function LibraryView() {
                     <span className="text-xs font-normal tabular-nums text-muted-foreground">{group.pictures.length}</span>
                   </h2>
                 )}
-                <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${TILE_WIDTH[look.tiles]}px, 1fr))` }}>
+                <div className="group/list grid gap-2" data-selecting={selected.size > 0 || undefined} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${TILE_WIDTH[look.tiles]}px, 1fr))` }}>
                   {group.pictures.map((picture) => (
                     <FoundTile
                       key={picture.id}
                       picture={picture}
                       large={look.tiles === 'XL'}
-                      caption={captionOf(picture, look.caption, look.group !== 'day')}
-                      ids={ids}
-                      index={index++}
-                      onPicked={picked}
+                      fields={look.caption}
+                      withDay={look.group !== 'day'}
+                      onOpen={tileDo.open}
+                      onPicked={tileDo.picked}
                       selected={selected.has(picture.id)}
-                      selecting={selected.size > 0}
-                      onSelect={(range) => select(picture.id, range)}
+                      onSelect={tileDo.select}
                     />
                   ))}
                 </div>
@@ -702,27 +752,27 @@ function CaptionMenu({ fields, onChange }: { fields: CaptionField[] | null; onCh
   )
 }
 
-/** One picture found: a click opens it large, Ctrl or Shift selects; what can be done with it on resting. */
-function FoundTile({
+/** One picture found: a click opens it large, Ctrl or Shift selects; what can be done with it on resting.
+ * Drawn again only when what it shows changes: with ten thousand loaded, selecting one took seconds. */
+const FoundTile = memo(function FoundTile({
   picture,
-  caption,
+  fields,
+  withDay,
   large,
-  ids,
-  index,
+  onOpen,
   onPicked,
   selected,
-  selecting,
   onSelect,
 }: {
   picture: Found
-  caption: string
+  /** What the line under it says (`captionOf`). */
+  fields: CaptionField[] | null
+  withDay: boolean
   large: boolean
-  ids: string[]
-  index: number
+  onOpen: (id: string) => void
   onPicked: (id: string) => void
   selected: boolean
-  selecting: boolean
-  onSelect: (range: boolean) => void
+  onSelect: (id: string, range: boolean) => void
 }) {
   const { view, mark, openFix, readFiles } = useStore.getState()
   const id = picture.final || picture.id
@@ -738,6 +788,7 @@ function FoundTile({
   }
   const pick = () => void mark(picture.id, { picked: true }).then((done) => done && onPicked(picture.id))
   const made = picture.made ?? []
+  const caption = captionOf(picture, fields, withDay)
   const whole = captionOf(picture, CAPTION_FIELDS.map((field) => field.value))
   return (
     <div className="group relative" data-found={picture.id} onContextMenu={menuOf(picture.id, { picture })}>
@@ -745,11 +796,14 @@ function FoundTile({
         type="button"
         title={`${whole}\n${picture.params.prompt ?? ''}`.trim()}
         aria-label={t('Seed {0}: press to open', seed)}
-        onClick={(event) => (event.ctrlKey || event.metaKey || event.shiftKey ? onSelect(event.shiftKey) : view({ ids, index, beside: null }))}
+        onClick={(event) => (event.ctrlKey || event.metaKey || event.shiftKey ? onSelect(picture.id, event.shiftKey) : onOpen(picture.id))}
         className={cn(
-          'block w-full overflow-hidden rounded-[6px] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-foreground',
+          'block w-full overflow-hidden rounded-[6px] outline-none [contain:strict] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-foreground',
           selected && 'ring-[3px] ring-chosen',
         )}
+        // Its height is known before the picture is there, which so moves nothing outside: with thousands of
+        // tiles each picture that came had all of them laid out again.
+        style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
       >
         <img
           src={api.imageUrl(id, large ? 'full' : 'thumb')}
@@ -759,8 +813,7 @@ function FoundTile({
           onLoad={(event) => arrive(event.currentTarget, id)}
           // Not under the pointer itself: Edge opens its own magnifier on Ctrl over a picture, and
           // that takes the clicks after a Ctrl+click.
-          className={cn('pointer-events-none block w-full transition-opacity duration-instant', picture.rejected && 'opacity-40 saturate-[.3]')}
-          style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
+          className={cn('pointer-events-none block size-full transition-opacity duration-instant', picture.rejected && 'opacity-40 saturate-[.3]')}
         />
       </button>
       <button
@@ -769,11 +822,11 @@ function FoundTile({
         aria-checked={selected}
         aria-label={t('Select')}
         title={t('Select it, to export or delete several at once (also Ctrl+click, Shift+click)')}
-        onClick={(event) => onSelect(event.shiftKey)}
+        onClick={(event) => onSelect(picture.id, event.shiftKey)}
         className={cn(
           'absolute left-1.5 top-1.5 flex size-5 items-center justify-center rounded border outline-none focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring group-hover:opacity-100',
           selected ? 'border-chosen bg-chosen text-chosen-foreground' : 'border-foreground/70 bg-[hsl(var(--canvas)/0.6)]',
-          !selected && !selecting && 'opacity-0',
+          !selected && 'opacity-0 group-data-[selecting]/list:opacity-100',
         )}
       >
         {selected && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
@@ -811,4 +864,4 @@ function FoundTile({
       </div>
     </div>
   )
-}
+})

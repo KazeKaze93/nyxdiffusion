@@ -74,6 +74,12 @@ LEAVING = "leaving"
 SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library.sql")
 SCHEMA_VERSION = 2
 COLUMNS = "id, seq, sheet, created, kind, parent, medium, picked, rejected, station, gone, body, rev"
+# Up to so many changed rows are found by the index of the counter; more of them sooner by going over all in
+# their order. The same rule as in app/server/src/library.rs. `+seq`: the order is no reason to take the index
+# of seq, which SQLite otherwise takes and reads every row.
+FEW = 5000
+FEW_CHANGED = "SELECT id, seq, body FROM records WHERE rev > ? ORDER BY +seq"
+ALL_CHANGED = "SELECT id, seq, body FROM records WHERE rev > ? ORDER BY seq"
 UPSERT = ("INSERT INTO records (%s) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
           "seq=excluded.seq, sheet=excluded.sheet, created=excluded.created, kind=excluded.kind, parent=excluded.parent, "
           "medium=excluded.medium, picked=excluded.picked, rejected=excluded.rejected, station=excluded.station, "
@@ -459,7 +465,8 @@ class Library(object):
         for (picture_id,) in self._db.execute("SELECT id FROM removed WHERE rev > ?", (self._rev,)):
             self._records.pop(picture_id, None)
             self._seq.pop(picture_id, None)
-        for picture_id, seq, body in self._db.execute("SELECT id, seq, body FROM records WHERE rev > ? ORDER BY seq", (self._rev,)):
+        many = self._db.execute("SELECT count(*) FROM (SELECT 1 FROM records WHERE rev > ? LIMIT ?)", (self._rev, FEW + 1)).fetchone()[0]
+        for picture_id, seq, body in self._db.execute(ALL_CHANGED if many > FEW else FEW_CHANGED, (self._rev,)):
             self._last = max(self._last, seq)
             record = self._usable(picture_id, body)
             if record is None:

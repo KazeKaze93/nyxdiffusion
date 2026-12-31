@@ -229,8 +229,9 @@ _WEIGHT = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*::")
 _STYLE_GRID = re.compile(r"^\{sgd?:", re.IGNORECASE)
 DEPTH = 20
 LIST_FILE = ".txt"
-MAX_LIST_FILES = 5000
-MAX_LIST_BYTES = 2 * 1024 * 1024
+MAX_LIST_FILES = 50000
+MAX_LIST_BYTES = 32 * 1024 * 1024
+_read = {}  # type: Dict[str, Tuple[Tuple[int, int], List[str]]]
 
 
 def has_variants(text):
@@ -254,11 +255,15 @@ def lines_of(data):
     return found
 
 
-def read_lists(folder, extra=()):
-    # type: (Optional[str], Sequence[Tuple[str, str]]) -> Dict[str, List[str]]
+def read_lists(folder, extra=(), left_out=None):
+    # type: (Optional[str], Sequence[Tuple[str, str]], Optional[Dict[str, Any]]) -> Dict[str, List[str]]
     """{name: entries} of the .txt lists in `folder` and its folders (named by their path in
     it, "/" between, lower case) and of `extra` (path, name) pairs; a name found twice keeps
-    the first."""
+    the first. A file that did not change is not read again. `left_out` is told what is not read: "large" the
+    names of the lists over MAX_LIST_BYTES, "more" how many files there are past MAX_LIST_FILES."""
+    global _read
+    kept = {}  # type: Dict[str, Tuple[Tuple[int, int], List[str]]]
+    large = []  # type: List[str]
     found = {}  # type: Dict[str, List[str]]
     paths = []  # type: List[Tuple[str, str]]
     if folder and os.path.isdir(folder):
@@ -275,12 +280,23 @@ def read_lists(folder, extra=()):
         if key in found or os.path.islink(path):
             continue
         try:
-            if os.path.getsize(path) > MAX_LIST_BYTES:
+            about = os.stat(path)
+            if about.st_size > MAX_LIST_BYTES:
+                large.append(key)
                 continue
-            with io.open(path, encoding="utf-8-sig", errors="replace") as handle:
-                found[key] = lines_of(handle.read())
+            stamp = (about.st_mtime_ns, about.st_size)
+            known = _read.get(path)
+            if known is None or known[0] != stamp:
+                with io.open(path, encoding="utf-8-sig", errors="replace") as handle:
+                    known = (stamp, lines_of(handle.read()))
+            kept[path] = known
+            found[key] = known[1]
         except (IOError, OSError):
             continue
+    _read = kept
+    if left_out is not None:
+        left_out["large"] = [name for name in large if name not in found]
+        left_out["more"] = max(0, len(paths) - MAX_LIST_FILES)
     return found
 
 

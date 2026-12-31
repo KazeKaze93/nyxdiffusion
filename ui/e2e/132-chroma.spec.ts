@@ -1,16 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, open } from './helpers'
+import { goTo, open, setAlone } from './helpers'
 import { unclear } from './look'
 
 /* Chroma: its LoRAs stand for it and those of FLUX.1, whose blocks they have, do not; the form keeps its own
- * numbers and its set says the memory. The fake engine has no such model: its family, two LoRAs and the set
- * are given here. */
+ * numbers and its set says the memory. The fake engine has no such model: its family and two LoRAs are
+ * given here, the set is the program's own. */
 
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
-
-const GB = 1024 ** 3
-const file = (name: string, size: number, here = false) => ({ name, folder: 'models', size, here, path: '', page: 'https://huggingface.co/a/b' })
 
 async function play(page: Page, family = 'chroma') {
   await page.route('**/nyxdiffusion/options', async (route) => {
@@ -53,10 +50,7 @@ for (const colorScheme of ['dark', 'light'] as const)
         localStorage.setItem('nyxdiffusion.theme', theme)
         localStorage.setItem('nyxdiffusion.language', language)
       }, [colorScheme, locale])
-      const files = [file('t5xxl_fp8_e4m3fn_scaled.safetensors', 4.8 * GB), file('ae.safetensors', 0.3 * GB, true), file('Chroma1-HD-fp8mixed.safetensors', 8.6 * GB)]
-      await page.route('**/nyxdiffusion/kits', (route) => route.fulfill({ json: { kits: [
-        { id: 'chroma', name: 'Chroma1-HD', license: 'Apache-2.0', size: 13.7 * GB, missing: 13.4 * GB, ready: false, memory: 12, files },
-      ] } }))
+      await setAlone(page, 'chroma', 'ae.safetensors')
       await page.route('**/nyxdiffusion/civitai/downloads', (route) => route.fulfill({ json: { jobs: [] } }))
       await page.setViewportSize({ width: 1000, height: 700 })
       await page.goto('/nyxdiffusion/ui')

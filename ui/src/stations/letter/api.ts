@@ -118,7 +118,7 @@ export const api = {
 
   /** The pages saved to open again, newest first. */
   savedPages: () => fetch(`${BASE}/page/saved`).then((response) => unwrap<{ pages: ComicPageEntry[] }>(response)),
-  comicThumbUrl: (page: ComicPageEntry) => `${BASE}/comic/thumb?project=${encodeURIComponent(page.project)}&number=${page.number}&v=${page.mtime}`,
+  comicThumbUrl: (page: ComicPageEntry) => `${BASE}/comic/thumb?project=${encodeURIComponent(page.project)}&number=${page.number}&v=${page.drawn ?? ''}`,
   /** Change the pages of a comic: what moved, old numbers to new, and the number of the page that came. */
   changeComic: (what: 'arrange' | 'duplicate' | 'delete' | 'restore', body: { project: string; order?: number[]; number?: number; seen?: string }) =>
     post<{ number: number | null; moved: [number, number][] }>(`/comic/${what}`, body),

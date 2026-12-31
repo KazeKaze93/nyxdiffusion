@@ -441,6 +441,12 @@ mod tests {
             seen(&String::from_utf8_lossy(&said.stderr)).unwrap()
         }
     }
+    /// The frames of a film as the bundled ffmpeg shows them.
+    fn frames(file: &Path) -> Vec<Vec<u8>> {
+        let size = seen(&String::from_utf8_lossy(&Command::new(ffmpeg()).args(["-hide_banner", "-i"]).arg(file).output().unwrap().stderr)).unwrap().size;
+        let raw = Command::new(ffmpeg()).args(["-v", "error", "-i"]).arg(file).args(["-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).output().unwrap().stdout;
+        raw.chunks((size.0 * size.1 * 3) as usize).map(<[u8]>::to_vec).collect()
+    }
     impl Drop for Folder {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -479,14 +485,19 @@ mod tests {
     #[test]
     fn a_plain_film_is_copied_as_it_is() {
         let folder = Folder::new();
-        let mut args = vec!["-f", "lavfi", "-i", HALVES, "-f", "lavfi", "-i", "sine=duration=1", "-shortest"];
+        // Every frame another: its number and a bar on its way.
+        let mut args = vec!["-f", "lavfi", "-i", "testsrc=s=128x96:r=10:d=1", "-f", "lavfi", "-i", "sine=duration=1", "-shortest"];
         args.extend(H264);
         args.extend(["-c:a", "aac"]);
         let given = folder.made("plain.mkv", &args);
         let (cover, about, short) = folder.take(&given, None).unwrap();
         assert_eq!((cover.width, cover.height, short), (128, 96, None));
         assert_eq!((about["fps"].as_f64(), about["sound"].as_bool()), (Some(10.0), Some(true)));
-        assert!(arguments(&given, &folder.kept(), None, Path::new("o")).join(" ").contains("-c:v copy"));
+        // Not one pixel of any frame is another: written anew they would be.
+        let (before, after) = (frames(&given), frames(&folder.0.join("out.mp4")));
+        assert_eq!((before.len(), after.len()), (10, 10));
+        assert!(before == after, "the pictures were written anew");
+        assert!(before.windows(2).all(|two| two[0] != two[1]));
         // Only its beginning, as Fix's Face asks.
         let (_, about, short) = folder.take(&given, Some(0.5)).unwrap();
         assert_eq!((about["frames"].as_u64(), short), (Some(5), None));
@@ -513,12 +524,27 @@ mod tests {
     #[test]
     fn an_hdr_film_is_brought_to_ordinary_colours() {
         let folder = Folder::new();
-        let given = folder.made("hdr.webm", &["-f", "lavfi", "-i", "color=gray:s=64x64:r=10:d=1", "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv", "-c:v", "libvpx-vp9", "-profile:v", "2", "-b:v", "1M"]);
+        // Seven bars: four greys from dark to light, then red, green and blue.
+        let bars = ["0x303030", "0x606060", "0x909090", "0xC0C0C0", "0xB02020", "0x20B020", "0x2020B0"];
+        let source = bars.iter().enumerate().map(|(at, colour)| format!("color={colour}:s=32x64:r=10:d=1[b{at}];")).collect::<String>()
+            + &(0..bars.len()).map(|at| format!("[b{at}]")).collect::<String>() + "hstack=inputs=7";
+        let given = folder.made("hdr.webm", &["-f", "lavfi", "-i", &source, "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv", "-c:v", "libvpx-vp9", "-profile:v", "2", "-b:v", "1M"]);
         let said = Command::new(ffmpeg()).args(["-hide_banner", "-i"]).arg(&given).output().unwrap();
         assert!(seen(&String::from_utf8_lossy(&said.stderr)).unwrap().hdr);
         let (cover, ..) = folder.take(&given, None).unwrap();
-        let grey = &cover.data[..3];
-        assert!(grey.iter().all(|one| (30..225).contains(one)) && grey.iter().max().unwrap() - grey.iter().min().unwrap() < 12, "{grey:?}");
+        let frames = frames(&folder.0.join("out.mp4"));
+        assert_eq!(frames.len(), 10);
+        for frame in [&cover.data, &frames[0], &frames[9]] {
+            let bar = |at: usize| { let from = (32 * 224 + at * 32 + 16) * 3; [0, 1, 2].map(|part| i32::from(frame[from + part])) };
+            let all: Vec<_> = (0..7).map(bar).collect();
+            for grey in &all[..4] {
+                assert!(grey.iter().all(|one| (5..250).contains(one)) && grey.iter().max().unwrap() - grey.iter().min().unwrap() < 12, "{all:?}");
+            }
+            assert!(all[..4].windows(2).all(|two| two[1][1] - two[0][1] > 15), "each lighter than the one before: {all:?}");
+            for (own, colour) in all[4..].iter().enumerate() {
+                assert!((0..3).filter(|part| *part != own).all(|part| colour[own] - colour[part] > 40), "red, green and blue in their places: {all:?}");
+            }
+        }
         assert!(!folder.kept().hdr);
     }
 

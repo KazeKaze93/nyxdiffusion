@@ -66,7 +66,7 @@ function PageTile({ entry, index, count, open, changed, ordering }: { entry: Com
         className={`${TILE} block bg-cl-raised ${open ? 'border-cl-accent ring-1 ring-cl-accent' : 'border-cl-border hover:border-cl-muted'}`}
         style={{ minWidth: Math.min(96, (72 * size[0]) / size[1]) }}
       >
-        <img src={api.comicThumbUrl(entry)} alt="" draggable={false} className="h-full w-auto" />
+        <img src={api.comicThumbUrl(entry)} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-auto" />
       </button>
       <span className={`mt-0.5 flex items-center justify-center gap-1 text-2xs leading-4 tabular-nums ${open ? 'font-semibold text-cl-text' : 'text-cl-muted'}`}>
         {index + 1}
