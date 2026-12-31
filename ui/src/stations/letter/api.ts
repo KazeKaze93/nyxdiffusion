@@ -146,8 +146,7 @@ export const api = {
   },
   loadPage: (project: string, number: number) => post<OpenedPage>('/page/load', { project, number }),
   /** The spec files of a folder on this machine, and their pages. */
-  specs: (folder: string) =>
-    fetch(`${BASE}/page/specs?folder=${encodeURIComponent(folder)}`).then((response) => unwrap<{ folder: string; specs: SpecEntry[] }>(response)),
+  specs: (folder: string) => post<{ folder: string; specs: SpecEntry[] }>('/page/specs', { folder }),
   importSpec: (path: string, page: string | null) =>
     post<OpenedPage & { page: { project: string; number: number; font?: string } }>('/page/import', { path, page }),
 

@@ -190,9 +190,9 @@ async fn turned_away(request: Request) -> Response {
 }
 
 /// Refuses a request that names another host, or that a page of another origin sends (Origin is
-/// sent by browsers with every cross-origin request and every POST). Images and the like, which
-/// a page may show but never read, carry no Origin and pass. A request with no Host at all comes
-/// from no browser and passes too.
+/// sent by browsers with every cross-origin request and every POST). Images and the like carry no
+/// Origin: what sent those is told by Sec-Fetch-Site (`from_elsewhere`). A request with no Host at
+/// all comes from no browser and passes.
 async fn guard(request: Request, next: axum::middleware::Next) -> Response {
     let headers = request.headers();
     let host = headers.get(header::HOST).and_then(|value| value.to_str().ok());
@@ -210,7 +210,24 @@ async fn guard(request: Request, next: axum::middleware::Next) -> Response {
             return turned_away(request).await;
         }
     }
+    if from_elsewhere(headers, request.uri().path()) {
+        return turned_away(request).await;
+    }
     next.run(request).await
+}
+
+/// Whether another site's page asks, as the browser itself says by Sec-Fetch-Site (a browser too
+/// old for it, or a program, says nothing and passes). Two things may come from elsewhere: the page
+/// itself, opened in a window (the app's start page goes there), and the files of an add-on's
+/// station, whose sandboxed frame is of no site.
+fn from_elsewhere(headers: &axum::http::HeaderMap, path: &str) -> bool {
+    let said = |name: &str| headers.get(name).and_then(|value| value.to_str().ok()).unwrap_or("");
+    if !matches!(said("sec-fetch-site"), "cross-site" | "same-site") {
+        return false;
+    }
+    let opened = said("sec-fetch-mode") == "navigate" && said("sec-fetch-dest") == "document" && (path == "/" || path == format!("{PREFIX}/ui"));
+    let station = path.strip_prefix(PREFIX).and_then(|rest| rest.strip_prefix("/addons/")).and_then(|rest| rest.split_once('/')).is_some_and(|(_, rest)| rest.starts_with("station/"));
+    !opened && !station
 }
 
 /// The port of the worker the rest goes to; 0 while there is none.
@@ -1224,13 +1241,14 @@ async fn letter_page_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec
             return None;
         }
         let path = absolute_text(std::path::Path::new(&asked));
-        let lower = path.to_lowercase();
-        if !LETTER_IMAGE_TYPES.iter().any(|ending| lower.ends_with(ending)) || !std::path::Path::new(&path).is_file() || !images.is_dir() {
-            return None;
-        }
         let root = absolute_text(&images);
         let separator = if cfg!(windows) { "\\" } else { "/" };
+        // Before the disk is asked anything: only looking at a path elsewhere is already too much.
         if !path.starts_with(&format!("{root}{separator}")) {
+            return None;
+        }
+        let lower = path.to_lowercase();
+        if !LETTER_IMAGE_TYPES.iter().any(|ending| lower.ends_with(ending)) || !std::path::Path::new(&path).is_file() || !images.is_dir() {
             return None;
         }
         let Some(opened) = std::fs::read(&path).ok().and_then(|data| pictures::open(&data)) else { return Some(Err(())) };
@@ -6553,6 +6571,49 @@ pub mod tests {
         // Another page, another port of this machine, or a sandboxed frame.
         for origin in ["https://evil.example", "http://127.0.0.1:9999", "null", "http://127.0.0.1:8190.evil.example"] {
             assert_eq!(ask_with(app.clone(), "POST", &[host, ("origin", origin)]).await, StatusCode::FORBIDDEN, "{origin}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// [SAFE-030] What another site's page asks for without an Origin was answered.
+    #[tokio::test]
+    async fn another_sites_page_is_not_answered_whatever_it_asks_with() {
+        let root = scratch("elsewhere");
+        let app = router(config(&root), Worker::default());
+        let asked = async |path: &str, site: &str, mode: &str, dest: &str| {
+            let request = Request::builder().uri(path).header("host", "127.0.0.1:8190").header("sec-fetch-site", site).header("sec-fetch-mode", mode).header("sec-fetch-dest", dest);
+            app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap().status()
+        };
+        for site in ["cross-site", "same-site"] {
+            assert_eq!(asked("/nyxdiffusion/locales", site, "no-cors", "image").await, StatusCode::FORBIDDEN, "{site}");
+            assert_eq!(asked("/nyxdiffusion/locales", site, "navigate", "document").await, StatusCode::FORBIDDEN, "{site}");
+            assert_eq!(asked("/", site, "navigate", "iframe").await, StatusCode::FORBIDDEN, "in a frame of {site}");
+            assert_eq!(asked("/", site, "navigate", "document").await, StatusCode::OK, "the app's start page goes there");
+            assert_eq!(asked("/nyxdiffusion/ui", site, "navigate", "document").await, StatusCode::OK);
+            // Past the guard: there is no such add-on.
+            assert_eq!(asked("/nyxdiffusion/addons/none/station/board/a.js", site, "cors", "script").await, StatusCode::NOT_FOUND);
+            assert_eq!(asked("/nyxdiffusion/addons/none/cover", site, "no-cors", "image").await, StatusCode::FORBIDDEN);
+        }
+        for site in ["same-origin", "none"] {
+            assert_eq!(asked("/nyxdiffusion/locales", site, "cors", "empty").await, StatusCode::OK, "{site}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// [SAFE-031] A path outside the program's folders was looked at before it was refused.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_path_from_outside_is_refused_unseen() {
+        let root = scratch("unseen");
+        let app = router(config(&root), Worker::default());
+        std::fs::create_dir_all(root.join("data").join("images")).unwrap();
+        for road in ["/nyxdiffusion/letter/page/thumb?path=", "/nyxdiffusion/static/"] {
+            // A pipe tells when somebody opens it.
+            let name = format!(r"\\.\pipe\nyxd-{}.png", crate::new_id());
+            let pipe = tokio::net::windows::named_pipe::ServerOptions::new().first_pipe_instance(true).create(&name).unwrap();
+            let (status, _, _) = ask(app.clone(), "GET", &format!("{road}{}", name.replace('\\', "%5C")), "").await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{road}");
+            assert!(tokio::time::timeout(std::time::Duration::from_millis(300), pipe.connect()).await.is_err(), "{road} opened it");
         }
         let _ = std::fs::remove_dir_all(root);
     }
