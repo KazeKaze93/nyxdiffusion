@@ -36,6 +36,7 @@ Things to know, from trying it with `anima-base-v1.0`:
 - The adapter writes its own weights into the loaded model. NyxDiffusion takes them out again after each picture: a picture made without a reference afterwards was the same as before.
 - The adapter is by LuciferTC; its nodes are a part of NyxDiffusion, copied unchanged, see [SOURCES.md](../SOURCES.md).
 - Both parts were made for Anima as it was published, a model of 28 blocks. A model trained further from it can have more (`oneObsession_anima29BV1` has 40): it ignored the control patch, and the adapter turned its picture into a flat color. So a model whose file has another number of blocks is offered no references.
+- LoRAs are another matter. The 40 blocks of a 2.9B model are the 28 in their order with new ones at 2, 5, 8, 11, 14, 17, 21, 24, 27, 30, 33 and 36, each made as a copy of the one before it: compared weight by weight on two such models, the old ones differ from Anima's by 1 to 2 %, the next nearest block by 90 % and more. So a LoRA for 28 blocks gets the numbers its blocks have there (`nyxdiffusion/anima_blocks.py`).
 - Face was tried here too, as a square cut out around the face, and is not offered: it did no better than the whole picture. Both gave the same character in all 24 pictures of 3 drawn ones (CCIP). A photographed person is drawn anew by both: 2 of 24 pictures were over the line of AuraFace with the cut, none with the whole picture.
 
 ## FLUX.2 Klein

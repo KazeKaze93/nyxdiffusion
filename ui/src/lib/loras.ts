@@ -175,7 +175,9 @@ export function basesByFile(options: Options | null, checkpoints: ModelEntry[]):
     const { base } = madeFor(options, name, checkpoints)
     if (base) bases.set(file(name), base)
   }
-  return (name) => bases.get(file(name)) ?? ''
+  // The A1111 family writes a checkpoint into its pictures without the ending of its file.
+  const bare = new Map([...bases].map(([name, base]) => [shortName(name), base]))
+  return (name) => bases.get(file(name)) ?? bare.get(file(name)) ?? ''
 }
 
 /** A family nobody has named, as a filter keeps it. */
@@ -193,6 +195,27 @@ export function familiesOf(models: { name: string; count: number }[], baseOf: (n
     .sort(([a, one], [b, two]) => Number(a === NO_BASE) - Number(b === NO_BASE) || two.count - one.count || a.localeCompare(b))
     .map(([base, { count }]) => ({ value: base, label: base === NO_BASE ? t('not stated') : base, count }))
   return { options, names: (base: string) => found.get(base)?.names ?? [] }
+}
+
+/** The blocks of the Anima models: as it was published (2B), and trained further with more of them (2.9B). */
+const ANIMA = { 28: '2B', 40: '2.9B' } as Record<number, string>
+/** Which Anima the user says a LoRA was made for, as the tag writes it (lora_blocks.py). */
+export const ANIMA_KINDS = Object.values(ANIMA)
+
+/** What a LoRA for Anima 2B does on a 2.9B model, and the like, in one line; '' when there is nothing to say.
+ * `choice`: the user may say which it is for. Its numbers are moved by the engine (anima_blocks.py). */
+export function animaNote(entry: ModelEntry | undefined, options: Options | null, model: string, said?: string): { note: string; choice: boolean } {
+  const blocks = options?.modelDefaults?.[model]?.blocks
+  if (!blocks || entry?.base !== 'Anima' || entry.blocks == null) return { note: '', choice: false }
+  if (blocks === 40 && entry.blocks < 40) {
+    const kind = said && ANIMA_KINDS.includes(said) ? said : ANIMA[entry.blocks]
+    const note =
+      kind === '2B' ? t('Made for Anima 2B: NyxDiffusion puts it on the matching blocks of this 2.9B model.')
+        : kind ? '' : t('Its file does not say whether it was made for Anima 2B or 2.9B, so it is used as one for 2.9B. If pictures come out washed out, choose 2B in its settings.')
+    return { note, choice: true }
+  }
+  const other = entry.blocks !== blocks && ANIMA[entry.blocks]
+  return { note: other ? t('Made for Anima {0}. This model has another number of blocks, so it works only in part.', other) : '', choice: false }
 }
 
 /** What a model makes, by its base; '' when its file does not say. */

@@ -155,7 +155,7 @@ test('[MODEL-014] the family of an SDXL checkpoint says what it is for, and that
   await expect(page.locator('[data-family-why]')).toHaveCount(0)
 })
 
-test('[MODEL-015] Library and Statistics are filtered by the family of the checkpoint', async ({ page, request }) => {
+test('[MODEL-015] [MODEL-229] Library and Statistics are filtered by the family of the checkpoint', async ({ page, request }) => {
   await makeSheet(request, 'a kettle of one family', 2)
   const kettles = (await sheets(request))[0].pictures.map((one) => one.id)
   // A batch of a checkpoint of another family.
@@ -181,13 +181,17 @@ test('[MODEL-015] Library and Statistics are filtered by the family of the check
   const other = { name: 'gone_from_disk.safetensors', count: 3 }
   // The checkpoints with pictures, as the server names them: those of the family are what is asked for.
   const offered: Record<'library' | 'stats', string[]> = { library: [], stats: [] }
+  // [MODEL-229] A picture of A1111 names its checkpoint without the ending: it is of the family too.
+  const plain = (models: { name: string; count: number }[]) => models.some((one) => one.name === 'fake-a') || models.push({ name: 'fake-a', count: 1 })
   const ofFamily = (at: keyof typeof offered) => offered[at].filter((name) => /fake-a/.test(name)).sort()
   await add('**/nyxdiffusion/library/search', (body: any) => {
     if (!body.choices) return
+    plain(body.choices.models)
     offered.library = body.choices.models.map((one: { name: string }) => one.name)
     body.choices.models.push(other)
   })
   await add('**/nyxdiffusion/stats*', (body: any) => {
+    plain(body.all.models)
     offered.stats = body.all.models.map((one: { name: string }) => one.name)
     body.all.models.push(other)
   })

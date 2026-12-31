@@ -7302,6 +7302,10 @@
   "The sample is longer than {0} seconds, so the words said in it are not used: the voice is taken by the sound alone. With a shorter sample it comes out closer.": "Образец длиннее {0} с, поэтому слова из него не используются: голос берётся только по звуку. С образцом покороче выйдет ближе.",
   "The text is too long: shorten it.": "Текст слишком длинный: сократите его.",
   "upscaling": "увеличение",
-  "Write the text to be said.": "Напишите текст, который нужно произнести."
+  "Write the text to be said.": "Напишите текст, который нужно произнести.",
+  "Made for Anima 2B: NyxDiffusion puts it on the matching blocks of this 2.9B model.": "Сделана для Anima 2B: NyxDiffusion ставит её на те же блоки этой модели 2.9B.",
+  "Its file does not say whether it was made for Anima 2B or 2.9B, so it is used as one for 2.9B. If pictures come out washed out, choose 2B in its settings.": "В файле не сказано, для Anima 2B она или для 2.9B, поэтому работает как для 2.9B. Если картинки выходят блёклыми, выберите 2B в её настройках.",
+  "Made for Anima {0}. This model has another number of blocks, so it works only in part.": "Сделана для Anima {0}. В этой модели другое число блоков, поэтому она работает лишь частично.",
+  "Made for": "Для какой модели"
  }
 }
