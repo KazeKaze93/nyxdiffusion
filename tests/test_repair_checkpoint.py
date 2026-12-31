@@ -20,6 +20,36 @@ OWN = {"prompt": "a hill <lora:example_style:0.8>", "negative": "lowres", "model
        "scheduler": "karras", "vae": "old.vae", "clipSkip": 2, "seed": 5}
 
 
+class PaintedPlaceTest(unittest.TestCase):
+    def passes(self, **job):
+        """What reaches the model from Anatomy for a hand painted over: prompt, negative, strength and picture of each pass."""
+        import numpy as np
+
+        from nyxdiffusion.tools.anatomy import job as anatomy
+
+        seen = []
+
+        def inpaint(image, area, prompt, negative, strength, *rest, **more):
+            seen.append((prompt, negative, round(float(strength), 2), np.array_equal(image, picture)))
+            return image
+
+        picture = np.random.default_rng(1).integers(0, 255, (256, 256, 3), dtype=np.uint8)
+        build = anatomy.build(picture, dict({"mask": STROKE}, **job))
+        model = {"prompt": "an open hand", "negative": "lowres", "background": "a wall", "seed": 1, "count": 1}
+        anatomy.run(picture, build, inpaint, **model)
+        return seen
+
+    def test_a_painted_hand_is_mended_by_the_words(self):
+        """[FIX-067] A place painted over and nothing placed on it: the prompt reaches the model, the picture is not
+        wiped first, and nothing against hands is put into the negative. Erasing is asked for by name."""
+        self.assertEqual(self.passes(paint="mend"), [("an open hand", "lowres", 0.75, True)])
+        (prompt, negative, _, kept), = self.passes(paint="erase")
+        self.assertNotIn("an open hand", prompt)
+        self.assertIn("a wall", prompt)
+        self.assertIn("hand", negative)
+        self.assertFalse(kept, "what was there is taken away first")
+
+
 class RepairCheckpointTest(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()
