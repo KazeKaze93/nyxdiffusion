@@ -42,6 +42,8 @@ struct PageState {
     unkept: bool,
     /// The ids of the jobs that wait, run or are paused.
     jobs: Vec<String>,
+    /// The files being made of a film to be saved, by the app's server and not the engine.
+    films: Vec<String>,
 }
 
 /// What is at work now, and is cut when the app or its engine stops.
@@ -52,14 +54,15 @@ struct AtWork {
     unkept: bool,
     /// The ids of the files on their way (the app's server fetches them, not the engine).
     downloads: Vec<String>,
-    /// The ids of the exports (they are the app's server's too).
+    /// The ids of the exports, films being saved among them (they are the app's server's too).
     exports: Vec<String>,
 }
 
 impl AtWork {
     /// The page's part counts while there is a page: without the engine it is gone already.
-    fn of(phase: Phase, page: PageState, downloads: Vec<String>, exports: Vec<String>) -> AtWork {
+    fn of(phase: Phase, page: PageState, downloads: Vec<String>, mut exports: Vec<String>) -> AtWork {
         let page = if phase == Phase::Ready { page } else { PageState::default() };
+        exports.extend(page.films);
         AtWork { jobs: page.jobs, unkept: page.unkept, downloads, exports }
     }
 
@@ -630,13 +633,13 @@ fn report_fits(body: String) -> bool {
 /// From the engine's page: the jobs at work, whether a tool holds work not kept, and whether the
 /// page stands drawn, which the check of a finished build reads in the log (app/scripts/smoke.mjs).
 #[tauri::command]
-fn page_state(state: tauri::State<AppState>, unkept: bool, jobs: Vec<String>, drawn: Option<bool>) {
+fn page_state(state: tauri::State<AppState>, unkept: bool, jobs: Vec<String>, films: Option<Vec<String>>, drawn: Option<bool>) {
     let drawn = drawn.unwrap_or(false);
     if state.drawn.swap(drawn, Ordering::Relaxed) != drawn {
         state.places.note(if drawn { "page: drawn" } else { "page: blank" });
     }
     let busy = !jobs.is_empty();
-    let before = std::mem::replace(&mut *state.page.lock().unwrap(), PageState { unkept, jobs });
+    let before = std::mem::replace(&mut *state.page.lock().unwrap(), PageState { unkept, jobs, films: films.unwrap_or_default() });
     if (unkept, busy) != (before.unkept, !before.jobs.is_empty()) {
         state.places.note(&format!("page: busy {busy}, unkept {unkept}"));
     }
@@ -1180,7 +1183,9 @@ mod tests {
 
     #[test]
     fn shell_009_what_stopping_the_engine_loses_is_asked_about() {
-        let of = |phase, busy: bool, unkept| AtWork::of(phase, PageState { jobs: busy.then(|| "a".to_string()).into_iter().collect(), unkept }, Vec::new(), Vec::new()).losses();
+        let of = |phase, busy: bool, unkept| AtWork::of(phase, PageState { jobs: busy.then(|| "a".to_string()).into_iter().collect(), unkept, ..PageState::default() }, Vec::new(), Vec::new()).losses();
+        // [SAFE-048] A GIF or a WebM being made of a film was cut without a question.
+        assert_eq!(AtWork::of(Phase::Ready, PageState { films: vec!["gif".into()], ..PageState::default() }, Vec::new(), Vec::new()).losses(), [Loss::Export]);
         assert_eq!(of(Phase::Ready, false, false), []);
         assert_eq!(of(Phase::Ready, true, true), [Loss::Job, Loss::Work]);
         assert_eq!(of(Phase::Ready, false, true), [Loss::Work]);

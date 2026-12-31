@@ -23,12 +23,19 @@ async function added(page: Page, seconds: number) {
 }
 
 test('[VIDEO-193] a long video saved as a WebM says how far it is, goes on at another station, and Cancel ends it', async ({ page }) => {
+  // [SAFE-048] The app's window is told of it, and asks before it is closed.
+  await page.addInitScript(() => {
+    const told: unknown[] = []
+    Object.assign(globalThis, { __told: told, __TAURI__: { core: { invoke: async (command: string, args: unknown) => void (command === 'page_state' && told.push(args)) } } })
+  })
+  const films = () => page.evaluate(() => (globalThis as unknown as { __told: { films: string[] }[] }).__told.at(-1)?.films.length)
   const panel = await added(page, 90)
   let downloads = 0
   page.on('download', () => { downloads += 1 })
   await panel.getByRole('link', { name: 'Save as WebM' }).click()
   const row = page.getByRole('list', { name: 'Files being made' }).getByRole('listitem')
   await expect(row).toContainText(/long 90\.webm[1-9]\d*%/)
+  expect(await films()).toBe(1)
   // A second press starts nothing more.
   await panel.getByRole('link', { name: 'Save as WebM' }).click()
   await expect(row).toHaveCount(1)
@@ -39,6 +46,7 @@ test('[VIDEO-193] a long video saved as a WebM says how far it is, goes on at an
   await row.getByRole('button', { name: 'Cancel: long 90.webm' }).click()
   await answered
   await expect(row).toHaveCount(0)
+  expect(await films()).toBe(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(downloads).toBe(0)
 })
