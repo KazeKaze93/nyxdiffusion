@@ -39,7 +39,13 @@ export function MenuItem({ icon, children, onClick, disabled, danger, title }: {
 
 /** A saved page: a click opens it, a drag moves it, its menu does the rest. */
 function PageTile({ entry, index, count, open, changed, ordering }: { entry: ComicPageEntry; index: number; count: number; open: boolean; changed: boolean; ordering: Ordering }) {
-  const [menu, setMenu] = useState(false)
+  const [menu, setOpen] = useState(false)
+  // The page the menu was opened on: the strip may be read anew under it, and another page have the number.
+  const seen = useRef(entry.stands)
+  const setMenu = (open: boolean) => {
+    if (open) seen.current = entry.stands
+    setOpen(open)
+  }
   const size = useStore((state) => state.page.size)
   const { openComicPage, duplicatePage, movePage, deletePage } = useStore.getState()
   const act = (work: () => void) => () => {
@@ -91,7 +97,7 @@ function PageTile({ entry, index, count, open, changed, ordering }: { entry: Com
               {t('Move left')}</MenuItem>
             <MenuItem icon={<ArrowRight className="size-3.5" aria-hidden />} disabled={index === count - 1} onClick={act(() => void movePage(entry.number, index + 1))}>
               {t('Move right')}</MenuItem>
-            <MenuItem danger icon={<Trash2 className="size-3.5" aria-hidden />} onClick={act(() => void deletePage(entry.number))}>
+            <MenuItem danger icon={<Trash2 className="size-3.5" aria-hidden />} onClick={act(() => void deletePage(entry.number, seen.current))}>
               {t('Delete')}</MenuItem>
           </Popover.Content>
         </Popover.Portal>
