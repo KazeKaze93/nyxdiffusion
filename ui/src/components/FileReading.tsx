@@ -295,7 +295,7 @@ export function FileReading() {
           className="fixed left-1/2 top-1/2 z-50 flex h-[760px] max-h-[calc(100vh-48px)] w-[1040px] max-w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border bg-card shadow-lg outline-none"
         >
           <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
-            <Dialog.Title className="shrink-0 text-md font-bold">{t('What this file says')}</Dialog.Title>
+            <Dialog.Title className="shrink-0 text-md font-bold">{t('File details')}</Dialog.Title>
             <span className="min-w-0 truncate text-xs text-muted-foreground">{file.name}</span>
             <span className="flex-1" />
             {total > 1 && (
@@ -372,11 +372,11 @@ export function FileReading() {
               {t('Use as a reference')}</Button>
             {options?.tagger && (
               <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void putTags(file, t('Added its tags to the prompt.'))}>
-                {t('Take its tags')}</Button>
+                {t('Add its tags to the prompt')}</Button>
             )}
             {!!options?.captioners?.length && (
               <Button variant="outline" size="sm" disabled={typeof read === 'string'} onClick={() => void putDescription(file)}>
-                {t('Take its description')}</Button>
+                {t('Add its description to the prompt')}</Button>
             )}
           </div>
         </Dialog.Content>

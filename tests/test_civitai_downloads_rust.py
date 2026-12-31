@@ -606,7 +606,7 @@ class DownloadsTest(CivitaiRig):
         self.assertGreater(time.time() - began, 13, "three pauses: 1, 3 and 10 s")
         self.assertEqual(jobs[0]["state"], "failed")
         self.assertTrue(jobs[0]["error"].startswith("Civitai cannot be reached: "), jobs[0]["error"])
-        self.assertTrue(jobs[0]["error"].endswith(" What came is kept: asking for it again goes on from there."), jobs[0]["error"])
+        self.assertTrue(jobs[0]["error"].endswith(" The downloaded part is kept: try again to resume."), jobs[0]["error"])
         self.assertEqual(asked, [None] + ["bytes=5000-"] * 3)
         self.assertEqual(files, {self.PART: CONTENT[:5000]})
         # Asked again, as after a restart: from the kept part on.
@@ -684,7 +684,7 @@ class DownloadsTest(CivitaiRig):
             self.script(12, file_answer=self.refusing(asked, 4, status))
             jobs, files = self.alone([{"version": 12}])
             self.assertEqual((jobs[0]["state"], asked), ("failed", ["bytes=7000-"] * 4))
-            self.assertTrue(jobs[0]["error"].endswith(" What came is kept: asking for it again goes on from there."), jobs[0]["error"])
+            self.assertTrue(jobs[0]["error"].endswith(" The downloaded part is kept: try again to resume."), jobs[0]["error"])
             self.assertEqual(files, {self.PART: CONTENT[:7000]})
         # It answers again: the rest alone is asked for.
         jobs, files = self.alone([{"version": 12}])
@@ -786,7 +786,7 @@ class DownloadsTest(CivitaiRig):
             handle.seek(7000)
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, len(CONTENT))
         self.assertEqual(job()["state"], "failed")
-        self.assertRegex(job()["error"], r"^The file could not be written: .+ What came is kept: asking for it again goes on from there\.$")
+        self.assertRegex(job()["error"], r"^The file could not be written: .+ The downloaded part is kept: try again to resume\.$")
         self.assertEqual(self.files(), {self.PART: CONTENT[:7000]})
         # One that cannot be read for a moment is not lost either.
         with open(os.path.join(self.root, self.PART), "r+b") as handle:
@@ -795,7 +795,7 @@ class DownloadsTest(CivitaiRig):
             handle.seek(0)
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 100)
         self.assertEqual(jobs[0]["state"], "failed")
-        self.assertIn("What came is kept", jobs[0]["error"])
+        self.assertIn("The downloaded part is kept", jobs[0]["error"])
         asked[:] = []
         self.script(12, file_answer=self.store(asked))
         jobs, files = self.alone([{"version": 12}])

@@ -88,7 +88,7 @@ export function ConnectionSection() {
         <p className="text-sm [overflow-wrap:anywhere]">
           {system.address
             ? system.from === 'windows' ? t('Set in Windows: {0}', system.address) : t('Set in the environment variables: {0}', system.address)
-            : system.script ? t('Windows finds its proxy by a setup script, which is not read here. If downloads fail, write the address under “Own address”.') : t('The system has no proxy set: downloads go straight.')}
+            : system.script ? t('Windows gets its proxy from a setup script (PAC), which NyxDiffusion does not read. If downloads fail, enter the address under “Own address”.') : t('The system has no proxy set: downloads go straight.')}
         </p>
       )}
       {mode === 'own' && (
@@ -107,7 +107,7 @@ export function ConnectionSection() {
               {(id) => <input id={id} className={FIELD} value={name} maxLength={255} spellCheck={false} autoComplete="off" onChange={(event) => setName(event.target.value)} />}
             </Labeled>
             <Labeled label={t('Password')}>
-              {(id) => <input id={id} type="password" className={FIELD} value={password ?? ''} maxLength={255} autoComplete="new-password" placeholder={kept.password ? t('A password is kept') : ''} onChange={(event) => setPassword(event.target.value)} />}
+              {(id) => <input id={id} type="password" className={FIELD} value={password ?? ''} maxLength={255} autoComplete="new-password" placeholder={kept.password ? t('Password saved') : ''} onChange={(event) => setPassword(event.target.value)} />}
             </Labeled>
           </div>
           <p className="text-xs leading-snug text-muted-foreground">

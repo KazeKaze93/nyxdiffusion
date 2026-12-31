@@ -526,9 +526,9 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                       <input type="color" aria-label={t('Colour')} value={mark.colour} onChange={(event) => changeMark({ colour: event.target.value })} className="h-8 w-10 shrink-0 cursor-pointer rounded-md border border-input bg-transparent" />
                     </div>
                     {lacking[mark.font] ? (
-                      <p role="alert" className="text-xs text-destructive">{t('{0} has no letters for “{1}”: they are drawn as empty boxes.', mark.font, lacking[mark.font])}</p>
+                      <p role="alert" className="text-xs text-destructive">{t('{0} has no characters for “{1}”. They will appear as empty boxes.', mark.font, lacking[mark.font])}</p>
                     ) : instead && instead.now === mark.font && markText ? (
-                      <p role="status" className="text-xs text-muted-foreground">{t('{0} has no letters for “{1}”: {2} is taken.', instead.was, instead.letters, instead.now)}</p>
+                      <p role="status" className="text-xs text-muted-foreground">{t('{0} has no characters for “{1}”. {2} is used instead.', instead.was, instead.letters, instead.now)}</p>
                     ) : null}
                     <Field label={t('Edge')}>
                       <ToggleGroup

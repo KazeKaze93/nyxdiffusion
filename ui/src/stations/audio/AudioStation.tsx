@@ -387,13 +387,13 @@ export function AudioStation() {
         ) : (
           <>
         <Field
-          label={family.lyrics ? t('Music style') : family.speaks.length ? t('What it sounds like, in English or Chinese') : t('What it sounds like')}
+          label={family.lyrics ? t('Music style') : family.speaks.length ? t('Describe the sound, in English or Chinese') : t('Describe the sound')}
           hint={!family.lyrics ? t('The sound, where it is, what makes it.')
             : family.tune ? t('The kind of music, the instruments, the voice and the mood.')
             : t('The kind of music, the instruments, the voice and the mood; the tempo, key and language too.')}
         >
           <Textarea
-            aria-label={family.lyrics ? t('Music style') : t('What it sounds like')}
+            aria-label={family.lyrics ? t('Music style') : t('Describe the sound')}
             value={form.prompt}
             onChange={(event) => setForm({ prompt: event.target.value })}
             rows={4}

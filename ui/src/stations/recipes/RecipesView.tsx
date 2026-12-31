@@ -224,13 +224,13 @@ function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boo
                   type="button"
                   role="menuitem"
                   className={MENU_ROW}
-                  title={t('The recipe as a file to hand to someone else')}
+                  title={t('Save the recipe as a file to share')}
                   onClick={() => {
                     setMenu(false)
                     setHanding(true)
                   }}
                 >
-                  {t('Hand over…')}</button>
+                  {t('Export recipe…')}</button>
                 {!recipe.addon && (
                   <>
                     <button

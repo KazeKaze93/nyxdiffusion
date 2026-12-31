@@ -34,7 +34,7 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
   const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.locator('video')).toHaveAttribute('src', /\/library\/[0-9a-f]+\/video$/)
   const askedMake = page.waitForResponse((answer) => /\/nyxdiffusion\/video/.test(answer.url()) && answer.request().method() === 'POST')
-  await player.getByRole('button', { name: 'Make in full', exact: true }).click()
+  await player.getByRole('button', { name: 'Regenerate with all steps', exact: true }).click()
   await askedMake
   await expect(player).toBeVisible() // the panel stays
   await settled(request)
@@ -223,7 +223,7 @@ test('[VIDEO-047] only a film made with fewer steps can be made in full', async 
     await goTo(page, 'Video')
     await films(page).first().click()
     await expect(page.getByRole('complementary', { name: 'Chosen video' }).getByRole('button', { name: 'Send this frame to Fix' })).toBeVisible()
-    const count = await page.getByRole('button', { name: 'Make in full', exact: true }).count()
+    const count = await page.getByRole('button', { name: 'Regenerate with all steps', exact: true }).count()
     await page.unroute('**/nyxdiffusion/videos')
     return count
   }

@@ -120,12 +120,12 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
           <ul className="flex flex-col gap-1 rounded-md bg-secondary px-2 py-1.5 text-xs">
             {asked.folders.map((folder) => <li key={folder} className="[overflow-wrap:anywhere]">{folder}</li>)}
           </ul>
-          <p className="text-warning">{t('Some of it lies outside the folder of NyxDiffusion: other programs may be using the same files and will lose them too.')}</p>
+          <p className="text-warning">{t('Some files are outside the NyxDiffusion folder. Deleting them also removes them from any other program that uses them.')}</p>
         </>
       )}
       {asked.forever.length > 0 ? (
         <>
-          <p>{t('The Recycle Bin does not take {0|this file|these files} here. What is deleted now cannot be brought back.', asked.forever.length)}</p>
+          <p>{t('{0|This file|These files} cannot go to the Recycle Bin. What is deleted now cannot be brought back.', asked.forever.length)}</p>
           <ul className="scroll-thin flex max-h-40 flex-col gap-1 overflow-y-auto rounded-md bg-secondary px-2 py-1.5 text-xs">
             {asked.forever.map((file) => <li key={file} className="[overflow-wrap:anywhere]">{file}</li>)}
           </ul>

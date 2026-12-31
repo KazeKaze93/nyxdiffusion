@@ -33,7 +33,7 @@ for (const theme of ['dark', 'light']) {
     await page.getByRole('tab', { name: /^Updates/ }).click()
     await page.setViewportSize(small)
     await clear(page, 'not checked yet')
-    await page.getByRole('button', { name: 'Look for newer versions' }).click()
+    await page.getByRole('button', { name: 'Check for newer versions' }).click()
     await expect(page.getByRole('list', { name: 'Your models with a newer version' }).getByRole('listitem')).toHaveCount(3)
     await clear(page, 'the tiles')
     await page.getByRole('button', { name: 'Choose' }).nth(1).click()

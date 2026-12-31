@@ -325,8 +325,8 @@ export const useStore = create<State>((set, get) => {
       loading: false,
       status: {
         text: history
-          ? t('The engine had let go of the picture: it is opened again from the tray with the lines on it. What was used as the image is gone.')
-          : t('The engine had let go of the picture: it is opened again, with the lines on it.'),
+          ? t('The engine no longer had this picture, so it was reopened from the tray with your text lines. The result you were using as the image is lost.')
+          : t('The engine no longer had this picture, so it was reopened with your text lines.'),
         tone: 'warning',
       },
     }))

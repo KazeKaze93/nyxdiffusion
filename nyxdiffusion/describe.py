@@ -69,8 +69,8 @@ FIELDS = {
                   "Low changes small things (hands, folds); high makes a new picture of the same idea."),
     "count": ("How many pictures one press of Generate makes.", ""),
     "batch": ("How many pictures the model makes together in one pass. Each is the picture its seed gives alone.",
-              "Quicker where the card has memory to spare, often by a tenth to a quarter, not by as many times; "
-              "a pass that does not fit is made again with half as many."),
+              "With VRAM to spare it is usually 10 to 25% faster, not several times. "
+              "A batch that does not fit is tried again at half the size."),
     "early": ("Each picture is first shown halfway through generation. They are then completed in the "
               "background, picked ones first. Each picture is completed before Hires fix or fixing.",
               "The pictures show in about half the time, and the finished ones are the same as without it, "

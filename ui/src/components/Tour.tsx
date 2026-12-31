@@ -125,38 +125,38 @@ function Hint({ step, inline }: { step: Step; inline: boolean }) {
       text = t('Meanwhile you can look around. The next hint comes here once the model is ready.')
     } else if (inline) {
       title = t('Choose one model')
-      text = t('Compare the pictures and the sizes and download the one you like. Any of them will do, and more can be added later.')
+      text = t('Compare the samples and download sizes, then download one. Any of them will do; you can add more later.')
     } else {
       title = t('Open the models')
-      text = t('Press “{0}”. There are {1} to start with.', t('Choose a model'), STARTERS.length)
+      text = t('Press “{0}” to see {1} models to start with.', t('Choose a model'), STARTERS.length)
     }
   } else if (step === 'ready') {
     title = t('The model is ready')
-    text = model ? t('{0} makes the pictures now. It can be changed here at any time.', shortName(model)) : t('Choose it here: it makes the pictures.')
+    text = model ? t('{0} is selected. You can change the model here at any time.', shortName(model)) : t('Choose a model here to generate pictures.')
     next = { label: t('To the prompt'), run: toPrompt, off: !model }
   } else if (step === 'prompt') {
     title = t('Describe the picture')
-    text = !example ? t('Change the words as you like, then go on.') : t('Type your own words in the prompt, or press the example to put it in.')
+    text = !example ? t('Change the words as you like, then go on.') : t('Write your own prompt, or press the example to insert it.')
     next = { label: t('Next step'), run: toGenerate, off: !words }
   } else if (step === 'generate') {
     title = t('Generate the picture')
-    text = t('The settings suit the model already. Press “{0}”.', t('Generate {0}', '').trim())
+    text = t('The settings are ready for this model. Press “{0}”.', t('Generate {0}', '').trim())
     if (there) next = { label: t('Next step'), run: toSave }
   } else if (step === 'making') {
     target = `[data-sheet="${tour.sheet}"] [data-tour-live]`
     title = t('The picture is being made')
-    text = t('It appears here. The first one takes longer: the model is loaded.')
+    text = t('Your picture will appear here. The first one takes longer because the model has to load.')
   } else if (step === 'save') {
     target = `${tile} [data-tour-save]`
     around = tile
     title = t('Save the picture')
-    text = tour.failed ? t('The file was not saved. Is there room on the disk? Press “{0}” on the picture again.', t('Download')) : t('Press “{0}” on the picture.', t('Download'))
+    text = tour.failed ? t('The file was not saved. Check the free disk space, then press “{0}” on the picture again.', t('Download')) : t('Press “{0}” on the picture.', t('Download'))
   } else {
     target = tile
     title = tour.file ? t('The file is saved') : t('Look in your browser’s downloads')
     text = tour.file
       ? t('{0} is in {1}. The picture is in Library too.', tour.file.name, tour.file.usual ? t('Downloads folder') : tour.file.folder)
-      : t('The browser was given the file and says itself whether it was saved. The picture is in Library too.')
+      : t('Check your browser’s downloads to see whether it was saved. The picture is also in Library.')
   }
   const at = useBeside(target, around, box, inline, `${title}${text}${!!example}`)
   const file = tour.file
@@ -176,7 +176,7 @@ function Hint({ step, inline }: { step: Step; inline: boolean }) {
         {step !== 'end' && <span className="tabular-nums text-muted-foreground">{t('{0} of {1}', place, of)}</span>}
         {step !== 'end' && (
           <Button variant="ghost" size="sm" className="-mr-1 ml-auto h-6 px-1.5" onClick={endTour}>
-            <X className="!size-3.5" aria-hidden /> {t('Exit')}
+            <X className="!size-3.5" aria-hidden /> {t('End tour')}
           </Button>
         )}
       </div>
@@ -234,7 +234,7 @@ export function TourOffer({ quiet, className }: { quiet?: boolean; className?: s
     )
   return (
     <section aria-label={t('First picture')} className={cn('w-full max-w-[420px] rounded-lg border bg-card p-4 text-left', className)}>
-      <h3 className="text-sm font-semibold">{t('Make the first picture together?')}</h3>
+      <h3 className="text-sm font-semibold">{t('Make your first picture?')}</h3>
       <p className="mt-1 text-sm text-muted-foreground">{t('The model is here already. Hints show how to make a picture and save it; they can be left at any time.')}</p>
       <div className="mt-3 flex justify-between gap-2">
         <Button variant="ghost" className="-ml-3" onClick={endTour}>{t('Skip')}</Button>

@@ -172,7 +172,7 @@ function Lines() {
                       <Eraser className="size-3" /> {' '}{t('Erase only')}</Button>
                   </Tooltip>
                   {item.recipe.shape && (
-                    <Tooltip content={t('Put the place for the new text back where the letters gave it')}>
+                    <Tooltip content={t('Restore the original text area')}>
                       <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => void resetShape(item.key)}>
                         <RotateCcw className="size-3" /> {' '}{t('Reset shape')}</Button>
                     </Tooltip>

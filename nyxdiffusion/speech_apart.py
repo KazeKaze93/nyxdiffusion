@@ -116,7 +116,7 @@ class Speaker(object):
                 continue
             if line is None:
                 self.close()
-                raise RuntimeError("The speech engine ended by itself, perhaps for want of memory. See the engine's log for details.")
+                raise RuntimeError("The speech engine stopped unexpectedly, perhaps out of memory. See the engine's log for details.")
             answer = json.loads(line.decode("utf-8"))
             if answer.get("error"):
                 raise RuntimeError(answer["error"])

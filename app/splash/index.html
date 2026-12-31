@@ -67,7 +67,7 @@
               <p data-t>From ComfyUI it copies the ControlNet preprocessors' models, the text tool's models, the list of its other model folders, and the Style Grid's packs and pictures. From A1111, Forge or reForge it copies the Style Grid's packs and pictures. Nothing there is changed, and every choice here can be changed later from the tray icon, under Settings.</p>
             </details>
 
-            <label class="choice check" id="processor-field" hidden><input type="checkbox" id="processor" /> <span data-t>Run on the processor, without the graphics card</span></label>
+            <label class="choice check" id="processor-field" hidden><input type="checkbox" id="processor" /> <span data-t>Use the CPU only, without the graphics card</span></label>
 
             <dl class="facts">
               <div><dt data-t>Download</dt><dd id="download-size"></dd></div>
@@ -126,7 +126,7 @@
         <!-- The packages did not come from the web: the proxy of Settings › Connection (proxy.json),
              which cannot be opened before the first install is done. "Start again" keeps it. -->
         <form id="proxy" hidden>
-          <p class="hint" data-t>If this computer goes to the web through a proxy, set it here: it is then used for every download. Later it is in Settings › Connection.</p>
+          <p class="hint" data-t>If this computer needs a proxy to reach the web, set it here. You can change it later in Settings › Connection.</p>
           <span class="label" id="proxy-label" data-t>Proxy</span>
           <div class="row" role="radiogroup" aria-labelledby="proxy-label">
             <label class="choice"><input type="radio" name="proxy-mode" value="system" /><span data-t>From the system</span></label>

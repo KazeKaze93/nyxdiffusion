@@ -203,6 +203,6 @@ test('[GEN-071] a model that reads the reference itself has no weight, and the w
   await page.reload()
   await goTo(page, 'Generate')
   await page.getByRole('button', { name: /^Reference images/ }).click()
-  await expect(page.getByText(/^This model cannot follow reference images/)).toBeVisible()
+  await expect(page.getByText(/^This model cannot use reference images/)).toBeVisible()
   expect(one).toBeTruthy()
 })

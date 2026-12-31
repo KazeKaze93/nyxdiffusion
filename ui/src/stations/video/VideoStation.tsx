@@ -472,7 +472,7 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
       {!film.finished && (film.params.fast || film.params.sampling) && !film.params.motion && !film.params.edit && !film.params.warp_loop && (
         <Button size="sm" variant="outline" className="w-full" onClick={() => onFinish(film.id)}
           title={t('Made again with the same seed and the full steps of the model, without the fast LoRA or EasyCache')}>
-          {t('Make in full')}
+          {t('Regenerate with all steps')}
         </Button>
       )}
       <div className="flex flex-col border-t pt-2">
@@ -484,7 +484,7 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
         {onCarry && (
           <button type="button" className={ROW} onClick={() => onCarry(showing)}
             title={t('A new video starting from this one\'s last frame, so the two play continuously')}>
-            <ArrowRight aria-hidden />{t('Carry on from its end')}
+            <ArrowRight aria-hidden />{t('Continue from the last frame')}
           </button>
         )}
         {chain > 1 && (
@@ -1251,7 +1251,7 @@ export function VideoStation() {
               items={[{ value: 'draft', label: t('Draft') }, { value: 'full', label: t('Full') }]} />
           )}
           <p className="text-2xs leading-snug text-muted-foreground" title={fast ? family.fast : undefined}>
-            {fast ? t('{0} steps with a fast LoRA. Make in full later repeats the video you like with all {1}.', steps, family.defaults.steps) : t('{0} steps.', steps)}
+            {fast ? t('{0} steps with a fast LoRA. “Regenerate with all steps” later repeats the video you like with all {1}.', steps, family.defaults.steps) : t('{0} steps.', steps)}
             {like?.params.took ? ` ${t('The last one like this took {0}.', roughly(like.params.took))}` : ''}
           </p>
         </div>

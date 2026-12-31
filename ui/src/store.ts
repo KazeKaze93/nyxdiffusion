@@ -1008,7 +1008,7 @@ function newerViewed(viewing: Viewing | null, before: Sheet[], now: Sheet[]): Vi
 }
 
 /** What is said of samplers and schedules a file names and the program does not have. */
-const notKnown = (names: Set<string>) => (names.size ? ` ${t('Sampler or schedule not available here, kept as written: {0}.', [...names].join(', '))}` : '')
+const notKnown = (names: Set<string>) => (names.size ? ` ${t('Sampler or schedule type not available here. Its name is kept as written: {0}.', [...names].join(', '))}` : '')
 
 export const useStore = create<State>((write, get, store) => {
   /** The trigger words of a LoRA, by its name, from the index as far as it is read. */
@@ -1682,8 +1682,8 @@ ${one.name}`, one])) } }))
       // One taken off that only its pin held in Results leaves them, and its drafts are no longer safe: said, with a way back.
       if (!before || get().sheets.some((sheet) => sheet.id === before)) return
       const notice = get().keep
-        ? t('The batch is unpinned and leaves Results, it is in Library. Its unpicked drafts can be deleted at the next generation.')
-        : t('The batch is unpinned and leaves Results, it is in Library.')
+        ? t('Batch unpinned. It has left Results but is still in Library. The next batch may delete its unpicked drafts.')
+        : t('Batch unpinned. It has left Results but is still in Library.')
       const run = () => {
         set({ notice: '', noticeUndo: null })
         void pinTo(before)
@@ -1698,7 +1698,7 @@ ${one.name}`, one])) } }))
       const gone = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id) && id !== pinned)
       // Those of batches deleted since are let go.
       keepCleared(gone)
-      const notice = t('Results cleared. The files are kept, and picked pictures stay in the tray.')
+      const notice = t('Results cleared. No files were deleted, and picked pictures are still in the tray.')
       const run = () => {
         keepCleared(before)
         set({ clearedSheets: before, notice: '', noticeUndo: null })
@@ -1708,12 +1708,12 @@ ${one.name}`, one])) } }))
     clearTray: async (ids) => {
       const gone = await markAll(ids, false)
       if (!gone.length) return
-      const notice = t('Taken off the tray: {0} {0|picture|pictures}.', gone.length)
+      const notice = t('Removed {0} {0|picture|pictures} from the tray.', gone.length)
       const run = () => {
         set({ notice: '', noticeUndo: null })
         void markAll(gone, true).then((back) => {
           const lost = gone.length - back.length
-          if (lost && !get().error) set({ notice: t('{0} {0|picture was|pictures were} deleted meanwhile and could not come back to the tray.', lost), noticeUndo: null })
+          if (lost && !get().error) set({ notice: t('{0} {0|picture was|pictures were} deleted in the meantime and could not be put back in the tray.', lost), noticeUndo: null })
         })
       }
       set({ error: '', notice, noticeUndo: { notice, run } })

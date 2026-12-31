@@ -120,9 +120,9 @@ test('[EXPORT-009] a watermark in letters its font has none for takes a font tha
   await text.fill('Nyx')
   await expect(font).toContainText('Bangers')
   await text.fill('Ночь')
-  await expect(dialog(page).getByText(/^Bangers has no letters for “Ночь”: .+ is taken\.$/)).toBeVisible()
+  await expect(dialog(page).getByText(/^Bangers has no characters for “Ночь”\. .+ is used instead\.$/)).toBeVisible()
   await expect(font).not.toContainText('Bangers')
   // Letters no font has: a rare script.
   await text.fill('𒀀')
-  await expect(dialog(page).getByText(/has no letters for “𒀀”: they are drawn as empty boxes\.$/)).toBeVisible()
+  await expect(dialog(page).getByText(/has no characters for “𒀀”\. They will appear as empty boxes\.$/)).toBeVisible()
 })

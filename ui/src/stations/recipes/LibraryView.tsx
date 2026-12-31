@@ -497,7 +497,7 @@ export function LibraryView() {
           {t('Filters')}
           {used.length > 0 && <span className="tabular-nums text-chosen-text">{used.length}</span>}
         </button>
-        <p className="mr-auto min-w-0 text-sm text-muted-foreground" title={found && found.gone > 0 ? t('{0} more matched, but were deleted with their old batches: only picked pictures are kept for good.', found.gone) : undefined}>
+        <p className="mr-auto min-w-0 text-sm text-muted-foreground" title={found && found.gone > 0 ? t('{0} more matched, but were deleted with their old batches. Pick drafts to protect them from cleanup.', found.gone) : undefined}>
           {found && !nothing && (found.total === 0 ? t('No saved picture matches.') : t('{0} {0|picture|pictures}', found.total))}
           {found && found.gone > 0 && ` · ${t('{0} deleted with old batches', found.gone)}`}
         </p>
@@ -510,8 +510,8 @@ export function LibraryView() {
           </>
         )}
         {choices?.sources?.some((one) => one.name === 'imported' || one.name === 'watched') && (
-          <button type="button" className={cn(SMALL_OUTLINE, 'h-8 px-2')} aria-label={t('Read the data of all imported pictures anew')}
-            title={t('Read the data of all imported pictures anew: prompt, sampler, schedule type and the rest, where an earlier version read them wrong')} onClick={() => setReadAnew('all')}>
+          <button type="button" className={cn(SMALL_OUTLINE, 'h-8 px-2')} aria-label={t('Reread the metadata of all imported pictures')}
+            title={t('Reread the metadata of all imported pictures: prompt, sampler, schedule type and the rest, where an earlier version read them wrong')} onClick={() => setReadAnew('all')}>
             <FileSearch className="size-4" aria-hidden />
           </button>
         )}
@@ -649,8 +649,8 @@ export function LibraryView() {
             row={cn(EXPORT, 'border-foreground/60 font-semibold')}
           />
           {imported.length > 0 && (
-            <Button variant="outline" size="sm" className="h-8" onClick={() => setReadAnew(imported)} title={t('Read the prompt, sampler, schedule type and the rest from the files of the selected imported pictures anew')}>
-              {t('Read data anew ({0})', imported.length)}</Button>
+            <Button variant="outline" size="sm" className="h-8" onClick={() => setReadAnew(imported)} title={t('Reread the prompt, sampler, schedule type and the rest from the files of the selected imported pictures')}>
+              {t('Reread metadata ({0})', imported.length)}</Button>
           )}
           <span aria-hidden className="mx-1 h-5 w-px bg-divider" />
           <Button variant="outline" size="sm" className="h-8" onClick={() => remove(chosen.map((one) => one.id))} title={t('Delete the selected pictures with all their versions. The Delete key does the same.')}>
@@ -731,14 +731,14 @@ function CaptionMenu({ fields, onChange }: { fields: CaptionField[] | null; onCh
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
-        <button type="button" className={PRESSED} title={t('What is said under each picture')}>
+        <button type="button" className={PRESSED} title={t('Choose what appears below each thumbnail')}>
           {t('Thumbnail details')}
           <ChevronDown className="size-3.5" aria-hidden />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={4} role="menu" aria-label={t('Thumbnail details')} className={cn(PANEL, 'w-[240px] p-1.5')}>
-          {row(t('Automatic'), fields === null, () => onChange(null), t('What tells a picture apart: the values of a plot, else the seed, the checkpoint and the time'))}
+          {row(t('Automatic'), fields === null, () => onChange(null), t('Axis values for plots; otherwise the seed, checkpoint and time'))}
           <div className="my-1 h-px bg-border" />
           {CAPTION_FIELDS.map(({ value, label }) =>
             row(label, !!fields?.includes(value), () => {
@@ -833,7 +833,7 @@ const FoundTile = memo(function FoundTile({
       </button>
       <div className="mt-1 flex items-center gap-1.5">
         {picture.picked && (
-          <span title={t('Picked: kept for good')} className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-chosen text-chosen-foreground">
+          <span title={t('Picked: protected from automatic cleanup')} className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-chosen text-chosen-foreground">
             <Check className="size-2.5" strokeWidth={3.5} aria-label={t('Picked')} />
           </span>
         )}
@@ -858,7 +858,7 @@ const FoundTile = memo(function FoundTile({
           <Button size="sm" variant="secondary" className="h-6 px-2 text-2xs" onClick={() => openFix(picture.id)} title={t('Open it in Fix')}>
             {t('Fix')}</Button>
         ) : (
-          <Button size="sm" variant="secondary" className="h-6 px-2 text-2xs" onClick={pick} title={t('Pick it: it goes to the tray and is kept for good')}>
+          <Button size="sm" variant="secondary" className="h-6 px-2 text-2xs" onClick={pick} title={t('Add to the tray and protect from automatic cleanup')}>
             {t('Pick')}</Button>
         )}
       </div>

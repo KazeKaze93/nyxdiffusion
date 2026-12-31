@@ -16,7 +16,7 @@ const drop = (page: Page, files: { name: string; type: string; bytes: Buffer }[]
     for (const { name, type, text } of given) data.items.add(new File([Uint8Array.from(atob(text), (one) => one.charCodeAt(0))], name, { type }))
     for (const kind of ['dragover', 'drop']) document.body.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data }))
   }, files.map(({ name, type, bytes }) => ({ name, type, text: bytes.toString('base64') })))
-const reading = (page: Page) => page.getByRole('dialog', { name: 'What this file says' })
+const reading = (page: Page) => page.getByRole('dialog', { name: 'File details' })
 const source = (page: Page) => reading(page).getByRole('region', { name: 'Saved from here' })
 const saved = async (request: APIRequestContext, id: string, name: string) => (await request.get(`/nyxdiffusion/image/${id}/full?save=${name}`)).body()
 

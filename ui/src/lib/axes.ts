@@ -59,7 +59,7 @@ export function settingProblem(kind: 'sampler' | 'scheduler', text: string, opti
   const sets = settingNamed(kind, text, options)
   if (sets?.sampler && sets.scheduler && kinds.includes('scheduler')) return t('“{0}” sets the schedule type too, and another axis changes it.', text)
   if (sets) return ''
-  if (kind === 'scheduler' && settingNamed('sampler', text, options)) return t('“{0}” names a sampler: this axis takes schedule types alone.', text)
+  if (kind === 'scheduler' && settingNamed('sampler', text, options)) return t('“{0}” names a sampler. This axis takes schedule types only.', text)
   return t('“{0}” is not here.', text)
 }
 

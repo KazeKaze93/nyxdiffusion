@@ -365,7 +365,7 @@ impl OwnPython {
         if status.success() {
             Ok(())
         } else {
-            Err(format!("Installing NyxDiffusion's Python stopped at uv {} ({status}). The lines above say why; starting again goes on from there.", args[0]))
+            Err(format!("Installing NyxDiffusion's Python stopped at uv {} ({status}). See the lines above for the reason, then start again to resume.", args[0]))
         }
     }
 }

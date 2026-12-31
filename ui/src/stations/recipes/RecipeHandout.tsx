@@ -112,7 +112,7 @@ export function RecipeHandout({ recipe, onClose }: { recipe: Recipe; onClose: ()
 
   return (
     <RecipeWindow
-      title={t('Hand over the recipe')}
+      title={t('Export recipe')}
       about={recipe.name}
       onClose={onClose}
       left={

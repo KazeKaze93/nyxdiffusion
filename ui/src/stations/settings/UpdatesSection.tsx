@@ -98,13 +98,13 @@ export function UpdatesSection() {
           <>
             <p className="text-xs text-muted-foreground">
               {t('Your models, pictures and settings stay as they are. Only versions signed by the author of NyxDiffusion are installed.')}</p>
-            <SwitchField label={t('Look for a new version at the start and once a day')} checked={view.auto} onChange={(on) => void askUpdate('update_auto', { on })} />
+            <SwitchField label={t('Check for updates at startup and once a day')} checked={view.auto} onChange={(on) => void askUpdate('update_auto', { on })} />
             <div className="flex items-center gap-3">
               <Button variant="outline" className="h-8 w-fit" disabled={moving} onClick={() => void askUpdate('update_check')}>
-                {t('Look now')}</Button>
+                {t('Check now')}</Button>
               <span role="status" className="text-xs text-muted-foreground">
                 {view.checking
-                  ? t('Looking…')
+                  ? t('Checking…')
                   : isHere(view)
                     ? closingSaid(view)
                   : view.installing

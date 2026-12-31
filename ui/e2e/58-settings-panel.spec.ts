@@ -82,7 +82,7 @@ test('a docked panel: the prompt waits behind it, Generate stays, Esc and the cr
   await expect(page.getByRole('option')).toHaveCount(0)
   await expect(panel(page)).toBeVisible()
   // And in a box open over it, the box alone.
-  await panel(page).getByRole('button', { name: /^Keep the form’s settings as/ }).click()
+  await panel(page).getByRole('button', { name: /^Save current settings as/ }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
