@@ -281,6 +281,41 @@ test('[GEN-080] the checkpoint of a picture of the folder is not taken for the o
   await expect(model).toContainText('fake-a')
 })
 
+test('[GEN-162] the block says what is being done while there are no steps to count, and moves its line', async ({ page }) => {
+  const now: Record<string, unknown> = { name: 'portrait_024.png', job: 'w-1', progress: 0, stage: 'load' }
+  await answers(page, { now })
+  await page.setViewportSize({ width: 960, height: 520 })
+  await open(page)
+  await opener(page).click()
+  const line = block(page).getByRole('progressbar', { name: 'portrait_024.png' })
+  // The model is read from disk: no share of that is known, and none is claimed.
+  await expect(block(page).locator('[data-doing]')).toHaveText('loading the model')
+  await expect(line).not.toHaveAttribute('aria-valuenow')
+  await expect(line.locator('.nx-moving')).toHaveCount(1)
+  await expect(block(page)).not.toContainText('0%')
+  const height = (await block(page).boundingBox())!.height
+  for (const [stage, share, said, much] of [['enlarge', 0.25, 'upscaling', '25%'], ['hires', 0.6, 'Hires fix', '60%'], ['detail', 0.5, 'ADetailer', '50%']] as const) {
+    Object.assign(now, { stage, share })
+    await expect(block(page).locator('[data-doing]')).toHaveText(said)
+    await expect(line).toHaveAttribute('aria-valuenow', String(share * 100))
+    await expect(block(page)).toContainText(much)
+  }
+  expect((await block(page).boundingBox())!.height, 'the block keeps its height').toBeCloseTo(height, 1)
+})
+
+test('[GEN-162] the server passes on what the engine says it is doing with the file', async ({ request }) => {
+  put('one.png')
+  const how = { scale: 1.5, denoise: 0.35, upscaler: '', detail: false }
+  expect((await request.post('/nyxdiffusion/watching/begin', { data: { folder, old: true, how, prompt: 'a harbour' } })).ok()).toBe(true)
+  const seen = new Set<string>()
+  await expect.poll(async () => {
+    const told = await (await request.get('/nyxdiffusion/watching')).json()
+    if (told.now?.stage) seen.add(told.now.stage)
+    return told.done + told.failed > 0 || seen.has('hires')
+  }, { intervals: [30], timeout: 30_000 }).toBe(true)
+  expect([...seen]).toContain('hires')
+})
+
 test('by the keyboard alone: opened, paused, gone on, closed with the focus back on its sign', async ({ page }) => {
   await answers(page, {})
   await open(page)

@@ -46,11 +46,41 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
 
   // A frame taken out: a picture of its own, in work, open in Fix.
   const before = (await (await request.get('/nyxdiffusion/library')).json()).tray.length
+  // The moment in the middle of the film, and what the film shows there and at its start.
+  const looked = await player.locator('video').evaluate(async (film: HTMLVideoElement) => {
+    const seen = async (at: number) => {
+      const there = new Promise((done) => film.addEventListener('seeked', done, { once: true }))
+      film.pause()
+      film.currentTime = at
+      await there
+      const canvas = Object.assign(document.createElement('canvas'), { width: 32, height: 32 })
+      canvas.getContext('2d')!.drawImage(film, 0, 0, 32, 32)
+      return [...canvas.getContext('2d')!.getImageData(0, 0, 32, 32).data]
+    }
+    const start = await seen(film.duration)
+    const middle = await seen(film.duration / 2)
+    return { id: film.src.match(/library\/([0-9a-f]+)\/video/)![1], at: film.currentTime, start, middle }
+  })
+  expect(looked.at).toBeGreaterThan(0)
+  const askedFrame = page.waitForRequest((one) => one.url().endsWith('/video/frame'))
   await player.getByRole('button', { name: 'Send this frame to Fix' }).click()
+  const { id: ofFilm, at } = (await askedFrame).postDataJSON()
+  expect(ofFilm).toBe(looked.id)
+  expect(at).toBeCloseTo(looked.at, 2)
   await expect(current(page)).toHaveText('Fix')
   const { tray } = await (await request.get('/nyxdiffusion/library')).json()
   expect(tray.length).toBe(before + 1)
-  expect(tray[tray.length - 1].params.frame_of.at).toBeGreaterThanOrEqual(0)
+  const frame = tray[tray.length - 1]
+  expect(frame.params.frame_of).toEqual({ id: looked.id, at: expect.closeTo(looked.at, 2) })
+  // The picture is that frame, and no other of the film.
+  const kept = await page.evaluate(async (address) => {
+    const picture = await createImageBitmap(await (await fetch(address)).blob())
+    const canvas = Object.assign(document.createElement('canvas'), { width: 32, height: 32 })
+    canvas.getContext('2d')!.drawImage(picture, 0, 0, 32, 32)
+    return [...canvas.getContext('2d')!.getImageData(0, 0, 32, 32).data]
+  }, `/nyxdiffusion/image/${frame.id}/full`)
+  const apart = (other: number[]) => kept.reduce((sum, value, index) => sum + Math.abs(value - other[index]), 0) / kept.length
+  expect(apart(looked.middle)).toBeLessThan(apart(looked.start) / 2)
 
   // The films are not on Pick's sheets.
   const ids = (await sheets(request)).flatMap((sheet) => sheet.pictures.map((picture) => picture.id))
@@ -275,13 +305,47 @@ test('[VIDEO-037] a film being made says how far it is', async ({ page }) => {
   await goTo(page, 'Video')
   const line = page.getByRole('main', { name: 'Videos' }).getByRole('status').first()
   await expect(line).toContainText('getting ready')
-  await expect(line.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
+  // Nothing counted yet: the line only moves, and no share is claimed.
+  await expect(line.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow')
   share = 0.62
   await expect(line.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '62', { timeout: 15_000 })
   await expect(line).toContainText('62%')
   if (process.env.NYXD_SHOT) for (const [w, h] of [[1280, 800], [960, 520]]) {
     await page.setViewportSize({ width: w, height: h })
     await page.screenshot({ path: `${process.env.NYXD_SHOT}/bar-${w}.png` })
+  }
+})
+
+test('[VIDEO-198] a video being enlarged names the model being loaded, then the share of it', async ({ page }) => {
+  let now: Record<string, unknown> = { stage: 'load' }
+  await page.route('**/nyxdiffusion/jobs', (route) => route.fulfill({ json: { jobs: [
+    { id: 'film', kind: 'video_upscale', state: 'running', total: 1, done: 0, progress: 0, error: '', pictures: [], sheet: '', label: '', ...now }] } }))
+  await open(page)
+  await goTo(page, 'Video')
+  const line = page.getByRole('main', { name: 'Videos' }).getByRole('status').first()
+  await expect(line).toContainText('loading the model')
+  await expect(line.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow')
+  await page.getByRole('button', { name: /^Queue/ }).click()
+  await expect(page.getByRole('dialog').getByText(/1 of 1 · loading the model/)).toBeVisible()
+  now = { stage: 'enlarge', share: 0.4 }
+  await expect(line).toContainText('upscaling · 40%', { timeout: 15_000 })
+  await expect(line.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40')
+})
+
+test('[UI-132] why nothing can be generated is told to the keyboard and to a screen reader', async ({ page }) => {
+  await page.addInitScript(() => { for (const one of ['video', 'audio']) localStorage.removeItem(`nyxdiffusion.${one}.form`) })
+  await open(page)
+  for (const [station, make, why] of [
+    ['Video', /^Generate \d+ videos?$/, 'Write what the video should show.'],
+    ['Audio', /^Generate \d+ sounds?$/, 'Write what the sound should be.'],
+    ['3D', /^Generate \d+ 3D models?$/, 'Choose a picture to make the model from.'],
+  ] as const) {
+    await goTo(page, station)
+    const button = page.getByRole('button', { name: make })
+    await expect(button).toHaveAccessibleDescription(why)
+    await button.focus()
+    await expect(button).toBeFocused()
+    await expect(page.getByText(why, { exact: true })).toBeVisible()
   }
 })
 

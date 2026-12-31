@@ -28,6 +28,7 @@ export default {
         sunken: 'hsl(var(--sunken) / <alpha-value>)',
         raised: 'hsl(var(--raised) / <alpha-value>)',
         faint: 'hsl(var(--faint) / <alpha-value>)',
+        placeholder: 'hsl(var(--placeholder) / <alpha-value>)',
         selected: { DEFAULT: 'hsl(var(--selected) / <alpha-value>)', foreground: 'hsl(var(--selected-foreground))' },
         'primary-hover': 'hsl(var(--primary-hover))',
         divider: 'hsl(var(--divider))',

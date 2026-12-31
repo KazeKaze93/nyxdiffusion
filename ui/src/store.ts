@@ -577,6 +577,7 @@ export const hiddenInUse = (state: State): string => {
     early: state.early && !!options.early?.length,
     turbo: state.turbo,
     seamless: !!request.seamless,
+    asWritten: !!request.asWritten && !!options.sampledAs?.captioned?.includes(options.modelDefaults?.[request.model || options.model]?.family ?? ''),
     likeness: state.likeness !== options.variation.default,
   }
   return arranged('request', options.setup)
@@ -592,7 +593,7 @@ export const resetHidden = () => {
   const { request, options, early, turbo, likeness } = state
   if (!ids.length || !request || !options) return
   const usual: Partial<SheetRequest> = {
-    vae: '', transparent: false, seamless: false, scheduler: options.defaults.scheduler, seed: -1, shift: undefined, guidance: undefined, prediction: undefined, clipSkip: 0, sampling: undefined,
+    vae: '', transparent: false, seamless: false, asWritten: undefined, scheduler: options.defaults.scheduler, seed: -1, shift: undefined, guidance: undefined, prediction: undefined, clipSkip: 0, sampling: undefined,
   }
   const mine = Object.keys(usual).filter((id) => ids.includes(id)) as (keyof SheetRequest)[]
   const pick = (from: Partial<SheetRequest>) => Object.fromEntries(mine.map((id) => [id, from[id]])) as Partial<SheetRequest>
@@ -1273,7 +1274,7 @@ export const useStore = create<State>((write, get, store) => {
     // References that took turns: each picture has its own one, the batch had them all.
     params.refs = [...new Map(sheet.pictures.flatMap((picture) => picture.params.refs ?? []).map((pick) => [pick.id, pick])).values()]
     const words = own ?? { prompt: params.prompt, negative: params.negative }
-    const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, guidance: undefined, prediction: undefined, vae: '', clipSkip: 0, transparent: false, seamless: false, batch: 1 }
+    const empty = { ...request, cards: [], refs: [], controls: [], loras: [], pieces: undefined, regions: undefined, sampling: undefined, switch: undefined, mix: undefined, shift: undefined, guidance: undefined, prediction: undefined, vae: '', clipSkip: 0, transparent: false, seamless: false, asWritten: undefined, batch: 1 }
     const regions = params.regions?.own ? { ...params.regions, ...params.regions.own, own: undefined } : params.regions
     const made = await putBack({ ...params, ...words, regions, width: first.width, height: first.height, count: sheet.pictures.length } as Record<string, unknown>, empty, options)
     // A merge that was only tried is no part of the form.

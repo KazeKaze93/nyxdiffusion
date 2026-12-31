@@ -1211,7 +1211,7 @@ async fn letter_page_recent(State(shared): State<Shared>) -> Response {
     }
 }
 
-/// The comic pages saved to open again, [{project, number, mtime, stands}] newest first, from
+/// The comic pages saved to open again, [{project, number, mtime, stands, drawn}] newest first, from
 /// letter/comic-pages of the data folder (lettering's saved_pages).
 async fn letter_page_saved(State(shared): State<Shared>) -> Response {
     let root = shared.config.data.join("letter");
@@ -1236,11 +1236,12 @@ async fn letter_page_saved(State(shared): State<Shared>) -> Response {
             if !folder.is_dir() {
                 continue;
             }
+            let comic = comics::Comic::new(&root, &project);
             for name in names(&folder) {
                 // Python's \d matches any decimal digit and int() reads it.
                 let Some(number) = page.captures(&name).and_then(|hit| py::int_of_digits(&hit[1])) else { continue };
                 let mtime = whole_mtime(&folder.join(&name)).unwrap_or(0);
-                found.push((mtime, json!({"project": project, "number": number, "mtime": mtime, "stands": comics::stands(&folder.join(&name))})));
+                found.push((mtime, json!({"project": project, "number": number, "mtime": mtime, "stands": comics::stands(&folder.join(&name)), "drawn": number.as_i64().map(|number| comic.drawn(number)).unwrap_or_default()})));
             }
         }
         found.sort_by_key(|(mtime, _)| -mtime);
@@ -1342,13 +1343,21 @@ async fn letter_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
     }
 }
 
-/// A page of a comic as a small picture for the strip (?project=, ?number=).
+/// A page of a comic as a small picture for the strip (?project=, ?number=). With `v`, the `drawn` of the
+/// list of the pages, the browser keeps it: a page saved anew has another, and so another address.
 async fn comic_thumb(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
     let mut asked = card_answers::query_of(pairs);
     let comic = comics::Comic::new(&shared.config.data.join("letter"), &asked.remove("project").unwrap_or_default());
     let Some(number) = asked.remove("number").and_then(|number| number.parse::<i64>().ok()) else { return not_here() };
-    match on_files(move || comic.thumb(number)).await {
-        Some(bytes) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+    let drawn = asked.remove("v").unwrap_or_default();
+    // The same before and after it is made: saved meanwhile, it is not the picture of that time.
+    let made = move || {
+        let same = || !drawn.is_empty() && comic.drawn(number) == drawn;
+        let before = same();
+        comic.thumb(number).map(|bytes| (bytes, before && same()))
+    };
+    match on_files(made).await {
+        Some((bytes, stays)) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, if stays { FOREVER } else { "no-store" })], bytes).into_response(),
         None => not_here(),
     }
 }
@@ -1732,11 +1741,15 @@ async fn watching_told(State(shared): State<Shared>) -> Response {
             shared.line.live(live.get("jobs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]));
         }
     }
-    let progress = shared.line.get(&id).and_then(|job| job.describe().get("progress").cloned());
+    let job = shared.line.get(&id).map(|job| job.describe());
     let engine = shared.worker.port().is_some();
     let mut told = on_files(move || shared.watching.told()).await;
-    if let (Some(progress), Some(Value::Object(now))) = (progress, told.get_mut("now")) {
-        now.insert("progress".into(), progress);
+    if let (Some(job), Some(Value::Object(now))) = (job, told.get_mut("now")) {
+        for key in ["progress", "stage", "share"] {
+            if let Some(said) = job.get(key) {
+                now.insert(key.into(), said.clone());
+            }
+        }
     }
     told.insert("engine".into(), json!(engine));
     answered(200, Value::Object(told))

@@ -19,7 +19,7 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Animation'), ids: ['face'] },
   { title: t('Video'), note: t('The sets of Wan and SCAIL-2 share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.'), ids: [...VIDEO_KITS, 'video-ltx23', 'video-hunyuan', 'video-hunyuan-picture', 'video-scail', 'video-control', 'video-larger', 'video-larger-4'] },
   { title: t('3D'), ids: [...MESH_KITS] },
-  { title: t('Generation'), ids: ['flux1', 'flux1-schnell', 'flux3-klein', 'qwen-image', 'chroma', 'ernie', 'krea-raw', 'moss', 'h3-image', 'transparent', 'krea-look', 'krea-pose'] },
+  { title: t('Generation'), ids: ['flux1', 'flux1-schnell', 'flux3-klein', 'qwen-image', 'chroma', 'ernie', 'ideogram', 'ideogram46', 'krea-raw', 'moss', 'h3-image', 'transparent', 'krea-look', 'krea-pose'] },
   { title: t('ControlNet'), note: t('Each goes with the models it is named after.'), ids: ['control', 'control-flux1', 'control-zimage', 'control-qwen', 'control-qwen21', 'control-anima', 'control-moss'] },
   { title: t('Audio'), ids: [...SPEECH_KITS, 'speech-words', 'sound-stable', 'sound-effects', 'song-minimax', 'song-yue'] },
 ]

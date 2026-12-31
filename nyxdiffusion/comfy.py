@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import around, audio, batching, commit, controls, flux1, flux3, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, tiled, video
+from . import anima_blocks, around, audio, batching, commit, controls, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -186,6 +186,16 @@ FAMILIES = {
               "encoder": ("ministral-3-3b", "ministral_3_3b", "ministral3_3b"), "clip_type": "flux2", "vae": ("flux2-vae", "flux2_vae"),
               "defaults": {"steps": 8, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
               "named": [(word, {"steps": 20, "cfg": 4.0}) for word in ("ernie-image", "ernie_image", "ernie image")] + [("turbo", {"steps": 8, "cfg": 1.0})]},
+    # Ideogram 4: one row of 34 blocks, the words first, read by Qwen3-VL 8B at 13 of its layers, FLUX.2's VAE. Its
+    # guidance needs a second model that draws without words, and its schedule is its own (nyxdiffusion.ideogram).
+    "ideogram4": {"tell": [("embed_image_indicator.weight", None), ("final_layer.linear.weight", None), ("llm_cond_proj.weight", (1, 53248))],
+                  "lacks": ("ref_latent_proj.weight",),
+                  "encoder": ("qwen3vl_8b",), "clip_type": "ideogram4", "vae": ("flux2-vae", "flux2_vae"), "sigmas": "ideogram4",
+                  "defaults": {"steps": 20, "cfg": 7.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
+    # Ideogram 4.6: the same row, one model without CFG, made to change pictures as well (references as latents).
+    "ideogram46": {"tell": [("embed_image_indicator.weight", None), ("final_layer.linear.weight", None), ("ref_latent_proj.weight", None)],
+                   "encoder": ("qwen3vl_8b",), "clip_type": "ideogram4", "vae": ("flux2-vae", "flux2_vae"), "sigmas": "ideogram46",
+                   "defaults": {"steps": 12, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
     # MiniMax H3 Image: the video model's layers without its sound, and six output heads, one for each of
     # its 6 steps (24 channels x 4 x 6 = 576), where p-h3-image, another model on the same layers, has one.
     # The video model's own text encoder, a VAE of its own; as its template: 6 steps, CFG 1. It is made for
@@ -488,15 +498,15 @@ def lora_name(file_name):
 
 # The families whose joint attention parts of the frame are put on (_joint_regional).
 REGION_FAMILIES = ("anima", "zimage", "flux2klein", "krea2", "mossimage", "flux1", "flux1schnell", "h3image", "qwenimage", "flux3klein", "flux3kleinbase",
-                   "chroma", "ernie")
+                   "chroma", "ernie", "ideogram4", "ideogram46")
 # The families of models that change a picture as words say, the picture read as their reference
-# (ComfyUI's ReferenceLatent): FLUX.2 Klein and FLUX.3 Klein; Qwen-Image 2.1 and MiniMax H3 Image, whose text encoder sees them too.
-EDIT_FAMILIES = ("flux2klein", "flux3klein", "flux3kleinbase", "qwenimage21", "h3image")
+# (ComfyUI's ReferenceLatent): FLUX.2 Klein, FLUX.3 Klein and Ideogram 4.6; Qwen-Image 2.1 and MiniMax H3 Image, whose text encoder sees them too.
+EDIT_FAMILIES = ("flux2klein", "flux3klein", "flux3kleinbase", "qwenimage21", "h3image", "ideogram46")
 # The families that read a reference picture beside the words, not by an adapter in the model's
 # attention: those, and Krea 2, which was not taught to and does it by a LoRA (KREA_LOOK).
 READING_FAMILIES = EDIT_FAMILIES + ("krea2",)
 # The families whose latent has cells of 16 pixels, not 8.
-WIDE_CELLS = READING_FAMILIES + ("mossimage", "flux1", "flux1schnell", "qwenimage", "chroma", "ernie")
+WIDE_CELLS = READING_FAMILIES + ("mossimage", "flux1", "flux1schnell", "qwenimage", "chroma", "ernie", "ideogram4")
 # The families with a guidance of their own beside CFG (FluxGuidance, "Distilled CFG" in Forge): a
 # request's "guidance", or the one the model is made for.
 GUIDED = ("flux1",)
@@ -664,15 +674,18 @@ def drawing_family(name, path):
     """family_of() for a model to draw with: None for one that only edits and has the tensors of a
     family that draws (FLUX.1 Kontext, the first Qwen-Image-Edits), which its name alone says."""
     family = family_of(path)
+    if family == ideogram.FAMILY and ideogram.is_second(name):
+        return None
     return None if family in ("flux1", "qwenimage") and edit_only_of(name, tensors_of(path)) else family
 
 
-def edit_size(width, height):
-    # type: (int, int) -> Tuple[int, int]
+def edit_size(width, height, step=16):
+    # type: (int, int, int) -> Tuple[int, int]
     """The size an edit model works on a picture at: its shape, about EDIT_AREA pixels, each
-    side a multiple of 16 (FLUX.2 cuts the picture into tokens of 16 pixels), at least 256."""
+    side a multiple of `step` (FLUX.2 cuts the picture into tokens of 16 pixels, Ideogram 4.6 reads
+    a reference by 32), at least 256."""
     scale = math.sqrt(EDIT_AREA / float(max(1, width * height)))
-    return max(256, int(round(width * scale / 16.0)) * 16), max(256, int(round(height * scale / 16.0)) * 16)
+    return max(256, int(round(width * scale / float(step))) * step), max(256, int(round(height * scale / float(step))) * step)
 
 
 def edit_pixels(picture, width, height):
@@ -828,7 +841,7 @@ def _imagesr_enlarged(image, width, height, name):
 
     factor = imagesr.factor_for(max(float(width) / image.width, float(height) / image.height))
     with torch.no_grad():
-        return imagesr.enlarge(image, width, height, flow, encode, decode, factor)
+        return imagesr.enlarge(image, width, height, flow, encode, decode, factor, say=stages.counted)
 
 
 def _upscale_half(model, pixels):
@@ -853,10 +866,11 @@ def _upscale_half(model, pixels):
     image = pixels[..., :3].movedim(-1, -3).to(device)
     tile = 512
     while True:
+        bar = stages.Bar(image.shape[0] * comfy.utils.get_tiled_scale_steps(image.shape[3], image.shape[2], tile_x=tile, tile_y=tile, overlap=32))
         try:
             with torch.autocast(device_type="cuda", dtype=torch.float16):
                 made = comfy.utils.tiled_scale(image, lambda part: model(part.half()).float(), tile_x=tile, tile_y=tile, overlap=32,
-                                               upscale_amount=model.scale, output_device=mm.intermediate_device())
+                                               upscale_amount=model.scale, output_device=mm.intermediate_device(), pbar=bar)
             break
         except Exception as error:
             mm.raise_non_oom(error)
@@ -1660,7 +1674,11 @@ class ComfyHost(Host):
         return dict(told, **dict(self._whole(), **self._in_parts()))
 
     def model_defaults(self):
-        return dict((name, dict(made_for(name, family), family=family)) for name, family in self._families().items())
+        told = dict((name, dict(made_for(name, family), family=family)) for name, family in self._families().items())
+        for name, about in told.items():
+            if about["family"] == "anima":
+                about["blocks"] = self._anima_depth(name, ("diffusion_models", "checkpoints"))
+        return told
 
     def edit_models(self):
         drawing = [name for name, family in self._families().items() if family in EDIT_FAMILIES]
@@ -1729,7 +1747,8 @@ class ComfyHost(Host):
         if only:
             return self._edited_only(image, words, how, name, EDIT_ONLY[only], others)
         values = made_for(name, self.family(name))
-        width, height = edit_size(image.width, image.height)
+        step = 32 if self.family(name) == "ideogram46" else 16
+        width, height = edit_size(image.width, image.height, step)
         settings = self._settings(values["sampler"], values["scheduler"], values["steps"], values["cfg"])
         drawing = self._checkpoint
 
@@ -1742,8 +1761,8 @@ class ComfyHost(Host):
                 return self._picture(*self._qwen21_edit(name, words, [image] + others, settings, int(how["seed"])))
             if self.family(name) == "h3image":
                 return self._picture(*self._h3image_edit(name, words, [image] + others, settings, int(how["seed"])))
-            model, vae, positive, negative = self._conditioning(name, words, "", settings["steps"])
-            read = [vae.encode(edit_pixels(one, *edit_size(one.width, one.height) if place else (width, height)))
+            model, vae, positive, negative = self._conditioning(name, words, "", settings["steps"], change=[image] + others)
+            read = [vae.encode(edit_pixels(one, *edit_size(one.width, one.height, step) if place else (width, height)))
                     for place, one in enumerate([image] + others)]
             positive, negative = [node_helpers.conditioning_set_values(one, {"reference_latents": read}, append=True)
                                   for one in (positive, negative)]
@@ -1884,8 +1903,9 @@ class ComfyHost(Host):
 
             self._for_pass({})
             model, clip, vae = self._relight_parts(base, name)
-            positive = prompt_syntax.encode(clip, text, settings["steps"])
-            negative = prompt_syntax.encode(clip, ICLIGHT["negative"], settings["steps"])
+            # Each pass has steps of its own, and words over the steps change at theirs.
+            denoises = (1.0 if background is not None else ICLIGHT["denoise"], ICLIGHT["finer_denoise"])
+            worded = [[prompt_syntax.encode(clip, one, steps_for(settings["steps"], denoise)) for one in (text, ICLIGHT["negative"])] for denoise in denoises]
 
             def pixels(picture, size):
                 seen = picture.convert("RGB").resize(size, Image.LANCZOS)
@@ -1897,24 +1917,24 @@ class ComfyHost(Host):
                 grey = Image.new("RGB", original.size, (127, 127, 127))
                 return Image.composite(original.convert("RGB"), grey, how["figure"].convert("L").resize(original.size, Image.BILINEAR))
 
-            def made(size, start, denoise):
+            def made(size, start, number):
                 if background is not None:
                     cover = ImageOps.fit(background.convert("RGB"), size, Image.LANCZOS)
                     beside = torch.cat([model.model.latent_format.process_in(vae.encode(pixels(figure_on_grey(size), size))),
                                         model.model.latent_format.process_in(vae.encode(pixels(cover, size)))], dim=1)
                 else:
                     beside = model.model.latent_format.process_in(vae.encode(pixels(original, size)))
-                both = [node_helpers.conditioning_set_values(one, {"noise_concat": beside}) for one in (positive, negative)]
+                both = [node_helpers.conditioning_set_values(one, {"noise_concat": beside}) for one in worded[number]]
                 return self._sample(model, both[0], both[1], {"samples": vae.encode(pixels(start, size))}, settings,
-                                    int(how["seed"]), denoise=denoise)
+                                    int(how["seed"]), denoise=denoises[number])
 
             start = light_map(how["light"], first) if isinstance(how.get("light"), dict) and background is None else image
             if how.get("painted") is not None and isinstance(how.get("light"), dict) and background is None:
                 # The light painted by hand beside the dial's: the brighter of the two.
                 painted = how["painted"].convert("RGB").resize(start.size, Image.BILINEAR)
                 start = Image.fromarray(np.maximum(np.asarray(start.convert("RGB")), np.asarray(painted)))
-            rough = self._picture(vae, made(first, start, 1.0 if background is not None else ICLIGHT["denoise"]))
-            return self._picture(vae, made(finer, rough, ICLIGHT["finer_denoise"]))
+            rough = self._picture(vae, made(first, start, 0))
+            return self._picture(vae, made(finer, rough, 1))
 
         out = self._run(work)
         return (out if out.size == image.size else out.resize(image.size, Image.LANCZOS)), ""
@@ -2085,7 +2105,7 @@ class ComfyHost(Host):
         return self._layer_files() is not None
 
     def sample_settings(self):
-        return {"shifts": dict(SHIFTS), "prediction": True, "guided": list(GUIDED)}
+        return {"shifts": dict(SHIFTS), "prediction": True, "guided": list(GUIDED), "captioned": list(ideogram.CAPTIONED)}
 
     def faces(self):
         # The model's own attention reads the face (_like): SD and SDXL checkpoints, inside ComfyUI.
@@ -2308,12 +2328,12 @@ class ComfyHost(Host):
             pass
         return None
 
-    def _anima_depth(self, name):
-        # type: (Any) -> int
-        """How many blocks the Anima model `name` has."""
+    def _anima_depth(self, name, kinds=("diffusion_models",)):
+        # type: (Any, Tuple[str, ...]) -> int
+        """How many blocks the Anima model `name` of those folders has; 0 when it cannot be read."""
         try:
             import folder_paths
-            return depth_of(tensors_of(folder_paths.get_full_path("diffusion_models", name) or ""))
+            return depth_of(tensors_of(next(filter(None, (folder_paths.get_full_path(kind, name) for kind in kinds)), "")))
         except Exception:
             return 0
 
@@ -2442,6 +2462,8 @@ class ComfyHost(Host):
             # the node runs in inference mode, and dynamic VRAM's buffers are reset after it.
             comfy.model_management.interrupt_current_processing(False)
             comfy.model_management.cleanup_models_gc()
+            stages.watch_loaders()
+            self._part = 0.0  # what the pass before got to is not this one's
             try:
                 with commit.watched(comfy.system_memory, comfy.model_management.free_pins), torch.inference_mode():
                     try:
@@ -3640,7 +3662,8 @@ class ComfyHost(Host):
         the frames resized (Lanczos), padded, encoded in tiles, sampled one step in chunks of time
         the free memory allows, decoded in tiles, cropped back; the film's sound kept."""
         def work():
-            return (self._relayed_video if request.get("factor") else self._upscaled_video)(request, source, path)
+            with stages.doing("enlarge"):
+                return (self._relayed_video if request.get("factor") else self._upscaled_video)(request, source, path)
 
         return self._on_queue(lambda: self._told_plainly(work), stopped)
 
@@ -3699,6 +3722,7 @@ class ComfyHost(Host):
 
         def drawn(done, total, *_given, **_named):
             self._part = min(1.0, done / float(max(1, total)))
+            stages.counted(done, total)
 
         theirs = comfy.utils.PROGRESS_BAR_HOOK
         comfy.utils.set_progress_bar_global_hook(drawn)  # the decoder counts its frames
@@ -3737,7 +3761,8 @@ class ComfyHost(Host):
         del film  # each copy of a long film is gigabytes: none is held longer than it is used
         resized = resized.clamp_(0, 1)
         padded = out(nodes_seedvr.SeedVR2Preprocess.execute(resized))[0]
-        latent = nodes.VAEEncodeTiled().encode(vae, padded, 512, 128, 64, 8)[0]
+        with stages.doing("read"), stages.by_core():
+            latent = nodes.VAEEncodeTiled().encode(vae, padded, 512, 128, 64, 8)[0]
         del padded
         chunks, overlap = out(nodes_seedvr.SeedVR2TemporalChunk.execute(latent, 0, {"chunking_mode": "auto"}))[:2]
         made = []
@@ -3749,10 +3774,12 @@ class ComfyHost(Host):
                 made.append(nodes.common_ksampler(model, int(request["seed"]), 1, 1.0, "euler", "simple", positive, negative, chunk,
                                                   denoise=1.0, disable_noise=False)[0])
                 self._part = (number + 1) / float(len(chunks))
+                stages.counted(number + 1, len(chunks))
         finally:
             self._part = 0.0
         merged = out(nodes_seedvr.SeedVR2TemporalMerge.execute(made, [overlap]))[0]
-        decoded = nodes.VAEDecodeTiled().decode(vae, merged, 512, 128, 64, 8)[0]
+        with stages.doing("decode"), stages.by_core():
+            decoded = nodes.VAEDecodeTiled().decode(vae, merged, 512, 128, 64, 8)[0]
         images = out(nodes_seedvr.SeedVR2PostProcessing.execute(decoded, resized, "none"))[0]
         if images.dim() == 5:
             images = images.reshape(-1, *images.shape[-3:])
@@ -4772,6 +4799,7 @@ class ComfyHost(Host):
         guidance = params.get("guidance")
         self._guidance = float(guidance) if isinstance(guidance, (int, float)) and not isinstance(guidance, bool) and guidance >= 0 else None
         self._prediction = params.get("prediction") if params.get("prediction") in PREDICTIONS else ""
+        self._as_written = params.get("asWritten") is True
         merge = params.get("merge")
         self._merge = merge if isinstance(merge, dict) else None
 
@@ -4938,21 +4966,22 @@ class ComfyHost(Host):
             file_name = lora_names.file_of(name, files)
             if file_name is None:
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
-            value = (blocks or {}).get(name.lower())
-            if value:
+            value = (blocks or {}).get(name.lower()) or ""
+            if value and value not in anima_blocks.CHOICES:
                 model, clip = ComfyHost._lora_on_blocks(model, clip, file_name, weight, value, name)
             elif weight:
-                for part in ComfyHost._lora_parts(file_name, model, clip):
+                for part in ComfyHost._lora_parts(file_name, model, clip, value):
                     model, clip = comfy.sd.load_lora_for_models(model, clip, part, weight, weight)
         return model, clip
 
     @staticmethod
-    def _lora_parts(file_name, model, clip):
+    def _lora_parts(file_name, model, clip, choice=""):
         """A LoRA of the loras folder as ComfyUI reads it, in parts that each change a layer of
         the model once (nyxdiffusion.lora_halves): one part for nearly every file, more for a
         file that names a layer under two names, so both halves are put on. Read each time, not
         kept: the file is mapped, not copied, so reading is quick, and a file kept open could
-        not be replaced on Windows."""
+        not be replaced on Windows. One made for Anima 2B gets the numbers its blocks have in a
+        2.9B model (nyxdiffusion.anima_blocks), `choice` being which of them the words say it is for."""
         import comfy.lora
         import comfy.lora_convert
         import comfy.utils
@@ -4973,6 +5002,12 @@ class ComfyHost(Host):
             state = others.lora_names_for(state, key_map)
             if not others.changes_something(state, key_map):
                 raise RuntimeError("The LoRA %s has no layer of this model: it would change nothing. Remove it from the prompt." % lora_name(file_name))
+        built = getattr(getattr(getattr(model, "model", None), "model_config", None), "unet_config", None) or {}
+        if built.get("image_model") == "anima":
+            placed = anima_blocks.placed(state, built.get("num_blocks") or 0, model_index.read_safetensors_shapes(path)[0], lora_name(file_name), choice)
+            if placed is not state:
+                logging.info("[NyxDiffusion] The LoRA %s was made for Anima 2B: put on the same blocks of this 2.9B model.", file_name)
+            state = placed
         found = lora_halves.parts(state, key_map)
         if len(found) > 1:
             logging.info("[NyxDiffusion] The LoRA %s changes some layers under two names: both are put on, added up (%d parts).", file_name, len(found))
@@ -5077,7 +5112,8 @@ class ComfyHost(Host):
             read = {"reference_latents": [vae.encode(one) for one in pixels], "reference_latents_method": "index"}
             seen = tuple(node_helpers.conditioning_set_values(self._krea_seen(clip, words, pixels, "look"), read) for words in (prompt, negative))
         else:
-            read = [vae.encode(edit_pixels(one["image"], *edit_size(*one["image"].size))) for one in looks]
+            step = 32 if family == "ideogram46" else 16
+            read = [vae.encode(edit_pixels(one["image"], *edit_size(*one["image"].size, step=step))) for one in looks]
             seen = tuple(node_helpers.conditioning_set_values(one, {"reference_latents": read}, append=True) for one in (positive, negative_c))
         start = min(float(one.get("start") or 0.0) for one in looks)
         if not start:
@@ -5088,25 +5124,31 @@ class ComfyHost(Host):
                      + node_helpers.conditioning_set_values(after, {"start_percent": at, "end_percent": 1.0})
                      for before, after in zip((positive, negative_c), seen))
 
-    def _conditioning(self, request_model, prompt, negative, steps=25, mix=None, looks=None):
+    def _conditioning(self, request_model, prompt, negative, steps=25, mix=None, looks=None, change=None):
         """(model, vae, positive, negative) for a prompt of the A1111 family's kind: its LoRA
         tags taken out and loaded, the rest encoded. A LoRA whose weight changes over the steps
         (nyxdiffusion.lora_steps) goes on the text encoder at its highest weight and on a clone of
         the model as a wrapper that adds it at each step's weight. A second checkpoint (`mix`) is
         mixed in before the LoRAs: after them it would thin them out by its share.
         `looks`: the references a model of EDIT_FAMILIES reads itself; the other models follow
-        theirs elsewhere (_like, _like_anima)."""
+        theirs elsewhere (_like, _like_anima).
+        `change`: the pictures the words want changed, the one that is drawn anew first (edit)."""
         checkpoint = self._checkpoint_for(request_model)
         family = self.family(checkpoint)
         looks = (looks or []) if family in READING_FAMILIES else []
-        if looks:
+        if looks and not (family in ideogram.CAPTIONED and ideogram.is_caption(split_loras(prompt)[0])):  # behind a caption it would break it
             prompt = "%s %s" % (prompt.rstrip(), LOOK_WORDS[min(2, len(looks))])
         model, clip, vae = self._models(checkpoint)
         model = sampled_as(model, self.family(checkpoint), self._shift, self._prediction)
         if family in sampling.SKIPPED_NEGATIVE:
             model = sampling.skipped_negative_patch(model, *sampling.SKIPPED_NEGATIVE[family], helpers=self._sampling_helpers())
+        if family == ideogram.FAMILY:
+            model = ideogram.Second(lambda: self._second_of(checkpoint)).apply(model)
         model = self._mixed(model, mix)
         bare = clip
+        if family in ideogram.CAPTIONED and not self._as_written:
+            pictures = change or [one["image"] for one in looks]
+            prompt = self._captioned(checkpoint, bare, prompt, steps, pictures if family == ideogram.NEXT else ())
         model, (positive, negative_c) = self._worded(model, clip, prompt, negative, steps)
         guidance = self.guidance_of(checkpoint, self._guidance)
         if guidance is not None:
@@ -5121,6 +5163,75 @@ class ComfyHost(Host):
             positive, negative_c = self._reading(looks, bare, vae, split_loras(prompt)[0], split_loras(negative)[0], positive, negative_c, family)
         return model, vae, positive, negative_c
 
+    _captions = {}  # type: Dict[Tuple[str, str], str]  # (model, words): the caption written of them
+
+    _spot = None  # type: Any  # (the piece of a picture, the box of the spot in it, whether it is a whole side) that the words of a masked pass are for
+
+    _as_written = False  # the request's "asWritten": no caption is written of the prompt (_for_pass)
+
+    def caption_of(self, name, prompt):
+        # type: (str, str) -> Optional[str]
+        """The caption that was written of a prompt for this model, to keep with the picture; None when none was."""
+        words = split_loras(prompt)[0].strip()
+        made = self._captions.get((name, words))
+        return made if made != words else None
+
+    def _laid_out(self, name, request, width, height):
+        # type: (str, Dict[str, Any], int, int) -> str
+        """The caption of a request with regions (ideogram.with_regions)."""
+        from . import prompt_syntax, regions
+
+        given, steps = request["regions"], int(request.get("steps") or 25)
+        prompt = split_loras(str(request.get("prompt") or ""))[0].strip()
+        if any(len(prompt_syntax.ranges(text, steps)) > 1 for text in [prompt] + list(given["prompts"]) if not ideogram.is_caption(text)):
+            raise RuntimeError("Words that change over the steps do not go together with regions on Ideogram 4: remove one of the two.")
+        words = prompt if ideogram.is_caption(prompt) else ideogram.bare(prompt_syntax._plain(prompt))
+        places = ideogram.boxes(regions.hard_masks(given, max(1, width // 8), max(1, height // 8)), self.family(name))
+        caption = None if self._as_written else self.caption_of(name, prompt)
+        return ideogram.with_regions(words, caption, [ideogram.bare(prompt_syntax._plain(text)) for text in given["prompts"]], places)
+
+    def _captioned(self, name, clip, prompt, steps, pictures=()):
+        # type: (str, Any, str, int, Any) -> str
+        """The prompt with its plain words written out as a caption (ideogram.write_caption), its LoRA tags kept.
+        Words that are a caption, change over the steps or give none stay as they are, and so do all of them with
+        the request's "asWritten". With `pictures` the caption is of a change (ideogram.write_change)."""
+        from . import prompt_syntax
+
+        words = split_loras(prompt)[0].strip()
+        if not words or ideogram.is_caption(words) or len(prompt_syntax.ranges(words, steps)) > 1:
+            return prompt
+        if pictures:
+            made = ideogram.write_change(clip, ideogram.bare(prompt_syntax._plain(words)), [edit_pixels(one, one.width, one.height) for one in pictures])
+            return " ".join([made or words] + re.findall(r"<[^<>]+>", prompt))
+        if self._spot is not None:  # a spot in a picture: its own each time, not kept
+            plain = ideogram.bare(prompt_syntax._plain(words))
+            made = ideogram.of_place(plain) if self._spot[2] and self.family(name) == ideogram.NEXT else ideogram.write_caption(clip, plain, self._spot[:2])
+            tags = " ".join(re.findall(r"<[^<>]+>", prompt))
+            return " ".join(one for one in (made or words, tags) if one)
+        if (name, words) not in self._captions:
+            made = ideogram.write_caption(clip, ideogram.bare(prompt_syntax._plain(words)), family=self.family(name))
+            if len(self._captions) > 200:
+                self._captions.clear()
+            self._captions[(name, words)] = made or words
+        tags = " ".join(re.findall(r"<[^<>]+>", prompt))
+        return " ".join(one for one in (self._captions[(name, words)], tags) if one)
+
+    def _second_of(self, name):
+        # type: (str) -> Any
+        """The model without words that goes with an Ideogram 4 model, kept on that one and let go of with it."""
+        from . import gguf_models
+        import nodes
+
+        packed = [one for one in gguf_models.files() if family_of(gguf_models.path_of(one) or "") == ideogram.FAMILY] if self.gguf().installed() else []
+        file = ideogram.second_for(name, _files("diffusion_models") + packed)
+        if file is None:
+            raise RuntimeError("The model %s needs its second model, named unconditional, in the diffusion_models folder. Without it only CFG 1 works." % name)
+        words = self._loaded[1]
+        if getattr(words, "nyxd_second", (None,))[0] != file:
+            words.nyxd_second = (None,)
+            words.nyxd_second = (file, self.gguf().load(file) if file.lower().endswith(".gguf") else nodes.UNETLoader().load_unet(file, "default")[0])
+        return words.nyxd_second[1]
+
     def _worded(self, model, clip, prompt, negative, steps):
         """(the model with the LoRAs of the words on it, (positive, negative) encoded)."""
         from . import lora_steps
@@ -5134,7 +5245,7 @@ class ComfyHost(Host):
         later = dict((name.lower(), schedule) for name, schedule in over)
         model, clip = self._with_loras(model, clip, [tag for tag in tags if tag[0].lower() not in later], blocks)
         if over:
-            model, clip = self._over_steps(model, clip, over)
+            model, clip = self._over_steps(model, clip, over, blocks)
         from . import prompt_syntax
 
         steps = int(steps or 25)
@@ -5143,7 +5254,7 @@ class ComfyHost(Host):
         return model, (prompt_syntax.encode(clip, text, steps, self._cutoff), prompt_syntax.encode(clip, negative, steps))
 
     @staticmethod
-    def _over_steps(model, clip, over):
+    def _over_steps(model, clip, over, blocks=None):
         """The LoRAs whose weight changes over the steps: on the text encoder alone at their
         highest weight (ComfyUI's LoraLoader), and on a clone of the model as differences added
         at each step's weight (nyxdiffusion.lora_steps.OverSteps)."""
@@ -5163,7 +5274,7 @@ class ComfyHost(Host):
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
             highest = max(weight for _, weight in schedule)
             parts = []
-            for part in ComfyHost._lora_parts(file_name, patched, clip):
+            for part in ComfyHost._lora_parts(file_name, patched, clip, (blocks or {}).get(name.lower()) or ""):
                 if highest:
                     clip = comfy.sd.load_lora_for_models(None, clip, part, 0.0, highest)[1]
                 parts.append(masked_lora.deltas(comfy.lora.load_lora(part, keys, log_missing=False), 1.0,
@@ -5190,7 +5301,7 @@ class ComfyHost(Host):
 
         name = self._checkpoint_for(request.get("model"))
         if self.family(name) and self.family(name) not in REGION_FAMILIES:
-            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, MiniMax H3 Image, Chroma, ERNIE-Image and Qwen-Image for now, not on %s." % name)
+            raise RuntimeError("Regions of the frame work on SDXL, Anima, Z-Image, FLUX.1, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, MiniMax H3 Image, Chroma, ERNIE-Image, Ideogram 4 and Qwen-Image for now, not on %s." % name)
         _, clip, _ = self._models(name)
         from . import lora_steps
 
@@ -5211,6 +5322,8 @@ class ComfyHost(Host):
         if family:
             if wanted:
                 raise RuntimeError("A LoRA for one region works on UNet models (SDXL and the like) for now, not on %s." % family)
+            if family in ideogram.CAPTIONED:  # its own way to lay a picture out: no attention is touched
+                return model, conditioning(self._laid_out(name, request, width, height)), negative
             return self._joint_regional(family, model, positive, negative, given, width, height, conditioning)
 
         def encoded(text, found=None):
@@ -5477,6 +5590,7 @@ class ComfyHost(Host):
         def callback(step, x0, x, total_steps):
             self._part = min(1.0, (step + 1) / float(max(1, total_steps)))
             self._steps = (step + 1, total_steps)
+            stages.counted(step + 1, total_steps)
             frame = None
             if look["format"] is not None:
                 try:
@@ -5489,6 +5603,7 @@ class ComfyHost(Host):
             shown(step, x0, x, total_steps)
 
         self._part = 0.0
+        stages.counted(0, 1)
         self._kept = None
         quiet = not comfy.utils.PROGRESS_BAR_ENABLED
         family = self._drawing_family()
@@ -5542,13 +5657,13 @@ class ComfyHost(Host):
 
         if switch is not None and (family or request["scheduler"] in SIGMA_SCHEDULES):
             raise RuntimeError("Continuing with a second checkpoint works with A1111-family checkpoints and the usual schedules.")
-        if own_schedule(family) == "flux2":
-            # FLUX.2 has a schedule of its own, set by the size of the picture: what the
-            # Flux2Scheduler node gives. A pass over an existing picture runs its last steps.
+        if own_schedule(family):
+            # FLUX.2 and Ideogram 4 have a schedule of their own, set by the size of the picture: what the
+            # Flux2Scheduler and Ideogram4Scheduler nodes give. A pass over an existing picture runs its last steps.
             import comfy.samplers
 
             ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
-            sigmas = flux2_sigmas(int(request["steps"]), steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
+            sigmas = {"flux2": flux2_sigmas, "ideogram4": ideogram.sigmas, "ideogram46": ideogram.sigmas_46}[own_schedule(family)](int(request["steps"]), steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
             return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
                                                    sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                                    callback=callback, disable_pbar=quiet, seed=int(seed)))
@@ -5617,6 +5732,11 @@ class ComfyHost(Host):
 
     @staticmethod
     def _enlarged(image, width, height, upscaler):
+        with stages.doing("enlarge"), stages.by_core():
+            return ComfyHost._larger(image, width, height, upscaler)
+
+    @staticmethod
+    def _larger(image, width, height, upscaler):
         """The picture at another size, by one of PIL's ways or through an upscale model."""
         import numpy as np
         import torch
@@ -5775,13 +5895,22 @@ class ComfyHost(Host):
 
         from .tools.anatomy import passes as P
 
-        model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, settings.get("steps") or 25, mix, looks)
+        piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur), size_step(self.family(self._checkpoint_for(checkpoint))))
+        if self.family(self._checkpoint_for(checkpoint)) in ideogram.CAPTIONED and strength >= ideogram.SPOT_FROM and (mask > 127).any():
+            rows, columns = np.nonzero(mask > 127)
+            sides = (rows.min() / mask.shape[0], columns.min() / mask.shape[1], (rows.max() + 1) / mask.shape[0], (columns.max() + 1) / mask.shape[1])
+            self._spot = (torch.from_numpy(piece[:, :, :3].astype(np.float32) / 255.0)[None], [int(1000 * side) for side in sides],
+                          any(bool((side > 127).all()) for side in (mask[0], mask[-1], mask[:, 0], mask[:, -1])))
+        try:
+            # The steps this pass runs, not those of a whole picture: words over the steps change at their own step.
+            model, vae, positive, negative_c = self._conditioning(checkpoint, prompt, negative, steps_for(settings.get("steps") or 25, float(strength)), mix, looks)
+        finally:
+            self._spot = None
         if self.family(self._checkpoint_for(checkpoint)) in READING_FAMILIES:
             looks = None  # read with the words
         if settings.get("sampling"):
             model = sampling.apply(model, settings["sampling"], node=self._node, empty=lambda: self._empty(checkpoint),
                                    helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(checkpoint)), cfg=settings.get("cfg"))
-        piece, mask, box = P.crop(image, area, int(resolution), int(padding), float(blur), size_step(self.family(self._checkpoint_for(checkpoint))))
         x0, y0, width, height = box
         self.live.box(x0, y0, width, height, image.shape[1], image.shape[0])
         fit = (piece.shape[1], piece.shape[0])  # the piece's own size: a square, or a rectangle for a long area
@@ -6524,6 +6653,15 @@ class ComfyHost(Host):
                 params.pop("guidance", None)
                 if guidance is not None:
                     params["guidance"] = guidance  # what it was made with, the model's own said too
+                params.pop("caption", None)
+                caption = None
+                if self.family(made[1]) in ideogram.CAPTIONED:
+                    if request.get("regions"):
+                        caption = self._laid_out(made[1], request, int(params["width"]), int(params["height"]))
+                    elif not request.get("asWritten"):
+                        caption = self.caption_of(made[1], str(request.get("prompt") or ""))
+                if caption:
+                    params["caption"] = caption  # what the model read in place of the prompt
                 step = size_step(self.family(made[1]))
                 if step > 8:  # what it was made at, when the size asked for fell between two cells
                     params["width"], params["height"] = int(params["width"]) // step * step, int(params["height"]) // step * step

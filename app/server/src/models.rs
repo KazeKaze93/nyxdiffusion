@@ -42,7 +42,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 13.0;
+const CACHE_VERSION: f64 = 15.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -255,6 +255,8 @@ fn base_by_tensors(names: &[String]) -> &'static str {
             (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
             // MOSS-Image, a whole model or a LoRA: its q, k, v and o stand under "proj".
             (r"shared_block_modulation|(^|[._])layers[._]\d+[._]proj[._](ffn_up_gate|ffn_down|qkv|q|k|v|o)[._]", "MOSS-Image"),
+            // Ideogram 4, a whole model or a LoRA: Z-Image's say attention.out.
+            (r"(^|[._])layers[._]\d+[._](attention[._]o[._]|adaln_modulation[._]lora)|(^|[._])(embed_image_indicator|llm_cond_proj)[._]", "Ideogram 4"),
             // ERNIE-Image, a whole model or a LoRA.
             (r"(^|[._])layers[._]\d+[._](self_attention[._]to_(q|k|v|out)|mlp[._]linear_fc2)[._]", "ERNIE-Image"),
             // HunyuanVideo's LoRAs: FLUX.1's blocks, one more of each, their layers called otherwise.
@@ -408,6 +410,8 @@ fn base_of(meta: &Map<String, Value>) -> &'static str {
             (VIDEO, "Video"),
             (r"krea.?2", "Krea 2"),
             (r"moss.?image", "MOSS-Image"),
+            (r"ideogram[-_. ]?v?4[-_. ]6([^0-9]|$)", "Ideogram 4.6"),
+            (r"ideogram[-_. ]?v?4", "Ideogram 4"),
             (r"ernie.?image|(^|[^a-z])ernie([^a-z]|$)", "ERNIE-Image"),
             (r"h3.?image", H3_IMAGE),
             (r"qwen.?image.?2([._-]?1)?($|[^0-9])", "Qwen-Image 2.1"),
@@ -450,6 +454,36 @@ fn line_of(meta: &Map<String, Value>, file_name: &str, civitai_base: &str) -> &'
         }
     }
     ""
+}
+
+/// For how many blocks a LoRA of Anima was made, 28 (2B) or 40 (2.9B); 0 when that cannot be told,
+/// null when it changes no block. The engine goes by the same (anima_blocks.py `made_for`).
+fn anima_blocks(tensors: &Map<String, Value>, meta: &Map<String, Value>, file_name: &str) -> Value {
+    const FIRST: usize = 28;
+    const DEEP: usize = 40;
+    static BLOCK: OnceLock<Regex> = OnceLock::new();
+    static SAID: OnceLock<[Regex; 2]> = OnceLock::new();
+    let block = BLOCK.get_or_init(|| Regex::new(r"^(?:diffusion_model\.|lora_unet_)blocks[._](\d+)[._]").unwrap());
+    let [deep, first] = SAID.get_or_init(|| {
+        [r"(^|[^0-9])2[._ ]?9[ _-]?b(v[0-9]|[^a-z0-9]|$)", r"(^|[^0-9.,])2[ _-]?b(v[0-9]|[^a-z0-9]|$)|anima.{0,12}(base|preview)"].map(|one| Regex::new(one).unwrap())
+    });
+    let named = |text: &str| {
+        let text = text.to_lowercase();
+        if deep.is_match(&text) { DEEP } else if first.is_match(&text) { FIRST } else { 0 }
+    };
+    let found: std::collections::BTreeSet<usize> = tensors.keys().filter_map(|key| block.captures(key)?[1].parse().ok()).collect();
+    let Some(last) = found.last() else { return Value::Null };
+    if *last >= FIRST {
+        return json!(DEEP.max(last + 1));
+    }
+    let taught = named(&text_of(meta, "ss_sd_model_name"));
+    json!(if taught != 0 {
+        taught
+    } else if found.len() == FIRST {
+        FIRST
+    } else {
+        [text_of(meta, "modelspec.title"), text_of(meta, "ss_output_name"), file_name.to_string()].iter().map(|one| named(one)).find(|one| *one != 0).unwrap_or(0)
+    })
 }
 
 /// The tags of a LoRA's training pictures, most frequent first (tags_of).
@@ -580,6 +614,7 @@ fn describe(kind: &str, root: &Path, path: &Path) -> Value {
     );
     entry.insert("base".into(), json!(base));
     entry.insert("line".into(), json!(if kind == "embeddings" { "" } else if kind == "loras" && base == "Video" { film } else { line_of(&meta, &name, &civitai_base) }));
+    entry.insert("blocks".into(), if kind == "loras" && base == "Anima" { anima_blocks(&tensors, &meta, &name) } else { Value::Null });
     entry.insert("tags".into(), json!(if kind == "loras" { tags_of(&meta) } else { Vec::new() }));
     entry.insert("title".into(), json!(py::strip(&title)));
     Value::Object(entry)
@@ -1344,6 +1379,24 @@ mod tests {
         ] {
             assert_eq!(base(&[name]), wanted, "{name}");
         }
+        // [GEN-173] For which Anima a LoRA was made, told as the engine tells it (tests/test_anima_blocks.py, GEN-166).
+        let blocks = |numbers: &[usize], key: &str, said: &str, name: &str| {
+            let tensors: serde_json::Map<String, Value> = numbers.iter().map(|one| (format!("lora_unet_blocks_{one}_mlp_layer1.alpha"), json!({}))).collect();
+            super::anima_blocks(&tensors, json!({key: said}).as_object().unwrap(), name)
+        };
+        let whole: Vec<usize> = (0..28).collect();
+        for (numbers, wanted) in [(&whole[..], json!(28)), (&[3, 28], json!(40)), (&[45], json!(46)), (&[4, 5], json!(0)), (&[], Value::Null)] {
+            assert_eq!(blocks(numbers, "", "", ""), wanted, "{numbers:?}");
+        }
+        for (said, wanted) in [("anima-base-v1.0.safetensors", 28), ("anima_baseV10.safetensors", 28), ("circlestone-labs/Anima-Base-v1.0-Diffusers", 28), ("animaOfficial_preview3", 28),
+                               ("Anima-2B.safetensors", 28), ("anima-2.9b-preview.safetensors", 40), ("oneObsession_anima29BV1", 40), ("Turbo V4-29B", 40), ("anima 2_9B", 40),
+                               ("nyx_anima.safetensors", 0), ("anima_12b", 0), ("turbo_v1.2b", 0), ("animals_2bears", 0), ("", 0)] {
+            assert_eq!(blocks(&[4, 5], "ss_sd_model_name", said, ""), json!(wanted), "{said}");
+            assert_eq!(blocks(&[4, 5], "", "", said), json!(wanted), "{said}");
+        }
+        assert_eq!(blocks(&whole, "ss_sd_model_name", "anima29B", ""), json!(40));
+        assert_eq!(blocks(&[4], "modelspec.architecture", "anima-preview/lora", ""), json!(0));
+        assert_eq!(super::anima_blocks(json!({"diffusion_model.llm_adapter.blocks.3.x": {}}).as_object().unwrap(), &serde_json::Map::new(), "2b"), Value::Null);
         // [MODEL-142]
         let line = |name: &str, shape: Value| super::flux_line(json!({name: {"shape": shape}}).as_object().unwrap());
         assert_eq!(line("lora_unet_single_blocks_7_linear1.lora_up.weight", json!([21504, 16])), "FLUX.1");
@@ -1370,6 +1423,16 @@ mod tests {
             assert_ne!(base(&[other]), "MOSS-Image", "{other}");
         }
         assert_eq!(said("ss_base_model_version", "moss_image"), "MOSS-Image");
+        // [MODEL-216] Ideogram 4, a whole model or a LoRA, its 4.6 told by the words of the file; Z-Image's rows are others.
+        for ideogram in ["layers.0.attention.o.weight", "diffusion_model.layers.33.attention.o.lora_A.weight", "diffusion_model.layers.0.adaln_modulation.lora_B.weight",
+                         "lora_unet_layers_0_attention_o.lora_down.weight", "embed_image_indicator.weight"] {
+            assert_eq!(base(&[ideogram]), "Ideogram 4", "{ideogram}");
+        }
+        for other in ["diffusion_model.layers.0.attention.out.lora_A.weight", "layers.0.attention.qkv.weight", "layers.0.adaLN_modulation.1.weight", "layers.0.feed_forward.w1.weight"] {
+            assert_ne!(base(&[other]), "Ideogram 4", "{other}");
+        }
+        assert_eq!(said("ss_base_model_version", "ideogram4"), "Ideogram 4");
+        assert_eq!(said("ss_base_model_version", "ideogram-4.6-dev"), "Ideogram 4.6");
         // [MODEL-206] ERNIE-Image, a whole model or a LoRA; Z-Image's and MOSS-Image's rows and an encoder's are others.
         for ernie in ["layers.0.mlp.linear_fc2.weight", "diffusion_model.layers.0.self_attention.to_q.lora_A.weight", "transformer.layers.35.mlp.linear_fc2.lora_B.weight",
                       "lora_unet_layers_0_self_attention_to_out_0.lora_down.weight"] {

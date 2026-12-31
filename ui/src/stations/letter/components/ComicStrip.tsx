@@ -66,7 +66,7 @@ function PageTile({ entry, index, count, open, changed, ordering }: { entry: Com
         className={`${TILE} block bg-cl-raised ${open ? 'border-cl-accent ring-1 ring-cl-accent' : 'border-cl-border hover:border-cl-muted'}`}
         style={{ minWidth: Math.min(96, (72 * size[0]) / size[1]) }}
       >
-        <img src={api.comicThumbUrl(entry)} alt="" draggable={false} className="h-full w-auto" />
+        <img src={api.comicThumbUrl(entry)} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-auto" />
       </button>
       <span className={`mt-0.5 flex items-center justify-center gap-1 text-2xs leading-4 tabular-nums ${open ? 'font-semibold text-cl-text' : 'text-cl-muted'}`}>
         {index + 1}
@@ -100,7 +100,7 @@ function PageTile({ entry, index, count, open, changed, ordering }: { entry: Com
   )
 }
 
-const FIELD = 'h-7 min-w-0 flex-1 rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text placeholder:text-faint'
+const FIELD = 'h-7 min-w-0 flex-1 rounded border border-cl-border bg-cl-raised px-2 text-xs text-cl-text placeholder:text-placeholder'
 
 /** A saved comic in the list: a click opens it, its menu names it otherwise, copies and deletes it. */
 function ComicRow({ project, count, open, onOpen, onDone }: { project: string; count: number; open: boolean; onOpen: () => void; onDone: () => void }) {

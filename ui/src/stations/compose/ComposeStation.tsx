@@ -54,7 +54,7 @@ import { arranged } from '@/lib/layout'
 type GuideView = { mode: 'none' } | { mode: 'edit'; index: number } | { mode: 'pick'; what: 'new' | 'card' | 'mask'; index: number }
 
 const AREA =
-  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
+  'block w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-none placeholder:text-placeholder focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 const ROW = 'flex w-full items-baseline gap-2 rounded px-2 py-1 text-left text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 /** In place of a pack's file name: the reference pictures are shown instead of cards. */
@@ -1366,7 +1366,7 @@ export function ComposeStation() {
     return tokenLine(token, !!known || !packs, count, known?.shown ?? category)
   })
   // And one for each variant, {a|b}, and wildcard list, __name__.
-  for (const variant of variants) tokenLines.push(variantLine(variant, wildcardLists?.lists ?? null, wildcardLists?.folder ?? ''))
+  for (const variant of variants) tokenLines.push(variantLine(variant, wildcardLists ?? null))
   const skipped = tokenLines.filter((line) => line.skipped)
   /** What the chip of a random style says: its category, and in the tooltip what it draws from. */
   const randomOf = (text: string) => {

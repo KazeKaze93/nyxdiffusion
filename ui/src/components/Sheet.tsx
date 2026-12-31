@@ -9,6 +9,7 @@ import { menuOf } from '@/components/PictureMenu'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
 import { ofGenerate, nameOf, ownJob, waitingOf } from '@/components/Queue'
 import { active, DISABLED, jobLine } from '@/components/Shell'
+import { Progress } from '@/components/ui/progress'
 import { Button, FOCUS, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { NumberStepper, SeedField } from '@/components/ui/number'
 import { BatchStepper } from '@/components/BatchFields'
@@ -31,6 +32,7 @@ import { ControlChip } from '@/components/ControlMark'
 import { pointAt, pointAway } from '@/lib/pointedKeys'
 import { keyOf } from '@/lib/keyOf'
 import { newestOf, savePictures } from '@/lib/saving'
+import { percent, standing } from '@/lib/stage'
 import { cn } from '@/lib/utils'
 import { TourHint, TourOffer } from '@/components/Tour'
 import { useTour, writePrompt } from '@/lib/tour'
@@ -375,7 +377,7 @@ function useSampledAs() {
   const model = useStore((state) => state.request?.model || state.options?.model || '')
   const options = useStore((state) => state.options)
   const family = options?.modelDefaults?.[model]?.family ?? ''
-  return { family, own: options?.sampledAs?.shifts[family], guidance: options?.sampledAs?.guided?.includes(family) ? options.modelDefaults[model]?.guidance : undefined, prediction: !family && !!options?.sampledAs?.prediction }
+  return { family, own: options?.sampledAs?.shifts[family], captioned: !!options?.sampledAs?.captioned?.includes(family), guidance: options?.sampledAs?.guided?.includes(family) ? options.modelDefaults[model]?.guidance : undefined, prediction: !family && !!options?.sampledAs?.prediction }
 }
 
 /** The seed: random, or a number; the last picture's own is one press away. */
@@ -423,6 +425,25 @@ function GuidanceField() {
       {(id) => (
         <NumberStepper id={id} label={label} value={value ?? undefined} start={own} placeholder={String(own)} min={0} max={30} step={0.5}
           onClear={() => setRequest({ guidance: undefined })} onChange={(guidance) => setRequest({ guidance: Math.max(0.1, guidance) })} />
+      )}
+    </Labeled>
+  )
+}
+
+/** The prompt left as it is written, for a model whose text encoder writes a caption of it otherwise (Ideogram 4). */
+function AsWrittenField() {
+  const on = useStore((state) => !!state.request?.asWritten)
+  const setRequest = useStore((state) => state.setRequest)
+  const entry = useField('asWritten')
+  const { captioned } = useSampledAs()
+  if (!captioned) return null
+  const label = t('Prompt as written')
+  return (
+    <Labeled label={label} describe={{ name: label, value: on ? t('on') : t('off'), entry }}>
+      {(id) => (
+        <span className="flex min-h-[26px] items-center gap-2">
+          <Switch id={id} checked={on} onCheckedChange={(value) => setRequest({ asWritten: value || undefined })} />
+        </span>
       )}
     </Labeled>
   )
@@ -576,7 +597,7 @@ function PinField({ pin }: { pin: PinKey }) {
 const changedOf = (ids: string[], request: SheetRequest, usual: SheetRequest) =>
   ids.reduce((sum, id) => {
     if (id === 'sampling') return sum + Object.keys(request.sampling ?? {}).length
-    if (!['vae', 'shift', 'guidance', 'prediction', 'clipSkip', 'batch', 'transparent', 'seamless', 'sampler', 'scheduler', 'steps', 'cfg', 'width', 'height', 'count'].includes(id)) return sum
+    if (!['vae', 'shift', 'guidance', 'prediction', 'clipSkip', 'batch', 'transparent', 'seamless', 'asWritten', 'sampler', 'scheduler', 'steps', 'cfg', 'width', 'height', 'count'].includes(id)) return sum
     const [now, was] = [request[id as keyof SheetRequest], usual[id as keyof SheetRequest]]
     // Off, absent and "the model's own" are one and the same.
     return sum + ((now || '') === (was || '') || (id === 'batch' && (now ?? 1) === (was ?? 1)) ? 0 : 1)
@@ -636,6 +657,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
     turbo: <TurboField />,
     transparent: <TransparentField />,
     seamless: <SeamlessField />,
+    asWritten: <AsWrittenField />,
     likeness: (
       <Labeled
         label={t('More like this: how different')}
@@ -758,6 +780,7 @@ const HIDDEN_NAMES = (): Record<string, string> => ({
   early: t('Show pictures at halfway'),
   turbo: t('Turbo (TensorRT)'),
   seamless: t('Seamless tile'),
+  asWritten: t('Prompt as written'),
   likeness: t('More like this: how different'),
 })
 
@@ -1215,23 +1238,18 @@ export const onTiles = (job: Job) => !!job.sheet && (job.kind === 'sheet' || job
 
 /** How far a job at work has got, as a bar. */
 export function JobBar({ job, className }: { job: Job; className?: string }) {
-  const share = Math.round(job.progress * 100)
-  return (
-    <span role="progressbar" aria-label={t('Generating')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} className={cn('h-1 overflow-hidden rounded-full bg-input', className)}>
-      <span className="nx-fill block h-full bg-progress" style={{ transform: `scaleX(${share / 100})` }} />
-    </span>
-  )
+  return <Progress label={t('Generating')} share={standing(job).share} className={className} />
 }
 
 /** How far a batch has got, on the tile being made: which picture, the step, the share of it all. */
 function Making({ job }: { job: Job }) {
   if (job.state !== 'running') return <>{t('Waiting')}</>
-  const share = Math.round(job.progress * 100)
+  const now = standing(job)
   const said = [
     t('{0} of {1}', placeIn(job), job.total),
     job.steps ? t('step {0} of {1}', job.step ?? 0, job.steps) : '',
-    // Nothing counted yet: the model is being loaded, the prompt read.
-    job.progress > 0 ? `${share}%` : t('getting ready'),
+    now.doing,
+    percent(now.share),
   ]
   return (
     <>

@@ -269,9 +269,14 @@ test('[MODEL-045] eps and v-prediction checkpoints put into one: warned of, and 
   v = { [a]: true, [b]: true }
   await form.getByLabel("The new checkpoint's name").fill('mine')
   await expect(form.getByRole('note')).toHaveCount(0)
+  // One that cannot be read: the answer for this very name is there before the page is looked at.
+  v = { [a]: false, [b]: true }
+  await form.getByLabel("The new checkpoint's name").fill('mine again')
+  await expect(form.getByRole('note')).toHaveCount(1)
   v = { [a]: null, [b]: true }
+  const told = page.waitForResponse((answer) => answer.url().endsWith('/merge/about') && answer.request().postDataJSON().name === 'mine too')
   await form.getByLabel("The new checkpoint's name").fill('mine too')
-  await page.waitForTimeout(600)
+  await (await told).finished()
   await expect(form.getByRole('note')).toHaveCount(0)
 })
 
@@ -280,13 +285,20 @@ test('[MODEL-089] a row of Compare is one batch: kept by its own line, and a pic
   const [a, b] = await names(page)
   await pickModel(page, 'A', a)
   await pickModel(page, 'B', b)
-  const before = (await sheets(request)).length
+  const before = (await sheets(request)).map((one) => one.id)
   await comparing(page).click()
   const row = page.getByRole('group', { name: /^A alone · / })
   await expect(row.locator('img')).toHaveCount(5, { timeout: 30_000 })
   await settled(request)
   const all = (await sheets(request)) as unknown as { id: string; pictures: { id: string }[] }[]
-  expect(all.length).toBeLessThanOrEqual(before + 1)
+  // One batch came, of five pictures; none of them is in work yet.
+  expect(all.filter((one) => !before.includes(one.id)).map((one) => one.id)).toEqual([all[0].id])
+  expect(all[0].pictures).toHaveLength(5)
+  const inWork = async () => {
+    const { tray } = (await (await request.get('/nyxdiffusion/library')).json()) as { tray: { id: string }[] }
+    return all[0].pictures.filter((one) => tray.some((picked) => picked.id === one.id)).length
+  }
+  expect(await inWork()).toBe(0)
   const place = page.getByRole('region', { name: 'What comes out' })
   await place.getByRole('button', { name: 'Pin beside the new ones' }).click()
   await expect(place.getByRole('button', { name: 'Unpin' })).toBeVisible()
@@ -294,7 +306,7 @@ test('[MODEL-089] a row of Compare is one batch: kept by its own line, and a pic
   await place.getByRole('button', { name: /^Batch: / }).click()
   await expect(page.getByRole('menuitem', { name: 'Generate again with new seeds' })).toBeDisabled()
   await page.getByRole('menuitem', { name: 'Pick all pictures' }).click()
-  await expect.poll(async () => (await (await request.get('/nyxdiffusion/library')).json()).tray.length).toBeGreaterThanOrEqual(5)
+  await expect.poll(inWork).toBe(5)
   // Results name it, with what each picture was made of.
   await goTo(page, 'Generate')
   await results(page)

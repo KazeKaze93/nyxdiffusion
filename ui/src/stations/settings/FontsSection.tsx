@@ -364,7 +364,7 @@ export function FontsSection() {
           value={sample}
           maxLength={80}
           onChange={(event) => setSample(event.target.value)}
-          className="h-8 min-w-40 flex-1 rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+          className="h-8 min-w-40 flex-1 rounded-md border border-input bg-transparent px-2 text-xs outline-none placeholder:text-placeholder focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
         />
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

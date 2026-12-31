@@ -5,7 +5,7 @@ import { KitInstall } from '@/components/KitInstall'
 import { NoModel } from '@/components/NoModel'
 import { jobLine } from '@/components/Shell'
 import { EmptyState } from '@/components/ui/empty'
-import { Button, QUIET_LINK } from '@/components/ui/button'
+import { Button, QUIET_LINK, ReasonButton } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { lastSeedOf } from '@/lib/numbers'
 import type { Seed } from '@/lib/seeds'
@@ -191,7 +191,15 @@ export function AudioStation() {
   const sample = family?.hears && (!found || heard.has(form.sample)) ? form.sample : ''
   // The words of a sample that was said here are known; those of any other are asked for.
   const from = String((heard.get(sample)?.params as { family?: string } | undefined)?.family ?? '')
-  const askWords = Boolean(family?.words && sample && !sound.families[from]?.speech)
+  // Only the beginning of a long sample is listened to, so words of the whole of it would mislead.
+  const sampled = heard.get(sample)
+  const wordless = Boolean(family?.words && sample && (sampled?.audio?.seconds ?? sampled?.video?.seconds ?? 0) > sound.wordsSeconds)
+  const askWords = Boolean(family?.words && sample && !wordless && !sound.families[from]?.speech)
+  // Why nothing can be made yet, the first of it.
+  const why = speaking && family?.needs && !sample ? t('Choose a voice sample: this engine speaks in the voice of a sound.')
+    : speaking && wordless && family?.words === 'must' ? t('This engine takes a voice sample of {0} seconds at most: choose a shorter one.', sound.wordsSeconds)
+    : !(speaking ? form.text : form.prompt).trim() ? (speaking ? t('Write the text to be said.') : t('Write what the sound should be.'))
+    : long ? t('The text is too long: shorten it.') : ''
   const takeIn = async (chosen: File | undefined, asVoice = false) => {
     if (!chosen) return
     setError('')
@@ -339,6 +347,9 @@ export function AudioStation() {
               </Button>
             </Field>
             )}
+            {wordless && family.words !== 'must' && (
+              <p data-wordless className="text-xs leading-snug text-muted-foreground">{t('The sample is longer than {0} seconds, so the words said in it are not used: the voice is taken by the sound alone. With a shorter sample it comes out closer.', sound.wordsSeconds)}</p>
+            )}
             {askWords && (
               <Field label={t('Words of the sample')} hint={family.words === 'must'
                 ? t('What is said in it, word for word: this engine copies a voice only by its words. 30 seconds at most.')
@@ -438,9 +449,9 @@ export function AudioStation() {
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col gap-2 border-t bg-background p-3">
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         <VariantsField value={count} onChange={setCount} most={sound.most} className="justify-between" />
-        <Button onClick={() => void make()} disabled={!(speaking ? form.text : form.prompt).trim() || long}>
+        <ReasonButton onClick={() => void make()} reason={why}>
           {t('Generate {0} {0|sound|sounds}', count)}
-        </Button>
+        </ReasonButton>
         </div>
         </>
         )}

@@ -265,7 +265,7 @@ function Subfolder({ value, onChange, folders }: { value: string; onChange: (fol
             setNaming(null)
           }
         }}
-        className="h-[26px] w-36 rounded-md border border-input bg-transparent px-1.5 text-2xs outline-none placeholder:text-faint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+        className="h-[26px] w-36 rounded-md border border-input bg-transparent px-1.5 text-2xs outline-none placeholder:text-placeholder focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       />
     )
   return (

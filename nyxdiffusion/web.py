@@ -38,7 +38,7 @@ from .jobs import Job, ServerQueue, make_queue
 from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
-from . import audio, batching, checkpoint_names, detail, file_read, lora_blocks, lora_names, merging, mesh, outfit, seeds, subtitles, video
+from . import audio, batching, checkpoint_names, detail, file_read, lora_blocks, lora_names, merging, mesh, outfit, seeds, stages, subtitles, video
 from .shared import Guard, read_kept, settled
 from .library import ADJUSTED, FIX_MARKS, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, pinned_sheet, read_parameters
 from .library import describe as a1111_text
@@ -309,7 +309,6 @@ ADDON_TOOL_MOST = 64
 VARIATION = (0.02, 1.0)   # how different "more like this" may be
 VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
-MAX_LISTED = 2000  # wildcard lists named in the options
 COPIES = 8               # the smaller copies Adjust's preview keeps
 COMIC_PAGE = "A comic page is adjusted panel by panel: adjust its pictures, then open the page again."
 MAX_FINISH = 64           # pictures taken from a folder by one job
@@ -456,7 +455,7 @@ class Works(object):
         self.live = host.live = Live()
         self._making = threading.local()  # the job of this thread, for how long its pictures take
         self.library.clock = self._took
-        self.queue = make_queue(self._run, host.progress, host.interrupt, host.steps)
+        self.queue = make_queue(self._run, host.progress, host.interrupt, host.steps, host.stage)
         # Under the app the server keeps the pictures made (their PNG, small JPEG and row); the
         # engine on its own keeps them itself.
         if isinstance(self.queue, ServerQueue):
@@ -523,6 +522,9 @@ class Works(object):
         # A transparent background (LayerDiffuse, SDXL), where the host has its files.
         if given.get("transparent") is True and self.host.transparent():
             request["transparent"] = True
+        # The prompt as it is written: no caption is made of it (Ideogram 4).
+        if given.get("asWritten") is True:
+            request["asWritten"] = True
         # A picture that tiles: its edges wrap round, or its left and right only for a 360°
         # panorama ("across"). The engine checks the checkpoint.
         if given.get("seamless") is True or given.get("seamless") == "across":
@@ -1566,7 +1568,8 @@ class Works(object):
         try:
             if self.host.drawing:
                 self.host.rest()
-            self._run_kind(job)
+            with stages.job():
+                self._run_kind(job)
         finally:
             self.host.drawing = drew
             self._making.job = above
@@ -1934,12 +1937,21 @@ class Works(object):
                     traceback.print_exc()
             job.done += 1
 
-    def wildcard_lists(self):
-        # type: () -> Dict[str, List[str]]
+    def wildcards_told(self):
+        # type: () -> Dict[str, Any]
+        """The wildcard lists for __name__ in the words, by name with their number of entries, the folder
+        the user puts their own .txt lists in, and what of it is not read."""
+        left_out = {"large": [], "more": 0}  # type: Dict[str, Any]
+        lists = dict((name, len(entries)) for name, entries in sorted(self.wildcard_lists(left_out).items()))
+        return {"folder": self.wildcard_folder, "lists": lists, "large": left_out["large"], "more": left_out["more"],
+                "mostFiles": wildcards.MAX_LIST_FILES, "mostMB": wildcards.MAX_LIST_BYTES >> 20}
+
+    def wildcard_lists(self, left_out=None):
+        # type: (Optional[Dict[str, Any]]) -> Dict[str, List[str]]
         """{name: entries} of the wildcard lists: <data>/wildcards and its folders, then the
         add-ons' (named by the file alone)."""
         extra = [(path, os.path.splitext(os.path.basename(path))[0]) for path, _, _ in self.addons.files("wildcards")]
-        return wildcards.read_lists(self.wildcard_folder, extra)
+        return wildcards.read_lists(self.wildcard_folder, extra, left_out)
 
     def _composed_regions(self, request):
         # type: (Dict[str, Any]) -> None
@@ -2269,7 +2281,8 @@ class Works(object):
             if not_followed:
                 how["look_not"] = not_followed
             self.live.stage("hires")
-            out, infotext = self.host.finish(image, given, how)
+            with stages.doing("hires"):
+                out, infotext = self.host.finish(image, given, how)
             if how.get("look_not"):
                 how.pop("look", None)  # the host may have had to go without it
             if job.request.get("turbo") and not how.get("tiles"):
@@ -2281,10 +2294,11 @@ class Works(object):
             try:
                 # With turbo the repaints of detailing run on the sheet's engine too.
                 sheet = dict(record["params"], turbo=True) if job.request.get("turbo") else record["params"]
-                out, params["detailed"] = detail.run(out, sheet, self.host.repaint, self.detail_plan(how.get("steps")),
-                                                     stopped=lambda: job.stop or bool(self.live.dropped()),
-                                                     on_step=lambda name: self.live.stage("detail", name),
-                                                     looks=(lambda: self._face_looks(looks)) if looks else None)
+                with stages.doing("detail"):
+                    out, params["detailed"] = detail.run(out, sheet, self.host.repaint, self.detail_plan(how.get("steps")),
+                                                         stopped=lambda: job.stop or bool(self.live.dropped()),
+                                                         on_step=lambda name: self.live.stage("detail", name),
+                                                         looks=(lambda: self._face_looks(looks)) if looks else None)
             except Exception as error:
                 if job.stop or self.live.dropped():
                     return
@@ -2430,10 +2444,7 @@ class Works(object):
                      # The add-ons this start left out, as the last one ended while loading them.
                      "stoppedAddons": self.stopped_addons,
                      "startedAs": self.started_as,
-                     # The wildcard lists for __name__ in the words, by name with their number of
-                     # entries, and the folder the user puts their own .txt lists in.
-                     "wildcards": {"folder": self.wildcard_folder,
-                                   "lists": dict((name, len(entries)) for name, entries in sorted(self.wildcard_lists().items())[:MAX_LISTED])},
+                     "wildcards": self.wildcards_told(),
                      # The user's own defaults of each checkpoint, for the form when one is picked.
                      "checkpointDefaults": self.checkpoint_defaults(),
                      # The line of models each checkpoint belongs to, where its note or its files say it.
@@ -5068,7 +5079,7 @@ class Works(object):
         models = self.host.edit_models()
         known = models + [one for one in self.host.relight_models() if one not in models]
         if not known:
-            return 400, {"error": "No edit model is on disk: put FLUX.2 Klein, FLUX.3 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}
+            return 400, {"error": "No edit model is on disk: put FLUX.2 Klein, FLUX.3 Klein, Ideogram 4.6, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}
         model = body.get("model") if isinstance(body.get("model"), str) and body.get("model") else known[0]
         if model not in known:
             return 400, {"error": "That edit model is not on disk: pick another."}

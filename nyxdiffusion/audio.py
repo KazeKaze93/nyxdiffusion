@@ -404,4 +404,4 @@ def options(models, hearing=False):
                             "voices": list(parts.get("voices") or []), "sings": list(parts.get("sings") or []), "alwaysSings": bool(parts.get("always_sings")), "lyrics": bool(parts["lyrics"]), "tune": bool(parts.get("tune")), "seconds": list(parts["seconds"]), "defaults": dict(parts["defaults"])}
     return {"models": [{"name": name, "family": family} for name, family in sorted(models.items(), key=lambda item: item[0].lower())],
             "families": families, "keys": KEYS, "meters": METERS, "languages": LANGUAGES, "most": MAX_COUNT, "hearing": hearing,
-            "mostSpeech": MAX_SPEECH, "mostText": MAX_TEXT}
+            "mostSpeech": MAX_SPEECH, "mostText": MAX_TEXT, "wordsSeconds": WORDS_SECONDS}

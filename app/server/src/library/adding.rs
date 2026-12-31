@@ -31,13 +31,13 @@ const UPSERT: &str = "INSERT INTO records (id, seq, sheet, created, kind, parent
 
 /// Where a test ends the program in the middle of a write (NYXD_DIE_AT: the step's name).
 #[cfg(test)]
-fn stop_here(step: &str) {
+pub(super) fn stop_here(step: &str) {
     if std::env::var("NYXD_DIE_AT").is_ok_and(|at| at == step) {
         std::process::exit(77);
     }
 }
 #[cfg(not(test))]
-fn stop_here(_step: &str) {}
+pub(super) fn stop_here(_step: &str) {}
 
 /// A picture to keep: its colours, and its alpha channel when it has one (kept in its PNG).
 pub struct Made {
@@ -717,6 +717,7 @@ impl Library {
                 return Err(Trouble::Database(error.to_string()));
             }
         }
+        stop_here("written");
         let kind = if KINDS.contains(&keep.kind) { keep.kind } else { "draft" };
         let mut record = Map::new();
         record.insert("id".into(), json!(id));

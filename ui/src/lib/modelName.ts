@@ -9,6 +9,7 @@ const KNOWN: [RegExp, (found: RegExpMatchArray) => string][] = [
   [/^flux[-_. ]?1?[-_. ](?:(krea)[-_. ]?(?:dev)?|(dev|schnell))(?=$|[-_. ](?:fp8|fp16|bf16|q\d|f16))/i, (found) => `FLUX.1 ${found[1] ? 'Krea dev' : found[2].toLowerCase()}`],
   [/^chroma1?[-_. ]?(hd[-_. ]?flash|hd|base|flash)(?=$|[-_. ](?:fp8|fp16|bf16|int8|q\d|f16))/i, (found) => `Chroma1-${found[1].toLowerCase().replace('hd', 'HD').replace(/[-_. ]?flash/, (one) => (one === 'flash' ? 'Flash' : '-Flash')).replace('base', 'Base')}`],
   [/^ernie[-_ ]?image(?:[-_ ]?(turbo))?(?=$|[-_. ](?:fp8|fp16|bf16|int8|nvfp4|q\d|f16|ud))/i, (found) => `ERNIE-Image${found[1] ? ' Turbo' : ''}`],
+  [/^ideogram[-_ ]?(4(?:\.\d)?)(?=$|[-_. ](?:dev|fp8|fp16|bf16|int8|nvfp4|q\d|f16))/i, (found) => `Ideogram ${found[1]}`],
   [/qwen.*image.*edit[-_ ]?(\d{4})?/i, (found) => `Qwen-Image-Edit${found[1] ? ` ${found[1]}` : ''}`],
   [/^qwen[-_ ]?image(?:[-_ ]?(2512))?(?=$|[-_. ](?:fp8|fp16|bf16|nvfp4|q\d|f16))/i, (found) => `Qwen-Image${found[1] ? ' 2512' : ''}`],
   [/krea[-_ ]?2.*raw/i, () => 'Krea 2 Raw'],

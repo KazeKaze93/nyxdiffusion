@@ -1,0 +1,123 @@
+"""What the job at work is doing now, for the page to say while a pass has no steps to count yet:
+"load" (a model read from disk or put on the card), "enlarge" (an upscale model at work), "hires",
+"detail", and for a film "read" and "decode". Beside it the share done, only where it is counted
+(tiles, steps, frames): never guessed.
+
+Told from the thread the job runs on; what other threads load (a tagger, a tool's own pass) is not the
+job's. A stage inside another gives way to it when it ends.
+"""
+import contextlib
+import functools
+import threading
+from typing import Any, Iterator, List, Optional, Tuple
+
+_LOCK = threading.Lock()
+_STAGES = []   # type: List[List[Any]]  # [name, share or None], the one going on now last
+_THREAD = 0    # the thread of the job at work
+
+LOADERS = (("comfy.model_management", "load_models_gpu"), ("comfy.utils", "load_torch_file"), ("comfy.sd", "load_clip"),
+           ("comfy.sd", "load_diffusion_model"), ("comfy.sd", "load_checkpoint_guess_config"))
+
+
+def _mine():
+    # type: () -> bool
+    return _THREAD == threading.get_ident()
+
+
+@contextlib.contextmanager
+def job():
+    # type: () -> Iterator[None]
+    """A job runs on this thread; one it lets go first runs inside it and leaves its stages as they were."""
+    global _STAGES, _THREAD
+    with _LOCK:
+        above = _STAGES, _THREAD
+        _STAGES, _THREAD = [], threading.get_ident()
+    try:
+        yield
+    finally:
+        with _LOCK:
+            _STAGES, _THREAD = above
+
+
+@contextlib.contextmanager
+def doing(name):
+    # type: (str) -> Iterator[None]
+    if not _mine():
+        yield
+        return
+    mine = [name, None]
+    with _LOCK:
+        held = _STAGES
+        held.append(mine)
+    try:
+        yield
+    finally:
+        with _LOCK:
+            held.remove(mine)
+
+
+def counted(done, total, *_given, **_named):
+    # type: (float, float, *Any, **Any) -> None
+    """How much of the stage going on is done; 0 of anything is not counted yet. Of the shape of
+    ComfyUI's progress hook."""
+    if not _mine():
+        return
+    with _LOCK:
+        if _STAGES:
+            _STAGES[-1][1] = min(1.0, float(done) / float(total)) if total and done > 0 else None
+
+
+def now():
+    # type: () -> Tuple[str, Optional[float]]
+    with _LOCK:
+        return (_STAGES[-1][0], _STAGES[-1][1]) if _STAGES else ("", None)
+
+
+class Bar(object):
+    """What ComfyUI's tiled work counts its tiles on (`pbar`)."""
+
+    def __init__(self, total):
+        # type: (int) -> None
+        self.total, self.done = total, 0
+
+    def update(self, value):
+        # type: (int) -> None
+        self.done += value
+        counted(self.done, self.total)
+
+
+@contextlib.contextmanager
+def by_core():
+    # type: () -> Iterator[None]
+    """What ComfyUI's own nodes count goes to the stage."""
+    import comfy.utils
+
+    theirs = comfy.utils.PROGRESS_BAR_HOOK
+    comfy.utils.set_progress_bar_global_hook(counted)
+    try:
+        yield
+    finally:
+        comfy.utils.set_progress_bar_global_hook(theirs)
+
+
+def watch_loaders():
+    # type: () -> None
+    """ComfyUI's loaders say "load" while they work, whichever station asked for the model."""
+    import importlib
+
+    for module, name in LOADERS:
+        try:
+            held = importlib.import_module(module)
+        except ImportError:
+            continue
+        loader = getattr(held, name, None)
+        if loader is None or getattr(loader, "_nyx_stage", False):
+            continue
+
+        def told(*given, _loader=loader, **named):
+            with doing("load"):
+                return _loader(*given, **named)
+
+        told = functools.wraps(loader)(told)
+        told._nyx_stage = True  # type: ignore[attr-defined]
+        setattr(held, name, told)

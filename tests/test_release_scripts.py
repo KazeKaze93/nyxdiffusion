@@ -52,6 +52,17 @@ if (how === 'keys') {
 """
 
 
+# What a program that came up answers on its first start: no models yet.
+OPTIONS = {"host": "comfy", "samplers": ["euler"], "schedulers": ["normal"], "sampling": [{"name": "cfg_rescale"}], "models": [], "loras": [], "vaes": ["Automatic"],
+           "video": {"models": []}, "audio": {"models": []}, "mesh": {"models": []}, "batch": {"can": True}}
+
+
+def served(**how):
+    """What a stand-in for the program answers: {page, script, options: (status, kind, text)}."""
+    return dict({"page": (200, "text/html", '<script type="module" src="/nyxdiffusion/static/assets/index.js?v=1"></script>'),
+                 "script": (200, "text/javascript", "const page = 1; export { page }"), "options": (200, "application/json", json.dumps(OPTIONS))}, **how)
+
+
 @unittest.skipUnless(NODE, "node is not here")
 class ReleaseScriptsTest(unittest.TestCase):
     def setUp(self):
@@ -87,6 +98,25 @@ class ReleaseScriptsTest(unittest.TestCase):
 
         os.makedirs(self.at("served"), exist_ok=True)
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=self.at("served")))
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return "http://127.0.0.1:%d/" % server.server_port
+
+    def program(self, answers):
+        """The address of a stand-in for a program, answering what served() says."""
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                state, kind, body = answers["options" if "options" in self.path else "script" if "index.js" in self.path else "page"]
+                self.send_response(state)
+                self.send_header("Content-Type", kind)
+                self.end_headers()
+                self.wfile.write(body.encode())
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -287,19 +317,23 @@ class ReleaseScriptsTest(unittest.TestCase):
             port = int(sys.argv[sys.argv.index("--port") + 1])
             class Page(http.server.BaseHTTPRequestHandler):
                 def do_GET(self):
-                    self.send_response(200 if %s or self.path == "/" else 404)
+                    what = "options" if "options" in self.path else "script" if "index.js" in self.path else "page"
+                    state, kind, body = SERVED[what]
+                    self.send_response(state)
+                    self.send_header("Content-Type", kind)
                     self.end_headers()
-                    self.wfile.write(b'<script src="/assets/index.js">' if self.path == "/" else b"{}")
+                    self.wfile.write(body.encode())
                 def log_message(self, *_): pass
             server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Page)
             print("NyxDiffusion is ready: http://127.0.0.1:%%d/" %% port, flush=True)
             server.serve_forever()
         '''
         start = ("smoke-server", "archive.zip", sys.executable, self.at("launcher.py"))
-        self.write("launcher.py", textwrap.dedent(launcher % True))
+        self.write("launcher.py", "SERVED = %r\n" % served() + textwrap.dedent(launcher.replace("%%", "%")))
         self.assertIn("the page came up and all of it ended", self.passes(*start))
-        self.write("launcher.py", textwrap.dedent(launcher % False))
-        self.stops("no page at", *start)
+        for said, how in (("no page at", {"script": (404, "text/plain", "")}), ("options is no record", {"options": (200, "application/json", "null")})):
+            self.write("launcher.py", "SERVED = %r\n" % served(**how) + textwrap.dedent(launcher.replace("%%", "%")))
+            self.stops(said, *start)
         self.write("launcher.py", "import sys; sys.exit('no torch')")
         self.stops("launch.py ended by itself (1)", *start)
 
@@ -370,9 +404,9 @@ class ReleaseScriptsTest(unittest.TestCase):
 
     # smoke.mjs
 
-    def app(self, body):
-        """A stand-in for the app: `body` runs with `log(text)`, `serve(script)`, `root` and `settings`."""
-        self.write("app.py", textwrap.dedent("""
+    def app(self, body, **how):
+        """A stand-in for the app: `body` runs with `log(text)`, `serve()`, `root` and `settings`; it serves what served(`how`) says."""
+        self.write("app.py", "SERVED = %r\n" % served(**how) + textwrap.dedent("""
             import http.server, os, subprocess, sys, threading, time, tomllib
             root = os.environ["NYXDIFFUSION_ROOT"]
             with open(os.path.join(root, "settings.toml"), "rb") as handle:
@@ -381,13 +415,14 @@ class ReleaseScriptsTest(unittest.TestCase):
             def log(text):
                 with open(os.path.join(root, "Logs", "shell.log"), "a") as handle:
                     handle.write("12:00:00 " + text + "\\n")
-            def serve(script=True):
+            def serve():
                 class Page(http.server.BaseHTTPRequestHandler):
                     def do_GET(self):
-                        body = b'<script src="/nyxdiffusion/static/assets/index.js?v=1">' if self.path == "/" else b"{}"
-                        self.send_response(200 if script or "index.js" not in self.path else 404)
+                        state, kind, body = SERVED["options" if "options" in self.path else "script" if "index.js" in self.path else "page"]
+                        self.send_response(state)
+                        self.send_header("Content-Type", kind)
                         self.end_headers()
-                        self.wfile.write(body)
+                        self.wfile.write(body.encode())
                     def log_message(self, *_): pass
                 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
                 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -408,11 +443,39 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.stops("the app ended by itself (3)", "smoke", *self.app("log('oh no'); sys.exit(3)"))
         self.stops("no engine after", "smoke", "--minutes", "0.03", *self.app("time.sleep(60)"))
         self.stops("could not be started", "smoke", self.at("nothing-here"))
-        self.stops("no page at", "smoke", *self.app("""
-            port = serve(script=False)
+
+    def test_rel_005_an_app_whose_page_cannot_start_does_not_pass(self):
+        """[REL-005] null, an empty record and an error page in the script's place passed for a whole program."""
+        def options(value):
+            return {"options": (200, "application/json", value if isinstance(value, str) else json.dumps(value))}
+
+        def script(kind, text):
+            return {"script": (200, kind, text)}
+
+        cases = []
+        for said, how in (
+                ("no page at", {"script": (404, "text/plain", "")}), ("no page at", {"page": (500, "text/html", "")}),
+                ("served as text/html", script("text/html", "<html>")), ("is no script", script("text/javascript", "<html>not found</html>")),
+                ("is no script", script("text/javascript", "")), ("is no script", script("text/javascript", "import {a} from './a.js'; const b = ")),
+                ("options answered 500", {"options": (500, "application/json", "{}")}), ("is no record", options(None)), ("is no record", options([])),
+                ("is no record", options("not JSON")), ("wrong in: host, samplers", options({})),
+                ("wrong in: samplers", options(dict(OPTIONS, samplers=[]))), ("wrong in: models", options(dict(OPTIONS, models=None))),
+                ("wrong in: video", options(dict(OPTIONS, video=None)))):
+            cases.append((said, self.program(served(**how))))
+        self.write("ask.mjs", "import { notServed } from './app/scripts/served.mjs'\nconst [folder, ...pages] = process.argv.slice(2)\n"
+                              "for (const page of pages) console.log(JSON.stringify(await notServed(page, folder)))\n")
+        code, printed = self.run_node(self.at("ask.mjs"), self.folder, self.program(served()), *[page for _, page in cases])
+        self.assertEqual(code, 0, printed)
+        whole, *found = [json.loads(line) for line in printed.splitlines()]
+        self.assertEqual((whole, len(found)), ("", len(cases)))
+        for (said, _), one in zip(cases, found):
+            self.assertIn(said, one)
+        # And smoke.mjs stops at it.
+        self.stops("is no record", "smoke", *self.app("""
+            port = serve()
             log("engine ready on port %d, the page at http://127.0.0.1:%d/" % (port, port))
             time.sleep(60)
-        """))
+        """, **options(None)))
 
     def test_an_engine_left_behind_is_found(self):
         self.stops("the engine was still there", "smoke", *self.app("""

@@ -52,7 +52,7 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 - Night shift: the queue works until the hour you set and gives the card up while you play (*trial first*)
 
 ## Models
-- Pictures: Ideogram 4 and FLUX.2 dev
+- Pictures: FLUX.2 dev
 - Video: LTX-2.3 and SCAIL-2, besides those under "Video and sound"
 - Sound: Stable Audio 3, MiniMax Music 3, YuE2
 - 3D: Pixal3D
@@ -95,3 +95,12 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 
 ## Storage
 - Keep series for a number of days or up to a size
+
+## Before it is called 1.0
+No date, only conditions:
+- It is known to work on other people's computers: cards with 8 and 12 GB, AMD, Linux
+- Several updates in a row have kept everybody's pictures and settings
+- Fix mends hands and faces reliably
+- Its own code has been through a security review
+- The stable part of the local API and the format of saved data no longer break between versions
+- Someone new gets to a first picture without instructions

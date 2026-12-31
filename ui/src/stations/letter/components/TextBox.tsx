@@ -64,7 +64,7 @@ export function RowText({ id, sort, chosen, dim, autoFocus }: { id: string; sort
         take()
       }}
       onKeyDown={(event) => keys(event, lines)}
-      className={`block min-h-7 min-w-0 flex-1 resize-none overflow-y-auto rounded border border-cl-border bg-cl-raised px-2 py-1 text-sm leading-[18px] [field-sizing:content] placeholder:text-faint hover:border-cl-muted ${dim ? 'text-cl-muted' : 'text-cl-text'}`}
+      className={`block min-h-7 min-w-0 flex-1 resize-none overflow-y-auto rounded border border-cl-border bg-cl-raised px-2 py-1 text-sm leading-[18px] [field-sizing:content] placeholder:text-placeholder hover:border-cl-muted ${dim ? 'text-cl-muted' : 'text-cl-text'}`}
     />
   )
 }

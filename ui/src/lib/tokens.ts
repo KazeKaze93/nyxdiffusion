@@ -1,4 +1,6 @@
 import { t } from '@/lib/i18n'
+import type { Options } from '@/types'
+
 /** Style Grid's {sg:...} and {sgd:...} tokens in the words, read as the server reads them
  * (nyxdiffusion/wildcards.py): only to say on the page what each one will draw. The server draws. */
 
@@ -99,6 +101,8 @@ export function tokenLine(token: Token, known: boolean, count: number | null, sh
  * nyxdiffusion/wildcards.py expand() reads them: only to say what each draws. */
 export type Variant = { kind: 'variant'; text: string; options: number; low: number; high: number; list: string } | { kind: 'list'; text: string; name: string }
 
+/** A brace that opens a JSON object (a caption for Ideogram 4 or FLUX.2) is no variant: as is_json in wildcards.rs. */
+const JSON_OPENS = /^\{\s*"[^"\n]*"\s*:/
 const LIST = /^__([A-Za-z0-9_\-./*]+?)__/
 const COUNT = /^\s*(\d*)\s*(-?)\s*(\d*)\s*\$\$/
 
@@ -118,7 +122,7 @@ export function variantsOf(text: string): Variant[] {
       at += 2
       continue
     }
-    if (char === '{') {
+    if (char === '{' && !JSON_OPENS.test(text.slice(at))) {
       let depth = 0
       let end = -1
       for (let index = at; index < text.length; index++) {
@@ -176,27 +180,48 @@ function variantOf(whole: string): Variant {
   return { kind: 'variant', text: whole, options, low, high, list: alone ? alone[1].toLowerCase() : '' }
 }
 
+/** Those of the names a list name stands for: itself, or with * every one it matches. */
+function matching(name: string, names: string[]): string[] {
+  if (!name.includes('*')) return names.includes(name) ? [name] : []
+  const pattern = new RegExp('^' + name.replace(/[.+?^$()|[\]\\{}]/g, '\\$&').replace(/\*+/g, '.*') + '$')
+  return names.filter((one) => pattern.test(one))
+}
+
 /** The entries a list name draws from: its own, or with * those of every list it matches;
  * null when none does. */
 export function listSize(name: string, lists: Record<string, number>): number | null {
   if (!name.includes('*')) return name in lists ? lists[name] : null
-  const pattern = new RegExp('^' + name.replace(/[.+?^$()|[\]\\{}]/g, '\\$&').replace(/\*+/g, '.*') + '$')
-  const matched = Object.keys(lists).filter((one) => pattern.test(one))
+  const matched = matching(name, Object.keys(lists))
   return matched.length ? matched.reduce((sum, one) => sum + lists[one], 0) : null
 }
 
 /** What a variant or a list draws, in one line under the words. `lists` is null while the
  * page has not had them. */
-export function variantLine(variant: Variant, lists: Record<string, number> | null, folder: string): TokenLine {
-  const missing = (name: string) => ({
+export function variantLine(variant: Variant, told: NonNullable<Options['wildcards']> | null): TokenLine {
+  const lists = told?.lists ?? null
+  const folder = told?.folder ?? ''
+  /** What a name asks for and is there, but is not read. */
+  const unread = (name: string) => {
+    const large = matching(name, told?.large ?? []).length
+    const more = told?.more && (name.includes('*') || (lists && !(name in lists) && !large)) ? told.more : 0
+    return [
+      large > 0 && t('{0} {0|list|lists} of that name {0|is|are} larger than {1} MB and {0|is|are} not read.', large, told!.mostMB ?? 32),
+      more > 0 && t('Only the first {0} files of lists are read, {1} more are left out.', told!.mostFiles ?? 50000, more),
+    ].filter(Boolean).join(' ')
+  }
+  const missing = (name: string) => unread(name) ? { text: `${t('{0} stays as written.', variant.text)} ${unread(name)}`, skipped: true } : ({
     text: t('No wildcard list {0}. {1} stays as written. Put {2} into {3}.', name, variant.text, name.includes('*') ? t('the .txt lists') : `${name}.txt`, folder || t('the wildcards folder')),
     skipped: true,
   })
-  const line = (text: string) => ({ text, skipped: false })
+  const line = (text: string, name = '') => {
+    const rest = name && unread(name)
+    // Said under the prompt too: a part of what it asks for is not here.
+    return { text: rest ? `${text} ${rest}` : text, skipped: !!rest }
+  }
   if (variant.kind === 'list') {
     const size = lists ? listSize(variant.name, lists) : null
     if (lists && size === null) return missing(variant.name)
-    return line(size === null ? t('{0} one line of {1} per picture.', variant.text, variant.name) : t('{0} one of {1} {1|line|lines} per picture.', variant.text, size))
+    return line(size === null ? t('{0} one line of {1} per picture.', variant.text, variant.name) : t('{0} one of {1} {1|line|lines} per picture.', variant.text, size), variant.name)
   }
   let options = variant.options
   if (variant.list) {
@@ -207,6 +232,6 @@ export function variantLine(variant: Variant, lists: Record<string, number> | nu
   const high = variant.high < 0 ? options : Math.min(variant.high, options)
   const low = Math.min(variant.low, high)
   const many = low === high ? `${high}` : t('{0} to {1}', low, high)
-  if (low === 1 && high === 1) return line(t('{0} one of {1} per picture.', variant.text, options))
-  return line(t('{0} {1} of {2}, none twice, per picture.', variant.text, many, options))
+  if (low === 1 && high === 1) return line(t('{0} one of {1} per picture.', variant.text, options), variant.list)
+  return line(t('{0} {1} of {2}, none twice, per picture.', variant.text, many, options), variant.list)
 }

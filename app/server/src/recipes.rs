@@ -34,7 +34,7 @@ const MAX_AXIS: usize = 40000;
 const MAX_CARDS: usize = 200;
 const NUMBERS: [&str; 8] = ["width", "height", "steps", "cfg", "seed", "count", "shift", "guidance"];
 /// How pictures are made besides, kept only when it is set: a recipe without them is made the plain way.
-const SET: [&str; 4] = ["clipSkip", "vae", "transparent", "seamless"];
+const SET: [&str; 5] = ["clipSkip", "vae", "transparent", "seamless", "asWritten"];
 const NAMES: [&str; 4] = ["sampler", "scheduler", "model", "prediction"];
 const EXTRAS: [&str; 6] = ["regions", "sampling", "mix", "switch", "controls", "refs"];
 const MAX_EXTRA: usize = 20000;
@@ -57,7 +57,7 @@ pub const PARTS: [(&str, &[&str]); 7] = [
     ("prompt", &["prompt", "negative", "regions"]),
     ("styles", &["cards"]),
     ("model", &["model", "prediction", "shift", "guidance", "mix", "switch", "clipSkip", "vae"]),
-    ("settings", &["width", "height", "steps", "cfg", "count", "sampler", "scheduler", "sampling", "controls", "refs", "transparent", "seamless"]),
+    ("settings", &["width", "height", "steps", "cfg", "count", "sampler", "scheduler", "sampling", "controls", "refs", "transparent", "seamless", "asWritten"]),
     ("seed", &["seed"]),
     ("finish", &[]),
     ("axes", &[]),
@@ -181,7 +181,7 @@ pub fn clean(given: &Value) -> Option<Recipe> {
         let value = match (key, request.get(key)) {
             ("clipSkip", value) => number(value).filter(|value| value.as_f64().is_some_and(|skip| skip > 0.0)),
             ("vae", Some(Value::String(name))) if !name.is_empty() => Some(json!(text(request.get(key), MAX_FIELD))),
-            ("transparent" | "seamless", Some(Value::Bool(true))) => Some(json!(true)),
+            ("transparent" | "seamless" | "asWritten", Some(Value::Bool(true))) => Some(json!(true)),
             ("seamless", Some(Value::String(how))) if how == "across" => Some(json!("across")),
             _ => None,
         };

@@ -27,7 +27,8 @@ from . import seeds
 # Chroma1-HD: of three spots all fitted only with it; Extend better, a seam still shows. Not 3 turns:
 # stripes and rubbish came where the spot met the edge of the picture.
 # Not ERNIE-Image, 2 turns and 3: of three spots none was better with it, two were worse (a square behind the new thing).
-TURNS = {"anima": 2, "flux1": 3, "flux2klein": 3, "krea2": 3, "mossimage": 3, "qwenimage": 3, "flux3klein": 3, "flux3kleinbase": 3, "chroma": 2}
+# Ideogram 4: of three spots and two seeds, the new thing was whole more often with it; without it all of them stood, two cut.
+TURNS = {"anima": 2, "flux1": 3, "flux2klein": 3, "krea2": 3, "mossimage": 3, "qwenimage": 3, "flux3klein": 3, "flux3kleinbase": 3, "chroma": 2, "ideogram4": 3}
 PULL = 5.0     # how far past the picture what is around is taken where the model expects something else
 STRIDE = 0.2   # the length of a turn, as a share of the noise left
 

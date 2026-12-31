@@ -3,12 +3,14 @@ import { FolderClock, FolderOpen, Library, Pause, Play } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
 import { api, type WatchTold } from '@/api'
+import { Progress } from '@/components/ui/progress'
 import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { Select } from '@/components/ui/controls'
 import { FolderField } from '@/components/ui/folder'
 import { t } from '@/lib/i18n'
 import { checkpointSaid, plainWhy, shortName } from '@/lib/loras'
 import { noFolders, openFolder } from '@/lib/saving'
+import { percent, standing } from '@/lib/stage'
 import { cn } from '@/lib/utils'
 import { doWatching, stopWatched, takeWatching, useWatching, type WatchSetup } from '@/lib/watching'
 import { Segmented } from '@/stations/adjust/controls'
@@ -142,7 +144,7 @@ function Standing({ told }: { told: WatchTold }) {
   useEffect(() => {
     if (document.activeElement === document.body) box.current?.focus()
   }, [told.state])
-  const share = Math.round((told.now?.progress ?? 0) * 100)
+  const now = standing({ progress: 0, ...told.now })
   const act = (what: 'pause' | 'resume' | 'retry') => {
     setAsked(true)
     void doWatching(what).finally(() => setAsked(false))
@@ -173,12 +175,12 @@ function Standing({ told }: { told: WatchTold }) {
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-3">
             <span className="mr-auto truncate" title={told.now.name}>{told.now.name}</span>
-            <span className="tabular-nums text-chosen-text">{share}%</span>
+            <span className="tabular-nums text-chosen-text">{percent(now.share)}</span>
             <Button variant="outline" size="sm" className="shrink-0" disabled={!told.now.job} title={t('Stops this picture half-way. It will wait again, and the folder is paused.')} onClick={() => void stopWatched(told.now!.job)}>{t('Stop')}</Button>
           </div>
-          <div role="progressbar" aria-label={told.now.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share} className="h-1 overflow-hidden rounded-full bg-input">
-            <div className="nx-fill h-full bg-chosen" style={{ transform: `scaleX(${share / 100})` }} />
-          </div>
+          <Progress label={told.now.name} share={now.share} />
+          {/* The line keeps its place when nothing is said in it. */}
+          <p data-doing className="min-h-4 text-xs text-muted-foreground first-letter:uppercase">{now.doing}</p>
         </div>
       )}
       {said && (

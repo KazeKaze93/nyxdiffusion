@@ -130,8 +130,8 @@ for (const name of locales) {
 }
 for (const fault of misnamed) console.log(fault)
 // A placeholder in the colour of readable text reads as typed text: hints in empty
-// fields take the faint colour, set once in index.css. A field class that paints them otherwise
+// fields take the placeholder colour, set once in index.css. A field class that paints them otherwise
 // fails the check.
-const loudHints = files.filter((file) => /placeholder:text-(?!faint)/.test(fs.readFileSync(file, 'utf8'))).map((file) => path.relative(ui, file))
-for (const file of loudHints) console.log(`a placeholder not in the faint colour: ${file}`)
+const loudHints = files.filter((file) => /placeholder:text-(?!placeholder)/.test(fs.readFileSync(file, 'utf8'))).map((file) => path.relative(ui, file))
+for (const file of loudHints) console.log(`a placeholder not in the colour of its own: ${file}`)
 if (args.includes('--check') && (short || misnamed.length || loudHints.length)) process.exit(1)

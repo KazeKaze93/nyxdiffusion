@@ -20,6 +20,7 @@ import struct
 import threading
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
 
+from . import anima_blocks
 from .shared import Guard
 
 KINDS = ("checkpoints", "loras", "embeddings")
@@ -28,7 +29,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 13   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: FLUX.3 told; 11: LoRAs of HunyuanVideo 1.5 have a line; 12: LoRAs of Chroma told from FLUX.1's; 13: ERNIE-Image told
+CACHE_VERSION = 15   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: FLUX.3 told; 11: LoRAs of HunyuanVideo 1.5 have a line; 12: LoRAs of Chroma told from FLUX.1's; 13: ERNIE-Image told; 14: LoRAs of Anima say for how many blocks; 15: Ideogram 4 told
 
 
 def read_safetensors_shapes(path):
@@ -108,6 +109,8 @@ BY_TENSORS = [
     (r"(^|[._])(txtfusion|text_fusion)[._]|(^|[._])blocks[._]\d+[._]attn[._]((wq|wk|wv|wo)[._]|to_gate(\.|_lora))", "Krea 2"),
     # MOSS-Image, a whole model or a LoRA: its q, k, v and o stand under "proj".
     (r"shared_block_modulation|(^|[._])layers[._]\d+[._]proj[._](ffn_up_gate|ffn_down|qkv|q|k|v|o)[._]", "MOSS-Image"),
+    # Ideogram 4, a whole model or a LoRA: Z-Image's say attention.out.
+    (r"(^|[._])layers[._]\d+[._](attention[._]o[._]|adaln_modulation[._]lora)|(^|[._])(embed_image_indicator|llm_cond_proj)[._]", "Ideogram 4"),
     # ERNIE-Image, a whole model or a LoRA.
     (r"(^|[._])layers[._]\d+[._](self_attention[._]to_(q|k|v|out)|mlp[._]linear_fc2)[._]", "ERNIE-Image"),
     # HunyuanVideo's LoRAs: FLUX.1's blocks, one more of each, their layers called otherwise.
@@ -326,6 +329,8 @@ BASES = [
     (VIDEO, "Video"),
     (r"krea.?2", "Krea 2"),
     (r"moss.?image", "MOSS-Image"),
+    (r"ideogram[-_. ]?v?4[-_. ]6([^0-9]|$)", "Ideogram 4.6"),
+    (r"ideogram[-_. ]?v?4", "Ideogram 4"),
     (r"ernie.?image|(^|[^a-z])ernie([^a-z]|$)", "ERNIE-Image"),
     (r"h3.?image", "MiniMax H3 Image"),
     (r"qwen.?image.?2([._-]?1)?($|[^0-9])", "Qwen-Image 2.1"),
@@ -458,6 +463,7 @@ def describe_file(kind, root, path):
         if isinstance(version, int) or str(version or "").isdigit() else None,
         "base": base,
         "line": film if base == "Video" and kind == "loras" else line_of(meta, os.path.basename(stem), str(side.get("baseModel") or "")) if kind != "embeddings" else "",
+        "blocks": anima_blocks.made_for(shapes, meta, os.path.basename(stem)) if kind == "loras" and base == "Anima" else None,
         "tags": tags_of(meta) if kind == "loras" else [],
         "title": str(meta.get("modelspec.title") or meta.get("ss_output_name") or "").strip(),
     }

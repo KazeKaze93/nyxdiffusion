@@ -182,7 +182,7 @@ FAMILY_ONLY = {"nag": ("flux2klein",)}  # type: Dict[str, Tuple[str, ...]]
 # MOSS-Image has 42, and its authors skip from 22.
 # FLUX.1 dev's are its 38 single-stream blocks: from 3 the poses held on three pictures, from 7 and 14 one
 # went soft. Not schnell: in four steps the colours burn at the default scale.
-SLG_FIRST = {"anima": 15, "zimage": 7, "flux2klein": 7, "krea2": 14, "mossimage": 22, "flux1": 3, "chroma": 3, "ernie": 7}
+SLG_FIRST = {"anima": 15, "zimage": 7, "flux2klein": 7, "krea2": 14, "mossimage": 22, "flux1": 3, "chroma": 3, "ernie": 7, "ideogram4": 7}
 
 # The block a family's own workflow leaves out of the negative's pass, and until which share of the
 # steps (ComfyUI's SkipLayerGuidanceDiTSimple): part of how the family is drawn, in every pass with a
@@ -515,11 +515,11 @@ def slg_blocks(diffusion, family, settings):
     """Which blocks skip-layer guidance skips: (where they are, their numbers). Where is
     "single_block" for FLUX.2 Klein and MOSS-Image (skipped through ComfyUI's "dit" replace patches;
     MOSS-Image's blocks write into what they are given, so a hook could not hand it back), else the
-    name of the model's own list of blocks: "blocks" (Anima, Krea 2), "layers" (Z-Image, ERNIE-Image)."""
+    name of the model's own list of blocks: "blocks" (Anima, Krea 2), "layers" (Z-Image, ERNIE-Image, Ideogram 4)."""
     where = {"anima": "blocks", "zimage": "layers", "flux2klein": "single_blocks", "krea2": "blocks", "mossimage": "layers", "ernie": "layers",
-             "flux1": "single_blocks", "chroma": "single_blocks"}.get(family)
+             "ideogram4": "layers", "flux1": "single_blocks", "chroma": "single_blocks"}.get(family)
     if where is None:
-        raise RuntimeError("Skip-layer guidance works on Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Chroma, ERNIE-Image, Krea 2 and MOSS-Image only.")
+        raise RuntimeError("Skip-layer guidance works on Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Chroma, ERNIE-Image, Ideogram 4, Krea 2 and MOSS-Image only.")
     total = len(getattr(diffusion, where, None) or [])
     first = settings["block"] if settings["block"] >= 0 else SLG_FIRST[family]
     numbers = list(range(first, first + settings["count"]))
@@ -799,7 +799,7 @@ def apply(model, options, node=None, empty=None, helpers=None, family=None, cfg=
             continue
         if name == "slg":
             if not family or helpers is None or "patch_replace" not in helpers:
-                raise RuntimeError("Skip-layer guidance works on diffusion transformers (Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Chroma, ERNIE-Image, Krea 2, MOSS-Image) on ComfyUI only.")
+                raise RuntimeError("Skip-layer guidance works on diffusion transformers (Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Chroma, ERNIE-Image, Ideogram 4, Krea 2, MOSS-Image) on ComfyUI only.")
             model = slg_patch(model, options[name], family, helpers)
             continue
         if module is None:
