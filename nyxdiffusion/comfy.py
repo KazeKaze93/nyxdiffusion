@@ -5587,7 +5587,7 @@ class ComfyHost(Host):
         from . import prompt_syntax
 
         # A spot brought to agree in turns asks the model more often: its words go by the noise level.
-        calls = 1 if turns else prompt_syntax.calls_of(request["sampler"])
+        calls = 1 if turns else prompt_syntax.calls_of(request.get("sampler"))
         model = prompt_syntax.with_steps(model, positive, negative, calls=calls)
 
         # An empty latent is made as SD has it (4 channels, an eighth of the picture); ComfyUI
@@ -7052,11 +7052,11 @@ class ComfyHost(Host):
             looks = [one for one in params.get("_references") or [] if one["kind"] in LOOKS] if not how.get("tiles") else []
             model, vae, positive, negative = self._conditioning(params.get("model"), str(params.get("prompt") or ""),
                                                                 str(params.get("negative") or ""), request["steps"], params.get("mix"), looks,
-                                                                sampler=request["sampler"], hires=second)
+                                                                sampler=request.get("sampler"), hires=second)
             if self.family(self._checkpoint_for(params.get("model"))) in READING_FAMILIES:
                 looks = []  # read with the words
             # A picture made with regions is finished with them.
-            model, positive, negative = self._regional(model, positive, negative, dict(params, sampler=request["sampler"], steps=request["steps"]), width, height, hires=second)
+            model, positive, negative = self._regional(model, positive, negative, dict(params, sampler=request.get("sampler"), steps=request["steps"]), width, height, hires=second)
             # The sampling options it was made with go on in finishing too.
             model = sampling.apply(model, params.get("sampling"), node=self._node, empty=lambda: self._empty(params.get("model")),
                                    helpers=self._sampling_helpers(), family=self.family(self._checkpoint_for(params.get("model"))),
