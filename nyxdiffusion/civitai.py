@@ -112,8 +112,17 @@ class Key(object):
 
 # ------------------------------------------------------------ talking to Civitai
 
+class KeepsEncryption(urllib.request.HTTPRedirectHandler):
+    """A redirect from https to http is refused."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req.type == "https" and not newurl.lower().startswith("https:"):
+            raise urllib.error.URLError("it was sent on to an address without encryption (http)")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _open(request, timeout=TIMEOUT):
-    return urllib.request.urlopen(request, timeout=timeout)
+    return urllib.request.build_opener(KeepsEncryption).open(request, timeout=timeout)
 
 
 class Client(object):

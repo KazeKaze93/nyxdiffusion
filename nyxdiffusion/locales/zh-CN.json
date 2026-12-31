@@ -6534,6 +6534,7 @@
   "The token was not checked: it goes only to Hugging Face, and another address is set.": "令牌未经检查：它只发送给 Hugging Face，而当前设置的是其他地址。",
   "This model needs your token, and the token goes only to Hugging Face. It cannot be fetched from another address.": "此模型需要您的令牌，而令牌只发送给 Hugging Face。无法从其他地址下载。",
   "The download from {0} led to another site; it was not followed.": "从 {0} 的下载被转到了其他网站，未继续。",
+  "The request to {0} led to an address without encryption (http); it was not followed.": "对 {0} 的请求被转到了未加密的地址（http），未继续。",
   "ModelScope answered {0}.": "ModelScope 返回了 {0}。",
   "ModelScope cannot be reached: {0}.": "无法连接 ModelScope：{0}。",
   "ModelScope has no such thing.": "ModelScope 上没有这个内容。",

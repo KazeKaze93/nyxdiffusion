@@ -1219,6 +1219,7 @@
  "The reference picture of the face is gone.",
  "The regions of the frame ({0}) are in use.",
  "The relief is 0 to 100.",
+ "The request to {0} led to an address without encryption (http); it was not followed.",
  "The same picture as DPM++ 2M SDE.",
  "The same picture with different prompts.",
  "The same request on several seeds.",

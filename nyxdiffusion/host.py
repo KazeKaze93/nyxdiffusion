@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from . import seeds, stages
+from . import films_in, seeds, stages
 from .live import Frame, Live
 
 # The parts a model loaded in parts is made of, by the host's folder for each.
@@ -899,9 +899,7 @@ class FakeHost(Host):
         size = (max(64, int(request["width"]) // 8), max(64, int(request["height"]) // 8))
         if motion:
             # Wan Animate on the fake host: the motion film's frames, half the picture over them.
-            import av
-
-            with av.open(motion) as film:
+            with films_in.opened(motion) as film:
                 for frame in film.decode(film.streams.video[0]):
                     if stopped():
                         return None
@@ -913,12 +911,10 @@ class FakeHost(Host):
             return {"cover": frames[0], "lora": "", "frames": len(frames), "sound": False}
         if voice:
             # Talking on the fake host: the picture, lighter where the voice is loud, with the voice.
-            import av
-
             voices = voice if isinstance(voice, (list, tuple)) else [voice]
             voice = voices[0]
             loud = []
-            with av.open(voice) as heard:
+            with films_in.opened(voice) as heard:
                 for frame in heard.decode(heard.streams.audio[0]):
                     loud.append(float(abs(frame.to_ndarray()).mean()))
             top = max(loud or [0.0]) or 1.0
@@ -970,12 +966,10 @@ class FakeHost(Host):
 
     def upscale_video(self, request, source, path, stopped):
         # The fake host's enlarging: each frame resized, the sound left out.
-        import av
-
         from . import video
 
         frames = []
-        with av.open(source) as film:
+        with films_in.opened(source) as film:
             for frame in film.decode(film.streams.video[0]):
                 if stopped():
                     return None
@@ -992,14 +986,12 @@ class FakeHost(Host):
     def portrait_video(self, request, picture, film, path, stopped):
         # The fake host's moved face: the picture nudged a little more each frame, one frame for
         # each of the film's (at most portrait.MOST_SECONDS of them); the film's sound kept when asked.
-        import av
-
         from . import portrait, video
 
         source = Image.open(picture).convert("RGB")
         width, height = portrait.even(*source.size)
         source = source.crop((0, 0, width, height))
-        with av.open(film) as opened:
+        with films_in.opened(film) as opened:
             stream = opened.streams.video[0]
             fps = float(stream.average_rate or 24)
             heard = bool(opened.streams.audio)
@@ -1021,12 +1013,10 @@ class FakeHost(Host):
 
     def smooth_video(self, request, source, path, stopped):
         # The fake host's frames between frames: each two blended; the sound left out.
-        import av
-
         from . import video
 
         frames = []
-        with av.open(source) as film:
+        with films_in.opened(source) as film:
             for frame in film.decode(film.streams.video[0]):
                 if stopped():
                     return None

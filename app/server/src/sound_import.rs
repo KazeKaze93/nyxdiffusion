@@ -29,7 +29,7 @@ pub fn flac_arguments(input: &Path, out: &Path) -> Vec<String> {
 
 /// ffmpeg's arguments that read a sound as 16-bit samples, the channels mixed, at READ_RATE.
 pub fn samples_arguments(sound: &Path) -> Vec<String> {
-    let mut arguments: Vec<String> = ["-v", "error", "-i"].iter().map(|one| one.to_string()).collect();
+    let mut arguments: Vec<String> = ["-v", "error"].iter().chain(&crate::film::FROM_OUTSIDE).chain(&["-i"]).map(|one| one.to_string()).collect();
     arguments.push(sound.to_string_lossy().into_owned());
     arguments.extend(["-f", "s16le", "-ac", "1", "-ar", &READ_RATE.to_string(), "-"].iter().map(|one| one.to_string()));
     arguments
@@ -259,6 +259,6 @@ mod tests {
         let [told, kinds] = crate::film::FROM_OUTSIDE;
         assert_eq!(made, ["-v", "error", "-y", told, kinds, "-i", "in", "-vn", "-map", "0:a:0", "-c:a", "flac", "out.flac"]);
         let read = samples_arguments(Path::new("s.flac"));
-        assert_eq!(read, ["-v", "error", "-i", "s.flac", "-f", "s16le", "-ac", "1", "-ar", "8000", "-"]);
+        assert_eq!(read, ["-v", "error", told, kinds, "-i", "s.flac", "-f", "s16le", "-ac", "1", "-ar", "8000", "-"]);
     }
 }

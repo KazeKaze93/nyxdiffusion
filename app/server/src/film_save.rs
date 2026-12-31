@@ -48,6 +48,9 @@ fn gif_runs(film: &Path, palette: &Path, out: &Path) -> [Vec<String>; 2] {
     let small = format!("fps={FPS},scale='if(gte(iw,ih),min({SIDE},iw),-2)':'if(gte(iw,ih),-2,min({SIDE},ih))':flags=lanczos");
     let told = || TOLD.map(String::from).to_vec();
     let (mut first, mut second) = (told(), told());
+    for run in [&mut first, &mut second] {
+        run.extend(crate::film::FROM_OUTSIDE.map(String::from));
+    }
     first.extend(["-i".into(), words(film), "-filter_complex".into(), format!("[0:v]{small},split[a][b];[a]palettegen=max_colors=128[p]")]);
     first.extend(["-map".into(), "[p]".into(), "-frames:v".into(), "1".into(), "-update".into(), "1".into(), words(palette)]);
     first.extend(["-map", "[b]", "-f", "null", "-"].map(String::from));
@@ -139,6 +142,16 @@ mod tests {
     }
 
     /// [VIDEO-193] Both files are whole, and how far each is can be told.
+    #[test]
+    fn safe_035_every_film_is_read_as_a_film() {
+        // [SAFE-035] The kinds a film may be stand right before it, in both runs of a GIF.
+        let [told, kinds] = crate::film::FROM_OUTSIDE;
+        for run in gif_runs(Path::new("film.mp4"), Path::new("palette.png"), Path::new("out.gif")) {
+            let at = run.iter().position(|one| one == "film.mp4").unwrap();
+            assert_eq!(run[at - 3..at], [told, kinds, "-i"]);
+        }
+    }
+
     #[test]
     fn a_gif_and_a_webm_are_made_and_told_of() {
         let folder = std::env::temp_dir().join(format!("nyxd-save-{}", crate::library::token()));

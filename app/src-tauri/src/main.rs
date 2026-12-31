@@ -967,6 +967,13 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 /// Keeps the window from walking its history: see no_history.js.
 const NO_HISTORY: &str = include_str!("no_history.js");
 
+/// What the page may ask of its window: said to Tauri once the page's port is known, for that port alone.
+const PAGE_RIGHTS: &str = include_str!("../engine-page.json");
+
+fn page_rights(port: u16) -> String {
+    PAGE_RIGHTS.replace(":PORT\"", &format!(":{port}\""))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(
@@ -1024,6 +1031,7 @@ fn main() {
             // so that the start after this one has it.
             let listener = usual.then(|| std::net::TcpListener::bind(("127.0.0.1", engine::free_port(wanted)))).transpose()?;
             let page_port = listener.as_ref().map_or(Ok(wanted), |listener| listener.local_addr().map(|address| address.port()))?;
+            app.add_capability(page_rights(page_port))?;
             // Before the first download: the engine's packages, and the look for a new version.
             nyxd_server::proxy::open(&places.library);
             let worker = nyxd_server::Worker::default();

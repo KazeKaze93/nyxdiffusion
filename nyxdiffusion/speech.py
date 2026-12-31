@@ -11,6 +11,8 @@ from typing import Any, List, Tuple
 
 import torch
 
+from . import films_in
+
 PIECE = 300          # the most characters said in one go; a longer text is said in pieces
 PAUSE = 0.25         # seconds of silence between two pieces, and between two paragraphs
 PARAGRAPH = 0.6
@@ -80,7 +82,7 @@ def listened(path, rate, seconds=SAMPLE_SECONDS):
     most, found, length = int(seconds * rate), [], 0  # type: int, List[Any], int
     # The channels are mixed here: FFmpeg's own way of mixing them makes two alike ones louder.
     to = av.AudioResampler(format="fltp", rate=rate)
-    with av.open(path) as opened:
+    with films_in.opened(path) as opened:
         if not opened.streams.audio:
             raise RuntimeError("The voice sample has no sound.")
         for frame in itertools.chain(opened.decode(audio=0), [None]):  # None: what the resampler still holds

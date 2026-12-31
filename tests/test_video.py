@@ -822,7 +822,7 @@ class FrameAtTest(unittest.TestCase):
                     yield frame
 
         real = av.open
-        with mock.patch("av.open", lambda path: Counting(real(path))):
+        with mock.patch("av.open", lambda path, **more: Counting(real(path, **more))):
             video.frame_at(os.path.join(root, "plain.mp4"), 15)
         self.assertLess(len(decoded), 30)
 
