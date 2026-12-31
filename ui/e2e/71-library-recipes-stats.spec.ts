@@ -224,7 +224,7 @@ test('a recipe holds what was chosen, is used in parts, updated and copied', asy
   // the tests before, and there is no box for what the form does not have.
   for (const box of await holds.getByRole('checkbox').all()) {
     const wanted = (await box.getAttribute('aria-label')) ?? (await box.evaluate((node) => (node as unknown as { labels?: { textContent: string }[] }).labels?.[0]?.textContent ?? ''))
-    if (!/^(Prompt, negative|Generation settings)/.test(wanted)) await box.uncheck()
+    if (!/^(Prompts and LoRAs|Generation settings)/.test(wanted)) await box.uncheck()
   }
   await empty.getByRole('button', { name: 'Save the current request' }).click()
   const saved = card(page, 'Recipe')
