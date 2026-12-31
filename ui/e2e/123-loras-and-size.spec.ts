@@ -144,3 +144,15 @@ test('[FIX-051] img2img of an ordinary picture has no choice of size', async ({ 
   await expect.poll(() => bodies.length).toBe(1)
   expect('size' in bodies[0]).toBe(false)
 })
+
+test('[MODEL-246] a LoRA whose file gives a strength that cannot be read is named when the pictures are done', async ({ page }) => {
+  await page.route('**/nyxdiffusion/jobs', async (route) => {
+    const answer = await (await route.fetch()).json()
+    for (const job of answer.jobs ?? []) job.notes = { ...job.notes, loras_unscaled: ['odd style'] }
+    await route.fulfill({ json: answer })
+  })
+  await open(page)
+  await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill('a mill')
+  await page.keyboard.press('Control+Enter')
+  await expect(notice(page)).toContainText('The strength given in the file of odd style could not be read')
+})

@@ -6295,6 +6295,7 @@
   "The station shown at startup": "",
   "The steps come from the model itself and do not slow the generation down.": "",
   "The steps of add-ons could not be read.": "",
+  "The strength given in the file of {0} could not be read, so it may act stronger or weaker than its author meant. Set its weight by eye.": "",
   "The strength is 0 to 100.": "",
   "The strength of the colours is from 0 to 1.5.": "",
   "The strokes must be a list.": "",

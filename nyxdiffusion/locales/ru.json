@@ -7328,6 +7328,7 @@
   "LoRAs are baked into a model kept in bf16, fp16 or fp32. {0} is packed smaller ({1}): take the full file of the same model.": "LoRA вшиваются в модель, сохранённую в bf16, fp16 или fp32. {0} сжата сильнее ({1}): возьмите полный файл той же модели.",
   "The LoRA {0} has no layer of this model: baked in, it would change nothing.": "У LoRA {0} нет слоёв этой модели: если её вшить, ничего не изменится.",
   "The text encoder layers of {0} are left out: Anima's text encoder stays as it is. Compare shows it so too.": "Слои энкодера текста из {0} не вшиваются: энкодер текста Anima остаётся прежним. По кнопке «Сравнить» картинки выходят такими же.",
-  "Two Anima models cannot be mixed yet, nor a LoRA extracted from them: LoRAs can be baked into one.": "Смешать две модели Anima или вытащить из них LoRA пока нельзя. Можно вшить LoRA в одну из них."
+  "Two Anima models cannot be mixed yet, nor a LoRA extracted from them: LoRAs can be baked into one.": "Смешать две модели Anima или вытащить из них LoRA пока нельзя. Можно вшить LoRA в одну из них.",
+  "The strength given in the file of {0} could not be read, so it may act stronger or weaker than its author meant. Set its weight by eye.": "Силу, указанную в файле {0}, прочитать не удалось: LoRA может действовать сильнее или слабее, чем задумал автор. Подберите вес на глаз."
  }
 }
