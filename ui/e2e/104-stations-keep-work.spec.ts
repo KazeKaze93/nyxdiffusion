@@ -109,7 +109,8 @@ test('[AUDIO-018] the words written down from a voice sample are there after ano
 })
 
 test('[LIB-002] marking pictures out of the search does not make "more" skip any', async ({ page, request }) => {
-  await makeSheet(request, 'a tin soldier', 4)
+  // Upright whatever size the form was left with: a hundred wide ones nearly fit, and the next come at once.
+  await makeSheet(request, 'a tin soldier', 4, { width: 832, height: 1216 })
   await open(page)
   const seen: number[] = []
   // A hundred at a time, so that there is more below; the first four are real, and can be marked.

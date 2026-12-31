@@ -335,8 +335,7 @@ class ReleaseScriptsTest(unittest.TestCase):
             print("NyxDiffusion is ready: http://127.0.0.1:%%d/" %% port, flush=True)
             server.serve_forever()
         '''
-        os.environ["SMOKE_DRAWN"] = "8"
-        self.addCleanup(os.environ.pop, "SMOKE_DRAWN")
+        self.addCleanup(os.environ.pop, "SMOKE_DRAWN", None)
         start = ("smoke-server", "archive.zip", sys.executable, self.at("launcher.py"))
         self.write("launcher.py", "SERVED = %r\n" % served() + textwrap.dedent(launcher.replace("%%", "%")))
         self.assertIn("the page came up and all of it ended", self.passes(*start))
@@ -345,6 +344,10 @@ class ReleaseScriptsTest(unittest.TestCase):
                           ("the page has not drawn itself\nError: no such station", {"script": (200, "text/javascript", "throw new Error('no such station')")}),
                           ("went blank", {"script": (200, "text/javascript", "const own = document.documentElement.dataset; own.drawn = 'yes'; setTimeout(() => delete own.drawn, 1500)")})):
             self.write("launcher.py", "SERVED = %r\n" % served(**how) + textwrap.dedent(launcher.replace("%%", "%")))
+            # Only the page that never draws is waited for to the end: the others have the script's own minute.
+            os.environ.pop("SMOKE_DRAWN", None)
+            if "not drawn" in said:
+                os.environ["SMOKE_DRAWN"] = "15"
             self.stops(said, *start)
         os.environ["BROWSER"] = self.at("no-such-browser")
         self.addCleanup(os.environ.pop, "BROWSER")

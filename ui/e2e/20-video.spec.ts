@@ -46,20 +46,20 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
 
   // A frame taken out: a picture of its own, in work, open in Fix.
   const before = (await (await request.get('/nyxdiffusion/library')).json()).tray.length
-  // The moment in the middle of the film, and what the film shows there and at its start.
+  // The moment in the middle of the film, and what the film shows there and a frame before and after (24 in a second).
   const looked = await player.locator('video').evaluate(async (film: HTMLVideoElement) => {
     const seen = async (at: number) => {
       const there = new Promise((done) => film.addEventListener('seeked', done, { once: true }))
       film.pause()
       film.currentTime = at
       await there
-      const canvas = Object.assign(document.createElement('canvas'), { width: 32, height: 32 })
-      canvas.getContext('2d')!.drawImage(film, 0, 0, 32, 32)
-      return [...canvas.getContext('2d')!.getImageData(0, 0, 32, 32).data]
+      const canvas = Object.assign(document.createElement('canvas'), { width: 128, height: 128 })
+      canvas.getContext('2d')!.drawImage(film, 0, 0, 128, 128)
+      return [...canvas.getContext('2d')!.getImageData(0, 0, 128, 128).data]
     }
-    const start = await seen(film.duration)
+    const others = [await seen(film.duration / 2 - 0.5 / 24), await seen(film.duration / 2 + 1.5 / 24)]
     const middle = await seen(film.duration / 2)
-    return { id: film.src.match(/library\/([0-9a-f]+)\/video/)![1], at: film.currentTime, start, middle }
+    return { id: film.src.match(/library\/([0-9a-f]+)\/video/)![1], at: film.currentTime, others, middle }
   })
   expect(looked.at).toBeGreaterThan(0)
   const askedFrame = page.waitForRequest((one) => one.url().endsWith('/video/frame'))
@@ -75,12 +75,12 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
   // The picture is that frame, and no other of the film.
   const kept = await page.evaluate(async (address) => {
     const picture = await createImageBitmap(await (await fetch(address)).blob())
-    const canvas = Object.assign(document.createElement('canvas'), { width: 32, height: 32 })
-    canvas.getContext('2d')!.drawImage(picture, 0, 0, 32, 32)
-    return [...canvas.getContext('2d')!.getImageData(0, 0, 32, 32).data]
+    const canvas = Object.assign(document.createElement('canvas'), { width: 128, height: 128 })
+    canvas.getContext('2d')!.drawImage(picture, 0, 0, 128, 128)
+    return [...canvas.getContext('2d')!.getImageData(0, 0, 128, 128).data]
   }, `/nyxdiffusion/image/${frame.id}/full`)
   const apart = (other: number[]) => kept.reduce((sum, value, index) => sum + Math.abs(value - other[index]), 0) / kept.length
-  expect(apart(looked.middle)).toBeLessThan(apart(looked.start) / 2)
+  for (const other of looked.others) expect(apart(looked.middle)).toBeLessThan(apart(other))
 
   // The films are not on Pick's sheets.
   const ids = (await sheets(request)).flatMap((sheet) => sheet.pictures.map((picture) => picture.id))
