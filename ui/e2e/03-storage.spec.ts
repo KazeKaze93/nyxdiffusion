@@ -20,6 +20,12 @@ async function full(request: import('@playwright/test').APIRequestContext, own?:
 
 test('the oldest of the kept sheets says what the next generation deletes', async ({ page, request }) => {
   const { keep } = await (await request.get('/nyxdiffusion/library')).json()
+  // Files that ran before may have filled the library already: then it begins from nothing.
+  const there = await sheets(request)
+  if (there.length >= keep - 1) {
+    const ids = there.flatMap((sheet) => sheet.pictures.map((picture) => picture.id))
+    expect((await request.post('/nyxdiffusion/library/delete', { data: { ids, sure: true } })).ok()).toBe(true)
+  }
   let made = (await sheets(request)).length
   // One sheet short of what is kept: no warning anywhere.
   while (made < keep - 1) await makeSheet(request, `sheet ${++made}`)

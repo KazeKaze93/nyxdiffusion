@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { current, makeSheet, open, settled, sheets } from './helpers'
+import { clearTray, current, makeSheet, open, settled, sheets } from './helpers'
 
 // A comic page made from the tray, opened in Letter, kept so that it opens again as a page.
 test.describe.configure({ mode: 'serial' })
@@ -17,6 +17,7 @@ async function library(page: Page) {
 
 /** Five pictures in work, from two sheets. */
 async function fivePicked(page: Page) {
+  await clearTray(page.request) // only the pictures in sight show the number of their panel
   await makeSheet(page.request, 'a harbour at dawn', 3)
   await makeSheet(page.request, 'a quiet library', 2)
   const [second, first] = await sheets(page.request)
