@@ -145,6 +145,10 @@ class MaskRouteTest(unittest.TestCase):
             status, made = self.works.answer_places({"id": self.picture["id"]})
             self.assertEqual((status, [(one["what"], one["box"]) for one in made["places"]]),
                              (200, [("hand", [10, 100, 70, 220]), ("hand", [150, 200, 181, 231]), ("face", [100, 20, 141, 61])]))
+            # [FIX-081] A finger drawn longer than before was cut at the edge of the box: room to spare, inside the picture.
+            painted = [canvas.spot_with_colours((256, 320), [one["stroke"]], []).getbbox() for one in made["places"]]
+            for one, other in zip(painted, [(0, 76, 94, 244), (144, 194, 187, 237), (100, 20, 141, 61)]):
+                self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(one, other)), (one, other))
             other = Image.new("RGB", (300, 300))
             self.assertEqual(len(self.works.answer_places({}, other)[1]["places"]), 3)
         self.assertEqual(self.works.answer_places({"id": self.picture["id"]}), (200, {"places": []}))   # no detector

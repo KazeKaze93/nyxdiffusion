@@ -178,10 +178,14 @@ def found_mask(image, paths, finder, confidence=0.3, grow=4):
     return mask, count
 
 
+# Spare room around the box of a hand, of its longer side: a finger drawn a little longer or wider apart was cut straight at the edge.
+HAND_SPARE = 0.2
+
+
 def places(image, detectors, finder, confidence=0.3):
     # type: (Image.Image, Sequence[str], Any, float) -> List[Dict[str, Any]]
     """Every hand and face by itself, for a spot painted on one of them: {"what", "box" (left, top,
-    right, bottom in pixels), "stroke" (a stroke of a brush over all of it)}, the surest first.
+    right, bottom in pixels), "stroke" (a stroke of a brush over all of it, a hand with room to spare)}, the surest first.
     `finder` is detail.find."""
     found = []  # type: List[Dict[str, Any]]
     for what in ("hand", "face"):
@@ -189,8 +193,14 @@ def places(image, detectors, finder, confidence=0.3):
             for _, one in finder(image, path, confidence):
                 box = one.convert("L").resize(image.size).getbbox()
                 if box and not any(other["what"] == what and _shared(box, tuple(other["box"])) > 0.6 for other in found):
-                    found.append({"what": what, "box": list(box), "stroke": whole_stroke(box)})
+                    found.append({"what": what, "box": list(box), "stroke": whole_stroke(_spared(box, image.size) if what == "hand" else box)})
     return found
+
+
+def _spared(box, size):
+    # type: (Sequence[int], Sequence[int]) -> Tuple[int, int, int, int]
+    spare = int(round(HAND_SPARE * max(box[2] - box[0], box[3] - box[1])))
+    return max(0, box[0] - spare), max(0, box[1] - spare), min(size[0], box[2] + spare), min(size[1], box[3] + spare)
 
 
 def whole_stroke(box):

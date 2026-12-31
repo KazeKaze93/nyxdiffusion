@@ -218,7 +218,8 @@ interface State {
   duplicatePage: (number: number) => Promise<void>
   /** Put a page where the page at this place of the strip (from 0) stands. */
   movePage: (number: number, to: number) => Promise<void>
-  deletePage: (number: number) => Promise<void>
+  /** `shown`: how the page stood (ComicPageEntry.stands) when its menu was opened. */
+  deletePage: (number: number, shown?: string) => Promise<void>
   /** Bring back the page deleted last. */
   restorePage: () => Promise<void>
   /** Open another comic by its name, or start one; a page not saved yet goes into it instead. */
@@ -2374,12 +2375,11 @@ export const useStore = create<State>((set, get) => {
         await changeComic('arrange', { order })
       }),
 
-    deletePage: (number) =>
+    deletePage: (number, shown) =>
       inTurn(async () => {
         const { savedAs, page } = get()
         const open = savedAs?.project === page.project && savedAs.number === number
         const at = comicPages(get()).findIndex((entry) => entry.number === number)
-        const shown = comicPages(get())[at]?.stands
         if (!(await keepIt())) return
         // Saved a moment ago, the open page is another copy; every other one has to be the one seen.
         const mine = open && get().savedAs?.number === number

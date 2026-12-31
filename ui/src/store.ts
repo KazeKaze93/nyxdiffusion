@@ -279,7 +279,7 @@ interface State {
   extend: (sides: Sides, prompt: string, strength: number, count: number, inpaint: boolean, loras: boolean) => Promise<string | null>
   /** Ask for variants of the picture in Fix with a spot repainted; gives the job's id, or null.
    * Strokes with a colour are colour hints, the others mark the spot. */
-  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; take?: boolean; loras?: boolean; face?: string; faceBox?: Box; mask?: string; model?: string }) => Promise<string | null>
+  repaint: (strokes: Stroke[], prompt: string, strength: number, count: number, extra?: { soft?: boolean; blur?: number; inpaint?: boolean; hand?: boolean; take?: boolean; loras?: boolean; face?: string; faceBox?: Box; mask?: string; model?: string }) => Promise<string | null>
   /** Keep a variant of the picture in Fix. */
   /** Variants of the picture open in Fix drawn whole again with new words; gives the job's id, or null. */
   redraw: (prompt: string, strength: number, count: number, size?: 'model' | 'full') => Promise<string | null>
@@ -1499,6 +1499,7 @@ ${one.name}`, one])) } }))
           ...(extra?.soft ? { soft: true } : {}),
           ...(extra?.blur ? { blur: extra.blur } : {}),
           ...(extra?.inpaint ? { inpaint: true } : {}),
+          ...(extra?.hand ? { hand: true } : {}),
           ...(extra?.take ? { take: true } : {}),
           ...(extra?.loras ? { loras: true } : {}),
           ...(extra?.face ? { face: extra.face, ...(extra.faceBox ? { face_box: extra.faceBox } : {}) } : {}),

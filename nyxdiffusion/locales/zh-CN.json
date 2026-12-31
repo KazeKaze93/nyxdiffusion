@@ -7338,8 +7338,6 @@
   "Fix what is there": "修复原有内容",
   "Fixed place": "修复处",
   "Higher hides more of what was erased, but the model may draw something of its own there.": "越高越能掩盖擦除痕迹，但模型可能会在那里画出自己的东西。",
-  "Only a part of the hand is painted. Repainted whole, a hand comes out right much more often.": "只涂抹了手的一部分。整只手一起重绘，成功率高得多。",
-  "Paint the whole hand": "涂抹整只手",
   "The painted area": "涂抹区域",
   "The prompt is empty. It will be:": "提示词为空，将使用：",
   "What is there is painted anew by the prompt in Model pass below.": "此处将按下方“模型处理”中的提示词重新绘制。",
@@ -7427,6 +7425,13 @@
   "With reference images this model reads the prompt once: words that change over the steps stay as at the first one.": "使用参考图时，此模型只读取一次提示词：随步数变化的词保持第一步时的样子。",
   "A weight below 0 is not read by this model: “{0}” was left out.": "此模型不读取小于 0 的权重：已忽略“{0}”。",
   "Turn off {0}: it works on diffusion transformers (Anima, Z-Image, FLUX.1, FLUX.2 Klein, Krea 2, MOSS-Image, Chroma, ERNIE-Image, Ideogram 4), and {1} is not one.": "请关闭 {0}：它只适用于扩散 Transformer（Anima、Z-Image、FLUX.1、FLUX.2 Klein、Krea 2、MOSS-Image、Chroma、ERNIE-Image、Ideogram 4），而 {1} 不是。",
-  "Looking for a hand or a face in what is painted…": "正在涂抹处查找手或脸…"
+  "Looking for a hand or a face in what is painted…": "正在涂抹处查找手或脸…",
+  "Whole hand": "整只手",
+  "The rest of the hand is painted over too: repainted whole, it comes out right much more often.": "手的其余部分也会被涂抹：整只手一起重绘，画对的几率高得多。",
+  "More around the hand": "手周围看得更多",
+  "The model sees more of the picture around the hand, so the hand keeps its size and color. Very small hands may lose detail.": "模型会看到手周围更多的画面，使手保持原来的大小和颜色。很小的手可能会损失细节。",
+  "Leave out: {0}": "去掉：{0}",
+  "With tags about the whole picture, a small person is often drawn in place of the hand.": "带有描述整幅画面的标签时，手的位置常会画出一个小人。",
+  "An Anima model mostly redraws a hand with the fingers it had. A 3D hand laid over it in Anatomy corrects them.": "Anima 模型重绘手时，通常会保留原来的手指。在“人体结构”中叠加一只 3D 手即可修正。"
  }
 }

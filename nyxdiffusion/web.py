@@ -4921,6 +4921,8 @@ class Works(object):
                    # The spot drawn to fit what is around it (Host.fit_way): an inpainting
                    # ControlNet followed too, or the two matched at each step. Off unless asked for.
                    "inpaint": body.get("inpaint") is True}
+        if body.get("hand") is True and not take and face is None:
+            request["hand"] = True  # more of the picture shown around it (anatomy.passes.hand_room)
         # Turbo (nyxdiffusion.turbo): the engine of the picture's sheet, used when built, built after when not.
         self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
@@ -5034,6 +5036,10 @@ class Works(object):
                 how.update(soft=True, blur=request.get("blur") or SOFT_EDGE)
             if took:
                 how["padding"] = fill.context_padding(mask)
+            if request.get("hand"):
+                from .tools.anatomy import passes
+
+                how["padding"] = passes.hand_room(image.size)
             if request.get("inpaint"):
                 how = self._fitted(how, record)
             sheet = dict(record["params"], turbo=True) if request.get("turbo") else record["params"]

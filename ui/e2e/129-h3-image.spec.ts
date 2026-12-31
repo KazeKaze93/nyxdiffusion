@@ -16,7 +16,8 @@ async function play(page: Page) {
   await page.route('**/nyxdiffusion/options', async (route) => {
     const answer = await route.fetch()
     const options = await answer.json()
-    options.modelDefaults = { ...options.modelDefaults, [options.model]: { ...options.modelDefaults?.[options.model], family: 'h3image' } }
+    // Whichever checkpoint an earlier test left chosen is of this family.
+    options.modelDefaults = Object.fromEntries(options.models.map((name: string) => [name, { ...options.modelDefaults?.[name], family: 'h3image' }]))
     options.batch = { ...options.batch, can: true, alone: ['h3image'] }
     options.settings = { ...options.settings, batch: 2, refs: [], controls: [], regions: null }
     await route.fulfill({ response: answer, json: options })
