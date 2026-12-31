@@ -12,16 +12,14 @@
 
 从这里开始（英文 Wiki）：[第一张图片](https://github.com/KazeKaze93/nyxdiffusion/wiki/First-picture) · [从 A1111、Forge 或 reForge 转来](https://github.com/KazeKaze93/nyxdiffusion/wiki/Coming-from-A1111-Forge-reForge) · [从 ComfyUI 转来](https://github.com/KazeKaze93/nyxdiffusion/wiki/Coming-from-ComfyUI)
 
-它是一个 Windows 桌面应用，带自己的引擎：一份固定版本的 ComfyUI 核心作为库运行，没有节点图，也不加载节点包。
+它在 Windows 上运行；也有 Linux 软件包，但没有在真实机器上测试过。引擎是自带的：一份固定版本的 ComfyUI 核心作为库运行，没有节点图，也不加载节点包。
 
 它面向引擎能组装的任何模型系列，而不是某一类图：目前是 SD 1.5、SDXL 及其 v-pred 模型、Anima、Z-Image、FLUX.1、Chroma、FLUX.2 klein、FLUX.3 klein、Qwen-Image、Qwen-Image 2.1、Krea 2、MiniMax H3 Image、MOSS-Image、ERNIE-Image、Ideogram 4 与 4.6 和 Ming-Image。
 
 ![三步完成：一批草稿，挑中几张，挑中的一张做高清修复，再加上文字](docs/images/hero.jpg)
 
-**[观看实际操作,43 秒(YouTube)](https://youtu.be/SPy4vr-IcD0)**:36 张草稿,挑出三张做 Hires fix,其中一张用 inpaint 完成,画面上标有真实用时。
+**[观看 43 秒操作演示（YouTube）](https://youtu.be/SPy4vr-IcD0)**：36 张草稿，挑出三张做高清修复，其中一张用 Inpaint 完成，画面上标有真实用时。
 
-> **本页介绍即将发布的 0.2.0。** 目前可下载的是 [0.1.2](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)，支持的模型较少，详见 [该版本的 README](https://github.com/KazeKaze93/nyxdiffusion/blob/v0.1.2/README.zh-CN.md)。
->
 > **状态：开发中。** 每个页面在应用里都能用，下文按它们现在的样子描述。在重要的地方会说明试过什么、用的是哪些模型；还缺什么，列在 [限制](#限制) 中。接下来的计划见 [路线图](ROADMAP.md)（英文）。
 
 ## 目录
@@ -38,8 +36,8 @@
 - [修复](#修复)
 - [调整](#调整)
 - [文字](#文字)
-- [Video](#video)
-- [Audio](#audio)
+- [视频](#视频)
+- [音频](#音频)
 - [3D](#3d)
 - [X/Y/Z plot](#xyz-plot)
 - [配方](#配方)
@@ -88,15 +86,15 @@
 | 显存 | SD 1.5 约 4 GB，SDXL 约 8 GB；Anima、Z-Image、FLUX.1、Chroma、FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1、MOSS-Image 和 ERNIE-Image 最好有 12 GB 或更多，Krea 2、Qwen-Image、MiniMax H3 Image 和 Ideogram 4 与 4.6 需要 16 GB（后三者还需要 32 GB 内存），用它们的 `.gguf` 文件可以更少 |
 | 驱动 | NVIDIA 580 分支或更新的驱动；仅用处理器时不需要 |
 | 内存 | 16 GB；较大的模型最好 32 GB。用处理器运行时，SDXL 最多占用 34 GB，SD 1.5 最多 10 GB：内存不足时请用 SD 1.5 |
-| 磁盘 | 程序旁约 5 GB：程序本身约 150 MB，它自己的 Python 约 4.5 GB。模型在原处读取，不会复制 |
+| 磁盘 | 程序旁约 5 GB：程序本身约 150 MB，它自己的 Python 约 4.5 GB。图片和下载的模型另占空间。你的模型在原处读取，不会复制；只有首次启动时勾选的配套文件会被复制 |
 | 模型 | SD 1.5 和 SDXL 大模型；还支持 Anima、Z-Image、FLUX.1（dev、schnell、Krea dev）、Chroma、FLUX.2 klein 4B 与 9B、FLUX.3 klein、Qwen-Image（第一版和 2512）、Qwen-Image 2.1、Krea 2、MiniMax H3 Image、MOSS-Image、ERNIE-Image（Turbo 和 base）、Ideogram 4 与 4.6 和 Ming-Image，可以是 `.safetensors` 或量化的 `.gguf` 文件（GGUF 加载器可在表单中安装），见 [模型](#模型) |
 | Python | 不需要事先安装。应用第一次启动时会安装自己的 Python 3.12，所有包都是测试过的版本 |
-| Node.js | 不需要。页面以构建好的形式发布 |
+| Node.js | 不需要。界面已经构建好，随程序提供 |
 | 可选 | 模型的 `ultralytics` 文件夹中的检测模型（YOLO），用于高清修复中的细节修复。这类文件只按模型读取：含有其他内容的文件会被拒绝。文字工具的检测模型，没有它们时只凭外观查找文字。磁盘上的 WD 打标器，用于从图片读取标签和检查分区 |
 
 ## 安装
 
-NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一份 ComfyUI 核心（0.50.0），在自己的进程中作为库运行：没有节点图，不加载节点包。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。安装程序在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)。它没有 Windows 代码签名，第一次启动时 SmartScreen 可能会提示：点“更多信息”，再点“仍要运行”。
+NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一份 ComfyUI 核心（0.50.0），在自己的进程中作为库运行：没有节点图，不加载节点包。在 Windows 上用 `NyxDiffusion_<版本>_x64-setup.exe` 安装，不需要管理员权限，从开始菜单或桌面启动。安装程序在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)。它没有 Windows 代码签名，第一次启动时 SmartScreen 可能会提示。请先用同一页面上的 `SHA256SUMS` [核对文件](https://github.com/KazeKaze93/nyxdiffusion/wiki/Install-on-Windows)；一致时点“更多信息”，再点“仍要运行”。
 
 第一次启动时它会显示一个界面：一幅图片旁边是一张简短的表单（深色外观下是夜景，浅色外观下是同一场景的清晨）。表单里会问几件事，并自动填入在这台电脑上找到的内容：
 
@@ -106,11 +104,11 @@ NyxDiffusion 是一个独立程序，在自己的窗口中运行。它自带一�
 
 被复制的文件夹里的内容不会有任何改动。然后它在程序旁边安装自己的 Python：Python 3.12，所有包都是测试过的版本，下载约 3 GB；用处理器运行时（没有 NVIDIA 显卡，或勾选了 `使用处理器运行，不用显卡`）约 500 MB。安装中断后，下次启动会从中断处继续。旧版本的设置文件如果指定了某个 ComfyUI，会被接管：那个 ComfyUI 的 `models` 成为模型文件夹，一次性复制在下次启动时进行。
 
-它保存的一切都在程序旁边：`Library`、`Engine`、`Logs` 和 `settings.toml`（见 [文件存放位置](#文件存放位置)）；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、整理一份发到 GitHub 的问题报告（由你登录后自己发送）、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。
+在 Windows 上，除非你另选位置，它保存的一切都在程序旁边：`Library`、`Engine`、`Logs` 和 `settings.toml`（见 [文件存放位置](#文件存放位置)）；卸载程序时这些会保留。托盘图标可以显示窗口、打开图片文件夹和引擎日志、整理一份发到 GitHub 的问题报告（由你登录后自己发送）、重启引擎，以及再次打开这些设置。关闭窗口即退出程序；如果有任务正在运行，或工具里有未保存的内容，会先询问。引擎自己停止时，窗口会说明并显示日志的最后几行。
 
 Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/releases/latest)提供 AppImage 和 .deb，**尚未在真实机器上测试**：每次发布前都会在没有显卡的 Ubuntu 22.04、24.04 和 26.04 上启动一次，用 NVIDIA 显卡只在 WSL 2 的 Ubuntu 26.04 中试过。AppImage 使用桌面系统的图形库；系统中没有时请安装 `libegl1 libgles2 libgl1 libgbm1`。用 .deb 安装的应用通过包管理器更新，会询问密码。在那里它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`），因为安装文件夹不可写。没有 macOS 应用。
 
-**更新。** 应用在启动 20 秒后、以及保持打开时每天一次，到项目的 GitHub releases 查找新版本（`设置` › `更新` 中的 `启动时和每天检查一次新版本`，默认开启），或在那里点 `立即检查` 时查找。有新版本时，无论打开哪个页面都会提示一次，`设置` 旁会保留一个圆点，直到安装为止；关闭该选项后两者都没有。找到的版本会连同说明显示在那里，托盘菜单也会提供 `安装 NyxDiffusion <版本>…`。你同意之前不会安装任何东西：它会先询问，并在仍有任务运行或工具里有未保存的内容时说明。只安装由项目作者签名的版本；应用关闭，装好新版本后再次启动。`Library`、带 Python 的 `Engine`、`Logs` 和 `settings.toml` 会保留。当前版本的新功能也写在那里，无需联网；更新后会有一条通知指向它。没有签名密钥构建的版本不能自己更新：把新版本安装在旧版本之上即可，同样保留这些文件夹。
+**更新。** 应用在启动 20 秒后、以及保持打开时每天一次，到项目的 GitHub releases 查找新版本（`设置` › `更新` 中的 `启动时和每天检查一次新版本`，默认开启），或在那里点 `立即检查` 时查找。有新版本时，无论打开哪个页面都会提示一次，`设置` 旁会保留一个圆点，直到安装为止；关闭该选项后两者都没有。找到的版本会连同说明显示在那里，托盘菜单也会提供 `安装 NyxDiffusion <版本>…`。你同意之前不会安装任何东西：它会先询问，并在仍有任务运行或工具里有未保存的内容时说明。更新包带有项目自己的签名，安装前会验证（这与安装程序所缺少的 Windows 代码签名不是一回事）；应用关闭，装好新版本后再次启动。`Library`、带 Python 的 `Engine`、`Logs` 和 `settings.toml` 会保留。当前版本的新功能也写在那里，无需联网；更新后会有一条通知指向它。没有签名密钥构建的版本不能自己更新：把新版本安装在旧版本之上即可，同样保留这些文件夹。
 
 ## 快速开始
 
@@ -159,11 +157,11 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 - 支持 A1111 语法：权重（SD 1.5、SD 2、SDXL、Anima、FLUX.1 和 Chroma；其他系列的文本编码器不读取权重，`(词:1.3)` 按 `词` 处理，表单和图片信息都会说明）、`[a:b:when]`、`[a|b]`、`BREAK`；在 SD 1.5、SDXL、Anima 和 Z-Image 上还支持负权重 `(hat:-1)`（NegPiP）。步数按 A1111 的方式计算：高清修复接着第一遍的步数继续（`[a:b:1.5]` 在其中途切换）；Heun、DPM2、DPM++ SDE 和 DPM++ 2S a 每步调用模型两次，因此 `[a:b:10]` 在第五步切换。
 - 在 SD 1.5 和 SDXL 上还支持 `a cat AND a dog:0.5`（每一部分按自己的权重影响画面），以及只写文件名的嵌入。其他模型把 `AND` 当作普通单词，也不接受 `BREAK`。提示词中未能使用的部分会在图片生成后说明，并显示在查看器中。
 - **自动补全**：每个提示词输入框都会提供所选 LoRA 的触发词、booru 标签和样式。上下键移动，Enter 或 Tab 插入；用句子写的提示词中按 `Ctrl+Space` 呼出。标签列表在 `设置` › `标签提示`。
-- **随机样式**：`{sg:lighting}` 为每张图抽取该分类的一个样式，`{sgd:lighting}` 依次发放，全部出现之前不会重复。
+- **随机样式**：`{sg:lighting}` 为每张图抽取该分类的一个样式，`{sgd:lighting}` 随机抽取，但在全部样式都出现过之前不会重复。
 - **变体和通配符**，写法同 Dynamic Prompts：`{red|blue|green}`、`{2$$hat|scarf|gloves}`、`{0.2::rare|common}`，`__places__` 取 `wildcards/places.txt` 中的一行。
 - `扩写` 用 TIPO 模型扩写短提示词，需要磁盘上有该模型（模型文件夹旁 `TIPO` 文件夹中的 `config.json`、`model.safetensors`、`tokenizer.model`、`added_tokens.json`）。它在处理器上运行。TIPO-100M 为 Apache-2.0，其余为 Kohaku License。
 - 工作区的 `打开图片…`、`Ctrl+O` 或 `Ctrl+V` 可把你自己的图片拿来处理：它会进入图库和工作区，`修复` 和 `文字` 从那里取用。一次打开多张时，它们会作为一批放在 `结果` 中，均未挑选；拖到工作区则直接放入工作区。
-- 把图片拖到提示词上会提供它的标签；拖到工作区会开始处理；拖到页面上会打开 `这个文件的内容`：A1111、Forge、reForge、ComfyUI、SwarmUI、Fooocus、InvokeAI、NovelAI 或 NyxDiffusion 文件中的设置，可整体取用或逐项取用。A1111 系列的文件还会带入变异种子、第二遍处理及其 Hires steps，以及噪声的生成方式（其 RNG 和 ENSD 设置）：NyxDiffusion 只对这张图片照此生成，即采样选项 `A1111 noise`。
+- 把图片拖到提示词上会提供它的标签；拖到工作区会开始处理；拖到页面上会打开 `这个文件的内容`：A1111、Forge、reForge、ComfyUI、SwarmUI、Fooocus、InvokeAI、NovelAI 或 NyxDiffusion 文件中的设置，可整体取用或逐项取用。A1111 系列的文件还会带入变异种子、第二遍处理及其 Hires steps，以及噪声的生成方式（其 RNG 和 ENSD 设置）：NyxDiffusion 只对这张图片照此生成，即采样选项 `A1111 noise`。从这里保存的文件能找回对应的图片，即使改了名、导出为 JPEG 或去掉了设置；在别处修改或重新保存过的文件无法识别，0.2.0 之前保存的也不行。校验和只保存在这台电脑上。
 
 ### 生成设置
 
@@ -173,7 +171,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 - **第二个模型**：混入第一个，或作为 refiner 接手最后几步。
 - **采样选项**，默认全部关闭：SAG、PAG、FreSca、APG、TCFG、Perp-Neg、Detail Daemon、NAG（CFG 1 的 FLUX.2 klein）、跳层引导（Anima、Z-Image、FLUX.1 dev、Chroma、FLUX.2 klein、Krea 2、MOSS-Image、ERNIE-Image、Ideogram 4）；CFG Rescale、Dynamic Thresholding、AutomaticCFG、Skimmed CFG；Deep Shrink、HyperTile、FreeU；Cutoff；Skip late CFG、DeepCache、EasyCache、LazyCache 和 Spectrum。模型不支持的不会提供。
 - Clip skip（SD 1.5、SDXL）、自选 VAE、Anima、Z-Image、FLUX.1、Chroma、FLUX.3 klein、Qwen-Image、Krea 2、MOSS-Image 与 ERNIE-Image 的 Shift，FLUX.1 dev 与 Krea dev 的 Distilled CFG，以及文件中没有注明的 v-pred。
-- 生成过程中，图块会显示每一步的画面。`跳过这张` 可放弃不满意的一张，本批其余图片继续生成。Hires fix 和 ADetailer 会标出正在处理的位置。将鼠标横向移过成品图片可回放其步骤，关闭应用前一直保留。两项都可在设置的 `实时预览` 中关闭。
+- 生成过程中，图块会显示每一步的画面。`跳过这张` 可放弃不满意的一张，本批其余图片继续生成。高清修复和 ADetailer 会标出正在处理的位置。可在 `设置` › `外观` 的 `在图块上显示每一步` 中关闭。
 - `生成一半时显示图片` 在步数过半时显示图片，并在后台完成。`Turbo（TensorRT）` 为每组大模型、LoRA 和尺寸构建一次引擎，此后每步耗时约减少 45%。
 - `透明背景`（LayerDiffuse，仅 SDXL）需要模型的 `layer_model` 文件夹中有 `layer_xl_transparent_attn.safetensors` 和 `vae_transparent_decoder.safetensors`。
 - `无缝贴图` 生成可无缝拼接的纹理，或可环视的 360° 全景（SD 1.5 和 SDXL，不能与 Turbo 同用）。
@@ -183,9 +181,9 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 ![结果：最新一批放大显示，下面是之前的批次，底部是工作区](docs/images/pick.jpg)
 
 - 最新一批在最上面，页面会自动滚动过去。`自动` 尺寸让图片适应空间：一张就放大，多张排成网格。
-- 单击或 `Space` 挑选，`X` 淘汰，`M` 生成更多相似的（同一种子，各有自己的 variation seed），`V` 或双击放大查看。`?` 列出按键。
+- 单击或 `Space` 挑选，`X` 淘汰，`M` 生成更多相似的（种子不变，每张另有自己的变异种子），`V` 或双击放大查看。`?` 列出按键。
 - 批次菜单中的 `以选中的图片生成新批次` 用相同的设置和新的种子生成一批贴近你所挑图片的新图：挑中的图片作为人物参考，最多三张，每张新图依次跟随其中一张。画面先构好图，再开始跟随，所以这一批仍有变化。模型或批次不支持时，菜单会说明原因。
-- 保留最新的 12 批；在 `设置` › `存储` 中可改为 50、200 或全部。开始新的一批时，最旧一批中未挑中的草稿会被删除；`批次历史` 会提前提醒。挑中的图片永远不会删除；你添加过文字的图片、已用来制作版本、`视频` 页面的视频或 3D 模型的图片也不会；你从外部添加的图片同样不会，而且不占保留批次的名额。队列中的任务所需的图片会保留到任务结束。X/Y/Z plot 和合并中的对比单独计数，同样保留 12 个：它们不会挤掉生成的草稿，接下来会删除什么写在它们自己的标题行上。
+- 保留最新的 12 批；在 `设置` › `存储` 中可改为 50、200 或全部。开始新的一批时，最旧一批中未挑中的草稿会被删除；`批次历史` 会提前提醒。图片在被挑中期间不会删除；你添加过文字的图片、已用来制作版本、`视频` 页面的视频或 3D 模型的图片也不会；你从外部添加的图片同样不会，而且不占保留批次的名额。队列中的任务所需的图片会保留到任务结束。X/Y/Z plot 和合并中的对比单独计数，同样保留 12 个：它们不会挤掉生成的草稿，接下来会删除什么写在它们自己的标题行上。
 - 批次标题行上的图钉会让这一批保持放大显示，新批次出现在它旁边，例如把一个 LoRA 的十种权重与第一种对比。一次只能固定一批。重启后仍然保留，也不受 12 批的限制；取消固定之前，其中的草稿不会被删除。
 - 任务一次运行一个，其余排队。每张图都是 PNG，参数按 A1111 系列的写法保存。
 
@@ -230,7 +228,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
   Qwen-Image 与 Qwen-Image 2512 的内部结构一样，由它们蒸馏出的文件也是，因此靠文件名区分：文件叫别的名字时，自己设好步数和 CFG，再按“将表单设置保存为”存给它。名字含 `edit` 的模型会被当作 Qwen-Image-Edit。使用 Lightning LoRA 时，按其名字设 4 或 8 步，CFG 设为 1。Qwen-Image-Edit 的 LoRA 也能加载到 Qwen-Image 上，但不保证效果；Qwen-Image 2.1 的 LoRA 不适用。
 
   FLUX.1 dev 和 Krea dev 的内部结构一样，因此靠文件名认出 Krea：文件叫别的名字时，自己设好 Distilled CFG 和步数，再按“将表单设置保存为”存给它。CFG 为 1 时负面提示词不起作用，表单会说明。NF4（bitsandbytes）文件，以及 Fill、Canny、Depth 和 Redux 会被认出并说明，但不能运行。
-- **GGUF 模型。** 这些系列的模型也可以是 `diffusion_models` 中量化的 `.gguf` 文件（Q8_0、Q4_K 等），同样由文件头判断系列，文本编码器和 VAE 也相同。它由 city96 的 ComfyUI-GGUF 加载：表单会提供安装这个加载器（约 1 MB，装到 `Engine/gguf`），装好后 GGUF 模型就会出现在列表中。在 NVIDIA 显卡上，只要显存放得下，程序就把这种模型连同 LoRA 一起以解包后的形式保留在显存中，此时出图速度与 bf16 文件相近；放不下时，Q4_K 一类的文件每步耗时更长。如果模型有 int8 文件，它比任何 GGUF 都快。因此，在磁盘空间或内存不足，或没有 int8、fp8 文件时，才值得选用 GGUF。`视频` 页面同样可以使用其系列的 `.gguf` 文件，包括 Wan 2.2 14B 的两个文件。
+- **GGUF 模型。** 这些系列的模型也可以是 `diffusion_models` 中量化的 `.gguf` 文件（Q8_0、Q4_K 等），同样由文件头判断系列，文本编码器和 VAE 也相同。它由 city96 的 ComfyUI-GGUF 加载：表单会提供安装这个加载器（约 1 MB，装到 `Engine/gguf`），装好后 GGUF 模型就会出现在列表中。在 NVIDIA 显卡上，只要显存放得下，程序就把这种模型连同 LoRA 一起以解包后的形式保留在显存中，此时出图速度与 bf16 文件相近；放不下时，Q4_K 一类的文件每步耗时更长。在实测所用的显卡（RTX 5080）上，int8 文件比试过的所有 GGUF 都快。因此，在磁盘空间或内存不足，或没有 int8、fp8 文件时，才值得选用 GGUF。`视频` 页面同样可以使用其系列的 `.gguf` 文件，包括 Wan 2.2 14B 的两个文件。
 - **其他系列的模型。** 上表没有、但 ComfyUI 认得的图片模型（Stable Diffusion 3.5、Lumina Image 2.0、HiDream、HunyuanImage 2.1、OmniGen2、AuraFlow 等）也会列出，表单会说明这里没有试过。由哪个文本编码器读取提示词、需要哪个 VAE，都是向 ComfyUI 自己的代码询问的，再到你的文件夹里查找。找到了什么、缺少什么，都显示在模型下方，也可以在那里另选文件，文本编码器最多四个。所选文件与该模型的设置一起保存。其中两个在 16 GB 上以 1024 实际运行过：Lumina Image 2.0（30 步）约 18 秒，Stable Diffusion 3.5 Medium 约 11 秒，高清修复和 LoRA 可用，显存只剩 12 GB 时也能运行。不含该模型任何层的 LoRA 会被拒绝。
 
   - 表单从稳妥的数值开始：1024 × 1024，30 步，CFG 4，`euler`，`simple`；文件名含 `turbo`、`schnell`、`lightning`、`distill`、`fast` 等时：8 步，CFG 1。请自行调整，再按“将表单设置保存为”。
@@ -321,7 +319,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 
 `划分画幅` 让二到四个人物各有自己的提示词和负面提示词；主提示词仍然描述整个画面。画面可以分为 `列`、`行` 或 `网格 2 × 2`，分割线可以拖动；也可以用 `蒙版` 手绘（按键 `1`–`4`，`E` 擦除，`[` `]` 画笔大小），或 `按姿势`，每个人物一个区域。
 
-`区域提示词强度` 和 `区域隔离` 防止区域互相混淆。样式上方的 `样式放入` 决定单击的样式进入哪个区域。区域提示词中的 `<lora:…>` 只在该区域生效（SDXL）。区域可与姿势参考同用，不能与人物或画风参考同用。磁盘上有打标器时，每张图都会检查，若某个区域拿了另一个区域的外观会提示。
+`区域提示词强度` 和 `区域隔离` 防止区域互相混淆。样式上方的 `样式放入` 决定单击的样式进入哪个区域。区域提示词中的 `<lora:…>` 只在该区域生效（SDXL）。区域可与姿势参考同用，不能与人物或面部参考同用。磁盘上有打标器时，每张图都会检查，若某个区域拿了另一个区域的外观会提示。
 
 **手动设定姿势。** 姿势参考上的 `手动调整姿势` 把骨架叠在图片上：拖动关节和骨骼、镜像人物、最多添加到四个，然后按 `保留这个姿势`。只需要 `openpose` ControlNet；Anima 依据轮廓，所以不提供。
 
@@ -385,7 +383,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 | **Inpaint** | 涂抹一处并说明应该是什么；其余部分不变。 |
 | **修饰** | 用画笔修复斑点、不均色调和粗糙皮肤，无需模型：色调与纹理分开处理。 |
 | **Outpaint** | 任意一侧增加画面，每侧最多 1024 px，总边长最多 4096 px。 |
-| **img2img** | 按提示词重画整张图。约 0.4 保留原图而改变光线和色彩，约 0.75 重新绘制场景。 |
+| **img2img** | 按提示词重画整张图。强度约 0.4 保留原图而改变光线和色彩，约 0.75 重新绘制场景。 |
 | **更改** | 用平常的话（`make it night`）告诉编辑模型要改什么：FLUX.2 klein、FLUX.3 klein、Qwen-Image 2.1、MiniMax H3 Image、Ideogram 4.6、Qwen-Image-Edit 或 FLUX.1 Kontext。提示词中还可以引用两张图，可以让人物穿上一张图中的衣服、摆出另一张图中的姿势，也可以画出角色设定图：四个方向、摊开的服装、主要颜色。 |
 | **重新打光** | 在球面上设置最多三个光源，或手绘光线，立即可见；再由编辑模型或 IC-Light 使其自然。 |
 | **上色** | 用 DDColor 给黑白照片上色。线稿可用几笔颜色填充（无需模型），或由编辑模型参照另一张图片上色。 |
@@ -406,6 +404,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 - `去掉它` 去掉物体：先用周围内容填充（`inpaint` 文件夹中有 `big-lama.pt` 时用 LaMa），再由模型抹平。
 - Inpaint 以及输入了自己提示词的 Outpaint 会使用生成该图片时的 LoRA：一个列出名称的开关，默认开启。已不存在的 LoRA 会列出名称。`去掉它` 不使用它们。
 - 对远大于模型绘制尺寸的图片（面积约四倍以上），img2img 以模型的尺寸工作，再把结果恢复到图片的尺寸。`工作分辨率` 可切换为完整尺寸。
+- `本次修复用的大模型` 用另一个大模型绘制涂抹处，并采用适合该模型的设置。`生成` 页选中的大模型不变，版本中会记录是哪个模型画的。
 - `换脸`（SD 1.5 和 SDXL）把参考图中的脸放到涂抹处。
 - `与周围相融` 让新内容贴合周围：SDXL 用局部重绘 ControlNet（union ProMax），Anima、FLUX.1 dev、Chroma、FLUX.2 klein、FLUX.3 klein、Krea 2、MOSS-Image、Qwen-Image 和 Ideogram 4 用额外的步数，耗时为两到四倍。只在有效时提供。`羽化` 柔化边缘。
 
@@ -451,7 +450,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 
 程序自带字体（`fonts/bundled/`）；自己的字体放进 `fonts/`，或在 `设置` › `字体` 安装 Google 字体。所选字体缺少的字符（中文、日文、韩文、符号）会用系统中具备该字符的字体绘制；所有字体都没有的字符会被省略并列出。
 
-## Video
+## 视频
 
 视频页用 ComfyUI 核心的视频模型，由文字或图片生成短视频，做法与 ComfyUI 自己为该模型准备的模板相同。`动效`、`操控变形` 和 LivePortrait 生成的视频也在这里。
 
@@ -468,23 +467,23 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 | Wan 2.2 14B | `diffusion_models` 中的两个文件：`wan2.2_t2v_high_noise_14B...` 和 `..._low_noise_...`（或 `i2v`），文件名只有这一处不同，在列表中显示为一个模型 | `umt5_xxl...`；`wan_2.1_vae` | T2V 由文字生成，I2V 由首帧、尾帧或两者生成；每秒 16 帧；20 步，两个文件各一半，CFG 3.5（有尾帧时为 4）；配合 lightx2v 的一对 LoRA（文件名含 `lightx2v`、`t2v` 或 `i2v`，以及 `high_noise` / `low_noise`）为 4 步、CFG 1 |
 | Wan 2.2 S2V（14B） | `diffusion_models` 中的 `wan2.2_s2v_14B_...` | `umt5_xxl...`；`wan_2.1_vae`；`audio_encoders` 中的 `wav2vec2_large_english` | 由声音带动图片（必须选 `Voice`）；每秒 16 帧，视频与声音等长，每段 77 帧；20 步，CFG 6，配合 lightx2v 的 Wan 2.2 t2v LoRA（文件名含 `lightx2v`、`t2v` 和 `high_noise`）为 4 步、CFG 1 |
 | LTX-Video 0.9.x | `checkpoints` 中的 `ltx-video-2b-...`，VAE 在文件内 | `t5xxl...` | 由文字或首帧图片生成；每秒 24 帧；30 步，CFG 3 |
-| LTX-2.5（22B，distilled） | `diffusion_models` 中的 `ltx-2.5-22b-distilled...` | `gemma4-12b-with-proj-ltx...`; `ltx-2.5-video-vae`, `ltx-2.5-audio-vae`; `ltx-2.5-latent-spatial`（在 `latent_upscale_models` 中） | 带声音和语音；由文字、首帧、尾帧或首尾帧生成；每秒 24 帧；两边均为 64 的倍数；步数固定：半尺寸 8 步加全尺寸 3 步，有尾帧时全尺寸 8 步；不使用 CFG，因此没有反向提示词 |
+| LTX-2.5（22B，distilled） | `diffusion_models` 中的 `ltx-2.5-22b-distilled...` | `gemma4-12b-with-proj-ltx...`; `ltx-2.5-video-vae`, `ltx-2.5-audio-vae`; `ltx-2.5-latent-spatial`（在 `latent_upscale_models` 中） | 带声音和语音；由文字、首帧、尾帧或首尾帧生成；每秒 24 帧；两边均为 64 的倍数；步数固定：半尺寸 8 步加全尺寸 3 步，有尾帧时全尺寸 8 步；不使用 CFG，因此不使用负面提示词 |
 | HunyuanVideo 1.5（8.3B） | `diffusion_models` 中的 `hunyuanvideo1.5_480p_t2v...`、`..._i2v...` 或 `..._i2v_step_distilled...`：它们的张量相同，由文件名区分 | `qwen_2.5_vl_7b...` 和 `byt5_small_glyphxl...`；`hunyuanvideo15_vae`；从图片开始的两个还需要 `clip_vision` 中的 `sigclip_vision_patch14_384` | 由文字或首帧生成（图生视频必须有首帧）；每秒 24 帧；20 步，CFG 6（`cfg_distilled` 文件为 1）；配合它的 lightx2v LoRA 为 4 步，但不适用于 `cfg_distilled` 文件（颜色会过曝）；`step_distilled` 为 8 步。RTX 5080 上 864×480 的 3 秒视频：用 LoRA 65 秒，完整步数 290 秒，`cfg_distilled` 130 秒 |
 | LTX-2.3（22B） | `diffusion_models` 中的 `ltx-2.3-22b-distilled...`；或同一文件夹中的 `ltx-2.3-22b-dev...`，并在 `loras` 中放入蒸馏 LoRA（`ltx-2.3-22b-distilled-lora...`），以一半强度使用；或 `checkpoints` 中 Lightricks 的完整 checkpoint（两者均可） | `gemma_3_12b...`；`text_encoders` 中的 `ltx-2.3_text_projection...`，`vae` 中的 `LTX23_video_vae...` 和 `LTX23_audio_vae...`（完整 checkpoint 已包含这三个）；`latent_upscale_models` 中的 `ltx-2.3-spatial-upscaler-x2...` | 与 LTX-2.5 相同：带声音和语音，由文字、首帧、尾帧或首尾帧生成；尺寸和步数相同 |
 
-- 系列由文件头判断，而不是文件名；Wan 2.2 14B 的两个文件除外，因为它们的文件头相同。配套文件按名称中的片段查找。缺少另一半时会说明缺哪个文件。Wan 2.2 14B 可在 `设置` › `可选模型` 中下载，文生视频和图生视频各约 35 GB；LTX-2.3 也可下载，36 GB；LTX-2.5 为 40 GB：需先在 LTX-2.5 的模型页面接受许可协议，Hugging Face 才会凭您的令牌提供文件。其他系列需自行放入。
+- 系列由文件头判断，而不是文件名；Wan 2.2 14B 的两个文件除外，因为它们的文件头相同。配套文件按名称中的片段查找。缺少另一半时会说明缺哪个文件。`设置` › `可选模型` 中可下载 Wan 2.2 14B（文生视频和图生视频各 35 GB）、LTX-2.3（34 GB）、LTX-2.5（37 GB）、HunyuanVideo 1.5（文生视频 27 GB，图生视频 20 GB）、SCAIL-2（27 GB）和 Wan VACE 1.3B（11 GB）。LTX-2.5 需先在 LTX-2.5 的模型页面接受许可协议，Hugging Face 才会凭您的令牌提供文件。其他系列需自行放入。
 - 提示词下方的 `+ LoRA` 可将您自己的 LoRA 用于视频模型，方式与生成图片时相同：同样的模型架、带权重和触发词的标签，以及提示词中的 `<lora:名称:权重>`。为所选模型制作的排在前面，其余的折叠。Wan 2.2 14B 的双文件 LoRA 按名称识别（`high_noise` / `low_noise`、`High` / `Low`、`HN` / `LN`、`H` / `L`）：选择其中一个，另一个会以相同权重应用于它的半边，名称末尾的数字不同（`_high_20`、`_low_30`）时也一样；只有一个文件时，仅对应的半边使用它；名称未注明半边的则应用于两个半边。视频中每个 LoRA 只有一个权重，范围 -10 到 10，不支持按步数或按模块设置。与模型任何层都不匹配的 LoRA 会使任务停止并显示其名称；部分匹配时会说明匹配了多少层。所有系列都支持 LoRA；已用 MiniMax H3、LTX-2.3 和 Wan 2.2 14B 实际生成过视频；其他系列仅验证了 LoRA 的读取，未生成视频。
 - 模式由素材位决定：没有图片就是文生视频；`首帧` 是图生视频；模型支持时还有 `尾帧`、`添加关键帧`、`语音` 或 `动作来自` 另一段视频。按钮会说明将生成什么。然后是提示词、分辨率、1 到 15 秒、种子，以及磁盘上有加速 LoRA 时的快速步数。
-- 大舞台播放所选视频，旁边是它的各个版本。`用完整步数生成` 用同一种子和全部步数重做草稿。`从结尾继续生成` 从最后一帧开始下一段，`与它接续的视频合并` 把一串连成一段，`在「修复」中打开此帧` 把这一帧变成图片。可保存为 MP4、WebM 或 GIF。
-- `让它更流畅` 插入中间帧（`frame_interpolation` 中的 RIFE 或 FILM），`慢动作` 拉长视频，`放大视频` 运行 SeedVR2（文件在 `diffusion_models`，VAE 在 `vae`，1.5 到 4 倍）或 RelayVSR（按文件固定为 2 倍或 4 倍，可在 `设置` › `可选模型` 下载，每个 5.3 GB），`制作循环` 首尾相接。
+- 预览区播放所选视频，旁边是它的各个版本。`用完整步数生成` 用同一种子和全部步数重做草稿。`从结尾继续生成` 从最后一帧开始下一段，`与它接续的视频合并` 把一串连成一段，`在「修复」中打开此帧` 把这一帧变成图片。可保存为 MP4、WebM 或 GIF。
+- `让它更流畅` 插入中间帧（`frame_interpolation` 中的 RIFE 或 FILM），`慢动作` 拉长视频，`放大视频` 运行 SeedVR2（文件在 `diffusion_models`，VAE 在 `vae`，1.5 到 4 倍）或 RelayVSR（按文件固定为 2 倍或 4 倍，可在 `设置` › `可选模型` 下载，每个 4.9 GB），`制作循环` 首尾相接。
 - `保存为壁纸` 和 `保存为场景壁纸` 生成 Wallpaper Engine 文件夹；场景壁纸的图层会随鼠标移动。
 - `语音` 配合 Wan 2.1 图生视频（14B）和 InfiniteTalk（`model_patches` 中的 `wan2.1_infiniteTalk_single`，`audio_encoders` 中的 `wav2vec2` 编码器）让图片说话或唱歌；有 `wan2.1_infiniteTalk_multi` 时两个人可以轮流说话。
-- `剪辑视频` 打开剪辑器：时间线上的片段可修剪、加速或减速，直接切换或叠化，加音乐、字幕，以及适合 Shorts 或 Reels 的画幅。`根据语音生成字幕` 用 30 种语言写下片段中说的话，每行对应自己的时间；字幕可以修改、画进视频，也可保存为 `.srt`。它需要在 `设置` › `可选模型` › `音频` 中下载 3.7 GB。有音乐时，画面可以随音乐变化：`推近`、`闪光`或`RGB 分离`，跟随节拍或响度；片段下方的波形会显示效果出现的位置和强度。每秒最多三次闪光。
+- `剪辑视频` 打开剪辑器：时间线上的片段可修剪、加速或减速，直接切换或叠化，加音乐、字幕，以及适合 Shorts 或 Reels 的画幅。`根据语音生成字幕` 用 30 种语言写下片段中说的话，每行对应自己的时间；字幕可以编辑、烧录到视频中，也可保存为 `.srt`。它需要在 `设置` › `可选模型` › `音频` 中下载 3.5 GB。有音乐时，画面可以随音乐变化：`推近`、`闪光`或`RGB 分离`，跟随节拍或响度；片段下方的波形会显示效果出现的位置和强度。每秒最多三次闪光。
 - 视频页和剪辑器中的 `添加视频…`，或把文件拖到页面上，可加入你自己的视频，长度不限：手机（竖拍保持竖直）、相机或屏幕录制。播放器能直接显示的会原样复制，其余重新编码为 H.264，HDR 转为普通色彩，最大 4K。事先会检查磁盘空间和内存，过程中可以取消。
 - 所选视频旁边显示它的模型、步数、帧数和提示词。`使用其提示词和设置` 填好表单，并指出已不存在的内容；`复制全部元数据` 以文本形式复制。
 - 在 16 GB 显卡上以 864×480：MiniMax H3，两段 3 秒带声音的草稿约 70 秒；Wan 2.1 1.3B，2 秒用 67 秒；Wan 2.2 5B，2 秒用 37 秒；LTX-Video 2B，3 秒用 21 秒。RelayVSR 将 1344×768 的 5 秒视频放大两倍约 20 秒，占用显存 10 GB；放大到 3840 宽约 40 秒，占用 14 GB。Wan 2.2 14B 以 640×640：使用一对 LoRA 时 5 秒约用 65 秒，20 步时用 8 到 9 分钟。LTX-2.5 以 1280×704：5 秒带声音用 35 到 55 秒，第一段更久；10 秒用 75 秒，15 秒约 2 分钟；1920×1088 的 5 秒约 90 秒，15 秒将近 7 分钟。LTX-2.3 在 1280×704 下：带声音的 5 秒约 30 秒，第一段 55 秒；768×768 两张图片之间的 4 秒用 28 秒；Lightricks 的完整 checkpoint（29 GB，配 distilled LoRA）85 秒，第一段 140 秒；GGUF Q4_K_M 第一段约 110 秒。Wan VACE 以 480×832：1.3B 的 3 秒视频约 85 到 140 秒；14B（GGUF Q6_K）配 6 步 LoRA 约 100 秒，20 步时将近 7 分钟。SCAIL-2 以 480×864：3 秒视频配 6 步 LoRA 约 105 秒，40 步时 19 分钟。在 Windows 上，常用长度的视频需要 26 GB 内存（包括页面文件，显卡上占用的也计算在内）；更长或更大的需要更多，最多 41 GB，程序会在开始前说明。内存放不下所有帧时，放大、插帧和取用另一段视频的动作也会同样被拒绝。内存充足时最多占用 37 GB，开始得更快。
 
-## Audio
+## 音频
 
 音频页用 ComfyUI 核心中的音频模型，由文字生成声音和歌曲，做法与 ComfyUI 为该模型提供的官方模板相同；它也能朗读文字。没有模型时，页面会提供安装；即使没有模型，也可以添加自己的声音并配到视频上。
 
@@ -496,17 +495,18 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 | ACE Music V1 Flash | `checkpoints` 中的 `ace_music_v1_flash_...`，文本编码器和 VAE 在其中 | 无 | 带歌词或纯音乐的歌曲，最长 10 分钟，48 kHz 立体声；模型根据风格描述自行决定速度、调性和语言（可在描述中写明），先写乐谱再生成音乐；长度是上限，歌曲可能提前结束；15 步 |
 | MiniMax Music 3 | `diffusion_models` 中的 `minimax_music3_dit...` | `text_encoders` 中的 `minimax_music3_text_encoder...`；`vae` 中的 `minimax_music3_dav...` | 带歌词或纯音乐的歌曲，最长 5 分钟，44.1 kHz 立体声；速度、调性和语言写在风格里；歌曲可能提前结束；30 步，CFG 1.7；生成用时略短于歌曲本身的长度，占用 15 GB 显存 |
 | YuE2（3B） | `checkpoints` 中的 `yue2_3b...`，全部在其中 | 无 | 最长 6 分钟的歌曲，48 kHz 立体声，为英文和中文设计，其他语言也能唱（俄语试过一首，声音干净）；它总会唱，没有歌词时会自己编；先写乐谱；歌曲可能提前结束；32 步；不可商用；一分钟音乐用 13 至 32 秒，占用 8 GB 显存 |
-| VoxCPM2 | `voxcpm` 中的四个文件，5 GB；在 `设置` › `可选模型` › `音频` 或音频页下载 | 无 | 语音，48 kHz，长度随文字；10 步，CFG 2 |
+| VoxCPM2 | `voxcpm` 中的四个文件，4.6 GB；在 `设置` › `可选模型` › `音频` 或音频页下载 | 无 | 语音，48 kHz，长度随文字；10 步，CFG 2 |
 | Supertonic 3 | `speech` 中的文件，0.4 GB；同样下载 | 无 | 语音，44.1 kHz，十个现成声音，在处理器上运行；8 步 |
 | OmniVoice | `speech` 中的文件，3 GB；同样下载 | 无 | 语音，24 kHz，600 多种语言；权重不可用于商业用途；32 步 |
 | Qwen3-TTS 1.7B，现成声音 | `speech` 中的文件，4.2 GB；同样下载 | 无 | 语音，24 kHz，10 种语言，九个声音，可用文字说明怎么说 |
 | Qwen3-TTS 1.7B，样本声音 | `speech` 中的文件，4.2 GB；同样下载 | 无 | 语音，24 kHz，10 种语言 |
 | MOSS-SoundEffect v2 | `speech` 中的一个文件，4 GB；同样下载 | 无 | 由英文或中文文字生成声音，1 到 30 秒，48 kHz；50 步 |
 | KittenTTS 2 Mini、GigaEdge、Kokoro 82M、PocketTTS | `speech` 中的一个文件，0.3 到 1 GB；同样下载 | 无 | 语音，24 kHz，现成声音：KittenTTS 2 Mini 支持 15 种语言，GigaEdge 支持俄语，Kokoro 82M 支持 7 种语言，PocketTTS 支持英语 |
-| Ming 3.0 TTS、Zonos 3 Mini、CosyVoice 3、Chatterbox、VibeVoice 1.5B、dots.tts、IndexTTS 2.5 | `speech` 中的一到三个文件，1.2 到 3.5 GB；同样下载 | 无 | 用样本的声音朗读；Ming 还能用文字描述的声音，dots.tts 还能自己选声音；IndexTTS 使用 bilibili 自己的许可 |
-| MOSS-TTS-Local v1.5 | `speech` 中的一个文件，7.5 GB；同样下载 | 无 | 17 种语言的语音，包括俄语，48 kHz，用样本的声音或模型自己选的声音 |
-| Higgs Audio v3、Fish Audio S2 Pro、Kitten TTS 2、Voxtral TTS、Breeze TTS 2 | `speech` 中的一个文件，3.3 到 6.3 GB；同样下载 | 无 | 用样本的声音朗读，前三个支持俄语；Kitten 还有 92 个现成声音，Voxtral 只有自带的 20 个，Breeze 还能用文字描述的声音。权重不可用于商业用途，Kitten 除外：年收入低于一百万美元时免费 |
+| Ming 3.0 TTS、Zonos 3 Mini、CosyVoice 3、Chatterbox、VibeVoice 1.5B、dots.tts、IndexTTS 2.5 | `speech` 中的一到三个文件，1.2 到 3.4 GB；同样下载 | 无 | 用样本的声音朗读；Ming 还能用文字描述的声音，dots.tts 还能自己选声音；IndexTTS 使用 bilibili 自己的许可 |
+| MOSS-TTS-Local v1.5 | `speech` 中的一个文件，7.1 GB；同样下载 | 无 | 17 种语言的语音，包括俄语，48 kHz，用样本的声音或模型自己选的声音 |
+| Higgs Audio v3、Fish Audio S2 Pro、Kitten TTS 2、Voxtral TTS、Breeze TTS 2 | `speech` 中的一个文件，3.2 到 6 GB；同样下载 | 无 | 用样本的声音朗读，前三个支持俄语；Kitten 还有 92 个现成声音，Voxtral 只有自带的 20 个，Breeze 还能用文字描述的声音。权重不可用于商业用途，Kitten 除外：年收入低于一百万美元时免费 |
 
+- `设置` › `可选模型` › `音频` 中还可下载 Stable Audio 3 Small 的两个文件（5.3 GB）、MiniMax Music 3（11.1 GB）和 YuE2（3.7 GB）。
 - `语音` 把文字读出来。VoxCPM2 会 30 种语言：用你描述的声音（`an old man, warm and slow`）、录音中的声音（`声音样本`，取前 30 秒），或模型按种子选的声音。长文字分段朗读，声音不变。模型没读完的句子会单独重读，仍未读完时会指出。Supertonic 3 会 31 种语言，不含中文，使用现成声音，不占用显卡。OmniVoice 按性别、年龄、音高和口音选声音，或用不超过 30 秒的样本，样本中的话需要告诉它（`识别所说内容` 可以代劳，与字幕用同一个下载）；Qwen3-TTS 知道这些话时模仿得更像；样本超过 30 秒时只使用声音，并会说明。在这里生成的样本，其文字已经知道。
 - OmniVoice、Qwen3-TTS 以及表中从 MOSS-SoundEffect v2 起往下的模型在自己的进程中运行，使用各自文件夹中的软件包；显卡要用于别的事情时该进程就会结束。从 MOSS-SoundEffect v2 起往下的模型基于 [audio.cpp](https://github.com/0xShug0/audio.cpp)，40 MB，随其中第一个一起下载：可用于任何支持 Vulkan 的显卡，Apple 显卡用 Metal。
 - 文字下方列出引擎适用的语言，也就是试听效果好的那些。引擎不认识的文字会被拒绝并说明原因。需要指明语言的引擎有 `语言` 一项；`根据文本` 会自动判断。
@@ -517,7 +517,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 
 ## 3D
 
-3D 页由工作区中的一张图片生成物体的模型，做法与 ComfyUI 为该模型提供的官方模板相同，并在可旋转的查看器中显示。没有模型时，页面会提供安装 Hunyuan 3D 2.1 及抠除背景的模型，共 7.3 GB；以前生成的 3D 模型仍可查看。
+3D 页由工作区中的一张图片生成物体的模型，做法与 ComfyUI 为该模型提供的官方模板相同，并在可旋转的查看器中显示。没有模型时，页面会提供两个可安装的模型，都附带去除背景的模型：Hunyuan 3D 2.1（7.3 GB，只有形状）和 Pixal3D（9.3 GB，带颜色）；以前生成的 3D 模型仍可查看。
 
 | 系列 | 模型 | 旁边需要 | 生成 |
 |---|---|---|---|
@@ -530,7 +530,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 - 表单：模型、去背景、`使用图片的颜色`（TRELLIS.2 和 Pixal3D；关闭时只有形状，更快）、细节、`更精细的形状`（磁盘上有 Direct3D-V3 时；默认关闭）、最多面数（模型会简化到这个数）、数量、种子。
 - 模型以带缩略图的方块列出；查看器可用指针旋转、滚轮缩放、显示网格，`保存文件` 保存 `.glb`，Blender 和大多数 3D 软件都能打开。
 - 查看器中的 `光照` 是围绕模型的影棚灯光或 HDRI。`更多光照…` 列出 Poly Haven 的免费（CC0）HDRI，可按名称和场所类型搜索（户外、室内、影棚、天空、夜晚）；`下载` 以 1k（照明足够）或 2k（模型后面的场景更清晰）把一个 HDRI 放进数据文件夹的 `hdri/`，使用时查看器会显示 `由 Poly Haven 提供`。只有打开列表时才会访问 Poly Haven。
-- 在 16 GB 显卡上实测：Hunyuan 3D 2.1，约 200 000 个面，用时 40 到 50 秒；TRELLIS.2 带贴图，细节 1024 用时 120 秒（1536 用时 510 秒，几乎看不出差别）。Direct3D-V3 1.1（int8）细化：Hunyuan 到 `A little` 用时 49 秒，到 `The most` 用时 234 秒；TRELLIS.2 到 `More` 用时 179 秒。图片上画出的花纹不会变成浮雕；黏土渲染或法线贴图效果最好。
+- 在 16 GB 显卡上实测：Hunyuan 3D 2.1，约 200 000 个面，用时 40 到 50 秒；TRELLIS.2 带贴图，细节 1024 用时 120 秒（1536 用时 510 秒，几乎看不出差别）。Direct3D-V3 1.1（int8）细化：Hunyuan 选 `少许` 用时 49 秒，选 `最多` 用时 234 秒；TRELLIS.2 选 `更多` 用时 179 秒。图片上画出的花纹不会变成浮雕；黏土渲染或法线贴图效果最好。
 
 每个模型都有自己的许可证，下载前会显示：例如 Hunyuan 3D 的许可证不适用于欧盟、英国和韩国，Stable Audio 使用 Stability AI 的社区许可证。
 
@@ -558,7 +558,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
 - 把 `.nyxd.json` 文件拖到页面上，会先显示内容；在你按下按钮之前，不会保存或更改任何东西。模型文件按哈希识别：改过名的也能找到，同名的其他文件不会被误认。
 - 按下 `查找` 后才会在 Civitai 上查找缺少的文件，只发送哈希。文件逐个下载，哈希一致才会保留。
 
-预设只是一组样式，配方是整套设置。
+样式预设只是一组样式，配方可以保存整套设置。
 
 ## 统计
 
@@ -635,7 +635,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 | 你自己的字体 | `fonts/` |
 | 每张图在 `文字` 页写的内容 | 图库中图片旁的 `<id>.letter.json` |
 | 漫画 | 数据文件夹的 `letter/comic-pages/`；正在编辑的页面也保存在浏览器中 |
-| 在 Adjust 中导入的 LUT | 数据文件夹的 `luts/` |
+| 在 `调整` 中导入的 LUT | 数据文件夹的 `luts/` |
 | 你对模型的备注 | 数据文件夹的 `model-notes.json` |
 | 在页面上粘贴的 Civitai 密钥，由系统为您的用户加密（Windows 用 DPAPI，Linux 用密钥环） | 数据文件夹的 `civitai-key.json` |
 | 在页面上粘贴的 Hugging Face 令牌，同样加密 | 数据文件夹的 `hf-token.json` |
@@ -644,7 +644,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 | 水印图片 | 数据文件夹的 `marks/` |
 | 获取的字体和 HDRI、标签列表 | 数据文件夹的 `fonts/`、`hdri/` 和 `tags/` |
 
-图片是完整的 PNG，SDXL 尺寸下每张约 1.3 MB。`结果` 显示最新的 12 批；开始新的一批时，更旧批次中未挑中的草稿会被删除。你挑中的图片以及由它制作的所有图片永远不会删除；视频、声音、3D 模型和你添加的图片也不会，由你自己删除：图片在 `图库` 中删除，单张或所有选中的（`Delete` 键、右键菜单或大图视图），单个视频、声音或 3D 模型在各自的页面中删除（垃圾桶按钮，或在列表中按 `Delete` 键），整类内容在“设置” › `存储` 中删除。删除的内容进入回收站，`撤销` 可恢复。图片菜单中还有 `复制图片`（大图视图中按 `Ctrl+C`），可粘贴到其他程序；在程序窗口中还有 `在文件夹中显示`。`统计` › `磁盘占用` 显示占用的空间。卸载程序时 `Library` 保持不变，无论它在哪里。
+图片是完整的 PNG，SDXL 尺寸下每张约 1.3 MB。`结果` 显示最新的 12 批；开始新的一批时，更旧批次中未挑中的草稿会被删除。你挑中的图片以及由它制作的所有图片不会自动删除；视频、声音、3D 模型和你添加的图片也不会，由你自己删除：图片在 `图库` 中删除，单张或所有选中的（`Delete` 键、右键菜单或大图视图），单个视频、声音或 3D 模型在各自的页面中删除（垃圾桶按钮，或在列表中按 `Delete` 键），整类内容在“设置” › `存储` 中删除。删除的内容进入回收站，`撤销` 可恢复；如果回收站无法接收，删除前的提问会说明这一点，以及 `撤销` 是否仍然有效。图片菜单中还有 `复制图片`（大图视图中按 `Ctrl+C`），可粘贴到其他程序；在程序窗口中还有 `在文件夹中显示`。`统计` › `磁盘占用` 显示占用的空间。卸载程序时 `Library` 保持不变，无论它在哪里。
 
 `图库` 可以重新读取导入图片的数据，例如提示词、采样器或调度器读错时：顶部带文件和放大镜的按钮处理全部图片，`重新读取数据` 只处理选中的图片。程序会先说明有多少张会改变、哪些无法读取；挑选、淘汰标记和之后的版本都会保留，原来的数据也可以恢复。导入时没有数据的 JPEG、WebP 或 ComfyUI 图片，如果来自监视文件夹且原文件仍在原处，就从原文件读取；否则请重新添加该文件。
 
@@ -657,7 +657,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 - 不组装以下模型：FLUX.1 的 Fill、Canny、Depth 和 Redux、Qwen-Image-Layered。它们不会被列出。FLUX.2 dev 作为其他系列的模型列出：需要自己选择文本编码器，而且没有实际运行过。
 - 视频：仅支持 MiniMax H3、Wan 2.1（文生视频、14B 图生视频、FLF2V、VACE（不能重绘视频的局部））、Wan 2.2 14B、5B 和 S2V、Wan Animate 2、SCAIL-2、HunyuanVideo 1.5、LTX-Video 0.9.x、LTX-2.3 以及 LTX-2.5 distilled；不支持 LTX-2（19B）、完整版 LTX-2.5（dev）、初代 HunyuanVideo、Wan Fun 和 AnimateDiff。视频放大仅支持 SeedVR2 和 RelayVSR。
 - 使用分部件加载的模型时，人体工具没有可跟随的 ControlNet，为 SDXL 制作的 LoRA 也不起作用。
-- 前后对比：分割线只能竖直；没有差异视图，Compare 也没有“之前”。
+- 前后对比：分割线只能竖直；没有差异视图。
 - 试过的模型：NoobAI 系列的 SDXL 大模型（eps 和 v-pred）、一个 SD 1.5 大模型、两个 Anima 模型、Z-Image Turbo、FLUX.1 dev、schnell 和 Krea dev（fp8，16 GB 上 1024 尺寸每张约 19、6 和 17 秒；schnell 的 Q8_0 GGUF 也能出图；bf16 文件未试过）、Chroma1-HD（fp8 mixed，16 GB 上 1024 尺寸：每张约 25 秒，第一张约 50 秒，显存只剩 12 GB 时也不更慢；用 Flash LoRA 跑 8 步约 10 秒；Q4_K_S GGUF 也能出图，约 50 秒；Base、现成的 Flash 文件和 bf16 未试过）、FLUX.2 klein 4B 与 9B、FLUX.3 klein 及其 base（int8，16 GB 上 1024 尺寸：每张约 5 秒和 17 秒，第一张约 25 秒，一次编辑约 10 秒，显存只剩 12 GB 时也不会更慢；Q4_K_M GGUF 也能出图；bf16 和 fp8 文件未试过）、Qwen-Image 和 Qwen-Image 2512（fp8，16 GB 上 1328 尺寸：20 步每张约 65 秒，2512 的 50 步约 4 分钟，配 Lightning LoRA 的 4 步约 15 至 20 秒；2512 的 Q4_K_S GGUF 也能出图；bf16 和蒸馏文件未试过）、Qwen-Image 2.1（int8：1024 尺寸每张约 10 秒，16 GB 上带第二张图的编辑约 12 秒）、Krea 2 Turbo（int8：16 GB 上 1024 尺寸每张约 7 秒；Q4_K_M GGUF 也能出图；Raw（int8）：28 步约 35 秒，作者建议的 52 步约 70 秒，配合 Turbo LoRA 跑 8 步约 10 秒，显存只剩 12 GB 时也不更慢；用它重绘局部时请打开`与周围相融`；bf16 文件未试过）、MOSS-Image SFT（int8：16 GB 上 1024 尺寸每张约 13 秒，第一张含加载约 30 秒；Q8_0 GGUF 也能出图；Base int8 每张约 11 秒；Turbo 文件未试过）、ERNIE-Image Turbo（fp8，16 GB 上 1024 尺寸：每张约 7 秒，第一张约 30 秒，显存只剩 12 GB 时也不更慢；bf16 约 10 秒；Q4_K_M GGUF 也能出图，约 13 秒）及其 base（bf16，20 步约 40 秒；fp8 文件未试过）、Ideogram 4（int8，16 GB 上 1024 尺寸：20 步每张约 26 秒，第一张约 55 秒，显存只剩 12 GB 时约 36 秒，配合 TurboTime LoRA 4 步约 8 秒；GGUF 文件未试过）、Ideogram 4.6（int8，16 GB 上 1024 尺寸：12 步每张约 10 秒，第一张约 30 秒，2048 约 37 秒，一次更改 11 至 17 秒，显存只剩 12 GB 时也不变慢；其他格式未测试）、MiniMax H3 Image（w4a8：16 GB 上 1024 尺寸每张约 5 秒，2048 尺寸 8 至 10 秒，第一张约 25 秒；Q2_K GGUF 在 1024 尺寸每张 10 秒，2048 尺寸 21 秒，显卡只剩 8 GB 可用时速度和像素都不变；其他文件未试过）；编辑用 Qwen-Image-Edit 2511 和 FLUX.1 Kontext dev；打光用 DreamShaper 8 上的 IC-Light fc。应用只在带 NVIDIA 显卡的 Windows 上试过。
 - Linux 安装包尚未在真实机器上测试：用显卡只在 WSL 2 的 Ubuntu 26.04 中试过。它把所有内容保存在 `~/.local/share/NyxDiffusion`（`$XDG_DATA_HOME`）。没有 macOS 应用。
 
@@ -675,7 +675,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 | 大图视图中 `分屏` 是灰色的 | 两个版本的宽高比不同，例如 Outpaint 之后：它们会并排显示 |
 | Civitai：下载或草稿帖被拒绝 | 需要 API 密钥：在模型库页粘贴一个 |
 | 任务提示缺少文本编码器或 VAE | 分部件加载的模型需要两者都在旁边：见 [模型](#模型) 下的表格 |
-| 使用代理时下载失败 | 程序会使用 Windows 的代理，以及变量 `HTTPS_PROXY`、`HTTP_PROXY`、`ALL_PROXY`、`NO_PROXY`。也可在设置 › `网络连接` 中另行填写，`检查连接` 会说明问题所在。不读取安装脚本（PAC），请手动填写地址。首次安装无法联网时，启动页面会直接询问代理：在那里填写后点击 `重新开始`。GGUF 加载器、Turbo 和附加组件只使用系统代理 |
+| 使用代理时下载失败 | 程序会使用 Windows 的代理，以及变量 `HTTPS_PROXY`、`HTTP_PROXY`、`ALL_PROXY`、`NO_PROXY`。也可在设置 › `网络连接` 中另行填写，`检查连接` 会说明问题所在。不读取代理自动配置脚本（PAC），请手动填写地址。首次安装无法联网时，启动页面会直接询问代理：在那里填写后点击 `重新开始`。GGUF 加载器、Turbo 和附加组件只使用系统代理 |
 | 其他问题 | `报告问题…`：在设置 › `诊断`、Ctrl+K、失败任务旁和托盘中。它会显示将要发送的内容（不含密钥），并打开 GitHub |
 
 ## 开发者文档
@@ -686,6 +686,7 @@ English、Русский、简体中文，以及放进数据文件夹 `locales/`
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 分层、仓库结构、一个任务如何从点击走到生成图片、数据文件夹 |
 | [docs/API.md](docs/API.md) | 页面的 HTTP 路由 |
+| [docs/ADDONS.md](docs/ADDONS.md) | 如何制作附加组件：它的文件、可以提供的内容、自带代码 |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 构建页面和应用、不用应用运行页面、测试、约定 |
 | [docs/REFERENCES.md](docs/REFERENCES.md) | 参考图的完整说明：文件、文件夹，以及每种方式试下来的效果 |
 | [SOURCES.md](SOURCES.md) | 哪些内容复制自哪个仓库的哪个提交 |
