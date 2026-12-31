@@ -1461,6 +1461,16 @@ def lora_fits(key, patch, weights):
     return up.shape[0] == shape[0] and up.shape[0] * down.flatten(start_dim=1).shape[1] == math.prod(shape)
 
 
+def with_loras_of(prompt, params):
+    # type: (str, Dict[str, Any]) -> str
+    """The words of a repair with the LoRAs its picture was made with (params["loras"], their tags); one the words
+    name themselves stays as they have it."""
+    from . import lora_blocks
+
+    tags = str(params.get("loras") or "")
+    return lora_blocks.carried_on(prompt, tags, [match.group(1).strip() for match in lora_blocks.TAG.finditer(tags)])[0]
+
+
 class ComfyHost(Host):
     name = "comfyui"
     _guidance = None   # type: Optional[float]  # the guidance of the pass going on (_for_pass), None: the model's own
@@ -1480,6 +1490,8 @@ class ComfyHost(Host):
         self._turn = threading.RLock()  # what keeps passes one at a time (_here)
         self._background_lock = threading.Lock()  # figure_mask's, called beside the queue
         self._checkpoint = ""       # the one used last: what "the loaded one" means in ComfyUI
+        self._aside_lock = threading.Lock()
+        self._asides = 0            # how many such works are on their way at once
         self._aside = None          # type: Optional[str]  # that one while work of the watched folder uses another (aside)
         self._loaded = None         # type: Any  # (name, model, clip, vae) of that checkpoint
         self._clip_skip = 0         # the Clip skip of the pass going on (_for_pass), 0: the model's own
@@ -1515,11 +1527,19 @@ class ComfyHost(Host):
 
     @contextlib.contextmanager
     def aside(self):
-        self._aside = self._checkpoint
+        # Several at once (a file of the watched folder, a repair) lend from the same one: the first puts
+        # it by, the last brings it back.
+        with self._aside_lock:
+            if not self._asides:
+                self._aside = self._checkpoint
+            self._asides += 1
         try:
             yield
         finally:
-            self._checkpoint, self._aside = self._aside, None
+            with self._aside_lock:
+                self._asides -= 1
+                if not self._asides:
+                    self._checkpoint, self._aside = self._aside, None
 
     def models(self):
         """The checkpoints, then the models loaded in parts that NyxDiffusion can put together.
@@ -7346,6 +7366,10 @@ class ComfyHost(Host):
                 if params.get("refused"):
                     raise RuntimeError(params["refused"])
                 settings = host._settings(model.get("sampler"), params.get("scheduler"), model.get("steps"), model.get("cfg"))
+                prompt = with_loras_of(prompt, params)
+                if params.get("sampling"):  # those the picture was made with, as in Inpaint
+                    settings["sampling"] = params["sampling"]
+                    host._check_sampling(dict(params, regions=None, prompt=prompt))
                 follow = None
                 if guide is not None:
                     if not guide.model:
@@ -7354,6 +7378,12 @@ class ComfyHost(Host):
                               "image": guide.image}
 
                 def work():
+                    # The checkpoint of this repair alone does not become the one in use. Lent on the
+                    # engine's turn, not before it: what is drawn meanwhile keeps its own.
+                    with host.aside() if params.get("lent") else contextlib.nullcontext():
+                        return repaired()
+
+                def repaired():
                     host._for_pass(params)
                     used = host._checkpoint_for(params.get("model")) == host._checkpoint_for(None)
                     # Turbo: a built engine of a sheet with these words takes the pass when it fits.
@@ -7363,9 +7393,7 @@ class ComfyHost(Host):
                                         levels=model.get("levels"), guide=follow, turbo=sheet,
                                         checkpoint=params.get("model") or None, mix=params.get("mix"))
 
-                # The checkpoint of this repair alone does not become the one in use.
-                with host.aside() if params.get("lent") else contextlib.nullcontext():
-                    return host._run(work)
+                return host._run(work)
 
         return ComfyAnatomy()
 

@@ -229,13 +229,101 @@ class RepairCheckpointTest(unittest.TestCase):
 
         def words(**more):
             made = anatomy.clean_model(dict({"picture": self.picture, "prompt": "a hand", "loras": True}, **more))
-            self.assertNotIn("loras", made["params"])
-            return made["prompt"], made["background"]
-        prompt, background = words()
-        self.assertEqual(prompt, "a hand, " + tag)
-        self.assertTrue(background.endswith(tag) and len(background) > len(tag) + 5, "a plain background is still named")
-        self.assertEqual(words(loras=False), ("a hand", ""))
-        self.assertEqual(words(checkpoint="fake-b"), ("a hand", ""))
+            return made["prompt"], made["background"], made["params"].get("loras", "")
+        self.assertEqual(words(), ("a hand", "", tag))
+        self.assertEqual(words(loras=False), ("a hand", "", ""))
+        self.assertEqual(words(checkpoint="fake-b"), ("a hand", "", ""))
+
+    def test_the_loras_go_once_on_a_drawn_hand_over_a_painted_place(self):
+        """[FIX-073] A 3D hand laid over a painted place: the LoRAs of the picture stood twice in the words, at twice
+        their weight, and stand-in words of a background came in with them."""
+        from nyxdiffusion.tools.anatomy import job, passes
+        from nyxdiffusion.web import attach_anatomy
+        import numpy as np
+
+        anatomy = attach_anatomy(self.root, self.works.repair_params)
+        self.addCleanup(attach_anatomy, self.root)
+        self.works.host.loras = lambda: ["example_style"]
+        picture = np.full((320, 300, 3), 120, np.uint8)
+        build = job.build(picture, {"mask": [{"points": [[150, 85], [150, 227]], "width": 90}], "paint": "mend",
+                                    "models": [{"kind": "hand", "line": [[150, 260], [150, 90]]}]})
+
+        def drawn(**more):
+            model = anatomy.clean_model(dict({"picture": self.picture, "prompt": "a hand", "loras": True}, **more))
+            seen = []
+
+            def inpaint(image, area, prompt, *rest, **named):
+                seen.append(comfy.with_loras_of(prompt, model["params"]))
+                return image
+            job.run(picture, build, inpaint, count=1, seed=1, prompt=model["prompt"], background=model["background"], negative="")
+            return seen
+        from nyxdiffusion import comfy
+        self.assertEqual([one.role for one in build.plan()], ["whole"])
+        self.assertEqual(drawn(), ["a hand, <lora:example_style:0.8>"])
+        self.assertEqual(drawn(background="a wall"), ["a hand, a wall, <lora:example_style:0.8>"])
+        self.assertEqual(drawn(prompt="a hand <lora:example_style:0.5>"), ["a hand <lora:example_style:0.5>"])
+        self.assertNotIn(passes.PLAIN_BACKGROUND, " ".join(drawn()))
+
+    def test_the_engine_puts_them_on(self):
+        """[FIX-073] the pass itself takes them from what the tool hands over, with the picture's sampling options."""
+        import numpy as np
+        from nyxdiffusion import comfy
+
+        host, seen = comfy.ComfyHost(), []
+        host._run = lambda work: work()
+        host._checkpoint_for = lambda name=None: name or "x"
+        host._settings = lambda *given: {}
+        host._check_sampling = lambda request: seen.append(request["prompt"])
+        host._for_pass = lambda params: None
+        host._masked = lambda image, area, prompt, negative, strength, seed, settings, *rest, **more: seen.append((prompt, settings.get("sampling")))
+        params = {"model": "x", "loras": "<lora:a:0.8>", "sampling": {"freeu": {"b1": 1.1}}}
+        host.anatomy().inpaint(np.zeros((8, 8, 3), np.uint8), None, "a hand", "", 0.5, 1, {"params": params, "resolution": 512, "padding": 8, "blur": 4})
+        self.assertEqual(seen, ["a hand, <lora:a:0.8>", ("a hand, <lora:a:0.8>", params["sampling"])])
+
+    def test_a_level_of_the_old_erasing_is_not_carried_over(self):
+        """[FIX-074] "Large area: erase fully" of 0.1.2 stayed in the settings: what was filled in was drawn over from nothing."""
+        import json
+        from nyxdiffusion.web import attach_anatomy
+
+        anatomy = attach_anatomy(self.root)
+        for levels, wanted in (({"erased": 1.0, "drawn": 0.4}, 0.3), ({"erased": 0.9}, 0.3), ({"erased": 1.0, "mended": 0.75}, 1.0), ({}, 0.3)):
+            Path(anatomy.SETTINGS_FILE).write_text(json.dumps({"levels": levels}), encoding="utf-8")
+            loaded = anatomy.load_settings()["levels"]
+            self.assertEqual(loaded["erased"], wanted, levels)
+            self.assertEqual(loaded["drawn"], levels.get("drawn", 0.5))
+
+    def test_the_steps_and_cfg_of_the_page_reach_the_pass(self):
+        """[FIX-075] The page offers 1 to 150 steps and CFG 1 to 30; the tool made 4 of 2 steps and 15 of CFG 20 without a word."""
+        from nyxdiffusion.web import attach_anatomy
+
+        anatomy = attach_anatomy(self.root)
+        for steps, cfg in ((2, 1.0), (150, 30.0), (28, 0.5)):
+            made = anatomy.clean_model({"steps": steps, "cfg": cfg})
+            self.assertEqual((made["steps"], made["cfg"]), (steps, cfg))
+
+    def test_two_repairs_at_once_leave_the_checkpoint_in_use(self):
+        """[MODEL-248] Two repairs with checkpoints of their own at once: the one chosen in Generate was lost."""
+        from nyxdiffusion import comfy
+
+        host = comfy.ComfyHost()
+        host.models = lambda: ["first", "mine", "a", "b"]
+        host._checkpoint = "mine"
+        one, two = host.aside(), host.aside()
+        one.__enter__()
+        host._checkpoint = "a"
+        two.__enter__()
+        host._checkpoint = "b"
+        self.assertEqual(host.model(), "mine")
+        one.__exit__(None, None, None)
+        self.assertEqual(host.model(), "mine")
+        two.__exit__(None, None, None)
+        self.assertEqual((host.model(), host._checkpoint, host._aside), ("mine", "mine", None))
+        with host.aside():
+            host._checkpoint = "a"
+            with host.aside():
+                host._checkpoint = "b"
+            self.assertEqual(host.model(), "mine")
+        self.assertEqual(host.model(), "mine")
 
     def test_a_version_of_anatomy_says_its_checkpoint(self):
         """[FIX-066] and the version kept says so."""

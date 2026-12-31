@@ -7410,6 +7410,8 @@
   "variation seed {0}, strength {1}": "变异种子 {0}，强度 {1}",
   "Variation strength (empty: none)": "变异强度（留空：无）",
   "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} 在提示词中出现多次：其权重相加。",
-  "Log in to the WebUI first.": "请先登录 WebUI。"
+  "Log in to the WebUI first.": "请先登录 WebUI。",
+  "not the usual values": "不是默认值",
+  "No hand detector is installed, so a painted hand is not recognized: name it in the prompt. Detectors are in Catalog.": "没有安装手部检测器，因此无法识别涂抹处的手：请在提示词中写明。检测器可在“模型库”中找到。"
  }
 }
