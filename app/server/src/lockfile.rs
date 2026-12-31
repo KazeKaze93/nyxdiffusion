@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Seconds after which a lock left by a program that died is taken over (on Windows one that lives keeps
-/// the file open and nobody can take it away, so the wait need not be long), and how long to wait for
+/// the file open and nobody can take it away, so the wait need not be long; elsewhere it is told by the
+/// system's own lock on the file, `alive`, and this is for a disk that has none), and how long to wait for
 /// another program: as nyxdiffusion/shared.py. After that a write is refused (`Held::write`).
 const STALE: Duration = Duration::from_secs(if cfg!(windows) { 2 } else { 15 });
 pub const PATIENCE: Duration = Duration::from_secs(10);
@@ -30,7 +31,32 @@ fn made(path: &std::path::Path) -> std::io::Result<Option<std::fs::File>> {
     how.write(true).create_new(true);
     #[cfg(windows)]
     std::os::windows::fs::OpenOptionsExt::share_mode(&mut how, 1 | 2); // reading and writing, not deleting
-    how.open(path).map(Some)
+    let file = how.open(path)?;
+    // The system lets go of this lock when its program ends, however it ends. Another may have looked at the
+    // file before it was locked, and taken it for one left behind: then it is made anew.
+    #[cfg(unix)]
+    if matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)) || !own(path, &file) {
+        return Err(std::io::ErrorKind::AlreadyExists.into());
+    }
+    Ok(Some(file))
+}
+
+/// Whether the program that made a lock file lives: Some(false) once the file was taken away here, None where
+/// it cannot be told and its age has to do.
+#[cfg(unix)]
+fn alive(path: &std::path::Path) -> Option<bool> {
+    let file = std::fs::File::open(path).ok()?;
+    match file.try_lock() {
+        Ok(()) => {
+            (!own(path, &file) || std::fs::remove_file(path).is_ok()).then_some(false)
+        }
+        Err(std::fs::TryLockError::WouldBlock) => Some(true),
+        Err(std::fs::TryLockError::Error(_)) => None,
+    }
+}
+#[cfg(not(unix))]
+fn alive(_path: &std::path::Path) -> Option<bool> {
+    None
 }
 
 /// Elsewhere than on Windows a lock held long may have been taken over: then it is another's.
@@ -83,13 +109,17 @@ impl Held {
                 Ok(file) => return Held(Some((path, file)), false),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                     denied = None; // it can be made here: the next refusal is counted anew
+                    let lives = alive(&path);
+                    if lives == Some(false) && Instant::now() <= end {
+                        continue;
+                    }
                     let stale = std::fs::metadata(&path)
                         .and_then(|meta| meta.modified())
                         .ok()
                         .and_then(|when| SystemTime::now().duration_since(when).ok())
                         .is_some_and(|age| age > STALE);
                     // One that cannot be taken away is held by a program that lives: waited for.
-                    if stale && std::fs::remove_file(&path).is_ok() {
+                    if stale && lives.is_none() && std::fs::remove_file(&path).is_ok() {
                         continue;
                     }
                 }
@@ -112,10 +142,13 @@ impl Drop for Held {
     fn drop(&mut self) {
         if let Some((path, file)) = self.0.take() {
             let own = file.as_ref().is_none_or(|file| own(&path, file));
-            drop(file);
+            // On Windows a file that is open cannot be deleted. Elsewhere it goes before the lock on it, or the
+            // next one finds a file nobody holds.
+            let kept = if cfg!(windows) { drop(file); None } else { file };
             if own {
                 let _ = std::fs::remove_file(path);
             }
+            drop(kept);
         }
     }
 }
@@ -166,7 +199,6 @@ mod tests {
         let held = Held::take(path.clone());
         let old = SystemTime::now() - Duration::from_secs(60);
         held.0.as_ref().unwrap().1.as_ref().unwrap().set_modified(old).unwrap();
-        #[cfg(windows)]
         {
             let (done, taken) = std::sync::mpsc::channel();
             let other = std::thread::spawn({
@@ -181,14 +213,36 @@ mod tests {
             drop(held);
             assert!(other.join().unwrap(), "taken once let go");
         }
-        #[cfg(unix)]
-        {
-            let next = Held::take(path.clone());
-            drop(held);
-            assert!(path.exists(), "the lock of the next one stays");
-            drop(next);
-        }
         assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// [STORAGE-051] Outside Windows a lock left by a program that died was waited out: fifteen seconds, longer than
+    /// a write waits, so the first ones after the next start were refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_just_left_by_a_program_that_died_holds_nobody_up() {
+        let folder = crate::tests::scratch("lock-died");
+        let path = folder.join("library.db.lock");
+        std::fs::write(&path, "").unwrap();
+        let started = Instant::now();
+        assert!(Held::take(path.clone()).0.is_some());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(!path.exists());
+        // Many at once over one left behind: never two of them in it.
+        std::fs::write(&path, "").unwrap();
+        let inside = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| for _ in 0..40 {
+                    let held = Held::take(path.clone());
+                    assert!(held.sure());
+                    assert_eq!(inside.fetch_add(1, std::sync::atomic::Ordering::SeqCst), 0);
+                    std::thread::yield_now();
+                    inside.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                });
+            }
+        });
         let _ = std::fs::remove_dir_all(folder);
     }
 
