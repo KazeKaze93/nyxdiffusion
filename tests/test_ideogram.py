@@ -117,7 +117,8 @@ class WritingTest(unittest.TestCase):
         host = comfy.ComfyHost.__new__(comfy.ComfyHost)
         host._captions = {}
         self.asked = []
-        self.enterContext(mock.patch.object(ideogram, "write_caption", lambda clip, words: self.asked.append(words) or answers.get(words)))
+        self.enterContext(mock.patch.object(ideogram, "write_caption", lambda clip, words, family="": self.asked.append(words) or answers.get(words)))
+        host.family = lambda name: ideogram.FAMILY
         return host
 
     def test_weights_are_no_words(self):
@@ -175,6 +176,33 @@ class ChangeTest(unittest.TestCase):
         self.assertIsNone(host.caption_of("m", "make it night"), "not taken for the caption of a drawing")
         with mock.patch.object(ideogram, "write_change", lambda *_: None):
             self.assertEqual(host._captioned("m", None, "make it night", 12, [picture]), "make it night")
+
+    def test_each_model_is_asked_for_in_its_own_way(self):
+        """4 is told to show the subject large, 4.6 frames well by itself; both prompts are whole after the replacing."""
+        said = []
+        clip = types.SimpleNamespace(tokenize=lambda words, system_prompt, **more: said.append(system_prompt), generate=lambda *_, **__: 0, decode=lambda _: "")
+        for family in (ideogram.FAMILY, ideogram.NEXT):
+            self.assertIsNone(ideogram.write_caption(clip, "a fox", family=family))
+        self.assertIsNone(ideogram.write_caption(clip, "a fox", ("piece", [0, 0, 1, 1])))
+        self.assertEqual([("filling most of the frame" in one, "style_description:" in one, "how much of the frame" in one) for one in said], [(True,) * 3, (False,) * 3, (True,) * 3])
+        self.assertIn('"high_level_description":"...","style_description":{', said[0])
+        self.assertIn("one entry alone", said[2])
+
+    def test_a_reference_behind_a_caption_adds_no_words(self):
+        """The sentence about the person would break the user's own JSON."""
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        said = []
+        host._checkpoint_for = host.family = lambda name: ideogram.NEXT
+        host._models = lambda name: (None, None, None)
+        host._worded = lambda model, clip, prompt, *_: said.append(prompt) or 1 / 0
+        host._mixed, host._shift, host._prediction = lambda model, mix: model, None, None
+        with mock.patch.object(comfy, "sampled_as", lambda model, *_: model), mock.patch.object(ideogram, "write_change", lambda clip, words, pictures: said.append(words)):
+            from PIL import Image
+
+            for words in ('{"instruction_caption":{}}', "a park"):
+                self.assertRaises(ZeroDivisionError, host._conditioning, "m", words, "", 12, None, [{"image": Image.new("RGB", (8, 8))}])
+        self.assertEqual(said[0], '{"instruction_caption":{}}')
+        self.assertIn("reference image", said[1])
 
     def test_the_size_it_works_at(self):
         for given in ((1000, 1000), (1920, 1080), (300, 2000)):

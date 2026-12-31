@@ -5116,7 +5116,7 @@ class ComfyHost(Host):
         checkpoint = self._checkpoint_for(request_model)
         family = self.family(checkpoint)
         looks = (looks or []) if family in READING_FAMILIES else []
-        if looks:
+        if looks and not (family in ideogram.CAPTIONED and ideogram.is_caption(split_loras(prompt)[0])):  # behind a caption it would break it
             prompt = "%s %s" % (prompt.rstrip(), LOOK_WORDS[min(2, len(looks))])
         model, clip, vae = self._models(checkpoint)
         model = sampled_as(model, self.family(checkpoint), self._shift, self._prediction)
@@ -5188,7 +5188,7 @@ class ComfyHost(Host):
             tags = " ".join(re.findall(r"<[^<>]+>", prompt))
             return " ".join(one for one in (made or words, tags) if one)
         if (name, words) not in self._captions:
-            made = ideogram.write_caption(clip, ideogram.bare(prompt_syntax._plain(words)))
+            made = ideogram.write_caption(clip, ideogram.bare(prompt_syntax._plain(words)), family=self.family(name))
             if len(self._captions) > 200:
                 self._captions.clear()
             self._captions[(name, words)] = made or words

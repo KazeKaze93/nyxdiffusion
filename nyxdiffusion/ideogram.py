@@ -215,13 +215,19 @@ def with_regions(words, caption, prompts, places):
 # What the text encoder, a model that can also write, is told to make of a prompt in plain words. The two models
 # were taught on such captions alone: a short prompt as it is often gives their own grey "blocked" picture, a
 # harmless one too.
-ASKED = """You turn a request for a picture into one JSON object, the caption an image model reads. Answer with the JSON alone, on one line:
-{"high_level_description":"...","style_description":{"aesthetics":"...","lighting":"...","medium":"...","art_style":"..."},"compositional_deconstruction":{"background":"...","elements":[{"type":"obj","desc":"..."},{"type":"text","text":"...","desc":"..."}]}}
-high_level_description: one or two sentences with the medium or style (photograph, watercolor, anime drawing, poster), the subject and the mood. It begins with the shot and the medium the request asks for; where it names no shot, one that shows the subject large, filling most of the frame (close-up, upper body or full-length, a wide view for a landscape).
-style_description: a few words each for mood and colors, light, medium and style, as the request has them.
+ASKED_NEXT = """You turn a request for a picture into one JSON object, the caption an image model reads. Answer with the JSON alone, on one line:
+{"high_level_description":"...","compositional_deconstruction":{"background":"...","elements":[{"type":"obj","desc":"..."},{"type":"text","text":"...","desc":"..."}]}}
+high_level_description: one or two sentences with the medium or style (photograph, watercolor, anime drawing, poster), the subject and the mood.
 background: the place, the light and the air, without the subjects.
-elements: one entry for each subject or thing of its own, from the most important on: how it looks, what it does, where it stands in the frame and how much of the frame it fills. Lettering is an entry of type text: its exact characters in "text", in the language of the request, the font, color and place in "desc". No lettering that was not asked for.
-Everything the request says stays, with its colors, numbers, names and style, and nothing is changed into something else. Add only what a picture needs and the request leaves open. Write the descriptions in English."""
+elements: one entry for each subject or thing of its own, from the most important on: how it looks, what it does, where it stands in the frame. Lettering is an entry of type text: its exact characters in "text", in the language of the request, the font, color and place in "desc". No lettering that was not asked for.
+Everything the request says stays, with its colors, numbers, names and style, and nothing is changed into something else. Add only what a picture needs and the request leaves open. Write the descriptions in English."""  # Ideogram 4.6 frames a picture well by itself
+# Ideogram 4 without more draws its subjects small and far away, and photographs a cartoon.
+ASKED = ASKED_NEXT.replace('"...","compositional', '"...","style_description":{"aesthetics":"...","lighting":"...","medium":"...","art_style":"..."},"compositional').replace(
+    "subject and the mood.",
+    "subject and the mood. It begins with the shot and the medium the request asks for; where it names no shot, one that shows the subject large, "
+    "filling most of the frame (close-up, upper body or full-length, a wide view for a landscape).\n"
+    "style_description: a few words each for mood and colors, light, medium and style, as the request has them.").replace(
+    "where it stands in the frame.", "where it stands in the frame and how much of the frame it fills.")
 # The same for a spot that is painted anew: the encoder sees the piece it is cut out with. Of twelve such spots, three
 # pictures and two seeds, all came out with it and the box of the spot; by the words alone half were grey refusals, stray
 # lettering or a thing cut out and pasted in, and with the rest of the scene among the elements it was drawn twice.
@@ -271,13 +277,13 @@ def in_spot(caption, box):
     return json.dumps(made, ensure_ascii=False, separators=(",", ":"))
 
 
-def write_caption(clip, words, spot=None):
-    # type: (Any, str, Any) -> Optional[str]
+def write_caption(clip, words, spot=None, family=FAMILY):
+    # type: (Any, str, Any, str) -> Optional[str]
     """The caption the text encoder writes of a prompt in plain words, the same for the same words; None when it
     writes none (it declined, or the answer was cut). `spot`: (a picture as a tensor 1, height, width, 3 in 0..1,
     the box of the spot in it that the words are for)."""
     shown = {} if spot is None else {"images": [spot[0]]}
-    tokens = clip.tokenize(words, system_prompt=ASKED if spot is None else ASKED_SPOT, min_length=1, **shown)
+    tokens = clip.tokenize(words, system_prompt=ASKED_SPOT if spot is not None else ASKED_NEXT if family == NEXT else ASKED, min_length=1, **shown)
     made = read_caption(clip.decode(clip.generate(tokens, do_sample=False, max_length=MOST)).strip())
     return made if spot is None else in_spot(made, spot[1])
 
