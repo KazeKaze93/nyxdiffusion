@@ -409,7 +409,8 @@ class ImportTest(Both):
                 ("Sampler: euler_ancestral, Schedule type: simple", "euler_ancestral", "simple", None),
                 ("Sampler: DDIM", "ddim", None, None),
                 ("Sampler: Own Thing Karras", "Own Thing Karras", None, ["Own Thing Karras"]),
-                ("Sampler: Euler, Schedule type: Automatic", "euler", "Automatic", ["Automatic"])):
+                ("Sampler: Euler, Schedule type: Automatic", "euler", "normal", None),  # A1111's name of even steps of time
+                ("Sampler: Euler, Schedule type: Own Thing", "euler", "Own Thing", ["Own Thing"])):
             with self.subTest(line):
                 data = enc(Image.fromarray(self.noise(8, 8)), "PNG", pnginfo=text_info(parameters="w\nSteps: 9, %s, Seed: 4" % line))
                 answer, kept = self.taken_in(line, data)

@@ -1498,13 +1498,16 @@ def unquoted(value):
     return value
 
 
+KEY = re.compile(r"(?:^|,)\s*(\w[\w \-/]*):")  # begun only at a comma: PARAM tries every letter, an hour for a line of 1 MiB
+
+
 def _is_settings(line):
     # type: (str) -> bool
     """Whether a line is the A1111 family's settings: from "Steps" on, or in another order, which that family takes
     from three keys on. Weights read as keys there too, "(red hat:1.2), (sky:1.1)": two of them must be known ones."""
     if re.match(r"^\s*Steps: \d", line):
         return True
-    names = [name for name, _ in PARAM.findall(line)]
+    names = KEY.findall(line)
     return not line.startswith("Negative prompt:") and len(names) >= 3 and sum(name in READ or name in ("Size", "Model hash", "Version") for name in names) >= 2
 
 

@@ -75,7 +75,7 @@ fn is_settings(line: &str) -> bool {
     if Regex::new(r"^\s*Steps: \d").expect("a fixed pattern").is_match(line) {
         return true;
     }
-    let names: Vec<String> = param().captures_iter(line).map(|found| found[1].to_string()).collect();
+    let names: Vec<String> = Regex::new(r"(?:^|,)\s*(\w[\w \-/]*):").expect("a fixed pattern").captures_iter(line).map(|found| found[1].to_string()).collect();
     let known = names.iter().filter(|name| READ.contains(&name.as_str()) || ["Size", "Model hash", "Version"].contains(&name.as_str())).count();
     !line.starts_with("Negative prompt:") && names.len() >= 3 && known >= 2
 }

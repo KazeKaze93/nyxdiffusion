@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 
 from PIL import Image
@@ -71,6 +72,13 @@ class Line(unittest.TestCase):
         # Weights read as keys too: reForge takes such a line for settings, here it stays words.
         for words in ("a harbour\n(red hat:1.2), (blue sky:1.1), (old town:1.3)", "a harbour, seed: 5"):
             self.assertEqual(file_read.read(made.png({"parameters": words}))["words"], words)
+
+    def test_a_long_text_is_read_at_once(self):
+        """[GEN-215] Looking for settings in a last line that has none took the square of its length: an hour for 1 MiB."""
+        begun = time.time()
+        found = file_read.read(made.png({"parameters": "a" * 60000}))
+        self.assertEqual(len(found["words"]), 60000)
+        self.assertLess(time.time() - begun, 3)
 
     def test_junk_beside_a_graph(self):
         """[GEN-210] A text of no program in "parameters" hid the ComfyUI graph beside it."""
