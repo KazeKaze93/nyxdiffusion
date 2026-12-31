@@ -381,6 +381,12 @@ function useSampledAs() {
   return { family, own: options?.sampledAs?.shifts[family], captioned: !!options?.sampledAs?.captioned?.includes(family), guidance: options?.sampledAs?.guided?.includes(family) ? options.modelDefaults[model]?.guidance : undefined, prediction: !family && !!options?.sampledAs?.prediction }
 }
 
+/** Clip skip, for the models that have one: the A1111 family's. */
+function ClipSkipField() {
+  const { family } = useSampledAs()
+  return family ? null : <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />
+}
+
 /** The seed: random, or a number; the last picture's own is one press away. */
 function SeedOf() {
   const value = useStore((state) => state.request?.seed) ?? -1
@@ -679,7 +685,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
         <VariationFields />
       </>
     ),
-    clipSkip: <NumberField name="clipSkip" label={t('Clip skip (0: the model’s)')} field="clipSkip" />,
+    clipSkip: <ClipSkipField />,
     count: <BatchField of="count" />,
     batch: <BatchField of="batch" />,
     early: <EarlyField />,

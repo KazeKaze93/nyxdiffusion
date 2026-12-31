@@ -38,8 +38,8 @@ FIELDS = {
     "steps": ("How many times the model goes over the picture.",
               "More steps add detail but take longer. Most samplers stop improving after about 30. Few-step models need 4 to 8."),
     "clipSkip": ("Which text encoder layer reads the prompt, counted from the last layer; 0 uses the model's default.",
-                 "SD 1.5 anime models want 2. SDXL, Pony, Illustrious and NoobAI already read the layer before the last, "
-                 "so on NyxDiffusion's engine and ComfyUI it does nothing for them; the A1111 family passes it on as its own Clip skip."),
+                 "SD 1.5 anime models want 2. SDXL, Pony, Illustrious and NoobAI already read the layer before the last: "
+                 "for them 1 and 2 change nothing, 3 and more read a deeper one, as in reForge."),
     "vae": ("What turns the finished latent into pixels, and a picture into a latent for Hires fix or inpaint.",
             "Most checkpoints have their own VAE: use that by default. Another VAE slightly changes colour and detail; "
             "it must match the model family (SDXL VAEs for SDXL, Pony, Illustrious, NoobAI)."),
