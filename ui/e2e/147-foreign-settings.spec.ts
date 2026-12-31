@@ -99,3 +99,18 @@ test('[GEN-203] pictures of SwarmUI and InvokeAI are named, their LoRAs stand ap
   await expect(row(page, 'From a picture')).toContainText('It was made from another picture')
   await expect(row(page, 'From a picture').getByRole('button', { name: 'Take' })).toHaveCount(0)
 })
+
+test('[GEN-214] a model found by its hash alone, of a file that names none, is offered with the rest', async ({ page, request }) => {
+  const { models } = await (await request.get('/nyxdiffusion/options')).json()
+  const found = models[models.length - 1] as string
+  // The hashes of the checkpoints here are the server's own matter (GEN-211): its answer is given.
+  await page.route('**/picture/read*', async (route) => {
+    const answer = await route.fetch()
+    const said = await answer.json()
+    await route.fulfill({ response: answer, json: { ...said, host: { ...said.host, model: { here: true, name: found } }, take: { ...said.take, model: found } } })
+  })
+  await open(page)
+  await goTo(page, 'Generate')
+  await read(page, png('parameters', A1111.replace('Model: harbour_xl', 'Model hash: 0123456789')))
+  await expect(row(page, 'Model')).toContainText(found.split(/[\\/]/).pop()!.replace(/\.\w+$/, ''))
+})
