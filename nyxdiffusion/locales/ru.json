@@ -6970,6 +6970,7 @@
   "Page {0} was changed in another window: it stays as it is there, and this one became page {1}.": "Страницу {0} изменили в другом окне: там она остаётся как есть, а эта стала страницей {1}.",
   "This picture was lettered in another window meanwhile, and that stays with it. What you see here is not kept: press Keep to have it as a picture, or open the picture again to go on from what is kept.": "Тем временем надписи на этой картинке изменили в другом окне, и с ней остаются они. То, что видно здесь, не сохранено: нажмите «Оставить», чтобы получить это отдельной картинкой, или откройте картинку заново и продолжите с сохранённого.",
   "This picture was lettered in another window meanwhile.": "Тем временем надписи на этой картинке изменили в другом окне.",
-  "What is lettered on this picture could not be read: another program is using its file. Open the picture again in a moment.": "Не удалось прочитать надписи этой картинки: их файл занят другой программой. Откройте картинку ещё раз чуть позже."
+  "What is lettered on this picture could not be read: another program is using its file. Open the picture again in a moment.": "Не удалось прочитать надписи этой картинки: их файл занят другой программой. Откройте картинку ещё раз чуть позже.",
+  "The detector {0} was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one.": "Детектор {0} не загружен: в файле есть лишнее для детектора, такой файл мог бы запустить свою программу. Возьмите другой."
  }
 }

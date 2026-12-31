@@ -6970,6 +6970,7 @@
   "Page {0} was changed in another window: it stays as it is there, and this one became page {1}.": "第 {0} 页已在另一个窗口中更改：那边的内容保持不变，这一页成为第 {1} 页。",
   "This picture was lettered in another window meanwhile, and that stays with it. What you see here is not kept: press Keep to have it as a picture, or open the picture again to go on from what is kept.": "这张图片的文字刚才在另一个窗口中改过，保留的是那边的内容。此处看到的内容未保存：按“保留”可将其存为图片，或重新打开这张图片，从已保存的内容继续。",
   "This picture was lettered in another window meanwhile.": "这张图片的文字刚才在另一个窗口中改过。",
-  "What is lettered on this picture could not be read: another program is using its file. Open the picture again in a moment.": "无法读取这张图片上的文字：其文件正被其他程序使用。请稍后重新打开这张图片。"
+  "What is lettered on this picture could not be read: another program is using its file. Open the picture again in a moment.": "无法读取这张图片上的文字：其文件正被其他程序使用。请稍后重新打开这张图片。",
+  "The detector {0} was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one.": "检测器 {0} 未加载：文件中含有检测器不需要的内容，这样的文件可能会运行自己的程序。请换用另一个。"
  }
 }
