@@ -66,7 +66,7 @@ class Words(object):
         tensor = torch.full((1, len(text), WIDTH[self.kind]), float(ord(text[0]) - 96)) if text else torch.zeros(1, 1, WIDTH[self.kind])
         return [[tensor, {}]]
 
-def encode(clip, text, steps, cutoff=None):
+def encode(clip, text, steps, cutoff=None, **_):
     made, spans = [], prompt_syntax.ranges(text, steps)
     for one, start, stop in spans:
         for tensor, extra in clip.encode(one):

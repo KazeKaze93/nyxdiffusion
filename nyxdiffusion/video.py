@@ -457,10 +457,11 @@ def lora_problem(prompt, names, files=None):
     not here, a weight that changes over the steps or by block, a weight that is no number."""
     names = list(names)
     for tag in lora_names.LORA_TAG.finditer(prompt or ""):
-        name, weight = tag.group(1).strip(), (tag.group(2) or "").strip()
+        name, told = tag.group(1).strip(), lora_names.said(tag.group(2))
+        weight = told.unet  # a film's LoRAs are put on the model alone
         if lora_names.find(name, names, files or {}) is None:
             return "The LoRA %s is not here: put it in the loras folder, or take it out of the prompt." % name
-        if "@" in weight:
+        if "@" in weight + told.te:
             return "The weight of the LoRA %s changes over the steps: a video takes one weight for the whole of it." % name
         if re.search(r":\s*lbw\s*=", tag.group(0), re.IGNORECASE):
             return "The LoRA %s has weights by block: a video takes one weight for all of it." % name

@@ -171,7 +171,7 @@ export function restored(kept: Record<string, unknown>, base: SheetRequest, here
   })
   // The tag of a LoRA that is gone goes from the prompt; the words of a style that is gone stay, as the user's own.
   for (const name of loras.map((chip) => chip.name).filter((name) => missing.includes(name)))
-    request.prompt = request.prompt.replace(new RegExp(`<lora:${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(:[^>]*)?>[ \\t]*,?[ \\t]*`, 'gi'), '').replace(/[\s,]+$/, '')
+    request.prompt = request.prompt.replace(new RegExp(`<(?:lora|lyco):${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(:[^>]*)?>[ \\t]*,?[ \\t]*`, 'gi'), '').replace(/[\s,]+$/, '')
   // Which words the chips wrote: found anew where something is missing.
   request.pieces = missing.length ? undefined : piecesIn(kept.pieces, { prompt: request.prompt, negative: request.negative })
   let pictures = 0

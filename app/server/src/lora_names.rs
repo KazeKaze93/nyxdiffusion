@@ -4,6 +4,30 @@
 
 use serde_json::Value;
 
+/// `lora_names.LORA_TAG`: the name, and all that is after it with the colon before each part.
+pub const TAG: &str = r"(?i)<(?:lora|lyco):([^:>]+)((?::[^:>]*)*)>";
+
+/// `lora_names.said`: the weights a tag gives the text encoder and the model, as written ("" for one not
+/// there): the first two parts, or `te=` and `unet=`; the model's is the text encoder's when it has none.
+pub fn weights(rest: &str) -> (String, String) {
+    let (mut placed, mut te, mut unet) = (Vec::new(), None, None);
+    for part in rest.split(':').skip(1) {
+        match part.split_once('=') {
+            None => placed.push(crate::py::strip(part).to_string()),
+            Some((key, value)) => match key.trim().to_lowercase().as_str() {
+                "te" => te = Some(crate::py::strip(value).to_string()),
+                "unet" => unet = Some(crate::py::strip(value).to_string()),
+                _ => {}
+            },
+        }
+    }
+    let mut placed = placed.into_iter();
+    let (first, second) = (placed.next().unwrap_or_default(), placed.next().unwrap_or_default());
+    let te = te.unwrap_or(first);
+    let unet = Some(unet.unwrap_or(second)).filter(|one| !one.is_empty()).unwrap_or_else(|| te.clone());
+    (te, unet)
+}
+
 fn files(facts: &Value) -> impl Iterator<Item = (&str, &str)> {
     facts.get("loraFiles").and_then(Value::as_object).into_iter().flatten().filter_map(|(name, file)| Some((name.as_str(), file.as_str()?)))
 }
@@ -66,6 +90,15 @@ pub fn called(facts: &Value, file: &str) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// [GEN-190] A tag's two weights, by place and by name.
+    #[test]
+    fn two_weights() {
+        for (rest, te, unet) in [("", "", ""), (":0.8", "0.8", "0.8"), (":0:1", "0", "1"), (":te=0:unet=1", "0", "1"), (":0.5:unet=1", "0.5", "1"),
+                                 (":1:lbw=1,0", "1", "1"), (": 0.5 :0.2:16", "0.5", "0.2"), (":te=0.3", "0.3", "0.3")] {
+            assert_eq!(weights(rest), (te.to_string(), unet.to_string()), "{rest}");
+        }
+    }
 
     /// [MODEL-107] A LoRA whose file's name another file has too is found by its folder.
     #[test]

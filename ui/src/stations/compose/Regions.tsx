@@ -41,6 +41,7 @@ import {
   type PaintMap,
 } from '@/lib/paintmap'
 import { cardTitle } from '@/lib/tokens'
+import { hasLora } from '@/lib/loras'
 import { keyOf } from '@/lib/keyOf'
 import { cn } from '@/lib/utils'
 import { GOING_ON, familyOf, useStore } from '@/store'
@@ -1004,7 +1005,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
                       <span className="text-sm font-bold">{names[index]}</span>
                       <span className="text-xs tabular-nums text-muted-foreground">{partShares[index] ?? 0}%</span>
                     </div>
-                    <Hinted hint={{ name: t('{0}: its prompt', names[index]), entry: /<lora:/i.test(text) ? fields?.region_lora : fields?.regions }}>
+                    <Hinted hint={{ name: t('{0}: its prompt', names[index]), entry: hasLora(text) ? fields?.region_lora : fields?.regions }}>
                       <WordsField
                         onBlur={() => setVisited((now) => Object.assign([...now], { [index]: true }))}
                         areaRef={(element) => {

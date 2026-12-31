@@ -323,7 +323,7 @@ class PassTest(unittest.TestCase):
         host._skipped = lambda clip: clip + " skipped"
         seen = []
         host._with_loras = lambda model, clip, tags, blocks=None: seen.append((clip, tags, blocks)) or (model, clip)
-        with mock.patch.dict(sys.modules, modules()), mock.patch.object(prompt_syntax, "encode", lambda clip, text, steps, cutoff=None: (clip, text)):
+        with mock.patch.dict(sys.modules, modules()), mock.patch.object(prompt_syntax, "encode", lambda clip, text, steps, cutoff=None, **_: (clip, text)):
             made = host._switched({"model": "second", "at": 0.5}, "a cat <lora:style:0.8:lbw=OUTALL>", "blurry", 20)
         self.assertEqual(seen[0][0], "clip skipped")
         self.assertEqual(seen[0][1], [("style", 0.8)])
@@ -525,7 +525,7 @@ class PassTest(unittest.TestCase):
         host._mixed = lambda model, mix: model + "+mix" if mix else model
         host._with_loras = lambda model, clip, tags, blocks=None: (model + "+lora", clip)
         with mock.patch.object(engine, "sampled_as", lambda model, *_: model), \
-                mock.patch.object(prompt_syntax, "encode", lambda *_: None):
+                mock.patch.object(prompt_syntax, "encode", lambda *_, **__: None):
             self.assertEqual(host._conditioning("one", "a <lora:x:1>", "", 20, {"model": "b"})[0], "model+mix+lora")
 
     def test_regions_read_their_words_with_the_loras_on_their_blocks(self):

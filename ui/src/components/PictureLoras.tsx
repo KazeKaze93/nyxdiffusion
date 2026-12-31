@@ -1,10 +1,8 @@
 import { Switch } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
-import { firstWeight, chipOfTag, loraNameOf, weightText } from '@/lib/loras'
+import { firstWeight, chipOfTag, LORA_TAG as TAG, loraNameOf, weightsText } from '@/lib/loras'
 import { useStore } from '@/store'
 import type { Picture } from '@/types'
-
-const TAG = /<lora:([^:>]+)(?::([^>]*))?>/gi
 
 /** The LoRAs a picture was made with, each once: its chip, and whether its file is here still. */
 function lorasOf(picture: Picture, options: ReturnType<typeof useStore.getState>['options']) {
@@ -31,7 +29,7 @@ export function PictureLoras({ picture, checked, onChange }: { picture: Picture;
         <span className="text-sm">{t('LoRAs of the picture')}</span>
         {here.length > 0 && (
           <span className="break-words text-xs leading-snug text-muted-foreground">
-            {here.map(({ chip }) => [chip.name, firstWeight(chip) === null ? '' : weightText(firstWeight(chip)!)].filter(Boolean).join(' ')).join(', ')}
+            {here.map(({ chip }) => [chip.name, firstWeight(chip) === null ? '' : weightsText(chip)].filter(Boolean).join(' ')).join(', ')}
           </span>
         )}
         {gone.length > 0 && <span className="break-words text-xs leading-snug text-warning">{t('Not here any more, left out: {0}', gone.map(({ chip }) => chip.name).join(', '))}</span>}

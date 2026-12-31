@@ -1153,6 +1153,12 @@ class FakeHost(Host):
                 continue
             params = dict(request, model=request.get("model") or self.model())
             params.pop("early", None)
+            from . import lora_names
+
+            params.pop("unread", None)
+            left_out = lora_names.unread(request.get("prompt"))
+            if left_out:
+                params["unread"] = left_out
             if strength is None:
                 params["seed"] = seeds.after(request["seed"], index)
             else:

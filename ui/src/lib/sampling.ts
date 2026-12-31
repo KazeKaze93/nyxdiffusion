@@ -7,7 +7,7 @@ import { t } from '@/lib/i18n'
  * `clean()`; the list with its limits comes from `options.sampling`. */
 
 const NO_OPTIONS: SamplingOption[] = []
-export const LORA_IN_PART = /<lora:[^>]*>/i
+export const LORA_IN_PART = /<(?:lora|lyco):[^>]*>/i
 
 /** The settings that wait behind `More settings`, by option. */
 export const RARE: Record<string, string[]> = {

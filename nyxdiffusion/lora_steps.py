@@ -12,6 +12,8 @@ the A1111 family; the model's part is added while the model runs, by forward hoo
 layers the LoRA touches (the differences of nyxdiffusion.masked_lora, for the whole frame),
 times the weight of the step the call is in. Nothing is merged into the model's weights.
 
+Either weight of a tag with two (nyxdiffusion.lora_names) may be such a list.
+
 Which step a call is in comes from the run's list of noise levels (transformer_options
 "sample_sigmas", which both hosts' samplers of the ComfyUI kind give), else from the host
 (its own count of the steps). Plain torch, nothing of a host.
@@ -19,7 +21,9 @@ Which step a call is in comes from the run's list of noise levels (transformer_o
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from .masked_lora import TAG, module_at
+from .lora_names import LORA_TAG as TAG
+from .lora_names import said
+from .masked_lora import module_at
 
 Schedule = List[Tuple[float, float]]   # (when, 0..1 of the steps; weight), by when
 POINT = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*@\s*(\d+(?:\.\d+)?)\s*$")
@@ -66,12 +70,14 @@ def split(text, steps):
     found = []  # type: List[Tuple[str, Schedule]]
 
     def take(match):
-        name = match.group(1).strip()
-        schedule = schedule_of(match.group(2) or "", steps)
-        if schedule is None or not name:
+        name, told = match.group(1).strip(), said(match.group(2))
+        schedule, words = schedule_of(told.unet, steps), _highest(told.te, steps)
+        if not name or (schedule is None and "@" not in told.te):
             return match.group(0)
+        if schedule is None:  # the text encoder's alone changes: it runs once
+            return _plain(match, words, told.unet)
         found.append((name, schedule))
-        return "<lora:%s:%s:0>" % (name, _number(max(weight for _, weight in schedule)))
+        return _plain(match, words, "0")
 
     return TAG.sub(take, text or ""), found
 
@@ -81,12 +87,26 @@ def flat(text, steps):
     """The words with each LoRA over the steps at its highest weight, for a pass that does not
     change it over the steps, or for a part of the words that cannot."""
     def take(match):
-        schedule = schedule_of(match.group(2) or "", steps)
-        if schedule is None:
+        told = said(match.group(2))
+        if "@" not in told.te + told.unet:
             return match.group(0)
-        return "<lora:%s:%s>" % (match.group(1).strip(), _number(max(weight for _, weight in schedule)))
+        return _plain(match, _highest(told.te, steps), _highest(told.unet, steps))
 
     return TAG.sub(take, text or "")
+
+
+def _highest(spec, steps):
+    # type: (str, int) -> str
+    """A weight as written, or the highest one of its list."""
+    schedule = schedule_of(spec, steps)
+    return spec if schedule is None else _number(max(weight for _, weight in schedule))
+
+
+def _plain(match, te, unet):
+    # type: (Any, str, str) -> str
+    """A tag with these two weights in place of its own, its ranks and blocks kept."""
+    kept = [part.strip() for part in match.group(2).split(":")[1:] if re.match(r"\s*(lbw|dyn)\s*=", part, re.IGNORECASE)]
+    return "<lora:%s:%s>" % (match.group(1).strip(), ":".join(([te or "1", unet or "1"] if te != unet else [te or "1"]) + kept))
 
 
 def problem(request):

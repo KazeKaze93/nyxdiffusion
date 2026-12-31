@@ -1646,6 +1646,8 @@ class Works(object):
             # What starts with _ was for the host only (the reference pictures themselves).
             params = dict((key, value) for key, value in params.items() if not key.startswith("_"))
             params.pop("early", None)
+            if params.get("unread"):
+                job.notes["unread"] = list(dict.fromkeys(job.notes.get("unread", []) + params["unread"]))
             if params.get("regions") and state is None:
                 found = self.region_check(image, params)
                 if found is not None:

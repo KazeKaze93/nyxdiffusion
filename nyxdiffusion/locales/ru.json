@@ -7319,6 +7319,16 @@
   "Its file does not say whether it was made for Anima 2B or 2.9B, so it is used as one for 2.9B. If pictures come out washed out, choose 2B in its settings.": "В файле не сказано, для Anima 2B она или для 2.9B, поэтому работает как для 2.9B. Если картинки выходят блёклыми, выберите 2B в её настройках.",
   "Made for Anima {0}. This model has another number of blocks, so it works only in part.": "Сделана для Anima {0}. В этой модели другое число блоков, поэтому она работает лишь частично.",
   "Made for": "Для какой модели",
-  "The detector {0} was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one.": "Детектор {0} не загружен: в файле есть лишнее для детектора, такой файл мог бы запустить свою программу. Возьмите другой."
+  "The detector {0} was not loaded: there is more in it than a detector needs, and such a file could run a program of its own. Use another one.": "Детектор {0} не загружен: в файле есть лишнее для детектора, такой файл мог бы запустить свою программу. Возьмите другой.",
+  "{0}, text encoder {1}": "{0}, текстовый энкодер {1}",
+  "AND in the prompt does not work together with regions: remove the regions or AND.": "AND в промпте не работает вместе с областями: уберите области или AND.",
+  "Hypernetworks do not work here: {0} was left out.": "Hypernetwork здесь не поддерживается: {0} пропущена.",
+  "Not used of the prompt": "Что из промпта не использовано",
+  "The embedding {0} is not here or was made for another kind of model: it was left out.": "Эмбеддинга {0} здесь нет или он сделан для модели другого вида: он пропущен.",
+  "The LoRA {0} is in the prompt more than once: the first one was used.": "LoRA {0} указана в промпте несколько раз: использована первая.",
+  "The LoRA {0}: {1} in its tag is not used here.": "LoRA {0}: часть тега {1} здесь не используется.",
+  "The LoRA {0}: its weight {1} is not a number, so 1 was used.": "LoRA {0}: вес {1} не число, взят вес 1.",
+  "This model does not read a prompt in chunks: BREAK was left out.": "Эта модель не делит промпт на части: BREAK пропущен.",
+  "This model reads AND as a word: it does not part the prompt.": "Для этой модели AND обычное слово: промпт на части не делится."
  }
 }

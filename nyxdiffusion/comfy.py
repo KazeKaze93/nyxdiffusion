@@ -4967,21 +4967,23 @@ class ComfyHost(Host):
             if file_name is None:
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
             value = (blocks or {}).get(name.lower()) or ""
+            words = getattr(weight, "te", weight)  # the text encoder's own (lora_names.Weight)
             if value and value not in anima_blocks.CHOICES:
                 model, clip = ComfyHost._lora_on_blocks(model, clip, file_name, weight, value, name)
-            elif weight:
-                for part in ComfyHost._lora_parts(file_name, model, clip, value):
-                    model, clip = comfy.sd.load_lora_for_models(model, clip, part, weight, weight)
+            elif weight or words:
+                for part in ComfyHost._lora_parts(file_name, model, clip, value, getattr(weight, "rank", None)):
+                    model, clip = comfy.sd.load_lora_for_models(model, clip, part, float(weight), float(words))
         return model, clip
 
     @staticmethod
-    def _lora_parts(file_name, model, clip, choice=""):
+    def _lora_parts(file_name, model, clip, choice="", rank=None):
         """A LoRA of the loras folder as ComfyUI reads it, in parts that each change a layer of
         the model once (nyxdiffusion.lora_halves): one part for nearly every file, more for a
         file that names a layer under two names, so both halves are put on. Read each time, not
         kept: the file is mapped, not copied, so reading is quick, and a file kept open could
         not be replaced on Windows. One made for Anima 2B gets the numbers its blocks have in a
-        2.9B model (nyxdiffusion.anima_blocks), `choice` being which of them the words say it is for."""
+        2.9B model (nyxdiffusion.anima_blocks), `choice` being which of them the words say it is for.
+        rank: only so many of its ranks (lora_names.fewer_ranks)."""
         import comfy.lora
         import comfy.lora_convert
         import comfy.utils
@@ -5008,7 +5010,7 @@ class ComfyHost(Host):
             if placed is not state:
                 logging.info("[NyxDiffusion] The LoRA %s was made for Anima 2B: put on the same blocks of this 2.9B model.", file_name)
             state = placed
-        found = lora_halves.parts(state, key_map)
+        found = [lora_names.fewer_ranks(part, rank) for part in lora_halves.parts(state, key_map)]
         if len(found) > 1:
             logging.info("[NyxDiffusion] The LoRA %s changes some layers under two names: both are put on, added up (%d parts).", file_name, len(found))
         return found
@@ -5032,7 +5034,7 @@ class ComfyHost(Host):
         if clip is not None:
             key_map = comfy.lora.model_lora_keys_clip(clip.cond_stage_model, key_map)
         on_model, on_clip = [], []  # type: List[Tuple[float, Dict[Any, Any]]], List[Tuple[float, Dict[Any, Any]]]
-        for part in ComfyHost._lora_parts(file_name, model, clip):
+        for part in ComfyHost._lora_parts(file_name, model, clip, rank=getattr(weight, "rank", None)):
             by_model, by_clip = {}, {}  # type: Dict[float, Dict[Any, Any]], Dict[float, Dict[Any, Any]]
             for key, patch in comfy.lora.load_lora(part, key_map).items():
                 target = key if isinstance(key, str) else key[0]
@@ -5051,7 +5053,7 @@ class ComfyHost(Host):
             clip = clip.clone()
             for share, patches in on_clip:
                 if share:
-                    clip.add_patches(patches, weight * share)
+                    clip.add_patches(patches, getattr(weight, "te", weight) * share)
         return model, clip
 
     @staticmethod
@@ -5163,6 +5165,8 @@ class ComfyHost(Host):
             positive, negative_c = self._reading(looks, bare, vae, split_loras(prompt)[0], split_loras(negative)[0], positive, negative_c, family)
         return model, vae, positive, negative_c
 
+    _unread = None  # type: Optional[List[str]]  # gets what of the prompt was left out, while a picture is generated
+
     _captions = {}  # type: Dict[Tuple[str, str], str]  # (model, words): the caption written of them
 
     _spot = None  # type: Any  # (the piece of a picture, the box of the spot in it, whether it is a whole side) that the words of a masked pass are for
@@ -5245,18 +5249,19 @@ class ComfyHost(Host):
         later = dict((name.lower(), schedule) for name, schedule in over)
         model, clip = self._with_loras(model, clip, [tag for tag in tags if tag[0].lower() not in later], blocks)
         if over:
-            model, clip = self._over_steps(model, clip, over, blocks)
+            model, clip = self._over_steps(model, clip, over, blocks, dict((name.lower(), weight) for name, weight in tags))
         from . import prompt_syntax
 
         steps = int(steps or 25)
         negative = split_loras(lora_steps.flat(negative, steps))[0]
         # Cutoff on the positive words alone, as sd-webui-cutoff by default.
-        return model, (prompt_syntax.encode(clip, text, steps, self._cutoff), prompt_syntax.encode(clip, negative, steps))
+        return model, (prompt_syntax.encode(clip, text, steps, self._cutoff, composed=True, said=self._unread),
+                       prompt_syntax.encode(clip, negative, steps, said=self._unread))
 
     @staticmethod
-    def _over_steps(model, clip, over, blocks=None):
-        """The LoRAs whose weight changes over the steps: on the text encoder alone at their
-        highest weight (ComfyUI's LoraLoader), and on a clone of the model as differences added
+    def _over_steps(model, clip, over, blocks=None, weights=None):
+        """The LoRAs whose weight changes over the steps: on the text encoder alone at the weight
+        lora_steps.split gave their tags (`weights`, by name in small letters), and on a clone of the model as differences added
         at each step's weight (nyxdiffusion.lora_steps.OverSteps)."""
         import comfy.lora
         import comfy.sd
@@ -5272,11 +5277,12 @@ class ComfyHost(Host):
             file_name = lora_names.file_of(name, files)
             if file_name is None:
                 raise RuntimeError("The LoRA %s is not in ComfyUI's loras folder." % name)
-            highest = max(weight for _, weight in schedule)
+            weight = (weights or {}).get(name.lower())
+            words = weight.te if weight is not None else max(one for _, one in schedule)
             parts = []
-            for part in ComfyHost._lora_parts(file_name, patched, clip, (blocks or {}).get(name.lower()) or ""):
-                if highest:
-                    clip = comfy.sd.load_lora_for_models(None, clip, part, 0.0, highest)[1]
+            for part in ComfyHost._lora_parts(file_name, patched, clip, (blocks or {}).get(name.lower()) or "", getattr(weight, "rank", None)):
+                if words:
+                    clip = comfy.sd.load_lora_for_models(None, clip, part, 0.0, words)[1]
                 parts.append(masked_lora.deltas(comfy.lora.load_lora(part, keys, log_missing=False), 1.0,
                                                 lambda key: comfy.utils.get_attr(patched.model, key))[0])
             found = masked_lora.merged(parts)
@@ -5313,7 +5319,7 @@ class ComfyHost(Host):
 
         def conditioning(text):
             text = split_loras(text)[0]
-            return prompt_syntax.encode(clip, text, steps) if text.strip() else None
+            return prompt_syntax.encode(clip, text, steps, said=self._unread) if text.strip() else None
 
         from . import masked_lora
 
@@ -5401,13 +5407,13 @@ class ComfyHost(Host):
                 unet_halves, clip_halves = loaded[path]
                 found = masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, unet_keys, log_missing=False), weight,
                                                                lambda key: comfy.utils.get_attr(patched.model, key))[0]
-                                            for part in unet_halves])
+                                            for part in (lora_names.fewer_ranks(one, weight.rank) for one in unet_halves)])
                 if not found:
                     raise RuntimeError("The LoRA %s does not fit this checkpoint." % os.path.basename(path))
                 unet_parts.append(found)
-                clip_parts.append(masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, clip_keys, log_missing=False), weight,
+                clip_parts.append(masked_lora.merged([masked_lora.deltas(comfy.lora.load_lora(part, clip_keys, log_missing=False), weight.te,
                                                                          lambda key: comfy.utils.get_attr(clip.cond_stage_model, key))[0]
-                                                      for part in clip_halves]))
+                                                      for part in (lora_names.fewer_ranks(one, weight.rank) for one in clip_halves)]))
             on_unet.append(masked_lora.merged(unet_parts))
             on_clip.append(masked_lora.merged(clip_parts))
         return on_unet, on_clip
@@ -6219,6 +6225,9 @@ class ComfyHost(Host):
         words = [request.get("prompt"), request.get("negative")]
         regions = request.get("regions") or {}
         words += list(regions.get("prompts") or []) + list(regions.get("negatives") or [])
+        if regions and any(prompt_syntax.has_and(one) for one in [words[0]] + list(regions.get("prompts") or [])) \
+                and self.family(self._checkpoint_for(request.get("model"))) is None:
+            raise RuntimeError("AND in the prompt does not work together with regions: remove the regions or AND.")
         if any(prompt_syntax.has_negative_weights(one) for one in words) \
                 and self.family(self._checkpoint_for(request.get("model"))) in (None, "anima", "zimage"):
             if regions:
@@ -6604,6 +6613,7 @@ class ComfyHost(Host):
                     params["subseed"] = seed_after(request["subseed"], number)
                 batch.append(params)
             self.live.begin(len(batch), interrupt=self.interrupt)
+            self._unread = lora_names.unread(" ".join([str(request.get("prompt") or "")] + [str(one) for one in (request.get("regions") or {}).get("prompts") or []]))
             try:
                 made = self._on_queue(lambda batch=batch: self._made(request, batch[0], references, family, early=early,
                                                                      batch=batch if len(batch) > 1 else None), stopped)
@@ -6632,6 +6642,9 @@ class ComfyHost(Host):
                 params.pop("guidance", None)
                 if guidance is not None:
                     params["guidance"] = guidance  # what it was made with, the model's own said too
+                params.pop("unread", None)
+                if self._unread:
+                    params["unread"] = list(dict.fromkeys(self._unread))  # what of its prompt was left out
                 params.pop("caption", None)
                 caption = None
                 if self.family(made[1]) in ideogram.CAPTIONED:

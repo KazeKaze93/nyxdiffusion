@@ -1,4 +1,4 @@
-import { chipOfTag, loraKey, tagOf } from '@/lib/loras'
+import { chipOfTag, LORA_TAG as LORA, loraKey, tagOf } from '@/lib/loras'
 import { endsSentence, isSentences } from '@/lib/words'
 import type { CardRef, LoraChip, SheetRequest } from '@/types'
 
@@ -126,7 +126,7 @@ function keysIn(text: string): string[] {
     const one = text.slice(span.from, span.to)
     const inner = (one[0] === '(' || one[0] === '[') && pairs(one).get(0) === one.length - 1 ? one.slice(1, -1).replace(/:\s*-?[\d.]+\s*$/, '') : null
     if (inner !== null) made.push(...keysOf(inner))
-    else made.push(one.replace(/\s+/g, ' ').toLowerCase().replace(/^<lora:([^:>]+)[^>]*>$/, '<lora:$1>'))
+    else made.push(one.replace(/\s+/g, ' ').toLowerCase().replace(/^<(?:lora|lyco):([^:>]+)[^>]*>$/, '<lora:$1>'))
   }
   return made
 }
@@ -465,9 +465,8 @@ function without(doc: Doc, key: string): Doc {
 
 // ------------------------------------------------------------------ LoRAs and random styles
 
-const LORA = /<lora:([^:>]+)(?::([^>]*))?>/gi
 const RANDOM = /\{sgd?:[^{}]+\}/gi
-const isTag = (piece: Piece) => !!piece.raw && /^<lora:/i.test(piece.tags[0])
+const isTag = (piece: Piece) => !!piece.raw && /^<(?:lora|lyco):/i.test(piece.tags[0])
 
 /** The bits of a LoRA chip: its tag, then those of its trigger words the text does not have. */
 function loraBits(doc: Doc, chip: LoraChip): Bit[] {

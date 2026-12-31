@@ -23,8 +23,8 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import regions as regions_core
-
-TAG = re.compile(r"<lora:([^:>]+)(?::([^:>]*))?(?::[^>]*)?>", re.IGNORECASE)
+from .lora_names import LORA_TAG as TAG
+from .lora_names import weight_of
 # Layers of a UNet that act on the frame as a whole, not on its places.
 WHOLE_FRAME = ("time_embed", "label_emb", "emb_layers")
 CONTEXT = (".attn2.to_k", ".attn2.to_v")
@@ -38,12 +38,8 @@ def split_tags(text):
 
     def take(match):
         name = match.group(1).strip()
-        try:
-            weight = float(match.group(2)) if match.group(2) not in (None, "") else 1.0
-        except ValueError:
-            weight = 1.0
         if name:
-            found.append((name, weight))
+            found.append((name, weight_of(match.group(2))))
         return ""
 
     words = TAG.sub(take, text or "")

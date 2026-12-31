@@ -8,7 +8,7 @@ import random
 import re
 from typing import Any, Callable, Dict, List, Optional
 
-from . import file_read, lora_blocks, sampling
+from . import file_read, lora_blocks, lora_names, sampling
 from .cards import named
 from .words import join as join_words
 
@@ -126,12 +126,12 @@ def with_sampling(options, change):
 def with_lora_weight(text, name, weight):
     # type: (str, str, float) -> str
     """The words with the LoRA `name` at `weight`: its tag's weight changed where the words
-    have it (a weight over the steps too), its block weights kept; else the tag added at the end."""
-    pattern = re.compile(r"<lora:%s((?::[^:>]*)*)>" % re.escape(name), re.IGNORECASE)
+    have it (a weight over the steps too; the model's alone where the text encoder has one of its
+    own, lora_names.with_weight), its block weights kept; else the tag added at the end."""
+    pattern = re.compile(r"<(?:lora|lyco):%s((?::[^:>]*)*)>" % re.escape(name), re.IGNORECASE)
 
     def tag(match):
-        kept = [part for part in match.group(1).split(":")[1:] if lora_blocks.PART.match(part)] if match else []
-        return "<lora:%s:%s>" % (name, ":".join(["%g" % weight] + kept))
+        return "<lora:%s%s>" % (name, lora_names.with_weight(match.group(1) if match else "", weight))
 
     if pattern.search(text or ""):
         return pattern.sub(tag, text, count=1)
