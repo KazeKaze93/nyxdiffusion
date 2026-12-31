@@ -86,10 +86,10 @@ export async function settled(request: APIRequestContext) {
 }
 
 /** Make a sheet through the server, behind the page's back, and wait for it. */
-export async function makeSheet(request: APIRequestContext, prompt: string, count = 2) {
+export async function makeSheet(request: APIRequestContext, prompt: string, count = 2, size?: { width: number; height: number }) {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
   // The form keeps what the file before left in it: its regions are not this batch's.
-  const answer = await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt, count, cards: [], refs: [], controls: [], regions: null } } })
+  const answer = await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, ...size, prompt, count, cards: [], refs: [], controls: [], regions: null } } })
   expect(answer.ok()).toBe(true)
   await settled(request)
 }

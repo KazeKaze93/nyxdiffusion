@@ -215,7 +215,7 @@ test('[GEN-090] a pinned batch stays in sight and whole while new ones come, ove
   // Unpinned: it leaves Results, that is said, and Undo pins it again.
   await pinned(page).getByRole('button', { name: 'Unpin' }).click()
   await expect(pinned(page)).toHaveCount(0)
-  await expect(notice(page)).toContainText('leaves Results')
+  await expect(notice(page)).toContainText('has left Results')
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(pinned(page)).toBeVisible()
   await pinned(page).getByRole('button', { name: 'Unpin' }).click()

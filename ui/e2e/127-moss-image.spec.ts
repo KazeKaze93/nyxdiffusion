@@ -14,7 +14,8 @@ async function play(page: Page) {
   await page.route('**/nyxdiffusion/options', async (route) => {
     const answer = await route.fetch()
     const options = await answer.json()
-    options.modelDefaults = { ...options.modelDefaults, [options.model]: { ...options.modelDefaults?.[options.model], family: 'mossimage' } }
+    // Whichever checkpoint an earlier test left chosen is of this family.
+    options.modelDefaults = Object.fromEntries(options.models.map((name: string) => [name, { ...options.modelDefaults?.[name], family: 'mossimage' }]))
     await route.fulfill({ response: answer, json: options })
   })
   await page.route(/\/nyxdiffusion\/references(\?|$)/, async (route) => {
@@ -34,8 +35,8 @@ test('[MODEL-130] MOSS-Image is called by its name where it cannot do a thing', 
   await open(page)
   await goTo(page, 'Generate')
   await page.getByRole('navigation', { name: 'Style packs' }).getByRole('button', { name: /^Reference images/ }).click()
-  await expect(page.getByText('This model cannot follow reference images.')).toBeVisible()
-  await expect(page.getByTitle('No ControlNet model for MOSS-Image is installed. Settings, Optional models has one.').first()).toBeVisible()
+  await expect(page.getByText('This model cannot use reference images.')).toBeVisible()
+  await expect(page.getByTitle('No ControlNet model for MOSS-Image is installed. Get one in Settings › Optional models.').first()).toBeVisible()
   await expect(page.getByText(/mossimage/)).toHaveCount(0)
 })
 

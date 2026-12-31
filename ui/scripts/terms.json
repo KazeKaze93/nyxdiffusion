@@ -50,11 +50,18 @@
   "except": ["SEEDS with three model calls per step: fresh noise, varied, three times Euler's time."] },
  { "term": "Inpaint", "in": "\\binpaint(ing)?\\b",
   "ru": { "say": "Inpaint|инпейнт", "never": "[Лл]окальн\\S* перерисов" },
-  "zh-CN": { "say": "Inpaint|重绘" } },
+  "zh-CN": { "say": "重绘", "never": "Inpaint" } },
  { "term": "Outpaint", "in": "\\boutpaint(ing)?\\b", "except": ["outpainting, extend the picture"],
   "ru": { "say": "Outpaint" },
-  "zh-CN": { "say": "Outpaint" } },
+  "zh-CN": { "say": "扩图", "never": "Outpaint" } },
  { "term": "img2img", "in": "\\bimg2img\\b",
   "ru": { "say": "img2img" },
-  "zh-CN": { "say": "img2img" } }
+  "zh-CN": { "say": "图生图" } },
+ { "term": "Tray", "in": "\\btray\\b(?! icon)",
+  "zh-CN": { "say": "工作区", "never": "托盘" },
+  "except": [] },
+ { "term": "Add-on", "in": "\\badd-ons?\\b",
+  "zh-CN": { "say": "附加组件", "never": "插件" } },
+ { "term": "X/Y/Z plot", "in": "\\bX/Y/Z plots?\\b",
+  "zh-CN": { "say": "X/Y/Z 图表", "never": "网格" } }
 ]

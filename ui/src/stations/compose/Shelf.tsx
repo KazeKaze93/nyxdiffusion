@@ -569,7 +569,7 @@ function Detail({
               onCommit={(value) => note({ weight: Math.round(value * 100) / 100 })}
             />
             {Math.abs(weight - fileWeight) > 0.001 && (
-              <p className="text-xs text-muted-foreground">{t('Its file says')}{' '}{weightText(fileWeight)}{t('. Yours is kept for next time.')}</p>
+              <p className="text-xs text-muted-foreground">{t('Its file says')}{' '}{weightText(fileWeight)}{t('. Your weight is kept for next time.')}</p>
             )}
           </div>
         </>
@@ -1019,7 +1019,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
                       className="flex items-center gap-1 self-start rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
                     >
                       <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} aria-hidden />
-                      {fit === 'apart' ? t('For video, sound and 3D ({0})', list.length) : fit === 'no' ? (film ? t('Do not fit this video model ({0})', list.length) : t('Do not fit this checkpoint ({0})', list.length)) : t('Of another family, the result is not guaranteed ({0})', list.length)}
+                      {fit === 'apart' ? t('For video, sound and 3D ({0})', list.length) : fit === 'no' ? (film ? t('Do not fit this video model ({0})', list.length) : t('Do not fit this checkpoint ({0})', list.length)) : t('Another model family, results may vary ({0})', list.length)}
                     </button>
                     {open && tiles(list, '')}
                   </section>

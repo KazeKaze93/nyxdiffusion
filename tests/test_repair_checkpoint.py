@@ -176,6 +176,45 @@ class RepairCheckpointTest(unittest.TestCase):
         self.assertIn("Model: fake-a", describe(kept, (256, 256)))
         self.assertIn("Inpaint checkpoint: fake-b", describe(kept, (256, 256)))
 
+    def test_a_hand_is_shown_with_more_of_the_picture_around_it(self):
+        """[FIX-080] With little around it the model drew a small person in place of a hand, or a hand of another color."""
+        _, kept = self.repair(hand=True)
+        self.assertEqual((self.asked[-1][1].get("padding"), kept["repaint"].get("padding")), (49, 49))  # 192 of a picture of 1024
+        for other in ({}, {"hand": "yes"}, {"hand": True, "take": True}):
+            self.repair(**other)
+            self.assertNotEqual(self.asked[-1][1].get("padding"), 49, other)
+
+        # The same room in Anatomy, for this run alone: it is not one of the settings kept.
+        import numpy as np
+
+        from nyxdiffusion.tools.anatomy import web as anatomy
+        from nyxdiffusion.tools.anatomy.passes import context_padding, hand_room
+
+        seen = []
+
+        class Tool(anatomy.Host):
+            def can_inpaint(self):
+                return True
+
+            def inpaint(self, image, area, prompt, negative, strength, seed, model, guide=None):
+                seen.append((model["padding"], context_padding(area, hand_room(area.shape, 48)), context_padding(area, 48)))
+                return image
+
+        session = anatomy.Session(Image.fromarray(np.full((1024, 1024, 3), 120, np.uint8)))
+        with anatomy._lock:
+            anatomy._sessions[session.id] = session
+        self.addCleanup(anatomy._sessions.pop, session.id, None)
+        stroke = [{"points": [[400, 400], [700, 400]], "width": 200}]
+        for hand in (True, False):
+            status, answer = anatomy.answer_run({"session": session.id, "job": {"mask": stroke, "paint": "mend"}, "model": {"prompt": "a hand", "count": 1, "hand": hand}}, Tool())
+            self.assertEqual(status, 200, answer)
+            end = time.time() + 20
+            while not session.run.done and time.time() < end:
+                time.sleep(0.02)
+            self.assertIsNone(session.run.error)
+        self.assertEqual([padding for padding, _, _ in seen], [195, 48])
+        self.assertNotIn("hand", anatomy.clean_model({"hand": True}))
+
     def test_the_picture_s_own_is_as_before(self):
         for body in ({}, {"model": ""}, {"model": None}, {"model": "fake-a"}):
             _, kept = self.repair(**body)

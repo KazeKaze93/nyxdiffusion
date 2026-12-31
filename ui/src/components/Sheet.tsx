@@ -931,8 +931,8 @@ function BatchHistory() {
           {limited
             ? t('Results keep the {0} newest batches. When a new one starts, unpicked drafts of the oldest are deleted from disk. Picked pictures and their versions stay.', keep)
             : keep > 0
-              ? t('Results show the {0} newest batches, the older ones are in Library. The drafts of the {1} newest are kept.', SHOWN_BATCHES, keep)
-              : t('Results show the {0} newest batches, the older ones are in Library. No draft is deleted by itself.', SHOWN_BATCHES)}
+              ? t('The Results tab shows the {0} newest batches; older ones are in Library. Automatic cleanup keeps the drafts of the {1} newest.', SHOWN_BATCHES, keep)
+              : t('The Results tab shows the {0} newest batches; older ones are in Library. Automatic cleanup of drafts is off.', SHOWN_BATCHES)}
           {keep > 0 && ` ${t('X/Y/Z plots and comparisons of Merge are counted apart, as many of them.')}`}
           {leaving.length > 0 && (
             <div data-leaving className="mt-3 flex flex-col gap-2">
@@ -955,7 +955,7 @@ function BatchHistory() {
                 variant="outline"
                 size="sm"
                 className="self-start"
-                title={t('Picks them: they stand in the tray and are not deleted')}
+                title={t('Add them to the tray and protect them from automatic cleanup')}
                 onClick={() => void Promise.all(leaving.map((picture) => useStore.getState().mark(picture.id, { picked: true })))}
               >
                 {t('Keep them')}</Button>
@@ -1416,8 +1416,8 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
         {job?.state === 'waiting' && (
           <button
             type="button"
-            aria-label={t('Take out of the queue: {0}', what || nameOf(job))}
-            title={t('Take out of the queue')}
+            aria-label={t('Remove from the queue: {0}', what || nameOf(job))}
+            title={t('Remove from the queue')}
             onClick={() => void useStore.getState().dropWaiting([job.id])}
             className={cn(ICON_GHOST, 'size-7 shrink-0')}
           >

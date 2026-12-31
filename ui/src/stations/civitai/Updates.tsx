@@ -168,14 +168,14 @@ export function UpdatesView({ index, open }: { index: ModelEntry[]; open: (id: n
       <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
         {(problem || unasked) && <p role="alert" className="text-xs text-destructive">{problem || unasked}</p>}
         {!rows && !asking && (
-          <EmptyState icon={RefreshCw} title={t('Not checked yet')} action={<Button variant="outline" onClick={() => void ask()}>{t('Look for newer versions')}</Button>}>
+          <EmptyState icon={RefreshCw} title={t('Not checked yet')} action={<Button variant="outline" onClick={() => void ask()}>{t('Check for newer versions')}</Button>}>
             {t('Newer versions of your models will be listed here. The hashes of your model files are sent to Civitai, only when you press this.')}
           </EmptyState>
         )}
         {reading > 0 && !asking && (
           <p className="text-xs text-muted-foreground">{t('{0} model files are still being checked for hashes. Try again shortly to include them.', reading)}</p>
         )}
-        {rows && !newer.length && !asking && <p role="status" className="text-sm">{t('Nothing newer: what you have is the newest.')}</p>}
+        {rows && !newer.length && !asking && <p role="status" className="text-sm">{t('All checked models are up to date.')}</p>}
         {rows && newer.length > 0 && !shown.length && <p className="text-xs text-muted-foreground">{t('Nothing matches.')}</p>}
         {shown.length > 0 && (
           <div role="list" aria-label={t('Your models with a newer version')} className={cn(WIDE_GRID, asking && 'opacity-50')}>

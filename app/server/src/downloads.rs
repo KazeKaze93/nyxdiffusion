@@ -63,7 +63,7 @@ const WAIT_FIRST: Duration = Duration::from_secs(30);
 const LISTED: &str = "x-linked-etag";
 /// What each .part was begun for, by its file: {"of": …, "sha256": what the site named as it handed it out}.
 const BEGUN: &str = "downloads-begun.json";
-const KEPT: &str = "What came is kept: asking for it again goes on from there.";
+const KEPT: &str = "The downloaded part is kept: try again to resume.";
 const PREVIEW_MOST: usize = 20 * 1024 * 1024;
 /// The pauses before the rest of a file is asked for again after a break, one per try.
 const BREAK_PAUSES: [u64; 3] = [1, 3, 10];

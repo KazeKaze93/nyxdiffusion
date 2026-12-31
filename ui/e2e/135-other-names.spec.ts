@@ -71,7 +71,7 @@ test('[UI-126] what is found so is opened: the settings, Hires fix, and a file t
   await find(page, 'png info')
   await page.keyboard.press('Enter')
   await (await chooser).setFiles({ name: 'mill.png', mimeType: 'image/png', buffer: png })
-  await expect(page.getByRole('dialog', { name: 'What this file says' })).toContainText('a mill')
+  await expect(page.getByRole('dialog', { name: 'File details' })).toContainText('a mill')
 })
 
 test('[UI-127] without a picture at work Hires fix says what it needs; in Russian and Chinese the usual words find too', async ({ page }) => {

@@ -55,7 +55,7 @@ test('[UI-040] the button of the tray opens pictures from the disk: Fix opens on
   await notice(page).getByRole('button', { name: 'Pick all' }).click()
   await expect(items(page)).toHaveCount(2)
   await page.getByRole('button', { name: 'Clear the tray' }).click()
-  await page.getByRole('menuitem', { name: /^Take the drafts off/ }).click()
+  await page.getByRole('menuitem', { name: /^Remove drafts from tray/ }).click()
   await expect(items(page)).toHaveCount(0)
 
   // Ctrl+O by the place of the key; one picture is named.
@@ -98,7 +98,7 @@ test('[UI-042] dropped on the tray a picture goes to work; dropped elsewhere it 
     }, [[...red], at] as const)
   await drop('footer')
   await expect(items(page)).toHaveCount(1)
-  const reading = page.getByRole('dialog', { name: 'What this file says' })
+  const reading = page.getByRole('dialog', { name: 'File details' })
   await expect(reading).toHaveCount(0)
   await drop('main')
   await reading.getByRole('button', { name: 'Put it in the tray' }).click()

@@ -322,7 +322,7 @@ class Regions(object):
             raise ValueError("Each region needs its prompt: %d masks, %d prompts." % (count, len(positive)))
         negative = list(negative or [None] * count)
         if len(negative) != count:
-            raise ValueError("Each region needs a negative prompt, or none at all.")
+            raise ValueError("Give every region a negative prompt, or none of them.")
         # The regions' words by kind: 0 the positive, 1 the negative, and `more` for the other
         # texts of words that change over the steps.
         self.words = dict(more or {})

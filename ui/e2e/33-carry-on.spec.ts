@@ -33,7 +33,7 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   await tile.click()
   const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.getByRole('button', { name: 'Join with preceding videos' })).toHaveCount(0)
-  await player.getByRole('button', { name: 'Carry on from its end' }).click()
+  await player.getByRole('button', { name: 'Continue from the last frame' }).click()
   await expect(player).toBeVisible() // the panel stays
   // It starts on the film's end in place of a picture; that can be undone and done again.
   const carries = page.getByRole('group', { name: 'Continues a video' })
@@ -45,7 +45,7 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   await clearFrame(page, 'First frame')
   await expect(page.getByRole('button', { name: 'Add a keyframe' })).toHaveCount(0)
   await tile.click()
-  await player.getByRole('button', { name: 'Carry on from its end' }).click()
+  await player.getByRole('button', { name: 'Continue from the last frame' }).click()
   await expect(carries).toBeVisible()
   // Pictures to pass through are offered with an end: the film's end counts as a start.
   await expect(page.getByRole('button', { name: 'Add a keyframe' })).toHaveCount(1)
@@ -79,7 +79,7 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   // The carried film finished, and carried on from its finished version: three films in a chain.
   await page.locator(`[data-film="${carried.id}"]`).click()
   const finishing = page.waitForResponse((reply) => reply.url().endsWith('/nyxdiffusion/video/finish'))
-  await player.getByRole('button', { name: 'Make in full', exact: true }).click()
+  await player.getByRole('button', { name: 'Regenerate with all steps', exact: true }).click()
   expect((await finishing).ok()).toBe(true)
   // Opened before the page has heard of the full version: it comes into the open window.
   let release = () => {}
@@ -90,7 +90,7 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   })
   await settled(request)
   await page.locator(`[data-film="${carried.id}"]`).click()
-  await expect(player.getByRole('button', { name: 'Carry on from its end' })).toBeVisible()
+  await expect(player.getByRole('button', { name: 'Continue from the last frame' })).toBeVisible()
   release()
   await expect(player.getByRole('radio', { name: 'Full steps', exact: true })).toBeChecked()
   const { sheets: later } = await (await request.get('/nyxdiffusion/videos')).json()
@@ -98,7 +98,7 @@ test('a film carried on from its end, and the two joined into one', async ({ pag
   expect(finished).toBeTruthy()
   await page.locator(`[data-film="${carried.id}"]`).click()
   await expect(player.getByRole('radio', { name: 'Full steps', exact: true })).toBeChecked()
-  await player.getByRole('button', { name: 'Carry on from its end' }).click()
+  await player.getByRole('button', { name: 'Continue from the last frame' }).click()
   await putFrame(page, 'Last frame', ids[0])
   const third = page.waitForResponse((reply) => reply.url().endsWith('/nyxdiffusion/video') && reply.request().method() === 'POST')
   await form.getByRole('button', { name: 'Generate 1 video' }).click()

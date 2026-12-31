@@ -280,7 +280,7 @@ function AxisValues({ which, label, cardTitles, allTitles }: { which: AxisKey; l
   if (form.kind === 'none') return null
   if (form.kind.startsWith('cards:')) return <p className={said}>{cardTitles(form.kind.slice('cards:'.length)).join(' · ') || t('No selected style remains in this category.')}</p>
   if (form.kind === 'without')
-    return <p className={said}>{allTitles.length > 1 ? t('All styles, then without {0}.', allTitles.join(', ')) : t('Choose two styles or more on Generate: each is left out in turn.')}</p>
+    return <p className={said}>{allTitles.length > 1 ? t('All styles, then without {0}.', allTitles.join(', ')) : t('Choose at least two styles in Generate. Each is left out in turn.')}</p>
   if (form.kind === 'text') return <PromptRows key="text" label={label} which={which} />
   if (form.kind === 'replace') return <PromptRows key="replace" label={label} which={which} replace />
   if (form.kind === 'emotions') return <Emotions label={label} which={which} />

@@ -657,9 +657,9 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
     return { index, from, share }
   })
   const lineUnder = {
-    bands: t('Drag the line between regions to resize them. The frame matches the image size, {0} × {1}.', width, height),
-    grid: t('Drag the cross to change all region sizes; drag a single line to move only that division. The frame matches the image size, {0} × {1}.', width, height),
-    paint: t('Paint where each one is. Ground no region covers has the main prompt only. Keys: 1–4 a region, E erase, [ ] brush size.'),
+    bands: t('Drag the line between regions to resize them. The picture is {0} × {1}.', width, height),
+    grid: t('Drag the cross to resize all regions, or a line to move only that boundary. The picture is {0} × {1}.', width, height),
+    paint: t('Paint where each character goes. Unpainted areas use only the main prompt. Keys: 1–4 a region, E erase, [ ] brush size.'),
   }[layout]
   const scale = frameWidth / width
 

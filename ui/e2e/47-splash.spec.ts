@@ -427,7 +427,7 @@ test('[LINUX-003] a second press while the folder dialog is open does not open a
 test('without an NVIDIA card the setup says the processor does the work, and goes on', async ({ page }) => {
   await withShell(page, { look: ['dark', 'system'], setup: { nvidia: false, cards: 'AMD Radeon RX 7800 XT, 16 GB', small: null } })
   await page.goto(SPLASH + '#setup')
-  await expect(page.locator('#python-hint')).toContainText('this computer has AMD Radeon RX 7800 XT, 16 GB. Pictures will be made on the processor')
+  await expect(page.locator('#python-hint')).toContainText('this computer has AMD Radeon RX 7800 XT, 16 GB. Generating on the CPU can take several minutes')
   await expect(page.locator('#download-size')).toHaveText('about 500 MB, once')
   // Nothing to choose; the choice stays automatic, so a card put in later is used.
   await expect(page.locator('#processor-field')).toBeHidden()
@@ -437,13 +437,13 @@ test('without an NVIDIA card the setup says the processor does the work, and goe
 test('with a card the processor can be chosen: the size and the warning follow the choice', async ({ page }) => {
   await withShell(page, { look: ['dark', 'system'], setup: { cards: 'GeForce GTX 1050', small: 4 } })
   await page.goto(SPLASH + '#setup')
-  const box = page.getByRole('checkbox', { name: 'Run on the processor, without the graphics card' })
+  const box = page.getByRole('checkbox', { name: 'Use the CPU only, without the graphics card' })
   await expect(box).not.toBeChecked()
   await expect(page.locator('#download-size')).toHaveText('about 3 GB, once')
   await expect(page.locator('#python-hint')).toContainText('The GeForce GTX 1050 has 4 GB')
   await box.check()
   await expect(page.locator('#download-size')).toHaveText('about 500 MB, once')
-  await expect(page.locator('#python-hint')).toHaveText(/^Pictures will be made on the processor/)
+  await expect(page.locator('#python-hint')).toHaveText(/^Generating on the CPU can take several minutes/)
   await box.uncheck()
   await expect(page.locator('#python-hint')).not.toContainText('processor')
   await box.check()
@@ -482,7 +482,7 @@ test('a failure is one card: its title, the cause in words, start again, and the
 })
 
 // What uv said behind a proxy that asks for a password.
-const STOPPED = "Installing NyxDiffusion's Python stopped at uv python install (exit code: 1). The lines above say why; starting again goes on from there."
+const STOPPED = "Installing NyxDiffusion's Python stopped at uv python install (exit code: 1). See the lines above for the reason, then start again to resume."
 const NO_WAY = ['uv python install 3.12', '  Caused by: error sending request for url (https://github.com/x.tar.gz)', '  Caused by: client error (Connect)', '  Caused by: tunnel error: proxy authorization required']
 const PROXY = { mode: 'system', address: '', name: '', password: false, system: { address: 'http://proxy.example:8080', from: 'windows', script: false } }
 
@@ -521,7 +521,7 @@ test('[NET-009] a password kept is not shown, stays unless typed over, and one c
   const card = page.locator('#failed')
   await expect(card.getByLabel('Address', { exact: true })).toHaveValue('http://dead.example:1')
   await expect(card.getByLabel('Password')).toHaveValue('')
-  await expect(card.getByLabel('Password')).toHaveAttribute('placeholder', 'A password is kept')
+  await expect(card.getByLabel('Password')).toHaveAttribute('placeholder', 'Password saved')
   await card.getByRole('button', { name: 'Start again' }).click()
   await expect.poll(async () => (await calls(page, 'proxy_set')).at(-1)?.[1]).toEqual({ proxy: { mode: 'own', address: 'http://dead.example:1', name: 'me' } })
   await expect(card).toBeVisible()

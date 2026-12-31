@@ -131,7 +131,7 @@ impl AppState {
         let words = &self.words;
         at_work.losses().into_iter().map(|loss| match loss {
             Loss::Job => words.tr("A job is still running. Installing stops it, and what it has not made yet is lost."),
-            Loss::Work => words.tr("A tool has unsaved work. Installing will lose it."),
+            Loss::Work => words.tr("Installing the update will discard unsaved changes in an open tool."),
             Loss::Download => words.tr("A file is still downloading. Installing stops it; started again later, it usually goes on from where it stopped."),
             Loss::Export => words.tr("An export is still running. Installing stops it: the files it has saved stay, the others are not made."),
         }).collect()
@@ -190,8 +190,8 @@ fn quit(app: &AppHandle) {
         return ask(app, words.tr("Quit NyxDiffusion?"), text, words.tr("Quit"), exit);
     }
     let lost: Vec<String> = state.at_work().losses().into_iter().map(|loss| match loss {
-        Loss::Job => words.tr("A job is still running. Quitting stops it, and what it has not made yet is lost."),
-        Loss::Work => words.tr("A tool has unsaved work. Quitting will lose it."),
+        Loss::Job => words.tr("A job is still running. Quitting stops it, and anything unfinished is lost."),
+        Loss::Work => words.tr("Quitting will discard unsaved changes in an open tool."),
         Loss::Download => words.tr("A file is still downloading. Quitting stops it; started again later, it usually goes on from where it stopped."),
         Loss::Export => words.tr("An export is still running. Quitting stops it: the files it has saved stay, the others are not made."),
     }).collect();
@@ -249,7 +249,7 @@ fn ask_to_restart(app: &AppHandle, step: &'static str) {
     let words = &state.words;
     let lost: Vec<String> = state.at_work().losses().into_iter().filter_map(|loss| match loss {
         Loss::Job => Some(words.tr("A job is still running. Stopping the engine stops it, and what it has not made yet is lost.")),
-        Loss::Work => Some(words.tr("A tool has unsaved work. Stopping the engine will lose it.")),
+        Loss::Work => Some(words.tr("Stopping the engine will discard unsaved changes in an open tool.")),
         // The app's server goes on with them while the engine is away.
         Loss::Download | Loss::Export => None,
     }).collect();

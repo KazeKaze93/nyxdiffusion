@@ -120,11 +120,11 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
         }}
         className="text-left text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring"
       >
-        {t('Keep the form’s settings as {0}’s own…', name)}</button>
+        {t('Save current settings as {0}’s own…', name)}</button>
       {open && (
         <div
           role="dialog"
-          aria-label={t('Keep the form’s settings as {0}’s own', name)}
+          aria-label={t('Save current settings as {0}’s own', name)}
           className="absolute left-0 top-full z-40 mt-1 flex w-[320px] max-w-[calc(100vw-32px)] flex-col gap-2 rounded-lg border bg-card p-3 shadow-lg"
         >
           {boxes.map((box) => (
@@ -164,7 +164,7 @@ function KeepOwn({ model, own }: { model: string; own: CheckpointDefaults | unde
               className={cn(SMALL_OUTLINE, 'h-8 px-3 text-sm')}
               onClick={() => {
                 const defaults: CheckpointDefaults = Object.assign({}, partsOf(own), ...boxes.filter(ticked).map((box) => box.values), line ? { line } : {})
-                void keep(model, Object.keys(defaults).length ? defaults : null, t('Kept as {0}’s own.', name)).then((done) => {
+                void keep(model, Object.keys(defaults).length ? defaults : null, t('Saved as {0}’s own.', name)).then((done) => {
                   if (done) setOpen(false)
                 })
               }}

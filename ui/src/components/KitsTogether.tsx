@@ -91,8 +91,8 @@ export function KitsLeft({ className }: { className?: string }) {
         <p className="text-sm text-foreground">{t('Not finished: {0}', titles(left))}</p>
         <p className={cn('tabular-nums', short && 'text-warning')}>{short ?? (plan ? t('{0} left to download', shortSize(plan.missing)) : '\u00a0')}</p>
       </div>
-      <Button variant="outline" size="sm" busy={busy} disabled={!!short || leaving} onClick={() => void install(left)}><Download aria-hidden /> {t('Go on')}</Button>
-      <Button variant="ghost" size="sm" busy={leaving} disabled={busy} title={t('They are not asked for again, and what came of their files is deleted.')} onClick={() => void discard()}>{t('Discard')}</Button>
+      <Button variant="outline" size="sm" busy={busy} disabled={!!short || leaving} onClick={() => void install(left)}><Download aria-hidden /> {t('Resume download')}</Button>
+      <Button variant="ghost" size="sm" busy={leaving} disabled={busy} title={t('Deletes the partly downloaded files and stops offering to resume them.')} onClick={() => void discard()}>{t('Discard download')}</Button>
       <Wrong lines={wrong} />
     </section>
   )
@@ -162,8 +162,8 @@ export function KitsTogether({ ids, className }: { ids: readonly KitId[]; classN
             {left.length > 0 && <span className="text-destructive"> · {t('Not finished: {0}', titles(left))}</span>}
           </p>
         </div>
-        {left.length > 0 && <Button variant="outline" size="sm" busy={busy} onClick={() => void install(left)}>{t('Go on')}</Button>}
-        <Button variant="outline" size="sm" busy={stopping} title={t('What came is kept, to go on from later.')} onClick={() => void stop()}>{t('Stop')}</Button>
+        {left.length > 0 && <Button variant="outline" size="sm" busy={busy} onClick={() => void install(left)}>{t('Resume download')}</Button>}
+        <Button variant="outline" size="sm" busy={stopping} title={t('The downloaded part is kept, so you can resume later.')} onClick={() => void stop()}>{t('Stop')}</Button>
         <Wrong lines={wrong} />
       </section>
     )

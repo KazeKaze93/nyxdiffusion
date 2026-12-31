@@ -114,9 +114,9 @@ export function GuidesBlock({ open, onOpen, onClose, onAdd, onRemove }: { open: 
           !offered
             ? family
               ? published
-                ? t('No ControlNet model for {0} is installed. Settings, Optional models has one.', familyName(family))
+                ? t('No ControlNet model for {0} is installed. Get one in Settings › Optional models.', familyName(family))
                 : noneFor(family)
-              : t('No ControlNet model is installed. Settings, Optional models has them.')
+              : t('No ControlNet model is installed. Get one in Settings › Optional models.')
             : goingOn
               ? GOING_ON
               : guides.length >= most
@@ -385,14 +385,15 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
           laid && preview.state === 'done' && preview.url ? api.referenceUrl(guide.ref, 'full') : undefined,
         )
 
+  const heading = t('ControlNet {0} · {1}', index + 1, kindName(guide.type))
   return (
     <div className="nx-guide-room flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-[30px] shrink-0 items-center gap-3 px-4 pt-[10px]">
         <button type="button" onClick={onBack} className={SMALL_OUTLINE}>
           <ArrowLeft className="size-3.5" aria-hidden />
           {overResults ? t('Back to the results') : t('Back to the styles')}</button>
-        <span className="shrink-0 text-sm font-bold tabular-nums">{t('ControlNet {0} · {1}', index + 1, kindName(guide.type))}</span>
-        <span className="min-w-0 truncate text-xs text-muted-foreground" title={card?.name}>
+        <span className="min-w-0 truncate text-sm font-bold tabular-nums" title={heading}>{heading}</span>
+        <span className="min-w-0 shrink-[9999] truncate text-xs text-muted-foreground" title={card?.name}>
           {t('What is found in the picture is repeated in the generation. Every change applies at once.')}</span>
       </div>
       <div className="nx-guide flex min-h-0 flex-1 gap-4 p-4">
@@ -508,7 +509,7 @@ export function GuideEditor({ index, onBack, onPick }: { index: number; onBack: 
           )}
           {guide.preprocessor !== NONE && (
           <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-            {t('Preprocessor resolution')}<NumberStepper whole label={t('Preprocessor resolution')} min={resolution[0]} max={resolution[1]} step={64} start={512} placeholder={t('Own size')}
+            {t('Preprocessor resolution')}<NumberStepper whole label={t('Preprocessor resolution')} min={resolution[0]} max={resolution[1]} step={64} start={512} placeholder={t('Picture size')}
               value={guide.resolution || undefined} onClear={() => setGuide(index, { resolution: 0 })} onChange={(to) => setGuide(index, { resolution: to })} className="text-foreground" />
             <span className="leading-snug">{t('Empty: the size of the picture. A larger one finds finer detail and takes longer.')}</span>
           </label>

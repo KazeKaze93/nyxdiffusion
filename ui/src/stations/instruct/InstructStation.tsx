@@ -219,7 +219,7 @@ export function InstructStation() {
           columns={3}
           items={[
             { value: 'change', label: t('By words'), hint: t('Change the picture') },
-            { value: 'outfit', label: t('Clothes, pose'), hint: t('The person of this picture in the clothes of one picture of the tray and the pose of another') },
+            { value: 'outfit', label: t('Clothes, pose'), hint: t('This person in the clothes from one tray picture and the pose from another') },
             { value: 'sheet', label: t('Character sheet'), hint: t('The same character from each side, one variant per side, laid out side by side as one picture') },
           ]}
         />
@@ -242,7 +242,7 @@ export function InstructStation() {
               <p className="text-xs leading-snug text-muted-foreground">{t('The face, the hair and the background stay those of this picture.')}</p>
               <Field label={t('Clothes from')}>
                 <TrayThumbs label={t('Clothes from')} pictures={besides} badge={(id) => (id === clothes ? '✓' : null)} onPress={(id) => setClothes(id === clothes ? null : id)} />
-                {!besides.length && <p className="text-xs leading-snug text-muted-foreground">{t('Put a picture with the clothes into the tray first: it is chosen here.')}</p>}
+                {!besides.length && <p className="text-xs leading-snug text-muted-foreground">{t('First add the picture with the clothes to the tray, then choose it here.')}</p>}
               </Field>
               <Field label={t('Pose from')} hint={t('Only the pose is read from the picture, as a skeleton: nobody else gets into yours.')}>
                 <TrayThumbs label={t('Pose from')} pictures={besides} badge={(id) => (id === pose ? '✓' : null)} onPress={(id) => { setPose(id === pose ? null : id); setReadyPose(null) }} />

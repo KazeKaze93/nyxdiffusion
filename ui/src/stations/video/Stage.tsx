@@ -166,7 +166,7 @@ export function Stage({ shape, mode, line, words, slots, between, onAdd, onSwap 
           </button>
         )}
         {!words && onAdd && (
-          <button type="button" onClick={onAdd} aria-label={t('Add a keyframe')} title={t('A picture the video passes through on its way from the first frame to the last')} className={cn(QUIET, 'text-chosen-text')}>
+          <button type="button" onClick={onAdd} aria-label={t('Add a keyframe')} title={t('A picture the video passes through between the first and the last frame')} className={cn(QUIET, 'text-chosen-text')}>
             <Plus aria-hidden />{t('Add a keyframe')}
           </button>
         )}

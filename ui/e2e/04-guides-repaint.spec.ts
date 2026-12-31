@@ -179,7 +179,7 @@ test('Keep the pose is in finishing where the host has pose, and says so in the 
   await sentence.click()
   const dialog = page.getByRole('dialog', { name: 'Hires fix' })
   await expect(dialog.getByText('Keep the pose')).toBeVisible()
-  await expect(dialog).toContainText('A picture made with a Pose reference or a pose ControlNet is redrawn with that pose followed again.')
+  await expect(dialog).toContainText('Hires fix follows the pose reference or pose ControlNet the picture was made with.')
   await dialog.getByRole('switch').last().click()
   await expect(sentence).toHaveAccessibleName(/pose kept/)
   await dialog.getByRole('switch').last().click()

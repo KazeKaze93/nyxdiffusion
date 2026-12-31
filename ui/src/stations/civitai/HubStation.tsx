@@ -374,7 +374,7 @@ function Means({ item, about }: { item: HubItem; about: HubModel | null }): Reac
     const word = main[0].kind === 'loras' ? 'LoRA' : main[0].kind ? FOLDER_WORDS[main[0].kind] : ''
     return [word && from ? t('{0} for {1}', word, from) : word, main[0].files[0].size ? shortSize(main[0].files[0].size) : ''].filter(Boolean).join(' · ')
   }
-  return split ? t('Only in parts: cannot be taken') : t('No model files in it')
+  return split ? t('Split into parts: cannot be downloaded') : t('No model files in it')
 }
 
 const HELD_WORDS: Record<Exclude<Held, ''>, (memory: number) => string> = {

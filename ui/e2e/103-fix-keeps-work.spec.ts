@@ -368,7 +368,7 @@ for (const [name, kind] of [['Text', 'text'], ['Anatomy', 'anatomy']] as const) 
     await expect(top(page, 'Undo')).toBeDisabled()
     await forget(page, kind)
     await fix(page, first)
-    await expect(status(page, /^The engine had let go of the picture/)).toBeVisible()
+    await expect(status(page, /^The engine (had let go of the|no longer had this) picture/)).toBeVisible()
     await there(page)
   })
 

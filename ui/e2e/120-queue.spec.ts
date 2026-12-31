@@ -54,9 +54,9 @@ test('[GEN-100] one waiting job is taken out, all of them too, and what is being
   const asked = await queueOf(page, [FILM(), ...['one', 'two', 'three'].map((id) => job(id, 'sheet', 'waiting', { words: `words ${id}` }))])
   await open(page)
   await pill(page).click()
-  await list(page).getByRole('button', { name: 'Take out of the queue: words two' }).click()
+  await list(page).getByRole('button', { name: 'Remove from the queue: words two' }).click()
   await expect(list(page).getByRole('list', { name: 'Waiting' }).getByRole('listitem')).toHaveCount(2)
-  await list(page).getByRole('button', { name: 'Take out all waiting' }).click()
+  await list(page).getByRole('button', { name: 'Remove all waiting' }).click()
   await expect(list(page).getByRole('listitem')).toHaveCount(1)
   await expect(pill(page)).toHaveText('40%')
   expect(asked).toEqual([{ waiting: ['two'] }, { waiting: ['one', 'three'] }])
@@ -114,7 +114,7 @@ test('[GEN-102] a batch that waits stands in Results with its own words and size
   await results(page)
   const batch = page.locator('[data-sheet="sheet-one"]')
   await expect(batch.getByRole('heading')).toHaveText('a lighthouse')
-  await batch.getByRole('button', { name: 'Take out of the queue: a lighthouse' }).click()
+  await batch.getByRole('button', { name: 'Remove from the queue: a lighthouse' }).click()
   await expect(batch).toHaveCount(0)
   expect(asked).toEqual([{ waiting: ['one'] }])
 })
@@ -187,7 +187,7 @@ test('[GEN-117] a failed job is told after the error that covers it, and each re
 for (const [code, rail, names] of [
   ['en', 'Stations', ['Generate', 'Fix', 'X/Y/Z plot', 'Letter', 'Video', 'Audio', '3D']],
   ['ru', 'Разделы', ['Генерация', 'Правка', 'X/Y/Z plot', 'Надписи', 'Видео', 'Аудио', '3D']],
-  ['zh-CN', '功能区', ['生成', '修复', 'X/Y/Z plot', '文字', '视频', '音频', '3D']],
+  ['zh-CN', '功能区', ['生成', '修复', 'X/Y/Z 图表', '文字', '视频', '音频', '3D']],
 ] as const)
   test(`[UI-116] the message of a failed job leaves the main button of every station free in the smallest window, ${code}`, async ({ page, request }) => {
     await makeSheet(request, 'a picture to work on', 1)

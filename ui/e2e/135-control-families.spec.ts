@@ -55,7 +55,7 @@ test('[CN-017] a family is offered its own ControlNet and its kinds alone, and t
   await expect(panel(page)).toContainText('1 · Pose')
   const kinds = page.getByRole('combobox', { name: 'Control type' })
   await kinds.click()
-  await expect(page.getByRole('option')).toHaveText(['Pose', 'Edges']) // surfaces: only a file for SDXL knows them
+  await expect(page.getByRole('option')).toHaveText(['Pose', 'Edges (Canny)']) // surfaces: only a file for SDXL knows them
   await page.keyboard.press('Escape')
   await expect(page.locator('main').getByRole('combobox', { name: 'Model', exact: true })).toContainText(NET)
   await expect(page.getByRole('button', { name: 'Choose a mask' })).toBeVisible()
@@ -79,7 +79,7 @@ test('[CN-018] no file for the family, and a family with none published, are tol
   const button = panel(page).getByRole('button', { name: 'Add a ControlNet' })
   await expect(button).toBeDisabled()
   await expect(panel(page)).toContainText('no models for it')
-  await expect(page.getByTitle('No ControlNet model for Z-Image is installed. Settings, Optional models has one.').first()).toBeVisible()
+  await expect(page.getByTitle('No ControlNet model for Z-Image is installed. Get one in Settings › Optional models.').first()).toBeVisible()
   now.family = 'chroma'
   now.without = []
   await page.reload()
@@ -94,7 +94,7 @@ test('[CN-019] a control LoRA has no mask and no steps, and lets go of those set
   await open(page)
   await goTo(page, 'Generate')
   await add(page)
-  await expect(panel(page)).toContainText(/1 · Edgesweight 1\.00(?! · steps)/)
+  await expect(panel(page)).toContainText(/1 · Edges \(Canny\)weight 1\.00(?! · steps)/)
   await expect(page.getByText('this model always acts on the whole picture')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Choose a mask' })).toHaveCount(0)
   await expect(page.getByText('Starting and ending step')).toHaveCount(0)
@@ -114,4 +114,23 @@ test('[CN-020] a new unit starts where the makers of the family files say', asyn
   await goTo(page, 'Generate')
   await add(page)
   await expect(panel(page)).toContainText('weight 0.70')
+})
+
+test('[CN-021] in the smallest window the heading of a ControlNet ends in an ellipsis, with the whole name in its tooltip', async ({ page }) => {
+  await stand(page, 'mossimage')
+  await open(page)
+  await goTo(page, 'Generate')
+  await add(page)
+  await page.setViewportSize({ width: 960, height: 520 })
+  const heading = page.locator('.nx-guide-room').getByText('ControlNet 1 · Edges (Canny)', { exact: true })
+  const row = () =>
+    heading.evaluate((node) => {
+      const [own, room] = [node.getBoundingClientRect(), node.closest('.nx-guide-room')!.getBoundingClientRect()]
+      return { inside: own.right <= room.right, whole: node.scrollWidth <= node.clientWidth, dots: getComputedStyle(node).textOverflow === 'ellipsis' }
+    })
+  expect(await row()).toMatchObject({ inside: true, dots: true })
+  await expect(heading).toHaveAttribute('title', 'ControlNet 1 · Edges (Canny)')
+  // Where there is room it is whole: the hint beside it gives way first.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect.poll(async () => (await row()).whole).toBe(true)
 })

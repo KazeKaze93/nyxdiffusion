@@ -133,7 +133,7 @@ class ApartTest(unittest.TestCase):
                 speaker.say(self.ask(text), None, lambda: False)
             self.assertTrue(speaker.alive())
         self.assertIsNotNone(speaker.say(self.ask("Well."), None, lambda: False))
-        with self.assertRaisesRegex(RuntimeError, "ended by itself"):
+        with self.assertRaisesRegex(RuntimeError, "stopped unexpectedly"):
             speaker.say(self.ask("crash"), None, lambda: False)
         self.assertFalse(speaker.alive())
         broken = self.speaker("none")

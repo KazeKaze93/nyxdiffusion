@@ -2127,7 +2127,7 @@ class ComfyPairTest(unittest.TestCase):
         self.host._on_queue = lambda work, stopped: work()
         self.host._made_video = mock.Mock(side_effect=RuntimeError("hostbuf_file_reader_read failed"))
         self.host._video = ("the model",)
-        with self.assertRaisesRegex(RuntimeError, "^The model could not be read into the computer's memory. Close other programs"):
+        with self.assertRaisesRegex(RuntimeError, "^Not enough RAM to load the model. Close other programs"):
             self.host.make_video({"family": "wan22_t2v"}, None, None, "x.mp4", lambda: False)
         self.assertIsNone(self.host._video)
 

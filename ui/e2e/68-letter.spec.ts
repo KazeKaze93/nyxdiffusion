@@ -445,6 +445,11 @@ test('[LETTER-016] a picture the server has let go of is given to it again, and 
     lost += 1
     return route.fulfill({ status: 404, json: { error: 'The image is gone from memory. Load it again.' } })
   })
+  // On its way again it takes a while: the text is in before the picture is back.
+  await page.route(/\/letter\/session\?/, async (route) => {
+    await new Promise((done) => setTimeout(done, 1500))
+    await route.continue()
+  })
   await bubble(page, [230, 320, 380, 390], 'After')
   await expect.poll(() => lost).toBe(1)
   await expect(named(page, 'Before')).toHaveCount(1)
@@ -458,6 +463,39 @@ test('[LETTER-016] a picture the server has let go of is given to it again, and 
   await expect(named(page, 'After')).toHaveCount(0)
   await expect(named(page, 'Before')).toHaveCount(1)
 })
+
+for (const [speed, wait] of [['fast', 0], ['slow', 1500]] as const)
+  test(`[LETTER-064] drawing a bubble and typing in it are two steps back where drawing is ${speed}`, async ({ page }) => {
+    let drawing = 0
+    await page.route('**/letter/render', async (route) => {
+      drawing += 1
+      await new Promise((done) => setTimeout(done, wait))
+      await route.continue()
+      drawing -= 1
+    })
+    await bubble(page, [230, 220, 380, 300], 'Before')
+    await page.keyboard.press('Escape')
+    // Where drawing is slow, "Before" is still being drawn while the next bubble is put and typed in.
+    await bubble(page, [230, 320, 380, 390], 'After')
+    await expect(named(page, 'After')).toHaveCount(1)
+    await expect.poll(() => drawing).toBe(0)
+    await page.keyboard.press('Escape')
+
+    // The text goes, the bubble stays.
+    await page.keyboard.press('Control+z')
+    await expect(named(page, 'After')).toHaveCount(0)
+    await expect(rows(page)).toHaveCount(4)
+    // The bubble goes, and the one before it is as it was, also when the first step is still being drawn.
+    await page.keyboard.press('Control+z')
+    await expect(rows(page)).toHaveCount(3)
+    await expect(named(page, 'Before')).toHaveCount(1)
+    // And forth again, by the same two steps.
+    await page.keyboard.press('Control+Shift+z')
+    await expect(rows(page)).toHaveCount(4)
+    await expect(named(page, 'After')).toHaveCount(0)
+    await page.keyboard.press('Control+Shift+z')
+    await expect(named(page, 'After')).toHaveCount(1)
+  })
 
 /** The picture in Letter gets a new version (hires fix) of this size, and Letter opens it. */
 async function finished(page: Page, wide: number, tall: number) {

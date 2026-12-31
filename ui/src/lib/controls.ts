@@ -6,16 +6,16 @@ import type { Options } from '@/types'
 /** The kinds' names and lines on the page, by the server's type. */
 export const KINDS: Record<string, { name: string; line: string }> = {
   pose: { name: t('Pose'), line: t('the body’s pose as a skeleton; clothes, face and style come from the prompt') },
-  lines: { name: t('Lines'), line: t('the drawn lines of the picture') },
-  edges: { name: t('Edges'), line: t('the hard edges found in the picture; the thresholds set how many') },
-  softedge: { name: t('Soft edges'), line: t('the outlines without fine detail') },
+  lines: { name: t('Lineart'), line: t('the drawn lines of the picture') },
+  edges: { name: t('Edges (Canny)'), line: t('the hard edges found in the picture; the thresholds set how many') },
+  softedge: { name: t('SoftEdge'), line: t('the outlines without fine detail') },
   scribble: { name: t('Scribble'), line: t('rough strokes, as a sketch has them') },
   depth: { name: t('Depth'), line: t('what is near and what is far') },
-  normal: { name: t('Surfaces'), line: t('which way each surface faces') },
-  segmentation: { name: t('Areas'), line: t('which area is which thing: sky, wall, person') },
-  tile: { name: t('Detail'), line: t('the picture itself, drawn again with more detail') },
-  recolor: { name: t('Light and dark'), line: t('the light and dark of the picture, coloured anew') },
-  inpaint: { name: t('Fill'), line: t('a spot filled so that it fits what is around it') },
+  normal: { name: t('Normal map'), line: t('which way each surface faces') },
+  segmentation: { name: t('Segmentation'), line: t('which area is which thing: sky, wall, person') },
+  tile: { name: t('Tile/Blur'), line: t('the picture itself, drawn again with more detail') },
+  recolor: { name: t('Recolor'), line: t('the light and dark of the picture, coloured anew') },
+  inpaint: { name: t('Inpaint'), line: t('a spot filled so that it fits what is around it') },
   qr: { name: t('QR code'), line: t('a QR code or a black and white shape drawn into the scene; the code scans at a weight of about 1.1 on SD 1.5 and 1.6 to 2 on SDXL, lower draws more scene. Whether it reads is said at the picture') },
 }
 

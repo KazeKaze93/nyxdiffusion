@@ -188,7 +188,7 @@ test('[UI-069] a layout that could not be saved keeps the name and the note writ
   await settingsPage(page, 'Layouts')
   await page.route('**/nyxdiffusion/setups/save', busy)
   await page.getByRole('button', { name: 'Save as a new layout' }).click()
-  const name = page.getByRole('textbox', { name: 'Name', exact: true })
+  const name = page.getByRole('textbox', { name: 'Name', exact: true }).first() // a layout kept by another test has one too
   await name.fill('Night desk')
   await page.getByRole('button', { name: 'Save the layout' }).last().click()
   await expect(page.getByText('The server is busy.').first()).toBeVisible()
