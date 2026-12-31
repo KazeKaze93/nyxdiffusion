@@ -175,6 +175,21 @@ class RepairCheckpointTest(unittest.TestCase):
         self.addCleanup(attach_anatomy, self.root)
         self.assertEqual(anatomy.clean_model({"picture": self.picture, "checkpoint": "fake-b", "steps": 4})["params"]["model"], "fake-b")
         self.assertNotIn("params", anatomy.clean_model({"steps": 4}))
+        # The LoRAs of the picture go on, unless switched off or the checkpoint is of another kind.
+        self.works.host.loras = lambda: ["example_style"]
+        kinds = {"fake-a": "SDXL 1.0", "fake-b": "Flux.2 Klein"}
+        self.works._made_for = lambda name: kinds.get(name, "")
+        tag = "<lora:example_style:0.8>"
+
+        def words(**more):
+            made = anatomy.clean_model(dict({"picture": self.picture, "prompt": "a hand", "loras": True}, **more))
+            self.assertNotIn("loras", made["params"])
+            return made["prompt"], made["background"]
+        prompt, background = words()
+        self.assertEqual(prompt, "a hand, " + tag)
+        self.assertTrue(background.endswith(tag) and len(background) > len(tag) + 5, "a plain background is still named")
+        self.assertEqual(words(loras=False), ("a hand", ""))
+        self.assertEqual(words(checkpoint="fake-b"), ("a hand", ""))
 
     def test_a_version_of_anatomy_says_its_checkpoint(self):
         """[FIX-066] and the version kept says so."""

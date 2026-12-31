@@ -14,7 +14,29 @@ function stored() {
     return ''
   }
 }
-const useChoice = create<{ model: string }>(() => ({ model: stored() }))
+/** The LoRAs of the picture go on in what is drawn anew, as in Inpaint, until switched off. */
+const LORAS = 'nyxdiffusion.anatomy.loras'
+
+function storedLoras() {
+  try {
+    return window.localStorage.getItem(LORAS) !== 'off'
+  } catch {
+    return true
+  }
+}
+const useChoice = create<{ model: string; loras: boolean }>(() => ({ model: stored(), loras: storedLoras() }))
+
+export const useAnatomyLoras = () => useChoice((state) => state.loras)
+export const anatomyLoras = () => useChoice.getState().loras
+
+export function setAnatomyLoras(loras: boolean) {
+  useChoice.setState({ loras })
+  try {
+    window.localStorage.setItem(LORAS, loras ? 'on' : 'off')
+  } catch {
+    // As below.
+  }
+}
 
 export function setAnatomyCheckpoint(model: string) {
   useChoice.setState({ model })

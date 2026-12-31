@@ -4,7 +4,8 @@ import { goTo, makeSheet, open, sheets } from './helpers'
 
 /* A hand mended in Inpaint and Anatomy: its words, the whole of it, and a strength that leaves nothing of it. */
 
-const HAND = 'hand, five fingers, one thumb and four fingers, detailed hand'
+/** The words of the place, then those of the picture that is open (one of the tray). */
+const HAND = /hand, five fingers, one thumb and four fingers, detailed hand, a \w+/
 
 /** The Fix station with a picture whose middle is a hand, as a detector would say it. */
 async function withHand(page: Page, request: APIRequestContext, tool: string, fits = '') {
@@ -54,7 +55,8 @@ test('[FIX-065] Inpaint: a part of a hand painted offers the whole of it, and an
   await expect(hint).not.toContainText('Only a part')
   await run.click()
   await expect.poll(() => asked.length).toBe(1)
-  expect([asked[0].prompt, asked[0].strokes.length]).toEqual([HAND, 2])
+  expect(asked[0].prompt).toMatch(HAND)
+  expect(asked[0].strokes).toHaveLength(2)
   // The user's own words have the last say, and the whole hand is one step of Undo.
   await page.getByRole('textbox', { name: 'What should be here' }).fill('a fist')
   await expect(hint).toHaveCount(0)
@@ -74,7 +76,8 @@ test('[FIX-067] Anatomy: a hand painted over is mended with the words of a hand 
   await expect(page.getByText(HAND)).toBeAttached()
   await page.getByRole('button', { name: /^Fix · 1 variant$/ }).click()
   await expect.poll(() => asked.length).toBe(1)
-  expect([asked[0].job.paint, asked[0].model.prompt, asked[0].model.steps]).toEqual(['mend', HAND, picture.params.steps])
+  expect([asked[0].job.paint, asked[0].model.steps]).toEqual(['mend', picture.params.steps])
+  expect(asked[0].model.prompt).toMatch(HAND)
   expect(asked[0].model.picture, 'whose checkpoint it is drawn with').toMatch(/^[0-9a-f]{32}$/)
   await page.getByPlaceholder('e.g. an open hand, five fingers').fill('a closed fist')
   await page.getByRole('button', { name: /^Fix · 1 variant$/ }).click()

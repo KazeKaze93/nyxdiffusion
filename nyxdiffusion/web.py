@@ -1399,7 +1399,12 @@ class Works(object):
         lent = bool(other) and other != own
         params = self._lent(record, other)["params"] if lent else record["params"]
         kept = dict((key, params[key]) for key in ("scheduler", "guidance", "clipSkip", "vae", "shift", "prediction", "merge", "mix") if key in params)
-        return dict(kept, model=other if lent else own, lent=lent)
+        tags = ""
+        # The LoRAs the picture was made with; they do not go on a model of another kind. The page says which are left out.
+        kinds = [self._made_for(own), self._made_for(other)] if lent else []
+        if given.get("loras") is True and not (all(kinds) and len(set(kinds)) > 1):
+            tags = self._with_its_loras("", record, None)[0]
+        return dict(kept, model=other if lent else own, lent=lent, **({"loras": tags} if tags else {}))
 
     def _fit_ways(self):
         # type: () -> Dict[str, str]
@@ -4888,13 +4893,13 @@ class Works(object):
         return 200, {"job": self.queue.submit("repaint", request, count)}
 
     def _with_its_loras(self, words, record, job):
-        # type: (str, Dict[str, Any], Job) -> Tuple[str, List[str]]
+        # type: (str, Dict[str, Any], Optional[Job]) -> Tuple[str, List[str]]
         """The words of a spot or of a larger frame with the LoRAs the picture was made with, and their names; the
         job says which are not here any more."""
         here = [os.path.splitext(os.path.basename(name.replace("\\", "/")))[0] for name in self.host.loras()] + list(self.host.loras()) + list(self.host.lora_aliases())
         here += [match.group(1).strip() for match in lora_blocks.TAG.finditer(str(record["params"].get("prompt") or "")) if self._here_lora(match.group(1))]
         words, used, gone = lora_blocks.carried_on(words, str(record["params"].get("prompt") or ""), here)
-        if gone:
+        if gone and job is not None:
             job.notes["loras_gone"] = gone
         return words, used
 
@@ -6557,6 +6562,7 @@ def attach_anatomy(folder, repair_params=None):
     set here before its routes are made, so it never shares them with an installed
     sd-anatomy-fix. repair_params: Works.repair_params, how the picture a run is of was made,
     which the tool does not know. Returns the tool's web module."""
+    from .tools.anatomy import passes
     from .tools.anatomy import web as anatomy
 
     anatomy.PREFIX = PREFIX + "/anatomy"
@@ -6572,7 +6578,12 @@ def attach_anatomy(folder, repair_params=None):
             given = given if isinstance(given, dict) else {}
             whole = dict(anatomy.short_model(given), **{key: str(given.get(key) or "") for key in ("prompt", "background", "negative")})
             if given.get("picture") and anatomy.repair_params:
-                whole["params"] = anatomy.repair_params(given)
+                whole["params"] = params = anatomy.repair_params(given)
+                tags = params.pop("loras", "")
+                if tags:
+                    names = [match.group(1).strip() for match in lora_blocks.TAG.finditer(tags)]
+                    plain = {"prompt": whole["prompt"], "background": whole["background"] or passes.PLAIN_BACKGROUND}
+                    whole.update((key, lora_blocks.carried_on(words, tags, names)[0]) for key, words in plain.items())
             return whole
 
         anatomy.clean_model = whole_model

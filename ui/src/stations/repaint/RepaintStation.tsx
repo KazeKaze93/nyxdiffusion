@@ -31,7 +31,7 @@ import { fitWayOf } from '@/lib/loras'
 import { RepairCheckpoint, repairModel } from '@/components/RepairCheckpoint'
 import { modelName } from '@/lib/modelName'
 import { spotMask, touches } from '@/lib/spotMask'
-import { PLACE_WORDS, useUnder } from '@/lib/places'
+import { PLACE_WORDS, standInOf, useUnder } from '@/lib/places'
 import { SpotHint } from '@/components/SpotHint'
 
 /** The buttons of Find, and what each makes a mask of. */
@@ -240,7 +240,8 @@ export function RepaintStation() {
   const runs = take && takeStrength === 0 ? 1 : count
   // What the spot lies on: its words stand in for an empty prompt, and a hand is offered whole.
   const found = useUnder(source && fixing ? { id: fixing, version: source } : null, size, strokes, mask, mode === 'repaint' && finds.some((what) => what === 'hand' || what === 'face'))
-  const words = prompt.trim() || mode !== 'repaint' || !found ? prompt : PLACE_WORDS[found.what]
+  const instead = found ? standInOf(PLACE_WORDS[found.what], String(picture?.params.prompt ?? '')) : ''
+  const words = prompt.trim() || mode !== 'repaint' ? prompt : instead
   const ready =
     !!size && (marked || (!take && strokes.some((stroke) => stroke.colour))) && (take || (faceMode ? !!donor && !!faceBox : words.trim().length > 0)) && !running && !masking
 
@@ -620,7 +621,7 @@ export function RepaintStation() {
             />
           )}
         </Labeled>
-        <SpotHint under={found} words={prompt} disabled={running} onWhole={() => found && (setStrokes([...strokes, found.stroke]), setShown(null), setMaskSeen(true))} />
+        <SpotHint under={found} words={prompt} instead={instead} disabled={running} onWhole={() => found && (setStrokes([...strokes, found.stroke]), setShown(null), setMaskSeen(true))} />
         <section aria-label={t('Mask')} className="flex flex-col gap-2 border-t border-divider pt-2.5">
           <h3 className="text-sm font-semibold">{t('Mask')}</h3>
           {hand === 'click' ? (

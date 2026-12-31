@@ -1,11 +1,11 @@
 import { SMALL_OUTLINE } from '@/components/ui/button'
 import { t } from '@/lib/i18n'
-import { PLACE_WORDS, type Under } from '@/lib/places'
+import type { Under } from '@/lib/places'
 import { cn } from '@/lib/utils'
 
 /** What is said of a painted spot before it is mended: that only a part of a hand is in it, and the words the
- * model is given when none were written. */
-export function SpotHint({ under, words, onWhole, disabled }: { under: Under | null; words: string; onWhole: () => void; disabled?: boolean }) {
+ * model is given when none were written (`instead`). */
+export function SpotHint({ under, words, instead, onWhole, disabled }: { under: Under | null; words: string; instead: string; onWhole: () => void; disabled?: boolean }) {
   if (!under) return null
   const part = under.what === 'hand' && under.part
   const empty = !words.trim()
@@ -20,9 +20,7 @@ export function SpotHint({ under, words, onWhole, disabled }: { under: Under | n
           </button>
         </>
       )}
-      {empty && (
-        <StandIn words={PLACE_WORDS[under.what]} />
-      )}
+      {empty && <StandIn words={instead} />}
     </div>
   )
 }

@@ -10,6 +10,14 @@ export const PLACE_WORDS: Record<Place['what'], string> = {
   face: 'face, detailed face, detailed eyes',
 }
 
+/** What stands in for an empty prompt: the words of the place, then those the picture was made with, which give its
+ * look and light (alone, the words of the place came out right half as often). A caption in JSON takes no words before
+ * it; the LoRAs go on by their own switch. */
+export function standInOf(place: string, made: string) {
+  const own = made.replace(/<lora:[^>]*>/gi, '').replace(/\s*,(?:\s*,)+/g, ',').replace(/^[\s,]+|[\s,]+$/g, '')
+  return place && own.startsWith('{') ? place : [place, own].filter(Boolean).join(', ')
+}
+
 /** Less of a hand than this, and the rest of it is offered too. */
 const MOST_OF_IT = 0.6
 /** So much of the spot lies on the thing it is said to be on. */

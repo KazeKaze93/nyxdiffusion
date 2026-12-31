@@ -48,8 +48,8 @@ export const api = {
   fan: (line: Line, kind: string, thumb: string, spread: number, width: number) =>
     post<{ bones: Omit<BoneItem, 'id'>[] }>('/fan', { line, kind, thumb, spread, width }),
 
-  /** `picture`: whose checkpoint and settings the pass takes; `checkpoint`: another one for this repair alone. */
-  run: (session: string, job: Job, model: Model & Prompts & { picture?: string; checkpoint?: string }) => post<RunState>('/run', { session, job, model }),
+  /** `picture`: whose checkpoint and settings the pass takes; `checkpoint`: another one for this repair alone; `loras`: the LoRAs of the picture go on. */
+  run: (session: string, job: Job, model: Model & Prompts & { picture?: string; checkpoint?: string; loras?: boolean }) => post<RunState>('/run', { session, job, model }),
 
   runState: (session: string) => post<RunState>('/run/state', { session }),
 

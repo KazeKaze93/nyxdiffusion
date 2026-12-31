@@ -20,8 +20,9 @@ import { TOOLS } from '@/stations/fix/components/Bars'
 import { arranged } from '@/lib/layout'
 import { SpotHint, StandIn } from '@/components/SpotHint'
 import { useUnder } from '@/lib/places'
+import { PictureLoras } from '@/components/PictureLoras'
 import { RepairCheckpoint } from '@/components/RepairCheckpoint'
-import { setAnatomyCheckpoint, useAnatomyCheckpoint } from '@/stations/fix/checkpoint'
+import { setAnatomyCheckpoint, setAnatomyLoras, useAnatomyCheckpoint, useAnatomyLoras } from '@/stations/fix/checkpoint'
 
 const pct = (value: number) => `${Math.round(value * 100)}%`
 
@@ -36,6 +37,7 @@ function PaintField() {
   const marks = useStore((s) => s.marks)
   const under = useStore((s) => s.under)
   const prompt = useStore((s) => s.prompts.prompt)
+  const instead = useStore(standIn)
   if (marks.bones.length || marks.models.length || marks.donors.length)
     return <p className="text-xs text-muted-foreground">{t('What you paint over makes room for what you placed: the background is painted there, and the bones, the 3D model or the copy go on top.')}</p>
   return (
@@ -53,7 +55,7 @@ function PaintField() {
       {paint === 'mend' ? (
         <>
           <p className="text-xs text-muted-foreground">{t('What is there is painted anew by the prompt in Model pass below.')}</p>
-          <SpotHint under={under} words={prompt} onWhole={paintWhole} />
+          <SpotHint under={under} words={prompt} instead={instead} onWhole={paintWhole} />
         </>
       ) : (
         <>
@@ -321,6 +323,13 @@ function AnatomyCheckpoint() {
   return <RepairCheckpoint own={String(picture?.params.model ?? '')} value={chosen} onChange={setAnatomyCheckpoint} />
 }
 
+function AnatomyLoras() {
+  const picture = usePage((state) => state.tray.find((entry) => entry.id === state.fixing))
+  const chosen = useAnatomyCheckpoint(picture)
+  const on = useAnatomyLoras()
+  return picture ? <PictureLoras picture={picture} model={chosen} checked={on} onChange={setAnatomyLoras} /> : null
+}
+
 function RunSection() {
   const options = useStore((s) => s.options)
   const model = useStore((s) => s.model)
@@ -361,6 +370,7 @@ function RunSection() {
         <WordsField className={TEXTAREA} value={prompts.prompt} placeholder={t('e.g. {0}', t('an open hand, five fingers'))} onChange={(text) => setPrompts({ prompt: text })} rows={3} />
       </Field>
       {started && !erases && !told && !prompts.prompt.trim() && !!instead && <StandIn words={instead} />}
+      <AnatomyLoras />
       <Field label={t('Background')} hint={t('Describe only what is behind the erased area: sky, a wall, a sleeve, especially for a large area. Empty: a plain background prompt. Hands, people and bare skin are excluded either way.')}>
         <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when something is erased')} onChange={(e) => setPrompts({ background: e.target.value })} />
       </Field>

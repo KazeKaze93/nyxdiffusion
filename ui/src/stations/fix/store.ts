@@ -34,7 +34,8 @@ import type { Seed } from '@/lib/seeds'
 import { keptSoon } from '@/lib/keptSoon'
 import { leftWork } from '@/lib/leftWork'
 import { isGone } from '@/lib/refused'
-import { PLACE_WORDS, type Under } from '@/lib/places'
+import { anatomyLoras } from '@/stations/fix/checkpoint'
+import { PLACE_WORDS, standInOf, type Under } from '@/lib/places'
 
 /** The marks the user placed: what Undo steps through. */
 export interface Marks {
@@ -403,10 +404,11 @@ export function setPaint(paint: Paint) {
 /** What the model is told where the prompt is empty: of the hand or foot drawn there, of what the painted place
  * lies on, else what the whole picture was made with. */
 export function standIn({ marks, under, session }: State): string {
-  if (marks.bones.some((bone) => bone.preset === 'finger') || marks.models.some((model) => model.kind === 'hand')) return PLACE_WORDS.hand
-  if (marks.bones.some((bone) => bone.preset === 'toe') || marks.models.some((model) => model.kind === 'foot')) return 'foot, five toes, detailed foot'
+  const made = session?.prompt ?? ''
+  if (marks.bones.some((bone) => bone.preset === 'finger') || marks.models.some((model) => model.kind === 'hand')) return standInOf(PLACE_WORDS.hand, made)
+  if (marks.bones.some((bone) => bone.preset === 'toe') || marks.models.some((model) => model.kind === 'foot')) return standInOf('foot, five toes, detailed foot', made)
   const alone = !marks.bones.length && !marks.donors.length && !marks.eyes.length && !marks.mouths.length
-  return alone && under ? PLACE_WORDS[under.what] : (session?.prompt ?? '')
+  return standInOf(alone && under ? PLACE_WORDS[under.what] : '', made)
 }
 
 export function setUnder(under: Under | null) {
@@ -726,7 +728,7 @@ export async function runVariants() {
   window.clearTimeout(pollTimer)
   set({ error: '', seed: null })
   try {
-    const run = await ask(session, (id) => api.run(id, currentJob(), { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint }))
+    const run = await ask(session, (id) => api.run(id, currentJob(), { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras() }))
     give(session, { run, drawnWith: checkpoint })
     if (isOpen(session)) poll()
   } catch (error) {
