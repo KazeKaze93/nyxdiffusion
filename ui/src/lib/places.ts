@@ -65,6 +65,8 @@ export function onlyPainted(strokes: Stroke[], under: Under | null): Stroke[] | 
   return left.some((stroke) => !stroke.colour && !stroke.erase) ? left : null
 }
 
+/** The rest of a hand is painted over by itself; `false`: only offered, by the same switch. */
+const WHOLE_AT_FIRST = true
 /** The hands painted whole by themselves already, each with its place of work: one is not done again after the user took it back. */
 const MADE_WHOLE = new Set<string>()
 /** The strokes with the whole of the hand painted, where only a part of it is;
@@ -72,7 +74,7 @@ const MADE_WHOLE = new Set<string>()
 export function madeWhole(of: string, strokes: Stroke[], under: Under | null): Stroke[] | null {
   if (!strokes.length) for (const one of [...MADE_WHOLE]) if (one.startsWith(`${of}|`)) MADE_WHOLE.delete(one)
   const key = `${of}|${JSON.stringify(under?.stroke.points)}`
-  if (under?.what !== 'hand' || !under.part || !strokes.length || MADE_WHOLE.has(key) || strokes.some((stroke) => stroke.erase)) return null
+  if (!WHOLE_AT_FIRST || under?.what !== 'hand' || !under.part || !strokes.length || MADE_WHOLE.has(key) || strokes.some((stroke) => stroke.erase)) return null
   MADE_WHOLE.add(key)
   // Under the last one: that may still be being drawn.
   return [...strokes.slice(0, -1), { points: under.stroke.points, width: under.stroke.width }, strokes[strokes.length - 1]]
