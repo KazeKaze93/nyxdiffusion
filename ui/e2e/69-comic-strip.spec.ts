@@ -826,6 +826,42 @@ async function captioned(page: Page, text: string, font: string) {
   await page.getByRole('option', { name: font, exact: true }).click()
 }
 
+test('[LETTER-067] the page is built anew while its words are drawn: they are drawn again, and saved with it', async ({ page, request }) => {
+  await comic(page, 'Words kept')
+  // The server draws the words, then builds the page; the page hears of the building first.
+  const order: string[] = []
+  let drawn: () => void = () => undefined
+  let built: () => void = () => undefined
+  const [isDrawn, isBuilt] = [new Promise<void>((done) => (drawn = done)), new Promise<void>((done) => (built = done))]
+  let session = ''
+  await page.route('**/letter/render', async (route) => {
+    const answer = await route.fetch()
+    order.push('drawn')
+    session = (route.request().postDataJSON() as { session: string }).session
+    if (order.length === 1) {
+      drawn()
+      await isBuilt
+      await new Promise((done) => setTimeout(done, 200))
+    }
+    await route.fulfill({ response: answer })
+  })
+  await page.route('**/letter/page/compose', async (route) => {
+    await isDrawn
+    const answer = await route.fetch()
+    order.push('built')
+    await route.fulfill({ response: answer })
+    built()
+  })
+  // A picture put and words written right after it: both are sent together.
+  await put(page, 0)
+  await captioned(page, 'Still here', 'Bangers')
+  await expect.poll(() => order.join()).toMatch(/^drawn,built,drawn/)
+  await page.locator('header').getByRole('button', { name: 'Save page' }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  const picture = async (which: string) => (await (await request.get(`/nyxdiffusion/letter/image/${session}/${which}`)).body()).toString('base64')
+  expect((await picture('result')) === (await picture('original')), 'the page has its words on it').toBe(false)
+})
+
 test('[LETTER-037] a page opens, and is saved again, in the look it was made with', async ({ page, request }) => {
   const save = page.locator('header').getByRole('button', { name: 'Save page' })
   const drawn: { caption: string; settings: Record<string, unknown> }[] = []
