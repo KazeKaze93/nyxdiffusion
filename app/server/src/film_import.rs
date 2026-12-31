@@ -259,7 +259,9 @@ fn told_rate(fps: f64) -> String {
 
 /// ffmpeg's arguments that write the film at `given` to `out`, its first `most` seconds when given.
 pub fn arguments(given: &Path, seen: &Seen, most: Option<f64>, out: &Path) -> Vec<String> {
-    let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y", "-i"].map(String::from).to_vec();
+    let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-y"].map(String::from).to_vec();
+    args.extend(film::FROM_OUTSIDE.map(String::from));
+    args.push("-i".into());
     args.push(given.to_string_lossy().into_owned());
     args.extend(["-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn", "-map_metadata", "-1"].map(String::from));
     if let Some(most) = most {
@@ -324,7 +326,7 @@ fn memory_left() -> Option<u64> {
 /// ({"frames", "fps", "seconds", "sound"}), with the seconds of it that could be read where that is
 /// clearly less than it says it has. The error is said to the page.
 pub fn take_in(ffmpeg: &Path, given: &Path, out: &Path, most: Option<f64>, take: &Take) -> Result<(Pixels, Value, Option<f64>), String> {
-    let asked = film::finished(film::quiet(&mut Command::new(ffmpeg)).args(["-hide_banner", "-i"]).arg(given).stdin(Stdio::null())).map_err(|error| error.to_string())?;
+    let asked = film::finished(film::quiet(&mut Command::new(ffmpeg)).arg("-hide_banner").args(film::FROM_OUTSIDE).arg("-i").arg(given).stdin(Stdio::null())).map_err(|error| error.to_string())?;
     let seen = seen(&String::from_utf8_lossy(&asked.stderr)).ok_or(NOT_FILM)?;
     let long = seen.seconds.map(|seconds| most.map_or(seconds, |most| seconds.min(most)));
     let copied = seen.plain() && most.is_none();
@@ -558,6 +560,13 @@ mod tests {
         let words = folder.0.join("words.mp4");
         std::fs::write(&words, b"not a film at all").unwrap();
         assert_eq!(folder.take(&words, None).unwrap_err(), NOT_FILM);
+        // [SAFE-032] A list of other files, named as a film: what it named was opened.
+        folder.made("other.mp4", &["-f", "lavfi", "-i", "testsrc=s=64x64:r=10:d=1", "-c:v", "libopenh264"]);
+        for (name, list) in film::lists::lists_of("other.mp4") {
+            let list_of = folder.0.join(name);
+            std::fs::write(&list_of, list).unwrap();
+            assert_eq!(folder.take(&list_of, None).unwrap_err(), NOT_FILM, "{name}");
+        }
         // The second half of the file never came.
         let whole = folder.made("whole.mkv", &["-f", "lavfi", "-i", "testsrc=s=128x96:r=10:d=8", "-c:v", "libvpx-vp9", "-b:v", "1M", "-g", "10"]);
         let bytes = std::fs::read(&whole).unwrap();
