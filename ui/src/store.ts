@@ -573,7 +573,7 @@ export const hiddenInUse = (state: State): string => {
     shift: request.shift !== undefined,
     guidance: request.guidance !== undefined,
     prediction: !!request.prediction,
-    clipSkip: !!request.clipSkip,
+    clipSkip: !!request.clipSkip && !familyOf(state),
     sampling: Object.keys(request.sampling ?? {}).length > 0,
     early: state.early && !!options.early?.length,
     turbo: state.turbo,
@@ -793,6 +793,7 @@ export const sendable = (state: Pick<State, 'request' | 'options'>, request: She
   let sent: SheetRequest = rest
   if (family && sent.controls?.length && !canControl(family, state.options?.controls)) sent = { ...sent, controls: [] }
   if (family === 'other' && sent.sampling) sent = { ...sent, sampling: undefined } // none is offered with it
+  if (family && sent.clipSkip) sent = { ...sent, clipSkip: 0 } // only the encoders of SD 1.5, SD 2 and SDXL have one
   if (sent.regions) sent = { ...sent, regions: regionsToSend(sent.regions, family) }
   return sent
 }

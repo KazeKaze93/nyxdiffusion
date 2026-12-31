@@ -291,6 +291,9 @@ def depth_of(tensors):
     return last + 1
 
 
+# The least Clip skip that changes something, by the class of ComfyUI's text encoder.
+CLIP_SKIPS = {"SD1ClipModel": 1, "SDXLClipModel": 3, "SDXLRefinerClipModel": 3, "SD2ClipModel": 3}
+
 # The "family" of the picture models ComfyUI's core knows and no family above does (nyxdiffusion.others).
 OTHER = "other"
 OTHER_MARK = "nyxdiffusion_other"  # in the options of such a model, for what gets the model alone
@@ -4854,9 +4857,17 @@ class ComfyHost(Host):
 
     def _skipped(self, clip):
         """The text encoder reading its words from the layer the Clip skip says (ComfyUI's
-        CLIPSetLastLayer), on SD 1.5's encoder alone: SDXL and its line already read the layer
-        before the last, and the other families' encoders have no such layer to pick."""
-        if self._clip_skip < 1 or clip is None or type(getattr(clip, "cond_stage_model", None)).__name__ != "SD1ClipModel":
+        CLIPSetLastLayer). SDXL and its line and SD 2 already read the layer before the last: there
+        1 and 2 are the model's own, as in reForge. The other families' encoders have no such layer
+        to pick: it is left out, and the job says so."""
+        if self._clip_skip < 1 or clip is None:
+            return clip
+        least = CLIP_SKIPS.get(type(getattr(clip, "cond_stage_model", None)).__name__)
+        if least is None:
+            if self._unread is not None:
+                self._unread.append("This model has no Clip skip: it was left out.")
+            return clip
+        if self._clip_skip < least:
             return clip
         clip = clip.clone()
         clip.clip_layer(-self._clip_skip)
