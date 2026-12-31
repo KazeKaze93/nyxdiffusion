@@ -10,7 +10,7 @@ The routes keep the names of the code: a sheet is a batch, a card a style, a ref
 
 ```mermaid
 flowchart LR
-  page["The page, or a program<br/>on this computer"] --> check{"Host and Origin<br/>of this computer?"}
+  page["The page, or a program<br/>on this computer"] --> check{"Host, Origin and site<br/>of this computer?"}
   check -- "no" --> refused["403"]
   check -- "yes" --> server["Server (Rust)"]
   server -- "routes marked server" --> own["answered at once:<br/>library, models, recipes,<br/>settings, export"]
