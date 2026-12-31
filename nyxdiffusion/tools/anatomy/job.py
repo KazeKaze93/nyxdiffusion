@@ -19,7 +19,7 @@ The editor sends a plain description (a dict, as JSON):
       "guide":   {"kind": "depth", "weight": 0.6, "end": 0.6, "model": ""},
       "look":    {"outline": 0, "shading": 0.6, "surface": 0.5, "depth": 0.5, "lash": 0.3,
                   "color": null},
-      "levels":  {"drawn": 0.5, "erased": 0.6, "mended": 0.75, "split": 0.45, "copy": 0.35, "edge": 0.45,
+      "levels":  {"drawn": 0.5, "erased": 0.4, "mended": 0.75, "split": 0.45, "copy": 0.35, "edge": 0.45,
                   "eye": 0.5, "teeth": 0.45}
     }
 
@@ -65,8 +65,8 @@ from . import variants as V
 from .common import polygon_mask
 from .erase import erase
 
-# "erased" is over a fill, not over what was there: at 0.9 the model drew bushes and lamps of its own into it.
-LEVELS = {"drawn": 0.5, "erased": 0.6, "mended": 0.75, "split": 0.45, "copy": 0.35, "edge": 0.45,
+# "erased" is over a fill, not over what was there: at 0.6 the model drew fingers back into it, at 0.9 bushes and lamps.
+LEVELS = {"drawn": 0.5, "erased": 0.4, "mended": 0.75, "split": 0.45, "copy": 0.35, "edge": 0.45,
           "eye": 0.5, "teeth": 0.45}
 LOOK = {"outline": 0.0, "shading": 0.6, "surface": 0.5, "depth": 0.5, "lash": 0.3, "color": None}
 

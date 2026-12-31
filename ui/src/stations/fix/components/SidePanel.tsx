@@ -20,6 +20,7 @@ import { TOOLS } from '@/stations/fix/components/Bars'
 import { arranged } from '@/lib/layout'
 import { SpotHint, StandIn } from '@/components/SpotHint'
 import { useUnder } from '@/lib/places'
+import { KitOffer } from '@/components/KitInstall'
 import { PictureLoras } from '@/components/PictureLoras'
 import { RepairCheckpoint } from '@/components/RepairCheckpoint'
 import { setAnatomyCheckpoint, setAnatomyLoras, useAnatomyCheckpoint, useAnatomyLoras } from '@/stations/fix/checkpoint'
@@ -38,8 +39,14 @@ function PaintField() {
   const under = useStore((s) => s.under)
   const prompt = useStore((s) => s.prompts.prompt)
   const instead = useStore(standIn)
+  const lama = usePage((state) => state.options?.repaint?.take?.lama ?? '')
   if (marks.bones.length || marks.models.length || marks.donors.length)
-    return <p className="text-xs text-muted-foreground">{t('What you paint over makes room for what you placed: the background is painted there, and the bones, the 3D model or the copy go on top.')}</p>
+    return (
+      <>
+        <p className="text-xs text-muted-foreground">{t('What you paint over makes room for what you placed: the background is painted there, and the bones, the 3D model or the copy go on top.')}</p>
+        {!lama && marks.mask.length > 0 && <KitOffer id="erase" />}
+      </>
+    )
   return (
     <>
       <Field label={t('The painted area')}>
@@ -60,7 +67,7 @@ function PaintField() {
       ) : (
         <>
           <p className="text-xs text-muted-foreground">{t('What is there is taken away and the background is painted in its place. The prompt is not used: name what is behind it in Background below (a wall, the sky, a sleeve).')}</p>
-          <Button size="sm" variant="secondary" onClick={() => setLevels({ erased: 1 })}>{t('Large area: erase fully')}</Button>
+          {!lama && <KitOffer id="erase" />}
         </>
       )}
     </>
