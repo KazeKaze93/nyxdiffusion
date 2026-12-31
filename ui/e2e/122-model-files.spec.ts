@@ -195,6 +195,39 @@ test('[MODEL-078] several are ticked and deleted together; Escape clears them; t
   await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-model-file]'))).toBe(true)
 })
 
+test('[MODEL-255] Delete pressed while the folders are read after the deletion before is not lost, and a file is asked about once', async ({ page }) => {
+  await open(page)
+  await shelf(page)
+  await expect(tile(page, 'gone_a')).toBeVisible()
+  const sent: string[][] = []
+  page.on('request', (one) => one.url().endsWith('/models/delete') && sent.push((one.postDataJSON() as { files: string[] }).files))
+  let read: () => void = () => undefined
+  const slow = new Promise<void>((done) => (read = done))
+  await tile(page, 'gone_a').focus()
+  await page.keyboard.press('Delete')
+  await ask(page).getByRole('button', { name: 'Delete permanently' }).waitFor()
+  let asked = 0
+  await page.route('**/nyxdiffusion/models/rev', async (route) => {
+    asked += 1
+    await slow
+    await route.continue()
+  })
+  await ask(page).getByRole('button', { name: 'Delete permanently' }).click()
+  await expect(ask(page)).toHaveCount(0)
+  await expect.poll(() => asked).toBeGreaterThan(0)
+  await tile(page, 'gone_c').focus()
+  await page.keyboard.press('Delete')
+  await page.keyboard.press('Delete')
+  read()
+  await expect(ask(page)).toContainText('gone_c')
+  await ask(page).getByRole('button', { name: 'Delete permanently' }).click()
+  await expect(tile(page, 'gone_c')).toHaveCount(0)
+  await expect(tile(page, 'gone_b')).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(ask(page)).toHaveCount(0)
+  expect(sent.length, 'each asked first, then deleted').toBe(4)
+})
+
 test('[MODEL-079] a loaded model and a folder of another program are asked about first; what is held stays and is named', async ({ page }) => {
   const sent: { sure: boolean }[] = []
   await page.route('**/nyxdiffusion/models/delete', (route: Route) => {

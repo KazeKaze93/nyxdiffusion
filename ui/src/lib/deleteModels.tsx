@@ -51,6 +51,11 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
   const [asked, setAsked] = useState<Asked | null>(null)
   const [busy, setBusy] = useState(false)
   const working = useRef(false)
+  /** Delete pressed on others while the folders are read anew after the one before: their turn comes after it. */
+  const later = useRef<ModelEntry[]>([])
+  /** The list as it is when their turn comes, not as it was at the first press. */
+  const now = useRef(list)
+  useEffect(() => { now.current = list }, [list])
   const focus = useRef('')
   /** It was begun from a tile: a question in between has the keys by the time it is answered. */
   const fromTile = useRef(false)
@@ -63,13 +68,19 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
   }, [list])
 
   const go = async (entries: ModelEntry[], sure = false, forever = false) => {
-    if (working.current || !entries.length) return
+    if (!entries.length) return
+    if (working.current) {
+      if (!sure) later.current = [...later.current, ...entries.filter((entry) => !later.current.some((one) => one.file === entry.file))]
+      return
+    }
     working.current = true
+    let asking = false
     setBusy(true)
     if (!sure) fromTile.current = !!document.activeElement?.closest('[data-model-file]')
     try {
       const answer = await api.deleteModels(kind, entries, sure, forever)
       if (answer.ask) {
+        asking = true
         const { loaded = [], folders = [], forever: lost = [], bytes = 0 } = answer.ask
         setAsked({ entries, sure, loaded, folders, forever: lost, bytes })
         return
@@ -77,9 +88,10 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
       setAsked(null)
       const deleted = answer.deleted ?? []
       if (fromTile.current) {
-        const at = list.findIndex((entry) => entry.file === entries[0].file)
+        const shown = now.current
+        const at = shown.findIndex((entry) => entry.file === entries[0].file)
         const stays = (entry: ModelEntry) => !deleted.includes(entry.file)
-        focus.current = (list.slice(at + 1).find(stays) ?? list.slice(0, Math.max(0, at)).reverse().find(stays))?.file ?? ''
+        focus.current = (shown.slice(at + 1).find(stays) ?? shown.slice(0, Math.max(0, at)).reverse().find(stays))?.file ?? ''
       }
       onGone(deleted)
       await useStore.getState().lookForModels(true)
@@ -107,6 +119,11 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
     } finally {
       working.current = false
       setBusy(false)
+      const next = later.current
+      later.current = []
+      // A question has the keys to itself; one deleted meanwhile is not deleted again.
+      const there = new Set(useStore.getState().models[kind]?.map((entry) => entry.file))
+      if (!asking) void go(next.filter((entry) => there.has(entry.file)))
     }
   }
 
