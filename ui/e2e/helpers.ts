@@ -82,6 +82,12 @@ export async function keptCount(request: APIRequestContext, what: 'videos' | 'me
   return sheets.reduce((sum: number, sheet: { pictures: unknown[] }) => sum + sheet.pictures.length, 0) as number
 }
 
+/** The newest video's tile, once the page shows it: right after a job the first of the list is still the one before. */
+export async function newestFilm(page: Page, request: APIRequestContext) {
+  const { sheets } = await (await request.get('/nyxdiffusion/videos')).json()
+  return page.locator(`[data-film="${sheets[0].pictures[0].id}"]`)
+}
+
 /** What the page has asked to be made and has no answer to yet: such a job is not among the server's jobs. */
 const starting = new Set<Request>()
 const watched = new WeakSet<Page>()

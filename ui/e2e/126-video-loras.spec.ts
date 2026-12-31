@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { goTo, notice, open, settled } from './helpers'
+import { goTo, newestFilm, notice, open, settled } from './helpers'
 
 // The user's own LoRAs in the Video station: the shelf, the chips and the tags of Generate, over the prompt of the video.
 
@@ -84,7 +84,7 @@ test('[VIDEO-097] a LoRA is chosen as for pictures, sent, kept with the video an
   await settled(request)
   const { sheets } = await (await request.get('/nyxdiffusion/videos')).json()
   expect(sheets[0].pictures[0].params.loras_on).toEqual([{ name: 'paper boats', weight: -0.5, files: ['paper boats'] }])
-  await page.locator('[data-film]').first().click()
+  await (await newestFilm(page, request)).click()
   await expect(chosen(page).locator('dl')).toContainText('LoRApaper boats -0.50')
   if (process.env.NYXD_SHOT) await page.screenshot({ path: `${process.env.NYXD_SHOT}/film-chosen.png` })
 
