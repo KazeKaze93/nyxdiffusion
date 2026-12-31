@@ -301,6 +301,10 @@ pub fn clean(given: &Value, facts: &Value, has_card: &dyn Fn(&str, &str) -> bool
     if given.get("transparent") == Some(&Value::Bool(true)) && truthy(facts.get("transparent")) {
         request.insert("transparent".into(), Value::Bool(true));
     }
+    // The prompt as it is written: no caption is made of it (Ideogram 4).
+    if given.get("asWritten") == Some(&Value::Bool(true)) {
+        request.insert("asWritten".into(), Value::Bool(true));
+    }
     // A picture that tiles: its edges wrap round, or its left and right only for a 360°
     // panorama ("across"). The engine checks the checkpoint.
     if let Some(seamless) = given.get("seamless").filter(|seamless| **seamless == Value::Bool(true) || seamless.as_str() == Some("across")) {

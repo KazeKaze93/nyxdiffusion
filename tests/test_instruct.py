@@ -164,7 +164,7 @@ class InstructRouteTest(unittest.TestCase):
         self.done(works, works.answer_instruct({"id": picture["id"], "words": "x", "model": 7, "count": 1}))
         bare, picture = self.works(Asked(models=[]))
         self.assertEqual(bare.answer_instruct({"id": picture["id"], "words": "x"}),
-                         (400, {"error": "No edit model is on disk: put FLUX.2 Klein, FLUX.3 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}))
+                         (400, {"error": "No edit model is on disk: put FLUX.2 Klein, FLUX.3 Klein, Ideogram 4.6, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}))
         self.assertEqual(bare.answer_jobs()[1]["jobs"][-1]["kind"], "sheet")  # nothing was asked for
 
     def test_the_person_in_the_clothes_of_one_picture_and_the_pose_of_another(self):
@@ -454,7 +454,7 @@ class ComfyEditTest(unittest.TestCase):
         host.family = lambda name: host._in_parts().get(name)
         host._for_pass = lambda params: seen.__setitem__("pass", params) or seen.__setitem__("all", [])
         host._settings = lambda sampler, scheduler, steps, cfg: {"steps": steps, "cfg": cfg, "sampler": sampler, "scheduler": scheduler}
-        host._conditioning = lambda name, words, negative, steps: (seen.__setitem__("words", (name, words, negative, steps)) or "model", Vae(), "positive", "negative")
+        host._conditioning = lambda name, words, negative, steps, change: (seen.__setitem__("words", (name, words, negative, steps)) or "model", Vae(), "positive", "negative")
 
         def sample(model, positive, negative, latent, settings, seed, **rest):
             seen["sample"] = (model, positive, negative, tuple(latent["samples"].shape), settings, seed, rest)
@@ -828,7 +828,7 @@ class ComfyEditOnlyTest(unittest.TestCase):
         self.assertEqual(self.seen["sample"][3], {"samples": "start"})
 
     def test_a_drawing_edit_model_still_goes_its_own_way(self):
-        self.host._conditioning = lambda *rest: (_ for _ in ()).throw(RuntimeError("drawing way"))
+        self.host._conditioning = lambda *rest, **_: (_ for _ in ()).throw(RuntimeError("drawing way"))
         saved = sys.modules.get("node_helpers")
         sys.modules["node_helpers"] = types.ModuleType("node_helpers")
         self.addCleanup(lambda: sys.modules.pop("node_helpers", None) if saved is None else sys.modules.__setitem__("node_helpers", saved))

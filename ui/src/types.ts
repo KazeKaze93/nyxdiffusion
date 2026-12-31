@@ -88,6 +88,8 @@ export interface SheetRequest {
   prediction?: 'eps' | 'v' | 'vz'
   /** The pictures with a transparent background (LayerDiffuse, SDXL): only where options.transparent. */
   transparent?: boolean
+  /** The prompt goes to the model as it is, with no caption written of it (options.sampledAs.captioned). */
+  asWritten?: boolean
   /** A picture that tiles: its edges wrap round, or with 'across' its left and right only (a 360°
    * panorama). SD 1.5 and SDXL checkpoints. */
   seamless?: boolean | 'across'
@@ -691,7 +693,7 @@ export interface Options {
   /** The size of a picture for the checkpoints made for a smaller one than SDXL's. */
   usualSizes?: Record<string, { width: number; height: number }>
   /** The families whose shift a request can set, with the model's own, those with a guidance of their own, and whether a checkpoint's prediction can be set. */
-  sampledAs?: { shifts: Record<string, number>; prediction: boolean; guided?: string[] }
+  sampledAs?: { shifts: Record<string, number>; prediction: boolean; guided?: string[]; captioned?: string[] }
   /** A checkpoint's own settings from its note, under the host's name for it. */
   checkpointDefaults?: Record<string, CheckpointDefaults>
   /** The models only ComfyUI's core knows, by name, and the text encoder files there are. */
@@ -1067,6 +1069,8 @@ export interface Picture {
   /** `prompt` is the whole prompt the picture was made with, the cards' parts included. */
   params: Partial<SheetRequest> & {
     subseed?: Seed
+    /** The caption the text encoder wrote of the prompt, which the model read (Ideogram 4). */
+    caption?: string
     variation?: number
     /** A character sheet: the colours laid under its views, `#rrggbb`. */
     palette?: string[]
@@ -1666,7 +1670,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'mesh-pixal' | 'sound-stable' | 'song-minimax' | 'song-yue' | 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'ernie' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'control-flux1' | 'control-zimage' | 'control-qwen' | 'control-qwen21' | 'control-anima' | 'control-moss' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-scail' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-raw' | 'moss' | 'krea-look' | 'krea-pose'
+export type KitId = 'mesh-pixal' | 'sound-stable' | 'song-minimax' | 'song-yue' | 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'ernie' | 'ideogram' | 'ideogram46' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'control-flux1' | 'control-zimage' | 'control-qwen' | 'control-qwen21' | 'control-anima' | 'control-moss' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-scail' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-raw' | 'moss' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'

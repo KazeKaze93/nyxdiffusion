@@ -58,6 +58,8 @@ import math
 import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from . import ideogram
+
 NEGPIP_KEY = "nyxdiffusion_negpip"         # the tokens of the negative-weight tags, (1, n, C)
 STEPS_KEY = "nyxdiffusion_steps"            # (start, stop): shares of the steps, stop not included
 FULL_SIGMAS_KEY = "nyxdiffusion_full_sigmas"  # transformer_options: the whole schedule a part runs on
@@ -627,8 +629,9 @@ def encode(clip, text, steps, cutoff=None):
     """The conditioning of `text`: one entry per text of its schedule, marked with its share
     of the steps when there is more than one. cutoff: Cutoff's settings ("weight", "strong")
     when it is on; it works on CLIP models only."""
-    spans = ranges(text or "", steps)
     parts = None if "embedding:" in (text or "") else _clip_parts(clip)
+    # A prompt that is a JSON object (Ideogram 4, FLUX.2) goes in as it is: its brackets are not this syntax.
+    spans = [(text.strip(), 0.0, 1.0)] if parts is None and ideogram.is_caption(text) else ranges(text or "", steps)
     llm = _llm_kind(clip) if parts is None else None
     targets = [negative_targets(one) if parts is not None or llm == "zimage" else [] for one, _, _ in spans]
     if parts is not None or llm == "zimage":
@@ -639,7 +642,7 @@ def encode(clip, text, steps, cutoff=None):
     if parts is None:
         import nodes
 
-        encoded = [nodes.CLIPTextEncode().encode(clip, _plain(one))[0] for one in texts]
+        encoded = [nodes.CLIPTextEncode().encode(clip, one if ideogram.is_caption(one) else _plain(one))[0] for one in texts]
     elif len(set(texts)) == 1:
         # One text for every span (the same once NegPiP's tags are taken out of each).
         encoded = [_encode_a1111(clip, parts, texts[0])] * len(texts)

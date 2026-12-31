@@ -11,11 +11,11 @@ export const MAX_WORDS = 4000
 export const FLOOR = 10
 
 /** The model families that are diffusion transformers: no keeping apart, no LoRA for one part. */
-export const DIT = new Set(['anima', 'zimage', 'flux2klein', 'krea2', 'mossimage', 'flux1', 'flux1schnell', 'h3image', 'qwenimage', 'flux3klein', 'flux3kleinbase', 'chroma', 'ernie'])
-export const FAMILY_NAMES: Record<string, string> = { anima: t('Anima'), zimage: 'Z-Image', flux2klein: t('FLUX.2 Klein'), qwenimage21: 'Qwen-Image 2.1', mingimage: 'Ming-Image', krea2: 'Krea 2', mossimage: 'MOSS-Image', flux1: 'FLUX.1 dev', flux1schnell: 'FLUX.1 schnell', h3image: 'MiniMax H3 Image', qwenimage: 'Qwen-Image', flux3klein: 'FLUX.3 Klein', flux3kleinbase: 'FLUX.3 Klein Base', chroma: 'Chroma', ernie: 'ERNIE-Image' }
+export const DIT = new Set(['anima', 'zimage', 'flux2klein', 'krea2', 'mossimage', 'flux1', 'flux1schnell', 'h3image', 'qwenimage', 'flux3klein', 'flux3kleinbase', 'chroma', 'ernie', 'ideogram4', 'ideogram46'])
+export const FAMILY_NAMES: Record<string, string> = { anima: t('Anima'), zimage: 'Z-Image', flux2klein: t('FLUX.2 Klein'), qwenimage21: 'Qwen-Image 2.1', mingimage: 'Ming-Image', krea2: 'Krea 2', mossimage: 'MOSS-Image', flux1: 'FLUX.1 dev', flux1schnell: 'FLUX.1 schnell', h3image: 'MiniMax H3 Image', qwenimage: 'Qwen-Image', flux3klein: 'FLUX.3 Klein', flux3kleinbase: 'FLUX.3 Klein Base', chroma: 'Chroma', ernie: 'ERNIE-Image', ideogram4: 'Ideogram 4', ideogram46: 'Ideogram 4.6' }
 export const familyName = (family: string) => FAMILY_NAMES[family] ?? family
 /** Families whose pictures `Part strength` breaks: not used with them (comfy._joint_regional). */
-export const NO_STRENGTH = new Set(['anima'])
+export const NO_STRENGTH = new Set(['anima', 'ideogram4', 'ideogram46'])
 
 /** A part's colour, by its place (0 is part 1). */
 export const regionColor = (index: number, alpha = 1) => `hsl(var(--region-${(index % MOST_PARTS) + 1}) / ${alpha})`

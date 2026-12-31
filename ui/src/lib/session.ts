@@ -94,7 +94,7 @@ export const cardsOf = (kept: Record<string, unknown>): CardRef[] => {
 }
 
 /** The fields that are simply absent while they are off. */
-const EXTRAS = ['regions', 'loras', 'sampling', 'shift', 'guidance', 'prediction', 'switch', 'mix', 'transparent', 'seamless', 'merge'] as const
+const EXTRAS = ['regions', 'loras', 'sampling', 'shift', 'guidance', 'prediction', 'switch', 'mix', 'transparent', 'seamless', 'asWritten', 'merge'] as const
 
 /** A form without them. A start takes its settings from the last batch, and what a person has
  * since taken off must not come back with those. */
@@ -133,6 +133,7 @@ export function restored(kept: Record<string, unknown>, base: SheetRequest, here
   }
   for (const key of ['batch', 'clipSkip'] as const) if (Number.isInteger(kept[key]) && (kept[key] as number) >= 0) request[key] = kept[key] as number
   if (typeof kept.transparent === 'boolean') request.transparent = kept.transparent
+  if (kept.asWritten === true) request.asWritten = true
   if (typeof kept.seamless === 'boolean' || kept.seamless === 'across') request.seamless = kept.seamless
   if (typeof kept.vae === 'string') {
     if (!kept.vae || here.options.vaes?.includes(kept.vae)) request.vae = kept.vae

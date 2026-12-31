@@ -377,7 +377,7 @@ function useSampledAs() {
   const model = useStore((state) => state.request?.model || state.options?.model || '')
   const options = useStore((state) => state.options)
   const family = options?.modelDefaults?.[model]?.family ?? ''
-  return { family, own: options?.sampledAs?.shifts[family], guidance: options?.sampledAs?.guided?.includes(family) ? options.modelDefaults[model]?.guidance : undefined, prediction: !family && !!options?.sampledAs?.prediction }
+  return { family, own: options?.sampledAs?.shifts[family], captioned: !!options?.sampledAs?.captioned?.includes(family), guidance: options?.sampledAs?.guided?.includes(family) ? options.modelDefaults[model]?.guidance : undefined, prediction: !family && !!options?.sampledAs?.prediction }
 }
 
 /** The seed: random, or a number; the last picture's own is one press away. */
@@ -425,6 +425,25 @@ function GuidanceField() {
       {(id) => (
         <NumberStepper id={id} label={label} value={value ?? undefined} start={own} placeholder={String(own)} min={0} max={30} step={0.5}
           onClear={() => setRequest({ guidance: undefined })} onChange={(guidance) => setRequest({ guidance: Math.max(0.1, guidance) })} />
+      )}
+    </Labeled>
+  )
+}
+
+/** The prompt left as it is written, for a model whose text encoder writes a caption of it otherwise (Ideogram 4). */
+function AsWrittenField() {
+  const on = useStore((state) => !!state.request?.asWritten)
+  const setRequest = useStore((state) => state.setRequest)
+  const entry = useField('asWritten')
+  const { captioned } = useSampledAs()
+  if (!captioned) return null
+  const label = t('Prompt as written')
+  return (
+    <Labeled label={label} describe={{ name: label, value: on ? t('on') : t('off'), entry }}>
+      {(id) => (
+        <span className="flex min-h-[26px] items-center gap-2">
+          <Switch id={id} checked={on} onCheckedChange={(value) => setRequest({ asWritten: value || undefined })} />
+        </span>
       )}
     </Labeled>
   )
@@ -578,7 +597,7 @@ function PinField({ pin }: { pin: PinKey }) {
 const changedOf = (ids: string[], request: SheetRequest, usual: SheetRequest) =>
   ids.reduce((sum, id) => {
     if (id === 'sampling') return sum + Object.keys(request.sampling ?? {}).length
-    if (!['vae', 'shift', 'guidance', 'prediction', 'clipSkip', 'batch', 'transparent', 'seamless', 'sampler', 'scheduler', 'steps', 'cfg', 'width', 'height', 'count'].includes(id)) return sum
+    if (!['vae', 'shift', 'guidance', 'prediction', 'clipSkip', 'batch', 'transparent', 'seamless', 'asWritten', 'sampler', 'scheduler', 'steps', 'cfg', 'width', 'height', 'count'].includes(id)) return sum
     const [now, was] = [request[id as keyof SheetRequest], usual[id as keyof SheetRequest]]
     // Off, absent and "the model's own" are one and the same.
     return sum + ((now || '') === (was || '') || (id === 'batch' && (now ?? 1) === (was ?? 1)) ? 0 : 1)
@@ -638,6 +657,7 @@ export function RequestForm({ onClose }: { onClose: () => void }) {
     turbo: <TurboField />,
     transparent: <TransparentField />,
     seamless: <SeamlessField />,
+    asWritten: <AsWrittenField />,
     likeness: (
       <Labeled
         label={t('More like this: how different')}
@@ -760,6 +780,7 @@ const HIDDEN_NAMES = (): Record<string, string> => ({
   early: t('Show pictures at halfway'),
   turbo: t('Turbo (TensorRT)'),
   seamless: t('Seamless tile'),
+  asWritten: t('Prompt as written'),
   likeness: t('More like this: how different'),
 })
 

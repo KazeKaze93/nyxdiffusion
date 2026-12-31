@@ -153,7 +153,7 @@ export function ReferenceGrid() {
           {family
             ? family === 'krea2'
               ? t('Krea 2 follows a reference image by a small model of its own. Download one below.')
-              : t('This model cannot follow reference images. SDXL, SD 1.5, Anima, FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1 and Krea 2 can. They can be kept here for those.')
+              : t('This model cannot follow reference images. SDXL, SD 1.5, Anima, FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1, Ideogram 4.6 and Krea 2 can. They can be kept here for those.')
             : t('This engine cannot follow reference images: it has no ControlNet. They can be kept, but not used.')}</p>
       )}
       {family === 'krea2' && <div className="mb-3 flex flex-col gap-2"><KitOffer id="krea-look" /><KitOffer id="krea-pose" /></div>}
@@ -319,7 +319,7 @@ export function ChosenReferences() {
                 {pick.kind === 'pose' && poseGuides
                   ? t('The pose of the body is followed, with the usual settings. To choose the preprocessor, the model or the steps, add a ControlNet of kind Pose instead.')
                   : WORDS[pick.kind].hint}
-                {pick.kind === 'character' && way && !ways.some((entry) => entry.kind === 'face') && ` ${t('To follow the face alone, use a FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1 or Krea 2 model.')}`}
+                {pick.kind === 'character' && way && !ways.some((entry) => entry.kind === 'face') && ` ${t('To follow the face alone, use a FLUX.2 Klein, FLUX.3 Klein, Qwen-Image 2.1, Ideogram 4.6 or Krea 2 model.')}`}
                 {!!pick.start && ` ${t('Followed from {0}% of the steps on: the frame is laid out without it.', Math.round(pick.start * 100))}`}
                 {pick.turn && ` ${t('Takes turns: each picture of the batch follows one such reference.')}`}
                 {klein && (pick.kind === 'character' || pick.kind === 'face') && ` ${t('Dark skin of a drawn character can come out lighter: name its color in the prompt.')}`}

@@ -516,6 +516,9 @@ class Works(object):
         # A transparent background (LayerDiffuse, SDXL), where the host has its files.
         if given.get("transparent") is True and self.host.transparent():
             request["transparent"] = True
+        # The prompt as it is written: no caption is made of it (Ideogram 4).
+        if given.get("asWritten") is True:
+            request["asWritten"] = True
         # A picture that tiles: its edges wrap round, or its left and right only for a 360°
         # panorama ("across"). The engine checks the checkpoint.
         if given.get("seamless") is True or given.get("seamless") == "across":
@@ -4982,7 +4985,7 @@ class Works(object):
         models = self.host.edit_models()
         known = models + [one for one in self.host.relight_models() if one not in models]
         if not known:
-            return 400, {"error": "No edit model is on disk: put FLUX.2 Klein, FLUX.3 Klein, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}
+            return 400, {"error": "No edit model is on disk: put FLUX.2 Klein, FLUX.3 Klein, Ideogram 4.6, Qwen-Image-Edit or FLUX.1 Kontext into the folder of diffusion models."}
         model = body.get("model") if isinstance(body.get("model"), str) and body.get("model") else known[0]
         if model not in known:
             return 400, {"error": "That edit model is not on disk: pick another."}

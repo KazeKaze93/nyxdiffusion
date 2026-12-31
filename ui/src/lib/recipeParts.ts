@@ -8,7 +8,7 @@ const KEYS: Record<RecipePart, (keyof SheetRequest)[]> = {
   prompt: ['prompt', 'negative', 'loras', 'regions'],
   styles: ['cards'],
   model: ['model', 'prediction', 'shift', 'guidance', 'mix', 'switch', 'clipSkip', 'vae'],
-  settings: ['width', 'height', 'steps', 'cfg', 'count', 'sampler', 'scheduler', 'sampling', 'controls', 'refs', 'transparent', 'seamless'],
+  settings: ['width', 'height', 'steps', 'cfg', 'count', 'sampler', 'scheduler', 'sampling', 'controls', 'refs', 'transparent', 'seamless', 'asWritten'],
   seed: ['seed'],
   finish: [],
   axes: [],

@@ -159,7 +159,7 @@ test('the request form: the usual fields in order, one hidden keeps its value an
   await strip.click()
   const form = page.getByRole('region', { name: 'Generation settings' })
   const fields = form.locator('[data-field]')
-  const usual = ['model', 'vae', 'width', 'height', 'count', 'batch', 'transparent', 'seamless', 'steps', 'cfg', 'guidance', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'early', 'turbo']
+  const usual = ['model', 'vae', 'asWritten', 'width', 'height', 'count', 'batch', 'transparent', 'seamless', 'steps', 'cfg', 'guidance', 'sampler', 'scheduler', 'seed', 'shift', 'prediction', 'clipSkip', 'likeness', 'sampling', 'early', 'turbo']
   expect(await fields.evaluateAll((all) => all.map((one) => one.getAttribute('data-field')))).toEqual(usual)
   await form.locator('[data-field="seamless"]').getByRole('radio', { name: 'Tile', exact: true }).click()
   await strip.click()

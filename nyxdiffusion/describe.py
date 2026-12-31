@@ -51,6 +51,9 @@ FIELDS = {
     "guidance": ("How closely FLUX.1 dev and Krea dev follow the prompt: the guidance they were distilled with, FluxGuidance in ComfyUI. Empty uses the model's own.",
                  "Leave CFG at 1 and change this instead: 2 to 3 for photos and softer light, 3.5 is usual, higher follows the words more closely and looks harder. "
                  "FLUX.1 schnell has none."),
+    "asWritten": ("Off, the text encoder of Ideogram 4 first writes your prompt out as the detailed caption the model was trained on. On, the model gets your words as they are.",
+                  "Leave it off for prompts in plain words or tags: the model draws a grey \"Image blocked\" picture for many short ones. The caption is kept with the picture. "
+                  "A prompt that is a JSON caption already is never changed."),
     "prediction": ("What the checkpoint was trained to predict, when its file does not say.",
                    "Leave it to the file. A v-pred checkpoint whose file does not say so draws grey or burnt pictures: set v-pred, "
                    "with zero terminal SNR if its page asks for it. Set on an ordinary checkpoint, it ruins the picture."),
@@ -147,7 +150,7 @@ SAMPLING = {
     "nag": ("Normalized attention guidance: the negative prompt works inside the attention, also at CFG 1.",
             "For models run at CFG 1 (FLUX.2 Klein), where the negative otherwise does nothing; costs a pass of the negative at each step. FLUX.2 Klein on ComfyUI only."),
     "slg": ("Skip-layer guidance: steers away from a pass with a few middle blocks skipped, in the early steps.",
-            "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Chroma, ERNIE-Image, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces."),
+            "Another kind of guidance, not an anatomy fix: crisper on Anima, flatter anime on Z-Image. Slower in those steps. Anima, Z-Image, FLUX.1 dev, FLUX.2 Klein, Chroma, ERNIE-Image, Ideogram 4, Krea 2 and MOSS-Image only. MOSS-Image has a gentler one of its own on its negative, which this replaces."),
     "deepcache": ("Between two whole passes of the model only its outer blocks are worked out; the deeper part is taken from the last whole pass. "
                   "The first three steps and the last two are whole.",
                   "About a third faster with a full pass every 2nd step, faster every 3rd. Character and style "

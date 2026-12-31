@@ -40,7 +40,7 @@ MAX_CARDS = 200
 NUMBERS = ("width", "height", "steps", "cfg", "seed", "count", "shift", "guidance")
 NAMES = ("sampler", "scheduler", "model", "prediction")
 # How pictures are made besides, kept only when it is set: a recipe without them is made the plain way.
-SET = ("clipSkip", "vae", "transparent", "seamless")
+SET = ("clipSkip", "vae", "transparent", "seamless", "asWritten")
 # The rest of a request, kept as the request had it: regions of the frame, the sampling options,
 # a checkpoint mixed in, a second checkpoint for the last steps, guides and reference pictures.
 # What they mean to this host is judged when the recipe is used (Works.clean). Guides and
@@ -155,6 +155,8 @@ def clean(given):
         kept["transparent"] = True
     if request.get("seamless") is True or request.get("seamless") == "across":
         kept["seamless"] = request["seamless"]
+    if request.get("asWritten") is True:
+        kept["asWritten"] = True
     cards = []
     for card in request.get("cards") if isinstance(request.get("cards"), list) else []:
         if isinstance(card, dict) and isinstance(card.get("name"), str) and card["name"]:

@@ -27,6 +27,7 @@ export const names = (): Record<string, [string, string]> => ({
   early: [t('Show pictures at halfway'), t('Only where the engine can')],
   turbo: [t('Turbo (TensorRT)'), t('Only where the engine has it')],
   transparent: [t('Transparent background'), t('Only where LayerDiffuse is on disk')],
+  asWritten: [t('Prompt as written'), t('Ideogram 4')],
   seamless: [t('Seamless tile'), t('Textures and patterns; SD 1.5 and SDXL checkpoints')],
   likeness: [t('More like this: how different'), ''],
   sampling: [t('Sampling options'), t('FreeU, PAG, DeepCache and the rest')],
