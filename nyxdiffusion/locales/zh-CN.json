@@ -7394,6 +7394,7 @@
   "Variation seed": "变异种子",
   "variation seed {0}, strength {1}": "变异种子 {0}，强度 {1}",
   "Variation strength (empty: none)": "变异强度（留空：无）",
-  "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} 在提示词中出现多次：其权重相加。"
+  "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} 在提示词中出现多次：其权重相加。",
+  "Log in to the WebUI first.": "请先登录 WebUI。"
  }
 }

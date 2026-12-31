@@ -7394,6 +7394,7 @@
   "Variation seed": "Сид вариации",
   "variation seed {0}, strength {1}": "сид вариации {0}, сила {1}",
   "Variation strength (empty: none)": "Сила вариации (пусто: нет)",
-  "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} указана в промпте несколько раз: её веса складываются."
+  "The LoRA {0} is in the prompt more than once: its weights add up.": "LoRA {0} указана в промпте несколько раз: её веса складываются.",
+  "Log in to the WebUI first.": "Сначала войдите в WebUI."
  }
 }
