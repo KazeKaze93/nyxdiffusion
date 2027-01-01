@@ -357,5 +357,32 @@ class EdgeTest(Colours):
         self.assertIs(brought.filled(plain, Image.new("L", plain.size, 255)), plain)
 
 
+class GrainTest(Colours):
+    def build(self):
+        library = Library(self.engine_folder)
+        sky = np.linspace(90, 130, 256)[None, :, None].repeat(192, axis=0).repeat(3, axis=2)
+        self.own = library.add(Image.fromarray(sky.round().astype(np.uint8)), {"prompt": "sky", "seed": 3}, "%032x" % 1)["id"]
+        library.mark(self.own, {"picked": True})
+        library.close()
+
+    def test_adjust_in_turn_with_another_tool_lays_another_grain(self):
+        """[COLOUR-007] Each Adjust after another tool laid the same grain on the last: it grew in a straight line."""
+        self.begin()
+        brighter = {"v": 1, "steps": [{"op": "levels", "on": True, "channels": {"all": {"black": 0, "gamma": 1.03, "white": 255, "out_black": 0, "out_white": 255}}}], "parts": []}
+        source, noise = self.own, []
+        for _ in range(5):
+            answer = self.ask("/adjust/keep", {"id": self.own, "source": source, "stack": brighter})
+            image = np.asarray(self.kept(answer), dtype=np.float64)[..., 0]
+            # The sky goes from left to right alone: what differs down a column is grain.
+            noise.append(float((image - image.mean(axis=0)).std()))
+            # Made again from the same version it is the same picture.
+            again = self.ask("/adjust/keep", {"id": self.own, "source": source, "stack": brighter})
+            self.assertEqual(apart(self.kept(again), image[..., None].repeat(3, axis=2)).max(), 0)
+            answer = self.ask("/frame/keep", {"id": self.own, "source": answer[1]["picture"]["id"], "frame": {"flip_y": True}})
+            answer = self.ask("/frame/keep", {"id": self.own, "source": answer[1]["picture"]["id"], "frame": {"flip_y": True}})
+            source = answer[1]["picture"]["id"]
+        self.assertLess(noise[-1], noise[0] * 3, noise)
+
+
 if __name__ == "__main__":
     unittest.main()

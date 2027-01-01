@@ -5488,7 +5488,7 @@ class Works(object):
             image = adjust.cleaned(image, {"v": 1, "steps": cleaning, "parts": []})
         if max(full) > long_side:
             image.thumbnail((long_side, long_side), Image.LANCZOS)
-        found = (image, full, record["params"].get("seed"))
+        found = (image, full, adjust.grain_seed(record))
         with self._copies_lock:
             self._copies[key] = found
             while len(self._copies) > COPIES:
@@ -5562,7 +5562,7 @@ class Works(object):
         with Image.open(path) as found:
             text = found.info.get("parameters") if isinstance(found.info.get("parameters"), str) else ""
             image = found.convert("RGB")
-        made = adjust.render(adjust.cleaned(image, stack), stack, version["params"].get("seed"))
+        made = adjust.render(adjust.cleaned(image, stack), stack, adjust.grain_seed(version))
         graded = {"from": source, "stack": stack}
         if look:
             graded["look"] = look  # the look's name, for the list of versions

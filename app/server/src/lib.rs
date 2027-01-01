@@ -3965,13 +3965,22 @@ fn copy_of(library: &library::Library, copies: &Copies, luts: &luts::Luts, sourc
         alpha = alpha.and_then(|alpha| export::resized(&image, Some(&alpha), small.width, small.height).1);
         image = small;
     }
-    let copied = Arc::new(Copied { rgb: image, alpha, full, seed: record.get("params").and_then(|params| params.get("seed")).cloned() });
+    let copied = Arc::new(Copied { rgb: image, alpha, full, seed: Some(json!(grain_seed(&record))) });
     let mut held = copies.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     held.push((key, copied.clone()));
     while held.len() > COPIES {
         held.remove(0);
     }
     Ok(Some(copied))
+}
+
+/// `adjust.grain_seed`: the seed of the grain Adjust lays on this version: the picture's own, and on a
+/// version made from it one that goes by that version too. With the same seed each time, Adjust, another
+/// tool and Adjust again would lay the same grain on itself, and it would grow as it is.
+fn grain_seed(version: &serde_json::Map<String, Value>) -> u64 {
+    let seed = version.get("params").and_then(|params| params.get("seed")).and_then(Value::as_u64).unwrap_or(0);
+    let made = version.get("kind").and_then(Value::as_str) == Some("final");
+    seed ^ if made { u64::from(crc32fast::hash(importing::text_or_empty(version.get("id")).as_bytes())) } else { 0 }
 }
 
 /// `adjust_source`: what a version is adjusted from: the version it was graded from, with that
@@ -4036,10 +4045,10 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     let Ok(data) = std::fs::read(library::picture_file(library.folder(), source, false)) else { return Ok(Ok(None)) };
     let Some(opened) = pictures::open(&data) else { return Ok(Ok(None)) };
     let text = opened.texts.get("parameters").unwrap_or("").to_string();
-    let seed = version.get("params").and_then(|params| params.get("seed"));
+    let seed = json!(grain_seed(&version));
     let source_picture = clear::filled(&opened.rgb, opened.alpha.as_deref());
     let depth = if grade::needs_depth(stack) { depth_map(library.folder(), source) } else { None };
-    let made = match grade::render(&grade::cleaned(&source_picture, stack, luts), stack, seed, None, luts, depth, Some(run)) {
+    let made = match grade::render(&grade::cleaned(&source_picture, stack, luts), stack, Some(&seed), None, luts, depth, Some(run)) {
         Ok(made) => made,
         Err(grade::Refused(why)) if !grade::added_on(stack).is_empty() => return Ok(Err(why)),
         Err(_) => return Ok(Ok(None)),
