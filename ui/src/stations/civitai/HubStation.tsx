@@ -7,7 +7,8 @@ import { Select, SwitchField } from '@/components/ui/controls'
 import { FilterChip } from '@/components/ui/filter'
 import { MoreOnScroll } from '@/components/ui/more'
 import { SearchField } from '@/components/ui/search'
-import { FOLDER_WORDS, shortCount, shortSize, storedFilters } from '@/lib/civitai'
+import { FOLDER_WORDS, shortCount, shortSize } from '@/lib/civitai'
+import { useAdult } from '@/lib/adult'
 import { advised, baseName, forgetAbout, forgetRefusals, heavy, held, needed, precision, readAbout, sorted, type FileGroup, type Held } from '@/lib/hub'
 import { UNFIT_WORDS, familyBy, partWords, unfit, unfitWhy } from '@/lib/runs'
 import { storedLanguage, t } from '@/lib/i18n'
@@ -122,7 +123,7 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
   const [madeFrom, setMadeFrom] = useWork('hub:madeFrom', '', '') // the model it was made from
   const [license, setLicense] = useWork('hub:license', '', '')
   const filters = useHubFilters()
-  const [adult] = useState(() => storedFilters()?.adult !== false)
+  const adult = useAdult()
   const [items, setItems] = useWork<HubItem[]>('hub:items', '', [])
   const [next, setNext] = useWork<string | null>('hub:next', '', null)
   const [searching, setSearching] = useState(false)

@@ -2943,6 +2943,7 @@
   "The picture to start on is not in the library any more.": "作为开头的图片已不在库中。",
   "The picture to end on is not in the library any more.": "作为结尾的图片已不在库中。",
   "A picture of it on {0}": "{0} 上的模型图片",
+  "adult models too": "包括成人模型",
   "The graphics card ran out of memory. Try a smaller resolution or a shorter video.": "显卡显存不足。请选择较低的分辨率或较短的视频。",
   "Not enough RAM to load the model. Close other programs, then try again.": "内存不足，无法加载模型。请关闭其他程序，然后重试。",
   "This video needs about {0} GB of memory from Windows, the page file included, and {1} GB are left. Close other programs or enlarge the page file, then try again.": "此视频大约需要 {0} GB 的 Windows 内存（包括页面文件），目前只剩 {1} GB。请关闭其他程序或增大页面文件，然后重试。",

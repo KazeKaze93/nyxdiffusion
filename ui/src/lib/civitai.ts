@@ -111,11 +111,11 @@ export interface Filters {
   hideInstalled: boolean
 }
 
-/** What the station's filters start from: the loaded checkpoint's line chooses the bases. */
-export function defaultFilters(line: string, base: string): Filters {
+/** What the station's filters start from: the loaded checkpoint's line chooses the bases; `adult`: see adult.ts. */
+export function defaultFilters(line: string, base: string, adult: boolean): Filters {
   // A family nobody has named: all of the architecture, for which of them fits is not known.
   const bases = line === 'NoobAI' || line === 'Illustrious' ? ['Illustrious', 'NoobAI'] : line === 'Pony' ? ['Pony'] : line === 'SDXL' ? ['SDXL 1.0'] : !line && base === 'SDXL' ? [...BASES] : base && base !== 'SDXL' ? fitting(base, KNOWN.bases).slice(0, 10) : []
-  return { types: ['LORA', 'LoCon', 'DoRA'], bases, format: '', sort: 'Highest Rated', period: 'AllTime', adult: true, author: '', tag: '', hideInstalled: false }
+  return { types: ['LORA', 'LoCon', 'DoRA'], bases, format: '', sort: 'Highest Rated', period: 'AllTime', adult, author: '', tag: '', hideInstalled: false }
 }
 
 const FILTERS_KEY = 'nyxdiffusion.civitai'

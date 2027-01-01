@@ -77,3 +77,58 @@ test('[PRIVACY-004] a picture on a site of its own is a link, those of the Catal
   // Through a proxy of the environment the server fetches it instead.
   if (sent.status() === 302) expect(sent.headers()['referrer-policy']).toBe('no-referrer')
 })
+
+test('[PRIVACY-005] in a new library adult models and previews are off until they are switched on', async ({ page }) => {
+  const { asked } = await catalog(page)
+  await expect(tile(page)).toContainText('Adult preview hidden')
+  expect(asked.map((one) => one.get('nsfw'))).not.toContain('true')
+  await expect(more(page)).not.toHaveAccessibleName(/adult/)
+  await page.getByRole('tab', { name: 'Hugging Face' }).click()
+  await expect(page.getByRole('option', { name: 'grown', exact: true })).toContainText('Adult preview hidden')
+  await page.getByRole('tab', { name: 'Civitai' }).click()
+
+  const on = page.getByRole('switch', { name: 'Adult models' })
+  await more(page).click()
+  await expect(on).not.toBeChecked()
+  await on.click()
+  await page.keyboard.press('Escape')
+  await expect.poll(() => asked[asked.length - 1].get('nsfw')).toBe('true')
+  await expect(more(page)).toHaveAccessibleName('More: adult models too')
+  await expect(tile(page).locator('img[src]')).toBeVisible()
+
+  // Chosen once, it stays; cleared, it is as it began.
+  await page.reload()
+  await expect(more(page)).toHaveAccessibleName('More: adult models too')
+  await page.getByRole('tab', { name: 'Hugging Face' }).click()
+  await expect(page.getByRole('option', { name: 'grown', exact: true }).locator('img[src]')).toBeVisible()
+  await page.getByRole('tab', { name: 'Civitai' }).click()
+  await page.getByRole('button', { name: 'Clear the filter More' }).click()
+  await expect(tile(page)).toContainText('Adult preview hidden')
+})
+
+test('[PRIVACY-005] who had the program before keeps what they see, in another library too', async ({ page }) => {
+  const { asked } = await catalog(page, '')
+  await expect(tile(page).locator('img[src]')).toBeVisible()
+  await expect.poll(() => asked[asked.length - 1].get('nsfw')).toBe('true')
+  await expect(more(page)).not.toHaveAccessibleName(/adult/)
+  // A new library opened in place of the old one.
+  await page.unroute('**/nyxdiffusion/page-settings')
+  await page.reload()
+  await expect(tile(page).locator('img[src]')).toBeVisible()
+  await more(page).click()
+  await page.getByRole('switch', { name: 'Adult models' }).click()
+  await page.keyboard.press('Escape')
+  await expect(more(page)).toHaveAccessibleName('More: nothing adult')
+  await page.reload()
+  await expect(tile(page)).toContainText('Adult preview hidden')
+})
+
+test('[PRIVACY-005] filters kept by an older version hold, and a server that says nothing is asked again', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('begun')) localStorage.setItem('nyxdiffusion.civitai', JSON.stringify({ types: ['LORA'], bases: [], sort: 'Newest', period: 'AllTime' }))
+    sessionStorage.setItem('begun', '1')
+  })
+  await catalog(page, null)
+  await expect(tile(page).locator('img[src]')).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('nyxdiffusion.adultAtFirst'))).toBeNull()
+})

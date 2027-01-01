@@ -104,8 +104,9 @@ const python = process.env.NYXD_PYTHON || 'python'
 // The same key for both, as the app gives them: the engine answers only the server.
 // NYXD_BIN: what the tests delete goes into a folder of theirs, not into the Recycle Bin of this computer.
 const env = { ...process.env, NYXD_BIN: join(run, 'bin'), NYXD_WORKER_KEY: randomBytes(32).toString('hex'), NYXD_SERVER: `http://127.0.0.1:${port}` }
-const engine = spawn(python, ['-B', '-m', 'nyxdiffusion', enginePort, join(run, 'data'), join(run, 'styles'), models], { cwd: repo, stdio: 'inherit', env })
+// The server first, as in the app: it marks a library that begins (page_settings.rs) before the engine makes one.
 const server = spawn(serve, ['--port', port, '--worker', enginePort, '--data', join(run, 'data'), '--code', repo, '--styles', join(run, 'styles')], { stdio: 'inherit', env })
+const engine = spawn(python, ['-B', '-m', 'nyxdiffusion', enginePort, join(run, 'data'), join(run, 'styles'), models], { cwd: repo, stdio: 'inherit', env })
 const stop = (code) => {
   engine.kill()
   server.kill()

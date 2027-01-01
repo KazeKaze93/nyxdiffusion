@@ -417,7 +417,7 @@ How the page is laid out (`app/server/src/setups.rs`, held to `nyxdiffusion/setu
 
 | Route | Body | What it does |
 |---|---|---|
-| `GET /page-settings` *server* |  | What the page keeps in its browser (theme, scale, session), kept as `page.json` of the data folder too; `rev` says which copy is newer |
+| `GET /page-settings` *server* |  | What the page keeps in its browser (theme, scale, session), kept as `page.json` of the data folder too; `rev` says which copy is newer, `begun` the version the library was begun with (`begun.json`; empty for one older than 0.2.1) |
 | `POST /page-settings` *server* | `changes` (its keys, 6 MB at most) | Write them |
 | `GET /setup` *server* | | `setup`: the one in use, or null |
 | `POST /setup` *server* | `setup` (null: the usual layout) | Use it; kept as `setup.json` of the data folder |

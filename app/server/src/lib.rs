@@ -310,6 +310,7 @@ impl Shared {
 /// Every route of the server, with the worker behind the ones it does not have.
 pub fn router(config: Config, worker: Worker) -> Router {
     let client = Client::builder(TokioExecutor::new()).build_http();
+    page_settings::mark_begun(&config.data);
     let library = Arc::new(library::Library::new(config.data.clone()));
     let setups = Arc::new(setups::Setups::new(config.data.clone()));
     let page_settings = Arc::new(page_settings::PageSettings::new(config.data.clone()));

@@ -3,8 +3,12 @@
 //! own base lies in a profile of Windows' that can be lost or fall apart without the program
 //! knowing; a page that finds its own copy missing or older takes this one
 //! (ui/src/lib/pageSettings.ts). `rev` grows with each write and says which copy is newer.
+//!
+//! begun.json beside it: the version a library was begun with. One without it is older than 0.2.1,
+//! and its user keeps what they see: a default that changed since holds for new libraries alone
+//! (ui/src/lib/adult.ts).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde_json::{json, Map, Value};
@@ -16,6 +20,19 @@ pub const FILE: &str = "page.json";
 /// Only the page's own keys, and no more than a browser would hold.
 const PREFIX: &str = "nyxdiffusion.";
 pub const LARGEST: usize = 6 * 1024 * 1024;
+
+const BEGUN: &str = "begun.json";
+/// What a library that was in use has, one of them at least.
+const IN_USE: [&str; 4] = ["library.db", "index.json", FILE, crate::settings::FILE];
+
+/// Marks a library that begins now. Called at the server's start, before the engine makes the database.
+pub fn mark_begun(data: &Path) {
+    if IN_USE.iter().chain([&BEGUN]).any(|name| data.join(name).exists()) {
+        return;
+    }
+    // A folder that cannot be written to says so at the first thing that is kept in it.
+    let _ = py::write_whole(&data.join(BEGUN), &py::dumps(&json!({"version": env!("CARGO_PKG_VERSION")})));
+}
 
 pub struct PageSettings {
     path: PathBuf,
@@ -45,10 +62,17 @@ impl PageSettings {
         Ok((0, Map::new()))
     }
 
+    /// "" for a library begun before there was a mark.
+    fn begun(&self) -> String {
+        let file = self.path.with_file_name(BEGUN);
+        let version = std::fs::read(&file).ok().and_then(|raw| serde_json::from_slice::<Value>(&raw).ok()).and_then(|mark| Some(mark["version"].as_str()?.to_string()));
+        version.unwrap_or_else(|| if file.exists() { "unknown".into() } else { String::new() })
+    }
+
     pub fn answer(&self) -> (u16, Value) {
         let _inside = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match self.read() {
-            Ok((rev, values)) => (200, json!({"rev": rev, "values": values})),
+            Ok((rev, values)) => (200, json!({"rev": rev, "values": values, "begun": self.begun()})),
             Err(_) => (500, json!({"error": "The page's settings could not be read."})),
         }
     }
@@ -98,11 +122,11 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("nyxd-page-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let settings = PageSettings::new(folder.clone());
-        assert_eq!(settings.answer().1, json!({"rev": 0, "values": {}}));
+        assert_eq!(settings.answer().1, json!({"rev": 0, "values": {}, "begun": ""}));
         assert_eq!(change(&settings, json!({"rev": 0, "changes": {"nyxdiffusion.splash": "ring", "nyxdiffusion.session": "{\"prompt\":\"море\\nволна\"}"}})).1, json!({"rev": 1}));
         assert_eq!(change(&settings, json!({"rev": 1, "changes": {"nyxdiffusion.session": null}})).1, json!({"rev": 2}));
         // Read by another start.
-        assert_eq!(PageSettings::new(folder.clone()).answer().1, json!({"rev": 2, "values": {"nyxdiffusion.splash": "ring"}}));
+        assert_eq!(PageSettings::new(folder.clone()).answer().1, json!({"rev": 2, "values": {"nyxdiffusion.splash": "ring"}, "begun": ""}));
         for wrong in [json!({}), json!({"changes": {"other": "x"}}), json!({"changes": {"nyxdiffusion.a": 1}})] {
             assert_eq!(change(&settings, wrong).0, 400);
         }
@@ -111,6 +135,34 @@ mod tests {
         assert!(folder.join("page.json.damaged").is_file());
         // The page still knows of 2: the next is above it.
         assert_eq!(change(&settings, json!({"rev": 2, "changes": {"nyxdiffusion.splash": "path"}})).1, json!({"rev": 3}));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// [PRIVACY-005] Adult models were on from the start. They begin switched off in a new library alone.
+    #[test]
+    fn a_library_that_begins_is_told_from_one_in_use() {
+        let folder = std::env::temp_dir().join(format!("nyxd-begun-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        for name in IN_USE {
+            let data = folder.join(name.replace('.', "-"));
+            std::fs::create_dir_all(&data).unwrap();
+            std::fs::write(data.join(name), "{}").unwrap();
+            mark_begun(&data);
+            assert!(!data.join(BEGUN).exists(), "{name}");
+        }
+        // One with styles put in by hand and nothing made yet is new; it stays so once it is in use.
+        let data = folder.join("new");
+        std::fs::create_dir_all(data.join("styles")).unwrap();
+        mark_begun(&data);
+        std::fs::write(data.join("library.db"), "").unwrap();
+        mark_begun(&data);
+        let settings = PageSettings::new(data.clone());
+        assert_eq!(settings.answer().1["begun"], env!("CARGO_PKG_VERSION"));
+        std::fs::write(data.join(BEGUN), "{").unwrap();
+        assert_eq!(settings.answer().1["begun"], "unknown");
+        // A folder that is not there yet.
+        mark_begun(&folder.join("a").join("b"));
+        assert_eq!(PageSettings::new(folder.join("a").join("b")).answer().1["begun"], env!("CARGO_PKG_VERSION"));
         let _ = std::fs::remove_dir_all(&folder);
     }
 }
