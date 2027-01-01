@@ -3057,11 +3057,17 @@ ${one.name}`, one])) } }))
         values = { steps, cfg, sampler, scheduler, width, height }
         source = t('The usual settings')
       }
-      // A checkpoint made for smaller pictures takes its size, and gives SDXL's back.
-      const small = options.usualSizes?.[next]
-      if (!family && (small || options.usualSizes?.[was])) {
-        const { width, height } = small ?? options.defaults
-        if (width !== options.usualSizes?.[was]?.width || height !== options.usualSizes?.[was]?.height) values = { ...values, width, height }
+      // A checkpoint made for smaller pictures takes its size, and gives SDXL's back; so with the steps
+      // and the sampler an author advises. What both have in common stays as it is in the form.
+      if (!family && (options.usualSizes?.[next] || options.usualSizes?.[was])) {
+        const now = { ...options.defaults, ...options.usualSizes?.[next] }
+        const then = { ...options.defaults, ...options.usualSizes?.[was] }
+        const { steps, cfg, sampler, scheduler, width, height } = now
+        if (width !== then.width || height !== then.height) values = { ...values, width, height }
+        if (steps !== then.steps) values = { ...values, steps }
+        if (cfg !== then.cfg) values = { ...values, cfg }
+        if (sampler !== then.sampler) values = { ...values, sampler }
+        if (scheduler !== then.scheduler) values = { ...values, scheduler }
         source ||= t('The usual settings')
       }
       const own = options.checkpointDefaults?.[next]

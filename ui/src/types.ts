@@ -706,8 +706,9 @@ export interface Options {
   models: string[]
   /** For the models not made for the usual values of a request: what each of them is made for. */
   modelDefaults: Record<string, { family: string; steps: number; cfg: number; sampler: string; scheduler: string; width: number; height: number; guidance?: number; blocks?: number }>
-  /** The size of a picture for the checkpoints made for a smaller one than SDXL's. */
-  usualSizes?: Record<string, { width: number; height: number }>
+  /** What differs from the usual values for a checkpoint of no family: the size of one made for a smaller
+   * picture than SDXL's, the steps, sampler and schedule its author advises. */
+  usualSizes?: Record<string, Partial<Pick<SheetRequest, 'steps' | 'cfg' | 'sampler' | 'scheduler' | 'width' | 'height'>>>
   /** The families whose shift a request can set, with the model's own, those with a guidance of their own, and whether a checkpoint's prediction can be set. */
   sampledAs?: { shifts: Record<string, number>; prediction: boolean; guided?: string[]; captioned?: string[]; /** Families with no use for Schedule type, for a negative prompt, for (word:1.3). */ ownSchedule?: string[]; noNegative?: string[]; noWeights?: string[] }
   /** A checkpoint's own settings from its note, under the host's name for it. */

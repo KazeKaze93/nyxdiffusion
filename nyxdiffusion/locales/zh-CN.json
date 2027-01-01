@@ -7477,6 +7477,6 @@
   "Takes plain words, tags, or both. Uses LoRAs made for Anima. The model is not for commercial use, its pictures may be.": "可用普通语句、标签或两者并用。适用为 Anima 制作的 LoRA。模型本身不可商用，生成的图片可以。",
   "Takes tags and plain words, and wants a row of score tags first. Uses LoRAs made for Pony.": "可用标签和普通语句，开头需要一串 score 标签。适用为 Pony 制作的 LoRA。",
   "No example picture": "没有示例图片",
-  "Short descriptions in English, separated by commas: who or what, the surroundings, the light, the lens. In the negative prompt: bad hands, bad anatomy, ugly, deformed. Its author advises the sampler DPM++ SDE, the schedule type Karras and 30 steps or more.": "用英文写简短描述，以逗号分隔：人物或事物、环境、光线、镜头。负面提示词：bad hands, bad anatomy, ugly, deformed。作者建议使用采样器 DPM++ SDE、调度器 Karras，30 步或更多。"
+  "Short descriptions in English, separated by commas: who or what, the surroundings, the light, the lens. In the negative prompt: bad hands, bad anatomy, ugly, deformed.": "用英文写简短描述，以逗号分隔：人物或事物、环境、光线、镜头。负面提示词：bad hands, bad anatomy, ugly, deformed。"
  }
 }

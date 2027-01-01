@@ -64,6 +64,10 @@ DEFAULTS = {
 # How many pictures a row of the Merge station has at most.
 BESIDE = 8
 SMALL_SIZES = {"SD 1.5": {"width": 512, "height": 768}, "SD 2": {"width": 768, "height": 768}}
+# What the author of a checkpoint advises where that is not DEFAULTS, by the file's published name: a
+# Lightning or a merge of the same name wants other values. A sampler and a schedule by each host's name.
+_REALVIS = {"steps": 30, "sampler": ("DPM++ SDE", "dpmpp_sde"), "scheduler": ("Karras", "karras")}  # type: Dict[str, Any]
+ADVISED = {"realvisxl_v5.0_fp16.safetensors": _REALVIS, "realvisxl_v5.0_fp32.safetensors": _REALVIS}
 LIMITS = {
     "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, seeds.MOST),
     "count": (1, 64), "clipSkip": (0, 12),
@@ -1549,11 +1553,20 @@ class Works(object):
         return self.clean(saved)
 
     def usual_sizes(self):
-        # type: () -> Dict[str, Dict[str, int]]
-        """The size of a picture for the checkpoints made for one smaller than SDXL's, under the
-        name the host gives each."""
-        return dict((name, dict(SMALL_SIZES[entry["base"]])) for name, (entry, _) in self._checkpoints_by_name().items()
-                    if entry.get("base") in SMALL_SIZES)
+        # type: () -> Dict[str, Dict[str, Any]]
+        """What differs from DEFAULTS for a checkpoint of no family of its own, under the name the host
+        gives each: the size of those made for a smaller picture than SDXL's, and what an author advises."""
+        offered = {"sampler": self.host.samplers(), "scheduler": self.host.schedulers()}
+        made = {}
+        for name, (entry, _) in self._checkpoints_by_name().items():
+            values = dict(SMALL_SIZES.get(entry.get("base") or "", {}))  # type: Dict[str, Any]
+            for key, value in ADVISED.get(os.path.basename(str(entry.get("file") or "").replace("\\", "/")).lower(), {}).items():
+                found = [one for one in value if one in offered[key]][:1] if key in offered else [value]
+                if found:
+                    values[key] = found[0]
+            if values:
+                made[name] = values
+        return made
 
     def usual_values(self, model):
         # type: (str) -> Dict[str, Any]

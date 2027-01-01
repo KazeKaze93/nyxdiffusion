@@ -127,7 +127,7 @@ export const KIT_PROMPTS: Partial<Record<KitId, string>> = {
   noobai: t('Booru tags: masterpiece, best quality, newest, absurdres, highres, safe, then who (1girl, 1boy), the character, the series, the artist and the rest. In the negative prompt: nsfw, worst quality, old, early, low quality, lowres, signature, username, logo, bad hands.'),
   illustrious: t('Booru tags: masterpiece, best quality, then who (1girl, 1boy), the character, the series and the rest. In the negative prompt: nsfw, worst quality, low quality, lowres, signature, username, bad hands.'),
   pony: t('Always first: score_9, score_8_up, score_7_up, score_6_up, score_5_up, score_4_up. Then source_anime or source_cartoon, rating_safe, and the picture in plain words or tags. It needs no negative prompt.'),
-  realvis: t('Short descriptions in English, separated by commas: who or what, the surroundings, the light, the lens. In the negative prompt: bad hands, bad anatomy, ugly, deformed. Its author advises the sampler DPM++ SDE, the schedule type Karras and 30 steps or more.'),
+  realvis: t('Short descriptions in English, separated by commas: who or what, the surroundings, the light, the lens. In the negative prompt: bad hands, bad anatomy, ugly, deformed.'),
   anime: t('Booru tags in this order: who (1girl, 1boy), the character, the series, the rating, then the rest. At the end masterpiece, high score, great score, absurdres.'),
   photo: t('Describe the picture in plain words, in detail. Writes English and Chinese lettering in it. A negative prompt does nothing.'),
   krea: t('Describe the picture in plain words, in detail: who or what, the surroundings, the light, the style last. A negative prompt does nothing.'),

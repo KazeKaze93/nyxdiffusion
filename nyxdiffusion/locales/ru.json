@@ -7477,6 +7477,6 @@
   "Takes plain words, tags, or both. Uses LoRAs made for Anima. The model is not for commercial use, its pictures may be.": "Понимает обычные слова, теги или всё вместе. Подходят LoRA для Anima. Сама модель не для коммерческого использования, картинки можно.",
   "Takes tags and plain words, and wants a row of score tags first. Uses LoRAs made for Pony.": "Понимает теги и обычные слова, в начале нужен ряд тегов score. Подходят LoRA для Pony.",
   "No example picture": "Нет примера картинки",
-  "Short descriptions in English, separated by commas: who or what, the surroundings, the light, the lens. In the negative prompt: bad hands, bad anatomy, ugly, deformed. Its author advises the sampler DPM++ SDE, the schedule type Karras and 30 steps or more.": "Короткие описания по-английски через запятую: кто или что, обстановка, свет, объектив. В негативный промпт: bad hands, bad anatomy, ugly, deformed. Автор советует сэмплер DPM++ SDE, Schedule type Karras и от 30 шагов."
+  "Short descriptions in English, separated by commas: who or what, the surroundings, the light, the lens. In the negative prompt: bad hands, bad anatomy, ugly, deformed.": "Короткие описания по-английски через запятую: кто или что, обстановка, свет, объектив. В негативный промпт: bad hands, bad anatomy, ugly, deformed."
  }
 }
