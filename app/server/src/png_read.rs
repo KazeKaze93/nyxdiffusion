@@ -202,6 +202,26 @@ pub fn chunk<'a>(data: &'a [u8], wanted: &[u8; 4]) -> Option<&'a [u8]> {
     }
 }
 
+/// What a tRNS chunk makes clear: an alpha for each colour of a palette (those after its last are
+/// opaque), or the one clear colour of a picture without an alpha channel.
+enum Clear<'a> {
+    Palette(&'a [u8]),
+    Colour([u16; 3]),
+}
+
+impl Clear<'_> {
+    fn of(data: &[u8], kind: png::ColorType) -> Option<Clear<'_>> {
+        let body = chunk(data, b"tRNS")?;
+        let level = |n: usize| body.get(n * 2..n * 2 + 2).map(|two| u16::from_be_bytes([two[0], two[1]]));
+        match kind {
+            png::ColorType::Indexed => Some(Clear::Palette(body)),
+            png::ColorType::Grayscale => level(0).map(|grey| Clear::Colour([grey; 3])),
+            png::ColorType::Rgb => Some(Clear::Colour([level(0)?, level(1)?, level(2)?])),
+            _ => None,
+        }
+    }
+}
+
 /// Whether a PNG is as it was written, to its end: the sum of every part of it is right. Readers pass
 /// over a wrong one, and show what they make of the rest.
 pub fn sound(data: &[u8]) -> bool {
@@ -286,7 +306,16 @@ pub struct Decoded {
 /// alpha channel of a picture Pillow opens as RGBA or LA: colour types 6 and 4; a tRNS chunk
 /// leaves Pillow's picture without one).
 pub fn pixels(data: &[u8]) -> Option<Decoded> {
-    let data = bare(data);
+    decoded(data, false)
+}
+
+/// The same of a picture from outside, where Pillow's way loses something: what tRNS makes clear is clear.
+pub fn pixels_whole(data: &[u8]) -> Option<Decoded> {
+    decoded(data, true)
+}
+
+fn decoded(file: &[u8], whole: bool) -> Option<Decoded> {
+    let data = bare(file);
     let mut decoder = png::Decoder::new(Cursor::new(&data[..]));
     decoder.ignore_checksums(true);
     decoder.set_transformations(png::Transformations::IDENTITY);
@@ -324,7 +353,8 @@ pub fn pixels(data: &[u8]) -> Option<Decoded> {
         }
     }
     let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
-    let has_alpha = matches!(kind, png::ColorType::GrayscaleAlpha | png::ColorType::Rgba);
+    let clear = if whole { Clear::of(file, kind) } else { None };
+    let has_alpha = clear.is_some() || matches!(kind, png::ColorType::GrayscaleAlpha | png::ColorType::Rgba);
     let mut alpha = Vec::with_capacity(if has_alpha { width as usize * height as usize } else { 0 });
     for row in buffer.chunks(line).take(height as usize) {
         for x in 0..width as usize {
@@ -366,9 +396,18 @@ pub fn pixels(data: &[u8]) -> Option<Decoded> {
             match kind {
                 png::ColorType::GrayscaleAlpha => alpha.push(high(x * 2 + 1)),
                 png::ColorType::Rgba => alpha.push(high(x * 4 + 3)),
-                _ => {}
+                _ => match &clear {
+                    Some(Clear::Palette(levels)) => alpha.push(levels.get(sample(x) as usize).copied().unwrap_or(255)),
+                    Some(Clear::Colour(colour)) => {
+                        let own = if kind == png::ColorType::Rgb { [sample(x * 3), sample(x * 3 + 1), sample(x * 3 + 2)] } else { [sample(x); 3] };
+                        alpha.push(if own == *colour { 0 } else { 255 });
+                    }
+                    None => {}
+                },
             }
         }
     }
+    // A clear colour the picture does not use: a picture without an alpha.
+    let has_alpha = has_alpha && (clear.is_none() || alpha.iter().any(|level| *level < 255));
     Some(Decoded { width, height, rgb, alpha: has_alpha.then_some(alpha) })
 }

@@ -41,8 +41,16 @@ def _in_srgb(image):
 
 def put_right(image):
     # type: (Image.Image) -> Image.Image
-    """A loaded picture from outside in sRGB."""
-    if image.mode == "P":
+    """A loaded picture from outside in sRGB, clear where its palette or one colour of it
+    is clear."""
+    if "transparency" in image.info:
+        info = dict((key, value) for key, value in image.info.items() if key != "transparency")
+        made = image.convert("RGBA")
+        if made.getchannel("A").getextrema()[0] == 255:
+            made = made.convert("RGB")
+        made.info = info
+        image = made
+    elif image.mode == "P":
         info, image = image.info, image.convert("RGB")
         image.info.update(info)
     return _in_srgb(image)

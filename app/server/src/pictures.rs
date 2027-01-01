@@ -367,7 +367,8 @@ pub fn open(data: &[u8]) -> Option<Opened> {
 }
 
 /// A file from outside (opened, dropped, pasted, from a watched folder, back from an editor, a
-/// reference) as other programs show it: its colours brought to sRGB by its colour profile.
+/// reference) as other programs show it: its colours brought to sRGB by its colour profile,
+/// and clear where it is clear, by a palette or in a GIF too.
 pub fn brought(data: &[u8]) -> Option<Opened> {
     opened(data, true)
 }
@@ -375,7 +376,7 @@ pub fn brought(data: &[u8]) -> Option<Opened> {
 fn opened(data: &[u8], outside: bool) -> Option<Opened> {
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         let (texts, _) = crate::png_read::texts_of(data)?;
-        let decoded = crate::png_read::pixels(data)?;
+        let decoded = if outside { crate::png_read::pixels_whole(data)? } else { crate::png_read::pixels(data)? };
         let rgb = Pixels::new(decoded.width, decoded.height, 3, decoded.rgb);
         let made = Opened { format: "png", rgb, alpha: decoded.alpha, texts };
         if !outside {
@@ -408,8 +409,11 @@ fn opened(data: &[u8], outside: bool) -> Option<Opened> {
         };
     }
     let picture = image::DynamicImage::from_decoder(decoder).ok()?;
-    let alpha = (picture.color().has_alpha() && format != image::ImageFormat::Gif)
-        .then(|| picture.to_rgba8().pixels().map(|pixel| pixel.0[3]).collect());
+    let gif = format == image::ImageFormat::Gif;
+    let alpha = (picture.color().has_alpha() && (outside || !gif))
+        .then(|| picture.to_rgba8().pixels().map(|pixel| pixel.0[3]).collect::<Vec<u8>>())
+        // A GIF is always read with an alpha, clear somewhere or not.
+        .filter(|alpha| !gif || alpha.iter().any(|level| *level < 255));
     let rgb = picture.to_rgb8();
     let format = match format {
         image::ImageFormat::WebP => "webp",

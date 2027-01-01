@@ -12,7 +12,7 @@ import sys
 import unittest
 
 import numpy as np
-from PIL import Image, ImageCms, ImageOps
+from PIL import Image, ImageCms, ImageDraw, ImageOps
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -198,6 +198,39 @@ class ProfileTest(Colours):
         plain, with_ink = (self.taken(imports.enc(inks, "JPEG", quality=95, **more)) for more in ({}, {"icc_profile": ink}))
         self.assertEqual(apart(plain, with_ink).max(), 0)
 
+
+class WholeTest(Colours):
+    def same(self, data, right):
+        """Both sides take the file in as `right`, mode and all."""
+        for made in (self.taken(data), brought.brought(data).convert(right.mode)):
+            self.assertEqual((made.mode, made.size), (right.mode, right.size))
+            self.assertEqual(apart(made, right).max(), 0)
+        self.assertIn(brought.brought(data).mode, (right.mode, "L", "LA"))
+
+    def test_what_is_clear_in_a_palette_or_a_gif_stays_clear(self):
+        """[COLOUR-004] A small PNG of the web and a GIF with clear parts came in opaque."""
+        self.begin()
+        shape = Image.new("RGBA", (50, 40), (0, 0, 0, 0))
+        ImageDraw.Draw(shape).ellipse((8, 6, 40, 34), fill=(200, 40, 30, 255))
+        palette = Image.new("P", shape.size, 0)
+        palette.putpalette([0, 0, 0, 200, 40, 30, 20, 90, 200] + [0] * 759)
+        ImageDraw.Draw(palette).ellipse((8, 6, 40, 34), fill=1)
+        ImageDraw.Draw(palette).rectangle((0, 36, 49, 39), fill=2)
+        ImageDraw.Draw(shape).rectangle((0, 36, 49, 39), fill=(20, 90, 200, 128))
+        self.same(imports.enc(palette, "PNG", transparency=bytes([0, 255, 128])), shape)
+        ImageDraw.Draw(shape).rectangle((0, 36, 49, 39), fill=(20, 90, 200, 255))
+        gif = self.taken(imports.enc(palette, "GIF", transparency=0))
+        self.assertEqual(apart(gif.getchannel("A"), shape.getchannel("A")).max(), 0)
+        seen = np.asarray(shape)[..., 3] > 0
+        self.assertEqual(apart(gif, shape)[seen].max(), 0)
+        for mode, clear in (("RGB", (200, 40, 30)), ("L", 7), ("1", 0)):
+            with self.subTest(mode):
+                plain = palette.convert("RGB").convert(mode) if mode != "L" else Image.fromarray((np.asarray(palette) * 7).astype(np.uint8))
+                right = plain.convert("RGBA")
+                right.putalpha(Image.fromarray(np.where((np.asarray(plain).reshape(40, 50, -1) == np.array(clear)).all(axis=-1), 0, 255).astype(np.uint8)))
+                self.same(imports.enc(plain, "PNG", transparency=clear), right)
+        # Nothing clear in it: an ordinary picture.
+        self.same(imports.enc(palette, "PNG", transparency=bytes([255, 255, 255])), palette.convert("RGB"))
 
 if __name__ == "__main__":
     unittest.main()
