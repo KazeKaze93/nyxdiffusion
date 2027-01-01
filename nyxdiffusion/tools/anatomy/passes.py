@@ -235,7 +235,7 @@ def paste(image, result, area, box, blur=6.0):
     a = soft_edge(area, blur)[y0:y0 + height, x0:x0 + width, None]
     out = image.astype(np.float32).copy()
     out[y0:y0 + height, x0:x0 + width] = out[y0:y0 + height, x0:x0 + width] * (1.0 - a) + back * a
-    return np.clip(out, 0, 255).astype(np.uint8)
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8)  # rounded: cut, the soft edge would darken with each pass
 
 
 def prompt_for(one, prompt, background):

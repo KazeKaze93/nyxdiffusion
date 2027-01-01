@@ -542,10 +542,11 @@ class Host(object):
 
     drawing = False  # whether a job other than of sounds is being made: it needs the card for itself
 
-    def rest(self, wait=True):
-        # type: (bool) -> None
+    def rest(self, wait=True, stopped=lambda: False):
+        # type: (bool, Callable[[], bool]) -> bool
         """Other work is about to begin: what runs in a process of its own, speech, ends and gives
-        its memory back, when what it does now is done (`wait`)."""
+        its memory back, when what it does now is done (`wait`). False when that work was stopped first."""
+        return True
 
     def want_turbo(self, on):
         # type: (bool) -> None

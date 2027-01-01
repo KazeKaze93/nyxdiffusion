@@ -124,7 +124,7 @@ class ScaleTest(unittest.TestCase):
             utils.load_torch_file = lambda path, safe_load=True: layer("transformer.a")
             host = engine.ComfyHost.__new__(engine.ComfyHost)
             host.loras_unscaled()
-            host.rest = lambda: None
+            host.rest = lambda **_how: True
 
             def reads(job):
                 for _ in range(2):

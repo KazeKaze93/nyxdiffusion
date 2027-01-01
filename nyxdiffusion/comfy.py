@@ -2516,12 +2516,26 @@ class ComfyHost(Host):
         """Have work() run when its turn comes, and give back what it gives (_here)."""
         return self._here(work, stopped)
 
+    @contextlib.contextmanager
+    def _in_turn(self, stopped):
+        # type: (Callable[[], bool]) -> Any
+        """The turn of a pass, waited for; False when it was stopped before the turn came. What goes on
+        meanwhile may take half an hour (words_in), and its own Cancel is not this one's."""
+        while not self._turn.acquire(timeout=0.2):
+            if stopped():
+                yield False
+                return
+        try:
+            yield True
+        finally:
+            self._turn.release()
+
     def _here(self, work, stopped):
         # type: (Callable[[], Any], Callable[[], bool]) -> Any
         """work() on the calling thread, after any pass running on another one. None when it was
         given up before its turn or told to stop while it ran, its error raised otherwise."""
-        with self._turn:
-            if stopped():
+        with self._in_turn(stopped) as mine:
+            if not mine or stopped():
                 return None
             import comfy.memory_management
             import comfy.model_management
@@ -4148,13 +4162,16 @@ class ComfyHost(Host):
             self._speaker.family = family
         return self._speaker
 
-    def rest(self, wait=True):
+    def rest(self, wait=True, stopped=lambda: False):
         """The speech engine let go, with its memory. What it says or listens to is waited for: another
-        thread may be in the middle of it (words_in). Not as the engine ends (wait=False)."""
-        with self._turn if wait else contextlib.nullcontext():
-            speaker, self._speaker = self._speaker, None
-            if speaker is not None:
-                speaker.close()
+        thread may be in the middle of it (words_in). Not as the engine ends (wait=False). False when
+        stopped before that."""
+        with self._in_turn(stopped) if wait else contextlib.nullcontext(True) as mine:
+            if mine:
+                speaker, self._speaker = self._speaker, None
+                if speaker is not None:
+                    speaker.close()
+            return mine
 
     def _on_processor(self, request, _sample, stopped, said):
         """Speech without the graphics card: what is loaded there for pictures stays."""
@@ -5914,14 +5931,15 @@ class ComfyHost(Host):
 
     @staticmethod
     def _picture(vae, samples):
-        """The picture of what was sampled."""
+        """The picture of what was sampled. Rounded to 8 bits: cut, as A1111 and ComfyUI do it, each pass of
+        Fix would make it half a level darker."""
         import numpy as np
         from PIL import Image
 
         decoded = vae.decode(samples)
         if decoded.dim() == 5:  # some VAEs give a batch of frames
             decoded = decoded.reshape(-1, *decoded.shape[-3:])
-        pixels = (decoded[0, :, :, :3].detach().float().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
+        pixels = (decoded[0, :, :, :3].detach().float().cpu().numpy() * 255.0).round().clip(0, 255).astype(np.uint8)
         return Image.fromarray(pixels)
 
     @staticmethod
@@ -5959,7 +5977,7 @@ class ComfyHost(Host):
         larger = _upscale_half(model, pixels)
         if larger is None:  # a model that cannot run in half precision, or a result that broke in it
             larger = result(ImageUpscaleWithModel, model, pixels)
-        array = (larger[0].detach().float().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
+        array = (larger[0].detach().float().cpu().numpy() * 255.0).round().clip(0, 255).astype(np.uint8)
         # The model enlarges by its own factor; the size asked for is reached from there.
         return Image.fromarray(array).resize((width, height), Image.LANCZOS)
 

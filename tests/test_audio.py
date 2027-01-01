@@ -499,6 +499,43 @@ class RoutesTest(unittest.TestCase):
         thread.join(5)
         self.assertEqual(done[1:], ["killed"])
 
+    def test_a_job_that_waits_for_what_is_listened_to_can_be_cancelled(self):
+        """[AUDIO-050] Its Cancel took effect only when the listening had ended, up to half an hour later."""
+        from nyxdiffusion import comfy
+
+        host = object.__new__(comfy.ComfyHost)
+        host._turn, host._speaker = threading.RLock(), None
+        listens, over = threading.Event(), threading.Event()
+
+        def listen():
+            with host._turn:  # as words_in holds it (_here)
+                listens.set()
+                over.wait(20)
+        listening = threading.Thread(target=listen)
+        listening.start()
+        self.addCleanup(listening.join, 5)
+        self.addCleanup(over.set)
+        self.assertTrue(listens.wait(5))
+        works, ran = self.works(FakeHost()), []
+        works.host.rest = host.rest  # a picture or a film waits before it begins, a sound at its own pass
+        works._run_kind = lambda job: ran.append((job.kind, host._here(lambda: "made", lambda: job.stop)))
+        for kind, wanted in (("sheet", []), ("audio", [("audio", None)])):
+            ran[:] = []
+            job = Job(kind, {}, 1)
+            waiting = threading.Thread(target=works._run, args=(job,))
+            waiting.start()
+            waiting.join(0.5)
+            self.assertTrue(waiting.is_alive(), kind)  # it does wait
+            job.stop = True
+            waiting.join(5)
+            ended = not waiting.is_alive()
+            if not ended:
+                over.set()
+                waiting.join(5)
+            self.assertTrue(ended, kind)
+            self.assertEqual(ran, wanted)
+            self.assertFalse(over.is_set())
+
     def test_what_listened_in_the_middle_of_a_job_leaves_the_card_to_it(self):
         """[AUDIO-021] Asked between two pictures of a job, it stayed on the card beside the rest of them."""
         from nyxdiffusion import comfy

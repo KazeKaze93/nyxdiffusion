@@ -1602,8 +1602,8 @@ class Works(object):
                             "batch": self._at_once(job), "total": job.total}
         self.host.drawing = job.kind != "audio"
         try:
-            if self.host.drawing:
-                self.host.rest()
+            if self.host.drawing and not self.host.rest(stopped=lambda: job.stop):
+                return  # cancelled while it waited for speech to be written down
             with stages.job():
                 self._run_kind(job)
         finally:

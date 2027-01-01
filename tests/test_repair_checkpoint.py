@@ -340,6 +340,45 @@ class RepairCheckpointTest(unittest.TestCase):
             made = anatomy.clean_model({"steps": steps, "cfg": cfg})
             self.assertEqual((made["steps"], made["cfg"]), (steps, cfg))
 
+    def test_passes_over_passes_do_not_darken(self):
+        """[FIX-095] What the model gave was cut to 8 bits, not rounded: half a level darker with each pass,
+        and the soft edge of a mended place darker where nothing had changed at all."""
+        import types
+        from unittest import mock
+
+        import numpy as np
+        import torch
+
+        from nyxdiffusion import comfy
+        from nyxdiffusion.tools.anatomy import passes
+
+        rng = np.random.RandomState(1)
+        first = rng.randint(20, 236, size=(64, 64, 3)).astype(np.uint8)
+
+        def model(image):
+            """A model that changes nothing but by a part of a level either way."""
+            exact = np.asarray(image).astype(np.float32) + rng.uniform(-0.45, 0.45, size=(64, 64, 3)).astype(np.float32)
+            return torch.from_numpy(exact / 255.0)[None]
+
+        vae = types.SimpleNamespace(decode=model)
+        upscaler = types.SimpleNamespace(ImageUpscaleWithModel=None, UpscaleModelLoader=None)
+        with mock.patch.dict(sys.modules, {"comfy_extras": types.ModuleType("comfy_extras"), "comfy_extras.nodes_upscale_model": upscaler}), \
+                mock.patch.dict(comfy._UPSCALER, {"name": "x.pth", "model": None}), \
+                mock.patch.object(comfy, "_upscale_half", lambda _model, pixels: model(pixels[0].numpy() * 255.0)):
+            for name, run in (("decoded", lambda image: comfy.ComfyHost._picture(vae, image)),
+                              ("enlarged", lambda image: comfy.ComfyHost._larger(image, 64, 64, "x.pth"))):
+                image = Image.fromarray(first)
+                for _ in range(8):
+                    image = run(image)
+                with self.subTest(name):
+                    self.assertTrue(np.array_equal(np.asarray(image), first))
+        area = np.zeros((64, 64), bool)
+        area[20:44, 20:44] = True
+        made = first
+        for _ in range(8):
+            made = passes.paste(made, made, area, (0, 0, 64, 64), 6.0)
+        self.assertTrue(np.array_equal(made, first))
+
     def test_two_repairs_at_once_leave_the_checkpoint_in_use(self):
         """[MODEL-248] Two repairs with checkpoints of their own at once: the one chosen in Generate was lost."""
         from nyxdiffusion import comfy
