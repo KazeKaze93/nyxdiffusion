@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
+from test_colours_rust import P3  # noqa: E402
 from test_import_rust import Both, enc, records_of, setUpModule, text_info  # noqa: E402,F401
 
 from nyxdiffusion.library import Library  # noqa: E402
@@ -582,6 +583,8 @@ class RereadingTest(Served):
         add("words.webp", dict(usual), file=webp, watched=True)
         add("graph.png", dict(usual), file=graph, watched=True)
         add("other.png", dict(usual), file=lambda pixels, path: Image.new("RGB", (64, 80), (1, 2, 3)).save(path), watched=True)
+        # [COLOUR-010] Taken in when a colour profile was passed over: the copy has the numbers as they stand.
+        add("wide.webp", dict(usual), file=lambda pixels, path: pixels.save(path, "WEBP", lossless=True, exif=exif, icc_profile=P3), watched=True)
         add("silent.png", dict(usual), file=lambda pixels, path: pixels.save(path), watched=True)
         add("gone.webp", dict(usual), file=webp, watched=True)
         os.remove(os.path.join(self.originals, "gone.webp"))
@@ -627,12 +630,12 @@ class RereadingTest(Served):
         self.assertEqual(self.ask("/library/reread", {})[0], 200)
         told = self.ended("ready")
         self.assertEqual(self.records(), before)
-        self.assertEqual((told["total"], told["change"], told["same"], told["former"]), (9, 4, 1, 0), told)
+        self.assertEqual((told["total"], told["change"], told["same"], told["former"]), (10, 5, 1, 0), told)
         self.assertEqual(told["unread"], {"bare": 1, "gone": 1, "other": 1, "silent": 1})
         self.assertEqual(sorted(told["names"]), ["bare.png", "gone.webp", "other.png", "silent.png"])
         self.assertEqual(self.ask("/library/reread/write", {"run": told["run"]})[0], 200)
         done = self.ended("done")
-        self.assertEqual((done["changed"], done["former"]), (4, 4))
+        self.assertEqual((done["changed"], done["former"]), (5, 5))
         after = self.records()
 
         def values(name):
@@ -640,11 +643,12 @@ class RereadingTest(Served):
             return tuple(params.get(key) for key in KEYS)
         self.assertEqual(values("wrong.png"), ("a stone bridge", "blurry", 28, 6.0, "Euler a", "Karras", 8234567890123456, "dream"))
         self.assertEqual(values("words.webp"), values("wrong.png"))
+        self.assertEqual(values("wide.webp"), values("wrong.png"))
         self.assertEqual(values("graph.png")[:7], (u"\u043c\u0430\u044f\u043a", "fog", 12, 5.5, "Euler a", "Karras", 77))
         # What a request had put in where the file is silent goes.
         self.assertEqual(values("invented.png"), ("only words", "", None, None, None, None, None, ""))
         for name, id in self.ids.items():
-            changed = name in ("wrong.png", "words.webp", "graph.png", "invented.png")
+            changed = name in ("wrong.png", "words.webp", "wide.webp", "graph.png", "invented.png")
             self.assertEqual(after[id] != before[id], changed, name)
             for record in (after, before):
                 record[id]["rest"] = {key: value for key, value in record[id].items() if key not in ("params", "reread", "rest")}
@@ -656,13 +660,13 @@ class RereadingTest(Served):
         self.assertEqual(self.leftovers(self.server_folder), [])
         # Found by what they say now.
         found = self.ask("/library/search", {"sampler": "Euler a"})[1]
-        self.assertEqual(sorted(one["id"] for one in found["pictures"]), sorted(self.ids[name] for name in ("wrong.png", "words.webp", "graph.png")))
+        self.assertEqual(sorted(one["id"] for one in found["pictures"]), sorted(self.ids[name] for name in ("wrong.png", "words.webp", "wide.webp", "graph.png")))
         # Once more: nothing is left to change.
         self.ask("/library/reread", {})
         told_again = self.ended("ready")
         self.assertEqual(told_again["change"], 0, told_again)
         self.assertEqual(self.ask("/library/reread/back", {"run": "0" * 32}), (200, {"back": 0}))
-        self.assertEqual(self.ask("/library/reread/back", {"run": told["run"]}), (200, {"back": 4}))
+        self.assertEqual(self.ask("/library/reread/back", {"run": told["run"]}), (200, {"back": 5}))
         self.assertEqual(self.records(), before)
 
     def test_only_the_chosen_and_former_values_after_a_restart(self):
@@ -725,8 +729,8 @@ class RereadingTest(Served):
         told = self.ended("ready")
         self.ask("/library/reread/write", {"run": told["run"]})
         self.ended("done")
-        self.assertEqual(whole(self.records()), 1504)
-        self.assertEqual(self.ask("/library/reread/back", {})[1], {"back": 1504})
+        self.assertEqual(whole(self.records()), 1505)
+        self.assertEqual(self.ask("/library/reread/back", {})[1], {"back": 1505})
         self.assertEqual(self.records(), before)
 
 

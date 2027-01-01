@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, speech_apart, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, brought, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, speech_apart, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -842,8 +842,7 @@ class Works(object):
             if len(data) > MAX_IMPORT:
                 return 400, {"error": "That file is too large."}
             try:
-                image = Image.open(io.BytesIO(data))
-                image.load()
+                image = brought.brought(data)
             except Exception:
                 return 400, {"error": "That file is not a picture."}
         elif query.get("id"):
@@ -895,8 +894,7 @@ class Works(object):
             if len(data) > MAX_IMPORT:
                 return 400, {"error": "That file is too large."}
             try:
-                image = Image.open(io.BytesIO(data))
-                image.load()
+                image = brought.brought(data)
             except Exception:
                 return 400, {"error": "That file is not a picture."}
         elif query.get("id"):
@@ -2765,8 +2763,7 @@ class Works(object):
         if len(data) > MAX_REFERENCE:
             return 400, {"error": "That file is too large."}
         try:
-            image = Image.open(io.BytesIO(data))
-            image.load()
+            image = brought.brought(data)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         card = self.references.add(image, os.path.splitext(ntpath.basename(str(name or "")))[0])
@@ -3408,8 +3405,7 @@ class Works(object):
         if not data or len(data) > MAX_IMPORT:
             return 400, {"error": "That file is empty or too large."}
         try:
-            image = Image.open(io.BytesIO(data))
-            image.load()
+            image = brought.brought(data)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         new_id = self._bring_edit(draft["id"], record["id"], image)
@@ -3875,7 +3871,7 @@ class Works(object):
             image.load()
             text, _, info, other_program = file_read.texts_of(image)
             prompt = info.get("prompt")
-            image = ImageOps.exif_transpose(image)  # a photo of a phone held upright
+            image = brought.put_right(ImageOps.exif_transpose(image))  # a photo of a phone held upright
         except Exception:
             return 400, {"error": "That file is not a picture."}
         found, tags, graph = {}, [], False  # type: Dict[str, Any], List[str], bool
@@ -6035,8 +6031,7 @@ class Works(object):
         if len(data) > MAX_IMPORT:
             return 400, {"error": "That file is too large."}
         try:
-            image = Image.open(io.BytesIO(data))
-            image.load()
+            image = brought.brought(data)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         return 200, dict(adjust.colour_stats(image), name=str(name or "a picture")[:adjust.MAX_NAME * 2])

@@ -191,11 +191,9 @@ impl Reader<'_> {
             return Err(NO_FILE);
         }
         let data = std::fs::read(path).map_err(|_| NO_FILE)?;
-        let opened = pictures::open(&data).ok_or(OTHER_FILE)?;
         let ours = std::fs::read(copy).ok().and_then(|data| pictures::open(&data)).ok_or(LOST)?;
-        if (opened.rgb.width, opened.rgb.height) != (ours.rgb.width, ours.rgb.height) || opened.rgb.data != ours.rgb.data {
-            return Err(OTHER_FILE);
-        }
+        // As it is taken in now, or as the versions before 0.2.1 did: without its colour profile and its turn.
+        let opened = [pictures::brought, pictures::open].into_iter().find_map(|open| open(&data).filter(|opened| opened.rgb == ours.rgb)).ok_or(OTHER_FILE)?;
         let said = self.said(Written::of(&opened, &data), opened.texts.get("prompt"), size);
         // Read, but of nothing: as good as no words at all.
         if py::strip(&said.text).is_empty() { Err(SILENT) } else { Ok(said) }

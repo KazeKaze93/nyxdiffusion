@@ -205,7 +205,7 @@ async fn from_its_site(id: &str) -> Done<Vec<u8>> {
     };
     let _turn = AT_ONCE.acquire().await.map_err(|_| Trouble::Remote(UNREADABLE.into()))?;
     let bytes = fetch(small_of(&url, width), &Site { json: false, ..Site::web("The picture's site") }, references::MAX_BYTES, civitai::TIMEOUT).await?;
-    tokio::task::spawn_blocking(move || pictures::open(&bytes).map(|opened| pictures::jpeg(&pictures::thumbnail(&opened.rgb, SMALL), 85)))
+    tokio::task::spawn_blocking(move || pictures::brought(&bytes).map(|opened| pictures::jpeg(&pictures::thumbnail(&opened.rgb, SMALL), 85)))
         .await
         .ok()
         .flatten()
@@ -243,7 +243,7 @@ async fn take(data: &Path, body: &Map<String, Value>) -> Done<Value> {
     source.remove("thumbnail");
     source.insert("site".into(), json!(NAME));
     tokio::task::spawn_blocking(move || {
-        let Some(opened) = pictures::open(&bytes) else { return Err(Trouble::Bad("That file is not a picture.".into())) };
+        let Some(opened) = pictures::brought(&bytes) else { return Err(Trouble::Bad("That file is not a picture.".into())) };
         let mut more = Map::new();
         more.insert("source".into(), Value::Object(source));
         let card = references::add_with(&data_folder, &opened.rgb, &title, more).map_err(|_| Trouble::Remote("The reference image could not be saved.".into()))?;

@@ -76,7 +76,7 @@ pub fn take_in(
     if data.len() > MAX_IMPORT {
         return Ok((400, json!({"error": "That file is too large."})));
     }
-    let Some(opened) = pictures::open(data) else {
+    let Some(opened) = pictures::brought(data) else {
         return Ok((400, json!({"error": "That file is not a picture."})));
     };
     let written = Written::of(&opened, data);

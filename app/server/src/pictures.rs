@@ -338,6 +338,14 @@ pub struct Opened {
 }
 
 impl Opened {
+    /// Its colours in sRGB by the profile of its file.
+    fn put_right(mut self, profile: Option<Vec<u8>>) -> Opened {
+        if let Some(profile) = profile {
+            crate::profiles::to_srgb(&mut self.rgb, &profile);
+        }
+        self
+    }
+
     /// For what has no alpha (a film, a reference): its clear parts white, as the library shows them.
     pub fn flat(self) -> Pixels {
         match &self.alpha {
@@ -353,15 +361,31 @@ const MOST_PIXELS: u64 = 2 * 89_478_485;
 /// A file opened as a picture, or None where Pillow does not open it. A PNG is read as Pillow
 /// reads it (png_read); the rest by the image crate: JPEG, WebP, GIF, BMP, TIFF, ICO, TGA, PNM.
 /// A GIF's colours come without its transparency, as Pillow's palette picture has none.
+/// For the program's own files; one from outside is opened by `brought`.
 pub fn open(data: &[u8]) -> Option<Opened> {
+    opened(data, false)
+}
+
+/// A file from outside (opened, dropped, pasted, from a watched folder, back from an editor, a
+/// reference) as other programs show it: its colours brought to sRGB by its colour profile.
+pub fn brought(data: &[u8]) -> Option<Opened> {
+    opened(data, true)
+}
+
+fn opened(data: &[u8], outside: bool) -> Option<Opened> {
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         let (texts, _) = crate::png_read::texts_of(data)?;
         let decoded = crate::png_read::pixels(data)?;
         let rgb = Pixels::new(decoded.width, decoded.height, 3, decoded.rgb);
-        return Some(Opened { format: "png", rgb, alpha: decoded.alpha, texts });
+        let made = Opened { format: "png", rgb, alpha: decoded.alpha, texts };
+        if !outside {
+            return Some(made);
+        }
+        return Some(made.put_right(crate::profiles::in_png(data)));
     }
     if data.starts_with(&[0xFF, 0xD8]) {
-        return open_jpeg(data);
+        let made = open_jpeg(data)?; // upright already
+        return Some(if outside { made.put_right(crate::profiles::in_jpeg(data)) } else { made });
     }
     let reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?;
     let format = reader.format()?;
@@ -372,7 +396,18 @@ pub fn open(data: &[u8]) -> Option<Opened> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(data));
     reader.set_format(format);
     reader.no_limits();
-    let picture = reader.decode().ok()?;
+    let mut decoder = reader.into_decoder().ok()?;
+    let mut profile = None;
+    if outside {
+        use image::ImageDecoder as _;
+        profile = if format == image::ImageFormat::Tiff {
+            // The crate holds a TIFF's profile to the size of its picture: a small picture would lose it.
+            image::codecs::tiff::TiffDecoder::new(std::io::Cursor::new(data)).ok().and_then(|mut whole| whole.icc_profile().ok().flatten())
+        } else {
+            decoder.icc_profile().ok().flatten()
+        };
+    }
+    let picture = image::DynamicImage::from_decoder(decoder).ok()?;
     let alpha = (picture.color().has_alpha() && format != image::ImageFormat::Gif)
         .then(|| picture.to_rgba8().pixels().map(|pixel| pixel.0[3]).collect());
     let rgb = picture.to_rgb8();
@@ -386,7 +421,7 @@ pub fn open(data: &[u8]) -> Option<Opened> {
         image::ImageFormat::Pnm => "ppm",
         _ => "",
     };
-    Some(Opened { format, rgb: Pixels::new(width, height, 3, rgb.into_raw()), alpha, texts: Default::default() })
+    Some(Opened { format, rgb: Pixels::new(width, height, 3, rgb.into_raw()), alpha, texts: Default::default() }.put_right(profile))
 }
 
 /// Whether a JPEG's data reaches its end marker (EOI) after its first scan. libjpeg reading a

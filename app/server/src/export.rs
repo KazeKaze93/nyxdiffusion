@@ -279,7 +279,7 @@ pub fn add_mark(data: &Path, given_name: &str, bytes: &[u8]) -> Result<String, S
     if bytes.len() > MOST_MARK_BYTES {
         return Err("That picture is too large for a watermark.".into());
     }
-    let opened = pictures::open(bytes).ok_or("That is not a picture.")?;
+    let opened = pictures::brought(bytes).ok_or("That is not a picture.")?;
     if opened.rgb.width > 4096 || opened.rgb.height > 4096 {
         return Err("A watermark picture is at most 4096 pixels a side.".into());
     }

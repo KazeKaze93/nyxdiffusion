@@ -464,7 +464,7 @@ pub fn answer_file(cards: &Cards, pictures: &CardPictures, places: &Places, quer
     if bytes.len() > crate::references::MAX_BYTES {
         return (400, json!({"error": "That file is too large."}));
     }
-    let Some(opened) = crate::pictures::open(bytes) else { return (400, json!({"error": "That file is not a picture."})) };
+    let Some(opened) = crate::pictures::brought(bytes) else { return (400, json!({"error": "That file is not a picture."})) };
     if pictures.put(&source, &name, "chosen", &opened.rgb, Map::new(), true).is_err() {
         return (500, json!({"error": "The style's preview could not be saved."}));
     }

@@ -17,6 +17,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import brought
 from .shared import read_kept, settled
 
 SYSTEM = "system"   # the program PNG files open with
@@ -247,7 +248,7 @@ class Edits(object):
                 try:
                     with Image.open(path) as opened:
                         opened.load()
-                        image = opened.copy()
+                        image = brought.put_right(opened.copy())
                 except Exception:
                     continue    # not a whole picture yet: looked at again later
                 new_id = self.bring(entry["draft"], entry["from"], image)

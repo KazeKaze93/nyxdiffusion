@@ -189,6 +189,19 @@ pub fn texts_of(data: &[u8]) -> Option<(Texts, usize)> {
     Some((texts, start))
 }
 
+/// The first chunk of this kind. (EXIF may stand after the picture's data too.)
+pub fn chunk<'a>(data: &'a [u8], wanted: &[u8; 4]) -> Option<&'a [u8]> {
+    let mut at = 8;
+    loop {
+        let head = data.get(at..at + 8)?;
+        let length = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        if &head[4..8] == wanted {
+            return data.get(at + 8..at + 8 + length);
+        }
+        at += 12 + length;
+    }
+}
+
 /// Whether a PNG is as it was written, to its end: the sum of every part of it is right. Readers pass
 /// over a wrong one, and show what they make of the rest.
 pub fn sound(data: &[u8]) -> bool {

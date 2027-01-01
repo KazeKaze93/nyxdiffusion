@@ -96,6 +96,7 @@ pub mod grade;
 pub mod lut_tables;
 pub mod pictures;
 pub mod png_read;
+pub mod profiles;
 pub mod py;
 pub mod recipe_files;
 pub mod recipe_handout;
@@ -1981,7 +1982,7 @@ async fn edits_take(State(shared): State<Shared>, Query(pairs): Query<Vec<(Strin
         if body.is_empty() || body.len() > importing::MAX_IMPORT {
             return Ok((400, json!({"error": "That file is empty or too large."})));
         }
-        let Some(opened) = pictures::open(&body) else { return Ok((400, json!({"error": "That file is not a picture."}))) };
+        let Some(opened) = pictures::brought(&body) else { return Ok((400, json!({"error": "That file is not a picture."}))) };
         let draft_id = importing::text_or_empty(draft.get("id"));
         let Some(new_id) = bring_edit(library, &packs, &draft_id, &importing::text_or_empty(record.get("id")), opened)? else {
             return Ok((404, json!({"error": "That picture is not in the library."})));
@@ -2739,7 +2740,7 @@ async fn models_preview(
         if body.len() > references::MAX_BYTES {
             return (400, json!({"error": "That file is too large."}));
         }
-        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let Some(opened) = pictures::brought(&body) else { return (400, json!({"error": "That file is not a picture."})) };
         shared.model_index.set_picture(&kind, &models::folders_of(&facts, &kind), &file, &opened.rgb)
     })
     .await;
@@ -3387,7 +3388,7 @@ async fn reference_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
         if body.len() > references::MAX_BYTES {
             return (400, json!({"error": "That file is too large."}));
         }
-        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let Some(opened) = pictures::brought(&body) else { return (400, json!({"error": "That file is not a picture."})) };
         let named = py::splitext(request::basename(&name)).0.to_string();
         match references::add(&data, &opened.flat(), &named, None) {
             Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
@@ -6316,7 +6317,7 @@ async fn adjust_colours_file(Query(pairs): Query<Vec<(String, String)>>, body: a
         if body.len() > importing::MAX_IMPORT {
             return (400, json!({"error": "That file is too large."}));
         }
-        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let Some(opened) = pictures::brought(&body) else { return (400, json!({"error": "That file is not a picture."})) };
         let name = if name.is_empty() { "a picture".to_string() } else { name.chars().take(adjust::MAX_NAME * 2).collect() };
         (200, colours_named(grade::colour_stats(&opened.rgb), name))
     })
