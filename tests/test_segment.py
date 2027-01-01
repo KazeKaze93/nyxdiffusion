@@ -164,6 +164,16 @@ class MaskRouteTest(unittest.TestCase):
             area = (box[2] - box[0]) * (box[3] - box[1])
             self.assertGreater(sum(mask.histogram()[128:]) / area, 0.95, box)
 
+    def test_the_stroke_over_a_whole_thing_leaves_no_hole_in_it(self):
+        """[FIX-087] Four specks beside the middle of a hand were never painted: a scrap of the old one stayed in every variant."""
+        for wide in range(24, 260, 7):
+            for high in (24, 61, 97, 130, 182, 233, 307):
+                box = (20, 15, 20 + wide, 15 + high)
+                mask = canvas.spot_with_colours((300, 340), [segment.whole_stroke(box)], []).convert("L").point(lambda value: 255 if value > 127 else 0)
+                round_about = mask.copy()
+                ImageDraw.floodfill(round_about, (0, 0), 255)   # what is left black is shut in by the paint
+                self.assertEqual(round_about.getextrema()[0], 255, box)
+
     def test_the_figure_and_the_background_and_a_cut_out(self):
         def figure_mask(host, image, model):
             return square(image.size, (60, 40, 200, 300)) if model == "birefnet.safetensors" else None

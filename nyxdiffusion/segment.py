@@ -205,12 +205,13 @@ def _spared(box, size):
 
 def whole_stroke(box):
     # type: (Sequence[int]) -> Dict[str, Any]
-    """One stroke that covers a box and does not leave it: around its edge, then along its middle."""
+    """One stroke that covers a box and does not leave it: around its edge, then along its middle from edge to edge
+    (a shorter one has round ends, and leaves specks beside them), a little wider than a third so that they overlap."""
     x0, y0, x1, y1 = box
-    width = max(2, int(round(min(x1 - x0, y1 - y0) / 3.0)))
+    width = max(2, int(min(x1 - x0, y1 - y0) / 3.0) + 2)
     left, top, right, bottom = x0 + width / 2.0, y0 + width / 2.0, x1 - width / 2.0, y1 - width / 2.0
     across, down = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-    middle = [[left + width, down], [right - width, down]] if x1 - x0 >= y1 - y0 else [[across, top + width], [across, bottom - width]]
+    middle = [[left, down], [right, down]] if x1 - x0 >= y1 - y0 else [[across, top], [across, bottom]]
     return {"points": [[left, top], [right, top], [right, bottom], [left, bottom], [left, top]] + middle, "width": width}
 
 
