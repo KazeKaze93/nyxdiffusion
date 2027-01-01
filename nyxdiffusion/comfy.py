@@ -7254,7 +7254,7 @@ class ComfyHost(Host):
         failed = self._turbo.failed(made_for)
         if failed:
             return {"state": "failed", "why": failed}
-        return {"state": "build", "why": ""}
+        return {"state": "build", "why": self._turbo.unread(made_for)}
 
     def install_turbo(self, say, stopped):
         if not self.can_turbo():
@@ -7298,11 +7298,15 @@ class ComfyHost(Host):
 
                 comfy.model_management.soft_empty_cache()
             return model
-        import comfy.patcher_extension
-
         from . import turbo
 
-        module = self._turbo.module(made_for)
+        try:
+            module = self._turbo.module(made_for)
+        except Exception as error:
+            self._turbo.not_loaded(made_for, error)
+            return model
+        import comfy.patcher_extension
+
         model = model.clone()
         model.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, "nyxdiffusion_turbo",
                                    turbo.wrapper(module, model.model.get_dtype(), (height // 8, width // 8)))
