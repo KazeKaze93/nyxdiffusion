@@ -65,7 +65,9 @@ export function foundOf<T extends { label: string; note: string; also?: OtherNam
       .map((entry) => {
         let best = { entry, sum: worth(entry.label, entry.note, asked) }
         for (const other of asked.join('').length < (/\p{Script=Han}/u.test(text) ? 2 : LEAST_OTHER) ? [] : (entry.also ?? [])) {
-          const sum = worth(other.name, '', asked)
+          const met = worth(other.name, '', asked)
+          // The whole name, not a word of a longer one.
+          const sum = met !== null && plain(other.name) === asked.join(' ') ? met - 1 : met
           if (sum !== null && (best.sum === null || sum + OTHER < best.sum)) best = { entry: { ...entry, note: foundAs(other, entry.note) }, sum: sum + OTHER }
         }
         return best

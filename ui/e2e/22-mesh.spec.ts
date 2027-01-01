@@ -80,6 +80,27 @@ test('[MESH-012] a model of several views asks for the sides of the object, and 
   await expect(form.getByRole('group', { name: 'Left side' }).locator(`img[src*="${left}"]`)).toHaveCount(1)
 })
 
+test('[MESH-014] the other sides belong to their front picture, and come back with it', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.removeItem('nyxdiffusion.mesh.form'))
+  await makeSheet(request, 'two jesters', 3)
+  const [front, back, other] = (await sheets(request))[0].pictures.map((one) => one.id)
+  for (const id of [front, back, other]) expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
+  await open(page)
+  await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: '3D', exact: true }).click()
+  const form = page.getByRole('complementary', { name: 'The 3D model to make' })
+  await form.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name: 'fake-pixal3d-multiview.safetensors' }).click()
+  const side = form.getByRole('group', { name: 'Back side' }).locator('img')
+  // A side put in first goes to the front picture that follows.
+  await putFrame(page, 'Back side', back)
+  await putFrame(page, 'Front', front)
+  await expect(side).toHaveAttribute('src', new RegExp(back))
+  await putFrame(page, 'Front', other)
+  await expect(side).toHaveCount(0)
+  await putFrame(page, 'Front', front)
+  await expect(side).toHaveAttribute('src', new RegExp(back))
+})
+
 test('a finer shape kept from before that is not here any more reads as off', async ({ page }) => {
   // The fake host has the stages 512 and 1024; 1536 was kept from a setup that had it.
   await page.addInitScript(() => localStorage.setItem('nyxdiffusion.mesh.form', JSON.stringify({ refine: 1536 })))

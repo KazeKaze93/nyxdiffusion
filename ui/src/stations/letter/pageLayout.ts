@@ -302,12 +302,21 @@ export function mergePanel(root: LayoutNode, id: string): { layout: LayoutNode; 
   return { layout: replaceAt(root, parentPath, next), removed }
 }
 
-/** A template's layout with the images of the panels before it, in reading order. */
-export function applyTemplate(layout: LayoutNode, panels: Record<string, PanelFill>, template: LayoutNode): { layout: LayoutNode; panels: Record<string, PanelFill> } {
-  const before = panelIds(layout).map((id) => panels[id]).filter((fill): fill is PanelFill => Boolean(fill))
+/** A template's layout with the images of the panels before it, in the order of the panels' numbers: taken and put
+ * in by the same order, so that the story stays. The tree itself is cut in another order where a panel is tall. An
+ * image keeps its zoom and its place where its new panel has the shape of the old one. */
+export function applyTemplate(page: Pick<PageDoc, 'layout' | 'size' | 'margin' | 'gutter' | 'panels'>, template: LayoutNode): { layout: LayoutNode; panels: Record<string, PanelFill> } {
+  const [old, now] = [page.layout, template].map((layout) => {
+    const { rects } = layoutRects({ ...page, layout })
+    return readingOrder(rects, page.gutter).map((id) => ({ id, shape: (rects[id][2] - rects[id][0]) / (rects[id][3] - rects[id][1]) }))
+  })
+  const before = old.filter(({ id }) => page.panels[id])
   const next: Record<string, PanelFill> = {}
-  panelIds(template).forEach((id, index) => {
-    if (before[index]) next[id] = { ...before[index], cx: undefined, cy: undefined, zoom: undefined }
+  now.forEach(({ id, shape }, index) => {
+    const was = before[index]
+    if (!was) return
+    const fill = page.panels[was.id]
+    next[id] = Math.abs(was.shape / shape - 1) < 0.01 ? { ...fill } : { ...fill, cx: undefined, cy: undefined, zoom: undefined }
   })
   return { layout: template, panels: next }
 }

@@ -13,6 +13,8 @@ export interface EditClip {
   speed: number
   /** Seconds of the crossfade from the clip before; 0 is a cut. */
   fade: number
+  /** Its name on the line, by which its titles know it: one film may be there twice. */
+  key?: string
 }
 
 export interface EditTitle {
@@ -26,6 +28,11 @@ export interface EditTitle {
   said?: boolean
   /** One of those changed by hand: it stays, and nothing is written over it anew. */
   mended?: boolean
+  /** The clip it lies over, and where: `at` in seconds of the clip's own film, `lasts` too for a line of speech,
+   * else in seconds of the edited film. `from` and `to` are worked out from it when the clips change. */
+  on?: { clip: string; at: number; lasts: number }
+  /** What it lay over is cut off now: it is not in the film, and comes back with that part. */
+  out?: boolean
 }
 
 /** What the picture does to the music: comes nearer, gets lighter, parts its red and blue. */

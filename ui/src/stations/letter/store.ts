@@ -2155,7 +2155,7 @@ export const useStore = create<State>((set, get) => {
 
     useTemplate: (layout) => {
       const { page } = get()
-      const next = applyTemplate(page.layout, page.panels, layout)
+      const next = applyTemplate(page, layout)
       set({ panel: null })
       changePageDoc(next)
     },

@@ -46,8 +46,8 @@ const same = (a: unknown, b: unknown) => (a || '') === (b || '') || JSON.stringi
 export function heldBack(was: SheetRequest, made: SheetRequest, pins: Pin[], options: Options | null): { request: SheetRequest; left: Pin[] } {
   const loaded = options?.model ?? ''
   const left = PINS.filter((pin) => pins.includes(pin)).filter((pin) =>
-    // A model asked for by name may be the very one that is loaded.
-    pin === 'model' ? (made.model || loaded) !== (was.model || loaded) : HOLDS[pin].some((key) => !same(was[key], key === 'batch' ? (made[key] ?? 1) : made[key])),
+    // A model asked for by name may be the very one that is loaded: then what goes with it is held all the same.
+    pin === 'model' ? (made.model || loaded) !== (was.model || loaded) || HOLDS.model.some((key) => key !== 'model' && !same(was[key], made[key])) : HOLDS[pin].some((key) => !same(was[key], key === 'batch' ? (made[key] ?? 1) : made[key])),
   )
   if (!left.length) return { request: made, left }
   const request = { ...made, ...Object.fromEntries(left.flatMap((pin) => HOLDS[pin]).map((key) => [key, was[key]])) } as SheetRequest

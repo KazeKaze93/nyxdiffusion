@@ -13,11 +13,11 @@ const top = (page: Page, name: string) => page.locator('header').first().getByRo
 const mask = (page: Page) => canvas(page).locator('rect[data-mask]')
 
 /** Two pictures of 512 × 768 in the tray, the first of them in Fix with a tool open. */
-async function two(page: Page, request: APIRequestContext, seed: number, name: string) {
+async function two(page: Page, request: APIRequestContext, seed: number, name: string, count = 2) {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
   const { tray } = await (await request.get('/nyxdiffusion/library')).json()
   for (const entry of tray) await request.post('/nyxdiffusion/mark', { data: { id: entry.id, picked: false } })
-  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a stone bridge', count: 2, width: 512, height: 768, seed, cards: [], refs: [], controls: [] } } })).ok()).toBe(true)
+  expect((await request.post('/nyxdiffusion/sheet', { data: { request: { ...settings, prompt: 'a stone bridge', count, width: 512, height: 768, seed, cards: [], refs: [], controls: [] } } })).ok()).toBe(true)
   await settled(request)
   const ids = (await sheets(request))[0].pictures.map((picture) => picture.id)
   for (const id of ids) expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
@@ -134,6 +134,27 @@ test('[FIX-003] marks of Anatomy and lines of Text stay with their picture', asy
   await tool(page, 'Text')
   await expect(side(page).getByRole('textbox').first()).toHaveValue('OPEN LATE')
 })
+
+for (const name of ['Anatomy', 'Text'] as const)
+  test(`[FIX-107] ${name}: what was made on a picture is there after four others were worked on`, async ({ page, request }) => {
+    test.setTimeout(120_000)
+    const ids = await two(page, request, 1030021, name, 5)
+    const make = async (at: number) => {
+      if (name === 'Text') return void (await line(page, `LINE ${at}`))
+      await page.getByRole('navigation', { name: 'Tools of Anatomy' }).getByRole('button', { name: 'Mask' }).click()
+      await paint(page, [0.3, 0.3], [0.5, 0.35])
+      await expect(top(page, 'Undo')).toBeEnabled()
+    }
+    await make(0)
+    for (const at of [1, 2, 3, 4]) {
+      await fix(page, ids[at])
+      await expect(top(page, 'Undo')).toBeDisabled()
+      await make(at)
+    }
+    await fix(page, ids[0])
+    if (name === 'Text') await expect(side(page).getByRole('textbox').first()).toHaveValue('LINE 0')
+    else await expect(page.getByRole('button', { name: 'Clear all marks' })).toBeEnabled()
+  })
 
 test('[FIX-004] while the next picture is opened there is nothing to keep of the last one', async ({ page, request }) => {
   const [, second] = await two(page, request, 1030021, 'Text')

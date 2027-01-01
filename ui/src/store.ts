@@ -26,7 +26,7 @@ import { keeper, knownWords, ownNegative, ownWords } from './lib/requestWords'
 import { freeLines, readLines, takeLines, type ReadKey } from './lib/fileRead'
 import { isSentences, joinWords, says } from './lib/words'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
-import { partsOf, RECIPE_PARTS } from '@/lib/recipeParts'
+import { addedNames, addedOf, partsOf, RECIPE_PARTS } from '@/lib/recipeParts'
 import { asPins, heldBack, leftWords, type Pin } from '@/lib/pins'
 import type { Held } from '@/lib/sizes'
 import type {
@@ -366,6 +366,9 @@ name`. */
   /** Counted up each time the reference images are asked for from elsewhere: Generate then shows them in its middle. */
   referencesAsk: number
   showReferences: () => void
+  /** A block of the right panel of Generate to be brought into sight; `blockAsk` says which. */
+  showBlock: (id: 'guides' | 'regions') => void
+  blockAsk: 'guides' | 'regions' | ''
   /** The sheet asked for here a moment ago: the results go to it once. */
   toSheet: string
   /** The picture whose menu is open (the right button), and where. */
@@ -1399,6 +1402,11 @@ ${one.name}`, one])) } }))
       get().setMiddle('styles')
       set({ referencesAsk: get().referencesAsk + 1 })
     },
+    blockAsk: '',
+    showBlock: (id) => {
+      get().goTo('compose')
+      set({ blockAsk: id, ...(get().openPanel === 'form' ? { openPanel: '' as const } : {}) })
+    },
     showResults: () => {
       get().goTo('compose')
       get().setMiddle('results')
@@ -2158,6 +2166,9 @@ ${one.name}`, one])) } }))
         // All of it takes the place of the form's request; a part of it goes over what is there.
         const asked: SheetRequest = { ...(all ? whole : { ...now.request!, ...some }), recipe: id }
         const { request: made, said } = now.request ? pinned(now.request, asked) : { request: asked, said: '' }
+        // The whole recipe takes the form's place: what it had and the recipe has not is named.
+        const went = now.request ? addedOf(now.request).filter((key) => !addedOf(asked).includes(key)) : []
+        const gone = went.length ? t('Not in this recipe, so taken out of the form: {0}.', addedNames(went)) : ''
         // Hires fix and the plot are beside the request: Undo puts back those the recipe changed and nobody has since.
         const beside: Partial<Pick<State, 'finish' | 'axisX' | 'axisY' | 'axisZ'>> = {
           ...(finish && taken.includes('finish') ? { finish } : {}),
@@ -2168,7 +2179,7 @@ ${one.name}`, one])) } }))
           const back = (Object.keys(beside) as (keyof typeof beside)[]).filter((key) => get()[key] === beside[key]).map((key) => [key, now[key]])
           set({ ...Object.fromEntries(back), applied: now.applied, ...(held && now.request ? { request: takenBack(held, now.request, kept.get(made) ?? made) } : {}), notice: '', noticeUndo: null })
         }
-        const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), said, ...notes].filter(Boolean).join(' ')
+        const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), gone, said, ...notes].filter(Boolean).join(' ')
         set({ request: made, ...beside, station: 'compose', error: '', notice, noticeUndo: now.request ? { notice, run } : null })
         set({ applied: appliedOf(recipe, kept.get(made) ?? made, taken, 'finish' in beside) })
       } catch (error) {

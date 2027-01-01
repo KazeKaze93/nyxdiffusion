@@ -12,7 +12,7 @@ import { reordered } from '@/lib/order'
 import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
 import { askLibrary } from '@/lib/made'
-import { clipStarts, srtOf, titlesOf, type SaidLine } from '@/lib/subtitles'
+import { clipStarts, srtOf, titlesOf, withClips, withKeys, type SaidLine } from '@/lib/subtitles'
 import { useStore } from '@/store'
 import { MusicEffectFields, MusicLane, useMusicSeen } from './MusicEffect'
 import type { EditClip, EditTitle, FilmEdit, Picture } from '@/types'
@@ -39,18 +39,31 @@ export const fadeMost = (clips: EditClip[], i: number) =>
 /** The titles that begin when the film is over: its clips were shortened or taken out since. */
 export const pastEnd = (edit: FilmEdit) => {
   const total = Math.floor(editLength(edit.clips) * 100) / 100
-  return edit.titles.filter((title) => title.from >= total)
+  return edit.titles.filter((title) => !title.out && title.from >= total)
 }
+
+/** The clips as they are joined: no crossfade longer than they allow. */
+const joined = (clips: EditClip[]) => clips.map((clip, i) => ({ ...clip, fade: i === 0 ? 0 : Math.min(clip.fade, fadeMost(clips, i)) }))
+
+/** The edit with other clips on its line; its titles go where their clips go. */
+const reclipped = (was: FilmEdit, clips: EditClip[]): FilmEdit => (clips === was.clips ? was : { ...was, clips, titles: withClips(was, joined(was.clips), joined(clips)) })
 
 /** The edit as it is sent: crossfades and titles kept inside what the clips allow now, those past the end left out. */
 export function fitted(edit: FilmEdit): FilmEdit {
-  const clips = edit.clips.map((clip, i) => ({ ...clip, fade: i === 0 ? 0 : Math.min(clip.fade, fadeMost(edit.clips, i)) }))
+  const clips = joined(edit.clips)
   const total = Math.floor(editLength(clips) * 100) / 100
-  const titles = edit.titles.filter((title) => title.from < total).map((title) => {
+  const titles = edit.titles.filter((title) => !title.out && title.from < total).map((title) => {
     const to = Math.min(title.to, total)
     return { ...title, to, from: Math.max(0, Math.min(title.from, to - 0.1)) }
   })
   return { ...edit, clips, titles }
+}
+
+/** What the film is made of, to tell whether the edit was changed since. */
+const madeOf = (edit: FilmEdit) => {
+  const { clips, titles, ...rest } = fitted(edit)
+  return JSON.stringify({ ...rest, clips: clips.map(({ key: _key, ...clip }) => clip),
+    titles: titles.filter((title) => title.text.trim()).map(({ text, from, to, place, size }) => ({ text, from, to, place, size })) })
 }
 
 const usualEdit = (): FilmEdit => ({ clips: [], music: null, sound: true, titles: [], shape: 'film', fit: 'crop' })
@@ -59,7 +72,7 @@ function storedEdit(): FilmEdit {
   try {
     const kept = JSON.parse(localStorage.getItem(EDIT_KEY) || 'null') as Partial<FilmEdit> | null
     if (!kept || !Array.isArray(kept.clips)) return usualEdit()
-    return { ...usualEdit(), ...kept, titles: Array.isArray(kept.titles) ? kept.titles : [] }
+    return { ...usualEdit(), ...kept, clips: withKeys(kept.clips), titles: Array.isArray(kept.titles) ? kept.titles : [] }
   } catch {
     return usualEdit()
   }
@@ -252,6 +265,9 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
   const [edit, setEditState] = useState(storedEdit)
   const [sounds, setSounds] = useState<Picture[]>([])
   const [preview, setPreview] = useState('')
+  /** What the preview and the film on the page were made of. */
+  const [previewOf, setPreviewOf] = useState('')
+  const [madeWith, setMadeWith] = useState('')
   const [made, setMade] = useState<Picture | null>(null)
   const [busy, setBusy] = useState<'' | 'preview' | 'make' | 'listen'>('')
   const hearing = useStore((state) => state.options?.audio?.hearing)
@@ -307,7 +323,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
       if (there.has(id) || now.has(id) || asked.current.has(id)) continue
       asked.current.add(id)
       askLibrary(id).then(
-        (answer) => answer.status === 404 && setEditState((was) => ({ ...was, clips: was.clips.filter((clip) => clip.id !== id) })),
+        (answer) => answer.status === 404 && setEditState((was) => reclipped(was, was.clips.filter((clip) => clip.id !== id))),
         () => asked.current.delete(id),
       )
     }
@@ -318,20 +334,20 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
 
   const total = editLength(edit.clips)
   const setClip = (i: number, changes: Partial<EditClip>) =>
-    setEdit((was) => ({ ...was, clips: was.clips.map((clip, at) => (at === i ? { ...clip, ...changes } : clip)) }))
+    setEdit((was) => reclipped(was, was.clips.map((clip, at) => (at === i ? { ...clip, ...changes } : clip))))
   const move = (from: number, to: number) =>
     setEdit((was) => {
       const clips = reordered(was.clips, from, to)
-      return clips === was.clips ? was : { ...was, clips: [...clips] }
+      return clips === was.clips ? was : reclipped(was, [...clips])
     })
   const ordering = useOrdering({ axis: 'x', onMove: move, ready: edit.clips.length > 1 })
   const add = (source: Source) =>
     setEdit((was) => (was.clips.length >= MOST_CLIPS ? was : {
       ...was,
-      clips: [...was.clips, { id: source.id, from: 0, to: tenths(Math.floor(source.seconds * 10) / 10) || source.seconds, speed: 1, fade: 0 }],
+      clips: withKeys([...was.clips, { id: source.id, from: 0, to: tenths(Math.floor(source.seconds * 10) / 10) || source.seconds, speed: 1, fade: 0 }]),
     }))
   const setTitle = (i: number, changes: Partial<EditTitle>) =>
-    setEdit((was) => ({ ...was, titles: was.titles.map((title, at) => (at === i ? { ...title, ...changes, ...(title.said ? { said: false, mended: true } : {}) } : title)) }))
+    setEdit((was) => ({ ...was, titles: was.titles.map((title, at) => (at === i ? { ...title, ...changes, ...('from' in changes || 'to' in changes ? { on: undefined } : {}), ...(title.said ? { said: false, mended: true } : {}) } : title)) }))
   const soundName = (id: string) => {
     if (id === NO_MUSIC) return t('No music')
     const found = sounds.find((one) => one.id === id)
@@ -368,7 +384,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
       const clips = fitted(was).clips
       const starts = clipStarts(clips)
       const unheard = clips.flatMap((clip, i) => (said.has(clip.id) ? [] : [[starts[i], starts[i] + clipLength(clip)]]))
-      const own = was.titles.filter((title) => !title.said || unheard.some(([from, to]) => title.from >= from && title.from < to))
+      const own = was.titles.filter((title) => !title.said && !(title.mended && title.on && !clips.some((clip) => clip.key === title.on?.clip)) || unheard.some(([from, to]) => title.from >= from && title.from < to))
       // A line put right by hand is not written over: the new one of the same moment is left out.
       const mended = own.filter((title) => title.mended)
       const fresh = titlesOf(clips, said).filter((line) => !mended.some((title) => Math.min(line.to, title.to) - Math.max(line.from, title.from) > (line.to - line.from) / 2))
@@ -387,6 +403,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
     setError('')
     try {
       setPreview(await api.editPreview(fitted(edit)))
+      setPreviewOf(madeOf(edit))
     } catch (failed) {
       setError((failed as Error).message)
     } finally {
@@ -399,6 +416,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
     try {
       const { film } = await api.editFilm(fitted(edit))
       setMade(film)
+      setMadeWith(madeOf(edit))
       onMade()
     } catch (failed) {
       setError((failed as Error).message)
@@ -409,6 +427,10 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
 
   const picker = [...sources.values()]
   const late = pastEnd(edit).length
+  const live = edit.titles.filter((title) => !title.out)
+  /** Titles of a part that is cut off; those of a clip taken out are not spoken of. */
+  const cutOff = edit.titles.filter((title) => title.out && edit.clips.some((clip) => clip.key === title.on?.clip)).length
+  const now = madeOf(edit)
   const seen = useMusicSeen(fitted(edit))
   const toBe = useFilmToBe(edit)
   return (
@@ -456,7 +478,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
               const card = (
                 <ClipCard key={`clip-${i}`} clip={clip} index={i} count={edit.clips.length} source={sources.get(clip.id)}
                   onChange={(changes) => setClip(i, changes)} onMove={(to) => move(i, to)}
-                  onRemove={() => takeOff((was) => ({ ...was, clips: was.clips.filter((_, at) => at !== i) }), (now) => ({ ...now, clips: putIn(now.clips, i, clip) }), t('Clip {0} is removed.', i + 1))} ordering={ordering} />
+                  onRemove={() => takeOff((was) => reclipped(was, was.clips.filter((_, at) => at !== i)), (now) => reclipped(now, putIn(now.clips, i, clip)), t('Clip {0} is removed.', i + 1))} ordering={ordering} />
               )
               return i === 0 ? [card] : [<Join key={`join-${i}`} clips={edit.clips} index={i} onChange={(fade) => setClip(i, { fade })} />, card]
             })}
@@ -502,7 +524,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
       <section aria-label={t('Titles')} className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <SectionName className="flex-1">{t('Titles and subtitles')}</SectionName>
-          <Button size="sm" variant="outline" disabled={edit.clips.length === 0 || edit.titles.length >= MOST_TITLES}
+          <Button size="sm" variant="outline" disabled={edit.clips.length === 0 || live.length >= MOST_TITLES}
             onClick={() => setEdit((was) => ({ ...was, titles: [...was.titles, { text: '', from: 0, to: tenths(Math.min(3, editLength(was.clips))), place: 'bottom', size: 'medium' }] }))}>
             <Plus />
             {t('Add a title')}
@@ -518,9 +540,12 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
         {edit.clips.length > 0 && late > 0 && (
           <p className="text-xs text-muted-foreground">{t('{0} {0|title begins|titles begin} after the end of the video and {0|is|are} left out.', late)}</p>
         )}
-        {edit.titles.length > 0 && (
-          <ol className={edit.titles.length > FEW_TITLES ? 'flex flex-col gap-1' : 'grid gap-2 md:grid-cols-2'}>
-            {edit.titles.map((title, i) => (edit.titles.length > FEW_TITLES && i !== opened ? (
+        {cutOff > 0 && (
+          <p className="text-xs text-muted-foreground">{t('{0} {0|title lies|titles lie} over what is cut off and {0|is|are} left out. {0|It comes|They come} back when that part does.', cutOff)}</p>
+        )}
+        {live.length > 0 && (
+          <ol className={live.length > FEW_TITLES ? 'flex flex-col gap-1' : 'grid gap-2 md:grid-cols-2'}>
+            {edit.titles.map((title, i) => (title.out ? null : live.length > FEW_TITLES && i !== opened ? (
               <TitleRow key={i} title={title} index={i} onChange={(changes) => setTitle(i, changes)} onOpen={() => setOpened(i)}
                 onRemove={() => { setOpened(-1); removeTitle(i) }} />
             ) : (
@@ -547,12 +572,14 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
           {preview && (
             <section aria-label={t('Preview')} className="flex flex-col gap-1.5">
               <span className="text-xs text-muted-foreground">{t('Preview, small')}</span>
+              {previewOf !== now && <p role="status" className="text-xs text-foreground">{t('Made before the last change of the edit.')}</p>}
               <video src={preview} controls autoPlay loop playsInline className="max-h-[50vh] w-full rounded-md bg-black object-contain" />
             </section>
           )}
           {made && (
             <section aria-label={t('Output video')} className="flex flex-col gap-1.5">
               <span className="text-xs text-muted-foreground">{t('Kept with the videos')}</span>
+              {madeWith !== now && <p role="status" className="text-xs text-foreground">{t('This video was made before the last change of the edit: what you save here is without it. Make the video again to have it in.')}</p>}
               <video src={api.videoUrl(made.id)} controls playsInline className="max-h-[50vh] w-full rounded-md bg-black object-contain" />
               <div className="flex flex-wrap gap-1">
                 {[
