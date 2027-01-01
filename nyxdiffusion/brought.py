@@ -42,9 +42,18 @@ def _in_srgb(image):
 def put_right(image):
     # type: (Image.Image) -> Image.Image
     """A loaded picture from outside, upright, in sRGB, clear where its palette or one colour of it
-    is clear."""
+    is clear, and a grey of 16 bits as its high byte."""
     image = ImageOps.exif_transpose(image)
-    if "transparency" in image.info:
+    if image.mode.startswith("I"):
+        import numpy as np
+        info, levels = image.info, np.asarray(image).astype("int64")
+        clear = info.pop("transparency", None)
+        made = Image.fromarray((levels.clip(0, 65535) >> 8).astype("uint8"))
+        if isinstance(clear, int) and (levels == clear).any():
+            made.putalpha(Image.fromarray(((levels != clear) * 255).astype("uint8")))
+        made.info.update(info)
+        image = made
+    elif "transparency" in image.info:
         info = dict((key, value) for key, value in image.info.items() if key != "transparency")
         made = image.convert("RGBA")
         if made.getchannel("A").getextrema()[0] == 255:

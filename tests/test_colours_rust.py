@@ -250,5 +250,26 @@ class WholeTest(Colours):
         late = whole[:-12] + imports.chunk(b"eXIf", exif.tobytes()[6:]) + whole[-12:]  # after the picture's data, as some programs write it
         self.assertEqual(self.taken(late).size, (24, 40))
 
+    def test_sixteen_bits_keep_their_light(self):
+        """[COLOUR-006] A grey PNG of 16 bits (a depth map, a scan) was white from 255 of 65535 on."""
+        self.begin()
+        ramp = np.linspace(0, 65535, 256 * 64).round().astype(np.uint16).reshape(64, 256)
+        high = (ramp >> 8).astype(np.uint8)
+        self.same(imports.enc(Image.fromarray(ramp), "PNG"), Image.fromarray(np.repeat(high[..., None], 3, axis=-1)))
+
+        def by_hand(levels, colour, before=()):
+            rows = [row.astype(">u2").tobytes() for row in levels]
+            data = imports.png_by_hand(levels.shape[1], levels.shape[0], rows, before, colour=colour)
+            head = struct.pack(">IIBBBBB", levels.shape[1], levels.shape[0], 16, colour, 0, 0, 0)
+            return data[:8] + imports.chunk(b"IHDR", head) + data[33:]
+        back = ramp[:, ::-1]
+        both = np.dstack([high, high, high, (back >> 8).astype(np.uint8)])
+        self.same(by_hand(np.dstack([ramp, back]), 4), Image.fromarray(both, "RGBA"))
+        self.same(by_hand(np.dstack([ramp, back, ramp]), 2), Image.fromarray(np.dstack([high, (back >> 8).astype(np.uint8), high])))
+        # The one clear grey is told by all its 16 bits.
+        made = self.taken(by_hand(ramp[..., None], 0, [imports.chunk(b"tRNS", struct.pack(">H", int(ramp[10, 10])))]))
+        self.assertEqual(int((np.asarray(made)[..., 3] == 0).sum()), int((ramp == ramp[10, 10]).sum()))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -309,7 +309,8 @@ pub fn pixels(data: &[u8]) -> Option<Decoded> {
     decoded(data, false)
 }
 
-/// The same of a picture from outside, where Pillow's way loses something: what tRNS makes clear is clear.
+/// The same of a picture from outside, where Pillow's way loses something: what tRNS makes clear is
+/// clear, and a grey of 16 bits is its high byte, not white from 255 on.
 pub fn pixels_whole(data: &[u8]) -> Option<Decoded> {
     decoded(data, true)
 }
@@ -375,6 +376,7 @@ fn decoded(file: &[u8], whole: bool) -> Option<Decoded> {
             let [r, g, b] = match kind {
                 png::ColorType::Grayscale => {
                     let grey = match bits {
+                        16 if whole => high(x),
                         16 => sample(x).min(255) as u8, // mode I;16, clipped on the way to RGB
                         8 => sample(x) as u8,
                         _ => (sample(x) * (255 / ((1u16 << bits) - 1))) as u8,
