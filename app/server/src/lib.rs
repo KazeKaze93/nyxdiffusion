@@ -1627,7 +1627,10 @@ fn bring_edit(library: &library::Library, packs: &cards::Places, draft: &str, fr
     let mut params = making::carried(record.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
     params.insert("fixed".into(), json!("edit"));
     let sheet = importing::text_or_empty(record.get("sheet"));
-    let keep = library::Keep { sheet: &sheet, infotext: "", kind: "final", parent: draft, made_from: from, took: None };
+    // The words of the version it was made from, as they are: an editor leaves none in its file.
+    let words = rereading::head_of(&library::picture_file(library.folder(), if library.record(from)?.is_some() { from } else { draft }, false));
+    let words = words.and_then(|(texts, _)| texts.parameters).unwrap_or_default();
+    let keep = library::Keep { sheet: &sheet, infotext: &words, kind: "final", parent: draft, made_from: from, took: None };
     let made = library::Made { rgb: opened.rgb, alpha: opened.alpha };
     let added = library.add(&made, params, &keep, &|source, name| library.cards.get(packs, source, name))?;
     Ok(Some(importing::text_or_empty(added.get("id"))))

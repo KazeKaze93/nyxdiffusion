@@ -3345,7 +3345,12 @@ class Works(object):
         record = self.library.get(draft_id)
         if record is None or record.get("kind", "draft") != "draft":
             return None
-        final = self.library.add(image, dict(carried(record["params"]), fixed="edit"), record["sheet"], "",
+        # The words of the version it was made from, as they are: an editor leaves none in its file.
+        path, words = self.library.path(from_id) or self.library.path(draft_id), ""
+        if path and os.path.isfile(path):
+            with Image.open(path) as source:
+                words = source.info.get("parameters") if isinstance(source.info.get("parameters"), str) else ""
+        final = self.library.add(image, dict(carried(record["params"]), fixed="edit"), record["sheet"], words,
                                  parent=draft_id, kind="final", made_from=from_id)
         return final["id"]
 

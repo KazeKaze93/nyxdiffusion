@@ -357,6 +357,29 @@ class EdgeTest(Colours):
         self.assertIs(brought.filled(plain, Image.new("L", plain.size, 255)), plain)
 
 
+class EditedTest(Colours):
+    WORDS = ("a fox\nNegative prompt: blurry\nSteps: 20, Sampler: Euler a, CFG scale: 5, Seed: 3, Size: 40x48, Model hash: abc123, Model: dream, "
+             "ADetailer model: face_yolov8n.pt, ADetailer confidence: 0.3, Hires upscale: 2, Hires upscaler: Latent, Lora hashes: \"ink: 12ab\", Version: v1.10")
+
+    def build(self):
+        library = Library(self.engine_folder)
+        self.own = library.add(Image.new("RGB", (40, 48), (90, 30, 20)), {"prompt": "a fox", "seed": 3}, "%032x" % 1, self.WORDS)["id"]
+        library.close()
+
+    def test_an_edit_brings_the_words_of_its_version_back(self):
+        """[COLOUR-009] Back from another editor the words were written anew from what the library knows: the hashes,
+        Hires fix and ADetailer were gone, and "RNG: GPU" was added."""
+        self.begin()
+        data = imports.enc(Image.new("RGB", (40, 48), (9, 80, 20)), "PNG")
+        made = self.kept(self.ask("/edits/take?id=" + self.own, data, "application/octet-stream"))
+        self.assertEqual(made.info["parameters"], self.WORDS)
+        image = Image.open(io.BytesIO(data))
+        image.load()
+        new = self.works._bring_edit(self.own, self.own, image)
+        with Image.open(self.works.library.path(new)) as kept:
+            self.assertEqual(kept.info["parameters"], self.WORDS)
+
+
 class GrainTest(Colours):
     def build(self):
         library = Library(self.engine_folder)
