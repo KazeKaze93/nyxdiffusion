@@ -350,6 +350,19 @@ def edges(rendered, width):
     return line
 
 
+def like_skin(pixels):
+    """Whether a sample has a tone of skin, light or dark, photographed or drawn: reddish, neither grey
+    nor as strong as leaves or cloth."""
+    from .common import middle_color
+
+    if not len(pixels):
+        return False
+    r, g, b = middle_color(pixels)
+    light = 0.299 * r + 0.587 * g + 0.114 * b
+    red, blue = 128 + 0.713 * (r - light), 128 + 0.564 * (b - light)
+    return 135 <= red <= 175 and 85 <= blue <= 126
+
+
 def draft(rgb, models, mask=None, color=None, outline=0.0, lines=None):
     """Draw the models into the picture in the skin's color, lit as their surface faces the
     light. Returns (image, rendered). With a `mask`, what lies under it is painted over first,
@@ -367,7 +380,15 @@ def draft(rgb, models, mask=None, color=None, outline=0.0, lines=None):
             under = mask is not None and 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1] and mask[y, x]
             return None if under else mask
 
-        samples = [disk_pixels(rgb, m.line[0], max(3.0, 1.2 * m.width()), beside(m)) for m in models]
+        def sample(m):
+            """At a long sleeve the wrist is the cuff, and the hand came out grey as the sweater: then the
+            palm of the hand that is there tells, when it looks like skin and the wrist does not."""
+            reach, start, tip = max(3.0, 1.2 * m.width()), np.asarray(m.line[0], float), np.asarray(m.line[1], float)
+            wrist = disk_pixels(rgb, m.line[0], reach, beside(m))
+            palm = disk_pixels(rgb, start + (tip - start) * 0.3, reach)
+            return palm if like_skin(palm) and not like_skin(wrist) else wrist
+
+        samples = [sample(m) for m in models]
         samples = [s for s in samples if len(s)]
         color = middle_color(np.concatenate(samples)) if samples else (220, 180, 160)
     skin = np.asarray(color, np.float32)

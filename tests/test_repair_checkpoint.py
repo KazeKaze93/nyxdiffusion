@@ -97,6 +97,35 @@ class PaintedPlaceTest(unittest.TestCase):
             self.assertEqual((first.role, first.strength), ("whole", job.LEVELS["behind"]), "one picture: the part and what is behind it")
         self.assertGreater(job.LEVELS["behind"], job.LEVELS["erased"])
 
+    def test_a_3d_hand_over_a_long_sleeve_takes_the_palm(self):
+        """[FIX-100] A 3D hand laid from the cuff of a long sleeve came out grey as the sweater, as if gloved."""
+        import numpy as np
+
+        from nyxdiffusion.tools.anatomy import model3d
+
+        skins = {"light": (240, 200, 188), "dark": (110, 70, 52), "tan": (198, 142, 112)}
+        grey, leaves = (184, 188, 204), (235, 150, 12)
+
+        def drawn(wrist, palm):
+            picture = np.full((320, 300, 3), leaves, np.uint8)
+            picture[60:250, 90:210] = palm
+            picture[235:] = wrist
+            whole = np.zeros((320, 300), bool)
+            whole[40:280, 60:240] = True
+            hand = model3d.hand_from_dict({"kind": "hand", "line": [[150, 255], [150, 70]], "thumb": "left", "pose": "open"})
+            out, made = model3d.draft(picture, [hand], whole)
+            tone = np.median(out[made["silhouette"]], axis=0)
+            return tone / tone.sum()
+
+        def near(tone, color):
+            return float(np.abs(tone - np.array(color) / sum(color)).max()) < 0.02
+
+        for name, skin in skins.items():
+            with self.subTest(name):
+                self.assertTrue(near(drawn(grey, skin), skin), "the sleeve at the wrist, the skin in the palm")
+                self.assertTrue(near(drawn(skin, leaves), skin), "no hand there yet: the arm tells")
+        self.assertTrue(near(drawn(grey, (60, 70, 160)), grey), "a glove is no skin: as before, the wrist")
+
     def test_a_drawn_hand_gets_the_skin_and_the_run_a_background_with_texture(self):
         """[FIX-071] With the wrist painted over the 3D hand came out in the color of the sleeve; the room around it was a smooth blot."""
         import numpy as np
