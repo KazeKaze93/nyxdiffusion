@@ -9,11 +9,13 @@ job's. A stage inside another gives way to it when it ends.
 import contextlib
 import functools
 import threading
-from typing import Any, Iterator, List, Optional, Tuple
+import time
+from typing import Any, Callable, Iterator, List, Optional, Tuple
 
 _LOCK = threading.Lock()
 _STAGES = []   # type: List[List[Any]]  # [name, share or None], the one going on now last
 _THREAD = 0    # the thread of the job at work
+_GIVES_WAY = None  # type: Optional[List[Any]]  # [asked, when it was put last], while work is done ahead
 
 LOADERS = (("comfy.model_management", "load_models_gpu"), ("comfy.utils", "load_torch_file"), ("comfy.sd", "load_clip"),
            ("comfy.sd", "load_diffusion_model"), ("comfy.sd", "load_checkpoint_guess_config"))
@@ -56,12 +58,33 @@ def doing(name):
             held.remove(mine)
 
 
+class GaveWay(Exception):
+    """What was worked out ahead was left where it stood: something asked for waits (giving_way)."""
+
+
+@contextlib.contextmanager
+def giving_way(asked):
+    # type: (Callable[[], bool]) -> Iterator[None]
+    """Work done ahead on this thread: between two of its tiles asked() is put, at most three times a second,
+    and it ends there as GaveWay when something waits. Left alone, a slow enlarging held a batch for minutes."""
+    global _GIVES_WAY
+    above, _GIVES_WAY = _GIVES_WAY, [asked, 0.0]
+    try:
+        yield
+    finally:
+        _GIVES_WAY = above
+
+
 def counted(done, total, *_given, **_named):
     # type: (float, float, *Any, **Any) -> None
     """How much of the stage going on is done; 0 of anything is not counted yet. Of the shape of
     ComfyUI's progress hook."""
     if not _mine():
         return
+    if _GIVES_WAY is not None and time.monotonic() - _GIVES_WAY[1] > 0.33:
+        _GIVES_WAY[1] = time.monotonic()
+        if _GIVES_WAY[0]():
+            raise GaveWay()
     with _LOCK:
         if _STAGES:
             _STAGES[-1][1] = min(1.0, float(done) / float(total)) if total and done > 0 else None

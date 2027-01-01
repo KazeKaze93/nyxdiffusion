@@ -96,8 +96,14 @@ __main__.main()
 """
 
 
+# The same, one draft in many small tiles: half a minute of it.
+TILES = READY.replace("time.sleep(1.5)", "[(time.sleep(0.1), stages.counted(tile, 300)) for tile in range(300)]").replace("import __main__, host", "import __main__, host, stages")
+
+
 class AheadTest(unittest.TestCase):
     """The server and an engine that runs jobs, as in the program."""
+
+    engine = READY
 
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="nyxd-ahead-")
@@ -109,7 +115,7 @@ class AheadTest(unittest.TestCase):
             handle.write(PACK)
         self.port, engine = free_port(), free_port()
         env = dict(os.environ, NYXD_WORKER_KEY="the-key", NYXD_SERVER="http://127.0.0.1:%d" % self.port, PYTHONPATH=REPO)
-        for command in ([sys.executable, "-B", "-c", READY, str(engine), data, styles],
+        for command in ([sys.executable, "-B", "-c", self.engine, str(engine), data, styles],
                         [BINARY, "--port", str(self.port), "--worker", str(engine), "--data", data, "--code", REPO, "--styles", styles]):
             process = subprocess.Popen(command, cwd=REPO, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.addCleanup(process.wait)
@@ -151,6 +157,21 @@ class AheadTest(unittest.TestCase):
         # It goes on afterwards, to its end.
         self.until(lambda: self.ready()["state"] == "done", "the rest of the drafts")
         self.assertEqual(self.ready()["done"], 8)
+
+
+class AheadInTilesTest(AheadTest):
+    engine = TILES
+
+    def test_a_new_picture_does_not_wait_for_the_drafts_made_ready(self):
+        """[GEN-253] Nor for the draft being enlarged: a batch asked for meanwhile begins within a tile or two."""
+        settings = self.until(lambda: self.ask("/options"), "the engine")["settings"]
+        sheet = {"request": dict(settings, prompt="a pier", count=2, width=64, height=64, cards=[], refs=[], controls=[], regions=None)}
+        self.ask("/sheet", sheet)
+        self.until(lambda: (self.ready() or {}).get("state") == "running", "the drafts made ready")
+        asked, job = time.time(), self.ask("/sheet", sheet)["job"]["id"]
+        self.until(lambda: any(one["id"] == job and one["state"] == "done" for one in self.ask("/jobs")["jobs"]), "the second batch")
+        self.assertLess(time.time() - asked, 8)
+        self.assertEqual(self.ready()["done"], 0)
 
 
 if __name__ == "__main__":

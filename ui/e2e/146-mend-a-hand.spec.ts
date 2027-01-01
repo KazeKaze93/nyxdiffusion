@@ -179,7 +179,7 @@ for (const more of [false, true])
       await looked
       await route.fallback()
     })
-    const asked: { job: { mask: unknown[]; models: unknown[] } }[] = []
+    const asked: { job: { mask: { found?: boolean }[]; models: unknown[] }; model: { hand?: boolean } }[] = []
     await page.route('**/nyxdiffusion/anatomy/run', async (route) => {
       asked.push(route.request().postDataJSON())
       await route.fulfill({ status: 400, json: { error: 'Not now.' } })
@@ -207,12 +207,16 @@ for (const more of [false, true])
     await expect.poll(() => asked.length).toBe(1)
     expect(asked[0].job.models).toHaveLength(1)
     expect(asked[0].job.mask).toHaveLength(more ? 3 : 2)
+    // [FIX-103] The box of the program's own is told apart from the strokes of the user.
+    expect(asked[0].job.mask.filter((one) => one.found)).toHaveLength(1)
+    expect(asked[0].model.hand, 'with its room').toBe(true)
     // Painted once it is the user's: taken back it stays back, and a stroke beside a placed hand adds nothing.
     await page.keyboard.press('Control+z')
     await page.waitForTimeout(600)
     await page.getByRole('button', { name: /^Fix · 1 variant$/ }).click()
     await expect.poll(() => asked.length).toBe(2)
     expect(asked[1].job.mask).toHaveLength(more ? 2 : 1)
+    expect(asked[1].model.hand).toBeUndefined()
   })
 
 test('[FIX-079] Anatomy: Fix pressed before the hand under the paint is found waits for it, and goes with its words', async ({ page, request }) => {

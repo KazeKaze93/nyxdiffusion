@@ -17,6 +17,7 @@ from PIL import ImageChops  # noqa: E402
 
 from nyxdiffusion.comfy import EARLY_SAMPLERS, early_step  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion import stages  # noqa: E402
 from nyxdiffusion.jobs import Job  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 
@@ -193,6 +194,36 @@ class PrepareTest(unittest.TestCase):
         works._run_go_on(Job("go_on", {"ids": ids}, 3))
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
         self.assertEqual([seed for seed, _ in host.prepared], [41, 40, 42])
+
+    def test_what_is_asked_for_does_not_wait_for_the_picture_being_got_ready(self):
+        """[GEN-253] The enlarging ahead gave way between two pictures alone: a slow upscaler, with no room on the card
+        beside a TensorRT engine, held a batch for two and a half minutes."""
+        begun, at, ready = threading.Event(), [], []
+
+        class Slow(FakeHost):
+            preparing = True
+
+            def prepare_finish(self, image, params, how):
+                begun.set()
+                with stages.doing("enlarge"):
+                    for tile in range(150 if not at else 2):  # 15 s, but for a batch asked for meanwhile
+                        time.sleep(0.1)
+                        stages.counted(tile + 1, 150)
+                ready.append(params["seed"])
+                return True
+
+        works = Works(Slow(), self.folder)
+        works.answer_sheet({"request": SHEET})
+        self.assertTrue(begun.wait(20))
+        asked = time.time()
+        job = works.answer_sheet({"request": dict(SHEET, seed=90, count=1)})[1]["job"]["id"]
+        self.assertTrue(wait_for(lambda: works.queue.get(job).state == "done"))
+        at.append(time.time())
+        self.assertLess(at[0] - asked, 6)
+        # What was left is done after it, once each, the one broken off too, and nothing counts as failed.
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        self.assertEqual(sorted(ready), [40, 41, 42, 90])
+        self.assertEqual([(one["state"], one["done"]) for one in works.answer_jobs()[1]["jobs"] if one["kind"] == "prepare"], [("done", 3), ("done", 1)])
 
 
 class StepTest(unittest.TestCase):

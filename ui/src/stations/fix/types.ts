@@ -8,6 +8,8 @@ export interface MaskStroke {
   points: Point[]
   width: number
   erase: boolean
+  /** The place of a hand as the program found it, a box: under a 3D hand the hand alone goes, what is beside it stays. */
+  found?: true
 }
 
 export type Preset = 'finger' | 'toe' | 'limb'

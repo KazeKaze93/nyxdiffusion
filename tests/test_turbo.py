@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -124,6 +125,69 @@ class KeyTest(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.folder, ignore_errors=True)
+
+    def test_the_copy_an_engine_is_built_from_leaves_the_card_with_the_build(self):
+        """[GEN-254] The copy of the UNet stayed on the card for several pictures after the engine was built, 4.9 GB beside it."""
+        import gc
+        import types
+        import weakref
+
+        import torch
+
+        class Upsample(torch.nn.Module):
+            use_conv = False
+
+        class UNet(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.up = Upsample()
+
+        for broken in (False, True):
+            with self.subTest(broken=broken):
+                copy, left = [], []
+
+                def baked(*_):
+                    made = UNet()
+                    copy.append(weakref.ref(made))
+                    return made
+
+                def convert(*_, **__):
+                    if broken:
+                        raise RuntimeError("no room")
+                    return b"engine"
+
+                def exported(core, *_, **__):
+                    program = types.SimpleNamespace(core=core)
+                    program.graph = types.SimpleNamespace(owner=program)  # a graph and its module know each other
+                    return program
+
+                mm = types.ModuleType("comfy.model_management")
+                mm.get_torch_device = lambda: torch.device("cpu")
+                mm.unload_all_models = lambda: None
+                mm.soft_empty_cache = lambda: left.append(copy[0]() is not None if copy else None)
+                comfy = types.ModuleType("comfy")
+                comfy.model_management = mm
+                trt = types.ModuleType("torch_tensorrt")
+                trt.Input = lambda **_: None
+                trt.dynamo = types.SimpleNamespace(convert_exported_program_to_serialized_trt_engine=convert)
+                patcher = types.SimpleNamespace(model=types.SimpleNamespace(diffusion_model=None, get_dtype=lambda: torch.float32))
+                folder = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, folder, True)
+                gc.disable()
+                self.addCleanup(gc.enable)
+                with mock.patch.dict(sys.modules, {"comfy": comfy, "comfy.model_management": mm, "torch_tensorrt": trt}), \
+                        mock.patch.object(turbo, "sdxl_extra", lambda _: 8), mock.patch.object(turbo, "baked_unet", baked), \
+                        mock.patch.object(torch.export, "export", exported):
+                    made = turbo.Turbo(folder)
+                    if broken:
+                        with self.assertRaises(RuntimeError):
+                            made.build(patcher, "a", 832, 1216, {})
+                    else:
+                        made.build(patcher, "a", 832, 1216, {})
+                        self.assertTrue(made.ready("a"))
+                        self.assertEqual(left[-1], False, "gone before the card's memory is given back")
+                    self.assertFalse(made.building("a"))
+                gc.enable()
 
     def test_the_same_set_has_the_same_key_whatever_the_order_of_its_loras(self):
         one = turbo.key(self.file, [("Ink", 0.8), ("Rain", 1.0)], 896, 1152)
