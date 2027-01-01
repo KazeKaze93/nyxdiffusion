@@ -89,23 +89,26 @@ def why_not(request):
 
 def key(checkpoint_file, loras, width, height):
     # type: (str, List[Any], int, int) -> str
-    """What one engine is for: the checkpoint's file as it is now, the LoRAs at their weights
-    and on their blocks, and the size of the latent."""
-    def lora(name, weight):
+    """What one engine is for: the checkpoint's file as it is now, the LoRAs, (name, weight) or
+    (name, weight, file), at their weights, on their blocks and their files as they are now too, and the size
+    of the latent."""
+    def lora(name, weight, file=None):
         try:
             blocks = lora_blocks.clean(weight.blocks) if getattr(weight, "blocks", None) else ""
         except ValueError:
             blocks = str(weight.blocks)  # refused when the picture is made
         # Only what is there: an engine of a LoRA with neither keeps the key it has.
         return [str(name).lower(), round(float(weight), 4)] + ([weight.rank] if getattr(weight, "rank", None) else []) \
-            + (["lbw=" + blocks] if blocks not in ("", "ALL") else [])
+            + (["lbw=" + blocks] if blocks not in ("", "ALL") else []) + (["file=%s" % file_id(file)[1:]] if file else [])
 
-    try:
-        stat = os.stat(checkpoint_file)
-        file_id = [os.path.normcase(os.path.abspath(checkpoint_file)), stat.st_size, int(stat.st_mtime)]
-    except OSError:
-        file_id = [checkpoint_file]
-    made = json.dumps([file_id, sorted((lora(name, weight) for name, weight in loras), key=lambda one: (one[0], one[1], str(one[2:]))),
+    def file_id(path):
+        try:
+            stat = os.stat(path)
+            return [os.path.normcase(os.path.abspath(path)), stat.st_size, int(stat.st_mtime)]
+        except OSError:
+            return [path]
+
+    made = json.dumps([file_id(checkpoint_file), sorted((lora(*one) for one in loras), key=lambda one: (one[0], one[1], str(one[2:]))),
                        int(width) // 8, int(height) // 8])
     return hashlib.sha1(made.encode("utf-8")).hexdigest()[:20]
 

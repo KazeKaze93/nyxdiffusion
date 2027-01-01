@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, films_in, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, lora_scale, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
+from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, films_in, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, lora_scale, merging, mesh, mixing, model_index, others, read_files, sampling, speech_cpp, stages, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -2549,6 +2549,7 @@ class ComfyHost(Host):
             comfy.model_management.cleanup_models_gc()
             stages.watch_loaders()
             self._part = 0.0  # what the pass before got to is not this one's
+            self._let_go_of_changed()
             try:
                 with commit.watched(comfy.system_memory, comfy.model_management.free_pins), torch.inference_mode():
                     try:
@@ -2576,6 +2577,26 @@ class ComfyHost(Host):
                 if isinstance(error, Exception):
                     raise
                 raise RuntimeError("%s: %s" % (type(error).__name__, error))
+
+    def _let_go_of_changed(self):
+        """Models are kept by their names: when the file of one is another by now, all that is kept goes and is
+        read anew. Not for a LoRA, which is read each time."""
+        if not read_files.changed():
+            return
+        import folder_paths
+
+        loras = tuple(os.path.join(os.path.abspath(folder), "") for folder in folder_paths.get_folder_paths("loras"))
+        others_now = read_files.changed(lambda path: not path.startswith(loras))
+        if not others_now:
+            return
+        logging.info("[NyxDiffusion] Another file under the name of one in use, the models are read anew: %s", ", ".join(others_now))
+        with self._lock:
+            self._loaded = self._video = self._sound = self._mesh = None
+        self._vae_loaded = self._net = self._patch = self._adapter = None
+        self._let_go_of_seconds()
+        _UPSCALER.clear()
+        _PREPARED.clear()  # taken in by the VAE there was
+        read_files.forget()
 
     # ------------------------------------------------------------ the parts of a pass
     # Everything below this line runs on ComfyUI's own thread, inside _on_queue.
@@ -7111,7 +7132,20 @@ class ComfyHost(Host):
         prompt, over = lora_steps.split(str(request.get("prompt") or ""), int(request.get("steps") or 25))
         if over:
             return None, "Not with a LoRA whose weight changes over the steps."
-        return turbo.key(path, split_loras(prompt)[1], request["width"], request["height"]), None
+        return turbo.key(path, self._with_files(split_loras(prompt)[1]), request["width"], request["height"]), None
+
+    @staticmethod
+    def _with_files(loras):
+        # type: (List[Tuple[str, Any]]) -> List[Tuple[str, Any, Optional[str]]]
+        """The LoRAs of a prompt, each with the file it is read from: an engine holds what was in it."""
+        import folder_paths
+
+        files = _files("loras") if loras else []
+        found = []
+        for name, weight in loras:
+            file = lora_names.file_of(name, files, _lora_aliases)
+            found.append((name, weight, folder_paths.get_full_path("loras", file) if file else None))
+        return found
 
     def want_turbo(self, on):
         self._turbo_wanted = bool(on)
@@ -7133,7 +7167,7 @@ class ComfyHost(Host):
         import folder_paths
 
         path = folder_paths.get_full_path("checkpoints", name) or name
-        found = self._turbo.covering(path, split_loras(words)[1], (int(side) // 8, int(side) // 8))
+        found = self._turbo.covering(path, self._with_files(split_loras(words)[1]), (int(side) // 8, int(side) // 8))
         if found is None:
             return None
         return {"model": None, "prompt": str(prompt or ""), "steps": int(steps or 25), "width": found["width"],

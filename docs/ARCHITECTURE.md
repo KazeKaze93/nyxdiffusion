@@ -95,6 +95,7 @@ The engine is started as `python nyxdiffusion/engine.py --core <core> --data Lib
 | `gguf_models.py`, `gguf_weights.py` | GGUF models: told by their header, and kept unpacked on the card while they fit |
 | `merging.py`, `turbo.py` | The Merge station; the UNet of a checkpoint built into a TensorRT engine |
 | `stages.py`, `live.py` | What the job at work is doing, for the page to say; the picture of each step |
+| `read_files.py` | What each model file was when it was read, so that another one put under its name is read anew |
 | `what_model.py` | What a model file is, by its header: the folder it belongs in, and whether this engine runs it |
 | `shared.py` | `Guard`: one index file read again when another process has changed it; reading the header of a `.safetensors` file |
 | `web.py` | `Works`, whose `answer_*` functions are everything a route does, and `routes()`, the route table free of any web framework |
