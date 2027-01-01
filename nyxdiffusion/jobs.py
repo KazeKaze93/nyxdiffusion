@@ -218,6 +218,12 @@ class Queue(object):
             self._do(other)
             ran = True
 
+    def others_wait(self, job):
+        # type: (Job) -> bool
+        """Whether a job waits that let_others_go would run first: asked in the middle of a long step."""
+        with self._lock:
+            return any(entry.state == "waiting" and entry.kind not in YIELDING for entry in self._jobs)
+
     def _do(self, job):
         try:
             self._run(job)
@@ -471,6 +477,15 @@ class ServerQueue(object):
             job.state = "paused"
             self._do(self._take(other))
             ran = True
+
+    def others_wait(self, job):
+        # type: (Job) -> bool
+        """Queue.others_wait. No word from the server: the step goes on."""
+        try:
+            jobs = self._ask("GET", "/worker/jobs", timeout=5.0)["jobs"]
+        except Exception:
+            return False
+        return any(entry.get("state") == "waiting" and entry.get("kind") not in YIELDING for entry in jobs)
 
     def _work(self):
         while not self._closed:

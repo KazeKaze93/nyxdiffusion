@@ -1973,7 +1973,11 @@ class Works(object):
             if image is not None:
                 how = self.finish_for(self.finish_settings(), record["params"].get("model"))
                 try:
-                    self.host.prepare_finish(image, record["params"], how)
+                    with stages.giving_way(lambda: job.stop or self.queue.others_wait(job)):
+                        self.host.prepare_finish(image, record["params"], how)
+                except stages.GaveWay:  # begun again after what was asked for
+                    waiting.insert(0, picture_id)
+                    continue
                 except Exception:  # never more than time lost: the finish does it itself
                     traceback.print_exc()
             job.done += 1
