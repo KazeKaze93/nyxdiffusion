@@ -39,6 +39,15 @@ test('[VIDEO-078] a video is added by the button and stands first, under its nam
   await expect(coming(page)).toHaveCount(0)
 })
 
+test('[VIDEO-209] a video too large to be written comes in smaller, and that is said', async ({ page }) => {
+  const path = join(mkdtempSync(join(tmpdir(), 'nyxd-own-')), 'large.mkv')
+  execFileSync(FFMPEG, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=3840x2880:r=2:d=1', '-pix_fmt', 'yuv420p', '-c:v', 'ffv1', path])
+  await open(page)
+  await goTo(page, 'Video')
+  await addTo(page, 'large.mkv', readFileSync(path))
+  await expect(notice(page)).toContainText('Added to the videos: large.mkv. It was too large and was reduced to 3542 × 2656.', { timeout: 60_000 })
+})
+
 test('[VIDEO-079] a video dropped on another station opens Video; what is no video is said by its name', async ({ page }) => {
   await open(page)
   await goTo(page, 'Library')

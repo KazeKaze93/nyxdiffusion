@@ -9,11 +9,12 @@ import time
 import unittest
 from unittest import mock
 
+import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxdiffusion import video  # noqa: E402
+from nyxdiffusion import audio, video  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.jobs import Job  # noqa: E402
 from nyxdiffusion.library import Library  # noqa: E402
@@ -775,6 +776,41 @@ class SoundPutToFilmTest(unittest.TestCase):
             self.assertEqual(heard.rate, 48000)
             long = sum(frame.samples for frame in made.decode(heard)) / 48000.0
         self.assertAlmostEqual(long, 2.0, delta=0.1)
+
+    def test_a_sound_is_put_under_a_video_in_step(self):
+        """[VIDEO-202] The sound came 21 ms late at 48 kHz, 23 at 44.1 and 43 at 24: the encoder's run-in was left in it."""
+        import av
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        film, sound, both = (os.path.join(root, name) for name in ("film.mp4", "sound.flac", "both.mp4"))
+        video.write_film([Image.new("RGB", (64, 64), (255,) * 3 if number == 24 else (0,) * 3) for number in range(48)], 24, film)
+        for rate in (24000, 44100, 48000, 96000):
+            wave = np.zeros((1, rate * 2), np.float32)
+            wave[0, rate:rate + rate // 20] = 0.5 * np.sin(np.arange(rate // 20) * 2 * np.pi * 1000 / rate)
+            audio.write_sound(wave, rate, sound)
+            video.with_sound(film, sound, both)
+            with av.open(both) as made:
+                flash = next(frame.time for frame in made.decode(video=0) if frame.to_ndarray(format="gray").mean() > 120)
+            with av.open(both) as made:
+                beep = next(frame.time + int(np.argmax(np.abs(frame.to_ndarray()[0]) > 0.1)) / frame.sample_rate
+                            for frame in made.decode(audio=0) if np.abs(frame.to_ndarray()[0]).max() > 0.1)
+            self.assertLess(abs(beep - flash), 0.002, rate)
+
+    def test_a_video_says_its_colours(self):
+        """[VIDEO-200] LivePortrait's films were BT.601 and did not say so: red 230 20 20 was shown as 246 38 18."""
+        import av
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        path = os.path.join(root, "film.mp4")
+        video.write_film([Image.new("RGB", (1280, 720), (230, 20, 20))] * 3, 24, path)
+        with av.open(path) as film:
+            about = film.streams.video[0].codec_context
+            self.assertEqual([int(one) for one in (about.colorspace, about.color_primaries, about.color_trc, about.color_range)], [1, 1, 13, 1])
+            frame = next(film.decode(video=0))
+            shown = frame.reformat(format="rgb24", src_colorspace=1).to_ndarray()[360, 640]
+        self.assertLessEqual(np.abs(shown.astype(int) - (230, 20, 20)).max(), 4, shown)
 
 
 class FrameAtTest(unittest.TestCase):

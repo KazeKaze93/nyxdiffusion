@@ -823,6 +823,8 @@ export const api = {
     if (!response.ok) return unwrap<string>(response) // throws with the server's reason
     return URL.createObjectURL(await response.blob())
   },
+  /** The size and the frames a second the edit's film will have. */
+  editSize: (edit: FilmEdit) => post<{ width: number; height: number; fps: number }>('/video/edit/size', { edit }),
   /** The edit's music over the time of its film: how loud it is and what its effect does, in equal steps. */
   editMusic: (edit: FilmEdit) => post<MusicSeen>('/video/edit/music', { edit }),
   /** The film written as a GIF or a WebM, to be fetched at `madeFilmUrl`; `take`: a token, as with `addFilm`. */
@@ -839,10 +841,11 @@ export const api = {
   /** Fix's Face: what it still needs here ("" when it can run), a film of a face from outside, a run. */
   portraitState: () => get<{ missing: string }>('/portrait'),
   /** A video of one's own kept as a film of the library, its first `seconds` when given; `take`: a token
-   *  to ask how far it is and to stop it by. `short`: the seconds that could be read of a damaged one. */
+   *  to ask how far it is and to stop it by. `short`: the seconds that could be read of a damaged one;
+   *  `smaller`: it was too large to be written, and was made smaller. */
   addFilm: (file: Blob, name: string, { take = '', seconds, signal }: { take?: string; seconds?: number; signal?: AbortSignal } = {}) =>
     fetch(`${BASE}/videos/import?name=${encodeURIComponent(name)}&take=${take}${seconds ? `&seconds=${seconds}` : ''}`, { method: 'POST', body: file, signal })
-      .then((response) => unwrap<{ film: Picture; short: number | null }>(response)),
+      .then((response) => unwrap<{ film: Picture; short: number | null; smaller?: boolean }>(response)),
   filmComing: (take: string) => get<{ copied: number; written: number }>(`/videos/import?take=${take}`),
   /** `late`: it is among the videos already. */
   stopFilm: (take: string) => post<{ late?: boolean }>('/videos/import/stop', { take }),

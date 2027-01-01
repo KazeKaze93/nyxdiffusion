@@ -11,6 +11,7 @@ import { CanvasFrame } from '@/components/CanvasFrame'
 import { useCanvasView } from '@/lib/canvasView'
 import { crisp } from '@/lib/fit'
 import { t } from '@/lib/i18n'
+import { madeSmaller } from '@/lib/takeFilms'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useWork } from '@/lib/work'
 import { useStore } from '@/store'
@@ -100,7 +101,9 @@ function Moving({ picture }: { picture: Picture }) {
     if (!given) return
     setTaking(true)
     try {
-      const { film } = await api.addFilm(given, given.name, { seconds: 60 })
+      const taken = await api.addFilm(given, given.name, { seconds: 60 })
+      const { film } = taken
+      if (taken.smaller) useStore.setState({ error: '', notice: madeSmaller(taken), noticeUndo: null })
       setFilms((was) => [film, ...was])
       change({ film: film.id })
     } catch (error) {

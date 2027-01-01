@@ -1254,6 +1254,7 @@
  "The size and the seed are whole numbers.",
  "The size is 1 to 50 % of the short side.",
  "The slices could not be written.",
+ "The sound of the loop could not be written.",
  "The source video for motion is no longer in the library.",
  "The space between pages is from 0 to 1000 pixels.",
  "The speech engine did not answer for {0} minutes and was ended.",
@@ -1564,5 +1565,6 @@
  "Write what the QR code should say.",
  "Write what the sound should be.",
  "Write what the video should show.",
- "Write what to change."
+ "Write what to change.",
+ "ffmpeg got stuck on this file: nothing moved for 2 minutes, so it was ended."
 ]

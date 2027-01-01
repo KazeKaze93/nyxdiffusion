@@ -27,8 +27,6 @@ pub const CUT_SHORT: &str = "The video did not come whole. Add it again.";
 const DISK_FULL: &str = "The disk is full: the video was not added.";
 /// Left free on the disk beside what a video takes.
 const SPARE: u64 = 1 << 30;
-/// The longest side a video is written with (OpenH264 goes no further).
-const LARGEST_SIDE: u32 = 3840;
 const MOST_FPS: f64 = 120.0;
 
 /// One video on its way: how much of it is here, how much is written, and whether it was stopped.
@@ -163,8 +161,11 @@ pub struct Seen {
     /// Whether every frame lasts as long as another, as far as is told.
     pub steady: bool,
     pub hdr: bool,
+    /// BT.709 without its saying so (film::guessed_709).
+    pub guessed: bool,
     /// The sound's codec, '' without one.
     pub sound: String,
+    pub mono: bool,
     pub seconds: Option<f64>,
 }
 
@@ -208,6 +209,8 @@ pub fn seen(said: &str) -> Option<Seen> {
         fps,
         steady: told.is_some() && told == base,
         hdr: line.contains("smpte2084") || line.contains("arib-std-b67"),
+        guessed: film::guessed_709(said),
+        mono: first_sound.is_some_and(|line| line.contains(", mono") || line.contains(", 1 channels")),
         sound: first_sound.and_then(|line| Some(SOUND.captures(line)?[1].to_string())).unwrap_or_default(),
         seconds: cutting::probed(said).seconds,
     })
@@ -220,19 +223,27 @@ impl Seen {
             && self.turned == 0 && (self.ratio - 1.0).abs() < 0.001 && self.steady && self.size.0.is_multiple_of(2) && self.size.1.is_multiple_of(2)
     }
 
-    /// The size it is written with: upright, its pixels square, no larger than can be written, even.
-    pub fn written(&self) -> (u32, u32) {
+    /// The size it is written with: upright, its pixels square, no larger than can be written, even;
+    /// and whether it was larger.
+    fn brought(&self) -> ((u32, u32), bool) {
         let (mut wide, mut tall) = (f64::from(self.size.0) * self.ratio, f64::from(self.size.1));
         if self.turned % 180 != 0 {
             (wide, tall) = (tall, wide);
         }
-        let share = (f64::from(LARGEST_SIDE) / wide.max(tall)).min(1.0);
-        let even = |side: f64| ((side * share / 2.0).round() as u32 * 2).max(2);
-        if share == 1.0 && (self.ratio - 1.0).abs() < 0.001 {
-            // An odd side loses its last row, as 4:2:0 colour asks.
-            return ((wide as u32 / 2 * 2).max(2), (tall as u32 / 2 * 2).max(2));
+        // An odd side loses its last row, as 4:2:0 colour asks; with wide pixels it is scaled anyway.
+        let whole = if (self.ratio - 1.0).abs() < 0.001 { 0.0 } else { 0.5 };
+        let even = |side: f64, rounded: f64| ((side / 2.0 + rounded).floor() as u32 * 2).max(2);
+        let size = (even(wide, whole), even(tall, whole));
+        if cutting::writable(size) {
+            return (size, false);
         }
-        (even(wide), even(tall))
+        let long = wide.max(tall);
+        let mut smaller = (1..=1920).rev().map(|half| f64::from(half * 2) / long).map(|share| (even(wide * share, 0.5), even(tall * share, 0.5)));
+        (smaller.find(|size| cutting::writable(*size)).unwrap_or((2, 2)), true)
+    }
+
+    pub fn written(&self) -> (u32, u32) {
+        self.brought().0
     }
 
     /// Bits a second its pictures are written with.
@@ -250,11 +261,8 @@ impl Seen {
 
 /// A rate as ffmpeg is told it: 29.97 is 30000/1001.
 fn told_rate(fps: f64) -> String {
-    let near = (fps * 1.001).round();
-    if (near / 1.001 - fps).abs() < 0.01 && (fps - fps.round()).abs() > 0.001 {
-        return format!("{}/1001", near as u64 * 1000);
-    }
-    cutting::trimmed(fps)
+    let told = film::Rate::of(fps).told();
+    if told.ends_with("/1001") { told } else { cutting::trimmed(fps) }
 }
 
 /// ffmpeg's arguments that write the film at `given` to `out`, its first `most` seconds when given.
@@ -270,6 +278,9 @@ pub fn arguments(given: &Path, seen: &Seen, most: Option<f64>, out: &Path) -> Ve
     // Cut at any frame the pictures are written anew: a copy ends with a whole group of them.
     if seen.plain() && most.is_none() {
         args.extend(["-c:v", "copy"].map(String::from));
+        if seen.guessed {
+            args.extend(["-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"].map(String::from));
+        }
     } else {
         let (wide, tall) = seen.written();
         let mut graph = Vec::new();
@@ -284,10 +295,23 @@ pub fn arguments(given: &Path, seen: &Seen, most: Option<f64>, out: &Path) -> Ve
         } else {
             graph.push(format!("scale={wide}:{tall}:flags=lanczos"));
         }
-        graph.push("setsar=1,format=yuv420p".into());
+        graph.push(match (seen.guessed, seen.pixels.starts_with("yuv") || seen.hdr) {
+            (true, _) => format!("setsar=1,{}", film::SAYS_709),
+            (false, true) => "setsar=1,format=yuv420p".into(),
+            (false, false) => format!("setsar=1,scale={},{}", film::TO_709, film::SAYS_709),
+        });
         args.extend(["-vf".into(), graph.join(","), "-c:v".into(), "libopenh264".into(), "-b:v".into(), seen.bits().to_string()]);
     }
-    args.extend(if seen.sound == "aac" && most.is_none() { ["-c:a", "copy"].map(String::from).to_vec() } else { ["-c:a", "aac", "-b:a", "192k"].map(String::from).to_vec() });
+    if seen.sound == "aac" && most.is_none() {
+        args.extend(["-c:a", "copy"].map(String::from));
+    } else {
+        args.extend(["-c:a", "aac", "-b:a", "192k"].map(String::from));
+        if seen.mono {
+            // At some 4 bits a sample of one channel ffmpeg's usual way of sharing them out never
+            // ends: 192k at 48 kHz, 128k at 32. This one does, and at 192k it is the closer one.
+            args.extend(["-aac_coder", "fast"].map(String::from));
+        }
+    }
     args.extend(["-movflags", "+faststart", "-f", "mp4"].map(String::from));
     args.push(out.to_string_lossy().into_owned());
     args
@@ -322,10 +346,18 @@ fn memory_left() -> Option<u64> {
     None
 }
 
+/// What the user is told of a film that is in.
+#[derive(Debug, Default, PartialEq)]
+pub struct Said {
+    /// The seconds of it that could be read, where that is clearly less than it says it has.
+    pub short: Option<f64>,
+    /// Larger than a film can be written, and so made smaller.
+    pub smaller: bool,
+}
+
 /// The film at `given` written to `out`: its first frame and what the library keeps of it
-/// ({"frames", "fps", "seconds", "sound"}), with the seconds of it that could be read where that is
-/// clearly less than it says it has. The error is said to the page.
-pub fn take_in(ffmpeg: &Path, given: &Path, out: &Path, most: Option<f64>, take: &Take) -> Result<(Pixels, Value, Option<f64>), String> {
+/// ({"frames", "fps", "seconds", "sound"}). The error is said to the page.
+pub fn take_in(ffmpeg: &Path, given: &Path, out: &Path, most: Option<f64>, take: &Take) -> Result<(Pixels, Value, Said), String> {
     let asked = film::finished(film::quiet(&mut Command::new(ffmpeg)).arg("-hide_banner").args(film::FROM_OUTSIDE).arg("-i").arg(given).stdin(Stdio::null())).map_err(|error| error.to_string())?;
     let seen = seen(&String::from_utf8_lossy(&asked.stderr)).ok_or(NOT_FILM)?;
     let long = seen.seconds.map(|seconds| most.map_or(seconds, |most| seconds.min(most)));
@@ -350,7 +382,7 @@ pub fn take_in(ffmpeg: &Path, given: &Path, out: &Path, most: Option<f64>, take:
     let seconds = hundredth(frames as f64 / kept.fps);
     // An end that is damaged or never came: what could be read is kept, and said.
     let short = long.filter(|long| seconds + 1.0 < *long && seconds < long * 0.95).map(|_| seconds);
-    Ok((cover, json!({"frames": frames, "fps": (kept.fps * 1000.0).round() / 1000.0, "seconds": seconds, "sound": !kept.sound.is_empty()}), short))
+    Ok((cover, json!({"frames": frames, "fps": (kept.fps * 1000.0).round() / 1000.0, "seconds": seconds, "sound": !kept.sound.is_empty()}), Said { short, smaller: !copied && seen.brought().1 }))
 }
 
 /// ffmpeg run to its end or until it is stopped: the frames it wrote.
@@ -365,7 +397,12 @@ fn written(ffmpeg: &Path, given: &Path, seen: &Seen, most: Option<f64>, long: Op
 /// ffmpeg with `-progress pipe:1` run to its end or until `take` is stopped: the frames it wrote and
 /// whether it ended well. `share`: the part of the whole work this run is, from and to.
 pub(crate) fn run(ffmpeg: &Path, args: Vec<String>, long: Option<f64>, take: &Take, share: (f64, f64)) -> Result<(u64, bool), String> {
-    let mut child = film::started(film::quiet(&mut Command::new(ffmpeg)).args(args).stdin(Stdio::null())).map_err(|error| format!("ffmpeg could not start: {error}"))?;
+    run_within(ffmpeg, args, long, take, share, film::QUIET)
+}
+
+fn run_within(ffmpeg: &Path, args: Vec<String>, long: Option<f64>, take: &Take, share: (f64, f64), quiet: u32) -> Result<(u64, bool), String> {
+    let mut child = film::started(film::quiet(&mut Command::new(ffmpeg)).args(args).stdin(Stdio::null())).map_err(|error| film::not_run(&error))?;
+    let mut watch = film::Watch::over(&child, quiet).map_err(|error| film::not_run(&error))?;
     let mut wrong = child.stderr.take().ok_or("ffmpeg gave no word.")?;
     // Read aside: a damaged film has much said of it, and a full pipe would stop ffmpeg.
     let said = std::thread::spawn(move || {
@@ -382,8 +419,11 @@ pub(crate) fn run(ffmpeg: &Path, args: Vec<String>, long: Option<f64>, take: &Ta
         String::from_utf8_lossy(&last).into_owned()
     });
     let mut frames = 0;
-    let lines = std::io::BufReader::new(child.stdout.take().ok_or("ffmpeg gave no word.")?).lines();
-    for line in lines.map_while(Result::ok) {
+    let mut out = std::io::BufReader::new(child.stdout.take().ok_or("ffmpeg gave no word.")?);
+    let mut line = Vec::new();
+    while matches!(out.read_until(b'\n', &mut line), Ok(1..)) {
+        watch.told(&line);
+        let line = String::from_utf8_lossy(&std::mem::take(&mut line)).into_owned();
         if take.stopped() {
             let _ = child.kill();
             break;
@@ -400,6 +440,9 @@ pub(crate) fn run(ffmpeg: &Path, args: Vec<String>, long: Option<f64>, take: &Ta
     let said = said.join().unwrap_or_default();
     if take.stopped() {
         return Err(STOPPED.into());
+    }
+    if watch.stalled() {
+        return Err(film::STALLED.into());
     }
     if said.contains("No space left on device") {
         return Err(DISK_FULL.into());
@@ -435,7 +478,7 @@ mod tests {
             assert!(Command::new(ffmpeg()).args(["-v", "error", "-y"]).args(args).arg(&out).status().unwrap().success(), "{name}");
             out
         }
-        fn take(&self, given: &Path, most: Option<f64>) -> Result<(Pixels, Value, Option<f64>), String> {
+        fn take(&self, given: &Path, most: Option<f64>) -> Result<(Pixels, Value, Said), String> {
             take_in(&ffmpeg(), given, &self.0.join("out.mp4"), most, &Take::default())
         }
         fn kept(&self) -> Seen {
@@ -493,7 +536,7 @@ mod tests {
         args.extend(["-c:a", "aac"]);
         let given = folder.made("plain.mkv", &args);
         let (cover, about, short) = folder.take(&given, None).unwrap();
-        assert_eq!((cover.width, cover.height, short), (128, 96, None));
+        assert_eq!((cover.width, cover.height, short), (128, 96, Said::default()));
         assert_eq!((about["fps"].as_f64(), about["sound"].as_bool()), (Some(10.0), Some(true)));
         // Not one pixel of any frame is another: written anew they would be.
         let (before, after) = (frames(&given), frames(&folder.0.join("out.mp4")));
@@ -502,7 +545,7 @@ mod tests {
         assert!(before.windows(2).all(|two| two[0] != two[1]));
         // Only its beginning, as Fix's Face asks.
         let (_, about, short) = folder.take(&given, Some(0.5)).unwrap();
-        assert_eq!((about["frames"].as_u64(), short), (Some(5), None));
+        assert_eq!((about["frames"].as_u64(), short), (Some(5), Said::default()));
     }
 
     #[test]
@@ -521,6 +564,67 @@ mod tests {
         let odd = folder.made("odd.webm", &["-f", "lavfi", "-i", "testsrc=s=65x41:r=10:d=1", "-c:v", "libvpx-vp9", "-b:v", "1M"]);
         let (cover, ..) = folder.take(&odd, None).unwrap();
         assert_eq!((cover.width, cover.height), (64, 40));
+    }
+
+    /// [VIDEO-208] A beep in silence, one channel: its sound was being written for ever.
+    #[test]
+    fn video_208_a_sound_aac_got_stuck_on_comes_in() {
+        let folder = Folder::new();
+        let beep = "aevalsrc='if(between(t,1,1.0416667),0.5*sin(2*PI*1000*(t-1)),0)':d=2:s=";
+        for rate in ["48000", "44100", "32000", "24000", "16000"] {
+            let mut args = vec!["-f", "lavfi", "-i", "testsrc=s=64x48:r=10:d=2", "-f", "lavfi", "-i"];
+            let beep = format!("{beep}{rate}");
+            args.push(&beep);
+            args.extend(H264);
+            args.extend(["-c:a", "pcm_s16le"]);
+            let given = folder.made("beep.mkv", &args);
+            let out = folder.0.join("out.mp4");
+            let asked = Command::new(ffmpeg()).args(["-hide_banner", "-i"]).arg(&given).output().unwrap();
+            let seen = seen(&String::from_utf8_lossy(&asked.stderr)).unwrap();
+            assert!(seen.mono);
+            let done = run_within(&ffmpeg(), arguments(&given, &seen, None, &out), Some(2.0), &Take::default(), (0.0, 1.0), 5);
+            assert_eq!(done, Ok((20, true)), "{rate}");
+        }
+        // One that is stuck all the same is ended, and said.
+        let stuck = ["-loglevel", "error", "-nostats", "-progress", "pipe:1", "-f", "lavfi", "-i", &format!("{beep}48000"), "-c:a", "aac", "-b:a", "192k", "-f", "null", "-"].map(String::from).to_vec();
+        assert_eq!(run_within(&ffmpeg(), stuck, None, &Take::default(), (0.0, 1.0), 3), Err(film::STALLED.into()));
+    }
+
+    /// [VIDEO-209] OpenH264 writes no more than 9 437 184 pixels: such a film could not be added.
+    #[test]
+    fn video_209_a_film_too_large_to_be_written_is_made_smaller() {
+        let of = |line: &str| seen(&format!("  Stream #0:0: Video: hevc, yuv420p, {line}, 30 fps, 30 tbr\n")).unwrap();
+        for (size, written) in [("3840x2880", (3542, 2656)), ("2880x3840", (2656, 3542)), ("3840x3840", (3072, 3072)), ("3072x3072", (3072, 3072)), ("3840x2160", (3840, 2160)), ("8192x8192", (3072, 3072)), ("4000x3000", (3542, 2656)), ("4096x2160", (3840, 2026)), ("3549x2659", (3546, 2656)), ("7680x4320", (3840, 2160))] {
+            let (wide, tall) = of(size).written();
+            assert_eq!((wide, tall), written, "{size}");
+            assert!(cutting::writable((wide, tall)));
+        }
+        let folder = Folder::new();
+        let given = folder.made("large.mkv", &["-f", "lavfi", "-i", "testsrc=s=3840x2880:r=2:d=1", "-pix_fmt", "yuv420p", "-c:v", "ffv1"]);
+        let (cover, _, said) = folder.take(&given, None).unwrap();
+        assert_eq!((cover.width, cover.height, said), (3542, 2656, Said { short: None, smaller: true }));
+        let given = folder.made("fits.mkv", &["-f", "lavfi", "-i", "testsrc=s=640x480:r=2:d=1", "-pix_fmt", "yuv420p", "-c:v", "ffv1"]);
+        assert_eq!(folder.take(&given, None).unwrap().2, Said::default());
+    }
+
+    /// [VIDEO-210] A film of 720 lines or more that says nothing of its colours is BT.709 to a player,
+    /// and was BT.601 to all that read it here. In the library it says so, copied or written anew.
+    #[test]
+    fn video_210_a_film_without_its_colours_gets_them() {
+        let folder = Folder::new();
+        let source = "color=0xE61414:s=1280x720:r=5:d=1";
+        let unsaid = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=unknown:color_primaries=unknown:color_trc=unknown:range=unknown";
+        let plain = folder.made("plain.mp4", &["-f", "lavfi", "-i", source, "-vf", unsaid, "-c:v", "libopenh264"]);
+        let anew = folder.made("anew.mkv", &["-f", "lavfi", "-i", source, "-vf", unsaid, "-c:v", "ffv1"]);
+        let rgb = folder.made("rgb.mkv", &["-f", "lavfi", "-i", source, "-pix_fmt", "bgr0", "-c:v", "ffv1"]);
+        for given in [plain, anew, rgb] {
+            let (cover, ..) = folder.take(&given, None).unwrap();
+            let shown = frames(&folder.0.join("out.mp4"));
+            for red in [&cover.data[3000..3003], &shown[4][3000..3003]] {
+                assert!(red.iter().zip([230u8, 20, 20]).all(|(one, was)| one.abs_diff(was) < 10), "{given:?}: {red:?}");
+            }
+            assert!(!folder.kept().guessed);
+        }
     }
 
     #[test]
@@ -571,7 +675,7 @@ mod tests {
         let whole = folder.made("whole.mkv", &["-f", "lavfi", "-i", "testsrc=s=128x96:r=10:d=8", "-c:v", "libvpx-vp9", "-b:v", "1M", "-g", "10"]);
         let bytes = std::fs::read(&whole).unwrap();
         std::fs::write(&whole, &bytes[..bytes.len() / 2]).unwrap();
-        let (_, about, short) = folder.take(&whole, None).unwrap();
+        let (_, about, Said { short, .. }) = folder.take(&whole, None).unwrap();
         assert_eq!(short, about["seconds"].as_f64());
         assert!(short.unwrap() < 7.0, "{short:?}");
     }

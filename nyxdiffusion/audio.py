@@ -334,14 +334,21 @@ def waveform(samples, width=1024, height=256):
     return picture
 
 
+LOUDEST = 0.98  # the peak of a sound that was made louder than a file can hold
+
+
 def write_sound(samples, rate, path):
     # type: (Any, int, str) -> None
-    """An array [channels, samples] of values from -1 to 1 written as a .flac. Needs PyAV, which
+    """An array [channels, samples] of values from -1 to 1 written as a .flac. Music goes over at
+    times: the whole piece is made quieter then, cut off at the top it rattles. Needs PyAV, which
     ComfyUI's Python and the A1111 family's have."""
     import av
     import numpy as np
 
-    data = np.clip(np.asarray(samples, dtype=np.float32), -1.0, 1.0)
+    data = np.nan_to_num(np.asarray(samples, dtype=np.float32), nan=0.0, posinf=1.0, neginf=-1.0)
+    peak = float(np.abs(data).max()) if data.size else 0.0
+    if peak > 1.0:
+        data = data * (LOUDEST / peak)
     if data.ndim == 1:
         data = data[None, :]
     data = data[:2]  # more channels than two are not made by any family here
