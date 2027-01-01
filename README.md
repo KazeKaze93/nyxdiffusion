@@ -386,7 +386,7 @@ Send a picked picture to `Fix` from the tray. The tools stand at the left in fou
 | **Relight** | Up to three lights set on a sphere, or light painted by hand, shown at once; an edit model or IC-Light then makes it believable. |
 | **Colorize** | Colour for a black and white photo by DDColor. Line art coloured by a few strokes, with no model, or after another picture by an edit model. |
 | **Adjust** | Colour, tone and sharpness with no model, see [below](#adjust). |
-| **Crop** | Crop by hand or by numbers, straighten, turn, flip. |
+| **Crop** | Crop by hand or by numbers, straighten, turn, flip. `Fit the subject` puts the crop on the figure it finds: as large as fits, or `With margins`, the same on all four sides. Its box can be moved by hand, and past the edge of the picture the margin stops or goes on in a plain colour. |
 | **Pixel art** | Large pixels and few colours, with old consoles' palettes. |
 | **Motion** | A looping video from the still, with no video model: a camera move by depth, painted flow, particles, light, blinking eyes. |
 | **Puppet warp** | Pins that bend a part of the picture, for a pose or a loop. |

@@ -6,6 +6,8 @@
 //!   the largest rectangle of the picture's own shape that fits inside the turned picture
 //!   (centred: no corners are ever filled). `crop` is [x, y, width, height] in shares of that
 //!   straightened picture. The page works the same sizes out (ui/src/stations/frame/geometry.ts).
+//! - With a colour (`fill`) the crop may reach past the straightened picture, and what lies past
+//!   it is that colour: even margins round a thing that stands near an edge.
 //! - Flips, quarter turns and crops copy pixels; straightening samples bicubically (a = −0.5,
 //!   as Pillow's). Alpha goes the same way as the colours.
 //! - Fitting a ratio: the largest window of the ratio in the straightened picture, put on the
@@ -25,6 +27,11 @@ const ANGLE: &str = "Straighten turns by −45° to 45°.";
 const TURNS: &str = "Turn by quarter turns: 0 to 3.";
 const FLIP: &str = "A flip is on or off.";
 const CROP: &str = "That crop is not inside the picture.";
+const FILL: &str = "The colour of the margins is written as #rrggbb.";
+/// The longest side a frame with margins may make.
+pub const MOST: u32 = 8192;
+/// How many times the picture a crop may span when it reaches past it.
+const MOST_SPAN: f64 = 8.0;
 const RATIO: &str = "That aspect ratio is not available.";
 pub const NOTHING: &str = "Nothing has changed yet.";
 
@@ -35,15 +42,21 @@ pub struct Frame {
     pub turns: u8,
     pub angle: f64,
     pub crop: [f64; 4],
+    /// The colour of what the crop holds past the picture; None keeps the crop inside.
+    pub fill: Option<[u8; 3]>,
 }
 
 impl Frame {
     pub fn whole() -> Frame {
-        Frame { flip_x: false, flip_y: false, turns: 0, angle: 0.0, crop: [0.0, 0.0, 1.0, 1.0] }
+        Frame { flip_x: false, flip_y: false, turns: 0, angle: 0.0, crop: [0.0, 0.0, 1.0, 1.0], fill: None }
     }
 
     pub fn wire(&self) -> Value {
-        json!({"flip_x": self.flip_x, "flip_y": self.flip_y, "turns": self.turns, "angle": self.angle, "crop": self.crop})
+        let mut wire = json!({"flip_x": self.flip_x, "flip_y": self.flip_y, "turns": self.turns, "angle": self.angle, "crop": self.crop});
+        if let Some([r, g, b]) = self.fill {
+            wire["fill"] = json!(format!("#{r:02x}{g:02x}{b:02x}"));
+        }
+        wire
     }
 }
 
@@ -82,6 +95,10 @@ pub fn clean(given: Option<&Value>, with_crop: bool) -> Result<Frame, String> {
             _ => return Err(ANGLE.into()),
         },
     };
+    let fill = match given.get("fill") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(crate::export::colour_of(value).ok_or(FILL)?),
+    };
     let crop = match given.get("crop").filter(|_| with_crop) {
         None | Some(Value::Null) => [0.0, 0.0, 1.0, 1.0],
         Some(Value::Array(four)) if four.len() == 4 => {
@@ -90,7 +107,11 @@ pub fn clean(given: Option<&Value>, with_crop: bool) -> Result<Frame, String> {
                 crop[at] = number(value).ok_or_else(|| CROP.to_string())?;
             }
             let [x, y, w, h] = crop;
-            let inside = |start: f64, span: f64| start >= 0.0 && span > 0.0 && start + span <= 1.0 + 1e-9;
+            // Past the picture only with a colour for it, and never beside the picture altogether.
+            let inside = |start: f64, span: f64| match fill {
+                None => start >= 0.0 && span > 0.0 && start + span <= 1.0 + 1e-9,
+                Some(_) => span > 0.0 && span <= MOST_SPAN && start < 1.0 && start + span > 0.0,
+            };
             if !inside(x, w) || !inside(y, h) {
                 return Err(CROP.into());
             }
@@ -98,7 +119,7 @@ pub fn clean(given: Option<&Value>, with_crop: bool) -> Result<Frame, String> {
         }
         Some(_) => return Err(CROP.into()),
     };
-    Ok(Frame { flip_x: flip("flip_x")?, flip_y: flip("flip_y")?, turns, angle, crop })
+    Ok(Frame { flip_x: flip("flip_x")?, flip_y: flip("flip_y")?, turns, angle, crop, fill })
 }
 
 /// Whether a frame leaves the picture as it is.
@@ -134,10 +155,25 @@ pub fn crop_box(size: (u32, u32), crop: [f64; 4]) -> (u32, u32, u32, u32) {
     (left, top, width, height)
 }
 
+/// The crop in pixels of the straightened picture where it may reach past it: (left, top, width,
+/// height). One that lies inside is `crop_box` to the pixel.
+pub fn wide_box(size: (u32, u32), crop: [f64; 4]) -> (i64, i64, u32, u32) {
+    let side = |start: f64, span: f64, whole: u32| {
+        let most = whole as f64;
+        if start >= 0.0 && start + span <= 1.0 + 1e-9 {
+            let from = ((start * most).round() as u32).min(whole - 1);
+            return (from as i64, ((span * most).round() as u32).clamp(1, whole - from));
+        }
+        ((start * most).round() as i64, ((span * most).round() as u32).max(1))
+    };
+    let ((left, width), (top, height)) = (side(crop[0], crop[2], size.0), side(crop[1], crop[3], size.1));
+    (left, top, width, height)
+}
+
 /// The size a frame gives a picture of this size.
 pub fn framed_size(width: u32, height: u32, frame: &Frame) -> (u32, u32) {
     let (w, h) = turned_size(width, height, frame.turns);
-    let (_, _, cw, ch) = crop_box(straightened_size(w, h, frame.angle), frame.crop);
+    let (_, _, cw, ch) = wide_box(straightened_size(w, h, frame.angle), frame.crop);
     (cw, ch)
 }
 
@@ -151,6 +187,9 @@ pub fn refused(width: u32, height: u32, frame: &Frame) -> Option<String> {
     let (cw, ch) = framed_size(width, height, frame);
     if cw < LEAST.min(sw) || ch < LEAST.min(sh) {
         return Some(format!("The crop must keep at least {LEAST} pixels a side."));
+    }
+    if frame.fill.is_some() && (cw > MOST.max(sw) || ch > MOST.max(sh)) {
+        return Some(format!("With its margins the picture may have at most {MOST} pixels a side."));
     }
     None
 }
@@ -260,6 +299,19 @@ fn straightened_window(picture: &Pixels, angle: f64, window: (u32, u32, u32, u32
     Pixels::new(width, height, c, out)
 }
 
+/// A picture laid at `at` on a plain colour of `size`; the colour is opaque where there is alpha.
+fn laid_on(picture: &Pixels, colour: [u8; 3], size: (u32, u32), at: (u32, u32)) -> Pixels {
+    let c = picture.channels;
+    let pixel = [colour[0], colour[1], colour[2], 255];
+    let mut out = pixel[..c].repeat(size.0 as usize * size.1 as usize);
+    let (wide, line) = (size.0 as usize * c, picture.width as usize * c);
+    for (row, from) in picture.data.chunks_exact(line).enumerate() {
+        let start = (at.1 as usize + row) * wide + at.0 as usize * c;
+        out[start..start + line].copy_from_slice(from);
+    }
+    Pixels::new(size.0, size.1, c, out)
+}
+
 /// A picture framed: its colours (and alpha, when it has one) flipped, turned, straightened and
 /// cropped.
 pub fn apply(rgb: &Pixels, alpha: Option<&[u8]>, frame: &Frame) -> (Pixels, Option<Vec<u8>>) {
@@ -276,11 +328,19 @@ pub fn apply(rgb: &Pixels, alpha: Option<&[u8]>, frame: &Frame) -> (Pixels, Opti
     };
     let turned = turned(&flipped(&joined, frame.flip_x, frame.flip_y), frame.turns);
     let size = straightened_size(turned.width, turned.height, frame.angle);
-    let window = crop_box(size, frame.crop);
+    // What of the crop lies in the picture; the colour is laid round it after.
+    let wide = wide_box(size, frame.crop);
+    let (left, top) = (wide.0.clamp(0, size.0 as i64 - 1), wide.1.clamp(0, size.1 as i64 - 1));
+    let (right, bottom) = ((wide.0 + wide.2 as i64).clamp(left + 1, size.0 as i64), (wide.1 + wide.3 as i64).clamp(top + 1, size.1 as i64));
+    let window = (left as u32, top as u32, (right - left) as u32, (bottom - top) as u32);
     let made = if frame.angle == 0.0 {
         crate::pictures::crop(&turned, window.0, window.1, window.2, window.3)
     } else {
         straightened_window(&turned, frame.angle, window)
+    };
+    let made = match frame.fill {
+        Some(colour) if (window.2, window.3) != (wide.2, wide.3) => laid_on(&made, colour, (wide.2, wide.3), ((left - wide.0) as u32, (top - wide.1) as u32)),
+        _ => made,
     };
     if alpha.is_none() {
         return (made, None);
@@ -407,6 +467,26 @@ pub fn focus_point(size: (u32, u32), subject: Option<[f64; 4]>, map: &Mat) -> [f
         }
     }
     [round((best.1 as f64 + 0.5) / smooth.w.max(1) as f64), round((best.2 as f64 + 0.5) / smooth.h.max(1) as f64)]
+}
+
+/// The box round what stands out on a saliency map, in shares of it: every row and column that
+/// holds something at least half as salient as the map's peak (smoothed, so that a lone speck
+/// does not count). The whole picture for a flat map.
+pub fn salient_box(map: &Mat) -> [f64; 4] {
+    let smooth = cv::gaussian(map, (map.w.max(map.h) as f64 / 64.0).max(1.0));
+    let (low, peak) = smooth.data.iter().fold((f32::INFINITY, 0f32), |(low, peak), value| (low.min(*value), peak.max(*value)));
+    if peak - low < 1e-3 {
+        return [0.0, 0.0, 1.0, 1.0];
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (smooth.w, smooth.h, 0, 0);
+    for y in 0..smooth.h {
+        for x in 0..smooth.w {
+            if smooth.data[y * smooth.w + x] >= low + (peak - low) / 2.0 {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+            }
+        }
+    }
+    [x0 as f64 / smooth.w as f64, y0 as f64 / smooth.h as f64, x1 as f64 / smooth.w as f64, y1 as f64 / smooth.h as f64]
 }
 
 /// The crop of `ratio` with the most saliency in it, on a saliency map of the straightened
@@ -550,6 +630,60 @@ mod tests {
         // Pillow's weights at the half (a = -0.5), and whole at a pixel.
         assert_eq!(cubic(0.5), [-0.0625, 0.5625, 0.5625, -0.0625]);
         assert_eq!(cubic(0.0), [0.0, 1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn margins_past_the_picture() {
+        let given = |crop: Value, fill: Value| clean(Some(&json!({"crop": crop, "fill": fill})), true);
+        // Past the edge only with a colour, and never beside the picture.
+        assert_eq!(given(json!([-0.5, 0.0, 1.0, 1.0]), Value::Null), Err(CROP.into()));
+        assert_eq!(given(json!([-1.0, 0.0, 1.0, 1.0]), json!("#ffffff")), Err(CROP.into()));
+        assert_eq!(given(json!([0.0, 1.0, 1.0, 1.0]), json!("#ffffff")), Err(CROP.into()));
+        assert_eq!(given(json!([0.0, 0.0, 9.0, 1.0]), json!("#ffffff")), Err(CROP.into()));
+        assert_eq!(given(json!([0.0, 0.0, 1.0, 1.0]), json!("white")), Err(FILL.into()));
+        let picture = numbered(4, 2);
+        let wide = given(json!([-0.5, -0.5, 1.25, 2.0]), json!("#0a141e")).unwrap();
+        assert_eq!(wide.wire()["fill"], "#0a141e");
+        assert_eq!(framed_size(4, 2, &wide), (5, 4));
+        let (made, none) = apply(&picture, None, &wide);
+        assert!(none.is_none());
+        let at = |x: usize, y: usize| &made.data[(y * 5 + x) * 3..(y * 5 + x) * 3 + 3];
+        for (x, y) in [(0, 0), (1, 2), (4, 0), (2, 3)] {
+            assert_eq!(at(x, y), [10, 20, 30], "{x} {y}");
+        }
+        assert_eq!(at(2, 1), &picture.data[0..3]);
+        assert_eq!(at(4, 2), &picture.data[(4 + 2) * 3..(4 + 2) * 3 + 3]);
+        // A cut-out keeps its alpha, the colour round it is opaque.
+        let (_, alpha) = apply(&picture, Some(&[9; 8]), &wide);
+        let alpha = alpha.unwrap();
+        assert_eq!((alpha[0], alpha[5 + 2], alpha[3 * 5 + 4]), (255, 9, 255));
+        // Inside the picture a colour changes nothing, to the pixel.
+        for crop in [[0.0, 0.0, 0.5, 1.0], [0.25, 0.5, 0.335, 0.5], [0.0, 0.0, 1.0, 1.0]] {
+            let plain = Frame { crop, turns: 1, ..Frame::whole() };
+            let coloured = Frame { fill: Some([1, 2, 3]), ..plain.clone() };
+            assert_eq!(apply(&picture, None, &plain), apply(&picture, None, &coloured));
+            assert_eq!(framed_size(4, 2, &plain), framed_size(4, 2, &coloured));
+        }
+        // Too large with its margins, and too small.
+        let large = Frame { crop: [0.0, 0.0, 8.0, 1.0], fill: Some([0; 3]), ..Frame::whole() };
+        assert!(refused(2000, 500, &large).unwrap().contains("8192"));
+        assert_eq!(refused(1000, 500, &large), None);
+    }
+
+    #[test]
+    fn what_stands_out_has_a_box() {
+        assert_eq!(salient_box(&Mat::new(64, 32, 1)), [0.0, 0.0, 1.0, 1.0]);
+        let mut map = Mat::new(64, 64, 1);
+        for y in 16..32 {
+            for x in 32..48 {
+                map.data[y * 64 + x] = 1.0;
+            }
+        }
+        map.data[60 * 64 + 2] = 1.0; // a lone speck
+        let found = salient_box(&map);
+        for (one, wanted) in found.iter().zip([0.5, 0.25, 0.75, 0.5]) {
+            assert!((one - wanted).abs() <= 1.0 / 64.0 + 1e-9, "{found:?}");
+        }
     }
 
     #[test]

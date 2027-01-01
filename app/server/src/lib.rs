@@ -613,6 +613,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/export/run/{{id}}/show"), axum::routing::post(export_show))
         .route(&format!("{PREFIX}/frame/keep"), axum::routing::post(frame_keep))
         .route(&format!("{PREFIX}/frame/fit"), axum::routing::post(frame_fit))
+        .route(&format!("{PREFIX}/frame/subject"), axum::routing::post(frame_subject))
         .route(&format!("{PREFIX}/pixel/preview"), axum::routing::post(pixel_preview))
         .route(&format!("{PREFIX}/pixel/keep"), axum::routing::post(pixel_keep))
         .route(&format!("{PREFIX}/retouch/preview"), axum::routing::post(retouch_preview))
@@ -5815,6 +5816,53 @@ async fn videos_made_file(State(shared): State<Shared>, axum::extract::Path(toke
     }
 }
 
+/// A version to be framed, and the subject the engine finds in it: its size, a small copy, and
+/// what found the box ("body", "figure", "face") with the box in its pixels.
+struct Seen {
+    size: (u32, u32),
+    small: pictures::Pixels,
+    subject: Option<(String, [f64; 4])>,
+}
+
+async fn subject_of(shared: &Shared, source: &str) -> Result<Seen, Response> {
+    let asked = source.to_string();
+    let opened = ask_library(shared, move |library, _| {
+        if library.record(&asked)?.is_none() {
+            return Ok(None);
+        }
+        let Ok(data) = std::fs::read(library::picture_file(library.folder(), &asked, false)) else { return Ok(None) };
+        Ok(pictures::open(&data).map(|opened| (opened.rgb.width, opened.rgb.height, pictures::thumbnail(&opened.rgb, 256))))
+    })
+    .await?;
+    let Some((width, height, small)) = opened else { return Err(answered(404, json!({"error": "That picture is not in the library."}))) };
+    let found = ask_engine(shared, axum::http::Method::POST, "/worker/subject", Some(json!({"id": source})), std::time::Duration::from_secs(60)).await;
+    let subject = found.as_ref().and_then(|found| {
+        let by = found.get("by").and_then(Value::as_str).filter(|by| ["body", "figure", "face"].contains(by))?;
+        let four: Vec<f64> = found.get("box")?.as_array()?.iter().filter_map(Value::as_f64).collect();
+        let [x0, y0, x1, y1] = <[f64; 4]>::try_from(four).ok()?;
+        (x1 > x0 && y1 > y0).then_some((by.to_string(), [x0, y0, x1, y1]))
+    });
+    Ok(Seen { size: (width, height), small, subject })
+}
+
+/// POST /frame/subject {source}: where the subject of the version `source` stands: {"box": [x0, y0,
+/// x1, y1] in shares of the picture as it is, "by": "body", "figure", "face" (the engine found it)
+/// or "saliency" (the box round what stands out)}.
+async fn frame_subject(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let source = importing::text_or_empty(object_of(&body).get("source"));
+    let seen = match subject_of(&shared, &source).await {
+        Ok(seen) => seen,
+        Err(response) => return response,
+    };
+    let answer = tokio::task::spawn_blocking(move || match seen.subject {
+        Some((by, found)) => json!({"box": frame::moved_box(seen.size.0, seen.size.1, &frame::Frame::whole(), found), "by": by}),
+        None => json!({"box": frame::salient_box(&frame::saliency(&seen.small)), "by": "saliency"}),
+    })
+    .await
+    .unwrap_or_else(|_| json!({"error": "The frame could not be fitted."}));
+    answered(if answer.get("error").is_some() { 500 } else { 200 }, answer)
+}
+
 /// POST /frame/fit {source, frame, ratio: [w, h]}: the crop of that ratio on the subject of
 /// the version `source` framed as `frame` (its crop left out): {"crop": [x, y, w, h] in shares
 /// of the straightened picture, "by": "body", "figure", "face" (the engine found it) or
@@ -5830,29 +5878,12 @@ async fn frame_fit(State(shared): State<Shared>, body: axum::body::Bytes) -> Res
         Err(why) => return answered(400, json!({"error": why})),
     };
     let source = importing::text_or_empty(given.get("source"));
-    let asked = source.clone();
-    let opened = ask_library(&shared, move |library, _| {
-        if library.record(&asked)?.is_none() {
-            return Ok(None);
-        }
-        let Ok(data) = std::fs::read(library::picture_file(library.folder(), &asked, false)) else { return Ok(None) };
-        Ok(pictures::open(&data).map(|opened| (opened.rgb.width, opened.rgb.height, pictures::thumbnail(&opened.rgb, 256))))
-    })
-    .await;
-    let (width, height, small) = match opened {
-        Ok(Some(found)) => found,
-        Ok(None) => return answered(404, json!({"error": "That picture is not in the library."})),
+    let Seen { size: (width, height), small, subject } = match subject_of(&shared, &source).await {
+        Ok(seen) => seen,
         Err(response) => return response,
     };
     let (tw, th) = frame::turned_size(width, height, wanted.turns);
     let size = frame::straightened_size(tw, th, wanted.angle);
-    let found = ask_engine(&shared, axum::http::Method::POST, "/worker/subject", Some(json!({"id": source})), std::time::Duration::from_secs(60)).await;
-    let subject = found.as_ref().and_then(|found| {
-        let by = found.get("by").and_then(Value::as_str).filter(|by| ["body", "figure", "face"].contains(by))?;
-        let four: Vec<f64> = found.get("box")?.as_array()?.iter().filter_map(Value::as_f64).collect();
-        let [x0, y0, x1, y1] = <[f64; 4]>::try_from(four).ok()?;
-        (x1 > x0 && y1 > y0).then_some((by.to_string(), [x0, y0, x1, y1]))
-    });
     let answer = tokio::task::spawn_blocking(move || match subject {
         Some((by, found)) => json!({"crop": frame::fit_on_box(size, ratio, frame::moved_box(width, height, &wanted, found)), "by": by}),
         None => {

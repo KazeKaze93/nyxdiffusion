@@ -10,6 +10,8 @@ export interface Frame {
   turns: 0 | 1 | 2 | 3
   angle: number
   crop: Crop
+  /** The colour (#rrggbb) of what the crop holds past the picture; without it the crop stays inside. */
+  fill?: string
 }
 
 export const WHOLE: Crop = [0, 0, 1, 1]
@@ -40,10 +42,14 @@ export function baseSize(size: Size, frame: Frame): Size {
 
 /** The crop in pixels of the straightened picture, as the server rounds it. */
 export function cropBox(base: Size, crop: Crop) {
-  const left = Math.min(Math.round(crop[0] * base.width), base.width - 1)
-  const top = Math.min(Math.round(crop[1] * base.height), base.height - 1)
-  const width = Math.min(Math.max(Math.round(crop[2] * base.width), 1), base.width - left)
-  const height = Math.min(Math.max(Math.round(crop[3] * base.height), 1), base.height - top)
+  const side = (start: number, span: number, whole: number) => {
+    // Past the picture, with a colour there: as it is, only rounded.
+    if (start < 0 || start + span > 1 + 1e-9) return [Math.round(start * whole), Math.max(Math.round(span * whole), 1)]
+    const from = Math.min(Math.round(start * whole), whole - 1)
+    return [from, Math.min(Math.max(Math.round(span * whole), 1), whole - from)]
+  }
+  const [left, width] = side(crop[0], crop[2], base.width)
+  const [top, height] = side(crop[1], crop[3], base.height)
   return { left, top, width, height }
 }
 
@@ -71,21 +77,30 @@ export function leastShares(base: Size): [number, number] {
 
 export type Handle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw' | 'move'
 
-/** A crop with one handle dragged by (dx, dy) in shares, kept inside and at least the least
+/** How far past the picture a crop is pulled by hand where a colour fills it: once its size on each side. */
+const PAST = 1
+/** From where to where a crop may reach: the picture, or with a colour past it, and always as far as it does now. */
+const reach = (start: number, span: number, past: boolean): [number, number] => (past ? [Math.min(-PAST, start), Math.max(1 + PAST, start + span)] : [0, 1])
+
+/** A crop with one handle dragged by (dx, dy) in shares, kept inside (with `past`, within reach) and at least the least
  * size; with a ratio (width / height of the picture's pixels), kept to it from the opposite
  * corner or side. */
-export function dragged(start: Crop, handle: Handle, dx: number, dy: number, base: Size, ratio: number | null): Crop {
+export function dragged(start: Crop, handle: Handle, dx: number, dy: number, base: Size, ratio: number | null, past = false): Crop {
   let [x, y, w, h] = start
+  const [leastW, leastH] = leastShares(base)
   if (handle === 'move') {
+    // Past the picture, but never beside it altogether.
+    if (past) return [Math.min(Math.max(x + dx, leastW - w), 1 - leastW), Math.min(Math.max(y + dy, leastH - h), 1 - leastH), w, h]
     return [Math.min(Math.max(x + dx, 0), 1 - w), Math.min(Math.max(y + dy, 0), 1 - h), w, h]
   }
-  const [leastW, leastH] = leastShares(base)
+  const [lowX, highX] = reach(x, w, past)
+  const [lowY, highY] = reach(y, h, past)
   const right = x + w
   const bottom = y + h
-  if (handle.includes('w')) x = Math.min(Math.max(x + dx, 0), right - leastW)
-  if (handle.includes('n')) y = Math.min(Math.max(y + dy, 0), bottom - leastH)
-  w = handle.includes('w') ? right - x : handle.includes('e') ? Math.min(Math.max(w + dx, leastW), 1 - x) : w
-  h = handle.includes('n') ? bottom - y : handle.includes('s') ? Math.min(Math.max(h + dy, leastH), 1 - y) : h
+  if (handle.includes('w')) x = Math.min(Math.max(x + dx, lowX), right - leastW)
+  if (handle.includes('n')) y = Math.min(Math.max(y + dy, lowY), bottom - leastH)
+  w = handle.includes('w') ? right - x : handle.includes('e') ? Math.min(Math.max(w + dx, leastW), highX - x) : w
+  h = handle.includes('n') ? bottom - y : handle.includes('s') ? Math.min(Math.max(h + dy, leastH), highY - y) : h
   if (ratio === null) return [x, y, w, h]
   // Shares to pixels: the ratio in shares is ratio * height / width of the base.
   const shareRatio = (ratio * base.height) / base.width
@@ -99,8 +114,8 @@ export function dragged(start: Crop, handle: Handle, dx: number, dy: number, bas
   // Kept inside from the fixed corner or side.
   const anchorX = handle.includes('w') ? right : handle.includes('e') ? x : x + w / 2
   const anchorY = handle.includes('n') ? bottom : handle.includes('s') ? y : y + h / 2
-  const roomX = handle.includes('w') ? anchorX : handle.includes('e') ? 1 - anchorX : 2 * Math.min(anchorX, 1 - anchorX)
-  const roomY = handle.includes('n') ? anchorY : handle.includes('s') ? 1 - anchorY : 2 * Math.min(anchorY, 1 - anchorY)
+  const roomX = handle.includes('w') ? anchorX - lowX : handle.includes('e') ? highX - anchorX : 2 * Math.min(anchorX - lowX, highX - anchorX)
+  const roomY = handle.includes('n') ? anchorY - lowY : handle.includes('s') ? highY - anchorY : 2 * Math.min(anchorY - lowY, highY - anchorY)
   const shrink = Math.min(1, roomX / width, roomY / height)
   width *= shrink
   height *= shrink
@@ -122,21 +137,22 @@ export function refitted(crop: Crop, base: Size, ratio: number | null): Crop {
 
 /** A crop with sides or corner typed in pixels of the straightened picture: kept inside it, no
  * smaller than the least, and to the ratio (width / height) when there is one. */
-export function typed(crop: Crop, base: Size, change: Partial<{ left: number; top: number; width: number; height: number }>, ratio: number | null): Crop {
+export function typed(crop: Crop, base: Size, change: Partial<{ left: number; top: number; width: number; height: number }>, ratio: number | null, past = false): Crop {
   const now = { ...cropBox(base, crop), ...change }
   const leastW = Math.min(LEAST, base.width)
   const leastH = Math.min(LEAST, base.height)
-  let width = Math.min(Math.max(now.width, leastW), base.width)
-  let height = Math.min(Math.max(now.height, leastH), base.height)
+  const [mostW, mostH] = past ? [base.width * (1 + 2 * PAST), base.height * (1 + 2 * PAST)] : [base.width, base.height]
+  let width = Math.min(Math.max(now.width, leastW), mostW)
+  let height = Math.min(Math.max(now.height, leastH), mostH)
   if (ratio !== null) {
     if (change.height !== undefined && change.width === undefined) width = height * ratio
     else height = width / ratio
     // Too large for the picture one way or the other: the largest of the ratio that fits.
-    const shrink = Math.min(1, base.width / width, base.height / height)
+    const shrink = Math.min(1, mostW / width, mostH / height)
     width *= shrink
     height *= shrink
   }
-  const left = Math.min(Math.max(now.left, 0), base.width - width)
-  const top = Math.min(Math.max(now.top, 0), base.height - height)
+  const left = past ? Math.min(Math.max(now.left, leastW - width), base.width - leastW) : Math.min(Math.max(now.left, 0), base.width - width)
+  const top = past ? Math.min(Math.max(now.top, leastH - height), base.height - leastH) : Math.min(Math.max(now.top, 0), base.height - height)
   return [left / base.width, top / base.height, width / base.width, height / base.height]
 }

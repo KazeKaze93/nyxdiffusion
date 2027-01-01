@@ -406,6 +406,46 @@ class FrameTest(unittest.TestCase):
         self.worker.server_close()
         self.assertEqual(self.fit("corner", [1, 1])[1]["by"], "saliency")
 
+    def test_the_box_of_the_subject(self):
+        def finder(image, path, confidence):
+            return [(0.9, square(image.size, (250, 40, 290, 180)))] if "person" in path else []
+
+        where = {"source": BASE["ids"]["corner"]}
+        # Nothing to find with: the box round what stands out, the red spot at the right.
+        status, answer = self.ask("/frame/subject", where)
+        self.assertEqual((status, answer["by"]), (200, "saliency"))
+        x0, y0, x1, y1 = answer["box"]
+        self.assertTrue(0.5 < x0 < x1 <= 1.0 and 0.0 <= y0 < y1 <= 1.0, answer)
+        # A flat picture: all of it.
+        self.assertEqual(self.ask("/frame/subject", {"source": BASE["ids"]["flat"]})[1], {"box": [0.0, 0.0, 1.0, 1.0], "by": "saliency"})
+        with mock.patch.object(Host, "detectors", lambda host: ["/m/person_yolov8s-seg.pt"]), \
+                mock.patch.object(detail, "available", lambda: True), mock.patch.object(detail, "find", finder):
+            status, answer = self.ask("/frame/subject", where)
+            self.assertEqual(answer, {"box": [250 / 400.0, 40 / 300.0, 290 / 400.0, 180 / 300.0], "by": "body"})
+        self.assertEqual(self.ask("/frame/subject", {"source": "0" * 32})[0], 404)
+        self.assertEqual(self.ask("/frame/subject", b"not json")[0], 404)
+        self.worker.down = True
+        self.assertEqual(self.ask("/frame/subject", where)[1]["by"], "saliency")
+
+    def test_margins_past_the_picture(self):
+        base = BASE["ids"]["corner"]
+        with Image.open(os.path.join(self.folder, "images", base + ".png")) as image:
+            before = image.convert("RGB")
+        status, answer = self.keep("corner", {"crop": [-0.25, -0.5, 1.5, 2.0], "fill": "#0A141E"})
+        self.assertEqual(status, 200, answer)
+        made = self.kept(answer)
+        self.assertEqual(made.size, (600, 600))
+        self.assertEqual([made.convert("RGB").getpixel(at) for at in ((0, 0), (99, 300), (500, 300), (300, 149), (300, 450))], [(10, 20, 30)] * 5)
+        self.assertEqual(made.convert("RGB").crop((100, 150, 500, 450)).tobytes(), before.tobytes())
+        self.assertEqual(answer["picture"]["params"]["frame"]["frame"]["fill"], "#0a141e")
+        # The picture it was made from stays as it was.
+        with Image.open(os.path.join(self.folder, "images", base + ".png")) as image:
+            self.assertEqual(image.convert("RGB").tobytes(), before.tobytes())
+        # Past the edge without a colour, a colour that is none, beside the picture, too large.
+        for frame in ({"crop": [-0.25, 0, 1, 1]}, {"crop": [0, 0, 1, 1.5], "fill": None}, {"crop": [0, 0, 1, 1.5], "fill": "white"}, {"crop": [0, 0, 1, 1.5], "fill": 7},
+                      {"crop": [1, 0, 1, 1], "fill": "#ffffff"}, {"crop": [0, 0, 9, 1], "fill": "#ffffff"}, {"crop": [0, 0, 8, 1], "angle": 0, "turns": 1, "flip_x": "no", "fill": "#ffffff"}):
+            self.assertEqual(self.keep("corner", frame)[0], 400, frame)
+
     def test_fitting_refusals(self):
         for ratio in (None, [], [1], [1, 1, 1], [0, 1], [1, -2], [1, 6], [6, 1], ["1", 1], [True, 1], "1:1", 1):
             self.assertEqual(self.fit("wide", ratio), (400, {"error": "That aspect ratio is not available."}), ratio)

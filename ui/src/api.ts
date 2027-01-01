@@ -576,6 +576,8 @@ export const api = {
   /** A crop of the ratio (width / height as [w, h]) on the subject, in shares of the straightened picture. */
   frameFit: (source: string, frame: unknown, ratio: [number, number]) =>
     post<{ crop: [number, number, number, number]; by: 'body' | 'figure' | 'face' | 'saliency' }>('/frame/fit', { source, frame, ratio }),
+  /** Where the subject stands in the picture as it is: its box in shares, and what found it. */
+  frameSubject: (source: string) => post<{ box: [number, number, number, number]; by: 'body' | 'figure' | 'face' | 'saliency' }>('/frame/subject', { source }),
   adjustKeep: (id: string, source: string, stack: unknown, look = '') =>
     post<{ picture: Picture; tray: Picture[] }>('/adjust/keep', { id, source, stack, look }),
   /** The depth of the version `source`, worked out once and kept: a grey PNG in base64, near bright. */
