@@ -74,6 +74,41 @@ def brought(data):
     return put_right(image)
 
 
+DRAWN = 24          # levels of 255: a model moves plain ground by a few, a thing drawn on it by far more
+TOUCHED = 8         # what joins on to something drawn belongs to it from here on: its soft edge
+LEAST_DRAWN = 0.001  # of the picture: 32 x 32 at 1024 x 1024
+
+
+def drawn_outside(made, given, alpha):
+    # type: (Image.Image, Image.Image, Image.Image) -> bool
+    """Whether a model that was given the cut out picture `given` drew something noticeable where `alpha`
+    is clear. Looked at blurred, so that noise does not count, and not in a narrow band along the
+    outline, where every pass moves the edge a little."""
+    import cv2
+    import numpy as np
+    short = min(given.size)
+    band = 2 * max(2, int(round(short * 0.01))) + 1
+    seen = cv2.dilate((np.asarray(alpha) >= 26).astype("uint8"), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (band, band)))
+    apart = np.asarray(made.convert("RGB")).astype("float32") - np.asarray(given.convert("RGB")).astype("float32")
+    apart[seen > 0] = 0  # before the blur, which would carry it over the band
+    side = 2 * max(2, short // 256) + 1
+    moved = np.abs(cv2.blur(apart, (side, side))).max(axis=2)
+    return int((moved > DRAWN).sum()) > LEAST_DRAWN * seen.size
+
+
+def with_drawn(made, given, alpha):
+    # type: (Image.Image, Image.Image, Image.Image) -> Image.Image
+    """`alpha` and what a tool drew on `given` beside it. Text fix and Anatomy change the spot they work
+    on alone, every other pixel stays as it was: what differs is their edit."""
+    import cv2
+    import numpy as np
+    apart = np.abs(np.asarray(made.convert("RGB")).astype("int16") - np.asarray(given.convert("RGB")).astype("int16")).max(axis=2)
+    _, parts = cv2.connectedComponents((apart > TOUCHED).astype("uint8"), connectivity=8)
+    drawn = np.bincount(parts[apart > DRAWN], minlength=int(parts.max()) + 1) >= 16  # fewer are specks
+    drawn[0] = False
+    return Image.fromarray(np.where(drawn[parts], 255, np.asarray(alpha)).astype("uint8"))
+
+
 def filled(image, alpha):
     # type: (Image.Image, Image.Image) -> Image.Image
     """An RGB picture with the colours of what is seen carried on under its clear parts, for work

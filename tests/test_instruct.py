@@ -117,48 +117,108 @@ class InstructRouteTest(unittest.TestCase):
         entry = chosen["tray"][0]
         self.assertEqual((entry["final"], entry["last"], entry["reached"]), (variants[0]["id"], "fixed", "fixed"))
 
-    def cut(self, host):
-        """A picture taken in with its left half clear, picked."""
+    SIZE = (256, 320)
+
+    def cut(self, draw):
+        """A picture taken in with a figure on clear ground, picked; the edit model gives back `draw` of what it was given."""
+        host = Asked(relights=["iclight_sd15_fc.safetensors", "iclight_sd15_fbc.safetensors"], backgrounds=["iclight_sd15_fbc.safetensors"])
+        host.edit = lambda image, words, how, references=None: (draw(image.copy()), "")
+        host.relight = lambda image, original, words, how, background=None: (draw(image.copy()), "")
         works = Works(host, self.folder)
-        image = Image.new("RGBA", (64, 80), (200, 90, 40, 255))
-        image.paste((0, 0, 0, 0), (0, 0, 32, 80))
+        image = Image.new("RGBA", self.SIZE, (0, 0, 0, 0))
+        image.paste((200, 90, 40, 255), (80, 120, 180, 320))
         data = io.BytesIO()
         image.save(data, "PNG")
         picture = works.answer_import(data.getvalue())[1]["picture"]
         works.answer_mark({"id": picture["id"], "picked": True})
         return works, picture["id"], image.getchannel("A")
 
-    def clear_as(self, works, id, alpha):
-        with Image.open(works.library.path(id)) as made:
-            self.assertEqual(made.mode, "RGBA")
-            self.assertEqual(made.getchannel("A").tobytes(), alpha.tobytes())
+    def noisy(self, image, shift=(9, 7, 11), spread=8):
+        """As a model gives plain ground back: moved a little, and with noise."""
+        levels = np.asarray(image).astype(float) + np.random.default_rng(3).normal(shift, spread, self.SIZE[::-1] + (3,))
+        return Image.fromarray(levels.clip(0, 255).astype(np.uint8))
 
-    def test_change_keeps_what_is_cut_out(self):
-        """[COLOUR-002] Change gave an opaque picture of one cut out; new light too, unless a background is put behind."""
-        fbc = "iclight_sd15_fbc.safetensors"
-        host = Asked(relights=["iclight_sd15_fc.safetensors", fbc], backgrounds=[fbc])
-        works, id, alpha = self.cut(host)
-        job = self.done(works, works.answer_instruct({"id": id, "words": "a red coat", "count": 1, "seed": 3}))
-        self.clear_as(works, job["pictures"][0], alpha)
-        job = self.done(works, works.answer_instruct({"id": id, "words": "sun", "model": "iclight_sd15_fc.safetensors", "count": 1, "seed": 3}))
-        self.assertEqual(len(host.lit), 1)
-        self.clear_as(works, job["pictures"][0], alpha)
-        sheet = works.library.get(id)["sheet"]
-        room = works.library.add(Image.new("RGB", (64, 80), (10, 80, 160)), {"prompt": "a room"}, sheet, "")["id"]
-        job = self.done(works, works.answer_instruct({"id": id, "words": "sun", "model": fbc, "count": 1, "seed": 3, "references": [room]}))
-        with Image.open(works.library.path(job["pictures"][0])) as made:  # the background is the one put behind it
+    def changed(self, draw, **more):
+        works, id, alpha = self.cut(draw)
+        job = self.done(works, works.answer_instruct(dict({"id": id, "words": "x", "count": 1, "seed": 3}, **more)))
+        with Image.open(works.library.path(job["pictures"][0])) as made:
+            return job["notes"].get("opaque"), made.copy(), alpha
+
+    def test_change_keeps_the_outline_of_what_is_cut_out(self):
+        """[COLOUR-002] Change gave an opaque picture of one cut out. Nothing drawn outside: the outline stays."""
+        def coat(image):
+            image.paste((30, 60, 190), (80, 180, 180, 320))
+            return image
+
+        def wider(image):  # a pass moves the edge by a pixel or two
+            image.paste((200, 90, 40), (78, 118, 182, 320))
+            return image
+        for name, draw, more in (("a colour inside", coat, {}), ("noise on the ground", self.noisy, {}), ("both", lambda image: self.noisy(coat(image)), {}),
+                                 ("the edge moved", wider, {}), ("new light", coat, {"model": "iclight_sd15_fc.safetensors"})):
+            with self.subTest(name):
+                opaque, made, alpha = self.changed(draw, **more)
+                self.assertEqual((opaque, made.mode), (None, "RGBA"))
+                self.assertEqual(made.getchannel("A").tobytes(), alpha.tobytes())
+
+    def test_what_change_draws_outside_is_seen(self):
+        """[COLOUR-011] In the old outline a hat or a background asked for in words was drawn and not seen: the
+        picture comes back whole, and the job says so."""
+        def hat(image):
+            image.paste((90, 60, 30), (90, 80, 170, 120))
+            return image
+
+        def beach(image):
+            ground = Image.new("RGB", image.size, (120, 170, 210))
+            ground.paste(image.crop((80, 120, 180, 320)), (80, 120))
+            return ground
+        for name, draw, spot, more in (("a hat", hat, (130, 90), {}), ("a hat, and noise", lambda image: self.noisy(hat(image), spread=3), None, {}),
+                                       ("a background", beach, (10, 10), {}), ("light with a ground of its own", beach, (10, 10), {"model": "iclight_sd15_fc.safetensors"})):
+            with self.subTest(name):
+                opaque, made, _ = self.changed(draw, **more)
+                self.assertEqual((opaque, made.mode), (1, "RGB"))
+                if spot:
+                    self.assertGreater(sum(made.getpixel(spot)), 150)
+
+    def test_light_by_a_background_is_opaque_and_needs_no_word(self):
+        """[COLOUR-002] The background is the one the user put behind."""
+        works, id, _ = self.cut(lambda image: image)
+        room = works.library.add(Image.new("RGB", (64, 80), (10, 80, 160)), {"prompt": "a room"}, works.library.get(id)["sheet"], "")["id"]
+        job = self.done(works, works.answer_instruct({"id": id, "words": "sun", "model": "iclight_sd15_fbc.safetensors", "count": 1, "seed": 3, "references": [room]}))
+        self.assertNotIn("opaque", job["notes"])
+        with Image.open(works.library.path(job["pictures"][0])) as made:
             self.assertEqual(made.mode, "RGB")
 
     def test_text_fix_and_anatomy_keep_what_is_cut_out(self):
-        """[COLOUR-002] Both work on colours alone, and their result was kept with no alpha at all."""
-        works, id, alpha = self.cut(Asked())
-        for tool in ("text-fix", "anatomy"):
-            status, body = works.answer_keep({"id": id, "session": "s", "tool": tool, "from": id}, lambda _: Image.new("RGB", (64, 80), (9, 80, 20)))
+        """[COLOUR-002] Both work on colours alone, and their result was kept with no alpha at all.
+        [COLOUR-011] A longer finger or a bubble beside the old outline is seen, the ground around it is not."""
+        works, id, alpha = self.cut(lambda image: image)
+        given = works.library.open(id)
+
+        def kept(image, tool="anatomy"):
+            status, body = works.answer_keep({"id": id, "session": "s", "tool": tool, "from": id}, lambda _: image)
             self.assertEqual(status, 200)
-            self.clear_as(works, body["picture"]["id"], alpha)
+            with Image.open(works.library.path(body["picture"]["id"])) as made:
+                self.assertEqual(made.mode, "RGBA")
+                return made.copy()
+        inside = given.copy()
+        inside.paste((30, 60, 190), (100, 200, 120, 220))
+        for tool in ("textfix", "anatomy"):
+            self.assertEqual(kept(inside, tool).getchannel("A").tobytes(), alpha.tobytes())
+        # A finger over the edge, its edge soft, in a spot whose ground the pass moved a little.
+        finger = given.copy()
+        finger.paste(tuple(int(level) for level in (6, 5, 7)), (180, 180, 240, 240))
+        finger.paste((60, 30, 15), (180, 199, 221, 211))
+        finger.paste((200, 90, 40), (180, 200, 220, 210))
+        finger.info["parameters"] = "a hand"
+        made = kept(finger)
+        self.assertEqual(made.info["parameters"], "a hand")
+        right = alpha.copy()
+        right.paste(255, (180, 199, 221, 211))
+        self.assertEqual(made.getchannel("A").tobytes(), right.tobytes())
+        self.assertEqual(made.getpixel((210, 205))[:3], (200, 90, 40))
         # A tool that answers with an alpha of its own (Letter: words outside the shape) has the last word.
-        status, body = works.answer_keep({"id": id, "session": "s", "tool": "lettered", "from": id}, lambda _: Image.new("RGBA", (64, 80), (9, 80, 20, 200)))
-        self.clear_as(works, body["picture"]["id"], Image.new("L", (64, 80), 200))
+        own = kept(Image.new("RGBA", self.SIZE, (9, 80, 20, 200)), "lettered")
+        self.assertEqual(own.getchannel("A").getextrema(), (200, 200))
         # An opaque picture stays plain.
         whole, picture = self.works(Asked())
         status, body = whole.answer_keep({"id": picture["id"], "session": "s", "tool": "anatomy", "from": picture["id"]}, lambda _: Image.new("RGB", (256, 320)))

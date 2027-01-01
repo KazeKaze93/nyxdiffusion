@@ -4521,6 +4521,7 @@
   "Kept {0} as a reference image. It is on Generate, under Reference images.": "已将 {0} 保存为参考图。它在“生成”的“参考图”下。",
   "Kept as the reference image “{0}”. It is on Generate, under Reference images.": "已保存为参考图“{0}”。在“生成”的“参考图”下。",
   "A reference image is a picture the model follows: for its pose, for who is in it, or for its style. Add pictures from your disk here, or open any result large and press “Use as a reference”. Three at most are used at a time.": "参考图是一张供模型参考的图片，可用于指定姿势、人物或画风。可从磁盘添加图片，也可放大组内任意图片并点击“用作参考图”。每个请求最多使用三张参考图。",
+  "Something was drawn outside what was cut out, so the picture has a background again: {0} of {1}. Save without background takes it away.": "抠图轮廓之外画出了内容，因此图片重新带有背景：{1} 张中的 {0} 张。可用“去背景保存”去除背景。",
   "A reference picture was deleted before this was made: it was made without it.": "参考图在生成之前已被删除：未使用它。",
   "A QR code as a reference image: with a QR ControlNet, the picture is drawn round it and can still be scanned": "把二维码作为参考图：配合二维码 ControlNet，画面围绕它绘制，仍可扫描",
   "Make the QR code": "生成二维码",

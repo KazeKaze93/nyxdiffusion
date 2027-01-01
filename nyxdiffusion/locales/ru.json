@@ -4521,6 +4521,7 @@
   "Kept {0} as a reference image. It is on Generate, under Reference images.": "{0}: сохранено как референс. Он в «Генерации», раздел «Референсы».",
   "Kept as the reference image “{0}”. It is on Generate, under Reference images.": "Сохранено как референс «{0}». Он в «Генерации», раздел «Референсы».",
   "A reference image is a picture the model follows: for its pose, for who is in it, or for its style. Add pictures from your disk here, or open any result large and press “Use as a reference”. Three at most are used at a time.": "Референс — картинка, задающая модели позу, персонажа или стиль. Добавьте картинки с диска или откройте любой результат и нажмите «Взять как референс». Одновременно действуют не больше трёх.",
+  "Something was drawn outside what was cut out, so the picture has a background again: {0} of {1}. Save without background takes it away.": "За пределами вырезанного что-то нарисовано, поэтому картинка снова с фоном: {0} из {1}. Убрать его: «Сохранить без фона».",
   "A reference picture was deleted before this was made: it was made without it.": "Референс удалили до того, как дошла очередь: сделано без него.",
   "A QR code as a reference image: with a QR ControlNet, the picture is drawn round it and can still be scanned": "QR-код как референс: с ControlNet для QR картинка рисуется вокруг него, и код по-прежнему сканируется",
   "Make the QR code": "Сделать QR-код",
