@@ -192,7 +192,7 @@ class Turbo(object):
             return
         if code != 0:
             shutil.rmtree(fresh, ignore_errors=True)
-            raise RuntimeError("Turbo installation stopped (%s). See the engine log for details." % code)
+            raise RuntimeError("TensorRT installation stopped (%s). See the engine log for details." % code)
         shutil.rmtree(scratch, ignore_errors=True)
         shutil.rmtree(self.site(), ignore_errors=True)
         os.rename(fresh, self.site())
@@ -282,7 +282,7 @@ class Turbo(object):
         try:
             extra = sdxl_extra(patcher.model.diffusion_model)
             if not extra:
-                raise RuntimeError("Turbo works with SDXL checkpoints.")
+                raise RuntimeError("TensorRT works only with SDXL checkpoints.")
             dtype = patcher.model.get_dtype()
             device = mm.get_torch_device()
             # ComfyUI puts LoRAs on the weights as they are used (its dynamic VRAM), which an

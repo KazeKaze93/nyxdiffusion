@@ -3,6 +3,7 @@ import { ArrowUp, Box, ChevronDown, ChevronRight, Download, Eraser, FileOutput, 
 import { DropdownMenu, Popover } from 'radix-ui'
 
 import { api } from '@/api'
+import { modelItems } from '@/components/ModelPart'
 import { Button, FOCUS, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { FolderField } from '@/components/ui/folder'
 import { NumberStepper } from '@/components/ui/number'
@@ -83,8 +84,8 @@ const JOB_WORDS: Record<Job['kind'], string> = {
   card_pictures: t('Style preview'),
   go_on: t('Carrying on'),
   prepare: t('Getting Hires fix ready'),
-  turbo: t('Building turbo for this set'),
-  turbo_install: t('Installing turbo'),
+  turbo: t('Building a TensorRT engine'),
+  turbo_install: t('Installing TensorRT'),
   gguf_install: t('Installing the GGUF loader'),
   merge_save: t('Saving the merge'),
   lora_extract: t('Extracting a LoRA'),
@@ -158,7 +159,7 @@ function ModelPill({ other }: { other: { name: string; hint: string } | null }) 
       placeholder={other ? t('no model here') : t('no model loaded')}
       disabled={!names.length}
       onValueChange={(picked) => (other ? choice?.pick(picked) : useStore.getState().pickModel(picked))}
-      items={[...(names.includes(name) ? [] : [{ value: '', label: name || (other ? t('no model here') : t('no model loaded')), disabled: true }]), ...names.map((one) => ({ value: one, label: one }))]}
+      items={other ? [...(names.includes(name) ? [] : [{ value: '', label: name || t('no model here'), disabled: true }]), ...names.map((one) => ({ value: one, label: one }))] : modelItems(options, model)}
       before={<Box className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
       after={
         <>

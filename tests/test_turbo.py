@@ -76,6 +76,45 @@ class WhatMayUseItTest(unittest.TestCase):
         self.assertIsNone(turbo.packages("2.13.0+cu128", "12.8"))
 
 
+class WhatIsSaidOfItTest(unittest.TestCase):
+    """What the page is told of a request (ComfyHost.turbo_for), installed or not."""
+
+    def host(self, installed, family=None, header=None):
+        from unittest import mock
+
+        from nyxdiffusion import comfy
+
+        host = comfy.ComfyHost.__new__(comfy.ComfyHost)
+        host._turbo = mock.Mock()
+        host._turbo.installed.return_value = installed
+        for name in ("ready", "building", "failed"):
+            getattr(host._turbo, name).return_value = False
+        folders = mock.Mock()
+        folders.get_full_path.return_value = "model.safetensors"
+        for patch in (mock.patch.dict(sys.modules, {"folder_paths": folders}), mock.patch.object(host, "family", lambda name: family),
+                      mock.patch.object(host, "_checkpoint_for", lambda name: "model.safetensors"),
+                      mock.patch.object(comfy, "tensors_of", lambda path: header or {}), mock.patch.object(comfy, "is_sd15", lambda tensors: "sd15" in tensors)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return host
+
+    def test_a_model_it_does_not_work_with_is_said_before_it_is_installed(self):
+        """[MODEL-258] the page offers no download for a model TensorRT does not work with."""
+        request = {"prompt": "a cat", "width": 1024, "height": 1024}
+        self.assertEqual(self.host(False).turbo_for(request)["state"], "install")
+        self.assertEqual(self.host(True).turbo_for(request)["state"], "build")
+        for installed in (False, True):
+            for host in (self.host(installed, family="flux1"), self.host(installed, header={"sd15": {}})):
+                said = host.turbo_for(request)
+                self.assertEqual(said["state"], "off")
+                self.assertIn("only with SDXL", said["why"])
+        self.assertEqual(self.host(False).turbo_for(dict(request, regions=[{}]))["state"], "off")
+
+    def test_nothing_is_built_where_it_is_not_installed(self):
+        with self.assertRaisesRegex(RuntimeError, "not installed"):
+            self.host(False).build_turbo({"prompt": "a cat", "width": 1024, "height": 1024}, lambda: False)
+
+
 class KeyTest(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-test-")

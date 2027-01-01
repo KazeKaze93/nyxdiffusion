@@ -135,7 +135,7 @@ interface State {
   useSetup: (id: string) => Promise<boolean>
   renameSetup: (id: string, name: string, note: string) => Promise<void>
   deleteSetup: (id: string) => Promise<void>
-  importSetup: (file: Blob) => Promise<void>
+  importSetup: (files: File[]) => Promise<void>
   /** Civitai's downloads as the host lists them; followed every second while one waits or runs. */
   downloads: CivitaiDownload[]
   /** Bytes a second of each running download, between the last two looks. */
@@ -244,7 +244,12 @@ interface State {
   deleteRecipe: (id: string) => Promise<void>
   /** The recipe file whose window is open; `at` tells one opening from the next. */
   openedRecipe: { file: File; at: number } | null
-  openRecipe: (file: File) => void
+  /** The recipe files whose one window is open. */
+  openedRecipes: { files: File[]; at: number } | null
+  /** The .json files dropped or chosen: layouts are taken in, recipes are shown first, several in one window. */
+  openJson: (files: File[]) => Promise<void>
+  /** Keeps several recipe files; those that could not be kept are named. Whether all were. */
+  takeRecipes: (files: File[]) => Promise<boolean>
   /** The recipe kept from a file last: it is unfolded, with all of its files named. */
   arrivedRecipe: string
   /** Keeps an opened recipe with what was chosen in place of its missing files, and uses it, all of it or `parts`. */
@@ -902,7 +907,7 @@ export function batchBlock(state: Pick<State, 'request' | 'options' | 'turbo'>):
   if (request.refs.length) return t('References work with one picture at a time.')
   if (request.controls?.length) return t('With ControlNet, pictures are made one at a time.')
   if (request.regions) return t('Regions work with one picture at a time.')
-  if (state.turbo) return t('Turbo’s engine is built for one picture at a time.')
+  if (state.turbo) return t('A TensorRT engine is built for one picture at a time.')
   if (request.transparent) return t('Transparent pictures are made one at a time.')
   if (!options?.batch?.samplers.includes(request.sampler)) return t('This sampler works with one picture at a time.')
   return ''
@@ -1876,13 +1881,16 @@ ${one.name}`, one])) } }))
         fail(error)
       }
     },
-    importSetup: async (file) => {
-      try {
-        const { saved, setups } = await api.importSetup(file)
-        set({ savedSetups: setups, station: 'settings', error: '', notice: t('Imported the layout “{0}”: use it from the list.', saved.name) })
-      } catch (error) {
-        fail(error)
-      }
+    importSetup: async (files) => {
+      const names: string[] = []
+      for (const file of files)
+        try {
+          const { saved, setups } = await api.importSetup(file)
+          names.push(saved.name)
+          set({ savedSetups: setups, station: 'settings', notice: names.length > 1 ? t('Imported the layouts: {0}. Use one from the list.', names.join(', ')) : t('Imported the layout “{0}”: use it from the list.', saved.name) })
+        } catch (error) {
+          fail(files.length > 1 ? new Error(`${file.name}: ${error instanceof Error ? error.message : String(error)}`) : error)
+        }
     },
 
     refCards: [],
@@ -2142,7 +2150,37 @@ ${one.name}`, one])) } }))
 
     openedRecipe: null,
     arrivedRecipe: '',
-    openRecipe: (file) => set({ openedRecipe: { file, at: Date.now() }, error: '', notice: '' }),
+    openedRecipes: null,
+    openJson: async (files) => {
+      // Before anything is waited for: what is said of this drop meanwhile stays.
+      set({ error: '', notice: '' })
+      const layout = (file: File) =>
+        file.text().then(
+          (text) => (JSON.parse(text.replace(/^\uFEFF/, '')) as { kind?: unknown } | null)?.kind === 'nyxdiffusion-setup',
+        ).catch(() => false)
+      const layouts = await Promise.all(files.map(layout))
+      const recipes = files.filter((_, at) => !layouts[at])
+      if (recipes.length < files.length) await get().importSetup(files.filter((_, at) => layouts[at]))
+      if (recipes.length) set(recipes.length === 1 ? { openedRecipe: { file: recipes[0], at: Date.now() }, openedRecipes: null } : { openedRecipes: { files: recipes, at: Date.now() }, openedRecipe: null })
+    },
+    takeRecipes: async (files) => {
+      const names = new Map<string, string>() // the same file twice is one recipe
+      const failed: string[] = []
+      for (const file of files)
+        try {
+          const { recipe, recipes } = await api.importRecipe(file)
+          names.set(recipe.id, recipe.name)
+          set({ recipes })
+        } catch (error) {
+          failed.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      set({
+        ...(names.size ? { station: 'recipes' as const } : {}),
+        notice: names.size === 1 ? t('Imported the recipe “{0}”.', [...names.values()][0]) : names.size ? t('Imported {0} recipes.', names.size) : '',
+        error: failed.length ? t('Not imported: {0}', failed.join('; ')) : '',
+      })
+      return !failed.length
+    },
     takeRecipe: async (file, changes, use, parts) => {
       try {
         const { recipe, recipes } = await api.importRecipe(file)
@@ -2367,7 +2405,7 @@ ${one.name}`, one])) } }))
         const { jobs } = await api.jobs()
         // Without the last session the results begin empty too, as after `Clear results`; a batch still being made stays.
         const making = new Set(jobs.filter((job) => job.state === 'waiting' || job.state === 'running').map((job) => job.sheet))
-        const empty = firstOfWindow() && !storedRestore()
+        const empty = firstOfWindow() && storedRestore() !== 'all'
         if (empty) {
           const clearedSheets = sheets.map((sheet) => sheet.id).filter((id) => !making.has(id) && id !== pinned)
           keepCleared(clearedSheets)
@@ -2379,7 +2417,8 @@ ${one.name}`, one])) } }))
         const kept = readSession()
         // What can be taken off is not taken from the last batch: it was taken off since, or never kept.
         const fresh = withoutExtras({ ...options.settings, negative: await ownNegative(options.settings), cards: [], prompt: '', refs: [], controls: [] })
-        const { request, missing } = kept ? await putBack(kept, fresh, options) : { request: storedRestore() ? fresh : { ...fresh, ...options.defaults, cards: [], prompt: '', refs: [], controls: [] }, missing: [] }
+        const begun = storedRestore() === 'nothing' ? { ...fresh, ...options.defaults, cards: [], prompt: '', refs: [], controls: [] } : fresh
+        const { request, missing } = kept ? await putBack(kept, begun, options) : { request: begun, missing: [] }
         // An add-on that kept the program from starting was left out of this start.
         // Said once for each start of the engine, not at each opening of the page.
         const stopped = toldOfStart(options.startedAs) ? [] : (options.stoppedAddons ?? [])
@@ -3096,7 +3135,7 @@ const keepNow = () => {
   window.clearTimeout(keeping)
   keeping = undefined
   const { request, options, pins } = useStore.getState()
-  if (request && storedRestore()) keepSession(request, options?.model, pins)
+  if (request && storedRestore() !== 'nothing') keepSession(request, options?.model, pins)
 }
 useStore.subscribe((state, before) => {
   if (!before.request || (state.request === before.request && state.pins === before.pins && state.options?.model === before.options?.model)) return
