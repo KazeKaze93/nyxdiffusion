@@ -211,6 +211,29 @@ class ReleaseScriptsTest(unittest.TestCase):
         with open(self.at("app/python/python.lock"), "rb") as handle:
             self.assertEqual(latest["python"]["python.lock"], hashlib.sha256(handle.read()).hexdigest())
 
+    def test_rel_007_the_notes_go_out_in_english_and_the_other_languages_beside_them(self):
+        """[REL-007] What is new was English whatever the language. `notes` stays plain English for the programs before."""
+        self.signed()
+        self.write("notes.md", "# What is new\n\n- Faster\n\n<!-- ru -->\n\n- Быстрее\n\n<!-- zh-CN -->\n\n- 更快\n")
+        self.passes("notes", self.at("notes.md"))
+        self.passes(*self.latest("--notes", self.at("notes.md")))
+        with open(self.at("latest.json"), encoding="utf-8") as handle:
+            latest = json.load(handle)
+        self.assertEqual(latest["notes"], "# What is new\n\n- Faster")
+        self.assertEqual(latest["notes_in"], {"ru": "- Быстрее", "zh-CN": "- 更快"})
+        # One language alone, and none at all.
+        self.write("notes.md", "Faster\n<!-- ru -->\n\n<!-- zh-CN -->\n更快\n")
+        self.passes(*self.latest("--notes", self.at("notes.md")))
+        with open(self.at("latest.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["notes_in"], {"zh-CN": "更快"})
+        self.write("notes.md", "Faster\n")
+        self.passes(*self.latest("--notes", self.at("notes.md")))
+        with open(self.at("latest.json"), encoding="utf-8") as handle:
+            self.assertNotIn("notes_in", json.load(handle))
+        for text, why in (("<!-- ru -->\nБыстрее\n", "the English text"), ("Faster\n<!-- russian -->\nБыстрее\n", "names no language"), ("F" * 30001, "more than 30000")):
+            self.write("notes.md", text)
+            self.stops(why, "notes", self.at("notes.md"))
+
     def test_rel_002_the_locks_are_the_same_bytes_on_every_system(self):
         """[REL-002] A lock with CRLF from Windows and LF from Linux are two lists to the app."""
         done = subprocess.run(["git", "check-attr", "eol", "--", "app/python/python.lock", "app/python/python-cpu-linux.lock"], cwd=ROOT, capture_output=True, text=True)

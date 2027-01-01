@@ -147,13 +147,13 @@ export function UpdatesSection() {
             <Button className="h-8 w-fit" disabled={moving} onClick={() => void readUpdate().then(() => setAsking(true))}>
               {t('Install NyxDiffusion {0}…', view.found.version)}</Button>
           )}
-          {view.found.notes && <ReleaseNotes notes={view.found.notes} />}
+          {view.found.notes && <ReleaseNotes notes={view.found.notes} others={view.found.notesIn} />}
         </section>
       )}
       <section data-setting="news" className="flex flex-col gap-2 rounded-md" aria-label={t('What is new in {0}', view.current)}>
         <h3 className="text-sm font-medium">{t('What is new in {0}', view.current)}</h3>
         {view.notes ? (
-          <ReleaseNotes notes={view.notes} />
+          <ReleaseNotes notes={view.notes} others={view.notesIn} />
         ) : (
           <p className="text-xs text-muted-foreground">{t('This copy was made without the notes of its version. The notes of every release are on GitHub.')}</p>
         )}

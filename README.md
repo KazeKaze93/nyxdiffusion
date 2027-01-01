@@ -110,7 +110,7 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 
 ## Quick start
 
-1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up. It opens on Generate; `Opens on` in Settings › Appearance chooses another station or the last one open. `Restore the last session` beside it says what comes back: everything, only the model with its LoRAs and settings, or nothing.
+1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up. It opens on Generate; `Opens on` in Settings › Appearance chooses another station or the last one open. `Restore the last session` beside it says what comes back: everything, only the model with its LoRAs and settings, or nothing. After a recipe the second choice also brings back what the recipe set, its words and Hires fix among it.
 2. No model yet? Press `Choose a model` on `Generate`. DreamShaper 8 is the smallest (2 GB) and runs on nearly any card; the others draw better and need more video memory. If you have models, the first screen asked for their folder.
 3. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`. On another station, one notice says when all of it is ready and leads there; `Hires fix` has its own.
 4. Click the ones worth keeping. They go to the tray at the bottom and stay there, also after a restart. Drafts you did not pick are deleted in time, see [Results](#results).

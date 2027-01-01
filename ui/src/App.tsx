@@ -8,6 +8,7 @@ import { DeletePictures } from '@/lib/deletePictures'
 import { Message, TopBar, Tray } from './components/Shell'
 import { Collage } from './components/Collage'
 import { FixPalette } from './components/FixPalette'
+import { Guard } from './components/Guard'
 import { Rail } from './components/Rail'
 import { useOwnThemeAtStart } from './stations/settings/LookSection'
 import { ComicPage } from './components/ComicPage'
@@ -188,10 +189,11 @@ export default function App() {
     <div className="relative flex h-full">
       {ready && <Rail />}
       <div className="relative flex min-w-0 flex-1 flex-col">
-      <TopBar />
+      <Guard place="strip"><TopBar /></Guard>
       {/* The work area. Messages lie over it and move nothing. */}
       <div ref={area} className="relative flex min-h-0 flex-1">
         {ready && station === 'fix' && <FixPalette />}
+        <Guard place="station" of={station === 'fix' ? `fix ${fixTool}` : station}>
         {ready ? (
           station === 'fix' ? (
             fixTool === 'text' ? <TextStation /> : fixTool === 'repaint' ? <RepaintStation /> : fixTool === 'extend' ? <ExtendStation /> : fixTool === 'redraw' ? <RedrawStation /> : fixTool === 'instruct' ? <InstructStation /> : fixTool === 'light' ? <LightStation /> : fixTool === 'adjust' ? <AdjustStation /> : fixTool === 'frame' ? <FrameStation /> : fixTool === 'motion' ? <MotionStation /> : fixTool === 'warp' ? <WarpStation /> : fixTool === 'retouch' ? <RetouchStation /> : fixTool === 'pixel' ? <PixelStation /> : fixTool === 'colour' ? <ColourStation /> : fixTool === 'face' ? <FaceStation /> : fixTool.startsWith('addon:') ? <AddonToolStation /> : <FixStation />
@@ -227,10 +229,11 @@ export default function App() {
         ) : (
           !error && <p className="m-auto text-sm text-muted-foreground">{t('Opening NyxDiffusion…')}</p>
         )}
+        </Guard>
         <Message />
-        <PictureMenu />
-        <DeletePictures />
-        <ExportHost />
+        <Guard place="window" close={() => useStore.setState({ pictureMenu: null })}><PictureMenu /></Guard>
+        <Guard place="window"><DeletePictures /></Guard>
+        <Guard place="window"><ExportHost /></Guard>
         {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
         {over && (
           <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-[10px] border-2 border-dashed border-[hsl(var(--foreground)/0.7)] bg-[hsl(var(--canvas)/0.55)]">
@@ -239,16 +242,16 @@ export default function App() {
         )}
       </div>
       {/* The places that have nothing to do with the pictures in work give its height back. */}
-      {!TRAYLESS.includes(station) && <Tray />}
+      {!TRAYLESS.includes(station) && <Guard place="strip"><Tray /></Guard>}
       </div>
-      <Viewer />
-      {ready && <QuickFind />}
-      <Tips />
-      {ready && <DraftPost />}
-      {ready && <FileReading />}
-      {ready && <RecipeReading />}
-      {ready && <ComicPage />}
-      {ready && <Collage />}
+      <Guard place="window" close={() => useStore.setState({ viewing: null })}><Viewer /></Guard>
+      {ready && <Guard place="window"><QuickFind /></Guard>}
+      <Guard place="window"><Tips /></Guard>
+      {ready && <Guard place="window" close={() => useStore.setState({ draftOpen: false })}><DraftPost /></Guard>}
+      {ready && <Guard place="window" close={() => useStore.setState({ reading: null })}><FileReading /></Guard>}
+      {ready && <Guard place="window" close={() => useStore.setState({ openedRecipe: null, openedRecipes: null })}><RecipeReading /></Guard>}
+      {ready && <Guard place="window" close={() => useStore.setState({ comicOpen: false })}><ComicPage /></Guard>}
+      {ready && <Guard place="window" close={() => useStore.setState({ collageOpen: false })}><Collage /></Guard>}
     </div>
   )
 }

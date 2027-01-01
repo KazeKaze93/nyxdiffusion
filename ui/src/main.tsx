@@ -6,6 +6,7 @@ import './lib/pageSettings'
 // Then the texts of the language chosen are read as this module is evaluated, before App's.
 import './lib/i18n'
 import App from './App'
+import { Guard } from './components/Guard'
 import { applyTheme, storedChoice } from './lib/theme'
 import { applyMotion, storedMotion, watchMotion } from './lib/motion'
 import { applyScale, scaleKeys } from './lib/scale'
@@ -21,6 +22,8 @@ scaleKeys()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <Guard place="page">
+      <App />
+    </Guard>
   </StrictMode>,
 )

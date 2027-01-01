@@ -181,7 +181,9 @@ function TurboField() {
   }
   const said = state.for
   // Not for the model or the request as it stands: that is said, and nothing is offered to download.
-  const not = !state.installed && !installing && said?.state === 'off' ? said.why : ''
+  // A model it cannot take, and not only this size or these regions.
+  const other = said?.state === 'off' && said.why === t('TensorRT works only with SDXL checkpoints.')
+  const not = !installing && said?.state === 'off' && (other || !state.installed) ? said.why : ''
   const note = !said
     ? ''
     : said.state === 'ready'
@@ -194,12 +196,13 @@ function TurboField() {
             ? t('Could not be built: {0}', said.why)
             : t('{0} Pictures are made without it.', said.why)
   return (
-    <Labeled label={t('TensorRT engine')} hint={t('A separate engine that makes each step faster. It is not a Turbo LoRA, and no LoRA or recipe needs it. Each combination of checkpoint, LoRAs and size is built once and saved. A step then takes about 45% less time. The same build handles Hires fix at up to twice the size.')}>
+    <Labeled label={t('TensorRT engine')} hint={t('A separate engine that makes each step faster, for SDXL checkpoints only. It is not a Turbo LoRA, and no LoRA or recipe needs it. Each combination of checkpoint, LoRAs and size is built once and saved. A step then takes about 45% less time. The same build handles Hires fix at up to twice the size.')}>
       {(id) =>
         state.installed ? (
           <span className="flex min-h-[26px] items-center gap-2">
-            <Switch id={id} checked={turbo} onCheckedChange={setTurbo} />
-            {turbo && note && <span className="text-2xs leading-snug text-muted-foreground">{note}</span>}
+            {/* Off while it cannot be used; what was chosen holds again with a checkpoint it works with. */}
+            <Switch id={id} checked={turbo && !not} disabled={!!not} title={not || undefined} onCheckedChange={setTurbo} />
+            {(not || (turbo && note)) && <span className="text-2xs leading-snug text-muted-foreground">{not || note}</span>}
           </span>
         ) : not ? (
           <span id={id} className="flex min-h-[26px] items-center text-2xs leading-snug text-muted-foreground">{not}</span>
