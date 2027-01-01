@@ -219,6 +219,33 @@ for (const more of [false, true])
     expect(asked[1].model.hand).toBeUndefined()
   })
 
+test('[FIX-104] Anatomy: bones over a painted hand go with its room too', async ({ page, request }) => {
+  await withHand(page, request, 'Anatomy')
+  const asked: { job: { mask: { found?: boolean }[]; bones: { preset: string }[] }; model: { hand?: boolean } }[] = []
+  await page.route('**/nyxdiffusion/anatomy/run', async (route) => {
+    asked.push(route.request().postDataJSON())
+    await route.fulfill({ status: 400, json: { error: 'Not now.' } })
+  })
+  const tools = page.getByRole('navigation', { name: 'Tools of Anatomy' })
+  const picture = page.locator('[data-canvas] img').first()
+  const looked = page.waitForResponse((one) => one.url().endsWith('/fix/places'))
+  await tools.getByRole('button', { name: 'Mask' }).click()
+  await stroke(page, picture)
+  await looked
+  await tools.getByRole('button', { name: 'Fan of five' }).click()
+  const box = (await picture.boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.65)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.4, { steps: 4 })
+  await page.mouse.up()
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: /^Fix · 1 variant$/ }).click()
+  await expect.poll(() => asked.length).toBe(1)
+  expect(asked[0].job.bones.map((bone) => bone.preset)).toEqual(Array(5).fill('finger'))
+  expect(asked[0].job.mask.filter((one) => one.found)).toHaveLength(1)
+  expect(asked[0].model.hand, 'with its room').toBe(true)
+})
+
 test('[FIX-079] Anatomy: Fix pressed before the hand under the paint is found waits for it, and goes with its words', async ({ page, request }) => {
   await withHand(page, request, 'Anatomy')
   let found = () => {}
