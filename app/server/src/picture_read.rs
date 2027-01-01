@@ -841,6 +841,9 @@ pub fn read(data: &[u8]) -> Result<Map<String, Value>, &'static str> {
         };
         found.insert("cards".into(), Value::Array(cards));
         found.insert("regions".into(), kept.get("regions").filter(|regions| regions.is_object()).cloned().unwrap_or(Value::Null));
+        if let (Some(steps), Some(Value::Object(hires))) = (kept.get("hires_steps").filter(|steps| steps.is_i64()), found["settings"].get_mut("hires")) {
+            hires.insert("steps".into(), steps.clone());
+        }
     }
     Ok(found)
 }

@@ -444,15 +444,23 @@ export function standIn(state: State): string {
 export function setUnder(under: Under | null) {
   set({ under })
   const state = get()
-  if (!state.session || state.paint !== 'mend' || !alone(state)) return
+  if (!state.session || state.paint !== 'mend' || !(alone(state) || (under && paintedFirst))) return
   const mask = madeWhole(`anatomy:${state.session.session}`, state.marks.mask, under)
   if (mask) edit((m) => ({ ...m, mask: mask.map((stroke) => ({ ...stroke, erase: !!stroke.erase })) }))
 }
 
 let underComing: Promise<Under | null> | null = null
+/** The hand was painted, and looked for, before anything was placed on it. The first look takes seconds (the
+ * detector is loaded): a 3D hand taken meanwhile is no reason to leave the rest of the old one. */
+let paintedFirst = false
+let answered = true
 /** What the painted place lies on is being looked for: the answer to come, null when it is known already. */
 export function setUnderComing(coming: Promise<Under | null> | null) {
   underComing = coming
+  paintedFirst = !!coming && (alone(get()) || (paintedFirst && !answered))
+  answered = false
+  // The next stroke ends the look before with null: that was no answer.
+  void coming?.then((found) => (answered ||= !!found || coming === underComing))
 }
 
 /** The longest that Fix waits for it: loading the detector takes seconds, and another job may be on the card. */

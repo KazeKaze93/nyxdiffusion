@@ -170,6 +170,51 @@ test('[FIX-067] Anatomy: a hand painted over is mended with the words of a hand 
   expect([asked[2].job.paint, asked[2].model.hand]).toEqual(['erase', undefined])
 })
 
+for (const more of [false, true])
+  test(`[FIX-101] Anatomy: a 3D hand taken before the painted hand is found${more ? ', and one more stroke,' : ''} leaves the whole of the old one painted`, async ({ page, request }) => {
+    await withHand(page, request, 'Anatomy')
+    let found = () => {}
+    const looked = new Promise<void>((done) => (found = done))
+    await page.route('**/nyxdiffusion/fix/places', async (route) => {
+      await looked
+      await route.fallback()
+    })
+    const asked: { job: { mask: unknown[]; models: unknown[] } }[] = []
+    await page.route('**/nyxdiffusion/anatomy/run', async (route) => {
+      asked.push(route.request().postDataJSON())
+      await route.fulfill({ status: 400, json: { error: 'Not now.' } })
+    })
+    const tools = page.getByRole('navigation', { name: 'Tools of Anatomy' })
+    const picture = page.locator('[data-canvas] img').first()
+    const begun = page.waitForRequest((one) => one.url().endsWith('/fix/places'))
+    await tools.getByRole('button', { name: 'Mask' }).click()
+    await stroke(page, picture)
+    await begun
+    await tools.getByRole('button', { name: '3D model' }).click()
+    const box = (await picture.boundingBox())!
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.65)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.4, { steps: 4 })
+    await page.mouse.up()
+    if (more) {
+      await tools.getByRole('button', { name: 'Mask' }).click()
+      await stroke(page, picture)
+      await page.waitForTimeout(400)
+    }
+    found()
+    await page.waitForTimeout(900)
+    await page.getByRole('button', { name: /^Fix · 1 variant$/ }).click()
+    await expect.poll(() => asked.length).toBe(1)
+    expect(asked[0].job.models).toHaveLength(1)
+    expect(asked[0].job.mask).toHaveLength(more ? 3 : 2)
+    // Painted once it is the user's: taken back it stays back, and a stroke beside a placed hand adds nothing.
+    await page.keyboard.press('Control+z')
+    await page.waitForTimeout(600)
+    await page.getByRole('button', { name: /^Fix · 1 variant$/ }).click()
+    await expect.poll(() => asked.length).toBe(2)
+    expect(asked[1].job.mask).toHaveLength(more ? 2 : 1)
+  })
+
 test('[FIX-079] Anatomy: Fix pressed before the hand under the paint is found waits for it, and goes with its words', async ({ page, request }) => {
   await withHand(page, request, 'Anatomy')
   let found = () => {}
