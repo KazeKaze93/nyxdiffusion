@@ -2587,7 +2587,6 @@
   "The second model": "Вторая модель",
   "The second's look, the first's composition": "Стиль второго, композиция первого",
   "The side of the square the model works on around the mask.": "Сторона квадрата вокруг маски, с которым работает модель.",
-  "ffmpeg got stuck on this file: nothing moved for 2 minutes, so it was ended.": "ffmpeg застрял на этом файле: за 2 минуты ничего не сдвинулось, поэтому он остановлен.",
   "It was too large and was reduced to {0} × {1}.": "Оно было слишком большим и уменьшено до {0} × {1}.",
   "The size and the seed are whole numbers.": "Размер и сид — целые числа.",
   "The size the spot is enlarged to: 1024 for SDXL, 512 to 768 for SD 1.5": "До какого размера увеличивается место: 1024 для SDXL, от 512 до 768 для SD 1.5",

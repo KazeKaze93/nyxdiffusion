@@ -206,7 +206,7 @@ class KeyTest(unittest.TestCase):
         self.assertNotEqual(one, turbo.key(self.file, [("ink", 0.8)], 896, 1152))
 
     def test_a_lora_whose_file_was_replaced_is_another_set(self):
-        """[MODEL-259] A LoRA trained anew under its old name: the engine had the old one in it and went on drawing with it."""
+        """[MODEL-264] A LoRA trained anew under its old name: the engine had the old one in it and went on drawing with it."""
         from nyxdiffusion import comfy
 
         lora = os.path.join(self.folder, "Ink.safetensors")
