@@ -60,6 +60,7 @@ import math
 import os
 import threading
 import time
+import zlib
 from collections import namedtuple
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -1540,6 +1541,16 @@ def to_image(plane, seed=None):
     out = np.where(on_level, near, np.floor(scaled + noise))
     np.clip(out, 0.0, 255.0, out=out)
     return Image.fromarray(out.astype(np.uint8).reshape(plane.shape), "RGB")
+
+
+def grain_seed(version):
+    # type: (Dict[str, Any]) -> int
+    """The seed of the grain laid on this version of a picture: the picture's own, and on a version made
+    from it one that goes by that version too. With the same seed each time, Adjust, another tool and
+    Adjust again would lay the same grain on itself, and it would grow as it is."""
+    seed = (version.get("params") or {}).get("seed")
+    usable = isinstance(seed, int) and not isinstance(seed, bool) and 0 <= seed <= seeds.MOST
+    return (seed if usable else 0) ^ (zlib.crc32(str(version.get("id") or "").encode("utf-8")) if version.get("kind") == "final" else 0)
 
 
 def context(seed, full_size, size):

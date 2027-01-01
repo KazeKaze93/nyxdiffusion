@@ -260,6 +260,8 @@ The modules of `app/server/src` not named above, each as its own doc comment has
 | `pixel.rs` | Fix's pixel art: a picture made of large pixels and few colours. No model |
 | `colour.rs` | Fix's Colour: a black and white photo coloured by the engine's DDColor (`/worker/colour`), then mixed with the photo by the strength chosen; or line art coloured by strokes or by a variant (`lineart.rs`) |
 | `lineart.rs` | Line art coloured by a few strokes: lines found, areas closed over small gaps, colours grown under the lines; a variant's colours under the drawing's own lines. No model |
+| `profiles.rs` | A picture from outside (`pictures::brought`: a file opened or dropped, the watched folder, an edit coming back, a reference) brought to sRGB by its ICC profile, by the crate moxcms; `nyxdiffusion/brought.py` is the same for what the engine opens. Files of the library are read by `pictures::open`, as they are |
+| `clear.rs` | What is seen of a cut out picture carried on under its clear parts for work that mixes neighbours (Adjust, Retouch), and what was hidden there put back after |
 | `retouch.rs` | Fix's Retouch: tones and texture split (frequency separation), the brushes for spots, tones and texture. No model |
 | `strokes.rs` | Strokes sent by the page: checked, and laid on a picture |
 | `slices.rs` | A comic joined into one strip and cut into slices between panels |

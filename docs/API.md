@@ -345,7 +345,7 @@ Photo editing with no model (`nyxdiffusion/adjust.py`). A grade is a `stack`: `{
 
 ## Export
 
-Pictures of the library written out as PNG, JPEG or WebP (`app/server/src/export.rs`); the library's own files are only read. `settings`: `format` (`png`, `jpeg`, `webp`), `quality` (60 to 100, 92), `lossless`, `long_side` (512 to 8192; a picture is never made larger), `words` (keep the generation settings or take them off; must be said), `names` (a pattern of `{seed}`, `{id}`, `{n}` and `{date}`; `{seed}` by default), `mark` {`kind` (`none`, `text`, `picture`), `text`, `font`, `colour`, `edge` (`none`, `outline`, `shadow`), `picture` (a kept watermark's name), `place` (`top-left` to `bottom-right`, `centre`), `margin` (0 to 25), `size` (1 to 50), `opacity` (0 to 100)}; the margin and size are shares of the picture's short side, in percent.
+Pictures of the library written out as PNG, JPEG or WebP (`app/server/src/export.rs`); the library's own files are only read. `settings`: `format` (`png`, `jpeg`, `webp`), `quality` (60 to 100, 92; a JPEG keeps its colours at full resolution from 95 on), `lossless`, `long_side` (512 to 8192; a picture is never made larger), `words` (keep the generation settings or take them off; must be said), `names` (a pattern of `{seed}`, `{id}`, `{n}` and `{date}`; `{seed}` by default), `mark` {`kind` (`none`, `text`, `picture`), `text`, `font`, `colour`, `edge` (`none`, `outline`, `shadow`), `picture` (a kept watermark's name), `place` (`top-left` to `bottom-right`, `centre`), `margin` (0 to 25), `size` (1 to 50), `opacity` (0 to 100)}; the margin and size are shares of the picture's short side, in percent.
 
 | Route | Body or query | What it does |
 |---|---|---|

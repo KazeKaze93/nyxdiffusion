@@ -24,7 +24,7 @@ import urllib.request
 import zipfile
 
 import numpy as np
-from PIL import Image
+from PIL import Image, JpegImagePlugin
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -203,6 +203,13 @@ class ExportTest(unittest.TestCase):
         data, _ = self.one("alpha", {"words": False, "format": "jpeg", "quality": 100})
         clear = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"))[:, 100:]
         self.assertGreater(clear.min(), 245)
+
+    def test_a_jpeg_of_high_quality_keeps_its_colours_whole(self):
+        """[COLOUR-008] Thin coloured lines went grey at quality 100 too: colours were kept at half the size."""
+        for quality, whole in ((100, True), (95, True), (94, False), (92, False), (60, False)):
+            with self.subTest(quality):
+                data, _ = self.one("odd", {"words": False, "format": "jpeg", "quality": quality})
+                self.assertEqual(JpegImagePlugin.get_sampling(Image.open(io.BytesIO(data))), 0 if whole else 2)
 
     def test_webp_lossless_and_lossy(self):
         data, run = self.one("alpha", {"words": True, "format": "webp", "lossless": True})

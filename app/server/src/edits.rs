@@ -441,7 +441,7 @@ impl Edits {
                 continue;
             }
             // Not a whole picture yet: looked at again later.
-            let Some(opened) = std::fs::read(&path).ok().and_then(|data| pictures::open(&data)) else { continue };
+            let Some(opened) = std::fs::read(&path).ok().and_then(|data| pictures::brought(&data)) else { continue };
             let draft = entry.get("draft").map(py::py_str).unwrap_or_default();
             let from = entry.get("from").map(py::py_str).unwrap_or_default();
             // Not kept (the disk is full, the library is busy): the file stays as not seen, asked again.

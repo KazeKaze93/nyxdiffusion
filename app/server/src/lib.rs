@@ -96,8 +96,10 @@ pub mod ziggurat;
 pub mod cv;
 pub mod grade;
 pub mod lut_tables;
+pub mod clear;
 pub mod pictures;
 pub mod png_read;
+pub mod profiles;
 pub mod py;
 pub mod recipe_files;
 pub mod recipe_handout;
@@ -1628,7 +1630,10 @@ fn bring_edit(library: &library::Library, packs: &cards::Places, draft: &str, fr
     let mut params = making::carried(record.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
     params.insert("fixed".into(), json!("edit"));
     let sheet = importing::text_or_empty(record.get("sheet"));
-    let keep = library::Keep { sheet: &sheet, infotext: "", kind: "final", parent: draft, made_from: from, took: None };
+    // The words of the version it was made from, as they are: an editor leaves none in its file.
+    let words = rereading::head_of(&library::picture_file(library.folder(), if library.record(from)?.is_some() { from } else { draft }, false));
+    let words = words.and_then(|(texts, _)| texts.parameters).unwrap_or_default();
+    let keep = library::Keep { sheet: &sheet, infotext: &words, kind: "final", parent: draft, made_from: from, took: None };
     let made = library::Made { rgb: opened.rgb, alpha: opened.alpha };
     let added = library.add(&made, params, &keep, &|source, name| library.cards.get(packs, source, name))?;
     Ok(Some(importing::text_or_empty(added.get("id"))))
@@ -1984,7 +1989,7 @@ async fn edits_take(State(shared): State<Shared>, Query(pairs): Query<Vec<(Strin
         if body.is_empty() || body.len() > importing::MAX_IMPORT {
             return Ok((400, json!({"error": "That file is empty or too large."})));
         }
-        let Some(opened) = pictures::open(&body) else { return Ok((400, json!({"error": "That file is not a picture."}))) };
+        let Some(opened) = pictures::brought(&body) else { return Ok((400, json!({"error": "That file is not a picture."}))) };
         let draft_id = importing::text_or_empty(draft.get("id"));
         let Some(new_id) = bring_edit(library, &packs, &draft_id, &importing::text_or_empty(record.get("id")), opened)? else {
             return Ok((404, json!({"error": "That picture is not in the library."})));
@@ -2742,7 +2747,7 @@ async fn models_preview(
         if body.len() > references::MAX_BYTES {
             return (400, json!({"error": "That file is too large."}));
         }
-        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let Some(opened) = pictures::brought(&body) else { return (400, json!({"error": "That file is not a picture."})) };
         shared.model_index.set_picture(&kind, &models::folders_of(&facts, &kind), &file, &opened.rgb)
     })
     .await;
@@ -3390,7 +3395,7 @@ async fn reference_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
         if body.len() > references::MAX_BYTES {
             return (400, json!({"error": "That file is too large."}));
         }
-        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let Some(opened) = pictures::brought(&body) else { return (400, json!({"error": "That file is not a picture."})) };
         let named = py::splitext(request::basename(&name)).0.to_string();
         match references::add(&data, &opened.flat(), &named, None) {
             Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
@@ -3956,7 +3961,7 @@ fn copy_of(library: &library::Library, copies: &Copies, luts: &luts::Luts, sourc
     }
     let Some(record) = library.record(source)? else { return Ok(None) };
     let Some(opened) = library.opened(source)? else { return Ok(None) };
-    let (mut image, mut alpha) = (opened.rgb, opened.alpha);
+    let (mut image, mut alpha) = (clear::filled(&opened.rgb, opened.alpha.as_deref()).into_owned(), opened.alpha);
     let full = (image.width as usize, image.height as usize);
     if !cleaning.is_empty() {
         image = grade::cleaned(&image, &json!({"v": 1, "steps": cleaning, "parts": []}), luts);
@@ -3966,13 +3971,22 @@ fn copy_of(library: &library::Library, copies: &Copies, luts: &luts::Luts, sourc
         alpha = alpha.and_then(|alpha| export::resized(&image, Some(&alpha), small.width, small.height).1);
         image = small;
     }
-    let copied = Arc::new(Copied { rgb: image, alpha, full, seed: record.get("params").and_then(|params| params.get("seed")).cloned() });
+    let copied = Arc::new(Copied { rgb: image, alpha, full, seed: Some(json!(grain_seed(&record))) });
     let mut held = copies.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     held.push((key, copied.clone()));
     while held.len() > COPIES {
         held.remove(0);
     }
     Ok(Some(copied))
+}
+
+/// `adjust.grain_seed`: the seed of the grain Adjust lays on this version: the picture's own, and on a
+/// version made from it one that goes by that version too. With the same seed each time, Adjust, another
+/// tool and Adjust again would lay the same grain on itself, and it would grow as it is.
+fn grain_seed(version: &serde_json::Map<String, Value>) -> u64 {
+    let seed = version.get("params").and_then(|params| params.get("seed")).and_then(Value::as_u64).unwrap_or(0);
+    let made = version.get("kind").and_then(Value::as_str) == Some("final");
+    seed ^ if made { u64::from(crc32fast::hash(importing::text_or_empty(version.get("id")).as_bytes())) } else { 0 }
 }
 
 /// `adjust_source`: what a version is adjusted from: the version it was graded from, with that
@@ -4037,9 +4051,10 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     let Ok(data) = std::fs::read(library::picture_file(library.folder(), source, false)) else { return Ok(Ok(None)) };
     let Some(opened) = pictures::open(&data) else { return Ok(Ok(None)) };
     let text = opened.texts.get("parameters").unwrap_or("").to_string();
-    let seed = version.get("params").and_then(|params| params.get("seed"));
+    let seed = json!(grain_seed(&version));
+    let source_picture = clear::filled(&opened.rgb, opened.alpha.as_deref());
     let depth = if grade::needs_depth(stack) { depth_map(library.folder(), source) } else { None };
-    let made = match grade::render(&grade::cleaned(&opened.rgb, stack, luts), stack, seed, None, luts, depth, Some(run)) {
+    let made = match grade::render(&grade::cleaned(&source_picture, stack, luts), stack, Some(&seed), None, luts, depth, Some(run)) {
         Ok(made) => made,
         Err(grade::Refused(why)) if !grade::added_on(stack).is_empty() => return Ok(Err(why)),
         Err(_) => return Ok(Ok(None)),
@@ -4058,7 +4073,8 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: source, took: None };
     // A picture cut out stays cut out: grading changes its colours, not its outline.
     let alpha = opened.alpha.filter(|_| (made.width, made.height) == (opened.rgb.width, opened.rgb.height));
-    library.add(&library::Made { rgb: made, alpha }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
+    let rgb = clear::put_back(made, &opened.rgb, alpha.as_deref());
+    library.add(&library::Made { rgb, alpha }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
 }
 
 /// An id that can only name a file in the library's folder.
@@ -4833,7 +4849,7 @@ async fn retouch_preview(State(shared): State<Shared>, body: axum::body::Bytes) 
         Ok(Err((status, answer))) => return answered(status, answer),
         Err(response) => return response,
     };
-    let bytes = on_files(move || pictures::png(&pixel::joined(retouch::apply(&opened.rgb, &wanted), opened.alpha), &[])).await;
+    let bytes = on_files(move || pictures::png(&pixel::joined(retouch::cut_out(&opened.rgb, opened.alpha.as_deref(), &wanted), opened.alpha), &[])).await;
     ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response()
 }
 
@@ -4846,7 +4862,7 @@ async fn retouch_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> 
             Ok(found) => found,
             Err(refused) => return Ok(refused),
         };
-        let rgb = retouch::apply(&opened.rgb, &wanted);
+        let rgb = retouch::cut_out(&opened.rgb, opened.alpha.as_deref(), &wanted);
         kept_version(library, &packs, &record, &source, library::Made { rgb, alpha: opened.alpha }, opened.texts.get("parameters").unwrap_or(""), "retouch", json!({"from": source, "retouch": wanted.wire()}))
     })
     .await;
@@ -6319,7 +6335,7 @@ async fn adjust_colours_file(Query(pairs): Query<Vec<(String, String)>>, body: a
         if body.len() > importing::MAX_IMPORT {
             return (400, json!({"error": "That file is too large."}));
         }
-        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let Some(opened) = pictures::brought(&body) else { return (400, json!({"error": "That file is not a picture."})) };
         let name = if name.is_empty() { "a picture".to_string() } else { name.chars().take(adjust::MAX_NAME * 2).collect() };
         (200, colours_named(grade::colour_stats(&opened.rgb), name))
     })

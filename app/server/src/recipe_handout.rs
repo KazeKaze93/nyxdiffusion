@@ -78,7 +78,7 @@ impl Handouts {
 
     /// POST /recipes/example: a picture sent up to be the example of a file.
     pub fn answer_example(&self, data: &[u8]) -> (u16, Value) {
-        let Some(made) = pictures::open(data).and_then(|opened| shared_pictures::example(opened.flat(), false)) else {
+        let Some(made) = pictures::brought(data).and_then(|opened| shared_pictures::example(opened.flat(), false)) else {
             return (400, json!({"error": "That file is not a picture that can be read."}));
         };
         let token = crate::new_id();

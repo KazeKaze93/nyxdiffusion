@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, speech_apart, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, brought, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, speech_apart, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -857,8 +857,7 @@ class Works(object):
             if len(data) > MAX_IMPORT:
                 return 400, {"error": "That file is too large."}
             try:
-                image = Image.open(io.BytesIO(data))
-                image.load()
+                image = brought.brought(data)
             except Exception:
                 return 400, {"error": "That file is not a picture."}
         elif query.get("id"):
@@ -910,8 +909,7 @@ class Works(object):
             if len(data) > MAX_IMPORT:
                 return 400, {"error": "That file is too large."}
             try:
-                image = Image.open(io.BytesIO(data))
-                image.load()
+                image = brought.brought(data)
             except Exception:
                 return 400, {"error": "That file is not a picture."}
         elif query.get("id"):
@@ -2331,6 +2329,9 @@ class Works(object):
             if (poses or guides) and not given.get("_references") and not given.get("_controls"):
                 how["pose"] = False  # their cards are gone: the record does not say it was kept
         if how.get("enlarge_only"):
+            alpha = self.library.alpha(source)
+            if alpha is not None:
+                image = brought.filled(image, alpha)
             out, infotext = self.host.enlarge(image, how["scale"], how.get("upscaler") or ""), ""
         else:
             if how.get("tiles"):
@@ -2807,8 +2808,7 @@ class Works(object):
         if len(data) > MAX_REFERENCE:
             return 400, {"error": "That file is too large."}
         try:
-            image = Image.open(io.BytesIO(data))
-            image.load()
+            image = brought.brought(data)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         card = self.references.add(image, os.path.splitext(ntpath.basename(str(name or "")))[0])
@@ -3387,7 +3387,12 @@ class Works(object):
         record = self.library.get(draft_id)
         if record is None or record.get("kind", "draft") != "draft":
             return None
-        final = self.library.add(image, dict(carried(record["params"]), fixed="edit"), record["sheet"], "",
+        # The words of the version it was made from, as they are: an editor leaves none in its file.
+        path, words = self.library.path(from_id) or self.library.path(draft_id), ""
+        if path and os.path.isfile(path):
+            with Image.open(path) as source:
+                words = source.info.get("parameters") if isinstance(source.info.get("parameters"), str) else ""
+        final = self.library.add(image, dict(carried(record["params"]), fixed="edit"), record["sheet"], words,
                                  parent=draft_id, kind="final", made_from=from_id)
         return final["id"]
 
@@ -3450,8 +3455,7 @@ class Works(object):
         if not data or len(data) > MAX_IMPORT:
             return 400, {"error": "That file is empty or too large."}
         try:
-            image = Image.open(io.BytesIO(data))
-            image.load()
+            image = brought.brought(data)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         new_id = self._bring_edit(draft["id"], record["id"], image)
@@ -3917,7 +3921,7 @@ class Works(object):
             image.load()
             text, _, info, other_program = file_read.texts_of(image)
             prompt = info.get("prompt")
-            image = ImageOps.exif_transpose(image)  # a photo of a phone held upright
+            image = brought.put_right(image)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         found, tags, graph = {}, [], False  # type: Dict[str, Any], List[str], bool
@@ -4858,8 +4862,20 @@ class Works(object):
         other = self._asked_checkpoint(body)[0]
         if other and other != self._checkpoint_of(record["params"]).name:
             made["repair"] = {"model": other}  # what it was drawn with; the picture's own settings stay as they were
+        source = str(body.get("from") or "")
+        if image.mode == "RGB":  # Letter keeps the alpha itself; the other tools work on the colours alone
+            own = source if source in [one["id"] for one in (self.library.versions(record["id"]) or ("", []))[1]] else record["id"]
+            alpha, given = self.library.alpha(own), self.library.open(own)
+            if alpha is not None and given is not None and given.size == image.size:
+                # A longer finger or a bubble may stand where the picture was clear: it is seen too.
+                info = image.info
+                image = image.copy()
+                image.putalpha(brought.with_drawn(image, given, alpha))
+                image.info.update(info)
+            else:
+                image = self._as_clear(image, own)
         final = self.library.add(image, made, record["sheet"], text,
-                                 parent=record["id"], kind="final", made_from=str(body.get("from") or ""))
+                                 parent=record["id"], kind="final", made_from=source)
         self.library.mark(record["id"], {"station": "done" if tool == LETTERED else "letter"})
         return 200, {"picture": final, "tray": self.library.tray()}
 
@@ -5379,6 +5395,12 @@ class Works(object):
                 return  # given up half-way: not kept
             if out.size != image.size:
                 out = out.resize(image.size, Image.LANCZOS)
+            alpha = self.library.alpha(request["source"])
+            if alpha is not None and not (request.get("relight") and others):  # with a background put behind it nothing is clear any more
+                if brought.drawn_outside(out, image, alpha):
+                    job.notes["opaque"] = int(job.notes.get("opaque", 0)) + 1  # in the old outline it would not be seen
+                else:
+                    out = self._as_clear(out, request["source"])
             self._keep_variant(job, out, dict(carried(record["params"]), instruct=how), record["sheet"], infotext)
 
     def _painted_map(self, light, size):
@@ -5525,7 +5547,7 @@ class Works(object):
             image = adjust.cleaned(image, {"v": 1, "steps": cleaning, "parts": []})
         if max(full) > long_side:
             image.thumbnail((long_side, long_side), Image.LANCZOS)
-        found = (image, full, record["params"].get("seed"))
+        found = (image, full, adjust.grain_seed(record))
         with self._copies_lock:
             self._copies[key] = found
             while len(self._copies) > COPIES:
@@ -5599,7 +5621,7 @@ class Works(object):
         with Image.open(path) as found:
             text = found.info.get("parameters") if isinstance(found.info.get("parameters"), str) else ""
             image = found.convert("RGB")
-        made = adjust.render(adjust.cleaned(image, stack), stack, version["params"].get("seed"))
+        made = adjust.render(adjust.cleaned(image, stack), stack, adjust.grain_seed(version))
         graded = {"from": source, "stack": stack}
         if look:
             graded["look"] = look  # the look's name, for the list of versions
@@ -6077,8 +6099,7 @@ class Works(object):
         if len(data) > MAX_IMPORT:
             return 400, {"error": "That file is too large."}
         try:
-            image = Image.open(io.BytesIO(data))
-            image.load()
+            image = brought.brought(data)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         return 200, dict(adjust.colour_stats(image), name=str(name or "a picture")[:adjust.MAX_NAME * 2])

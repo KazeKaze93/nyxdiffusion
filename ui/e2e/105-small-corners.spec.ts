@@ -467,6 +467,18 @@ test('[GEN-058] a picture made without what was asked for says so: the checkpoin
   await expect(notice(page)).toContainText('The checkpoint old_one.safetensors is not here: the one that is loaded was used. A reference picture was deleted before this was made')
 })
 
+test('[COLOUR-011] a picture cut out that came back with a background says why, and what takes it away', async ({ page, request }) => {
+  await settled(request)
+  let state = 'running'
+  const job = () => ({ id: 'j1', kind: 'instruct', state, done: state === 'done' ? 4 : 0, total: 4, label: 'Change', created: 1, notes: { opaque: 3 } })
+  await page.route('**/nyxdiffusion/jobs', (route) => route.fulfill({ json: { jobs: [job()] } }))
+  await page.route('**/nyxdiffusion/library', async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), jobs: [job()] } }))
+  await open(page)
+  await page.waitForTimeout(1200)
+  state = 'done'
+  await expect(notice(page)).toContainText('so the picture has a background again: 3 of 4. Save without background takes it away.')
+})
+
 test('[MODEL-127] a job says which of several checkpoints of one name was used, or that the one here is another file', async ({ page, request }) => {
   await settled(request)
   let state = 'running'

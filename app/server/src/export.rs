@@ -23,6 +23,9 @@ use crate::pictures::{self, Filter, Pixels};
 pub const PLACES: [&str; 9] = ["top-left", "top", "top-right", "left", "centre", "right", "bottom-left", "bottom", "bottom-right"];
 /// The most pictures one export takes.
 pub const MOST: usize = 2000;
+/// From this quality on a JPEG keeps the colours at full resolution (4:4:4): thin red and blue lines are
+/// not blurred. Below it the colours are halved, as JPEGs usually are, and the file is a third smaller.
+const FULL_COLOUR: u8 = 95;
 /// Exports remembered, with their files, for the page to fetch.
 const KEEP: usize = 10;
 /// The most a watermark picture may weigh when it is added.
@@ -279,7 +282,7 @@ pub fn add_mark(data: &Path, given_name: &str, bytes: &[u8]) -> Result<String, S
     if bytes.len() > MOST_MARK_BYTES {
         return Err("That picture is too large for a watermark.".into());
     }
-    let opened = pictures::open(bytes).ok_or("That is not a picture.")?;
+    let opened = pictures::brought(bytes).ok_or("That is not a picture.")?;
     if opened.rgb.width > 4096 || opened.rgb.height > 4096 {
         return Err("A watermark picture is at most 4096 pixels a side.".into());
     }
@@ -716,7 +719,7 @@ pub fn encoded(rgb: &Pixels, alpha: Option<&[u8]>, words: &str, settings: &Setti
         }
         Format::Jpeg => {
             let flat = alpha.map_or_else(|| rgb.clone(), |alpha| pictures::on_white(rgb, alpha));
-            let bytes = pictures::jpeg(&flat, settings.quality);
+            let bytes = pictures::jpeg_sampled(&flat, settings.quality, settings.quality >= FULL_COLOUR);
             if words.is_empty() {
                 return (bytes, false);
             }

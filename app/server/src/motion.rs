@@ -383,7 +383,7 @@ pub fn fill(values: &Mat, known: &[f32]) -> Mat {
 }
 
 /// The coarser level read at a finer level's pixel, bilinear between cell centres.
-fn sample_up(up: &Mat, x: usize, y: usize, w: usize, h: usize, k: usize) -> f32 {
+pub fn sample_up(up: &Mat, x: usize, y: usize, w: usize, h: usize, k: usize) -> f32 {
     let fx = ((x as f32 + 0.5) * up.w as f32 / w as f32 - 0.5).clamp(0.0, (up.w - 1) as f32);
     let fy = ((y as f32 + 0.5) * up.h as f32 / h as f32 - 0.5).clamp(0.0, (up.h - 1) as f32);
     bilinear(up, fx, fy, k)

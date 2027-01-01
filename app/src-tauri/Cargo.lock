@@ -2991,6 +2991,7 @@ dependencies = [
  "libwebp-sys",
  "md-5",
  "miniz_oxide 0.8.9",
+ "moxcms",
  "mozjpeg",
  "notify",
  "png 0.17.16",
