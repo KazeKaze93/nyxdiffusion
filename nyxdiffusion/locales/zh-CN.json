@@ -7469,6 +7469,8 @@
   "not named": "未注明",
   "“{0}” is not working. The reason is in its row.": "“{0}”无法工作。原因见其所在行。",
   "Not working.": "无法工作。",
-  "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.": "引擎未能加载完它的代码：引擎卡在那里，或已退出。请重启引擎：它会在没有该附加组件的情况下启动。"
+  "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.": "引擎未能加载完它的代码：引擎卡在那里，或已退出。请重启引擎：它会在没有该附加组件的情况下启动。",
+  "Cannot be used now": "现在无法使用",
+  "The preset “{0}” is kept, though it cannot be used now: choose another name, or delete it first.": "预设“{0}”仍保留着，但现在无法使用：请换一个名称，或先将其删除。"
  }
 }

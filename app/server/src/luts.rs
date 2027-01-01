@@ -487,12 +487,8 @@ impl Luts {
         if self.find(&id).is_none() {
             return (404, json!({"error": "There is no such LUT."}));
         }
-        for look in looks.list() {
-            let steps = look.get("stack").and_then(|stack| stack.get("steps")).and_then(Value::as_array).cloned().unwrap_or_default();
-            if steps.iter().any(|step| step.get("op") == Some(&json!("lut")) && step.get("lut") == Some(&json!(id))) {
-                let name = look.get("name").and_then(Value::as_str).unwrap_or_default();
-                return (400, json!({"error": format!("The preset “{name}” uses this LUT: change or delete the preset first.")}));
-            }
+        if let Some(name) = looks.using(&id) {
+            return (400, json!({"error": format!("The preset “{name}” uses this LUT: change or delete the preset first.")}));
         }
         match self.delete(&id) {
             Ok(entry) => (200, json!({"deleted": entry, "luts": self.list()})),

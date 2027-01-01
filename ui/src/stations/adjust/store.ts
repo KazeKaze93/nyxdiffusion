@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-import type { Look, Lut } from '@/types'
+import type { Look, Lut, UnusableLook } from '@/types'
 
 import { empty, same, type Channel, type HslField, type HslRange, type Stack } from './stack'
 
@@ -93,7 +93,9 @@ interface AdjustState {
   setDepth: (depth: Depth | null) => void
 
   looks: Look[]
-  setLooks: (looks: Look[]) => void
+  /** Kept, but not to be used now. */
+  unusable: UnusableLook[]
+  setLooks: (answer: { looks: Look[]; unusable: UnusableLook[] }) => void
   /** The LUTs taken in (.cube files). */
   luts: Lut[]
   setLuts: (luts: Lut[]) => void
@@ -181,7 +183,8 @@ export const useAdjust = create<AdjustState>((set, get) => ({
   setDepth: (depth) => set({ depth }),
 
   looks: [],
-  setLooks: (looks) => set({ looks }),
+  unusable: [],
+  setLooks: ({ looks, unusable }) => set({ looks, unusable }),
   luts: [],
   setLuts: (luts) => set({ luts }),
   look: null,

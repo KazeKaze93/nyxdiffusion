@@ -7469,6 +7469,8 @@
   "not named": "не указан",
   "“{0}” is not working. The reason is in its row.": "«{0}» не работает. Причина — в его строке.",
   "Not working.": "Не работает.",
-  "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.": "Движок не смог загрузить его код до конца: он завис на нём или завершился. Перезапустите движок: он запустится без этого дополнения."
+  "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.": "Движок не смог загрузить его код до конца: он завис на нём или завершился. Перезапустите движок: он запустится без этого дополнения.",
+  "Cannot be used now": "Сейчас не применить",
+  "The preset “{0}” is kept, though it cannot be used now: choose another name, or delete it first.": "Пресет «{0}» сохранён, хотя сейчас его не применить: выберите другое имя или сначала удалите его."
  }
 }

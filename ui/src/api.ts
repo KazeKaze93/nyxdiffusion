@@ -5,7 +5,7 @@ import { keptPost } from '@/lib/keptSoon'
 import { readJson, writeJson, type Seed } from '@/lib/seeds'
 import type { SaidLine } from '@/lib/subtitles'
 import type { Theme } from '@/lib/theme'
-import type { SavedFrom } from '@/types'
+import type { SavedFrom, UnusableLook } from '@/types'
 import type { Box, Outfit } from '@/types'
 import type {
   EngineAbout,
@@ -584,11 +584,11 @@ export const api = {
   adjustFocus: (source: string) => post<{ focus: [number, number]; by: string }>('/adjust/focus', { source }),
   adjustAutoLevels: (source: string) => post<{ channels: Record<string, Record<string, number>> }>('/adjust/auto-levels', { source }),
   adjustNeutral: (source: string, stack: unknown, x: number, y: number) => post<{ temperature: number; tint: number }>('/adjust/neutral', { source, stack, x, y }),
-  looks: () => get<{ looks: Look[] }>('/adjust/looks'),
-  lookSave: (name: string, stack: unknown) => post<{ looks: Look[] }>('/adjust/looks/save', { name, stack }),
-  lookRename: (name: string, to: string) => post<{ looks: Look[] }>('/adjust/looks/rename', { name, to }),
-  lookDelete: (name: string) => post<{ looks: Look[]; deleted: Look }>('/adjust/looks/delete', { name }),
-  lookRestore: (look: Look) => post<{ looks: Look[] }>('/adjust/looks/restore', { look }),
+  looks: () => get<{ looks: Look[]; unusable: UnusableLook[] }>('/adjust/looks'),
+  lookSave: (name: string, stack: unknown) => post<{ looks: Look[]; unusable: UnusableLook[] }>('/adjust/looks/save', { name, stack }),
+  lookRename: (name: string, to: string) => post<{ looks: Look[]; unusable: UnusableLook[] }>('/adjust/looks/rename', { name, to }),
+  lookDelete: (name: string) => post<{ looks: Look[]; unusable: UnusableLook[]; deleted: Look }>('/adjust/looks/delete', { name }),
+  lookRestore: (look: Look) => post<{ looks: Look[]; unusable: UnusableLook[] }>('/adjust/looks/restore', { look }),
   adjustEvery: (look: { name: string; stack: unknown }) => post<{ job: Job }>('/adjust/every', { look }),
   /** A look on every picture of a folder on the host's machine: one new sheet. */
   adjustFolder: async (folder: string, look: { name: string; stack: unknown }) => {

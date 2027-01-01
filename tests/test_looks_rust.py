@@ -224,8 +224,9 @@ class SameAnswersTest(Both):
 
         self.same(self.works.answer_look_save({"name": "Other", "stack": stack(4)}), "POST", "/adjust/looks/save", {"name": "Other", "stack": stack(4)}, any_time=True)
         self.assertIn(step, kept("With a step"))
-        self.assertEqual(kept("Twice"), [step])
-        self.assertEqual(kept("Junk"), [])
+        # What no add-on could have is not read, and stays in the file all the same.
+        self.assertEqual(kept("Twice"), twice["steps"])
+        self.assertEqual(kept("Junk"), junk["steps"])
         for path, answer, body in (("rename", self.works.answer_look_rename, {"name": "Other", "to": "Another"}),
                                    ("delete", self.works.answer_look_delete, {"name": "Another"})):
             self.same(answer(body), "POST", "/adjust/looks/" + path, body)
@@ -255,6 +256,120 @@ class SameAnswersTest(Both):
         status, _headers, data = self.ask("POST", "/recipes/rename", {"id": made["id"], "name": "Named anew", "note": ""})
         self.assertEqual(status, 200, data)
         self.assertEqual(json.loads(data.decode("utf-8"))["recipes"][0]["look"]["steps"], [step])
+
+    # Presets this version cannot use: of a newer one, a step it does not know, a setting out of its range.
+    UNUSABLE = [
+        {"name": "Newer", "stack": {"v": 2, "steps": [{"op": "aurora", "deep": {"a": [1, 2.50]}}]}, "created": 11, "stars": 3},
+        {"name": "Unknown step", "stack": {"v": 1, "steps": [{"op": "aurora", "amount": 5}], "parts": []}, "created": 12.0},
+        {"name": "Out of range", "stack": {"v": 1, "steps": [{"op": "grain", "amount": 5000}], "parts": []}, "created": 13.0},
+        {"name": "n" * 60, "stack": {"v": 2}}, {"stack": {"v": 2}, "title": "no name"}, "text",
+    ]
+
+    def test_addon_019_a_preset_that_cannot_be_used_now_stays_in_the_file(self):
+        """[ADDON-019] A preset this version cannot read was gone with the next one saved, renamed, deleted or put back."""
+        write_looks(self.engine_folder, None, json.dumps({"version": 3, "looks": [look("Warm", 10)] + self.UNUSABLE, "order": ["Warm"]}).encode("utf-8"))
+        self.start()
+
+        def kept():
+            saved = json.loads(self.file(self.server_folder).decode("utf-8"))
+            self.assertEqual((saved["version"], saved["order"]), (3, ["Warm"]))
+            self.assertEqual([one for one in saved["looks"] if one in self.UNUSABLE], self.UNUSABLE)
+
+        def ask(path, answer, body, any_time=False):
+            got = self.same(answer(body), "POST", "/adjust/looks/" + path, body, any_time=any_time)
+            kept()
+            return got
+
+        works = self.works
+        listed = self.same(works.answer_looks(), "GET", "/adjust/looks")
+        self.assertEqual([one["name"] for one in listed["looks"]], ["Warm"])
+        why = dict((one["name"], one["problem"]) for one in listed["unusable"])
+        self.assertEqual(sorted(why), sorted(one["name"] for one in self.UNUSABLE[:4]))
+        self.assertEqual(why["Newer"], "This preset was made by a newer NyxDiffusion.")
+        self.assertTrue(all(why.values()), why)
+        ask("save", works.answer_look_save, {"name": "Other", "stack": stack(4)}, True)
+        ask("rename", works.answer_look_rename, {"name": "Other", "to": "Another"})
+        ask("restore", works.answer_look_restore, {"look": ask("delete", works.answer_look_delete, {"name": "Another"})["deleted"]})
+        # Its name is not free: nothing takes its place without a word.
+        for path, answer, body in (("save", works.answer_look_save, {"name": "newer", "stack": stack(4)}),
+                                   ("rename", works.answer_look_rename, {"name": "Warm", "to": "NEWER"}),
+                                   ("restore", works.answer_look_restore, {"look": look("Newer", 3)})):
+            self.assertIn("error", ask(path, answer, body))
+        self.assertEqual(works.looks.take_in("Newer", stack(77)), "Newer 2")
+        shutil.copyfile(os.path.join(self.engine_folder, "looks.json"), os.path.join(self.server_folder, "looks.json"))
+        kept()
+        # Deleted by the user, and put back as it was.
+        body = {"name": "Newer"}
+        gone = self.same(works.answer_look_delete(body), "POST", "/adjust/looks/delete", body)
+        self.assertNotIn("Newer", [one["name"] for one in gone["unusable"]])
+        body = {"look": gone["deleted"]}
+        self.same(works.answer_look_restore(body), "POST", "/adjust/looks/restore", body)
+        self.assertIn(self.UNUSABLE[0], json.loads(self.file(self.server_folder).decode("utf-8"))["looks"])
+        for junk in ({"kept": {"stack": {"v": 2}}}, {"kept": "text"}, {"kept": None, "name": "A"}):
+            self.assertIn("error", self.same(works.answer_look_restore({"look": junk}), "POST", "/adjust/looks/restore", {"look": junk}))
+
+    def test_addon_019_it_is_back_when_it_fits_again(self):
+        """[ADDON-019] An updated add-on took another range of a setting: the preset waits for one it fits."""
+        from nyxdiffusion import addons
+
+        def add_on(most):
+            settings = addons.read_settings({"levels": {"default": 2, "min": 2, "max": most}}, "it")[0]
+            adjust.set_added({"poster:posterise": {"label": "Posterise", "settings": settings, "labels": {"levels": "Levels"}, "apply": None}})
+
+        self.addCleanup(adjust.set_added, {})
+        write_looks(self.engine_folder, [{"name": "Poster", "stack": {"v": 1, "steps": [{"op": "addon:poster:posterise", "levels": 9}], "parts": []}, "created": 5.0}])
+        kept = adjust.Looks(os.path.join(self.engine_folder, "looks.json"))
+        add_on(4)
+        self.assertEqual(kept.list(), [])
+        kept.save("Other", stack(1))
+        add_on(16)
+        self.assertEqual([one["name"] for one in kept.list()], ["Other", "Poster"])
+        self.assertEqual(kept.find("Poster")["stack"]["steps"][0]["levels"], 9)
+
+    def test_addon_019_a_lut_such_a_preset_uses_is_not_deleted(self):
+        """[ADDON-019]"""
+        entry, _already = web.luts.Luts(os.path.join(self.engine_folder, "luts")).add(b"LUT_1D_SIZE 2\n0 0 0\n1 1 1\n", "a.cube")
+        write_looks(self.engine_folder, [{"name": "Newer", "stack": {"v": 2, "steps": ["x", {"op": "lut", "lut": entry["id"]}]}}])
+        self.start()
+        body = {"id": entry["id"]}
+        answer = self.same(self.works.answer_lut_delete(body), "POST", "/adjust/luts/delete", body)
+        self.assertIn("“Newer”", answer["error"])
+
+    def test_addon_020_a_file_that_cannot_be_read_is_put_aside_first(self):
+        """[ADDON-020] A looks.json of another make was written over; so was the copy of an earlier damage, and
+        a second damage of the same length got no copy at all."""
+        for own in (True, False):
+            folder = self.engine_folder if own else self.server_folder
+            if not own:
+                self.start()
+            for raw in (b'{"looks": [{"name": "aa', b'{"looks": [{"name": "bb', b'{"looks": [{"name": "longer one', b'[{"name": "a list"}]', b'{"looks": {"Warm": 1}}'):
+                write_looks(folder, None, raw)
+                if own:
+                    adjust.Looks(os.path.join(folder, "looks.json")).save("New", stack(1))
+                else:
+                    self.assertEqual(self.ask("POST", "/adjust/looks/save", {"name": "New", "stack": stack(1)})[0], 200)
+                aside = []
+                for name in sorted(os.listdir(folder)):
+                    if name.startswith("looks.json.damaged"):
+                        with io.open(os.path.join(folder, name), "rb") as handle:
+                            aside.append(handle.read())
+                self.assertIn(raw, aside)
+                self.assertEqual([one["name"] for one in json.loads(self.file(folder).decode("utf-8"))["looks"]], ["New"])
+            self.assertEqual(len(aside), 5, "every one of them, once")
+
+    def test_addon_020_without_a_copy_nothing_is_written(self):
+        """[ADDON-020]"""
+        raw = b'{"looks": [{"name": "aa'
+        for folder in (self.engine_folder, self.server_folder):
+            os.makedirs(folder, exist_ok=True)
+            write_looks(folder, None, raw)
+            for number in range(1, 100):  # no name is free for a copy
+                os.makedirs(os.path.join(folder, "looks.json.damaged" + ("" if number == 1 else "-%d" % number)))
+        with self.assertRaises(OSError):
+            adjust.Looks(os.path.join(self.engine_folder, "looks.json")).save("New", stack(1))
+        self.start(self.server_folder, copy=False)
+        self.assertEqual(self.ask("POST", "/adjust/looks/save", {"name": "New", "stack": stack(1)})[0], 400)
+        self.assertEqual((self.file(self.engine_folder), self.file(self.server_folder)), (raw, raw))
 
     def test_renaming_deleting_and_restoring(self):
         build(self.engine_folder)

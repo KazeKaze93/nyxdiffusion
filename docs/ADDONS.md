@@ -95,7 +95,8 @@ def apply(image, settings, ctx):   # float32 RGB, 0..1, H x W x 3; the same size
 pixels, as the radius of a blur, is multiplied by `scale`, or the preview and the kept picture differ.
 
 With every setting at its default the step must change nothing: it is skipped then. A preset with a step whose
-add-on is off or gone keeps the step, and it works again when the add-on is back.
+add-on is off or gone keeps the step, and it works again when the add-on is back. When a new version of the add-on no longer
+takes a setting as a preset has it, the preset is kept and named as one that cannot be used now: widen a range, do not narrow it.
 
 **A tool of Fix**: `fix/ink-wash.json` with the same keys and `"icon"`, `"mask"` (the page gives a
 brush), `"words"` (the page asks for a prompt), `"model"` (the code may call `ctx["repaint"]`).

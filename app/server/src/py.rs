@@ -298,6 +298,7 @@ pub fn not_deleted() -> (u16, Value) {
 /// there. One another program holds for a moment is asked for again, for up to 2 s, and is then an
 /// error: who changes the file writes nothing then, or all that was in it would be gone. One that is
 /// damaged is kept beside as `<name>.damaged` (shared.read_kept does the same) before it is taken as empty: the next write would else take away what a person could still save from it.
+/// Without that copy it is an error as well.
 pub fn read_kept(path: &std::path::Path) -> std::io::Result<Option<Value>> {
     let end = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let raw = loop {
@@ -313,14 +314,30 @@ pub fn read_kept(path: &std::path::Path) -> std::io::Result<Option<Value>> {
     };
     let read = serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw)).ok();
     if read.is_none() && !raw.is_empty() {
-        let mut beside = path.as_os_str().to_owned();
-        beside.push(".damaged");
-        if std::fs::metadata(&beside).map_or(true, |there| there.len() != raw.len() as u64) {
-            eprintln!("{} is damaged; it is kept beside as .damaged", path.display());
-            let _ = std::fs::write(&beside, &raw);
-        }
+        put_aside(path, &raw)?;
     }
     Ok(read)
+}
+
+/// `shared.put_aside`: a copy of a file that cannot be used beside it, as `<name>.damaged`, `.damaged-2`
+/// and so on: those of earlier damages stay, and the same bytes are kept once.
+pub fn put_aside(path: &std::path::Path, raw: &[u8]) -> std::io::Result<()> {
+    for number in 1..100 {
+        let mut beside = path.as_os_str().to_owned();
+        beside.push(if number == 1 { ".damaged".to_string() } else { format!(".damaged-{number}") });
+        let beside = std::path::PathBuf::from(beside);
+        if beside.is_file() {
+            if std::fs::read(&beside)? == raw {
+                return Ok(());
+            }
+        } else if !beside.exists() {
+            eprintln!("{} is damaged; it is kept beside as {}", path.display(), beside.display());
+            return std::fs::write(&beside, raw).inspect_err(|_| {
+                let _ = std::fs::remove_file(&beside); // half of a copy is none
+            });
+        }
+    }
+    Err(std::io::Error::other("there is no room for a copy of the damaged file"))
 }
 
 /// Writes a text file whole or not at all: a temporary file beside it, then a rename. Its lines

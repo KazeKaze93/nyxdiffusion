@@ -5626,7 +5626,7 @@ class Works(object):
             got = change()
         except adjust.Refused as error:
             return 400, {"error": str(error)}
-        answer = {"looks": self.looks.list()}
+        answer = {"looks": self.looks.list(), "unusable": self.looks.unusable()}
         if extra:
             answer[extra] = got
         return 200, answer
@@ -5984,7 +5984,7 @@ class Works(object):
             return os.path.basename(path), handle.read(), kind
 
     def answer_looks(self, _body=None):
-        return 200, {"looks": self.looks.list()}
+        return 200, {"looks": self.looks.list(), "unusable": self.looks.unusable()}
 
     def answer_look_save(self, body):
         body = body or {}
@@ -6056,9 +6056,9 @@ class Works(object):
         lut_id = str((body or {}).get("id") or "")
         if self.luts.find(lut_id) is None:
             return 404, {"error": "There is no such LUT."}
-        for look in self.looks.list():
-            if any(step["op"] == "lut" and step["lut"] == lut_id for step in look["stack"]["steps"]):
-                return 400, {"error": "The preset “%s” uses this LUT: change or delete the preset first." % look["name"]}
+        user = self.looks.using(lut_id)
+        if user is not None:
+            return 400, {"error": "The preset “%s” uses this LUT: change or delete the preset first." % user}
         try:
             entry = self.luts.delete(lut_id)
         except luts.Refused as error:
