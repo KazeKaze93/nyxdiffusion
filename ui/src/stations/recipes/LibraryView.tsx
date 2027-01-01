@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useFamilies } from '@/lib/families'
 import { NO_BASE } from '@/lib/loras'
 import { Popover } from 'radix-ui'
@@ -6,6 +6,7 @@ import { Check, ChevronDown, FileSearch, Layers, Library, SlidersHorizontal, Tra
 
 import { api } from '@/api'
 import { MoreOnScroll } from '@/components/ui/more'
+import { NearTiles, useNear } from '@/components/ui/near'
 import { Button, SMALL_OUTLINE } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty'
 import { ExportDialog } from '@/components/ExportDialog'
@@ -163,6 +164,7 @@ export function LibraryView() {
   useEffect(() => useStore.setState({ shelf: found?.pictures ?? [] }), [found])
   useEffect(() => () => useStore.setState({ shelf: [] }), [])
   const scroll = useRef<HTMLDivElement>(null)
+  const near = useNear(scroll)
   const change = (next: Partial<Filters>) => setFilters((was) => ({ ...was, ...next }))
   const changeMore = (key: MoreKey, value: string) => setFilters((was) => ({ ...was, more: { ...was.more, [key]: value || undefined } }))
 
@@ -401,9 +403,11 @@ export function LibraryView() {
   const shown = (picture: Found) => picture.final || picture.id
   const picked = (id: string) => setFound((now) => (now ? { ...now, pictures: now.pictures.map((one) => (one.id === id ? { ...one, picked: true, rejected: false } : one)) } : now))
 
-  const pictures = found?.pictures ?? []
-  const groups = grouped(pictures, look.group)
-  const inOrder = groups.flatMap((group) => group.pictures)
+  const pictures = found?.pictures ?? NO_PICTURES
+  const groups = useMemo(() => grouped(pictures, look.group), [pictures, look.group])
+  const inOrder = useMemo(() => groups.flatMap((group) => group.pictures), [groups])
+  /** In the page wherever one is: the ends, for Tab from outside, and the one that takes the keys after a deletion. */
+  const also = [inOrder[0]?.id, inOrder.at(-1)?.id, focus.current].filter((id) => !!id) as string[]
 
   /** Selected for what is done to several at once; it has nothing to do with being picked. */
   const select = (id: string, range: boolean) => {
@@ -581,7 +585,7 @@ export function LibraryView() {
         </aside>
       )}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <div ref={scroll} className={cn('scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pt-4', selected.size > 0 ? 'pb-20' : 'pb-6')}>
+      <div ref={scroll} data-pictures={pictures.length} className={cn('scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pt-4 [overflow-anchor:none]', selected.size > 0 ? 'pb-20' : 'pb-6')}>
         {failed ? (
           <p role="alert" className="flex items-center gap-3 text-sm text-destructive">
             {failed}
@@ -611,10 +615,9 @@ export function LibraryView() {
                     <span className="text-xs font-normal tabular-nums text-muted-foreground">{group.pictures.length}</span>
                   </h2>
                 )}
-                <div className="group/list grid gap-2" data-selecting={selected.size > 0 || undefined} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${TILE_WIDTH[look.tiles]}px, 1fr))` }}>
-                  {group.pictures.map((picture) => (
+                <NearTiles near={near} items={group.pictures} idOf={idOf} min={TILE_WIDTH[look.tiles]} gap={8} tall={tallOf} also={also} className="group/list" data-selecting={selected.size > 0 || undefined}>
+                  {(picture) => (
                     <FoundTile
-                      key={picture.id}
                       picture={picture}
                       large={look.tiles === 'XL'}
                       fields={look.caption}
@@ -624,8 +627,8 @@ export function LibraryView() {
                       selected={selected.has(picture.id)}
                       onSelect={tileDo.select}
                     />
-                  ))}
-                </div>
+                  )}
+                </NearTiles>
               </section>
             ))}
             {pictures.length < found.total && (
@@ -664,6 +667,11 @@ export function LibraryView() {
     </div>
   )
 }
+
+const NO_PICTURES: Found[] = []
+const idOf = (picture: Found) => picture.id
+/** A tile: the picture, and the line under it. */
+const tallOf = (picture: Found, width: number) => (width * picture.height) / picture.width + 20
 
 /** The pictures in their groups, both in the order they came. */
 function grouped(pictures: Found[], by: 'none' | 'day' | 'batch'): { key: string; title: string; pictures: Found[] }[] {

@@ -126,7 +126,8 @@ test('[LIB-002] marking pictures out of the search does not make "more" skip any
   })
   await goTo(page, 'Library')
   const tiles = page.locator('[data-found]')
-  await expect(tiles).toHaveCount(100)
+  const loaded = page.locator('[data-pictures]')
+  await expect(loaded).toHaveAttribute('data-pictures', '100')
   const first = (await tiles.first().getAttribute('data-found'))!
   await tiles.first().hover()
   await tiles.first().getByRole('button', { name: /^Pick/ }).first().click()
@@ -134,8 +135,13 @@ test('[LIB-002] marking pictures out of the search does not make "more" skip any
   left = left.filter((id) => id !== first)
   await tiles.last().scrollIntoViewIfNeeded()
   await page.mouse.wheel(0, 20000)
-  await expect.poll(async () => new Set(await tiles.evaluateAll((many) => many.map((one) => one.getAttribute('data-found')))).size).toBeGreaterThanOrEqual(199)
-  for (const id of left.slice(96, 104)) await expect(page.locator(`[data-found="${id}"]`)).toHaveCount(1)
+  await expect.poll(async () => Number(await loaded.getAttribute('data-pictures'))).toBeGreaterThanOrEqual(199)
+  // Only those near the view are in the page: the seam between the two parts is gone to.
+  await expect.poll(async () => {
+    await loaded.evaluate((box, part) => (box.scrollTop = (box.scrollHeight * part) / 200 - box.clientHeight / 2), 100)
+    const there = await tiles.evaluateAll((many) => many.map((one) => one.getAttribute('data-found')!))
+    return left.slice(96, 104).filter((id) => there.filter((one) => one === id).length === 1).length
+  }).toBe(8)
 })
 
 test('[LIB-003] a picture is called picked only when the library took it', async ({ page, request }) => {

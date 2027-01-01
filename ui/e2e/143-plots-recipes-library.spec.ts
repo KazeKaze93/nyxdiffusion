@@ -134,7 +134,7 @@ test('[LIB-048] pictures made while the Library is scrolled down do not stop the
   await expect
     .poll(async () => {
       await page.locator('[data-found]').last().scrollIntoViewIfNeeded()
-      return page.locator('[data-found]').count()
+      return Number(await page.locator('[data-pictures]').getAttribute('data-pictures'))
     }, { timeout: 30_000 })
     .toBe(220)
   await expect(page.getByRole('button', { name: /^Show more/ })).toHaveCount(0)
