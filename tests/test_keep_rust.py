@@ -206,6 +206,18 @@ class KeepTest(Both):
         gone = [record for record in self.works.library.records() if record.get("gone")]
         self.assertEqual(len(gone), 2)    # the oldest three less the one picked
 
+    def test_a_picture_taken_off_the_tray_is_not_cleared_with_the_old_drafts(self):
+        """[SAFE-053] Picked and then taken off the tray, a picture was deleted with its old batch. It stays until it is rejected."""
+        kept = [self.add(noisy((8, 8), seed=n), {"prompt": "one %d" % n}, "%032x" % n) for n in range(3)]
+        for at, marks in ((0, ({"picked": True}, {"picked": False})), (1, ({"picked": True}, {"picked": False}, {"rejected": True}))):
+            for mark in marks:
+                self.both(lambda library, ids: library.mark(ids(kept[at]["id"]), mark))
+        for n in range(3, 20):
+            self.add(noisy((8, 8), seed=n), {"prompt": "one %d" % n}, "%032x" % n)
+        self.same_records("taken off the tray")
+        gone = [at for at in range(3) if not os.path.isfile(os.path.join(self.alone.library.images, kept[at]["id"] + ".png"))]
+        self.assertEqual(gone, [1, 2])
+
     def test_the_seconds_a_picture_took_are_kept_and_added_up(self):
         seconds = [2.5, None, 4.0]
         for library in (self.alone.library, self.works.library):

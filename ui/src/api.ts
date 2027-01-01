@@ -1,3 +1,4 @@
+import type { FolderPart } from '@/lib/folderParts'
 import type { LiveWork } from '@/lib/liveFrames'
 import { translateAnswer, type Language } from '@/lib/i18n'
 import { inTurn } from '@/lib/inTurn'
@@ -274,13 +275,13 @@ export const api = {
   finish: (ids: string[], how: FinishHow, turbo = false, again = false) => post<{ job: Job }>('/finish', { ids, how, turbo, ...(again && { again }) }),
   /** Keep how pictures are finished with no finish: a reload and a new start bring it back. */
   finishSettings: (how: FinishHow) => postKept<{ finish: FinishHow }>('/finish/settings', { how }),
-  /** Every picture of a folder on the host's machine, taken in as one sheet and finished. A
+  /** The pictures of a folder on the host's machine after the file `after`, taken in as one sheet and finished (wholeFolder). A
    * refusal throws an error whose `skipped` holds the files it named. */
-  finishFolder: async (folder: string, how: FinishHow, prompt: string) => {
+  finishFolder: async (folder: string, how: FinishHow, prompt: string, after = '') => {
     const response = await fetch(`${BASE}/finish/folder`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ folder, how, prompt }),
+      body: JSON.stringify({ folder, how, prompt, after }),
     })
     let body: { error?: string; skipped?: string[]; job?: Job; sheet?: string; pictures?: number } = {}
     try {
@@ -289,7 +290,7 @@ export const api = {
       // not JSON: the status text has to do
     }
     if (!response.ok) throw Object.assign(new Error(body.error || `${response.status} ${response.statusText}`), { skipped: body.skipped ?? [] })
-    return body as { job: Job; sheet: string; pictures: number; skipped: string[] }
+    return body as FolderPart
   },
   /** Booru tags read off a dropped file, or off a picture of the library. */
   tagsOf: (from: Blob | { id: string }) =>
@@ -593,12 +594,12 @@ export const api = {
   lookDelete: (name: string) => post<{ looks: Look[]; deleted: Look }>('/adjust/looks/delete', { name }),
   lookRestore: (look: Look) => post<{ looks: Look[] }>('/adjust/looks/restore', { look }),
   adjustEvery: (look: { name: string; stack: unknown }) => post<{ job: Job }>('/adjust/every', { look }),
-  /** A look on every picture of a folder on the host's machine: one new sheet. */
-  adjustFolder: async (folder: string, look: { name: string; stack: unknown }) => {
+  /** A look on the pictures of a folder on the host's machine after the file `after`: one new sheet (wholeFolder). */
+  adjustFolder: async (folder: string, look: { name: string; stack: unknown }, after = '') => {
     const response = await fetch(`${BASE}/adjust/folder`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ folder, look }),
+      body: JSON.stringify({ folder, look, after }),
     })
     let body: { error?: string; skipped?: string[]; job?: Job; sheet?: string; pictures?: number } = {}
     try {
@@ -607,7 +608,7 @@ export const api = {
       // not JSON: the status text has to do
     }
     if (!response.ok) throw Object.assign(new Error(body.error || `${response.status} ${response.statusText}`), { skipped: body.skipped ?? [] })
-    return body as { job: Job; sheet: string; pictures: number; skipped: string[] }
+    return body as FolderPart
   },
   adjustTakeBack: (job: string) => post<{ taken: number; left: number; tray: Picture[] }>('/adjust/take-back', { job }),
   /** The LUTs taken in; one taken in from a .cube file; deleted, and put back. */

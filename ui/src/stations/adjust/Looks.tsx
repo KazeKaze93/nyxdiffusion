@@ -1,14 +1,15 @@
 import { Check, ChevronDown } from 'lucide-react'
 import { Dialog, Popover } from 'radix-ui'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api } from '@/api'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { FolderField } from '@/components/ui/folder'
+import { stoppedHalfWay, wholeFolder } from '@/lib/folderParts'
 import { openWatching } from '@/lib/watching'
 import { cn } from '@/lib/utils'
-import { namedFew, useStore } from '@/store'
+import { fail, namedFew, useStore } from '@/store'
 import type { Look } from '@/types'
 
 import { LINK } from './controls'
@@ -245,6 +246,14 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
   const [folder, setFolder] = useState('')
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState('')
+  const [taken, setTaken] = useState<[number, number] | null>(null)
+  const there = useRef(false)
+  useEffect(() => {
+    there.current = !!look
+    return () => {
+      there.current = false
+    }
+  }, [look])
   useEffect(() => {
     if (!look) return
     setRefused('')
@@ -259,32 +268,51 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
     if (!look || !path || busy) return
     setBusy(true)
     setRefused('')
+    // Closed meanwhile: it is said on the page.
+    const refuse = (why: string) => (there.current ? setRefused(why) : fail(why))
     try {
-      const { job, pictures: count, skipped } = await api.adjustFolder(path, { name: look.name, stack: look.stack })
+      const taken = await wholeFolder(`look ${look.name}`, path, (from) => api.adjustFolder(path, { name: look.name, stack: look.stack }, from), (part, done, all) => {
+        setTaken([done, all])
+        // The new sheet is on Pick at once, before its first picture is graded.
+        void api
+          .library()
+          .then(({ sheets, tray }) => useStore.setState({ sheets, tray }))
+          .catch((error) => useStore.setState({ error: said(error) }))
+        if (!part.job) return
+        useStore.getState().track(part.job)
+        const left = part.skipped.length ? t(' · {0} skipped: {1}.', part.skipped.length, namedFew(part.skipped)) : ''
+        watchEvery(
+          part.job.id,
+          (count) => t('The preset {0} is on {1} of the folder: a new batch in Results. A picture picked from it goes into the tray with the preset.{2}', look.name, countOf(count), left),
+          t(' The batch stays in Results.'),
+        )
+      }, () => there.current)
       try {
         window.localStorage.setItem(LAST_FOLDER, path)
       } catch {
         // no storage: the folder is chosen again next time
       }
-      useStore.getState().track(job)
-      // The new sheet is on Pick at once, before its first picture is graded.
-      void api
-        .library()
-        .then(({ sheets, tray }) => useStore.setState({ sheets, tray }))
-        .catch((error) => useStore.setState({ error: said(error) }))
-      const left = skipped.length ? t(' · {0} skipped: {1}.', skipped.length, namedFew(skipped)) : ''
-      useStore.setState({ error: '', notice: t('{0} went into Results as one batch; the preset goes on each.{1}', countOf(count), left), noticeUndo: null })
-      watchEvery(
-        job.id,
-        (done) => t('The preset {0} is on {1} of the folder: a new batch in Results. A picture picked from it goes into the tray with the preset.{2}', look.name, countOf(done), left),
-        t(' The batch stays in Results.'),
-      )
+      if (taken.error) {
+        refuse(stoppedHalfWay(taken.pictures, taken.left, said(taken.error)))
+        return
+      }
+      if (!taken.pictures) {
+        refuse(`${t('None of that folder\'s pictures could be read.')} ${namedFew(taken.skipped)}.`)
+        return
+      }
+      const left = taken.skipped.length ? t(' · {0} skipped: {1}.', taken.skipped.length, namedFew(taken.skipped)) : ''
+      useStore.setState({
+        error: '',
+        notice: taken.left ? stoppedHalfWay(taken.pictures, taken.left) : taken.batches > 1 ? t('{0} went into Results in {1} batches; the preset goes on each.{2}', countOf(taken.pictures), taken.batches, left) : t('{0} went into Results as one batch; the preset goes on each.{1}', countOf(taken.pictures), left),
+        noticeUndo: null,
+      })
       onClose()
     } catch (error) {
       const skipped: string[] = (error as { skipped?: string[] }).skipped ?? []
-      setRefused(skipped.length ? `${said(error)} ${namedFew(skipped)}.` : said(error))
+      refuse(skipped.length ? `${said(error)} ${namedFew(skipped)}.` : said(error))
     } finally {
       setBusy(false)
+      setTaken(null)
     }
   }
   return (
@@ -298,9 +326,8 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
         >
           <Dialog.Title className="text-md font-bold">{t('Put “')}{look?.name}{t('” on a folder')}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
-            {t('All pictures in a folder on the engine\'s computer are added to Results as one new batch. Each gets a version with this preset. Original files are only read.')}</p>
+            {t('All pictures in a folder on the engine\'s computer are added to Results, 64 to a batch. Each gets a version with this preset. Original files are only read.')}</p>
           <FolderField label={t('Folder')} value={folder} onChange={setFolder} />
-          <p className="text-2xs leading-snug text-muted-foreground">{t('Up to 64 pictures, in name order.')}</p>
           {refused && <p className="text-xs text-destructive">{refused}</p>}
           <div className="flex items-center justify-end gap-2">
             <button
@@ -317,7 +344,7 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
             <Button variant="ghost" size="sm" onClick={onClose}>
               {t('Cancel')}</Button>
             <Button size="sm" className={DISABLED} disabled={!folder.trim() || busy} onClick={() => void go()}>
-              {t('Put it on the folder')}</Button>
+              {taken ? t('Taking {0} of {1}', ...taken) : busy ? t('Reading…') : t('Put it on the folder')}</Button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

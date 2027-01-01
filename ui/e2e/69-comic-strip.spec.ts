@@ -57,6 +57,31 @@ const saved = async (page: Page, project: string) =>
     .map((entry) => entry.number)
     .sort((a, b) => a - b)
 
+test('[LETTER-070] with an empty tray Letter opens on its comic pages, and a saved comic is there to go on with', async ({ page }) => {
+  await comic(page, 'Shut')
+  await put(page, 0)
+  await strip(page).getByRole('button', { name: 'Add this page to the comic' }).click()
+  await expect(tile(page, 1)).toHaveAttribute('aria-current', 'page')
+  await page.route('**/nyxdiffusion/library', async (route) => {
+    const answer = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...answer, tray: [] } })
+  })
+  await page.evaluate(() => localStorage.removeItem('nyxdiffusion.station'))
+  await page.reload()
+  const rail = page.getByRole('navigation', { name: 'Stations' })
+  await expect(rail.getByRole('button', { name: 'Fix', exact: true })).toBeDisabled()
+  await rail.getByRole('button', { name: 'Letter', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Picture', exact: true })).toBeDisabled()
+  await strip(page).getByRole('button', { name: /^Comic: / }).click()
+  await page.getByRole('menu', { name: 'Comics' }).getByRole('menuitem', { name: /^Shut/ }).click()
+  await tile(page, 1).click()
+  await expect(filled(page)).toHaveCount(1)
+  // A reload stays here.
+  await page.reload()
+  await expect(strip(page)).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
 test('the strip: pages added, opened, copied, moved, deleted and brought back, nothing lost between them', async ({ page }) => {
   await comic(page, 'Strip')
   // Not in the comic until it is added.

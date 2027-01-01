@@ -240,6 +240,8 @@ struct Rec {
     picked: bool,
     /// Picked, or picked when its Hires fix was made, and off the tray since: the choice counted.
     chosen: bool,
+    /// Picked once and taken off the tray since: it does not go with its old batch until it is rejected.
+    held: bool,
     rejected: bool,
     medium: &'static str,
     imported: bool,
@@ -352,6 +354,7 @@ impl Rec {
             leaving: record.contains_key(adding::LEAVING),
             picked: truthy(record.get("picked")),
             chosen: truthy(record.get("picked")) || truthy(record.get("chosen")),
+            held: truthy(record.get("held")),
             rejected: truthy(record.get("rejected")),
             medium: medium_of(&record),
             voice: match params.get("sample") {
@@ -586,12 +589,12 @@ pub fn picture_file(folder: &Path, id: &str, thumb: bool) -> PathBuf {
     folder.join("images").join(format!("{id}{}", if thumb { "-thumb.jpg" } else { ".png" }))
 }
 
-/// Whether a draft stays when its batch is cleared by itself: it is picked, something was made from it
+/// Whether a draft stays when its batch is cleared by itself: it is picked or was until it was taken off the tray, something was made from it
 /// (`State::parents`), or a person lettered it. The one rule the clearing and the page's count go by.
 /// So does every one from before the base was put back from a copy (`since`, restored.rs): what was picked
 /// after that copy, or made from one, is not in it.
 fn stays(folder: &Path, id: &str, rec: &Rec, parents: &HashSet<String>, since: f64) -> bool {
-    rec.picked || rec.created <= since || parents.contains(id) || crate::lettered::there(folder, id)
+    rec.picked || rec.held || rec.created <= since || parents.contains(id) || crate::lettered::there(folder, id)
 }
 
 /// The counter one on, for a write by what is known up to `seen`. Refused when another program wrote
@@ -995,6 +998,10 @@ impl Library {
 /// The record with what `body` marks it: picked, rejected, moved to a station.
 fn with_mark(rec: &Rec, body: &Map<String, Value>) -> Map<String, Value> {
     let mut record = whole(rec);
+    // Taken off the tray, not rejected. It counts for the clearing alone: a pick by mistake is no choice for Statistics.
+    if rec.picked && body.get("picked") == Some(&Value::Bool(false)) {
+        record.insert("held".into(), Value::Bool(true));
+    }
     for key in ["picked", "rejected"] {
         if let Some(Value::Bool(one)) = body.get(key) {
             record.insert(key.into(), Value::Bool(*one));
@@ -1012,6 +1019,7 @@ fn with_mark(rec: &Rec, body: &Map<String, Value>) -> Map<String, Value> {
         record.insert("picked".into(), Value::Bool(false));
         // The user's own word stands over what Hires fix kept of the choice.
         record.remove("chosen");
+        record.remove("held");
     }
     record
 }

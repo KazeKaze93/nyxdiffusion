@@ -198,7 +198,10 @@ test('[KITS-023] the choice by the keyboard, in the smallest window', async ({ p
   await model(page, 'photo').focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('option')).toHaveCount(2)
+  // The list takes the focus a moment after it is drawn, and moves it a moment after the arrow.
+  await expect(page.getByRole('option', { name: /^Z-Image Turbo/ })).toBeFocused()
   await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('option', { name: /^RealVisXL/ })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(model(page, 'photo')).toHaveText('RealVisXL 5.0')
   await expect(model(page, 'photo')).toBeFocused()

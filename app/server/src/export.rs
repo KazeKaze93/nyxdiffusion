@@ -774,6 +774,17 @@ pub struct Item {
     pub date: String,
     /// The checkpoint's file name without its folder and ending; "" when it is not known.
     pub model: String,
+    /// The name of the file it was opened from, without its ending; "" for one made here.
+    pub name: String,
+}
+
+/// A file's name without its ending, when that is a picture's: a dot in the name itself is no ending.
+pub fn file_stem(name: &str) -> &str {
+    let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    match name.rsplit_once('.') {
+        Some((stem, ending)) if !stem.is_empty() && ["png", "jpg", "jpeg", "jfif", "webp", "avif", "gif", "bmp", "tif", "tiff"].contains(&ending.to_lowercase().as_str()) => stem,
+        _ => name,
+    }
 }
 
 /// The names an export would give, in order, and how many of them had to be numbered because
@@ -796,10 +807,12 @@ pub fn names_for(items: &[Item], settings: &Settings, folder: Option<&Path>) -> 
 }
 
 /// A file name from the pattern: {seed}, {id}, {n} (1, 2, … in the order asked), {index} (001,
-/// 002, …), {model} and {date} (the day it was made); made safe for every system, "picture" when nothing is left.
+/// 002, …), {model}, {name} (of the file it was opened from; the seed of one made here) and {date} (the day it was made); made safe for every system, "picture" when nothing is left.
 pub fn name_of(pattern: &str, item: &Item, n: usize) -> String {
     let model = if item.model.is_empty() { "model" } else { &item.model };
-    let filled = pattern.replace("{model}", model).replace("{index}", &format!("{n:03}")).replace("{seed}", &item.seed).replace("{id}", &item.id).replace("{n}", &n.to_string()).replace("{date}", &item.date);
+    let filled = pattern.replace("{model}", model).replace("{index}", &format!("{n:03}")).replace("{seed}", &item.seed).replace("{id}", &item.id).replace("{n}", &n.to_string()).replace("{date}", &item.date)
+        // Last: what stands in a file's own name is no variable.
+        .replace("{name}", if item.name.is_empty() { &item.seed } else { &item.name });
     let cleaned: String = filled.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c <= '\u{1f}' { '_' } else { c }).collect();
     let cleaned = cleaned.trim_matches(|c| c == ' ' || c == '.').to_string();
     let upper = cleaned.to_uppercase();
@@ -1137,7 +1150,7 @@ mod tests {
     }
 
     fn item() -> Item {
-        Item { id: "abc".into(), file: PathBuf::new(), seed: "42".into(), date: "2026-12-14".into(), model: "nyx_nai".into() }
+        Item { id: "abc".into(), file: PathBuf::new(), seed: "42".into(), date: "2026-12-14".into(), model: "nyx_nai".into(), name: String::new() }
     }
 
     #[test]
@@ -1265,6 +1278,13 @@ mod tests {
         assert_eq!(name_of("{date}_{n}-{id}", &item(), 7), "2026-12-14_7-abc");
         assert_eq!(name_of("a/b:c?{seed}", &item(), 1), "a_b_c_42");
         assert_eq!(name_of("{model}_{seed}_{index}", &item(), 7), "nyx_nai_42_007");
+        // [EXPORT-027] The name of the file it was opened from was lost at an export.
+        let opened = Item { name: "Harbour {seed} v1.2".into(), ..item() };
+        assert_eq!(name_of("{name}_{index}", &opened, 3), "Harbour {seed} v1.2_003");
+        assert_eq!(name_of("{name}", &item(), 1), "42");
+        for (file, stem) in [("a.PNG", "a"), ("v1.2", "v1.2"), ("in/b.jpeg", "b"), (".png", ".png"), ("", "")] {
+            assert_eq!(file_stem(file), stem);
+        }
         assert_eq!(name_of("{model} {index}", &Item { model: String::new(), ..item() }, 1234), "model 1234");
         assert_eq!(name_of(" . ", &item(), 1), "picture");
         assert_eq!(name_of("con", &item(), 1), "_con");

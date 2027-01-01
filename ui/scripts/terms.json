@@ -41,7 +41,7 @@
  { "term": "Upscaler", "in": "\\bupscalers?\\b",
   "ru": { "say": "пскейлер" },
   "zh-CN": { "say": "放大算法", "never": "放大器|放大模型" } },
- { "term": "Sampler", "in": "\\bsamplers?\\b", "except": ["sampler, steps, size, seed, checkpoint"],
+ { "term": "Sampler", "in": "\\bsamplers?\\b", "except": ["sampler, steps, size, seed, checkpoint, batch"],
   "ru": { "say": "[Сс]эмплер", "never": "[Сс]емплер" },
   "zh-CN": { "say": "采样器" } },
  { "term": "Seed", "in": "\\b[Ss]eeds?\\b",

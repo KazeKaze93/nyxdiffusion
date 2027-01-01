@@ -1104,6 +1104,9 @@ class Library(object):
             record = self._live(picture_id)
             if record is None:
                 return None
+            # Taken off the tray, not rejected. It counts for the clearing alone: a pick by mistake is no choice for Statistics.
+            if record.get("picked") and changes.get("picked") is False:
+                record["held"] = True
             for key, kind in MARKS.items():
                 if key in changes and isinstance(changes[key], kind):
                     if key == "station" and changes[key] not in STATIONS:
@@ -1114,6 +1117,7 @@ class Library(object):
             if changes.get("rejected") is True:
                 record["picked"] = False
                 record.pop("chosen", None)  # the user's own word stands over what Hires fix kept
+                record.pop("held", None)
             self._touch(picture_id)
             self._save()
             return dict(record)
@@ -1384,10 +1388,10 @@ def made_by(record, before=None):
 
 def survives_pruning(record, parents):
     # type: (Dict[str, Any], Any) -> bool
-    """Whether a draft stays whole when its sheet is pruned: it is picked, or something was
+    """Whether a draft stays whole when its sheet is pruned: it is picked or was until it was taken off the tray, or something was
     finished, fixed, offered or a film or a 3D model made from it (its id is among `parents`,
     Library._parents()). What is lettered on it is Library._survives()'s to look for."""
-    return bool(record.get("picked")) or record["id"] in parents
+    return bool(record.get("picked") or record.get("held")) or record["id"] in parents
 
 
 def taken_by(record):

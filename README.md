@@ -344,7 +344,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 - `How it was made` shows the prompt, the styles and the settings. The seed is copied by a click.
 - `Add its tags to the prompt` needs a WD tagger on disk; `Add its description to the prompt` needs a captioner (Florence-2, Qwen2.5-VL, Qwen3-VL or JoyCaption in the transformers format, in a `Captioners` folder beside the model folders).
 - `Edit in another program` opens the picture in Photoshop, Krita, GIMP, Paint.NET or Clip Studio Paint; each save comes back as its newest version.
-- `Export…` writes PNG, JPEG or WebP, smaller if asked, with a watermark, with or without the generation settings. The library exports a whole selection the same way.
+- `Export…` writes PNG, JPEG or WebP, smaller if asked, with a watermark, with or without the generation settings. `File names` takes variables: the seed, the checkpoint, a number, the date, and `{name}`, the name of the file a picture was opened from. The library exports a whole selection the same way.
 
 ![Two pictures side by side in the large view, zoomed and moved together](docs/images/viewer-compare.jpg)
 

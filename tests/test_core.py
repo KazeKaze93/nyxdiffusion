@@ -1318,6 +1318,40 @@ class FixTest(Temp):
         finals = [works.library.get(found) for found in job["pictures"]]
         self.assertEqual(sorted(works.library.open(final["id"]).size for final in finals), [(80, 80), (128, 96)])
 
+    def test_a_large_folder_is_taken_whole_in_parts_and_nothing_twice(self):
+        """[FIX-106] A folder was taken up to 64 pictures, and a second go took the same 64 again: each answer says after
+        which file the next part begins, and the parts together are the whole folder, each picture once."""
+        from nyxdiffusion import web
+
+        folder = os.path.join(self.folder, "outside")
+        os.makedirs(folder)
+        names = ["B1.png", "a1.png", "a2.png", "b2.png", "c.png", "z.png"]
+        for name in names:
+            Image.new("RGB", (16, 16), (200, 80, 20)).save(os.path.join(folder, name))
+        for name in ("a2.png", "z.png"):
+            with open(os.path.join(folder, name), "wb") as handle:
+                handle.write(b"not a picture")
+        most, web.MAX_FINISH = web.MAX_FINISH, 2
+        self.addCleanup(setattr, web, "MAX_FINISH", most)
+        works = Works(FakeHost(), self.folder)
+        ask = lambda after: works.answer_finish_folder({"folder": folder, "how": {"scale": 2.0}, "after": after, web.CLIENT: "127.0.0.1"})  # noqa: E731
+        taken, skipped, after, left = [], [], "", []
+        for _ in range(len(names)):
+            status, body = ask(after)
+            self.assertEqual(status, 200)
+            skipped += body["skipped"]
+            left.append(body["left"])
+            if after == "a2.png":  # the file it goes on after may be gone by then
+                os.remove(os.path.join(folder, "b2.png"))
+            taken += [p["params"]["imported"] for sheet in works.answer_library()[1]["sheets"] if sheet["id"] == body["sheet"] for p in sheet["pictures"]]
+            after = body["next"]
+            if not after:
+                break
+        self.assertEqual((sorted(taken), skipped, left), (["B1.png", "a1.png", "b2.png", "c.png"], ["a2.png", "z.png"], [4, 2, 0]))
+        # A last part with nothing to read in it is no refusal of the whole folder.
+        self.assertEqual([ask("c.png")[1][key] for key in ("job", "pictures", "skipped", "next")], [None, 0, ["z.png"], ""])
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+
     def test_enlarging_only_asks_the_host_for_no_model_pass(self):
         called = []
 

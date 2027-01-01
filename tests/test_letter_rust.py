@@ -377,7 +377,7 @@ class AdjustFolderTest(Both):
             status, answer = self.post("/adjust/folder", {"look": LOOK, "folder": folder})
             engine_status, engine = self.works.answer_adjust_folder({"look": LOOK, "folder": folder, web.CLIENT: "127.0.0.1"})
             self.assertEqual((status, engine_status), (200, 200), folder)
-            self.assertEqual(sorted(answer), ["job", "pictures", "sheet", "skipped"])
+            self.assertEqual(sorted(answer), ["job", "left", "next", "pictures", "sheet", "skipped"])
             self.assertEqual((answer["pictures"], answer["skipped"]), (engine["pictures"], engine["skipped"]), folder)
             self.assertEqual(len(answer["sheet"]), 32)
             kind, request, count = self.submitted.pop()
@@ -390,6 +390,27 @@ class AdjustFolderTest(Both):
             self.assertEqual(self.names_of(self.server_folder, handed["request"]["pictures"]),
                              self.names_of(None, request["pictures"]), folder)
         self.assertEqual(self.records(self.server_folder), self.records(self.works))
+
+    def test_a_large_folder_goes_on_where_the_last_part_ended(self):
+        """[FIX-106] The preset on a folder takes the next pictures, as Hires fix does, never the same ones again."""
+        names = ["%s%03d.png" % ("aB"[n % 2], n) for n in range(67)]
+        for name in names:
+            with io.open(os.path.join(self.pictures, name), "wb") as handle:
+                handle.write(png((10, 200, 30), (4, 4)))
+        self.start_capturing()
+        after, parts = "", []
+        while True:
+            body = {"look": LOOK, "folder": self.pictures, "after": after}
+            status, answer = self.post("/adjust/folder", body)
+            engine_status, engine = self.works.answer_adjust_folder(dict(body, **LOCAL))
+            self.assertEqual((status, engine_status), (200, 200))
+            self.assertEqual([answer[key] for key in ("pictures", "skipped", "next", "left")],
+                             [engine[key] for key in ("pictures", "skipped", "next", "left")])
+            parts.append((answer["pictures"], answer["next"], answer["left"]))
+            after = answer["next"]
+            if not after:
+                break
+        self.assertEqual(parts, [(64, sorted(names, key=str.lower)[63], 3), (3, "", 0)])
 
 
 # ---------------------------------------------------------------- a picture edited elsewhere

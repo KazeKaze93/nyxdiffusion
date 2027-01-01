@@ -327,7 +327,7 @@ VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
 COPIES = 8               # the smaller copies Adjust's preview keeps
 COMIC_PAGE = "A comic page is adjusted panel by panel: adjust its pictures, then open the page again."
-MAX_FINISH = 64           # pictures taken from a folder by one job
+MAX_FINISH = 64           # pictures taken from a folder by one request: the page asks for the next ones until it has all
 MAX_IMPORT = 64 * 1024 * 1024
 FOLDER_PICTURES = (".png", ".jpg", ".jpeg", ".webp")  # what a folder to finish is taken from
 # Why a film cannot follow another one in a way of video.FOLLOWED here: the preprocessor's files.
@@ -3860,19 +3860,23 @@ class Works(object):
         return 200, {"finish": how}
 
     def _take_folder(self, body, refused_here, words=""):
-        # type: (Dict[str, Any], str, str) -> Tuple[Optional[Tuple[int, Dict[str, Any]]], str, List[str], List[str]]
-        """Take the pictures of body["folder"] on the host's machine into the library as one
-        sheet: (a refusal or None, the sheet, the new pictures' ids, the files skipped).
+        # type: (Dict[str, Any], str, str) -> Tuple[Optional[Tuple[int, Dict[str, Any]]], str, List[str], Dict[str, Any]]
+        """Take the next MAX_FINISH pictures of body["folder"] on the host's machine, those after the file body["after"],
+        into the library as one sheet: (a refusal or None, the sheet, the new pictures' ids, what the answer says: "skipped",
+        the files not taken, "next", the file to go on after, "" at the end, and "left", how many come after it).
         refused_here is the sentence for a request from another machine."""
         if not is_loopback(str(body.get(CLIENT) or "")):
-            return (403, {"error": refused_here}), "", [], []
+            return (403, {"error": refused_here}), "", [], {}
         folder = str(body.get("folder") or "").strip().strip('"')
         if not folder or not os.path.isdir(folder):
-            return (400, {"error": "There is no such folder."}), "", [], []
+            return (400, {"error": "There is no such folder."}), "", [], {}
         names = sorted((name for name in os.listdir(folder) if name.lower().endswith(FOLDER_PICTURES)
-                        and os.path.isfile(os.path.join(folder, name))), key=str.lower)
+                        and os.path.isfile(os.path.join(folder, name))), key=lambda name: (name.lower(), name))
         if not names:
-            return (400, {"error": "That folder has no pictures."}), "", [], []
+            return (400, {"error": "That folder has no pictures."}), "", [], {}
+        after = str(body.get("after") or "")
+        if after:  # by its place in the order: the file itself may be gone by now
+            names = [name for name in names if (name.lower(), name) > (after.lower(), after)]
         sheet, ids, skipped = uuid.uuid4().hex, [], []  # type: str, List[str], List[str]
         for name in names[:MAX_FINISH]:
             path = os.path.join(folder, name)
@@ -3888,25 +3892,25 @@ class Works(object):
                 ids.append(made["picture"]["id"])
             else:
                 skipped.append(name)
-        skipped.extend(names[MAX_FINISH:])
-        if not ids:
-            return (400, {"error": "None of that folder's pictures could be read.", "skipped": skipped}), "", [], []
-        return None, sheet, ids, skipped
+        left = max(0, len(names) - MAX_FINISH)
+        if not ids and not left and not after:
+            return (400, {"error": "None of that folder's pictures could be read.", "skipped": skipped}), "", [], {}
+        return None, sheet, ids, {"skipped": skipped, "left": left, "next": names[MAX_FINISH - 1] if left else ""}
 
     def answer_finish_folder(self, body):
         """Finish every picture of a folder on the host's machine: body["folder"], body["how"] as
         for answer_finish, body["prompt"] the words for a picture that says none of its own.
         They are taken into the library as one batch, each with what its file says of how it was
-        made, and finished in one job. Only from the machine itself: the request names a path."""
+        made, and finished in one job; a large folder by several requests (_take_folder). Only from the machine itself: the request names a path."""
         body = body or {}
         words = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
-        refused, sheet, ids, skipped = self._take_folder(body, "A folder can be put through Hires fix only on the computer running the engine.", words)
+        refused, sheet, ids, rest = self._take_folder(body, "A folder can be put through Hires fix only on the computer running the engine.", words)
         if refused:
             return refused
         how = self.clean_finish(body.get("how"))
         self._remember(finish=how)
-        return 200, {"job": self.queue.submit("finish", {"ids": ids, "how": how}, len(ids)), "sheet": sheet,
-                     "pictures": len(ids), "skipped": skipped}
+        job = self.queue.submit("finish", {"ids": ids, "how": how}, len(ids)) if ids else None
+        return 200, dict(rest, job=job, sheet=sheet, pictures=len(ids))
 
     def answer_import(self, data, name="", sheet=None, words=""):
         """Take a picture from outside into the library as a sheet of one (or into `sheet`), and
@@ -6161,13 +6165,13 @@ class Works(object):
         refused, name, stack = self._look_to_put(body.get("look"))
         if refused:
             return refused
-        refused, sheet, ids, skipped = self._take_folder(body, "A preset can be applied to a folder only on the computer running the engine.")
+        refused, sheet, ids, rest = self._take_folder(body, "A preset can be applied to a folder only on the computer running the engine.")
         if refused:
             return refused
         label = "Putting the preset %s on %d picture%s of a folder" % (name, len(ids), "" if len(ids) == 1 else "s")
         job = self.queue.submit("adjust", {"look": name, "stack": stack, "pictures": [[picture, picture] for picture in ids],
-                                           "label": label}, len(ids))
-        return 200, {"job": job, "sheet": sheet, "pictures": len(ids), "skipped": skipped}
+                                           "label": label}, len(ids)) if ids else None
+        return 200, dict(rest, job=job, sheet=sheet, pictures=len(ids))
 
     def answer_adjust_every(self, body):
         """Put a look, body["look"] {"name", "stack"}, on every picture in work but kept comic

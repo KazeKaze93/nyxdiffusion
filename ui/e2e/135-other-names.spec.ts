@@ -53,6 +53,35 @@ test('[UI-125] the names of A1111, Forge and ComfyUI find our tools, and the lin
   await expect(box(page)).not.toContainText('PNG Info')
 })
 
+test('[UI-148] the words of the work itself find where it is done, in the three languages; the reference images open from there', async ({ page }) => {
+  await open(page)
+  for (const [language, asked] of [
+    ['en', [['remove background', 'Remove the background'], ['same character', 'Reference images'], ['face swap', 'Reference images'], ['censor', 'Letter'], ['mosaic', 'Letter'], ['voice', 'Audio'], ['join videos', 'Video'], ['subtitles', 'Video'], ['keep drafts', 'Storage'], ['batch img2img', 'Watched folder'], ['hands', 'Anatomy'], ['manga', 'Letter'], ['webtoon', 'Make a comic page'], ['kontext', 'Change'], ['reactor', 'Reference images']]],
+    ['ru', [['убрать фон', 'Удаление фона'], ['персонаж', 'Референсы'], ['цензура', 'Надписи'], ['мозаика', 'Надписи'], ['озвучка', 'Аудио'], ['голос', 'Аудио'], ['склеить видео', 'Видео'], ['черновики', 'Хранилище'], ['вырезать', 'Удаление фона'], ['руки', 'Анатомия']]],
+    ['zh-CN', [['去背景', '移除背景'], ['同一角色', '参考图'], ['马赛克', '文字'], ['配音', '音频'], ['换脸', '参考图']]],
+  ] as [string, [string, string][]][]) {
+    await page.evaluate((value) => localStorage.setItem('nyxdiffusion.language', value), language)
+    await page.reload()
+    await expect(page.locator('nav [aria-current=page]').first()).toBeVisible()
+    for (const [words, name] of asked) {
+      await find(page, words)
+      await expect.soft(first(page), words).toContainText(name)
+    }
+  }
+  await page.evaluate(() => localStorage.setItem('nyxdiffusion.language', 'en'))
+  await page.reload()
+  await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Video' }).click()
+  await find(page, 'same face')
+  await page.keyboard.press('Enter')
+  await expect(current(page)).toHaveText('Generate')
+  await expect(page.getByRole('radio', { name: 'Reference images' })).toHaveAttribute('aria-checked', 'true')
+  // Without the model the background is removed by, its place in Settings.
+  await find(page, 'remove background')
+  await page.keyboard.press('Enter')
+  await expect(current(page)).toHaveText('Settings')
+  await expect(page.locator('section[data-kit="cutout"]')).toBeInViewport()
+})
+
 test('[UI-126] what is found so is opened: the settings, Hires fix, and a file to read', async ({ page, request }) => {
   const [sheet] = await sheets(request)
   const png = await (await request.get(`/nyxdiffusion/image/${sheet.pictures[0].id}/full`)).body()

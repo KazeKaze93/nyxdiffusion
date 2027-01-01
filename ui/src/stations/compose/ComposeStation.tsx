@@ -88,6 +88,7 @@ const keptPack = (): { source: string; category: Chosen } => {
     return { source: '', category: null }
   }
 }
+let referencesShown = 0
 const keepPack = (source: string, category: Chosen) => {
   try {
     window.localStorage.setItem(PACK_KEY, JSON.stringify({ source }))
@@ -990,6 +991,15 @@ export function ComposeStation() {
     setRegionsOpen(false)
     setGuideView(view)
   }
+
+  const referencesAsk = useStore((state) => state.referencesAsk)
+  useEffect(() => {
+    if (referencesAsk === referencesShown) return
+    referencesShown = referencesAsk
+    setSource(REFERENCES)
+    setRegionsOpen(false)
+    setGuideView({ mode: 'none' })
+  }, [referencesAsk])
 
   // Generate pressed over an editor (ControlNet, its picker, Regional Prompter): the editor gives
   // way to the results, or the press seems to have done nothing.

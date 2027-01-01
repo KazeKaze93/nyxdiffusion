@@ -696,6 +696,15 @@ function FolderFinish() {
   const [words, setWords] = useState('')
   const [sending, setSending] = useState(false)
   const [refused, setRefused] = useState('')
+  const [taken, setTaken] = useState<[number, number] | null>(null)
+  // Closed while it is taken: no further part is asked for, and what went wrong is said on the page.
+  const there = useRef(false)
+  useEffect(() => {
+    there.current = open
+    return () => {
+      there.current = false
+    }
+  }, [open])
   const go = async () => {
     const path = folder.trim()
     if (!path || sending) return
@@ -706,9 +715,11 @@ function FolderFinish() {
     } catch {
       // no storage: the folder is chosen again next time
     }
-    const said = await finishFolder(path, words)
+    const said = await finishFolder(path, words, (done, all) => setTaken([done, all]), () => there.current)
     setSending(false)
-    if (said) setRefused(said)
+    setTaken(null)
+    if (said && !there.current) fail(said)
+    else if (said) setRefused(said)
     else setOpen(false)
   }
   return (
@@ -742,7 +753,7 @@ function FolderFinish() {
           <div>
             <h3 className="text-sm font-bold">{t('Hires fix for a folder')}</h3>
             <p className="mt-0.5 text-2xs leading-snug text-muted-foreground">
-              {t('Processes every picture in a folder on the engine\'s computer with the settings above. Each keeps the prompt stored in its file.')}</p>
+              {t('Processes every picture in a folder on the engine\'s computer with the settings above, 64 to a batch. Each keeps the prompt stored in its file.')}</p>
           </div>
           <FolderField label={t('Folder')} value={folder} onChange={setFolder} />
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -754,7 +765,7 @@ function FolderFinish() {
                 {t('Cancel')}</Button>
             </Popover.Close>
             <Button variant="outline" size="sm" disabled={!folder.trim() || sending} onClick={() => void go()}>
-              {t('Hires fix the folder')}</Button>
+              {taken ? t('Taking {0} of {1}', ...taken) : sending ? t('Reading…') : t('Hires fix the folder')}</Button>
           </div>
           {refused && <p className="text-xs text-destructive">{refused}</p>}
           <button

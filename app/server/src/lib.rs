@@ -4374,6 +4374,10 @@ async fn export_items(shared: &Shared, ids: Vec<String>, all: bool) -> Result<Ve
         let mut items = Vec::new();
         // All at once: the library's file is not looked at anew for each.
         let there: std::collections::HashMap<_, _> = library.records(&ids)?.into_iter().collect();
+        // The name of the file is told by the picture as it was opened: its versions ask that one.
+        let opened = |record: &serde_json::Map<String, Value>| importing::text_or_empty(record.get("params").and_then(|params| params.get("imported")));
+        let first: Vec<String> = there.values().filter(|record| opened(record).is_empty()).map(|record| importing::text_or_empty(record.get("parent"))).filter(|id| !id.is_empty()).collect();
+        let first: std::collections::HashMap<_, _> = library.records(&first)?.into_iter().collect();
         for id in &ids {
             let record = match there.get(id).cloned() {
                 Some(record) => record,
@@ -4386,11 +4390,17 @@ async fn export_items(shared: &Shared, ids: Vec<String>, all: bool) -> Result<Ve
                 Value::Number(number) => number.to_string(),
                 _ => String::new(),
             });
-            let seed = seed.filter(|seed| !seed.is_empty()).unwrap_or_else(|| id.clone());
+            let mut name = opened(&record);
+            if name.is_empty() {
+                name = first.get(&importing::text_or_empty(record.get("parent"))).map(opened).unwrap_or_default();
+            }
+            let name = export::file_stem(&name).to_string();
+            // No seed is known of a picture opened from a file: its name says more than its id.
+            let seed = seed.filter(|seed| !seed.is_empty() && seed != "-1").unwrap_or_else(|| if name.is_empty() { id.clone() } else { name.clone() });
             items.push(export::Item { id: id.clone(), file: library::picture_file(library.folder(), id, false), seed, date: export::day_of(record.get("created")),
                 model: params.and_then(|params| params.get("model")).and_then(Value::as_str).map(library::model_file).map(|name| {
                     name.rsplit_once('.').map_or(name.clone(), |(stem, _)| stem.to_string())
-                }).unwrap_or_default() });
+                }).unwrap_or_default(), name });
         }
         Ok(Some(items))
     })
@@ -4559,8 +4569,10 @@ async fn export_file(State(shared): State<Shared>, axum::extract::Path(id): axum
     };
     let mut answer = send_file(file, kind, "no-store", request).await;
     if answer.status().is_success() {
+        // The name as it is goes percent-encoded (RFC 6266); the plain one is for what cannot read that.
         let name: String = run.file_name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
-        if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        let whole: String = run.file_name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"; filename*=UTF-8''{whole}")) {
             answer.headers_mut().insert(header::CONTENT_DISPOSITION, value);
         }
     }
@@ -6147,13 +6159,14 @@ async fn adjust_every(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     }
 }
 
-/// Pictures a folder is taken from (`FOLDER_PICTURES`), and at most how many (`MAX_FINISH`).
+/// Pictures a folder is taken from (`FOLDER_PICTURES`), and how many by one request (`MAX_FINISH`): the page asks for
+/// the next ones until it has all.
 const FOLDER_PICTURES: [&str; 4] = watching::PICTURES;
 const MAX_FINISH: usize = 64;
 
 /// POST /adjust/folder (Works.answer_adjust_folder): a look, body["look"], on every picture of
 /// body["folder"] on this machine. They are taken into the library as one batch, as
-/// Works._take_folder does, and each gets a new version with the look in one job of kind
+/// Works._take_folder does (body["after"], "next" and "left" too), and each gets a new version with the look in one job of kind
 /// "adjust". The look is checked first, so a refused one reads nothing.
 async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
@@ -6176,9 +6189,14 @@ async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) ->
             .map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect())
             .unwrap_or_default();
         names.retain(|file| FOLDER_PICTURES.iter().any(|ending| file.to_lowercase().ends_with(ending)) && folder.join(file).is_file());
-        names.sort_by_cached_key(|file| file.to_lowercase());
+        names.sort_by_cached_key(|file| (file.to_lowercase(), file.clone()));
         if names.is_empty() {
             return Ok((400, json!({"error": "That folder has no pictures."})));
+        }
+        let after = importing::text_or_empty(given.get("after"));
+        if !after.is_empty() {
+            let place = (after.to_lowercase(), after.clone());
+            names.retain(|file| (file.to_lowercase(), file.clone()) > place);
         }
         let sheet = library::token();
         let count = request::clean_here(&Value::Object(settings.saved()), &facts, &library.cards, &packs)["count"].clone();
@@ -6196,8 +6214,9 @@ async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) ->
                 None => skipped.push(file.clone()),
             }
         }
-        skipped.extend(names.iter().skip(MAX_FINISH).cloned());
-        if ids.is_empty() {
+        let left = names.len().saturating_sub(MAX_FINISH);
+        let next = if left > 0 { names[MAX_FINISH - 1].clone() } else { String::new() };
+        if ids.is_empty() && left == 0 && after.is_empty() {
             return Ok((400, json!({"error": "None of that folder's pictures could be read.", "skipped": skipped})));
         }
         let count = ids.len();
@@ -6207,8 +6226,8 @@ async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) ->
         request.insert("stack".into(), stack);
         request.insert("pictures".into(), Value::Array(ids.iter().map(|id| json!([id, id])).collect()));
         request.insert("label".into(), json!(label));
-        let job = line.submit("adjust", request, count as i64);
-        Ok((200, json!({"job": job, "sheet": sheet, "pictures": count, "skipped": skipped})))
+        let job = if ids.is_empty() { Value::Null } else { json!(line.submit("adjust", request, count as i64)) };
+        Ok((200, json!({"job": job, "sheet": sheet, "pictures": count, "skipped": skipped, "next": next, "left": left})))
     })
     .await;
     match answer {
