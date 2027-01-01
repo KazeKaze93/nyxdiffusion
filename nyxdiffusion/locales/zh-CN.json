@@ -6842,7 +6842,7 @@
   "Only what can be made again is cleared here.": "此处只清除可以重新生成的内容。",
   "Open Storage": "打开“存储”",
   "TensorRT is not used: {0}": "未使用 TensorRT：{0}",
-  "The app did not take the engine's report on this job. What was made is in the library.": "程序未能接收引擎关于此任务的报告。已生成的内容都在图库中。",
+  "The app did not take the engine's report on this job. What was made is kept.": "程序未能接收引擎关于此任务的报告。已生成的内容已保留。",
   "The TensorRT engine {0} could not be loaded. See the engine log for details.": "无法加载 TensorRT 引擎 {0}。详情见引擎日志。",
   "The Hires fix settings could not be saved.": "无法保存高清修复设置。",
   "The Hires fix settings could not be saved. This run uses them, but they will be lost at the next start.": "无法保存高清修复设置。本次运行会使用它们，但下次启动后会丢失。",

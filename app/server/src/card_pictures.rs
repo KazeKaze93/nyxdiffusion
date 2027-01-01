@@ -373,6 +373,14 @@ fn beside(file: &Path, end: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// A copy with the time of the file it is made from, by which the page tells one picture of a card from
+/// another. Windows keeps it in a copy, other systems do not.
+fn copied(from: &Path, to: &Path) -> std::io::Result<()> {
+    let when = std::fs::metadata(from)?.modified()?;
+    std::fs::copy(from, to)?;
+    std::fs::File::options().write(true).open(to)?.set_modified(when)
+}
+
 /// Each file becomes a copy of what it is given, or goes, and then `last` is done; where one of these fails
 /// all are as they were.
 fn swapped(files: &[(PathBuf, Option<PathBuf>)], last: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<()> {
@@ -380,7 +388,7 @@ fn swapped(files: &[(PathBuf, Option<PathBuf>)], last: impl FnOnce() -> std::io:
     let all = || {
         for (file, from) in files {
             if let Some(from) = from {
-                std::fs::copy(from, beside(file, ".tmp"))?;
+                copied(from, &beside(file, ".tmp"))?;
             }
         }
         for (file, from) in files {
@@ -474,7 +482,7 @@ impl CardPictures {
         let _ = std::fs::remove_dir_all(&fresh);
         std::fs::create_dir_all(&fresh)?;
         for (key, kind) in files {
-            std::fs::copy(self.file(key, kind), fresh.join(format!("{key}.{kind}.webp")))?;
+            copied(&self.file(key, kind), &fresh.join(format!("{key}.{kind}.webp")))?;
         }
         py::write_whole(&fresh.join("step.json"), &py::dumps_line(&Value::Array(step.to_vec())))?;
         Ok(Step::New(fresh))
@@ -838,6 +846,20 @@ mod tests {
         assert_eq!(pictures.undo().unwrap().unwrap().2, ["chosen", "made"]);
         assert_eq!(on_disk(&pictures), whole);
         assert!(pictures.undo().unwrap().is_none());
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    /// [SAFE-062] Undo gives a picture back with its own time: on Linux a copy has the time it was made at.
+    #[test]
+    fn a_picture_that_comes_back_keeps_its_time() {
+        let (data, pictures) = pictured("cards-time");
+        let chosen = pictures.file(&key_of("a.csv", "X"), "chosen");
+        let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::File::options().write(true).open(&chosen).unwrap().set_modified(long_ago).unwrap();
+        pictures.use_stylegrid("a.csv", "X").unwrap();
+        assert!(!chosen.exists());
+        pictures.undo().unwrap().unwrap();
+        assert_eq!(std::fs::metadata(&chosen).unwrap().modified().unwrap(), long_ago);
         let _ = std::fs::remove_dir_all(data);
     }
 

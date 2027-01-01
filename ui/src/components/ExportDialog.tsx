@@ -415,9 +415,9 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
             </Dialog.Close>
           </div>
           <div className="flex min-h-0 flex-1 gap-4">
-            <div className="flex min-h-[380px] min-w-0 flex-1 flex-col items-center justify-center gap-2 rounded-md bg-[hsl(var(--canvas))] p-2">
+            <div className="flex min-h-[min(380px,40vh)] min-w-0 flex-1 flex-col items-center justify-center gap-2 rounded-md bg-[hsl(var(--canvas))] p-2">
               {preview ? (
-                <img src={preview.url} alt={t('The picture as it will be exported')} className="max-h-[62vh] max-w-full object-contain" />
+                <img src={preview.url} alt={t('The picture as it will be exported')} className="max-h-[62vh] min-h-0 max-w-full object-contain" />
               ) : (
                 <span className="text-xs text-muted-foreground">{t('Making the preview…')}</span>
               )}

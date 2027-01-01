@@ -6842,7 +6842,7 @@
   "Only what can be made again is cleared here.": "Здесь очищается только то, что можно создать заново.",
   "Open Storage": "Открыть «Хранилище»",
   "TensorRT is not used: {0}": "TensorRT не используется: {0}",
-  "The app did not take the engine's report on this job. What was made is in the library.": "Программа не приняла отчёт движка об этом задании. Всё, что готово, лежит в библиотеке.",
+  "The app did not take the engine's report on this job. What was made is kept.": "Программа не приняла отчёт движка об этом задании. Всё, что готово, сохранено.",
   "The TensorRT engine {0} could not be loaded. See the engine log for details.": "Движок TensorRT {0} не загрузился. Подробности в журнале движка.",
   "The Hires fix settings could not be saved.": "Настройки Hires fix не сохранились.",
   "The Hires fix settings could not be saved. This run uses them, but they will be lost at the next start.": "Настройки Hires fix не сохранились. Этот запуск идёт с ними, но при следующем старте программы их не будет.",

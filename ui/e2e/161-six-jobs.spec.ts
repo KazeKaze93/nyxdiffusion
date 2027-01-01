@@ -137,6 +137,28 @@ test('[EXPORT-032] an archive that lacks pictures names them and is saved only w
   await saving
 })
 
+test('[EXPORT-034] in the smallest window the names of what an archive lacks stand under the preview, not over it', async ({ page, request }) => {
+  await page.setViewportSize({ width: 960, height: 520 })
+  const ids = await picked(request, 'a shelf of two jars', 2)
+  await page.addInitScript("localStorage.removeItem('nyxdiffusion.export')")
+  await page.route(/export\/run\/[^/]+$/, async (route) => {
+    const { run } = await (await route.fetch()).json()
+    await route.fulfill({ json: { run: { ...run, unread: 20, missing: ids.flatMap(() => Array.from({ length: 10 }, (_, at) => `a long name of a picture from the sea ${at}.png`)) } } })
+  })
+  await open(page)
+  await page.locator('footer').getByRole('button', { name: /^With these/ }).click()
+  await page.getByRole('menuitem', { name: /^Export/ }).first().click()
+  await dialog(page).getByRole('radio', { name: 'Remove them' }).click()
+  await expect(dialog(page).getByRole('img')).toBeVisible()
+  await dialog(page).getByRole('button', { name: 'Export 2' }).click()
+  const names = dialog(page).locator('[data-export-missing]')
+  await expect(names).toBeVisible()
+  const [below, size, picture] = await Promise.all([dialog(page).getByRole('status').last(), dialog(page).locator('[data-export-size]'), dialog(page).getByRole('img')].map((one) => one.boundingBox()))
+  expect(size!.y + size!.height).toBeLessThanOrEqual(below!.y)
+  expect(picture!.y + picture!.height).toBeLessThanOrEqual(size!.y)
+  expect(picture!.height).toBeGreaterThan(100)
+})
+
 test('[EXPORT-033] Post and Preview say which watermark they put on, and that there is none', async ({ page, request }) => {
   const [id] = await picked(request, 'a quiet harbour')
   await page.addInitScript("localStorage.removeItem('nyxdiffusion.export')")

@@ -442,7 +442,7 @@ class ServerQueue(object):
         told = _to_server(job.describe())
         few = {"id": job.id, "kind": job.kind, "state": "failed", "total": job.total, "done": job.done, "progress": told["progress"],
                "sheet": told["sheet"], "label": told["label"], "pictures": told["pictures"][:500], "notes": {},
-               "error": "The app did not take the engine's report on this job. What was made is in the library."}
+               "error": "The app did not take the engine's report on this job. What was made is kept."}
         for said in (told, few):
             try:
                 self._ask("POST", "/worker/jobs/%s/said" % job.id, {"job": said})
