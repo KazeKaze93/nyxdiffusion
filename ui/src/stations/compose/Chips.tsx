@@ -142,7 +142,7 @@ export function FilmLoras({ onChoose, choosing }: { onChoose: () => void; choosi
   return (
     <section aria-label={t('LoRAs')} className="-mt-1.5 flex flex-col gap-1.5">
       <div className="flex min-h-7 items-center">
-        <h3 className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{t('LoRAs')}{chips.length > 0 && <span className="ml-1 tabular-nums">{chips.length}</span>}</h3>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{t('LoRAs')}{chips.length > 0 && <span className="ml-1 tabular-nums">{chips.length}</span>}</span>
         <button type="button" aria-label={t('Choose LoRAs')} title={t('Choose LoRAs')} aria-pressed={choosing} onClick={onChoose} className={cn('flex h-7 shrink-0 items-center gap-0.5 rounded-md px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground active:bg-selected aria-pressed:bg-selected aria-pressed:text-foreground', RING)}>
           <Plus className="size-3" aria-hidden />
           {t('LoRAs')}

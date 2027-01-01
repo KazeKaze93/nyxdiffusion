@@ -212,7 +212,7 @@ function Colouring({ picture }: { picture: Picture }) {
               {t('A model colours a black-and-white photo, guessing the colours of skin, sky, leaves and more. It keeps the original light and shade.')}</p>
             {files.length > 1 && (
               <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-semibold">{t('Model')}</span>
+                <span className="text-xs text-muted-foreground">{t('Model')}</span>
                 <Select label={t('Model')} value={model} options={files} renderOption={named} onValueChange={(model) => change({ model })} />
               </label>
             )}
