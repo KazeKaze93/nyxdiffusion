@@ -2942,6 +2942,7 @@
   "square": "квадрат",
   "The picture to start on is not in the library any more.": "Картинки, с которой начать, больше нет в библиотеке.",
   "The picture to end on is not in the library any more.": "Картинки, на которой закончить, больше нет в библиотеке.",
+  "A picture of it on {0}": "Картинка модели на {0}",
   "The graphics card ran out of memory. Try a smaller resolution or a shorter video.": "Видеокарте не хватило памяти. Выберите меньшее разрешение или видео покороче.",
   "Not enough RAM to load the model. Close other programs, then try again.": "Не хватает оперативной памяти, чтобы загрузить модель. Закройте другие программы и повторите.",
   "This video needs about {0} GB of memory from Windows, the page file included, and {1} GB are left. Close other programs or enlarge the page file, then try again.": "Для этого видео нужно около {0} ГБ памяти Windows вместе с файлом подкачки, осталось {1} ГБ. Закройте другие программы или увеличьте файл подкачки и попробуйте ещё раз.",

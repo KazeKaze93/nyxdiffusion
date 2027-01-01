@@ -1875,6 +1875,8 @@ export interface HubModel {
   updated?: string
   /** A picture among its files, for one whose page shows none. */
   picture?: string
+  /** The address of a picture its page names on another site: only a link, never loaded by itself. */
+  elsewhere?: string
   /** The model it was made from, '' when it does not say. */
   baseModel?: string
   /** Bytes of the video card's memory; 0: not known. */

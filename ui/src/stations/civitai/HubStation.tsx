@@ -462,6 +462,12 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
       ) : (
         DOES[model.pipeline] && <p className="text-sm">{DOES[model.pipeline]}</p>
       )}
+      {model.elsewhere && (
+        <a href={model.elsewhere} title={model.elsewhere} target="_blank" rel="noreferrer" className={cn(QUIET_LINK, 'flex max-w-full items-center gap-1 self-start')}>
+          <span className="truncate">{t('A picture of it on {0}', new URL(model.elsewhere).hostname)}</span>
+          <ExternalLink className="size-3 shrink-0" aria-hidden />
+        </a>
+      )}
       {stranger?.family && stranger.how && <p role="note" className="text-xs leading-snug text-warning">{unfitWhy(stranger.family, stranger.how)}</p>}
       {model.gated && (
         <p className="text-xs leading-snug">

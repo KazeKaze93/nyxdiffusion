@@ -23,7 +23,7 @@ use serde_json::{json, Map, Value};
 
 use crate::civitai::{self, text_or, Done, Site, Trouble};
 use crate::downloads::{safe_name, Downloads, Source, Wanted};
-use crate::{models, py};
+use crate::{catalog_pictures, models, py};
 
 pub const API: &str = "https://huggingface.co";
 pub const API_ENV: &str = "NYXD_HF";
@@ -264,7 +264,7 @@ pub async fn answer_search(data: &Path, query: &HashMap<String, String>) -> (u16
         .map(|item| {
             json!({"id": item["id"], "downloads": count(item.get("downloads")), "likes": count(item.get("likes")),
                    "pipeline": text_or(item.get("pipeline_tag")), "tags": shown_tags(item.get("tags")), "gated": gated(item.get("gated")),
-                   "updated": text_or(item.get("lastModified")), "picture": picture_of(item), "adult": adult(item),
+                   "updated": text_or(item.get("lastModified")), "picture": picture_of(item).0, "adult": adult(item),
                    "baseModel": text_or(item.pointer("/baseModels/models/0/id"))})
         })
         .collect();
@@ -284,14 +284,18 @@ fn tag_ok(tag: &str) -> bool {
     !tag.is_empty() && tag.len() <= 200 && tag.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.:/".contains(&byte))
 }
 
-/// A picture of what a repository makes: the first of the examples on its page, else its card's
-/// own; "" when it has none.
-fn picture_of(item: &Value) -> String {
+/// A picture of what a repository makes, and the address of one that lies on another site: the
+/// first of the examples on its page, else its card's own; "" when it has none. Only what lies on
+/// the Catalog's own sites is shown by itself, the other is a link.
+fn picture_of(item: &Value) -> (String, String) {
     let shown = |url: &str| url.starts_with("https://") && [".png", ".jpg", ".jpeg", ".webp", ".gif"].iter().any(|ending| url.split('?').next().unwrap_or("").to_lowercase().ends_with(ending));
     let id = text_or(item.get("id"));
     let whole = |url: &str| if url.contains("://") { url.to_string() } else { format!("{API}/{id}/resolve/main/{}", url.trim_start_matches("./").trim_start_matches('/')) };
     let examples = item.get("widgetData").and_then(Value::as_array).into_iter().flatten().filter_map(|one| one.pointer("/output/url").and_then(Value::as_str));
-    examples.chain(item.pointer("/cardData/thumbnail").and_then(Value::as_str)).map(whole).find(|url| shown(url)).unwrap_or_default()
+    let named = examples.chain(item.pointer("/cardData/thumbnail").and_then(Value::as_str)).map(whole).filter(|url| shown(url));
+    let (own, other): (Vec<String>, Vec<String>) = named.partition(|url| url.parse().is_ok_and(|uri| catalog_pictures::of_the_catalog(&uri)));
+    let first = |some: Vec<String>| some.into_iter().next().unwrap_or_default();
+    (first(own), first(other))
 }
 
 /// A picture among a repository's files that is likely an example and not a drawing about the
@@ -458,7 +462,7 @@ pub async fn answer_model(data: &Path, facts: Option<&Value>, query: &HashMap<St
             } else {
                 license
             };
-            (200, json!({"id": id, "rev": rev, "memory": memory, "picture": picture_in(&info, &id), "updated": text_or(info.get("lastModified")), "gated": gated(info.get("gated")), "pipeline": text_or(info.get("pipeline_tag")),
+            (200, json!({"id": id, "rev": rev, "memory": memory, "picture": picture_in(&info, &id), "elsewhere": picture_of(&info).1, "updated": text_or(info.get("lastModified")), "gated": gated(info.get("gated")), "pipeline": text_or(info.get("pipeline_tag")),
                          "language": writes_text(&text_or(info.get("pipeline_tag"))),
                          "tags": shown_tags(info.get("tags")), "license": license, "downloads": count(info.get("downloads")),
                          "likes": count(info.get("likes")), "files": files, "baseModel": made_from(&info), "token": !token_of(data).is_empty()}))
