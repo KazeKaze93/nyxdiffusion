@@ -94,6 +94,7 @@ pub mod ziggurat;
 pub mod cv;
 pub mod grade;
 pub mod lut_tables;
+pub mod clear;
 pub mod pictures;
 pub mod png_read;
 pub mod profiles;
@@ -3954,7 +3955,7 @@ fn copy_of(library: &library::Library, copies: &Copies, luts: &luts::Luts, sourc
     }
     let Some(record) = library.record(source)? else { return Ok(None) };
     let Some(opened) = library.opened(source)? else { return Ok(None) };
-    let (mut image, mut alpha) = (opened.rgb, opened.alpha);
+    let (mut image, mut alpha) = (clear::filled(&opened.rgb, opened.alpha.as_deref()).into_owned(), opened.alpha);
     let full = (image.width as usize, image.height as usize);
     if !cleaning.is_empty() {
         image = grade::cleaned(&image, &json!({"v": 1, "steps": cleaning, "parts": []}), luts);
@@ -4036,8 +4037,9 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     let Some(opened) = pictures::open(&data) else { return Ok(Ok(None)) };
     let text = opened.texts.get("parameters").unwrap_or("").to_string();
     let seed = version.get("params").and_then(|params| params.get("seed"));
+    let source_picture = clear::filled(&opened.rgb, opened.alpha.as_deref());
     let depth = if grade::needs_depth(stack) { depth_map(library.folder(), source) } else { None };
-    let made = match grade::render(&grade::cleaned(&opened.rgb, stack, luts), stack, seed, None, luts, depth, Some(run)) {
+    let made = match grade::render(&grade::cleaned(&source_picture, stack, luts), stack, seed, None, luts, depth, Some(run)) {
         Ok(made) => made,
         Err(grade::Refused(why)) if !grade::added_on(stack).is_empty() => return Ok(Err(why)),
         Err(_) => return Ok(Ok(None)),
@@ -4056,7 +4058,8 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: source, took: None };
     // A picture cut out stays cut out: grading changes its colours, not its outline.
     let alpha = opened.alpha.filter(|_| (made.width, made.height) == (opened.rgb.width, opened.rgb.height));
-    library.add(&library::Made { rgb: made, alpha }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
+    let rgb = clear::put_back(made, &opened.rgb, alpha.as_deref());
+    library.add(&library::Made { rgb, alpha }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
 }
 
 /// An id that can only name a file in the library's folder.
@@ -4831,7 +4834,7 @@ async fn retouch_preview(State(shared): State<Shared>, body: axum::body::Bytes) 
         Ok(Err((status, answer))) => return answered(status, answer),
         Err(response) => return response,
     };
-    let bytes = on_files(move || pictures::png(&pixel::joined(retouch::apply(&opened.rgb, &wanted), opened.alpha), &[])).await;
+    let bytes = on_files(move || pictures::png(&pixel::joined(retouch::cut_out(&opened.rgb, opened.alpha.as_deref(), &wanted), opened.alpha), &[])).await;
     ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response()
 }
 
@@ -4844,7 +4847,7 @@ async fn retouch_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> 
             Ok(found) => found,
             Err(refused) => return Ok(refused),
         };
-        let rgb = retouch::apply(&opened.rgb, &wanted);
+        let rgb = retouch::cut_out(&opened.rgb, opened.alpha.as_deref(), &wanted);
         kept_version(library, &packs, &record, &source, library::Made { rgb, alpha: opened.alpha }, opened.texts.get("parameters").unwrap_or(""), "retouch", json!({"from": source, "retouch": wanted.wire()}))
     })
     .await;

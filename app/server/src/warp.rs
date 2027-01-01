@@ -553,8 +553,10 @@ const SETTLED: f64 = 1e-3;
 pub struct Warping {
     w: usize,
     h: usize,
-    /// 3 channels, or 4 with the picture's alpha.
+    /// 3 channels, or 4 with the picture's alpha, the colours then by how much they are seen.
     picture: Mat,
+    /// The colours of a picture with an alpha as they were, for where nothing is seen.
+    under: Option<Vec<u8>>,
     mask: Vec<f32>,
     background: Mat,
     solver: Solver,
@@ -608,16 +610,21 @@ impl Warping {
                 pictures::resize(pixels, size.0, size.1, pictures::Filter::Lanczos, [0.0, 0.0, f64::from(pixels.width), f64::from(pixels.height)])
             }
         };
-        let rgb = resized(picture);
-        let alpha = alpha.map(|alpha| resized(&Pixels::new(picture.width, picture.height, 1, alpha.to_vec())).data);
+        let (rgb, alpha) = match alpha {
+            Some(alpha) => crate::export::resized(picture, Some(alpha), size.0, size.1),
+            None => (resized(picture), None),
+        };
         let c = if alpha.is_some() { 4 } else { 3 };
         let mut values = Mat::new(w, h, c);
         for i in 0..w * h {
             for k in 0..3 {
                 values.data[i * c + k] = f32::from(rgb.data[i * 3 + k]) / 255.0;
             }
+            // Mixed by how much each pixel is seen: the colour under a clear one stays out of the edge.
             if let Some(alpha) = &alpha {
-                values.data[i * c + 3] = f32::from(alpha[i]) / 255.0;
+                let seen = f32::from(alpha[i]) / 255.0;
+                values.data[i * c..i * c + 3].iter_mut().for_each(|value| *value *= seen);
+                values.data[i * c + 3] = seen;
             }
         }
         let mask = mask(&warp.cut, w, h);
@@ -664,7 +671,8 @@ impl Warping {
         let known: Vec<f32> = mask.iter().map(|m| 1.0 - m).collect();
         let background = motion::fill(&values, &known);
         let solver = Solver::new(mesh, holds)?;
-        Ok(Warping { w, h, picture: values, mask, background, solver, follows, pins: warp.pins.clone(), bones: warp.bones.clone() })
+        let under = alpha.is_some().then_some(rgb.data);
+        Ok(Warping { w, h, under, picture: values, mask, background, solver, follows, pins: warp.pins.clone(), bones: warp.bones.clone() })
     }
 
     /// Where every held point goes for the pins at `pose` (shares of the picture): the pins first
@@ -749,7 +757,14 @@ impl Warping {
             }
         }
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        let rgb = (0..w * h).flat_map(|i| (0..3).map(move |k| (i, k))).map(|(i, k)| byte(out.data[i * c + k])).collect();
+        let rgb = (0..w * h)
+            .flat_map(|i| (0..3).map(move |k| (i, k)))
+            .map(|(i, k)| match &self.under {
+                Some(under) if byte(out.data[i * c + 3]) == 0 => under[i * 3 + k],
+                Some(_) => byte(out.data[i * c + k] / out.data[i * c + 3]),
+                None => byte(out.data[i * c + k]),
+            })
+            .collect();
         let alpha = (c == 4).then(|| (0..w * h).map(|i| byte(out.data[i * c + 3])).collect());
         (Pixels::new(w as u32, h as u32, 3, rgb), alpha)
     }

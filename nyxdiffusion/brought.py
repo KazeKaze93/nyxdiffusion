@@ -1,5 +1,5 @@
-"""Pictures from outside as other programs show them: the engine's side of
-app/server/src/pictures.rs `brought` and profiles.rs."""
+"""Pictures from outside as other programs show them, and the colours under what is clear: the
+engine's side of app/server/src/pictures.rs `brought`, profiles.rs and clear.rs."""
 import io
 
 from PIL import Image, ImageCms, ImageOps
@@ -72,3 +72,30 @@ def brought(data):
     image = Image.open(io.BytesIO(data))
     image.load()
     return put_right(image)
+
+
+def filled(image, alpha):
+    # type: (Image.Image, Image.Image) -> Image.Image
+    """An RGB picture with the colours of what is seen carried on under its clear parts, for work
+    that mixes neighbours and knows no alpha: else what lies there comes over the edge as a fringe."""
+    import numpy as np
+    seen = np.asarray(alpha) > 0
+    if seen.all() or not seen.any():
+        return image
+    own = np.asarray(image.convert("RGB"))
+    levels = [(own * seen[..., None].astype("float32"), seen.astype("float32"))]
+    while max(levels[-1][1].shape) > 1:
+        sums, known = levels[-1]
+        h, w = known.shape
+        edge = ((0, h % 2), (0, w % 2))
+        sums, known = np.pad(sums, edge + ((0, 0),)), np.pad(known, edge)
+        sums = sums[::2, ::2] + sums[1::2, ::2] + sums[::2, 1::2] + sums[1::2, 1::2]
+        known = known[::2, ::2] + known[1::2, ::2] + known[::2, 1::2] + known[1::2, 1::2]
+        count = np.maximum(known, 1.0)
+        levels.append((sums / count[..., None], np.minimum(known, 1.0)))
+    under = levels[-1][0]
+    for sums, known in reversed(levels[:-1]):
+        h, w = known.shape
+        larger = np.stack([np.asarray(Image.fromarray(under[..., k]).resize((w, h), Image.BILINEAR)) for k in range(3)], axis=-1)
+        under = np.where(known[..., None] > 0, sums, larger)
+    return Image.fromarray(np.where(seen[..., None], own, under.round().clip(0, 255).astype("uint8")))

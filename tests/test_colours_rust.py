@@ -9,6 +9,7 @@ import os
 import struct
 import subprocess
 import sys
+import time
 import unittest
 
 import numpy as np
@@ -269,6 +270,91 @@ class WholeTest(Colours):
         # The one clear grey is told by all its 16 bits.
         made = self.taken(by_hand(ramp[..., None], 0, [imports.chunk(b"tRNS", struct.pack(">H", int(ramp[10, 10])))]))
         self.assertEqual(int((np.asarray(made)[..., 3] == 0).sum()), int((ramp == ramp[10, 10]).sum()))
+
+
+def cut_out(under, size=(200, 160)):
+    """A shape with a hard edge; `under`: the colour hidden under what is clear."""
+    image = Image.new("RGB", size, under)
+    alpha = Image.new("L", size, 0)
+    inside = (40, 30, 160, 130)
+    bars = Image.new("RGB", size, (190, 120, 60))
+    for x in range(40, 160, 12):
+        ImageDraw.Draw(bars).rectangle((x, 0, x + 5, size[1]), fill=(170, 105, 70))
+    ImageDraw.Draw(alpha).ellipse(inside, fill=255)
+    image.paste(bars, (0, 0), alpha)
+    image.putalpha(alpha)
+    return image
+
+
+def on_grey(image):
+    flat = Image.new("RGB", image.size, (128, 128, 128))
+    flat.paste(image, (0, 0), image)
+    return flat
+
+
+class EdgeTest(Colours):
+    def build(self):
+        library = Library(self.engine_folder)
+        self.ids = {}
+        for name, under in (("black", (0, 0, 0)), ("white", (255, 255, 255))):
+            self.ids[name] = library.add(cut_out(under), {"prompt": "p", "seed": 3}, "%032x" % (1 + len(self.ids)))["id"]
+            library.mark(self.ids[name], {"picked": True})
+        library.close()
+
+    def test_what_is_hidden_does_not_come_over_the_edge(self):
+        """[COLOUR-003] Work that mixes neighbours drew a dark or light fringe round a picture cut out, of the
+        colour hidden under its clear parts. What is hidden makes no difference now."""
+        self.begin()
+        ellipse = [[0.25, 0.2], [0.75, 0.2], [0.75, 0.8], [0.25, 0.8]]
+
+        def adjust(op, **more):
+            return "/adjust/keep", {"stack": {"v": 1, "steps": [dict({"op": op, "on": True}, **more)], "parts": []}}
+        doings = {
+            "straighten": ("/frame/keep", {"frame": {"angle": 3}}),
+            "warp": ("/warp/keep", {"warp": {"cut": [{"how": "lasso", "points": [[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]]}],
+                                            "pins": [[0.5, 0.5]], "to": [[0.513, 0.507]]}}),
+            "spot": ("/retouch/keep", {"retouch": {"strokes": [{"points": [[0.21, 0.5]], "size": 0.05, "how": "spot"}], "detail": 12}}),
+            "tone": ("/retouch/keep", {"retouch": {"strokes": [{"points": ellipse, "size": 0.1, "how": "tone"}], "detail": 12}}),
+            "sharpen": adjust("sharpen", amount=100, radius=2, edges=0), "clarity": adjust("clarity", amount=60),
+            "bloom": adjust("bloom", amount=60, threshold=50, spread=40), "haze": adjust("haze", amount=50),
+            "aberration": adjust("aberration", amount=50),
+        }
+        for name, (path, body) in doings.items():
+            with self.subTest(name):
+                black, white = (self.kept(self.ask(path, dict(body, id=self.ids[one], source=self.ids[one]))) for one in ("black", "white"))
+                self.assertEqual(black.mode, "RGBA")
+                self.assertEqual(apart(black.getchannel("A"), white.getchannel("A")).max(), 0)
+                self.assertLessEqual(apart(on_grey(black), on_grey(white)).max(), 1)
+                if name not in ("straighten", "warp"):  # what is clear stays as it was under its clearness
+                    clear = np.asarray(white)[..., 3] == 0
+                    self.assertTrue((np.asarray(white)[clear][:, :3] == 255).all())
+        # And the edge has the shape's own colours, not some third one.
+        black = self.kept(self.ask("/frame/keep", {"id": self.ids["black"], "source": self.ids["black"], "frame": {"angle": 3}}))
+        half = np.asarray(black)[np.asarray(black)[..., 3] > 20]
+        self.assertGreater(int(half[:, 0].min()), 150)
+
+    def test_enlarging_draws_no_fringe(self):
+        """[COLOUR-003] Enlarged with no pass of the model, by Lanczos (an upscale model is given the same picture):
+        no dark or light line of the hidden colour."""
+        self.begin()
+        works = self.works
+        made = {}
+        for under in (0, 255):
+            kept = works.library.add(cut_out((under,) * 3), {"prompt": "p", "seed": 3}, "%032x" % (50 + under))
+            works.library.mark(kept["id"], {"picked": True})
+            self.assertEqual(works.answer_finish({"ids": [kept["id"]], "how": {"enlarge_only": True, "scale": 2.0, "upscaler": "Lanczos"}})[0], 200)
+            end = time.monotonic() + 30
+            while works.queue.busy() and time.monotonic() < end:
+                time.sleep(0.02)
+            job = works.answer_jobs()[1]["jobs"][-1]
+            self.assertEqual(job["state"], "done", job["error"])
+            final = [one for one in works.library.tray() if one["id"] == kept["id"]][0]["final"]
+            with Image.open(works.library.path(final)) as image:
+                self.assertEqual((image.mode, image.size), ("RGBA", (400, 320)))
+                made[under] = image.copy()
+        self.assertLessEqual(apart(on_grey(made[0]), on_grey(made[255])).max(), 1)
+        plain = colourful()
+        self.assertIs(brought.filled(plain, Image.new("L", plain.size, 255)), plain)
 
 
 if __name__ == "__main__":

@@ -2302,6 +2302,9 @@ class Works(object):
             if (poses or guides) and not given.get("_references") and not given.get("_controls"):
                 how["pose"] = False  # their cards are gone: the record does not say it was kept
         if how.get("enlarge_only"):
+            alpha = self.library.alpha(source)
+            if alpha is not None:
+                image = brought.filled(image, alpha)
             out, infotext = self.host.enlarge(image, how["scale"], how.get("upscaler") or ""), ""
         else:
             if how.get("tiles"):

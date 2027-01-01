@@ -226,6 +226,8 @@ fn straightened_window(picture: &Pixels, angle: f64, window: (u32, u32, u32, u32
             let (x0, y0) = (x.floor(), y.floor());
             let (kx, ky) = (cubic(x - x0), cubic(y - y0));
             let mut sums = [0f64; 4];
+            // The same by how much each is seen: a clear pixel's colour is not mixed into the edge.
+            let (mut seen, mut clear) = ([0f64; 3], false);
             for (j, wy) in ky.iter().enumerate() {
                 let sy = (y0 as i64 - 1 + j as i64).clamp(0, h - 1) as usize;
                 for (i, wx) in kx.iter().enumerate() {
@@ -234,6 +236,24 @@ fn straightened_window(picture: &Pixels, angle: f64, window: (u32, u32, u32, u32
                     for k in 0..c {
                         sums[k] += wx * wy * picture.data[at + k] as f64;
                     }
+                    if c == 4 && picture.data[at + 3] < 255 {
+                        clear = true;
+                    }
+                }
+            }
+            if clear && sums[3] >= 0.5 {
+                for (j, wy) in ky.iter().enumerate() {
+                    let sy = (y0 as i64 - 1 + j as i64).clamp(0, h - 1) as usize;
+                    for (i, wx) in kx.iter().enumerate() {
+                        let sx = (x0 as i64 - 1 + i as i64).clamp(0, w - 1) as usize;
+                        let at = (sy * w as usize + sx) * c;
+                        for k in 0..3 {
+                            seen[k] += wx * wy * picture.data[at + k] as f64 * picture.data[at + 3] as f64;
+                        }
+                    }
+                }
+                for k in 0..3 {
+                    sums[k] = seen[k] / sums[3];
                 }
             }
             for k in 0..c {
