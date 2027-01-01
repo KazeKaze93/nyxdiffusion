@@ -177,14 +177,14 @@ FAMILIES = {
     # Wan 2.2 S2V (14B): a picture moved by a voice, its lips, face and body, the film as long as
     # the voice; its own audio encoder in the file, a wav2vec2 one beside it. As ComfyUI's
     # template "video_wan2_2_14B_s2v": pieces of 77 frames, each going on from the film so far,
-    # uni_pc/simple, 20 steps, CFG 6, shift 8, 16 frames a second; with lightx2v's Wan 2.2 t2v
-    # LoRA (high noise) 4 steps at CFG 1.
+    # uni_pc/simple, 20 steps, 16 frames a second; CFG 4.5 and shift 3 are its authors' (wan_s2v_14B.py),
+    # the template has 6 and 8. With lightx2v's Wan 2.2 t2v LoRA (high noise) 4 steps at CFG 1 and the template's shift.
     "wan_s2v": {"graph": "wan_s2v", "tell": [("patch_embedding.weight", "head.modulation", "casual_audio_encoder.encoder.final_linear.weight")],
                 "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
                 "sound_driven": True, "audio_encoder": ("wav2vec2_large", "large_english"),
-                "fast": ("lightx2v", "t2v", "high_noise"), "fast_sampling": {"cfg": 1.0},
+                "fast": ("lightx2v", "t2v", "high_noise"), "fast_sampling": {"cfg": 1.0, "shift": 8.0},
                 "fps": 16, "talk_fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": False,
-                "sampler": "uni_pc", "scheduler": "simple", "cfg": 6.0, "shift": 8.0, "negative": WAN_NEGATIVE,
+                "sampler": "uni_pc", "scheduler": "simple", "cfg": 4.5, "shift": 3.0, "negative": WAN_NEGATIVE,
                 "defaults": {"steps": 20, "fast_steps": 4, "seconds": 5.0, "width": 640, "height": 640}},
     # Wan 2.2 14B: two files, the high noise one for the first half of the steps and the low noise
     # one for the rest. As ComfyUI's templates video_wan2_2_14B_t2v, _i2v and _flf2v: euler/simple,

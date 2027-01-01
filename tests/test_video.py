@@ -361,8 +361,9 @@ class FamiliesTest(unittest.TestCase):
         self.assertEqual((family["voiceNeeded"], family["talkFps"]), (False, 25))
         self.assertEqual(video.options({"a": "minimax_h3"}, {})["families"]["minimax_h3"]["talkFps"], 24)
         self.assertEqual(video.FAMILIES["wan_s2v"]["fast"], ("lightx2v", "t2v", "high_noise"))
-        self.assertEqual(video.FAMILIES["wan_s2v"]["fast_sampling"], {"cfg": 1.0})
-        self.assertEqual((video.FAMILIES["wan_s2v"]["cfg"], video.FAMILIES["wan_s2v"]["shift"]), (6.0, 8.0))
+        self.assertEqual(video.FAMILIES["wan_s2v"]["fast_sampling"], {"cfg": 1.0, "shift": 8.0})
+        # Those of its authors (wan_s2v_14B.py); the template's are 6 and 8, kept for the fast LoRA alone.
+        self.assertEqual((video.FAMILIES["wan_s2v"]["cfg"], video.FAMILIES["wan_s2v"]["shift"]), (4.5, 3.0))
 
     def test_a_film_moved_as_another_takes_its_rate_and_length(self):
         made = video.clean({"prompt": "x", "motion_from": "dance", "first": "a", "seconds": 5}, "wan_animate2")
@@ -1855,6 +1856,7 @@ class ComfyTalkTest(unittest.TestCase):
         self.assertEqual((float(mode["mask_1"][0, 0, 0]), float(mode["mask_2"][0, 0, 0])), (1.0, 0.0))
 
     def test_wan_s2v_piece_after_piece(self):
+        """[VIDEO-213] With the guidance and the shift of its authors; with the fast LoRA as the template has it."""
         import types
 
         import torch
@@ -1920,13 +1922,13 @@ class ComfyTalkTest(unittest.TestCase):
         self.host._sound_video(dict(asked, frames=17), face, "one.flac", "out.mp4")
         self.assertEqual((self.seen["made"][-1][0], tuple(self.seen["made"][-1][2]["waveform"].shape)), (17, (1, 1, 17000)))
         self.seen["cfg"][:] = self.seen["cfg"][:2]
-        self.assertEqual((self.seen["shift"], self.seen["cfg"]), ([8.0, 8.0], [6.0, 6.0]))
+        self.assertEqual((self.seen["shift"], self.seen["cfg"]), ([3.0, 3.0], [4.5, 4.5]))
         # One piece is enough for 78 frames; fast: lightx2v's Wan 2.2 t2v LoRA at CFG 1.
         calls[:] = []
         self.host._sound_video(dict(asked, frames=78, fast=True, steps=4), face, "one.flac", "out.mp4")
         self.assertEqual([call[0] for call in calls], ["first"])
         self.assertEqual(self.seen["loras"], ["wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors"])
-        self.assertEqual(self.seen["cfg"][-1], 1.0)
+        self.assertEqual((self.seen["cfg"][-1], self.seen["shift"][-1]), (1.0, 8.0))
         # A voice at a rate AAC takes keeps it.
         self.host._sound_video(dict(asked, frames=78), face, "two.flac", "out.mp4")
         self.assertEqual(self.seen["made"][-1][2]["sample_rate"], 8000)
