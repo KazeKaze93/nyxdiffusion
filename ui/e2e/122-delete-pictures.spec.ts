@@ -125,7 +125,7 @@ test('[LIB-033] in the large view the next picture is shown after it, and Undo s
   await button(page, second).click()
   const shown = (id: string) => expect(page.locator(`img[src*="${id}/full"]`).first()).toBeVisible()
   const total = (await found(request)).total as number
-  const most = Math.min(total, await page.locator('[data-found]').count())
+  const most = Math.min(total, Number(await page.locator('[data-pictures]').getAttribute('data-pictures')))
   await expect(page.getByText(`2 / ${most}`, { exact: true })).toBeVisible()
   await page.keyboard.press('Delete')
   await shown(third)

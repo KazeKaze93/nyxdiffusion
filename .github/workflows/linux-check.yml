@@ -1,18 +1,18 @@
-# The tests on Linux, which the project's own machine does not run: Rust, Python and, by hand or on
-# a branch with `page` in its name, the page's. Started by hand or by a branch ci/**; no gate of a
-# release. Nothing here starts from a pull request, and it has no secret.
+# The tests on Linux, which the project's own machine does not run: Rust, Python and the page's.
+# release.yml runs them on the commit of a release, which is not signed without them, and of a
+# rehearsal; by hand they run alone. Nothing here starts from a pull request, and it has no secret.
 name: linux-check
 
 on:
-  push:
-    branches: ['ci/**']
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: linux-check-${{ github.ref }}
+  # The name is that of the workflow which runs it: one started by hand does not stop a release's.
+  group: linux-check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -89,7 +89,6 @@ jobs:
         run: '"$RUNNER_TEMP/venv/bin/python" scripts/run_tests.py --workers 4 --most-skipped 60'
 
   page:
-    if: github.event_name == 'workflow_dispatch' || contains(github.ref, 'page')
     strategy:
       fail-fast: false
       matrix:

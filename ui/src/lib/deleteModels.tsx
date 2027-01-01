@@ -56,6 +56,7 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
   /** The list as it is when their turn comes, not as it was at the first press. */
   const now = useRef(list)
   useEffect(() => { now.current = list }, [list])
+  /** The one that takes the keys once the list is there anew. */
   const focus = useRef('')
   /** It was begun from a tile: a question in between has the keys by the time it is answered. */
   const fromTile = useRef(false)
@@ -151,5 +152,5 @@ export function useDeleteModels(kind: ModelKind, list: ModelEntry[], onGone: (fi
       ) : null}
     </Ask>
   )
-  return { dialog, busy, remove: (entries: ModelEntry[]) => void go(entries) }
+  return { dialog, busy, next: focus, remove: (entries: ModelEntry[]) => void go(entries) }
 }

@@ -254,14 +254,14 @@ export function InstructStation() {
                 </div>
               </Field>
               <Field label={t('Also')}>
-                <WordsField className={TEXTAREA} aria-label={t('Also')} rows={2} value={more} spellCheck={false} placeholder={t('For example: without the hat')} onChange={setMore} />
+                <WordsField model={null} className={TEXTAREA} aria-label={t('Also')} rows={2} value={more} spellCheck={false} placeholder={t('For example: without the hat')} onChange={setMore} />
               </Field>
               {posing && <PoseShelf skeleton size={frame} onClose={() => setPosing(false)} onMade={(id) => { setReadyPose(id); setPose(null) }} />}
             </>
         ) : (
           <div ref={field} className="flex flex-col gap-1.5">
             <Field label={t('What to change')} hint={t('Say it as you would to a person: what should be different, not the whole picture')}>
-              <WordsField className={TEXTAREA}
+              <WordsField model={null} className={TEXTAREA}
                 aria-label={t('What to change')}
                 rows={4}
                 value={words}

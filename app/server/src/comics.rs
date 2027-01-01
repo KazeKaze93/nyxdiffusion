@@ -7,7 +7,7 @@
 //! all its files, and what moved is answered for whoever points at pages by number.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
+use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 
 use md5::Digest;
@@ -47,7 +47,7 @@ const MM: f64 = 25.4;
 
 /// What went wrong, in the page's words, with the status it is answered with.
 pub type Refused = (u16, &'static str);
-const NOT_WRITTEN: Refused = (500, "The pages could not be written.");
+pub const NOT_WRITTEN: Refused = (500, "The pages could not be written.");
 const NOT_READ: Refused = (500, "A page's picture could not be read. Save that page again.");
 const NO_PAGE: Refused = (404, "That page is not in the comic.");
 const CHANGED: Refused = (409, "The comic has changed meanwhile. Try again.");
@@ -339,7 +339,7 @@ impl Comic {
     }
 
     /// The pages one under another, cut into slices for reading by scrolling (slices.rs).
-    pub fn slices(&self, asked: &crate::slices::Slices) -> Result<crate::slices::Made, Refused> {
+    pub fn slices(&self, asked: &crate::slices::Slices, out: impl Write + Seek) -> Result<crate::slices::Made, Refused> {
         let numbers = self.numbers();
         if numbers.is_empty() {
             return Err((404, "The comic has no pages yet."));
@@ -348,7 +348,7 @@ impl Comic {
             let opened = std::fs::read(self.picture(number)).ok().and_then(|data| pictures::open(&data));
             opened.map(|opened| opened.rgb).ok_or("A page's picture could not be read. Save that page again.")
         });
-        crate::slices::made(pages, asked).map_err(|why| (500, why))
+        crate::slices::made(pages, asked, out).map_err(|why| (500, why))
     }
 
     /// The pages, by their place in the strip, saved without letters that no font has.
@@ -398,17 +398,17 @@ impl Comic {
         Ok(Printed { pdf, small })
     }
 
-    /// The whole comic as one file: "pdf", or its PNG pages in a "cbz" or a "zip".
-    pub fn export(&self, format: &str) -> Result<Vec<u8>, Refused> {
+    /// The whole comic written into `out`: "pdf", or its PNG pages in a "cbz" or a "zip", one after another.
+    pub fn export(&self, format: &str, mut out: impl Write + Seek) -> Result<(), Refused> {
         let files: Vec<PathBuf> = self.numbers().into_iter().map(|number| self.picture(number)).collect();
         if files.is_empty() {
             return Err((404, "The comic has no pages yet."));
         }
         let read = |file: &PathBuf| std::fs::read(file).map_err(|_| NOT_READ);
         match format {
-            "pdf" => pdf(files.iter().map(read), None),
+            "pdf" => out.write_all(&pdf(files.iter().map(read), None)?).map_err(|_| NOT_WRITTEN),
             "cbz" | "zip" => {
-                let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+                let mut writer = zip::ZipWriter::new(out);
                 // A PNG does not get smaller packed again.
                 let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
                 for (at, file) in files.iter().enumerate() {
@@ -416,7 +416,7 @@ impl Comic {
                     writer.start_file(format!("page_{:03}.png", at + 1), options).map_err(|_| NOT_WRITTEN)?;
                     writer.write_all(&data).map_err(|_| NOT_WRITTEN)?;
                 }
-                writer.finish().map(|made| made.into_inner()).map_err(|_| NOT_WRITTEN)
+                writer.finish().and_then(|mut out| Ok(out.flush()?)).map_err(|_| NOT_WRITTEN)
             }
             _ => Err((400, "Export the comic as pdf, cbz or zip.")),
         }
@@ -1251,18 +1251,23 @@ mod tests {
         assert!(!first.blank());
     }
 
+    fn written(comic: &Comic, format: &str) -> Result<Vec<u8>, Refused> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        comic.export(format, &mut out).map(|()| out.into_inner())
+    }
+
     #[test]
     fn a_comic_is_written_out_in_its_order() {
         let (_kept, comic) = comic("export", &[1, 3]);
-        assert_eq!(comic.export("cbz").map(|_| ()), Ok(()));
-        assert_eq!(comic.export("pdf").unwrap_err().0, 500); // no pictures in these files
+        assert_eq!(written(&comic, "cbz").map(|_| ()), Ok(()));
+        assert_eq!(written(&comic, "pdf").unwrap_err().0, 500); // no pictures in these files
         for (number, size) in [(1, (30, 40)), (3, (50, 20))] {
             let picture = pictures::Pixels::new(size.0, size.1, 3, vec![200; (size.0 * size.1 * 3) as usize]);
             std::fs::write(comic.picture(number), pictures::png(&picture, &[])).unwrap();
         }
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(comic.export("zip").unwrap())).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(written(&comic, "zip").unwrap())).unwrap();
         assert_eq!((0..archive.len()).map(|at| archive.by_index(at).unwrap().name().unwrap().to_string()).collect::<Vec<_>>(), ["page_001.png", "page_002.png"]);
-        let made = comic.export("pdf").unwrap();
+        let made = written(&comic, "pdf").unwrap();
         let text = String::from_utf8_lossy(&made);
         assert!(text.contains("/Count 2 /Kids [3 0 R 6 0 R]") && text.contains("/MediaBox [0 0 14.40 19.20]") && text.contains("/MediaBox [0 0 24.00 9.60]"));
         // Every place in the table is where its object starts.
@@ -1273,10 +1278,10 @@ mod tests {
             assert!(made[place..].starts_with(format!("{} 0 obj", at + 1).as_bytes()), "{row}");
         }
         assert!(!text.contains("TrimBox") && !text.contains("ICCBased") && !text.contains("/Info"));
-        assert_eq!(comic.export("exe").unwrap_err().0, 400);
+        assert_eq!(written(&comic, "exe").unwrap_err().0, 400);
         assert!(comic.thumb(3).is_some() && comic.thumb(2).is_none());
         std::fs::remove_file(comic.picture(1)).unwrap();
-        assert_eq!(comic.export("zip").unwrap_err().0, 500);
+        assert_eq!(written(&comic, "zip").unwrap_err().0, 500);
     }
 
     #[test]

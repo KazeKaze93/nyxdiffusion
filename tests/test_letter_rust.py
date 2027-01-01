@@ -150,6 +150,13 @@ class Both(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, lowered(error.headers), error.read()
 
+    def left_nothing(self, folder):
+        """What an answer was written into is gone, a moment after the answer at the latest."""
+        end = time.monotonic() + 10
+        while os.listdir(folder) and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertEqual(os.listdir(folder), [])
+
     def get(self, path):
         status, _headers, body = self.raw("GET", path)
         return status, json.loads(body.decode("utf-8"))
@@ -903,6 +910,19 @@ class LetterTest(Both):
             self.assertEqual(self.raw("GET", "/letter/comic/" + path)[0], status, path)
         status, headers, body = self.raw("GET", "/letter/comic/export?project=Book&as=pdf")
         self.assertEqual((status, headers["content-type"], body[:5]), (200, "application/pdf", b"%PDF-"))
+        # The pages themselves, one after another, and nothing of it kept in the program's folder.
+        kept_here = os.path.join(self.server_folder, "tmp", "exports")
+        status, headers, body = self.raw("GET", "/letter/comic/export?project=Book&as=cbz")
+        self.assertEqual((status, headers["content-type"], headers["content-disposition"]), (200, "application/vnd.comicbook+zip", 'attachment; filename="comic.cbz"'))
+        self.assertEqual(int(headers["content-length"]), len(body))
+        pages = os.path.join(self.server_folder, "letter", "comic-pages", "Book")
+        with zipfile.ZipFile(io.BytesIO(body)) as packed:
+            self.assertIsNone(packed.testzip())
+            self.assertEqual(packed.namelist(), ["page_%03d.png" % at for at in (1, 2, 3, 4)])
+            for at, name in enumerate(packed.namelist(), 1):
+                with io.open(os.path.join(pages, "page_%02d.png" % at), "rb") as page:
+                    self.assertEqual(packed.read(name), page.read(), name)
+        self.left_nothing(kept_here)
         # For a printer: only pages with a print size, all with one, and the small pictures named.
         ask = "/letter/comic/export?project=Book&as=print"
         status, _headers, body = self.raw("GET", ask)
@@ -935,6 +955,22 @@ class LetterTest(Both):
             self.assertEqual(sum(Image.open(io.BytesIO(packed.read(name))).size[1] for name in packed.namelist()), plain + 50 * 3)
         for wrong in ("width=319", "width=x", "height=9000", "space=-1", "colour=red", "format=gif"):
             self.assertEqual(self.raw("GET", "/letter/comic/export?project=Book&as=slices&" + wrong)[0], 400, wrong)
+        self.left_nothing(kept_here)
+        # [LETTER-069] A page that is not there stops it after the first ones were written: nothing of them stays.
+        os.rename(os.path.join(pages, "page_03.png"), os.path.join(pages, "aside.png"))
+        os.mkdir(os.path.join(pages, "page_03.png"))
+        for what in ("zip", "cbz", "slices"):
+            self.assertEqual(self.raw("GET", "/letter/comic/export?project=Book&as=" + what)[0], 500, what)
+            self.left_nothing(kept_here)
+        os.rmdir(os.path.join(pages, "page_03.png"))
+        os.rename(os.path.join(pages, "aside.png"), os.path.join(pages, "page_03.png"))
+        # A large one broken off by who asked for it.
+        with io.open(os.path.join(pages, "page_02.png"), "ab") as handle:
+            handle.write(os.urandom(60 * 1024 * 1024))
+        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/letter/comic/export?project=Book&as=zip" % self.port) as answer:
+            self.assertEqual(len(answer.read(1000)), 1000)
+            self.assertEqual(len(os.listdir(kept_here)), 1)
+        self.left_nothing(kept_here)
         # A picture for a panel, by its id.
         status, found = self.get("/letter/page/picture?id=" + kept[("Other", 1)])
         self.assertEqual((status, os.path.isfile(found["path"])), (200, True))

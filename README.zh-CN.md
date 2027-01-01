@@ -156,7 +156,7 @@ Linux（x64）版在[发布页面](https://github.com/KazeKaze93/nyxdiffusion/re
 
 - 支持 A1111 语法：权重（SD 1.5、SD 2、SDXL、Anima、FLUX.1 和 Chroma；其他系列的文本编码器不读取权重，`(词:1.3)` 按 `词` 处理，表单和图片信息都会说明）、`[a:b:when]`、`[a|b]`、`BREAK`；在 SD 1.5、SDXL、Anima 和 Z-Image 上还支持负权重 `(hat:-1)`（NegPiP）。步数按 A1111 的方式计算：高清修复接着第一遍的步数继续（`[a:b:1.5]` 在其中途切换）；Heun、DPM2、DPM++ SDE 和 DPM++ 2S a 每步调用模型两次，因此 `[a:b:10]` 在第五步切换。
 - 在 SD 1.5 和 SDXL 上还支持 `a cat AND a dog:0.5`（每一部分按自己的权重影响画面），以及只写文件名的嵌入。其他模型把 `AND` 当作普通单词，也不接受 `BREAK`。提示词中未能使用的部分会在图片生成后说明，并显示在查看器中。
-- **自动补全**：每个提示词输入框都会提供所选 LoRA 的触发词、booru 标签和样式。上下键移动，Enter 或 Tab 插入；用句子写的提示词中按 `Ctrl+Space` 呼出。标签列表在 `设置` › `标签提示`。
+- **自动补全**：每个提示词输入框都会提供所选 LoRA 的触发词、booru 标签和样式。上下键移动，Enter 或 Tab 插入；用句子写的提示词中按 `Ctrl+Space` 呼出。使用 Anima 模型时，画师会以 `@名字` 的形式插入，这是 Anima 识别画师的写法；输入 `@` 加开头几个字母即可查找画师，未加 @ 的画师会在提示词下方列出。标签列表在 `设置` › `标签提示`。
 - **随机样式**：`{sg:lighting}` 为每张图抽取该分类的一个样式，`{sgd:lighting}` 随机抽取，但在全部样式都出现过之前不会重复。
 - **变体和通配符**，写法同 Dynamic Prompts：`{red|blue|green}`、`{2$$hat|scarf|gloves}`、`{0.2::rare|common}`，`__places__` 取 `wildcards/places.txt` 中的一行。
 - `扩写` 用 TIPO 模型扩写短提示词，需要磁盘上有该模型（模型文件夹旁 `TIPO` 文件夹中的 `config.json`、`model.safetensors`、`tokenizer.model`、`added_tokens.json`）。它在处理器上运行。TIPO-100M 为 Apache-2.0，其余为 Kohaku License。
@@ -411,7 +411,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
   - `包含更多手周围的画面`：模型能看到更多画面，手的大小和颜色更容易保持。很小的手可能会损失细节。
   - `去掉：…`：提示词为空时，不使用描述整张图的标签（`1girl`、`solo`、`cowboy shot`），因为它们常常会在手的位置画出一个小人。你自己写的词和用句子写的提示词不会被删减。
   - 困难的姿势（侧面的手、弯曲的手指）仍会画错，需要多生成几个变体。偶尔手的颜色会不同。Anima 模型大多会保留原来的手指数量：请在 `人体结构` 中叠放一只 3D 手。
-- `与周围相融` 让新内容贴合周围：SDXL 用局部重绘 ControlNet（union ProMax），Anima、FLUX.1 dev、Chroma、FLUX.2 klein、FLUX.3 klein、Krea 2、MOSS-Image、Qwen-Image 和 Ideogram 4 用额外的步数，耗时为两到四倍。只在有效时提供。`羽化` 柔化边缘。
+- `与周围相融` 让新内容贴合周围：SDXL 用局部重绘 ControlNet（union ProMax），Anima、FLUX.1 dev、Chroma、FLUX.2 klein、FLUX.3 klein、Krea 2、MOSS-Image、Qwen-Image 和 Ideogram 4 用额外的步数，耗时为两到四倍。只在有效时提供。在 Anima 上涂抹手部时会自动开启，`人体结构` 里也有。`羽化` 柔化边缘。
 
 **大图查看中还有：** 去背景保存（`background_removal` 中的 BiRefNet 文件）和样机：海报、画框、手机、书、马克杯。
 

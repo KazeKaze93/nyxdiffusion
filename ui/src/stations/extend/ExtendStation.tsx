@@ -397,6 +397,7 @@ export function ExtendStation() {
             {(id) => (
               <WordsField
                 id={id}
+                model={String(picture?.params.model ?? '')}
                 rows={3}
                 className={AREA}
                 value={prompt}

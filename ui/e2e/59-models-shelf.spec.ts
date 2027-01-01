@@ -158,12 +158,16 @@ test('tiles fill the width; previews open large; without any preview, rows with 
   const reach = () =>
     page.evaluate(`(() => {
       const tiles = [...document.querySelectorAll('[data-model-file^="copies/"]')]
-      const grid = tiles[0].parentElement.getBoundingClientRect()
+      const grid = tiles[0].closest('[data-near]').parentElement.getBoundingClientRect()
       return Math.round(grid.right - Math.max(...tiles.map((one) => one.getBoundingClientRect().right)))
     })()`)
   expect(await reach()).toBeLessThanOrEqual(1)
   // Chosen low in the list, the tile stays in sight though the details take their width.
-  await tile(page, 'copy_39').scrollIntoViewIfNeeded()
+  // Only those near the view are in the page: gone to by steps.
+  await expect(async () => {
+    await page.locator('main .overflow-y-auto').filter({ has: page.locator('[data-model-file]') }).last().evaluate((box) => (box.scrollTop += box.clientHeight / 2))
+    await tile(page, 'copy_39').scrollIntoViewIfNeeded({ timeout: 200 })
+  }).toPass({ timeout: 20_000, intervals: [50] })
   await tile(page, 'copy_39').click()
   await expect(detail(page)).toBeVisible()
   await expect(tile(page, 'copy_39')).toBeInViewport()

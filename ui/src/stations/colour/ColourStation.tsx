@@ -268,7 +268,7 @@ function Colouring({ picture }: { picture: Picture }) {
             </Field>
             {like === picture.id && <p className="text-xs text-destructive">{t('Pick another picture: this is the one being coloured.')}</p>}
             <Field label={t('Colours in words')} hint={t('Optional: colours the model gets wrong, such as hair under coloured light')}>
-              <WordsField className={TEXTAREA} aria-label={t('Colours in words')} rows={2} value={extra} spellCheck={false} placeholder={t('optional: silver hair, blue eyes')} onChange={setExtra} />
+              <WordsField model={null} className={TEXTAREA} aria-label={t('Colours in words')} rows={2} value={extra} spellCheck={false} placeholder={t('optional: silver hair, blue eyes')} onChange={setExtra} />
             </Field>
             {shown && (
               <>

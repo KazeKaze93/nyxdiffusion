@@ -302,6 +302,74 @@ class RepairCheckpointTest(unittest.TestCase):
         self.assertEqual(words(loras=False), ("a hand", "", ""))
         self.assertEqual(words(checkpoint="fake-b"), ("a hand", "", ""))
 
+    def test_a_hand_on_anima_is_made_to_fit_in_anatomy(self):
+        """[FIX-102] Anima painted a background of its own behind a hand, which ended in an edge: the turns of `Fit what
+        is around` were not there in Anatomy."""
+        import numpy as np
+
+        from nyxdiffusion import around, comfy
+        from nyxdiffusion.tools.anatomy import web as anatomy
+
+        seen = []
+
+        class Engine(comfy.ComfyHost):
+            kind = "anima"
+
+            def __init__(self):
+                pass
+
+            def family(self, name):
+                return self.kind
+
+            def _checkpoint_for(self, name):
+                return name or "a"
+
+            def _settings(self, *given):
+                return {"steps": 4}
+
+            def _check_sampling(self, *given):
+                pass
+
+            def _for_pass(self, params):
+                pass
+
+            def _turbo_sheet_for(self, *given):
+                return None
+
+            def _run(self, work):
+                return work()
+
+            def _masked(self, image, *given, **more):
+                seen.append((more["turns"], given[5].get("sampling")))
+                return image
+
+        engine = Engine()
+        session = anatomy.Session(Image.fromarray(np.full((512, 512, 3), 120, np.uint8)))
+        with anatomy._lock:
+            anatomy._sessions[session.id] = session
+        self.addCleanup(anatomy._sessions.pop, session.id, None)
+        cache = sorted(comfy.sampling.CACHES)[0]
+        given = anatomy.clean_model
+
+        def run(kind, **model):
+            engine.kind = kind
+            tool = engine.anatomy()
+            own = tool.inpaint
+            tool.inpaint = lambda *all, **more: own(*(all[:6] + (dict(all[6], params={"sampling": {cache: {}, "other": {}}}),)), **more)
+            status, answer = anatomy.answer_run({"session": session.id, "job": {"mask": [{"points": [[200, 200], [300, 200]], "width": 90}], "paint": "mend"},
+                                                 "model": dict({"prompt": "a hand", "count": 1}, **model)}, tool)
+            self.assertEqual(status, 200, answer)
+            end = time.time() + 20
+            while not session.run.done and time.time() < end:
+                time.sleep(0.02)
+            self.assertIsNone(session.run.error)
+            return seen[-1]
+        self.assertEqual(run("anima", fit=True), (around.TURNS["anima"], {"other": {}}))
+        # Not asked for, or another family: as before, with all that was asked of the sampling.
+        for kind, model in (("anima", {}), ("anima", {"fit": "yes"}), ("krea2", {"fit": True}), (None, {"fit": True})):
+            self.assertEqual(run(kind, **model), (0, {cache: {}, "other": {}}), (kind, model))
+        self.assertNotIn("fit", given({"fit": True}))
+
     def test_the_loras_go_once_on_a_drawn_hand_over_a_painted_place(self):
         """[FIX-073] A 3D hand laid over a painted place: the LoRAs of the picture stood twice in the words, at twice
         their weight, and stand-in words of a background came in with them."""

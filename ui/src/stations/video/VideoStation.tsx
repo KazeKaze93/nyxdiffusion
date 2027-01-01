@@ -1147,7 +1147,7 @@ export function VideoStation() {
     <div className="relative flex min-h-0 min-w-0 flex-1">
       <aside aria-label={t('Video to make')} className="scroll-thin flex w-80 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3">
         <Field label={t('Prompt')} hint={t('The scene, what moves and how, and the camera.')}>
-          <WordsField className={TEXTAREA}
+          <WordsField model={null} className={TEXTAREA}
             aria-label={t('Prompt')}
             value={form.prompt}
             onChange={(text) => setForm({ prompt: text })}

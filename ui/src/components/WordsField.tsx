@@ -3,13 +3,13 @@ import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type T
 import { api } from '@/api'
 import { LitWords } from '@/components/LitWords'
 import { LoraPlaceContext } from '@/lib/loraPlace'
-import { triggersOf } from '@/lib/loras'
+import { isAnima, triggersOf } from '@/lib/loras'
 import { packName } from '@/lib/packName'
 import type { Side } from '@/lib/pieces'
-import { matching, pieceAt, putIn, spliced, tagSettings, takeOut, type ListedTag, type Suggestion } from '@/lib/suggest'
+import { artistsOf, bareArtists, matching, pieceAt, putIn, spliced, tagSettings, takeOut, type ListedTag, type Suggestion } from '@/lib/suggest'
 import { cn } from '@/lib/utils'
 import { isSentences } from '@/lib/words'
-import { useStore } from '@/store'
+import { modelOf, useStore } from '@/store'
 import { t } from '@/lib/i18n'
 
 /** The tag list, asked for once per page, the first time a words field is typed in. */
@@ -30,6 +30,31 @@ export const forgetTagList = () => {
   listed = null
 }
 
+/** The artists of the list, counted out once for each list. */
+let known: { tags: ListedTag[]; artists: Set<string> } | null = null
+const artistList = async () => {
+  const tags = await tagList()
+  if (known?.tags !== tags) known = { tags, artists: artistsOf(tags) }
+  return known.artists
+}
+/** So long after the last letter the words are looked through for artists without their @. */
+const REST_MS = 500
+
+/** Anima reads an artist as `@name`: those the words name without it are said, never written over. */
+function ArtistsNote({ text }: { text: string }) {
+  const [bare, setBare] = useState<string[]>([])
+  useEffect(() => {
+    let gone = false
+    const look = window.setTimeout(() => void (text.trim() ? artistList() : Promise.resolve(new Set<string>())).then((artists) => gone || setBare(bareArtists(text, artists))), REST_MS)
+    return () => {
+      gone = true
+      window.clearTimeout(look)
+    }
+  }, [text])
+  if (!bare.length) return null
+  return <p data-bare-artists className="mt-1 break-words text-xs leading-snug text-muted-foreground">{t('Anima follows an artist only with @ before the name, such as @{0}. Without it here: {1}.', bare[0], bare.join(', '))}</p>
+}
+
 const CARDS = 3
 /** Styles that go above other suggestions are waited for this long, so that the list does not move under the pointer. */
 const WAIT_MS = 400
@@ -41,6 +66,8 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChan
   cards?: boolean
   /** Which of the request's texts this is: the words of a chip are marked in it, and Ctrl+Z takes the chips back with the text. */
   side?: Side
+  /** The model these words go to, where it is not the one of Generate; null for one that is no picture model of ours. */
+  model?: string | null
   /** The textarea itself, for a caller that keeps it. */
   areaRef?: (element: HTMLTextAreaElement | null) => void
 }
@@ -61,9 +88,10 @@ function stepWords(again: boolean, side: Side, box: HTMLTextAreaElement) {
  * folder's lists, the trigger words of the LoRAs chosen, and (with `cards`) card names. Up and
  * Down move, Enter or Tab take one, Escape closes. Words written as sentences are left alone
  * unless Ctrl+Space asks for tags. */
-export function WordsField({ value, onChange, cards = false, side, areaRef, className, onKeyDown, onBlur, ...rest }: Props) {
+export function WordsField({ value, onChange, cards = false, side, model, areaRef, className, onKeyDown, onBlur, ...rest }: Props) {
   const area = useRef<HTMLTextAreaElement>(null)
   const place = useContext(LoraPlaceContext)
+  const anima = useStore((state) => model !== null && isAnima(state.options, model || modelOf(state)))
   const [shown, setShown] = useState<Suggestion[]>([])
   const [at, setAt] = useState(0)
   const asked = useRef(0)
@@ -93,7 +121,7 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
           triggers.push({ text: word, note: `${chip.name}`, kind: 'trigger' })
       }
     }
-    const tags = matching(await tagList(), piece.typed, asSet)
+    const tags = matching(await tagList(), piece.typed, asSet, anima)
     if (ask !== asked.current) return
     const inOrder = (styles: Suggestion[]) => asSet.order.flatMap((kind) => (kind === 'trigger' ? triggers.slice(0, 3) : kind === 'tag' ? tags : styles))
     const here = inOrder([])
@@ -169,6 +197,7 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
   }, [at])
 
   return (
+    <>
     <div className="relative">
       <textarea
         {...rest}
@@ -263,5 +292,7 @@ export function WordsField({ value, onChange, cards = false, side, areaRef, clas
         </ul>
       )}
     </div>
+    {anima && <ArtistsNote text={value} />}
+    </>
   )
 }

@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
 import { Field, Input, Section, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
-import { POSES, leftOut, paintPart, setHandRoom, setTagsBack, clearMarks, copyAgain, endSlide, isEmpty, levelsChanged, modelFor, resetLevels, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, setUnderComing, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
+import { POSES, leftOut, mendsHand, paintPart, setHandFit, setHandRoom, setTagsBack, clearMarks, copyAgain, endSlide, isEmpty, levelsChanged, modelFor, resetLevels, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, setUnderComing, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
@@ -357,6 +357,8 @@ function AnatomyLoras() {
 
 function RunSection() {
   const options = useStore((s) => s.options)
+  const picture = usePage((state) => state.tray.find((entry) => entry.id === state.fixing))
+  const drawsWith = useAnatomyCheckpoint(picture) || String(picture?.params.model ?? '')
   const model = useStore((s) => s.model)
   const prompts = useStore((s) => s.prompts)
   const draft = useStore((s) => s.draft)
@@ -367,6 +369,9 @@ function RunSection() {
   const erases = useStore(erasesOnly)
   const instead = useStore(standIn)
   const left = useLeftOut()
+  const hand = useStore(mendsHand)
+  const fit = useStore((s) => s.handFit)
+  const anima = usePage((state) => keepsHand(state.options, drawsWith))
   // The mask's own settings say it already.
   const told = useStore((s) => s.tool === 'mask' && !!s.under && !s.marks.bones.length && !s.marks.models.length && !s.marks.donors.length)
 
@@ -393,7 +398,7 @@ function RunSection() {
     <Section title={t('Model pass')} defaultOpen={started}>
       <AnatomyCheckpoint />
       <Field label={t('Prompt')} hint={t('What should be in the marked place, not in the whole picture')}>
-        <WordsField className={TEXTAREA} value={prompts.prompt} placeholder={t('e.g. {0}', t('an open hand, five fingers'))} onChange={(text) => setPrompts({ prompt: text })} rows={3} />
+        <WordsField model={drawsWith} className={TEXTAREA} value={prompts.prompt} placeholder={t('e.g. {0}', t('an open hand, five fingers'))} onChange={(text) => setPrompts({ prompt: text })} rows={3} />
       </Field>
       {started && !erases && !told && !prompts.prompt.trim() && !!instead && <StandIn words={instead} left={left} />}
       <AnatomyLoras />
@@ -401,7 +406,7 @@ function RunSection() {
         <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when an area is painted over')} onChange={(e) => setPrompts({ background: e.target.value })} />
       </Field>
       <Field label={t('Negative prompt')}>
-        <WordsField className={TEXTAREA} value={prompts.negative} onChange={(text) => setPrompts({ negative: text })} rows={2} />
+        <WordsField model={drawsWith} className={TEXTAREA} value={prompts.negative} onChange={(text) => setPrompts({ negative: text })} rows={2} />
       </Field>
       <div className="grid grid-cols-1 gap-3">
         <Field label={t('Seed')} hint={t('-1: a random one; the variants take the seeds after it.')}>
@@ -419,6 +424,7 @@ function RunSection() {
       {options?.canSoften && (
         <SwitchField label={t('Soft edges')} hint={t('Repaint each pixel as strongly as shown in Strength, using the engine\'s soft inpainting so the painted areas blend into the picture.')} checked={!!model.soft} onChange={(soft) => setModel({ soft })} />
       )}
+      {hand && anima && <SwitchField label={t('Fit what is around')} hint={t('A new thing takes the light and the lines around it. It takes two to four times as long.')} checked={fit} onChange={setHandFit} />}
 
       {draft && (
         <div className="rounded-md border px-2.5 py-2 text-xs text-muted-foreground">

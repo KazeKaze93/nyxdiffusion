@@ -300,3 +300,36 @@ test('[VIDEO-073] the card of a clip shows the frame at the end that is moved', 
   await expect(clip.locator('[data-shown]')).toHaveText(/^End/)
   await expect.poll(at).toBeGreaterThan(0.1)
 })
+
+test('[LIB-053] Hires fix and Enlarge only are told in the file as A1111 tells them, and read back as they were set', async ({ request }) => {
+  const { upscalers } = await (await request.get('/nyxdiffusion/options')).json()
+  const upscaler = (upscalers as string[]).at(-1)!
+  const short = upscaler.replace(/\.(safetensors|pth|pt|bin)$/, '')
+  const made = async (how: Record<string, unknown>) => {
+    await makeSheet(request, 'a harbour in the rain', 1, { width: 832, height: 1216 })
+    const picture = (await sheets(request))[0].pictures[0] as unknown as { id: string; params: { steps: number } }
+    const asked = { scale: 1.5, denoise: 0.35, upscaler, own: ['scale', 'denoise', 'upscaler'], detail: false, steps: {}, ...how }
+    expect((await request.post('/nyxdiffusion/finish', { data: { ids: [picture.id], how: asked } })).ok()).toBe(true)
+    await settled(request)
+    const { versions } = (await (await request.get(`/nyxdiffusion/picture/versions?id=${picture.id}`)).json()) as { versions: { id: string; width: number }[] }
+    const last = versions.at(-1)!
+    expect(last.width).toBe(1248)
+    const text = await pngText(request, last.id)
+    expect(text).toContain('Size: 832x1216')
+    const file = await (await request.get(`/nyxdiffusion/image/${last.id}/full`)).body()
+    const read = await (await request.post('/nyxdiffusion/picture/read?name=a.png', { data: file, headers: { 'Content-Type': 'application/octet-stream' } })).json()
+    expect(read.take).toMatchObject({ width: 832, height: 1216 })
+    return { text, read, steps: picture.params.steps, id: last.id }
+  }
+  const plain = await made({})
+  expect(plain.text).toContain(`Denoising strength: 0.35, Hires upscale: 1.5, Hires steps: ${Math.round(plain.steps * 0.35)}, Hires upscaler: ${short}`)
+  // As it was set, a share of the steps, not the number that came of it.
+  expect(plain.read.take_finish).toMatchObject({ scale: 1.5, denoise: 0.35, upscaler, hires_steps: 0 })
+  const twelve = await made({ hires_steps: 12 })
+  expect(twelve.text).toContain('Hires steps: 12')
+  expect(twelve.read.take_finish).toMatchObject({ hires_steps: 12 })
+  const larger = await made({ enlarge_only: true })
+  expect(larger.text).toContain(`Postprocess upscale by: 1.5, Postprocess upscaler: ${short}`)
+  expect(larger.text).not.toMatch(/Hires|Denoising/)
+  expect(larger.read.take_finish).toBeUndefined()
+})
