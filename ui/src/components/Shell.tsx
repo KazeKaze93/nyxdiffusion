@@ -22,6 +22,9 @@ import { detailerName, detailsOn, finishingSentence, plainWay } from '@/lib/lora
 import { pageable, PICTURE_DRAG } from '@/lib/pages'
 import { useRestored } from '@/lib/restored'
 import { RoomMessage, useRoom } from '@/components/RoomMessage'
+import { addedNames } from '@/lib/recipeParts'
+import { modelFile } from '@/lib/captions'
+import { againFrom, versionNames } from '@/lib/versions'
 import { cn } from '@/lib/utils'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { QuickFindButton } from '@/components/QuickFind'
@@ -37,7 +40,7 @@ import { AddonStationMenu, useStationRow } from '@/stations/addonstation/AddonSt
 import type { ToolId } from '@/lib/layout'
 import { fail, modelOf, toFinish, unfinished, useStore } from '@/store'
 import { useStore as useLetter } from '@/stations/letter/store'
-import type { DetailStep, Job, Picture } from '@/types'
+import type { DetailStep, Job, Picture, Version } from '@/types'
 import { menuOf } from '@/components/PictureMenu'
 import { t } from '@/lib/i18n'
 import { placeIn } from '@/lib/toolJob'
@@ -404,18 +407,20 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
   // `Keep the pose` only where the host can follow a pose at all.
   const posable = useStore((state) => !!state.options?.controls?.types.pose)
   const finish = useStore((state) => state.finish)
+  const models = useStore((state) => state.options?.models)
+  const loaded = useStore((state) => state.options?.model)
   const tray = useStore((state) => state.tray)
   const jobs = useStore((state) => state.jobs)
   const finishAsked = useStore((state) => state.finishAsked)
   // Opened for one picture from its menu, whatever was made of it already.
   const one = useStore((state) => (state.finishFor ? (state.tray.find((entry) => entry.id === state.finishFor) ?? state.find(state.finishFor)) : undefined))
   const again = !!one && !unfinished(one)
-  // The size it starts from is the picture's own unless a tool of Fix changed it on the way.
-  const [plainly, setPlainly] = useState('')
+  // Made again it starts from an earlier version: that one is shown, with its size and what is left out.
+  const [past, setPast] = useState<{ of: string; versions: Version[] } | null>(null)
   useEffect(() => {
     if (!one || !again) return
     let here = true
-    void api.versions(one.id).then(({ versions }) => here && setPlainly(versions.every((version) => version.made === 'draft' || version.made === 'finished') ? one.id : ''), () => undefined)
+    void api.versions(one.id).then(({ versions }) => here && setPast({ of: one.id, versions }), () => undefined)
     return () => void (here = false)
   }, [one, again])
   // Two plain values: a selector that makes an object anew each time would never settle.
@@ -449,7 +454,8 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
   // The size they come out at: of the picked pictures when they are of one size, of the next
   // generation while nothing waits; pictures of several sizes have no one answer.
   const going = one ? [one] : toFinish({ tray, jobs, finishAsked })
-  const sizes = again && plainly !== one.id ? ['0x0'] : [...new Set(going.map((picture) => `${picture.width}x${picture.height}`))]
+  const start = again && past?.of === one.id ? againFrom(past.versions) : null
+  const sizes = again ? [start ? `${start.source.width}x${start.source.height}` : '0x0'] : [...new Set(going.map((picture) => `${picture.width}x${picture.height}`))]
   const [width, height] = sizes.length === 1 ? sizes[0].split('x').map(Number) : sizes.length ? [0, 0] : [asked.width, asked.height]
   const becomes = width > 0 && height > 0 ? `${enlarged(width, finish.scale)} × ${enlarged(height, finish.scale)}` : ''
   // In tiles: a finished picture of 1024 or less on both sides is one piece; the picked pictures
@@ -465,6 +471,21 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
   const lost = finish.tiles && !only ? going.filter((picture) => (picture.params.refs ?? []).some((pick) => pick.kind === 'character' || pick.kind === 'face')).length : 0
   const untried = going.filter((picture) => defaults?.[picture.params.model ?? '']?.family === 'other').length
   const details = detailsOn(finish, detail)
+  // Said before the press: what of the picture does not go into it, and another checkpoint in place of its own.
+  const left: string[] = []
+  if (one && start) {
+    const names = versionNames(past!.versions)
+    if (start.later.length) left.push(t('Made later, so not in the result: {0}.', start.later.map((version) => names[version.id]).join(', ')))
+    const posed = !!finish.pose && ((one.params.refs ?? []).some((pick) => pick.kind === 'pose') || (one.params.controls ?? []).some((unit) => unit.type === 'pose'))
+    const lies = [one.params.regions?.prompts?.length ? addedNames(['regions']) : '', posed ? t('Pose') : ''].filter(Boolean)
+    if (!only && start.moved && lies.length) left.push(t('It was cropped or extended, so left out: {0}.', lies.join(', ')))
+  }
+  const own = one && !only ? modelFile(one.params.model ?? '') : ''
+  const wanted = own.toLowerCase()
+  if (own && models?.length && !models.some((name) => modelFile(name).toLowerCase() === wanted))
+    left.push('modelHash' in one!.params
+      ? t('No checkpoint here is called {0}. Unless the same file is here under another name, {1} is used.', own, modelFile(loaded ?? ''))
+      : t('The checkpoint {0} is not here: {1} is used.', own, modelFile(loaded ?? '')))
   const sentence = finishingSentence({
     upscaler: finish.upscaler,
     scale: finish.scale,
@@ -664,11 +685,19 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
           {!one && <FolderFinish />}
           </div>
           {one && (
-            <div className="flex shrink-0 items-center gap-3 border-t px-4 py-3">
-              <img src={api.imageUrl(one.final || one.id, 'thumb')} alt="" className="h-12 w-10 shrink-0 rounded-[4px] bg-secondary object-cover" />
-              <p className="min-w-0 flex-1 text-2xs leading-snug text-muted-foreground">
-                {again && t('It starts from the version before it was enlarged. What there is already stays among the versions.')}</p>
+            <div className="flex shrink-0 flex-col gap-2 border-t px-4 py-3">
+            {left.length > 0 && (
+              <div className="scroll-thin flex max-h-28 flex-col gap-1 overflow-y-auto text-xs leading-snug text-warning [overflow-wrap:anywhere]">
+                {left.map((line) => <p key={line}>{line}</p>)}
+              </div>
+            )}
+            <div className="flex items-center gap-3">
+              {again && !start
+                ? <span className="h-12 w-10 shrink-0 rounded-[4px] bg-secondary" />
+                : <img data-goes-in={start?.source.id ?? one.id} src={api.imageUrl(start?.source.id ?? (one.final || one.id), 'thumb')} alt={start ? t('What goes in: {0}', versionNames(past!.versions)[start.source.id]) : ''} title={start ? t('What goes in: {0}', versionNames(past!.versions)[start.source.id]) : undefined} className="h-12 w-10 shrink-0 rounded-[4px] bg-secondary object-cover" />}
+              <p className="min-w-0 flex-1 text-xs leading-snug text-muted-foreground">{again && t('It starts from the version on the left. What there is already stays among the versions.')}</p>
               <Button autoFocus className="h-9 shrink-0" onClick={() => void finishAgain(one.id)}>{t('Hires fix')}</Button>
+            </div>
             </div>
           )}
           <HintNote />

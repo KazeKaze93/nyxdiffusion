@@ -28,6 +28,7 @@ import { CardMark, useCardMarks } from '@/components/CardMark'
 import { PanoramaView } from '@/components/PanoramaView'
 import { chooseCardPicture } from '@/stations/compose/CardPictures'
 import type { CardRef, Picture, Regions, Sheet, Version } from '@/types'
+import { toolName, versionNames } from '@/lib/versions'
 import { fromServer, t } from '@/lib/i18n'
 import { ControlsMade } from '@/components/ControlMark'
 import { mergeWords } from '@/lib/merge'
@@ -125,35 +126,6 @@ function Pane({
 const TAG = 'pointer-events-none absolute top-2 max-w-[45%] truncate rounded-md bg-[hsl(var(--canvas)/0.85)] px-2 py-0.5 text-2xs'
 
 /** The tools of Fix by the names its bar gives them. */
-const TOOLS: Record<string, string> = { anatomy: t('Anatomy'), text: t('Text'), repaint: t('Inpaint'), extend: t('Outpaint'), redraw: t('img2img'), instruct: t('Change'), relight: t('Relight'), frame: t('Crop'), edit: t('Another program'), addon_tool: t('Add-on') }
-const toolName = (tool: string) => TOOLS[tool] ?? (tool ? tool[0].toUpperCase() + tool.slice(1) : '')
-
-/** Each version's name, as the menu and the tags give it; a name met again gets `· 2`, `· 3`. */
-function versionNames(list: Version[]) {
-  const seen: Record<string, number> = {}
-  const names: Record<string, string> = {}
-  for (const version of list) {
-    const tool = toolName(version.tool)
-    const name =
-      version.made === 'draft'
-        ? t('Draft')
-        : version.made === 'finished'
-          ? t('Hires fix')
-          : version.made === 'fixed'
-            ? tool
-              ? t('Fixed · {0}', tool)
-              : t('Fixed')
-            : version.made === 'adjusted'
-              ? version.look
-                ? t('Adjusted · {0}', version.look)
-                : t('Adjusted')
-              : t('Lettered')
-    seen[name] = (seen[name] ?? 0) + 1
-    names[version.id] = seen[name] > 1 ? `${name} · ${seen[name]}` : name
-  }
-  return names
-}
-
 /** What made a version and its size, under its name in the menu. */
 function versionLine(version: Version) {
   const made =

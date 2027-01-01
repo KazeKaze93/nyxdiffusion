@@ -1590,12 +1590,14 @@ class Works(object):
         return self.clean_finish((shown(self._saved) or {}).get("finish"))
 
     def _remember(self, request=None, finish=None):
-        """Keep the last request or the last way of finishing; the other one stays as it was."""
+        # type: (Any, Any) -> bool
+        """Keep the last request or the last way of finishing; the other one stays as it was. Whether it is kept: a
+        job asked for with them begins all the same."""
         with self._settings_guard:
             try:
                 saved = self._saved()
             except Unread:
-                return  # what is in it stays
+                return False  # what is in it stays
             kept = saved.get("finish")
             if request is not None:
                 saved = dict(request)
@@ -1610,8 +1612,10 @@ class Works(object):
                     handle.write(json.dumps(saved, ensure_ascii=False, indent=2))
                     settled(handle)
                 os.replace(temp, self._settings_file)
-            except (IOError, OSError):
-                pass
+            except (IOError, OSError) as error:
+                print("NyxDiffusion: the last settings could not be saved: %s" % error, flush=True)
+                return False
+        return True
 
     # ------------------------------------------------------------ jobs
 
@@ -3844,7 +3848,7 @@ class Works(object):
         if not ids:
             return 400, {"error": "Pick the pictures for Hires fix first."}
         how = self.clean_finish(body.get("how"))
-        self._remember(finish=how)
+        told = {} if self._remember(finish=how) else {"unkept": True}
         asked = {"ids": ids, "how": how}  # type: Dict[str, Any]
         if body.get("again") is True:
             asked["sources"] = dict((picture_id, self._finish_source(picture_id)) for picture_id in ids)
@@ -3852,13 +3856,14 @@ class Works(object):
         self.host.want_turbo(body.get("turbo") is True)
         if body.get("turbo") is True and self.host.can_turbo():
             asked["turbo"] = True
-        return 200, {"job": self.queue.submit("finish", asked, len(ids))}
+        return 200, dict(told, job=self.queue.submit("finish", asked, len(ids)))
 
     def answer_finish_settings(self, body):
         """Keep how pictures are finished, as the finishing panel has it now: body["how"],
         cleaned as a finish cleans it. No job: the next finish and the next start read it back."""
         how = self.clean_finish((body or {}).get("how"))
-        self._remember(finish=how)
+        if not self._remember(finish=how):
+            return 500, {"error": "The Hires fix settings could not be saved."}
         return 200, {"finish": how}
 
     def _take_folder(self, body, refused_here, words=""):

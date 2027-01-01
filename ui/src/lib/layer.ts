@@ -67,7 +67,12 @@ export function reportToApp() {
     const key = JSON.stringify(state)
     if (key === last) return
     last = key
-    desktop('page_state', state).catch(() => undefined)
+    // One that did not arrive is sent once more: nothing of it may change again.
+    desktop('page_state', state).catch(() => {
+      if (key !== last) return
+      last = ''
+      window.setTimeout(tell, 1000)
+    })
   }
   tell()
   useStore.subscribe(tell)

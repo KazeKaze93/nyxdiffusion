@@ -52,6 +52,7 @@ export function SplitView({
     onAt(clamp((clientX - element.getBoundingClientRect().left - box.left) / box.width))
   }
   const down = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
     event.stopPropagation()
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)

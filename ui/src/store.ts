@@ -26,7 +26,7 @@ import { keeper, knownWords, ownNegative, ownWords } from './lib/requestWords'
 import { freeLines, readLines, takeLines, type ReadKey } from './lib/fileRead'
 import { isSentences, joinWords, says } from './lib/words'
 import { axisChoice, clashNotice, clashingOn, droppedFor, droppedNotice, listedOptions, samplingBlock, without } from './lib/sampling'
-import { partsOf, RECIPE_PARTS } from '@/lib/recipeParts'
+import { addedNames, addedOf, partsOf, RECIPE_PARTS } from '@/lib/recipeParts'
 import { asPins, heldBack, leftWords, type Pin } from '@/lib/pins'
 import type { Held } from '@/lib/sizes'
 import type {
@@ -366,6 +366,9 @@ name`. */
   /** Counted up each time the reference images are asked for from elsewhere: Generate then shows them in its middle. */
   referencesAsk: number
   showReferences: () => void
+  /** A block of the right panel of Generate to be brought into sight; `blockAsk` says which. */
+  showBlock: (id: 'guides' | 'regions') => void
+  blockAsk: 'guides' | 'regions' | ''
   /** The sheet asked for here a moment ago: the results go to it once. */
   toSheet: string
   /** The picture whose menu is open (the right button), and where. */
@@ -664,6 +667,8 @@ let downloadsRead = 0
 
 /** The finishing settings are sent this long after their last change (POST /finish/settings). */
 const FINISH_SAVE_MS = 500
+/** A Hires fix began, and its settings could not be written. */
+const FINISH_UNKEPT = t('The Hires fix settings could not be saved. This run uses them, but they will be lost at the next start.')
 /** Between two looks at the folders of models. */
 const LOOK_MODELS_MS = 3000
 /** What the folders of models were like when their lists were last read. */
@@ -1398,6 +1403,11 @@ ${one.name}`, one])) } }))
       get().goTo('compose')
       get().setMiddle('styles')
       set({ referencesAsk: get().referencesAsk + 1 })
+    },
+    blockAsk: '',
+    showBlock: (id) => {
+      get().goTo('compose')
+      set({ blockAsk: id, ...(get().openPanel === 'form' ? { openPanel: '' as const } : {}) })
     },
     showResults: () => {
       get().goTo('compose')
@@ -2158,6 +2168,9 @@ ${one.name}`, one])) } }))
         // All of it takes the place of the form's request; a part of it goes over what is there.
         const asked: SheetRequest = { ...(all ? whole : { ...now.request!, ...some }), recipe: id }
         const { request: made, said } = now.request ? pinned(now.request, asked) : { request: asked, said: '' }
+        // The whole recipe takes the form's place: what it had and the recipe has not is named.
+        const went = now.request ? addedOf(now.request).filter((key) => !addedOf(asked).includes(key)) : []
+        const gone = went.length ? t('Not in this recipe, so taken out of the form: {0}.', addedNames(went)) : ''
         // Hires fix and the plot are beside the request: Undo puts back those the recipe changed and nobody has since.
         const beside: Partial<Pick<State, 'finish' | 'axisX' | 'axisY' | 'axisZ'>> = {
           ...(finish && taken.includes('finish') ? { finish } : {}),
@@ -2168,7 +2181,7 @@ ${one.name}`, one])) } }))
           const back = (Object.keys(beside) as (keyof typeof beside)[]).filter((key) => get()[key] === beside[key]).map((key) => [key, now[key]])
           set({ ...Object.fromEntries(back), applied: now.applied, ...(held && now.request ? { request: takenBack(held, now.request, kept.get(made) ?? made) } : {}), notice: '', noticeUndo: null })
         }
-        const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), said, ...notes].filter(Boolean).join(' ')
+        const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), gone, said, ...notes].filter(Boolean).join(' ')
         set({ request: made, ...beside, station: 'compose', error: '', notice, noticeUndo: now.request ? { notice, run } : null })
         set({ applied: appliedOf(recipe, kept.get(made) ?? made, taken, 'finish' in beside) })
       } catch (error) {
@@ -2282,7 +2295,7 @@ ${one.name}`, one])) } }))
                 ? samplingAxis(form)
                 : form.kind === 'seed'
                   ? // A random seed is drawn here, so that a picture made later has the same one.
-                    { kind: 'seed', values: form.values.replace(/^\s*-\d+\s*$/gm, () => String(Math.floor(Math.random() * 2 ** 31))) }
+                    { kind: 'seed', values: valuesOfAxis(form).join('\n').replace(/^-\d+$/gm, () => String(Math.floor(Math.random() * 2 ** 31))) }
                 : { kind: form.kind, values: form.values }
       try {
         // A style that changes from picture to picture is put in by the server, not written into the words of all.
@@ -2584,9 +2597,10 @@ ${one.name}`, one])) } }))
       const ids = toFinish(get()).map((picture) => picture.id)
       if (!finish || !ids.length) return
       try {
-        const { job } = await api.finish(ids, finish, get().turbo)
+        const { job, unkept } = await api.finish(ids, finish, get().turbo)
         set({ finishAsked: { ...get().finishAsked, [job.id]: ids } })
         started(job)
+        if (unkept) set({ error: FINISH_UNKEPT })
       } catch (error) {
         fail(error)
       }
@@ -2602,9 +2616,10 @@ ${one.name}`, one])) } }))
       get().setOpenPanel('finish', false)
       try {
         const again = !picture || !unfinished(picture)
-        const { job } = await api.finish([id], finish, turbo, again)
+        const { job, unkept } = await api.finish([id], finish, turbo, again)
         set({ finishAsked: { ...get().finishAsked, [job.id]: [id] } })
         started(job)
+        if (unkept) set({ error: FINISH_UNKEPT })
       } catch (error) {
         fail(error)
       }

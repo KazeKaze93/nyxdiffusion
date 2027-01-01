@@ -3,6 +3,7 @@ where everything is installed (scripts/run_tests.py --all-here) not even then.""
 import importlib.util
 import os
 import re
+import subprocess
 import sys
 import unittest
 
@@ -42,6 +43,20 @@ class CoreScriptTest(unittest.TestCase):
         self.assertEqual([bool(runner.LACKS.search(one)) for one in said], [True, False, True])
         for fine in ("a junction", "no font file on this computer", "no tagger on this machine", "a file held open is a Windows matter"):
             self.assertIsNone(runner.LACKS.search(fine), fine)
+
+    def test_a_run_of_nothing_is_no_pass(self):
+        """[REL-011] A name written wrong ran no test and said OK; among several names it went unsaid."""
+        def run(*names):
+            done = subprocess.run([sys.executable, os.path.join(os.path.dirname(HERE), "scripts", "run_tests.py"), "--workers", "1"] + list(names),
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=120)
+            return done.returncode, done.stdout
+        for names in (["test_no_such"], ["test_seeds", "test_no_such"]):
+            code, said = run(*names)
+            self.assertNotEqual(code, 0, said)
+            self.assertIn("test_no_such", said)
+        code, said = run("tests/test_seeds.py")  # as a path, from a shell's completion
+        self.assertEqual(code, 0, said)
+        self.assertNotIn("Ran 0 tests", said)
 
 
 if __name__ == "__main__":

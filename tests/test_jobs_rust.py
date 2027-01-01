@@ -395,6 +395,56 @@ class JobsTest(unittest.TestCase):
         finally:
             side.close()
 
+    def test_a_long_list_of_cards_ends_as_a_short_one_does(self):
+        """[GEN-262] Its end carried the whole list once more and was refused as too large: it stood as running for
+        good, and the queue as busy."""
+        side = Served()
+        try:
+            cards = [{"source": "styles_people.csv", "name": "ОДЕЖДА_Очень_длинное_имя_карточки_%05d_%s" % (n, "и" * 60)} for n in range(5000)]
+            side.submit("card_pictures", {"label": "cards", "cards": cards}, 1)
+            side.submit("sheet", {"label": "after"}, 1)
+            self.settled(side, 2)
+            found = side.jobs()
+            self.assertEqual([(one["label"], one["state"], one["error"]) for one in found], [("cards", "done", ""), ("after", "done", "")])
+            self.assertEqual((found[0]["cards"], found[0]["pictures"]), (cards, ["cards-0"]))
+            self.assertEqual(side.runs.order, ["cards", "after"])
+            self.assertFalse(side.queue.busy())
+        finally:
+            side.close()
+
+    def test_an_end_the_server_will_not_take_ends_the_job_with_an_error(self):
+        """[GEN-263] Whatever the description holds: refused for good it is told in few words, a server in trouble is
+        told again, and nothing is made twice."""
+        side = Served()
+        try:
+            ask, trouble = side.queue._ask, [2]
+
+            def asked(method, path, body=None, *more, **named):
+                said = (body or {}).get("job") or {}
+                if path.endswith("/said") and said.get("label") == "troubled" and trouble[0]:
+                    trouble[0] -= 1
+                    raise urllib.error.HTTPError(path, 500, "trouble", {}, None)
+                return ask(method, path, body, *more, **named)
+            side.queue._ask = asked
+            run = side.runs.run
+
+            def much(job):
+                run(job)
+                if job.request["label"] == "much":
+                    job.notes["why"] = ["x" * 1000] * 3000
+            side.queue._run = much
+            for label in ("much", "troubled", "after"):
+                side.submit("sheet", {"label": label}, 1)
+            self.settled(side, 3)
+            found = side.jobs()
+            self.assertEqual([(one["label"], one["state"]) for one in found], [("much", "failed"), ("troubled", "done"), ("after", "done")])
+            self.assertIn("The app did not take", found[0]["error"])
+            self.assertEqual((found[0]["done"], found[0]["total"], trouble), (1, 1, [0]))
+            self.assertEqual(side.runs.order, ["much", "troubled", "after"])
+            self.assertFalse(side.queue.busy())
+        finally:
+            side.close()
+
     def test_odd_cancel_bodies(self):
         side = Served()
         try:

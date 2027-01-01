@@ -357,6 +357,67 @@ fn entries(index: &Path) -> std::io::Result<Map<String, Value>> {
     })
 }
 
+/// What a change does with the step Undo takes back.
+enum Step {
+    Stays,
+    /// It was taken back.
+    Taken,
+    /// Made ready in this folder.
+    New(PathBuf),
+}
+
+/// A name beside a file's own.
+fn beside(file: &Path, end: &str) -> PathBuf {
+    let mut name = file.as_os_str().to_owned();
+    name.push(end);
+    PathBuf::from(name)
+}
+
+/// A copy with the time of the file it is made from, by which the page tells one picture of a card from
+/// another. Windows keeps it in a copy, other systems do not.
+fn copied(from: &Path, to: &Path) -> std::io::Result<()> {
+    let when = std::fs::metadata(from)?.modified()?;
+    std::fs::copy(from, to)?;
+    std::fs::File::options().write(true).open(to)?.set_modified(when)
+}
+
+/// Each file becomes a copy of what it is given, or goes, and then `last` is done; where one of these fails
+/// all are as they were.
+fn swapped(files: &[(PathBuf, Option<PathBuf>)], last: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<()> {
+    let mut done = 0;
+    let all = || {
+        for (file, from) in files {
+            if let Some(from) = from {
+                copied(from, &beside(file, ".tmp"))?;
+            }
+        }
+        for (file, from) in files {
+            if file.is_file() {
+                std::fs::rename(file, beside(file, ".was"))?;
+            }
+            done += 1; // from here on it is to be put back
+            if from.is_some() {
+                std::fs::rename(beside(file, ".tmp"), file)?;
+            }
+        }
+        last()
+    };
+    let end = all();
+    for (at, (file, from)) in files.iter().enumerate() {
+        let _ = std::fs::remove_file(beside(file, ".tmp"));
+        let was = beside(file, ".was");
+        if end.is_ok() {
+            let _ = std::fs::remove_file(was);
+        } else if at < done {
+            if from.is_some() {
+                let _ = std::fs::remove_file(file);
+            }
+            let _ = std::fs::rename(was, file);
+        }
+    }
+    end
+}
+
 impl CardPictures {
     pub fn new(data: &Path, style_grid: Option<PathBuf>) -> CardPictures {
         CardPictures { folder: data.join("card_pictures"), style_grid, grid: StyleGrid::default(), lock: Mutex::new(()), read: Mutex::default(), files: Mutex::default(), having: Mutex::default() }
@@ -375,38 +436,69 @@ impl CardPictures {
     }
 
     /// The lock of this program's threads and the engine's lock file, held while the index is
-    /// read and changed.
-    fn hold(&self) -> (std::sync::MutexGuard<'_, ()>, Held) {
+    /// read and changed. Refused while another program has it: its change would be lost.
+    fn hold(&self) -> std::io::Result<(std::sync::MutexGuard<'_, ()>, Held)> {
+        std::fs::create_dir_all(&self.folder)?;
         let inside = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut lock = self.index().into_os_string();
         lock.push(".lock");
-        (inside, Held::take(PathBuf::from(lock)))
+        let held = Held::take(PathBuf::from(lock));
+        if held.sure() { Ok((inside, held)) } else { Err(std::io::ErrorKind::WouldBlock.into()) }
     }
 
-    fn save(&self, data: &Map<String, Value>) -> std::io::Result<()> {
-        py::write_whole(&self.index(), &py::dumps_line(&Value::Object(data.clone())))
+    /// One change, whole or not at all: each file becomes what it is given (None: it goes), `step` the one
+    /// Undo takes back, and the index is written last.
+    fn change(&self, held: &Held, data: &Map<String, Value>, files: &[(PathBuf, Option<PathBuf>)], step: Step) -> std::io::Result<()> {
+        let done = swapped(files, || {
+            let (removed, before) = (self.removed(), self.folder.join(".removed.before"));
+            let moved = !matches!(step, Step::Stays) && removed.exists();
+            if moved {
+                let _ = std::fs::remove_dir_all(&before);
+                std::fs::rename(&removed, &before)?;
+            }
+            let done = match step {
+                Step::New(fresh) => std::fs::rename(fresh, &removed),
+                _ => Ok(()),
+            };
+            let done = done.and_then(|()| held.write(&self.index(), &py::dumps_line(&Value::Object(data.clone()))));
+            if moved {
+                if done.is_ok() {
+                    let _ = std::fs::remove_dir_all(&before);
+                } else {
+                    let _ = std::fs::remove_dir_all(&removed);
+                    let _ = std::fs::rename(&before, &removed);
+                }
+            }
+            done
+        });
+        let _ = std::fs::remove_dir_all(self.folder.join(".removed.new")); // not taken up
+        done
     }
 
-    /// `_note_step`: the step Undo takes back.
-    fn note_step(&self, step: &[Value]) {
-        let _ = std::fs::create_dir_all(self.removed());
-        let _ = py::write_whole(&self.removed().join("step.json"), &py::dumps_line(&Value::Array(step.to_vec())));
+    /// `_note_step`, `_keep_removed`: the step made ready beside the last one, with a copy of each file it
+    /// puts back.
+    fn new_step(&self, step: &[Value], files: &[(String, &str)]) -> std::io::Result<Step> {
+        let fresh = self.folder.join(".removed.new");
+        let _ = std::fs::remove_dir_all(&fresh);
+        std::fs::create_dir_all(&fresh)?;
+        for (key, kind) in files {
+            copied(&self.file(key, kind), &fresh.join(format!("{key}.{kind}.webp")))?;
+        }
+        py::write_whole(&fresh.join("step.json"), &py::dumps_line(&Value::Array(step.to_vec())))?;
+        Ok(Step::New(fresh))
     }
 
-    /// `_keep_removed`: these (key, kind) files moved aside as the one step Undo puts back.
-    fn keep_removed(&self, data: &mut Map<String, Value>, items: &[(String, &str)]) {
-        let _ = std::fs::remove_dir_all(self.removed());
-        let _ = std::fs::create_dir_all(self.removed());
+    /// These (key, kind) pictures taken off in the index, as the one step Undo puts back.
+    fn taken_off(&self, data: &mut Map<String, Value>, items: &[(String, &str)]) -> std::io::Result<Step> {
         let mut step = Vec::new();
         for (key, kind) in items {
-            let _ = std::fs::rename(self.file(key, kind), self.removed_file(key, kind));
             let cards = data.get_mut("cards").and_then(Value::as_object_mut).expect("the index has its cards");
             let entry = cards.get_mut(key).and_then(Value::as_object_mut).expect("a card with a picture has an entry");
             step.push(json!({"key": key, "kind": kind, "source": entry.get("source").cloned().unwrap_or(Value::Null),
                 "name": entry.get("name").cloned().unwrap_or(Value::Null), "record": entry.get(*kind).cloned().unwrap_or(Value::Null)}));
             entry.insert(kind.to_string(), Value::Null);
         }
-        self.note_step(&step);
+        self.new_step(&step, items)
     }
 
     /// The kinds of NyxDiffusion's own pictures a card has on disk, in KINDS's order.
@@ -419,51 +511,49 @@ impl CardPictures {
     /// and made SIZE, replacing the one it had. undoable: the step Undo takes back.
     pub fn put(&self, source: &str, name: &str, kind: &'static str, picture: &Pixels, record: Map<String, Value>, undoable: bool) -> std::io::Result<()> {
         let fitted = fit(picture);
-        std::fs::create_dir_all(&self.folder)?;
-        let _held = self.hold();
+        let (_inside, held) = self.hold()?;
         let mut data = whole(&self.index())?;
         let key = key_of(source, name);
         let had = truthy(entry_of(&mut data, source, name).get(kind)) && self.file(&key, kind).is_file();
-        if undoable {
-            if had {
-                self.keep_removed(&mut data, &[(key.clone(), kind)]);
-            } else {
-                self.keep_removed(&mut data, &[]);
-                self.note_step(&[json!({"key": key, "kind": kind, "source": source, "name": name, "new": true})]);
-            }
-        }
+        let step = match (undoable, had) {
+            (false, _) => Step::Stays,
+            (true, true) => self.taken_off(&mut data, &[(key.clone(), kind)])?,
+            (true, false) => self.new_step(&[json!({"key": key, "kind": kind, "source": source, "name": name, "new": true})], &[])?,
+        };
         let file = self.file(&key, kind);
-        let mut temp = file.clone().into_os_string();
-        temp.push(".tmp");
-        std::fs::write(&temp, crate::pictures::webp(&fitted, QUALITY))?;
-        std::fs::rename(&temp, &file)?;
+        let fresh = beside(&file, ".new");
+        std::fs::write(&fresh, crate::pictures::webp(&fitted, QUALITY))?;
         let mut record = record;
         record.insert("at".into(), json!(py::local_time_text(py::seconds_now())));
         entry_of(&mut data, source, name).insert(kind.to_string(), Value::Object(record));
-        self.save(&data)
+        let done = self.change(&held, &data, &[(file, Some(fresh.clone()))], step);
+        let _ = std::fs::remove_file(fresh);
+        done
     }
 
     /// `remove`: the picture on show taken off when it is chosen or made. Its kind, or None.
     pub fn remove(&self, source: &str, name: &str) -> std::io::Result<Option<&'static str>> {
-        let _held = self.hold();
+        let (_inside, held) = self.hold()?;
         let mut data = whole(&self.index())?;
         let key = key_of(source, name);
         let Some(kind) = self.own_kinds(&data, &key).first().copied() else { return Ok(None) };
-        self.keep_removed(&mut data, &[(key, kind)]);
-        let _ = self.save(&data);
+        let file = self.file(&key, kind);
+        let step = self.taken_off(&mut data, &[(key, kind)])?;
+        self.change(&held, &data, &[(file, None)], step)?;
         Ok(Some(kind))
     }
 
     /// `use_stylegrid`: chosen and made both taken off, as one step. The kinds taken off.
     pub fn use_stylegrid(&self, source: &str, name: &str) -> std::io::Result<Vec<&'static str>> {
-        let _held = self.hold();
+        let (_inside, held) = self.hold()?;
         let mut data = whole(&self.index())?;
         let key = key_of(source, name);
         let kinds = self.own_kinds(&data, &key);
         if !kinds.is_empty() {
             let items: Vec<(String, &str)> = kinds.iter().map(|kind| (key.clone(), *kind)).collect();
-            self.keep_removed(&mut data, &items);
-            let _ = self.save(&data);
+            let step = self.taken_off(&mut data, &items)?;
+            let files: Vec<(PathBuf, Option<PathBuf>)> = kinds.iter().map(|kind| (self.file(&key, kind), None)).collect();
+            self.change(&held, &data, &files, step)?;
         }
         Ok(kinds)
     }
@@ -471,33 +561,33 @@ impl CardPictures {
     /// `hide`: Style Grid's picture of a card hidden, or shown again, as the step Undo takes
     /// back. Whether anything changed.
     pub fn hide(&self, source: &str, name: &str, hidden: bool) -> std::io::Result<bool> {
-        let _held = self.hold();
+        let (_inside, held) = self.hold()?;
         let mut data = whole(&self.index())?;
         let key = key_of(source, name);
         let was = data["cards"].get(&key).is_some_and(|entry| truthy(entry.get("hidden")));
         if was == hidden {
             return Ok(false);
         }
-        let _ = std::fs::remove_dir_all(self.removed());
-        self.note_step(&[json!({"key": key, "source": source, "name": name, "hidden": was})]);
+        let step = self.new_step(&[json!({"key": key, "source": source, "name": name, "hidden": was})], &[])?;
         let entry = entry_of(&mut data, source, name);
         if hidden {
             entry.insert("hidden".into(), json!(true));
         } else {
             entry.shift_remove("hidden");
         }
-        let _ = self.save(&data);
+        self.change(&held, &data, &[], step)?;
         Ok(true)
     }
 
     /// `undo`: the last step put back. (source, name, the kinds put back), or None.
     pub fn undo(&self) -> std::io::Result<Option<(Value, Value, Vec<String>)>> {
-        let _held = self.hold();
+        let (_inside, held) = self.hold()?;
         let raw = std::fs::read(self.removed().join("step.json")).ok();
         let Some(step) = raw.and_then(|raw| serde_json::from_str::<Value>(std::str::from_utf8(&raw).ok()?).ok()) else { return Ok(None) };
         let mut data = whole(&self.index())?;
         let mut put: Vec<String> = Vec::new();
         let mut card: Option<(Value, Value)> = None;
+        let mut files: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
         for item in step.as_array().into_iter().flatten() {
             let Some(item) = item.as_object() else { continue };
             let text = |key: &str| item.get(key).and_then(Value::as_str).map(str::to_string);
@@ -520,7 +610,7 @@ impl CardPictures {
             let key = py::py_str(item.get("key").unwrap_or(&Value::Null));
             if truthy(item.get("new")) {
                 // A picture put where there was none: Undo takes it off.
-                let _ = std::fs::remove_file(self.file(&key, &kind));
+                files.push((self.file(&key, &kind), None));
                 entry_of(&mut data, &source_text, &name_text).insert(kind.clone(), Value::Null);
                 put.push(kind);
                 card = Some((source, name));
@@ -529,15 +619,17 @@ impl CardPictures {
             if !self.removed_file(&key, &kind).is_file() {
                 continue;
             }
-            let _ = std::fs::rename(self.removed_file(&key, &kind), self.file(&key, &kind));
+            files.push((self.file(&key, &kind), Some(self.removed_file(&key, &kind))));
             let record = item.get("record").filter(|record| truthy(Some(*record))).cloned().unwrap_or_else(|| json!({"at": now_text()}));
             entry_of(&mut data, &source_text, &name_text).insert(kind.clone(), record);
             put.push(kind);
             card = Some((source, name));
         }
-        let _ = std::fs::remove_dir_all(self.removed());
-        let Some((source, name)) = card.filter(|_| !put.is_empty()) else { return Ok(None) };
-        let _ = self.save(&data);
+        let Some((source, name)) = card.filter(|_| !put.is_empty()) else {
+            let _ = std::fs::remove_dir_all(self.removed());
+            return Ok(None);
+        };
+        self.change(&held, &data, &files, Step::Taken)?;
         Ok(Some((source, name, put)))
     }
 
@@ -632,7 +724,7 @@ impl CardPictures {
 
     /// `CardPictures.settings`: {base, negative, kept, model, seconds} as the index has them.
     pub fn settings(&self) -> Map<String, Value> {
-        let _held = self.hold();
+        let _held = self.index().is_file().then(|| self.hold());
         let data = whole(&self.index()).unwrap_or_default();
         ["base", "negative", "kept", "model", "seconds"].iter().map(|key| (key.to_string(), data.get(*key).cloned().unwrap_or(Value::Null))).collect()
     }
@@ -704,6 +796,112 @@ mod tests {
         // [LINUX-001] Elsewhere two folders may differ by case alone.
         #[cfg(not(windows))]
         assert_eq!(relative(Path::new("/a/Styles/c.csv"), Path::new("/a/styles")), Some("../Styles/c.csv".into()));
+    }
+
+    /// A card with a chosen and a made picture of a colour each, and a folder nobody else has.
+    fn pictured(name: &str) -> (PathBuf, CardPictures) {
+        let data = crate::tests::scratch(name);
+        let pictures = CardPictures::new(&data, None);
+        for (kind, colour) in [("chosen", 200), ("made", 90)] {
+            pictures.put("a.csv", "X", kind, &Pixels { width: 30, height: 40, channels: 3, data: vec![colour; 30 * 40 * 3] }, Map::new(), false).unwrap();
+        }
+        (data, pictures)
+    }
+
+    /// Every file of the folder with what is in it, the lock aside.
+    fn on_disk(pictures: &CardPictures) -> std::collections::BTreeMap<String, Vec<u8>> {
+        let mut found = std::collections::BTreeMap::new();
+        let mut folders = vec![pictures.folder.clone()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                if entry.path().is_dir() { folders.push(entry.path()) } else {
+                    found.insert(entry.path().strip_prefix(&pictures.folder).unwrap().to_string_lossy().replace('\\', "/"), std::fs::read(entry.path()).unwrap());
+                }
+            }
+        }
+        found
+    }
+
+    /// [SAFE-055] Undo answered that the picture was back while its file could not be put there, and deleted the one
+    /// copy there was. Refused, it leaves all as it was, and does it when asked again.
+    #[test]
+    fn an_undo_that_cannot_be_done_keeps_the_copy() {
+        let (data, pictures) = pictured("cards-undo");
+        let whole = on_disk(&pictures);
+        pictures.use_stylegrid("a.csv", "X").unwrap();
+        let before = on_disk(&pictures);
+        // The second of the two cannot come back: something stands in its place.
+        let made = pictures.file(&key_of("a.csv", "X"), "made");
+        std::fs::create_dir(&made).unwrap();
+        std::fs::write(made.join("in the way"), "").unwrap();
+        assert!(pictures.undo().is_err());
+        std::fs::remove_dir_all(&made).unwrap();
+        assert_eq!(on_disk(&pictures), before);
+        // Nor when the list cannot be written.
+        let temp = pictures.folder.join("card_pictures.json.tmp");
+        std::fs::create_dir(&temp).unwrap();
+        assert!(pictures.undo().is_err());
+        assert_eq!(on_disk(&pictures), before);
+        std::fs::remove_dir(&temp).unwrap();
+        assert_eq!(pictures.undo().unwrap().unwrap().2, ["chosen", "made"]);
+        assert_eq!(on_disk(&pictures), whole);
+        assert!(pictures.undo().unwrap().is_none());
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    /// [SAFE-062] Undo gives a picture back with its own time: on Linux a copy has the time it was made at.
+    #[test]
+    fn a_picture_that_comes_back_keeps_its_time() {
+        let (data, pictures) = pictured("cards-time");
+        let chosen = pictures.file(&key_of("a.csv", "X"), "chosen");
+        let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::File::options().write(true).open(&chosen).unwrap().set_modified(long_ago).unwrap();
+        pictures.use_stylegrid("a.csv", "X").unwrap();
+        assert!(!chosen.exists());
+        pictures.undo().unwrap().unwrap();
+        assert_eq!(std::fs::metadata(&chosen).unwrap().modified().unwrap(), long_ago);
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    /// [SAFE-056] A change that could not be kept was answered as done, or had replaced the picture by then. The step
+    /// before it can still be taken back.
+    #[test]
+    fn a_change_that_cannot_be_kept_changes_nothing() {
+        let (data, pictures) = pictured("cards-unkept");
+        let new = Pixels { width: 30, height: 40, channels: 3, data: vec![10; 30 * 40 * 3] };
+        pictures.hide("a.csv", "X", true).unwrap();
+        let before = on_disk(&pictures);
+        let temp = pictures.folder.join("card_pictures.json.tmp");
+        std::fs::create_dir(&temp).unwrap();
+        assert!(pictures.remove("a.csv", "X").is_err());
+        assert!(pictures.use_stylegrid("a.csv", "X").is_err());
+        assert!(pictures.hide("a.csv", "X", false).is_err());
+        assert!(pictures.put("a.csv", "X", "chosen", &new, Map::new(), true).is_err());
+        assert!(pictures.put("a.csv", "Y", "chosen", &new, Map::new(), true).is_err());
+        assert_eq!(on_disk(&pictures), before);
+        std::fs::remove_dir(&temp).unwrap();
+        assert_eq!(pictures.undo().unwrap().unwrap().2, ["shown"]);
+        // A picture put in place of another: Undo brings the other back.
+        let other = std::fs::read(pictures.file(&key_of("a.csv", "X"), "chosen")).unwrap();
+        pictures.put("a.csv", "X", "chosen", &new, Map::new(), true).unwrap();
+        assert_ne!(std::fs::read(pictures.file(&key_of("a.csv", "X"), "chosen")).unwrap(), other);
+        pictures.undo().unwrap().unwrap();
+        assert_eq!(std::fs::read(pictures.file(&key_of("a.csv", "X"), "chosen")).unwrap(), other);
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    /// [SAFE-057] After ten seconds it went on without the lock another program had, and that one's change was lost.
+    #[cfg(windows)]
+    #[test]
+    fn nothing_is_changed_while_another_program_holds_the_list() {
+        let (data, pictures) = pictured("cards-lock");
+        let before = on_disk(&pictures);
+        let other = Held::take(pictures.folder.join("card_pictures.json.lock"));
+        assert!(pictures.hide("a.csv", "X", true).is_err());
+        drop(other);
+        assert_eq!(on_disk(&pictures), before);
+        assert!(pictures.hide("a.csv", "X", true).unwrap());
+        let _ = std::fs::remove_dir_all(data);
     }
 
     #[test]

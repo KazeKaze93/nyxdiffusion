@@ -989,8 +989,10 @@ async fn finish_settings(State(shared): State<Shared>, body: axum::body::Bytes) 
     };
     let how = request::clean_finish(given.get("how").unwrap_or(&Value::Null), &facts);
     let kept = how.clone();
-    on_files(move || shared.settings.remember_finish(kept)).await;
-    answered(200, json!({"finish": how}))
+    match on_files(move || shared.settings.remember_finish(kept)).await {
+        Ok(()) => answered(200, json!({"finish": how})),
+        Err(_) => answered(500, json!({"error": "The Hires fix settings could not be saved."})),
+    }
 }
 
 // ------------------------------------------------------------------ recipes

@@ -1,6 +1,7 @@
 import type { Options, SamplingOption, SamplingRequest, SamplingSetting, SheetRequest } from '@/types'
 import { DIT, familyName } from '@/lib/regions'
 import { t } from '@/lib/i18n'
+import { plainNumber } from '@/lib/seeds'
 
 /* The sampling options of a request: which this model and host can take,
  * what blocks them, and how they are said. What the server takes is in nyxdiffusion/sampling.py
@@ -183,8 +184,9 @@ export function samplingAxisProblem(
     const word = line.toLowerCase()
     if (word === 'off' || word === 'on' || word === '-') continue
     if (!setting) return t('{0}: off and on only.', option.label)
-    const number = Number(line.replace(',', '.'))
+    const number = plainNumber(line.replace(',', '.'))
     if (Number.isNaN(number)) return t('“{0}” must be a number, off or on.', line)
+    if (setting.whole && !Number.isInteger(number)) return t('“{0}” is not a whole number.', line)
     if (number < (setting.min ?? number) || number > (setting.max ?? number)) return t('{0} is outside {1} to {2}.', line, setting.min, setting.max)
   }
   return ''

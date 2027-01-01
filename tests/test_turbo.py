@@ -229,12 +229,66 @@ class KeyTest(unittest.TestCase):
             self.assertEqual(host._turbo_key(dict(asked, prompt="a pier"))[0], without)
         self.assertEqual(without, turbo.key(self.file, [], 896, 1152))  # an engine without a LoRA is found as before
 
+    def test_two_lora_files_of_one_name_are_two_sets(self):
+        """[MODEL-278] Of one size and written in one second, in two folders: one was drawn with the other's engine."""
+        of = lambda path: turbo.key(self.file, [("ink", 0.8, path)], 896, 1152)
+        paths = [os.path.join(self.folder, folder, "Ink.safetensors") for folder in ("a", "b")]
+        for path in paths:
+            os.mkdir(os.path.dirname(path))
+            with open(path, "wb") as file:
+                file.write(b"0" * 10)
+            os.utime(path, ns=(5 * 10 ** 9, 5 * 10 ** 9))
+        one, other = map(of, paths)
+        self.assertNotEqual(one, other)
+        os.utime(paths[0], ns=(5 * 10 ** 9 + 1000, 5 * 10 ** 9 + 1000))
+        self.assertNotEqual(of(paths[0]), one)  # trained anew within the same second
+
+    def test_an_engine_that_cannot_be_used_is_built_anew(self):
+        """[MODEL-279] An empty file counted as built, and one that would not load ended every picture with an error."""
+        from nyxdiffusion import comfy
+
+        made = turbo.Turbo(os.path.join(self.folder, "turbo"))
+        os.makedirs(made.engines())
+        open(made._file("a"), "wb").close()
+        self.assertFalse(made.ready("a"))
+        self.assertEqual(made.kept(), [])
+        with open(made._file("a"), "wb") as file:
+            file.write(b"half of it")
+        self.assertTrue(made.ready("a"))
+
+        trt = types.ModuleType("tensorrt")
+        trt.Logger = mock.Mock()
+        trt.Runtime = lambda _: types.SimpleNamespace(deserialize_cuda_engine=lambda data: None)  # as it does with a broken one
+        runtime = types.ModuleType("torch_tensorrt.dynamo.runtime")
+        runtime.TorchTensorRTModule = mock.Mock()
+        management = types.ModuleType("comfy.model_management")
+        management.soft_empty_cache = lambda: None
+        core = types.ModuleType("comfy")
+        core.model_management = management
+        host = comfy.ComfyHost()
+        host._turbo, made.installed = made, lambda: True
+        host._turbo_key = lambda request: ("a", None)
+        model = object()
+        with mock.patch.dict(sys.modules, {"tensorrt": trt, "torch_tensorrt": types.ModuleType("torch_tensorrt"), "torch_tensorrt.dynamo": types.ModuleType("dynamo"),
+                                           "torch_tensorrt.dynamo.runtime": runtime, "comfy": core, "comfy.model_management": management}):
+            self.assertIs(host._turbo_on(model, {"turbo": True}, 896, 1152), model)  # the picture is made without it
+            state = host.turbo_for({})
+            self.assertEqual(state["state"], "build")
+            self.assertIn("a.trt", state["why"])
+            # Built anew and no better: that is said, and it is not built after every picture.
+            made._built("a")
+            self.assertEqual(host.turbo_for({})["state"], "ready")
+            self.assertIs(host._turbo_on(model, {"turbo": True}, 896, 1152), model)
+            self.assertEqual(host.turbo_for({})["state"], "failed")
+            self.assertIn("a.trt", host.turbo_for({})["why"])
+
     def test_a_tool_finds_the_built_engine_of_its_checkpoint_and_loras_that_takes_its_square(self):
         made = turbo.Turbo(os.path.join(self.folder, "turbo"))
         os.makedirs(made.engines())
         for width, height, loras in ((896, 1152, [("ink", 0.8)]), (640, 640, [])):
             name = turbo.key(self.file, loras, width, height)
-            open(os.path.join(made.engines(), name + ".trt"), "wb").close()
+            with open(os.path.join(made.engines(), name + ".trt"), "wb") as file:
+                file.write(b"engine")
             with open(os.path.join(made.engines(), name + ".json"), "w") as file:
                 json.dump({"width": width, "height": height}, file)
         found = made.covering(self.file, [("ink", 0.8)], (128, 128))

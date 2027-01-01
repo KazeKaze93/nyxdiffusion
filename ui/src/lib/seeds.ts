@@ -49,3 +49,6 @@ export function largeRange(from: string, to: string, step: string, most: number,
   if (by > 0n) for (let at = first; made.length < most && (first <= last ? at <= last : at >= last); at += first <= last ? by : -by) made.push(String(at))
   return made
 }
+
+/** A number as people write one: no 0x10, which JavaScript reads too. */
+export const plainNumber = (text: string) => (/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text) ? Number(text) : NaN)

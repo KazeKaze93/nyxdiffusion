@@ -858,6 +858,8 @@ pub struct Run {
     pub words_left_out: usize,
     /// Pictures left out: gone from the library, or files that cannot be read.
     pub unread: usize,
+    /// What their files would have been called, so that one can find them; of very many the first.
+    pub missing: Vec<String>,
     pub stop: Arc<AtomicBool>,
 }
 
@@ -866,7 +868,7 @@ impl Run {
         json!({"id": self.id, "total": self.total, "done": self.done, "state": self.state, "why": self.why,
                "file": self.file.is_some(), "file_name": self.file_name,
                "folder": self.folder.as_ref().map(|folder| folder.to_string_lossy().trim_start_matches(r"\\?\").to_string()),
-               "names": self.names, "words_left_out": self.words_left_out, "unread": self.unread})
+               "names": self.names, "words_left_out": self.words_left_out, "unread": self.unread, "missing": self.missing})
     }
 }
 
@@ -895,7 +897,7 @@ impl Exports {
     /// without it nobody could stop it or fetch what it makes.
     pub fn start(&self, id: &str, total: usize, folder: Option<PathBuf>) -> Run {
         let run = Run { id: id.into(), total, done: 0, state: "running".into(), why: String::new(), file: None, file_name: String::new(), mime: String::new(),
-                        folder, names: Vec::new(), words_left_out: 0, unread: 0, stop: Arc::new(AtomicBool::new(false)) };
+                        folder, names: Vec::new(), words_left_out: 0, unread: 0, missing: Vec::new(), stop: Arc::new(AtomicBool::new(false)) };
         let gone = self.with(|runs| {
             runs.push(run.clone());
             let mut extra = runs.len().saturating_sub(KEEP);
@@ -1024,10 +1026,14 @@ pub fn run(exports: &Exports, id: &str, items: &[Item], settings: &Settings, mat
             return exports.update(id, |run| run.state = "cancelled".into());
         }
         let Some(made) = std::fs::read(&item.file).ok().and_then(|data| made(&data, settings, material)) else {
-            // One bad file does not keep the others back: it is counted, and said at the end.
+            // One bad file does not keep the others back: it is named at the end.
+            let name = name_of(&settings.names, item, index + 1);
             exports.update(id, |run| {
                 run.done = index + 1;
                 run.unread += 1;
+                if run.missing.len() < 50 {
+                    run.missing.push(name);
+                }
             });
             continue;
         };
@@ -1163,7 +1169,7 @@ mod tests {
         std::fs::write(folder.join("blue.png"), pictures::png(&Pixels::new(4, 10, 3, blue.clone()), &[])).unwrap();
         std::fs::write(folder.join("bad.png"), b"half a picture").unwrap();
         let of = |name: &str| Item { id: name.into(), file: folder.join(name), ..item() };
-        let (settings, material) = (clean(Some(&json!({"words": false}))).unwrap(), Material::None);
+        let (settings, material) = (clean(Some(&json!({"words": false, "names": "{id}"}))).unwrap(), Material::None);
         let exports = Exports::default();
         let ended = |id: &str, items: &[Item]| {
             exports.start(id, items.len(), None);
@@ -1172,6 +1178,8 @@ mod tests {
         };
         let some = ended("some", &[of("bad.png"), of("red.png"), of("gone.png"), of("blue.png")]);
         assert_eq!((some.state.as_str(), some.names.len(), some.unread, some.done), ("done", 2, 2, 4));
+        // [EXPORT-031] Those left out are named, by the name their file would have had.
+        assert_eq!((some.missing.as_slice(), some.describe()["missing"][1].as_str()), (["bad.png".to_string(), "gone.png".into()].as_slice(), Some("gone.png")));
         let mut packed = zip::ZipArchive::new(std::fs::File::open(some.file.unwrap()).unwrap()).unwrap();
         assert_eq!(packed.len(), 2);
         for (name, wide, tall, colours) in [(&some.names[0], 8, 6, &red), (&some.names[1], 4, 10, &blue)] {

@@ -46,15 +46,15 @@ impl Settings {
     }
 
     /// Keep a way of finishing, the request as it was: `Works._remember(finish=how)`. A file that
-    /// cannot be written, or read before that, is let be, as the engine lets it be.
-    pub fn remember_finish(&self, how: Value) {
+    /// cannot be written, or read before that, is let be, and that is an error.
+    pub fn remember_finish(&self, how: Value) -> std::io::Result<()> {
         let _inside = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut lock = self.path().into_os_string();
         lock.push(".lock");
         let held = Held::take(PathBuf::from(lock));
-        let Ok(mut saved) = self.to_change() else { return };
+        let mut saved = self.to_change()?;
         saved.insert("finish".into(), how);
-        let _ = held.write(&self.path(), &py::dumps(&Value::Object(saved)));
+        held.write(&self.path(), &py::dumps(&Value::Object(saved)))
     }
 }
 
@@ -75,7 +75,7 @@ mod tests {
         let data = folder("place");
         std::fs::write(data.join(FILE), "{\"finish\": {\"scale\": 2.0}, \"prompt\": \"a cat\"}").expect("written");
         let settings = Settings::new(data.clone());
-        settings.remember_finish(json!({"scale": 1.5}));
+        settings.remember_finish(json!({"scale": 1.5})).unwrap();
         let saved = settings.saved();
         assert_eq!(saved.keys().collect::<Vec<_>>(), ["finish", "prompt"]);
         assert_eq!(saved["finish"], json!({"scale": 1.5}));

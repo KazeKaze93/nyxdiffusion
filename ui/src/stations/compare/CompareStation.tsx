@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { SeedField } from '@/components/ui/number'
 import { EmptyState } from '@/components/ui/empty'
 import { WordsField } from '@/components/WordsField'
-import { LORA_WEIGHTS, blocksProblem, lasting, numberProblem, paceOf, settingProblem, valuesOfAxis } from '@/lib/axes'
+import { LORA_WEIGHTS, blocksProblem, lasting, numberProblem, paceOf, settingProblem, settingValue, valuesOfAxis } from '@/lib/axes'
 import { useClosing } from '@/lib/closing'
 import { t } from '@/lib/i18n'
 import { settingsSentence } from '@/lib/loras'
@@ -161,7 +161,10 @@ export function CompareStation() {
     }
     if (form.kind === 'without') return { name: 'Styles left out', values: allTitles.length > 1 ? ['All styles', ...allTitles.map((title) => `Without ${title}`)] : [] }
     // A preset is headed in the page's words, as the sheet will be.
-    const values = valuesOfAxis(form).map((line) => (form.kind === 'lora_blocks' ? (options.loraBlocks?.presets.find((preset) => preset.value === line.toUpperCase())?.label ?? line) : line))
+    // A name of A1111's and the one it has here are one sampler.
+    const given = valuesOfAxis(form)
+    const made = form.kind === 'sampler' || form.kind === 'scheduler' ? [...new Set(given.map((line) => settingValue(form.kind as 'sampler', line, options)))] : given
+    const values = made.map((line) => (form.kind === 'lora_blocks' ? (options.loraBlocks?.presets.find((preset) => preset.value === line.toUpperCase())?.label ?? line) : line))
     const name =
       form.kind === 'lora'
         ? `LoRA ${form.lora ?? ''}`

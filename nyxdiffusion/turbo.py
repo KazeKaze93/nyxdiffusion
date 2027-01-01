@@ -109,12 +109,13 @@ def key(checkpoint_file, loras, width, height):
             blocks = str(weight.blocks)  # refused when the picture is made
         # Only what is there: an engine of a LoRA with neither keeps the key it has.
         return [str(name).lower(), round(float(weight), 4)] + ([weight.rank] if getattr(weight, "rank", None) else []) \
-            + (["lbw=" + blocks] if blocks not in ("", "ALL") else []) + (["file=%s" % file_id(file)[1:]] if file else [])
+            + (["lbw=" + blocks] if blocks not in ("", "ALL") else []) + (["file=%s" % file_id(file, True)] if file else [])
 
-    def file_id(path):
+    def file_id(path, exact=False):
+        # A checkpoint's by the second, as ever: the engines without a LoRA stay good.
         try:
             stat = os.stat(path)
-            return [os.path.normcase(os.path.abspath(path)), stat.st_size, int(stat.st_mtime)]
+            return [os.path.normcase(os.path.abspath(path)), stat.st_size, stat.st_mtime_ns if exact else int(stat.st_mtime)]
         except OSError:
             return [path]
 
@@ -134,6 +135,7 @@ class Turbo(object):
         self._loaded = None  # type: Any  # (key, module)
         self._building = set()  # type: Any
         self._failed = {}  # type: Dict[str, str]
+        self._unread = {}  # type: Dict[str, str]  # a file that did not load, and why; "" once it was built anew
 
     # ------------------------------------------------------------ the packages
 
@@ -246,7 +248,33 @@ class Turbo(object):
 
     def ready(self, made_for):
         # type: (str) -> bool
-        return os.path.isfile(self._file(made_for))
+        if self._unread.get(made_for) or made_for in self._failed:
+            return False
+        try:
+            return os.path.getsize(self._file(made_for)) > 0
+        except OSError:
+            return False
+
+    def unread(self, made_for):
+        # type: (str) -> str
+        """Why its file could not be used, when it is to be built anew."""
+        return self._unread.get(made_for, "")
+
+    def _built(self, made_for):
+        # type: (str) -> None
+        self._failed.pop(made_for, None)
+        if made_for in self._unread:
+            self._unread[made_for] = ""
+
+    def not_loaded(self, made_for, error):
+        # type: (str, BaseException) -> None
+        """Its file did not load: it is built anew once; no better after that, it has failed."""
+        why = "The TensorRT engine %s could not be loaded. See the engine log for details." % os.path.basename(self._file(made_for))
+        print("turbo: %s does not load: %s" % (self._file(made_for), worded(error)), flush=True)
+        if made_for in self._unread:
+            self._unread[made_for], self._failed[made_for] = "", why
+        else:
+            self._unread[made_for] = why
 
     def building(self, made_for):
         # type: (str) -> bool
@@ -272,7 +300,8 @@ class Turbo(object):
                     about = json.load(file)
             except (OSError, ValueError):
                 pass
-            found.append(dict(about, key=name[:-4], bytes=os.path.getsize(path), time=os.path.getmtime(path)))
+            if os.path.getsize(path):  # an empty one is no engine
+                found.append(dict(about, key=name[:-4], bytes=os.path.getsize(path), time=os.path.getmtime(path)))
         return sorted(found, key=lambda one: -one["time"])
 
     def _prune(self):
@@ -351,7 +380,7 @@ class Turbo(object):
             with open(self._file(made_for)[:-4] + ".json", "w", encoding="utf-8") as file:
                 json.dump(dict(about, dtype=str(dtype).replace("torch.", ""), width=int(width), height=int(height)), file)
             os.replace(fresh, self._file(made_for))
-            self._failed.pop(made_for, None)
+            self._built(made_for)
             self._prune()
         except Exception as error:
             self._failed[made_for] = worded(error)
@@ -376,6 +405,8 @@ class Turbo(object):
         with open(self._file(made_for), "rb") as file:
             data = file.read()
         engine = tensorrt.Runtime(tensorrt.Logger(tensorrt.Logger.WARNING)).deserialize_cuda_engine(data)
+        if engine is None:
+            raise RuntimeError("the file is damaged, or of another version of TensorRT")
         names = [engine.get_tensor_name(index) for index in range(engine.num_io_tensors)]
         inputs = [name for name in names if engine.get_tensor_mode(name) == tensorrt.TensorIOMode.INPUT]
         outputs = [name for name in names if name not in inputs]

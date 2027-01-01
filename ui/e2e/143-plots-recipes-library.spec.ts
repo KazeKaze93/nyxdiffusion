@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { choose, goTo, makeSheet, notice, open, settled, sheets, splitFrame } from './helpers'
+import { numberProblem, valuesOfAxis } from '../src/lib/axes'
 
 // What Generate, the plot, a recipe, the export and the Library say and do with what is out of the usual.
 
@@ -161,4 +162,35 @@ test('[VIDEO-196] every video can be followed, those after the first two dozen t
   await expect(films).toHaveCount(30)
   await films.last().click()
   await expect(films.last()).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('[PLOT-019] the plot counts the values it makes: 5, 5.0 and 5.001 of CFG are one, and 0x10 is no seed', async ({ page, request }) => {
+  // By the way the engine counts them (nyxdiffusion/axes.py): halves go to the even one.
+  const values = (kind: string, text: string) => valuesOfAxis({ kind: kind as 'cfg', values: text })
+  expect(values('cfg', '5\n5.0\n5.001\n6\n+7\n1e1\n.5')).toEqual(['5', '6', '7', '10', '0.5'])
+  expect(values('guidance', '0.125\n0.375\n2.675\n1.005')).toEqual(['0.12', '0.38', '2.67', '1'])
+  expect(values('steps', '20\n20.0\n020\n20.5')).toEqual(['20', '20.5'])
+  expect(values('seed', '007\n7\n18446744073709551615\n0x10\n-1')).toEqual(['7', '18446744073709551615', '0x10', '-1'])
+  expect(values('sampling', 'off\n-\n1.0\n1\n1,50\non')).toEqual(['off', '1', '1.5', 'on'])
+  expect(['0x10', '0b1', '1_0', 'Infinity', ''].map((one) => numberProblem(one, [0, 100], [], true) !== '')).toEqual(Array(5).fill(true))
+
+  await open(page)
+  await goTo(page, 'X/Y/Z plot')
+  const panel = page.locator('aside').first()
+  await page.getByLabel('Prompt', { exact: true }).fill('a lighthouse')
+  await choose(page, page.getByRole('combobox', { name: 'X axis' }), 'CFG')
+  await page.getByLabel('X axis: add a value').fill('5, 5.0, 5.001, 6')
+  await page.getByLabel('X axis: add a value').press('Enter')
+  await expect(panel.locator('[data-value]')).toHaveText(['5', '6'])
+  const button = panel.getByRole('button', { name: /^Generate/ })
+  await expect(button).toHaveAccessibleName(/\b2\b/)
+  const answer = page.waitForResponse((one) => one.url().endsWith('/nyxdiffusion/matrix'))
+  await button.click()
+  expect((await (await answer).json()).job.total).toBe(2)
+  await settled(request)
+  await choose(page, page.getByRole('combobox', { name: 'X axis' }), 'Seed')
+  await page.getByLabel('X axis: add a value').fill('0x10')
+  await page.getByLabel('X axis: add a value').press('Enter')
+  await expect(page.getByText('“0x10” is not a number.').first()).toBeVisible()
+  await expect(button).toBeDisabled()
 })

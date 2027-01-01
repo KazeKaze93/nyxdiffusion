@@ -59,7 +59,7 @@ pub const PARTS: [(&str, &[&str]); 7] = [
     ("prompt", &["prompt", "negative", "regions"]),
     ("styles", &["cards"]),
     ("model", &["model", "prediction", "shift", "guidance", "mix", "switch", "clipSkip", "vae"]),
-    ("settings", &["width", "height", "steps", "cfg", "count", "sampler", "scheduler", "sampling", "controls", "refs", "transparent", "seamless", "asWritten"]),
+    ("settings", &["width", "height", "steps", "cfg", "count", "batch", "sampler", "scheduler", "sampling", "controls", "refs", "transparent", "seamless", "asWritten"]),
     ("seed", &["seed", "variation", "subseed"]),
     ("finish", &[]),
     ("axes", &[]),
