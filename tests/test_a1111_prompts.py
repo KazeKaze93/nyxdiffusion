@@ -301,7 +301,9 @@ WANTED = [
 class CoreTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        done = subprocess.run([sys.executable, "-c", SCRIPT % (CORE, REPO)], cwd=CORE, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+        # One thread: torch's own wait for each other by spinning, and beside a busy processor that took over 600 s for 4.
+        env = {**os.environ, "OMP_NUM_THREADS": "1"}
+        done = subprocess.run([sys.executable, "-c", SCRIPT % (CORE, REPO)], cwd=CORE, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
         if done.returncode and "No module named" in done.stderr:
             raise unittest.SkipTest(done.stderr.strip().splitlines()[-1])
         cls.done = done

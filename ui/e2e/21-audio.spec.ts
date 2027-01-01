@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { choose, goTo, open, settled, sheets as pictureSheets } from './helpers'
+import { choose, goTo, newestFilm, open, settled, sheets as pictureSheets } from './helpers'
 
 // The Audio station on the fake host: a song asked with its words, a sheet of sounds with their
 // players, and a sound put on a film of the Video station.
@@ -146,7 +146,7 @@ test('a sound is put on a film', async ({ page, request }) => {
   await form.getByLabel('Prompt', { exact: true }).fill('circles drift')
   await form.getByRole('button', { name: /^Generate \d+ videos?$/ }).click()
   await settled(request)
-  await page.locator('[data-film]').first().click()
+  await (await newestFilm(page, request)).click()
   const player = page.getByRole('complementary', { name: 'Chosen video' })
   await expect(player.getByRole('combobox', { name: 'Video sound' })).toBeVisible()
   const was = await player.locator('video').getAttribute('src')

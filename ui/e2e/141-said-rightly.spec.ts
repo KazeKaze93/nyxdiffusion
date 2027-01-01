@@ -84,7 +84,6 @@ test('[VIDEO-192] Cancel as an added video has come in: it says that the video i
   })
   await open(page)
   await goTo(page, 'Video')
-  const before = await page.locator('[data-film]').count()
   await page.getByLabel('A video file').first().setInputFiles({ name: 'late.mp4', mimeType: 'video/mp4', buffer: readFileSync(path) })
   await there
   const stopped = page.waitForResponse('**/videos/import/stop')
@@ -92,5 +91,5 @@ test('[VIDEO-192] Cancel as an added video has come in: it says that the video i
   expect(await (await stopped).json()).toEqual({ late: true })
   release()
   await expect(notice(page)).toContainText('It was among the videos before it could be cancelled: late.mp4.')
-  await expect(page.locator('[data-film]')).toHaveCount(before + 1)
+  await expect(page.locator('[data-film]').filter({ hasText: 'late.mp4' })).toHaveCount(1)
 })

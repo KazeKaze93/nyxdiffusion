@@ -11,7 +11,8 @@ const PLACES = {
   darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
 }[process.platform] ?? ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge'].map((name) => `/usr/bin/${name}`)
 
-/** What is wrong with the page, '' when it has drawn itself. `folder` takes the browser's own files. */
+/** What is wrong with the page, '' when it has drawn itself within `seconds` of being opened. `folder` takes the
+ * browser's own files; how long the browser itself takes to start is not the page's matter. */
 export async function notDrawn(page, folder, seconds = 60) {
   const program = process.env.BROWSER || PLACES.find((file) => fs.existsSync(file))
   if (!program) return 'no browser to look at the page with: name one in BROWSER'
@@ -19,7 +20,7 @@ export async function notDrawn(page, folder, seconds = 60) {
   const browser = spawn(program, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${own}`, 'about:blank'], { stdio: 'ignore' })
   let failed = ''
   browser.on('error', (error) => { failed = `the browser could not be started: ${error.message}` })
-  const until = Date.now() + seconds * 1000
+  let until = Date.now() + 60_000
   let socket
   try {
     let port
@@ -51,6 +52,7 @@ export async function notDrawn(page, folder, seconds = 60) {
     })
     await ask('Runtime.enable')
     await ask('Page.navigate', { url: page })
+    until = Date.now() + seconds * 1000
     const drawn = async () => (await ask('Runtime.evaluate', { expression: 'document.documentElement.dataset.drawn' })).result?.value === 'yes'
     while (!(await drawn())) {
       if (Date.now() > until) return ['the page has not drawn itself', ...errors.slice(0, 3)].join('\n')

@@ -44,13 +44,21 @@ test('[SPEED-004] one picture deleted far down a long list: the rest is not aske
   await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill('longlist')
   await expect(page.getByText('330 pictures')).toBeVisible()
   const list = page.locator('.overflow-y-auto').filter({ has: page.locator('[data-found]') })
-  // Down until 240 are loaded: more than one answer can hold.
+  // Down until 300 are loaded: more than one answer can hold.
   await expect(async () => {
-    await list.evaluate((box) => box.scrollTo({ top: box.scrollHeight }))
-    expect((await shown(page)).length).toBeGreaterThanOrEqual(240)
+    // No further once they are there: the end of the list would bring the last ones too.
+    const there = (await shown(page)).length
+    if (there < 300) await list.evaluate((box) => box.scrollTo({ top: box.scrollHeight }))
+    expect(there).toBeGreaterThanOrEqual(300)
   }).toPass({ timeout: 60_000 })
-  await page.waitForTimeout(500)
-  const loaded = (await shown(page)).length
+  // Counted where the test stays: near the end the next ones are fetched by themselves.
+  await tile(page, all[200]).scrollIntoViewIfNeeded()
+  let loaded = 0
+  await expect(async () => {
+    loaded = (await shown(page)).length
+    await page.waitForTimeout(1000)
+    expect((await shown(page)).length).toBe(loaded)
+  }).toPass({ timeout: 60_000 })
   expect(await shown(page)).toEqual(all.slice(0, loaded))
   const at = 200
   await tile(page, all[at]).scrollIntoViewIfNeeded()

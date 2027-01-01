@@ -55,7 +55,7 @@ time.sleep(600)
 
 def alive(pid):
     if os.name == "nt":
-        return str(pid) in subprocess.run(["tasklist", "/FI", "PID eq %d" % pid, "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in subprocess.run(["tasklist", "/FI", "PID eq %d" % pid, "/NH"], capture_output=True, text=True, errors="replace").stdout
     try:
         os.kill(pid, 0)
     except OSError:

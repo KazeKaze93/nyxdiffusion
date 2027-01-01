@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { placed } from '../src/lib/meshPlace'
-import { current, makeSheet, open, putFrame, results, settled, sheets } from './helpers'
+import { current, keptCount, makeSheet, open, putFrame, results, settled, sheets } from './helpers'
 
 // The 3D station on the fake host: a picture in work sent to it from the tray, a sheet of 3D
 // models made of it, and one turned in the viewer. The fake host's models are boxes.
@@ -112,7 +112,7 @@ test('a picture in work is made into 3D models and one is looked at', async ({ p
   await page.getByRole('option', { name: 'Medium (1024)' }).click()
   await form.getByRole('button', { name: 'Variants: more' }).click()
   // Models of the tests before this one stay in the list.
-  const before = await page.locator('[data-shape]').count()
+  const before = await keptCount(request, 'meshes')
   await form.getByRole('button', { name: 'Generate 2 3D models' }).click()
   await settled(request)
   const tiles = page.locator('[data-shape]')
@@ -196,6 +196,7 @@ test('[MESH-008] a new model is shown though the station was left while it was m
   const station = (name: string) => page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name, exact: true }).click()
   await station('3D')
   const tiles = page.locator('[data-shape]')
+  await expect(tiles.nth(1)).toBeVisible() // counted once the list is read
   const before = await tiles.count()
   expect(before).toBeGreaterThan(1)
   await tiles.nth(1).click()
