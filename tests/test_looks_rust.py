@@ -371,6 +371,37 @@ class SameAnswersTest(Both):
         self.assertEqual(self.ask("POST", "/adjust/looks/save", {"name": "New", "stack": stack(1)})[0], 400)
         self.assertEqual((self.file(self.engine_folder), self.file(self.server_folder)), (raw, raw))
 
+    def test_addon_021_a_recipe_renamed_keeps_what_cannot_be_read_now(self):
+        """[ADDON-021] A recipe given another name, or another checkpoint, lost the preset in it that this version
+        cannot use, and all a newer version had written."""
+        from nyxdiffusion import recipes
+
+        look_of = {"v": 2, "steps": [{"op": "aurora"}]}
+        given = {"kind": "nyxdiffusion-recipe", "version": 9, "name": "R", "note": "", "created": 5.0, "request": {"prompt": "a park", "model": "a.safetensors", "glow": {"a": 1}},
+                 "look": look_of, "finish": {"scale": 2.0, "later": [1]}, "mood": "calm"}
+        place = os.path.join(self.engine_folder, "recipes")
+        os.makedirs(place)
+        ident = "ab" * 16
+        with io.open(os.path.join(place, ident + ".json"), "w", encoding="utf-8") as handle:
+            json.dump(given, handle)
+        self.start()
+
+        def holds(folder, name, model):
+            with io.open(os.path.join(folder, "recipes", ident + ".json"), encoding="utf-8") as handle:
+                saved = json.load(handle)
+            self.assertEqual((saved["name"], saved["version"], saved.get("look"), saved.get("mood")), (name, 9, look_of, "calm"))
+            self.assertEqual((saved["request"].get("glow"), saved["request"]["model"], saved["finish"].get("later")), ({"a": 1}, model, [1]))
+
+        status, _headers, data = self.ask("POST", "/recipes/rename", {"id": ident, "name": "Anew"})
+        self.assertEqual(status, 200)
+        self.assertNotIn("look", json.loads(data.decode("utf-8"))["recipes"][0])
+        holds(self.server_folder, "Anew", "a.safetensors")
+        self.assertEqual(self.ask("POST", "/recipes/model", {"id": ident, "from": "a.safetensors", "to": "b.safetensors"})[0], 200)
+        holds(self.server_folder, "Anew", "b.safetensors")
+        self.assertEqual(self.works.answer_recipe_rename({"id": ident, "name": "Anew"})[0], 200)
+        holds(self.engine_folder, "Anew", "a.safetensors")
+        self.assertEqual(recipes.Recipes(place).get(ident)["name"], "Anew")
+
     def test_renaming_deleting_and_restoring(self):
         build(self.engine_folder)
         self.start()

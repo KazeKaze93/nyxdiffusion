@@ -439,6 +439,30 @@ fn read_file(path: &Path) -> Option<Recipe> {
     clean(&serde_json::from_str::<Value>(&text).ok()?)
 }
 
+/// The recipe with what clean() left out of `raw`, the file it was read from: a preset that cannot be
+/// used now, things of a newer version.
+fn with_unread(mut recipe: Recipe, raw: Option<&Value>) -> Recipe {
+    let Some((raw, read)) = raw.and_then(|raw| Some((raw.as_object()?, clean(raw)?))) else { return recipe };
+    let more = |was: &Map<String, Value>, known: &Map<String, Value>, into: &mut Map<String, Value>| {
+        for (key, value) in was {
+            if !known.contains_key(key) && !into.contains_key(key) && key != "id" && key != "addon" {
+                into.insert(key.clone(), value.clone());
+            }
+        }
+    };
+    more(raw, &read, &mut recipe);
+    for place in ["request", "finish"] {
+        if let (Some(was), Some(known), Some(Value::Object(into))) = (object(raw.get(place)), object(read.get(place)), recipe.get_mut(place)) {
+            more(was, known, into);
+        }
+    }
+    let version = |of: &Map<String, Value>| of.get("version").and_then(Value::as_f64).unwrap_or(0.0);
+    if version(raw) > version(&recipe) {
+        recipe.insert("version".into(), raw["version"].clone());
+    }
+    recipe
+}
+
 fn with(mut recipe: Recipe, id: &str, addon: Option<&str>) -> Recipe {
     recipe.insert("id".into(), json!(id));
     if let Some(label) = addon {
@@ -518,11 +542,16 @@ impl Recipes {
 
     /// Keeps a recipe; with an id, in place of the one of that id. Returns it with its id.
     pub fn save(&self, given: &Value, id: Option<&str>) -> Result<Recipe, Unkept> {
+        self.save_over(given, id, None)
+    }
+
+    /// `over`: what the file of that id holds, of which what cannot be read now stays in it.
+    fn save_over(&self, given: &Value, id: Option<&str>, over: Option<&Value>) -> Result<Recipe, Unkept> {
         let id = id.map(str::to_string).unwrap_or_else(crate::new_id);
         let path = self.path(&id).ok_or(Unkept::NotOne)?;
         let recipe = clean(given).ok_or(Unkept::NotOne)?;
         let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        py::write_whole(&path, &py::dumps(&Value::Object(recipe.clone()))).map_err(|_| Unkept::NotSaved)?;
+        py::write_whole(&path, &py::dumps(&Value::Object(with_unread(recipe.clone(), over)))).map_err(|_| Unkept::NotSaved)?;
         Ok(with(recipe, &id, None))
     }
 
@@ -656,7 +685,8 @@ impl Recipes {
     }
 
     fn changed(&self, recipe: Recipe, id: &str) -> (u16, Value) {
-        match self.save(&Value::Object(recipe), Some(id)) {
+        let raw = self.path(id).and_then(|path| std::fs::read(path).ok()).and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
+        match self.save_over(&Value::Object(recipe), Some(id), raw.as_ref()) {
             Ok(_) => (200, json!({"recipes": self.list()})),
             Err(refused) => refused.answer("That file is not a recipe."),
         }

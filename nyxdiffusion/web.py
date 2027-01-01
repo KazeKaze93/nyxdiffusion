@@ -3253,7 +3253,7 @@ class Works(object):
         for key in ("name", "note"):
             if isinstance(body.get(key), str):
                 recipe[key] = body[key]
-        self.recipes.save(recipe, recipe["id"])
+        self.recipes.change(recipe, recipe["id"])
         return 200, {"recipes": self.recipes.list()}
 
     def answer_recipe_delete(self, body):
