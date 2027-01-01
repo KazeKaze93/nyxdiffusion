@@ -728,6 +728,13 @@ export const api = {
     if (!response.ok) throw Object.assign(new Error(body.error || `${response.status} ${response.statusText}`), { skipped: body.skipped ?? [] })
     return body as { job: Job; sheet: string; pictures: number; skipped: string[] }
   },
+  /** What of a version's Adjust can be copied to others: steps of its colour and its grain. */
+  adjustHolds: (from: string) => post<{ holds: { colour: string[]; grain: string[]; left: number } }>('/adjust/copy', { from }),
+  /** The stack another version would get, and what it is put on. */
+  adjustCopyLook: (from: string, to: string, parts: string[]) => post<{ source: string; stack: unknown }>('/adjust/copy', { from, to, parts, look: true }),
+  /** Copies them: a new version of the other picture, '' when it has them already. */
+  adjustCopy: (from: string, to: string, parts: string[]) => post<{ version: string }>('/adjust/copy', { from, to, parts }),
+  adjustCopyUndo: (versions: string[]) => post<{ taken: number; left: number }>('/adjust/copy/undo', { versions }),
   adjustTakeBack: (job: string) => post<{ taken: number; left: number; tray: Picture[] }>('/adjust/take-back', { job }),
   /** The LUTs taken in; one taken in from a .cube file; deleted, and put back. */
   luts: () => get<{ luts: Lut[] }>('/adjust/luts'),

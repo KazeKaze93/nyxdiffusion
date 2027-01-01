@@ -146,7 +146,7 @@ export function Steps({ plan, onCheck }: { plan: RunPlan | null; onCheck: () => 
       <StepBox
         {...box('hires')}
         number={1}
-        name="Hires fix"
+        name={t('Hires fix')}
         on={hires.on}
         turn={(on) => put({ hires: { ...hires, on } })}
         note={[`×${how.scale}`, how.enlarge_only ? t('enlarge only') : `${t('Denoising strength')} ${how.denoise}`, how.detail && parts.length ? `${t('Details')}: ${parts.join(', ')}` : t('no details')].join(' · ')}

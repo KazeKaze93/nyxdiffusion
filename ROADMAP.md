@@ -12,7 +12,7 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - Your own workflow as a button, such as your upscale or your face pass: the picture goes to your ComfyUI, and the result comes back as a new version
 
 ## Your own way of working
-- Chains: drafts, a pick, Hires fix, faces, colour and saving as one list of steps, run by one press and shared as one file. No graph
+- Pipelines beyond Hires fix, a preset of Adjust and export: drafts and faces as steps too, and a pipeline shared as one file. No graph
 - A track of steps: the prompt, LoRAs, CFG and ControlNet changing along one picture
 - More places in a pass where an add-on or a node of ComfyUI's core can be put in
 - A command line, and a part of the [local API](docs/API.md) that stays the same between versions, with examples

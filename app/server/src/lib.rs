@@ -62,6 +62,7 @@ pub mod moving;
 pub mod watching;
 pub mod runs;
 mod runs_web;
+mod copying;
 pub mod pipelines;
 pub mod warp;
 pub mod relight;
@@ -648,6 +649,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/adjust/depth"), axum::routing::post(adjust_depth))
         .route(&format!("{PREFIX}/adjust/focus"), axum::routing::post(adjust_focus))
         .route(&format!("{PREFIX}/adjust/every"), axum::routing::post(adjust_every).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
+        .route(&format!("{PREFIX}/adjust/copy"), axum::routing::post(copying::copy))
+        .route(&format!("{PREFIX}/adjust/copy/undo"), axum::routing::post(copying::undo))
         .route(&format!("{PREFIX}/adjust/take-back"), axum::routing::post(adjust_take_back))
         .route(&format!("{PREFIX}/adjust/colours"), axum::routing::post(adjust_colours))
         .route(

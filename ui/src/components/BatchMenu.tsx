@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Copy, EyeOff, Images, MoreHorizontal, Pin, PinOff, RefreshCw, SlidersHorizontal, Workflow } from 'lucide-react'
+import { Check, Copy, EyeOff, Images, MoreHorizontal, Pin, PinOff, RefreshCw, RotateCcw, SlidersHorizontal, Workflow } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 
 import { api } from '@/api'
@@ -71,6 +71,12 @@ export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
             <Workflow aria-hidden />
             {t('Finish the picked…')}
           </DropdownMenu.Item>
+          {run?.state === 'ended' && run.items.some((item) => item.state === 'ready') && (
+            <DropdownMenu.Item className={ROW} onSelect={() => usePipelines.setState({ window: { kind: 'again', sheet: sheet.id } })}>
+              <RotateCcw aria-hidden />
+              {t('Again on these files…')}
+            </DropdownMenu.Item>
+          )}
           <DropdownMenu.Item className={cn(ROW, 'h-auto min-h-8 items-start py-1.5')} disabled={!made || compared || !taken} onSelect={() => void batchFromPicked(sheet.id, lean.most)}>
             <Images aria-hidden className="mt-0.5" />
             <span className="flex max-w-64 flex-col">

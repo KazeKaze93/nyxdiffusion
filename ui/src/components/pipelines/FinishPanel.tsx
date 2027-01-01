@@ -301,6 +301,7 @@ function RunView({ sheet, run }: { sheet: Sheet | undefined; run: PipelineRun })
                 {t('Open the folder')}
               </Button>
             )}
+            {sheet && n.ready > 0 && <Button variant="outline" size="sm" data-again onClick={() => usePipelines.setState({ window: { kind: 'again', sheet: sheet.id } })}>{t('Again on these files…')}</Button>}
             {sheet && rest.length > 0 && <Button variant="outline" size="sm" data-more onClick={() => openFinishPanel(sheet.id, true)}>{t('Finish {0}…', rest.length)}</Button>}
           </div>
         )}

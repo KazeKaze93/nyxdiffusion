@@ -33,7 +33,7 @@ export function PinnedPipelines({ sheet }: { sheet: Sheet }) {
         key={one.id}
         type="button"
         data-pinned={one.name}
-        disabled={!ids.length}
+        disabled={!ids.length || run?.state === 'trial'}
         title={`${one.name}: ${summary(one.steps)}\n${ids.length ? t('Starts at once on the {0} picked {0|picture|pictures} of this batch. It can be taken back for 5 seconds.', ids.length) : t('Pick pictures of this batch first.')}`}
         onClick={() => void begin(one)}
         className={cn(SMALL_OUTLINE, 'shrink')}

@@ -51,7 +51,8 @@ export function PictureMenu() {
   )
   const line = <DropdownMenu.Separator className="mx-1 my-1 h-px shrink-0 bg-border" />
   const page = !!picture?.params.page
-  // Of a batch that stands in Results: the run is shown there.
+  // Both of a batch that stands in Results: the run and the other pictures are shown there.
+  const copies = !!picture && !at?.picture && !page && !picture.early && !!picture.final
   const taken = !!picture && !at?.picture && canTake(picture, run)
   const prompt = String(picture?.params.prompt ?? '')
   const negative = String(picture?.params.negative ?? '')
@@ -87,6 +88,7 @@ export function PictureMenu() {
             {line}
             {taken && row(<Workflow />, t('Take and finish'), () => void takeAndFinish(picture, picture.sheet), 'T')}
             {!page && !picture.early && row(<Sparkles />, unfinished(picture) ? t('Hires fix…') : t('Hires fix again…'), () => openFinish(picture.id))}
+            {copies && row(<Copy />, t('Copy edits to others…'), () => usePipelines.setState({ window: { kind: 'copy', id: picture.id } }))}
             {row(<Wand2 />, t('Send to Fix'), () => void sendTo(picture.id, 'fix'), 'F')}
             {!page && row(<MessageSquare />, t('Send to Letter'), () => void sendTo(picture.id, 'letter'))}
             {films && row(<Film />, t('Animate'), () => void sendTo(picture.id, 'video'))}

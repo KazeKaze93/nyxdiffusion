@@ -12,6 +12,9 @@ import type { FinishHow, Picture, Sheet } from '@/types'
 
 export const FORMATS = { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' }
 
+/** A window over the page: the finished ones made again, or edits copied from one picture. */
+export type PipelineWindow = { kind: 'again'; sheet: string } | { kind: 'copy'; id: string }
+
 interface PipelineState {
   told: RunsTold | null
   saved: SavedPipeline[]
@@ -22,9 +25,10 @@ interface PipelineState {
   steps: PipelineSteps | null
   /** The saved pipeline they were taken from. */
   chosen: string
+  window: PipelineWindow | null
 }
 
-export const usePipelines = create<PipelineState>(() => ({ told: null, saved: [], last: null, panel: null, steps: null, chosen: '' }))
+export const usePipelines = create<PipelineState>(() => ({ told: null, saved: [], last: null, panel: null, steps: null, chosen: '', window: null }))
 
 const fail = (error: unknown) => useStore.setState({ error: error instanceof Error ? error.message : String(error), notice: '' })
 
@@ -82,7 +86,7 @@ export function setHires(changes: Partial<FinishHow>) {
 
 /** `Hires fix ×1.5 → Evening → JPEG 1600 px` */
 export const summary = ({ hires, adjust, export: out }: PipelineSteps) =>
-  [hires.on && `Hires fix ×${hires.how.scale}`, adjust.on && adjust.look, out.on && `${FORMATS[out.settings.format]}${out.settings.long_side ? ` ${out.settings.long_side} px` : ''}`].filter(Boolean).join(' → ')
+  [hires.on && `${t('Hires fix')} ×${hires.how.scale}`, adjust.on && adjust.look, out.on && `${FORMATS[out.settings.format]}${out.settings.long_side ? ` ${out.settings.long_side} px` : ''}`].filter(Boolean).join(' → ')
 
 /** A value written the same way whatever the order of its keys. */
 const plain = (value: unknown): string =>
@@ -122,7 +126,7 @@ export function counts(run: PipelineRun) {
   return { total: run.items.length, ready: of('ready'), waits: of('waits'), runs: of('runs'), failed: of('failed'), skipped: of('skipped') }
 }
 
-const STAGES = { '': '', hires: 'Hires fix', adjust: t('Adjust'), export: t('Export') }
+const STAGES = { '': '', hires: t('Hires fix'), adjust: t('Adjust'), export: t('Export') }
 
 /** What is done with a picture now, and how far, 0 to 1; null while it cannot be counted. */
 export function doing(item: RunItem): { doing: string; share: number | null } {
@@ -288,6 +292,9 @@ export function canTake(picture: Picture, run: PipelineRun | undefined) {
   const state = itemOf(run, picture.id)?.state
   return takable(picture) && unfinished(picture) && state !== 'ready' && state !== 'waits' && state !== 'runs'
 }
+
+/** Whether edits may be copied onto a picture: whole, no page of a comic, and no run has it in hand. */
+export const canCopyTo = (picture: Picture, run: PipelineRun | undefined) => takable(picture) && !['waits', 'runs'].includes(itemOf(run, picture.id)?.state ?? '')
 
 /** What these steps would do with these pictures, asked of the server a moment after the last change. */
 export function usePlan(ask: RunAsk | null): { plan: RunPlan | null; fresh: boolean; again: () => void } {

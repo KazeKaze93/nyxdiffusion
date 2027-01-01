@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { PipelineWindows } from '@/components/pipelines/Windows'
 import { startPipelines } from '@/lib/pipelines'
 import { readWatching } from '@/lib/watching'
 
@@ -232,6 +233,7 @@ export default function App() {
         <Message />
         <PictureMenu />
         <DeletePictures />
+        <PipelineWindows />
         <ExportHost />
         {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
         {over && (

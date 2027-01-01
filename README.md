@@ -179,7 +179,7 @@ The line above the button opens them: the prompt's side turns into a panel with 
 ![Results: the newest batch large, earlier ones under it, the tray at the bottom](docs/images/pick.jpg)
 
 - The newest batch stands on top and is scrolled to. The size `Auto` fits the pictures to the room: one stands large, many make a grid.
-- Click or `Space` picks, `X` rejects, `M` makes more like it (the same seed with a variation seed for each), `V` or a double click opens it large. `?` lists the keys.
+- Click or `Space` picks, `X` rejects, `M` makes more like it (the same seed with a variation seed for each), `T` takes and finishes it (see [Pipelines](#pipelines)), `V` or a double click opens it large. `?` lists the keys.
 - `New batch from the picked`, in the menu of a batch, makes a batch with the same settings and new seeds that leans to the pictures you picked: they are put in as Character references, three at most, and each new picture follows one of them in turn. The frame is laid out before they are followed, so the batch stays varied. Where the model or the batch cannot take them, the menu says why.
 - The newest 12 batches are kept; `Settings` › `Storage` can keep 50, 200 or all of them. When a new one starts, the unpicked drafts of the oldest are deleted; `Batch history` warns before that. This never deletes a picture while it is picked, nor those you lettered, those a version, a video of the `Video` station or a 3D model was made from, or pictures you added from outside, which take no place among those kept. What a job in the queue needs stays until the job ends. X/Y/Z plots and comparisons of Merge are counted apart, 12 of them too: they never push drafts of Generate out, and what goes next is said on their own line.
 - The pin on the line of a batch keeps that batch large and in sight while new ones come beside it, for example to compare ten weights of a LoRA with the first. One batch is pinned at a time. It stays over a restart and past the 12 kept batches, and its drafts are not deleted until it is unpinned.
@@ -369,6 +369,18 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 `Details` is what ADetailer does: detectors find the places, and each is redrawn large with the picture's prompt.
 
 ![The settings of Hires fix, opened from the tray](docs/images/details-steps.jpg)
+
+### Pipelines
+
+`Finish the picked` puts the picked drafts of one batch through up to three steps, always in this order: Hires fix, a preset of Adjust, export to files. Each can be switched off. It opens by `Finish N…` in the heading of a batch, in the place of the prompt.
+
+- Before it starts it says how many passes there will be, the names and the number of the files, the folder, the room on the disk, and what is missing. The settings of Hires fix here are its own: those of the tray do not change.
+- `Try on one` does all the steps on one picture and shows it beside its draft. Keep it, and the others follow; it is not made again. Another Hires fix or preset needs a new trial, another export only writes the file again.
+- The batch says `2 of 3 ready` while something failed or was left out. A run can be stopped after the present picture, and what failed can be tried again. After a restart nothing goes on by itself: what is ready is recognised, and a press does the rest.
+- Saved under a name and pinned, up to three pipelines stand in the heading of every batch and start by one press. For 5 seconds that can be taken back.
+- `T` on a draft takes it and finishes it by the first pinned pipeline, or by the last settings; `T` again takes it back. A plain pick never starts anything.
+- `Again on these files` makes new files beside the old ones, from the same drafts, with the settings of now or of that time.
+- `Copy edits to others…` in the menu of a picture puts its colour and its grain on other pictures of the batch, as new versions over their own edits. Masks, strokes and the crop stay where they are.
 
 ## Fix
 

@@ -467,3 +467,87 @@ test('[PIPE-034] a plain pick starts nothing, and without settings T opens the s
   await expect(page.getByLabel('Prompt', { exact: true })).toHaveValue('t')
   await expect(panel(page)).toHaveCount(0)
 })
+
+const versions = async (request: APIRequestContext, id: string) => (await (await request.get(`${BASE}/picture/versions?id=${id}`)).json()).versions as { id: string; made: string }[]
+
+test('[PIPE-036] again on these files makes new ones beside the old, with the settings of now or of that time', async ({ page, request }) => {
+  const sheet = await batch(request, 'made twice', 2, [0, 1])
+  const ids = sheet.pictures.map((picture) => picture.id)
+  await start(request, { key: 'first', sheet: sheet.id, ids, steps: steps({ adjust: { on: true, look: 'Evening' } }) })
+  await ended(request, sheet.id)
+  const old = readdirSync(folder)
+  const first = (await runOf(request, sheet.id))!.id
+  // The preset is another one since, and the format too.
+  await request.post(`${BASE}/adjust/looks/save`, { data: { ...LOOK, stack: { ...LOOK.stack, steps: [{ op: 'saturation', saturation: 30 }] } } })
+  const now = steps({ adjust: { on: true, look: 'Evening' } })
+  await beginWith(page, { ...now, export: { ...now.export, settings: { ...now.export.settings, format: 'png' } } })
+  await open(page)
+  await results(page)
+  await finish(page, sheet.id).click()
+  await panel(page).locator('[data-again]').click()
+  const dialog = page.getByRole('dialog', { name: 'Again on these files' })
+  await expect(dialog.locator('[data-changed]')).toContainText('JPEG → PNG')
+  await expect(dialog.locator('[data-changed]')).toContainText('Preset Evening')
+  await expect(dialog.locator('[data-files]')).toContainText('.png')
+  await dialog.getByRole('radio', { name: 'With the settings of that time' }).check()
+  await expect(dialog.locator('[data-files]')).toContainText('.jpg')
+  await expect(dialog.locator('[data-files]')).not.toContainText(old[0])
+  await dialog.locator('[data-again-go]').click()
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(async () => (await runOf(request, sheet.id))?.id).not.toBe(first)
+  await ended(request, sheet.id)
+  const all = readdirSync(folder)
+  expect(all).toHaveLength(4)
+  for (const name of old) expect(all).toContain(name)
+  expect(all.every((name) => name.endsWith('.jpg'))).toBe(true)
+  // The preset was the one of that time: grain, and no colour.
+  const newest = (await runOf(request, sheet.id))!.items.find((item) => item.id === ids[0])!.version
+  const { holds } = await (await request.post(`${BASE}/adjust/copy`, { data: { from: newest } })).json()
+  expect(holds).toMatchObject({ colour: [], grain: ['grain'] })
+})
+
+test('[PIPE-037] colour and grain are copied to others over their own edits, and taken back in one press', async ({ page, request }) => {
+  const sheet = await batch(request, 'one light for all', 3, [1])
+  const [from, to, other] = sheet.pictures
+  const keep = async (id: string, list: object[]) => {
+    const answer = await request.post(`${BASE}/adjust/keep`, { data: { id, source: id, stack: { v: 1, steps: list, parts: [] } } })
+    expect(answer.ok(), await answer.text()).toBe(true)
+  }
+  await request.post(`${BASE}/mark`, { data: { id: from.id, picked: true } })
+  await keep(from.id, [{ op: 'saturation', saturation: 40 }, { op: 'vignette', amount: -50 }, { op: 'grain', amount: 30, size: 1 }])
+  await keep(to.id, [{ op: 'clarity', amount: 25 }])
+  await open(page)
+  await results(page)
+  await tile(page, sheet.id, 0).locator('[data-tile]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Copy edits to others…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Copy edits to others' })
+  await expect(dialog.locator('[data-parts]')).toContainText('Saturation')
+  await expect(dialog.locator('[data-parts]')).toContainText('stay with their own picture')
+  await expect(dialog.locator('[data-after]')).toBeVisible()
+  // The picked one is chosen; nothing is kept by looking.
+  await expect(dialog.locator('[data-copy-go]')).toHaveText('Copy to 1 picture')
+  expect(await versions(request, to.id)).toHaveLength(2)
+  await dialog.getByRole('checkbox', { name: /Grain/ }).uncheck()
+  await dialog.locator('[data-copy-go]').click()
+  await expect(notice(page)).toContainText('Copied to 1 picture: Colour.')
+  expect(await versions(request, to.id)).toHaveLength(3)
+  expect(await versions(request, other.id)).toHaveLength(1)
+  const final = async () => ((await sheets(request)).find((one) => one.id === sheet.id)!.pictures.find((picture) => picture.id === to.id)! as unknown as { final: string }).final
+  const look = await (await request.post(`${BASE}/adjust/copy`, { data: { from: await final(), to: other.id, parts: ['colour'], look: true } })).json()
+  // Its own clarity is still there, the colour came, the vignette and the grain did not.
+  expect(look.holds).toEqual({ colour: ['saturation'], grain: [], left: 1 })
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(async () => (await versions(request, to.id)).length).toBe(2)
+})
+
+test('[PIPE-038] a copy of edits with nothing to copy, or from or to a picture that is gone, is refused', async ({ request }) => {
+  const sheet = await batch(request, 'nothing there', 2, [])
+  const [from, to] = sheet.pictures
+  const copy = (data: object) => request.post(`${BASE}/adjust/copy`, { data: { from: from.id, to: to.id, parts: ['colour', 'grain'], ...data } })
+  expect((await copy({})).status()).toBe(400)
+  expect((await copy({ from: 'gone' })).status()).toBe(404)
+  expect((await copy({ to: 'gone' })).status()).toBe(404)
+  expect(await versions(request, to.id)).toHaveLength(1)
+  // A draft nobody adjusted is not a copy's to take back.
+  expect(await (await request.post(`${BASE}/adjust/copy/undo`, { data: { versions: [to.id] } })).json()).toEqual({ taken: 0, left: 0 })
+})

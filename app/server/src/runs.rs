@@ -506,6 +506,9 @@ impl Runs {
                 return Err("This batch is being finished already. Wait for it or stop it first.".into());
             }
         }
+        if was.is_some_and(|at| kept.runs[at].state == "trial") {
+            return Err("A trial of this batch is being made. Look at it first, or cancel it.".into());
+        }
         let fresh = Run { id: crate::new_id(), sheet: ask.sheet.clone(), created: now, state: "ended".into(), again: 1, next: 1, ..Run::default() };
         let mut run = match was {
             Some(at) if ask.again => Run { again: kept.runs[at].again + 1, ..fresh },
@@ -515,6 +518,11 @@ impl Runs {
         if run.state == "look" && ask.trial {
             let tried = std::mem::take(&mut run.trial);
             run.items.retain(|item| item.id != tried);
+            run.state = "ended".into();
+        }
+        if run.state == "look" {
+            // Others are ordered without a word about the trial: it is whole, it counts, and they go on.
+            run.trial.clear();
             run.state = "ended".into();
         }
         let set = match run.sets.iter().position(|steps| *steps == ask.steps) {
@@ -1281,6 +1289,19 @@ mod tests {
         assert_eq!((states(&runs, &id).len(), world.count()), (3, 3), "[PIPE-007] the tried one is not made again");
         assert_eq!((*world.adjusts.borrow(), *world.exports.borrow()), (3, 4), "[PIPE-007] another export is only written again");
         assert_eq!(state(&runs, &id), "ended");
+    }
+
+    #[test]
+    fn an_order_beside_a_trial_is_refused_while_it_is_made_and_goes_on_after_it() {
+        let place = Place::new("beside");
+        let (runs, world) = (Runs::new(&place.0), Fake::new());
+        let id = runs.start(Ask { trial: true, ..place.ask("k", &["a"]) }, 1.0).unwrap();
+        assert!(runs.start(place.ask("l", &["b"]), 1.0).is_err(), "[PIPE-039] the trial is looked at first");
+        through(&runs, &world);
+        assert_eq!(runs.start(place.ask("m", &["b"]), 1.0).unwrap(), id);
+        assert_eq!(state(&runs, &id), "run", "[PIPE-039] the page is told that something is being made");
+        through(&runs, &world);
+        assert_eq!((state(&runs, &id).as_str(), states(&runs, &id), world.count()), ("ended", vec!["ready".to_string(); 2], 2), "[PIPE-039] the tried one counts");
     }
 
     #[test]
