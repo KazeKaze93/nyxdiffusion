@@ -1495,7 +1495,7 @@ class Works(object):
         hash of all of it that changes whenever any of it does.
 
         "references" has the ways of following a reference picture for each model, and under ""
-        for the one loaded; "sampling" the add-ons' sampling options (sampling.ADDED);
+        for the one loaded; "sampling" the add-ons' sampling options (sampling.added_facts);
         "samplingOptions" every sampling option in the order they go on, built in or added, each
         {"name", "settings": [[setting, default, lowest, highest], ...]} (sampling.clean)."""
         models = list(self.host.models())
@@ -1514,7 +1514,7 @@ class Works(object):
                  "samplers": list(self.host.samplers()), "schedulers": list(self.host.schedulers()), "upscalers": list(self.host.upscalers()),
                  "upscaler": self.host.usual_upscaler(), "defaults": dict(self.host.defaults()), "batches": bool(self.host.batches()), "transparent": bool(self.host.transparent()),
                  "merges": bool(self.host.merges()), "detail": can_detail, "detectors": list(self.host.detectors()) if can_detail else [],
-                 "controls": self._control_types(), "references": references, "sampling": dict(sampling.ADDED),
+                 "controls": self._control_types(), "references": references, "sampling": sampling.added_facts(),
                  # The ways for a model the host does not list (asked by name all the same): the
                  # host takes such a name for a checkpoint.
                  "unlistedReferences": list(self.host.references("\x00")),
