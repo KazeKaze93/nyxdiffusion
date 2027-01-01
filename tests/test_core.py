@@ -311,7 +311,36 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(worded(RuntimeError("No such model.")), "No such model.")
         self.assertEqual(worded(RuntimeError()), "RuntimeError: ")
         self.assertEqual(worded(KeyError("model")), "KeyError: 'model'")
-        self.assertEqual(worded(OutOfMemoryError("full")), "OutOfMemoryError: full")
+        self.assertEqual(worded(OverflowError("full")), "OverflowError: full")
+
+    def test_a_full_graphics_card_is_said_with_what_to_do(self):
+        """[GEN-257] "OutOfMemoryError: CUDA out of memory. Tried to allocate…" was all that a batch of pictures said."""
+        from nyxdiffusion.jobs import Queue, worded
+
+        class OutOfMemoryError(RuntimeError):
+            pass
+
+        size = "The graphics card ran out of memory. Try a smaller size, a smaller batch size or a lighter model."
+        tiles = "The graphics card ran out of memory. Turn on Tiled Hires fix, or choose a smaller Upscale by."
+        rest = "The graphics card ran out of memory. Close other programs that use it, or choose a lighter model."
+        raw = "CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0 has a total capacity of 15.92 GiB"
+        for error in (OutOfMemoryError(raw), OutOfMemoryError("Allocation on device 0 would exceed allowed memory."), RuntimeError(raw), RuntimeError("CUDA error: out of memory")):
+            self.assertEqual([worded(error, kind) for kind in ("sheet", "go_on", "finish", "repaint", "")], [size, size, tiles, rest, rest], str(error))
+        # The sentences said elsewhere stay as they are, and so does the computer's own memory.
+        for other in ("The graphics card ran out of memory. Try a smaller resolution or a shorter video.",
+                      "The speech engine stopped unexpectedly, perhaps out of memory. See the engine's log for details."):
+            self.assertEqual(worded(RuntimeError(other), "sheet"), other)
+        self.assertEqual(worded(MemoryError("Unable to allocate 2 GiB"), "sheet"), "MemoryError: Unable to allocate 2 GiB")
+
+        def run(job):
+            raise OutOfMemoryError(raw)
+
+        queue = Queue(run)
+        queue.submit("finish", {}, 1)
+        deadline = time.time() + 10
+        while queue.state()[0]["state"] != "failed" and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(queue.state()[0]["error"], tiles)
 
     def test_a_damaged_model_file_is_named_and_what_to_do_is_said(self):
         """[GEN-011] The engine's own words were shown: a header too large, a whole path, a ckpt or pt."""
