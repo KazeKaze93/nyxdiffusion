@@ -7551,6 +7551,12 @@
   "trial": "проба",
   "Trial": "Проба",
   "Trial on one picture": "Проба на одной картинке",
-  "Try on one": "Проба на одной"
+  "Try on one": "Проба на одной",
+  "In {0} s": "Через {0} с",
+  "Not made": "Не вышла",
+  "Out of the queue, as it was before (T)": "Убрать из очереди, вернуть как было (T)",
+  "Take and finish": "Взять и довести",
+  "Take and finish: {0}": "Взять и довести: {0}",
+  "This picture is finished already or being made.": "Эта картинка уже доведена или делается."
  }
 }

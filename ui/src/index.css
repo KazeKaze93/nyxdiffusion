@@ -352,7 +352,7 @@
 }
 /* The words of a tile's quick actions: only on a tile wide enough for them in one line; on a
    smaller one the keys go too (their hints name them), and the icons stay whole. */
-@container (max-width: 459px) {
+@container (max-width: 519px) {
   .glass-label {
     display: none;
   }
@@ -361,6 +361,10 @@
   [data-acts] kbd {
     display: none;
   }
+}
+/* A draft has one action more: where they do not fit in one line they stand in two. */
+[data-acts]:has([data-take]) {
+  flex-wrap: wrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,11 +1,12 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { Box, Check, Copy, CopyPlus, Download, Film, FileOutput, FolderOpen, Image as ImageIcon, Maximize2, MessageSquare, Sparkles, Trash2, Undo2, Wand2, X } from 'lucide-react'
+import { Box, Check, Copy, CopyPlus, Download, Film, FileOutput, FolderOpen, Image as ImageIcon, Maximize2, MessageSquare, Sparkles, Trash2, Undo2, Wand2, Workflow, X } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 
 import { openExport } from '@/components/ExportDialog'
 import { t } from '@/lib/i18n'
 import { deletePictures } from '@/lib/deletePictures'
 import { copyText, parametersOf } from '@/lib/parameters'
+import { canTake, runOf, takeAndFinish, usePipelines } from '@/lib/pipelines'
 import { canShow, copyPicture, newestOf, savePictures, showPicture } from '@/lib/saving'
 import { unfinished, useStore } from '@/store'
 import type { Picture } from '@/types'
@@ -35,6 +36,7 @@ export function PictureMenu() {
   })
   const films = useStore((state) => (state.options?.video?.models.length ?? 0) > 0)
   const shapes = useStore((state) => (state.options?.mesh?.models.length ?? 0) > 0)
+  const run = usePipelines((state) => (picture ? runOf(state.told, picture.sheet) : undefined))
   const { mark, openFinish, moreLike, sendTo, view } = useStore.getState()
   const close = () => useStore.setState({ pictureMenu: null })
   const row = (icon: ReactNode, label: string, run: () => void, key?: string) => (
@@ -49,6 +51,8 @@ export function PictureMenu() {
   )
   const line = <DropdownMenu.Separator className="mx-1 my-1 h-px shrink-0 bg-border" />
   const page = !!picture?.params.page
+  // Of a batch that stands in Results: the run is shown there.
+  const taken = !!picture && !at?.picture && canTake(picture, run)
   const prompt = String(picture?.params.prompt ?? '')
   const negative = String(picture?.params.negative ?? '')
   return (
@@ -81,6 +85,7 @@ export function PictureMenu() {
             {!picture.early && row(<ImageIcon />, t('Copy picture'), () => void copyPicture(newestOf(picture)))}
             {!picture.early && canShow() && row(<FolderOpen />, t('Show in folder'), () => showPicture(newestOf(picture)))}
             {line}
+            {taken && row(<Workflow />, t('Take and finish'), () => void takeAndFinish(picture, picture.sheet), 'T')}
             {!page && !picture.early && row(<Sparkles />, unfinished(picture) ? t('Hires fix…') : t('Hires fix again…'), () => openFinish(picture.id))}
             {row(<Wand2 />, t('Send to Fix'), () => void sendTo(picture.id, 'fix'), 'F')}
             {!page && row(<MessageSquare />, t('Send to Letter'), () => void sendTo(picture.id, 'letter'))}

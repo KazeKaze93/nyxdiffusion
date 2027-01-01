@@ -257,6 +257,38 @@ export function openFinishPanel(sheet: string, setup: boolean) {
 }
 export const closeFinishPanel = () => usePipelines.setState({ panel: null })
 
+/** The pinned pipeline a picture is taken and finished by, else the last settings. */
+export const takesBy = ({ saved, last }: Pick<PipelineState, 'saved' | 'last'>) => saved.find((one) => one.pinned) ?? last
+
+let taking = false
+/** Take and finish: the draft is picked and put through the first pinned pipeline, else the last settings,
+ * else its steps are opened. Pressed again while it can still be taken back, it is. */
+export async function takeAndFinish(picture: Picture, sheet: string) {
+  if (taking) return
+  const run = runOf(usePipelines.getState().told, sheet)
+  const item = itemOf(run, picture.id)
+  const say = (notice: string) => useStore.setState({ error: '', notice, noticeUndo: null })
+  taking = true
+  try {
+    if (run && item?.state === 'waits') {
+      if (await runDo('back', run.id, [picture.id])) say('')
+      return
+    }
+    if (!canTake(picture, run)) return say(t('This picture is finished already or being made.'))
+    const by = takesBy(usePipelines.getState())
+    if (by) return await finishHeld(sheet, [picture.id], by.steps, by.name)
+    if (!picture.picked) await useStore.getState().mark(picture.id, { picked: true })
+    openFinishPanel(sheet, true)
+  } finally {
+    taking = false
+  }
+}
+/** Whether a picture is a draft a run may still take. */
+export function canTake(picture: Picture, run: PipelineRun | undefined) {
+  const state = itemOf(run, picture.id)?.state
+  return takable(picture) && unfinished(picture) && state !== 'ready' && state !== 'waits' && state !== 'runs'
+}
+
 /** What these steps would do with these pictures, asked of the server a moment after the last change. */
 export function usePlan(ask: RunAsk | null): { plan: RunPlan | null; fresh: boolean; again: () => void } {
   const words = ask ? JSON.stringify(ask) : ''

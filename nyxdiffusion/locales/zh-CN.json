@@ -7551,6 +7551,12 @@
   "trial": "试做",
   "Trial": "试做",
   "Trial on one picture": "用一张图片试做",
-  "Try on one": "先试一张"
+  "Try on one": "先试一张",
+  "In {0} s": "{0} 秒后",
+  "Not made": "未完成",
+  "Out of the queue, as it was before (T)": "移出队列，恢复原状 (T)",
+  "Take and finish": "选中并精修",
+  "Take and finish: {0}": "选中并精修：{0}",
+  "This picture is finished already or being made.": "这张图片已精修或正在处理。"
  }
 }

@@ -7,6 +7,7 @@ import { api } from '@/api'
 import { LiveFinish, LiveTile } from '@/components/LiveTile'
 import { BatchMenu } from '@/components/BatchMenu'
 import { CutRuns, FinishButton } from '@/components/pipelines/FinishPanel'
+import { RunMark, TakeButton } from '@/components/pipelines/Take'
 import { PinnedPipelines } from '@/components/pipelines/Saved'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { menuOf } from '@/components/PictureMenu'
@@ -28,7 +29,7 @@ import { lastFrame } from '@/lib/livePicture'
 import { arrive, seenEarly } from '@/lib/motion'
 import { GAP, fitTiles } from '@/lib/tiles'
 import { ModelPart } from '@/components/ModelPart'
-import { runOf, usePipelines } from '@/lib/pipelines'
+import { itemOf, runOf, takeAndFinish, usePipelines } from '@/lib/pipelines'
 import { pinNames, type Pin as PinKey } from '@/lib/pins'
 import { SizeTools } from '@/components/SizeTools'
 import { HintScope, HintNote, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
@@ -585,6 +586,7 @@ const KEYS: { title: string; rows: [string, string, string[]][] }[] = [
       [t('Reject'), '', ['X']],
       [t('Open large'), '', ['V']],
       [t('Make more like it'), '', ['M']],
+      [t('Take and finish'), '', ['T']],
       [t('Send to Fix'), '', ['F']],
       [t('Go to the next one'), '', ['←', '→']],
       [t('All actions'), t('right button'), []],
@@ -1106,7 +1108,7 @@ const MADE_WORDS = { draft: t('Draft'), finished: t('Hires fix'), fixed: t('Fixe
 const GLASS =
   'flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-md bg-overlay/70 px-1.5 text-xs font-medium text-on-overlay backdrop-blur-sm outline-none hover:bg-overlay/90 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
-/** One picture of a sheet. Click or Space picks it; X rejects, V opens it large, M asks for
+/** One picture of a sheet. Click or Space picks it; X rejects, V opens it large, T takes and finishes it, M asks for
  * more like it, for the tile under the mouse or else the one with the focus; the arrows go to the pictures beside it. On a plot A (`onApply`) puts what the
  * axes changed for it into the form. */
 export function Tile({ picture, sheet, large, flat, onApply }: { picture: Picture; sheet: SheetData; large?: boolean; /** Close beside others: square, and its rings inside its own place. */ flat?: boolean; onApply?: () => void }) {
@@ -1120,6 +1122,7 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
   // A cell of a plot is there to be compared with its neighbours: it keeps the picture it was made as.
   const shown = flat || picture.params.matrix ? picture.id : newestOf(newest)
   const early = shown === picture.id && picture.early
+  const waits = usePipelines((state) => itemOf(runOf(state.told, sheet.id), picture.id)?.state === 'waits')
   const open = () => {
     const { tray } = useStore.getState()
     const ids = sheet.pictures.map((entry) => newestOf(tray.find((one) => one.id === entry.id) ?? entry))
@@ -1134,7 +1137,9 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
     } else if (key === 'm') {
       if (!held) void moreLike(picture.id)
     }
-    else if (key === 'f') void sendTo(picture.id, 'fix')
+    else if (key === 't') {
+      if (!held) void takeAndFinish(picture, sheet.id)
+    } else if (key === 'f') void sendTo(picture.id, 'fix')
     else if (key === 'a' && onApply) onApply()
     else return false
     return true
@@ -1236,9 +1241,10 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
         >
           <Undo2 className="size-3.5" aria-hidden />
         </button>
-      ) : (
+      ) : waits ? null : (
         // The three quick actions on glass along the foot, each with its key.
         <div data-acts className={cn('absolute inset-x-2 bottom-2 items-center gap-1 group-focus-within:flex group-hover:flex', toured ? 'flex' : 'hidden')}>
+          <TakeButton picture={picture} sheet={sheet.id} className={GLASS} />
           <button type="button" aria-label={t('Seed {0}: view large', seed)} title={t('View large (V)')} onClick={open} className={GLASS}>
             <Maximize2 className="size-3.5" aria-hidden />
             <span className="glass-label whitespace-nowrap">{t('Large')}</span>
@@ -1273,6 +1279,7 @@ export function Tile({ picture, sheet, large, flat, onApply }: { picture: Pictur
         </div>
       )}
       <LiveFinish id={picture.id} />
+      <RunMark picture={picture} sheet={sheet.id} />
       {!!picture.took && !picture.rejected && (
         <span data-took className="pointer-events-none absolute right-2 top-2 hidden rounded bg-overlay/70 px-1.5 py-1 text-2xs font-medium leading-none tabular-nums text-on-overlay group-focus-within:block group-hover:block">
           {lasting(picture.took)}
