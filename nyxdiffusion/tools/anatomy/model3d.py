@@ -355,42 +355,99 @@ def like_skin(pixels):
     nor as strong as leaves or cloth."""
     from .common import middle_color
 
-    if not len(pixels):
-        return False
-    r, g, b = middle_color(pixels)
+    return bool(len(pixels)) and bool(skin_toned(np.asarray(middle_color(pixels), np.float32)))
+
+
+def skin_toned(colors):
+    """Which of the colors (..., 3) have a tone of skin."""
+    r, g, b = (colors[..., n].astype(np.float32) for n in range(3))
     light = 0.299 * r + 0.587 * g + 0.114 * b
     red, blue = 128 + 0.713 * (r - light), 128 + 0.564 * (b - light)
-    return 135 <= red <= 175 and 85 <= blue <= 126
+    return (135 <= red) & (red <= 175) & (85 <= blue) & (blue <= 126)
+
+
+def skin_for(rgb, models, mask=None):
+    """The skin's color for the models, from the picture."""
+    from .common import disk_pixels, middle_color
+
+    # The skin where the model joins the arm: the wrist (the heel for a foot). When that is painted
+    # over too, it is taken from under the paint: around it are only the sleeve and the background.
+    def beside(m):
+        x, y = (int(round(v)) for v in m.line[0])
+        under = mask is not None and 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1] and mask[y, x]
+        return None if under else mask
+
+    def sample(m):
+        """At a long sleeve the wrist is the cuff, and the hand came out grey as the sweater: then the
+        palm of the hand that is there tells, when it looks like skin and the wrist does not."""
+        reach, start, tip = max(3.0, 1.2 * m.width()), np.asarray(m.line[0], float), np.asarray(m.line[1], float)
+        wrist = disk_pixels(rgb, m.line[0], reach, beside(m))
+        palm = disk_pixels(rgb, start + (tip - start) * 0.3, reach)
+        return palm if like_skin(palm) and not like_skin(wrist) else wrist
+
+    samples = [sample(m) for m in models]
+    samples = [s for s in samples if len(s)]
+    return middle_color(np.concatenate(samples)) if samples else (220, 180, 160)
+
+
+def skin_of_hand(rgb, models, found, mask):
+    """The skin of the hand found under the models: the old hand is asked itself, in the middle of its place, as
+    the wrist of a model laid over it met the cuff or the leaves. skin_for where it has no tone of skin (a glove)."""
+    from .common import middle_color
+
+    if found.any():
+        ys, xs = np.nonzero(found)
+        (top, low), (left, right) = np.percentile(ys, (20, 80)).astype(int), np.percentile(xs, (20, 80)).astype(int)
+        pixels = rgb[top:low + 1, left:right + 1].reshape(-1, 3)
+        toned = pixels[skin_toned(pixels)]
+        if len(toned) > 0.1 * len(pixels):
+            return middle_color(toned)
+    return skin_for(rgb, models, mask)
+
+
+def old_hand(rgb, found, skin):
+    # type: (np.ndarray, np.ndarray, Any) -> np.ndarray
+    """The hand alone in the place where one was found: its skin with the outline. The place is a box, and with
+    the whole of it painted over the sleeve and the leaves beside the hand went too: the fill made a blot of
+    them, and the model a second hand or a bag of that blot. No hand to be told by its color: the whole place."""
+    import cv2
+    from .variants import background_colors, skin_mask
+
+    if not found.any():
+        return found
+    ys, xs = np.nonzero(found)
+    side = max(int(xs.max() - xs.min()), int(ys.max() - ys.min())) + 1
+    # Told apart from what is around the place, and from grey: a cuff is as light as the skin and lies inside it.
+    others = np.vstack([background_colors(rgb, found, skin, 0.1 * side).reshape(-1, 3), np.full((1, 3), float(np.mean(skin)), np.float32)])
+    near = (skin_mask(rgb, skin, 30.0, others) & found).astype(np.uint8)
+    near = cv2.morphologyEx(near, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+
+    def round_of(r):
+        return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1,) * 2)
+
+    reach = int(max(3, round(0.03 * side)))
+    # A finger parted from the palm by its outline is of the hand too; skin-colored things further off are not.
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.dilate(near, round_of(reach)), connectivity=8)
+    if len(stats) < 2:
+        return found
+    hand = (labels == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))) & (near > 0)
+    if not 0.05 <= hand.sum() / float(found.sum()) <= 0.85:
+        return found
+    whole = cv2.morphologyEx(hand.astype(np.uint8), cv2.MORPH_CLOSE, round_of(reach))
+    return (cv2.dilate(whole, round_of(reach)) > 0) & found
 
 
 def draft(rgb, models, mask=None, color=None, outline=0.0, lines=None):
     """Draw the models into the picture in the skin's color, lit as their surface faces the
     light. Returns (image, rendered). With a `mask`, what lies under it is painted over first,
     the skin's color left out of the fill (the bad hand goes, the background shows)."""
-    from .common import disk_pixels, line_color, middle_color
+    from .common import line_color
     from .erase import erase
 
     rendered = render(rgb.shape, models)
     inside = rendered["silhouette"]
     if color is None:
-        # The skin where the model joins the arm: the wrist (the heel for a foot). When that is painted
-        # over too, it is taken from under the paint: around it are only the sleeve and the background.
-        def beside(m):
-            x, y = (int(round(v)) for v in m.line[0])
-            under = mask is not None and 0 <= y < mask.shape[0] and 0 <= x < mask.shape[1] and mask[y, x]
-            return None if under else mask
-
-        def sample(m):
-            """At a long sleeve the wrist is the cuff, and the hand came out grey as the sweater: then the
-            palm of the hand that is there tells, when it looks like skin and the wrist does not."""
-            reach, start, tip = max(3.0, 1.2 * m.width()), np.asarray(m.line[0], float), np.asarray(m.line[1], float)
-            wrist = disk_pixels(rgb, m.line[0], reach, beside(m))
-            palm = disk_pixels(rgb, start + (tip - start) * 0.3, reach)
-            return palm if like_skin(palm) and not like_skin(wrist) else wrist
-
-        samples = [sample(m) for m in models]
-        samples = [s for s in samples if len(s)]
-        color = middle_color(np.concatenate(samples)) if samples else (220, 180, 160)
+        color = skin_for(rgb, models, mask)
     skin = np.asarray(color, np.float32)
     base = rgb
     if mask is not None and mask.any():

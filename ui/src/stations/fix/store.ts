@@ -437,6 +437,9 @@ export function setHandRoom(handRoom: boolean) {
 /** Whether a painted hand alone is mended. Under a 3D hand or bones the fit was tried too: it changed nothing for the better. */
 export const mendsHand = (state: State) => alone(state) && state.under?.what === 'hand' && state.paint !== 'erase'
 
+/** A 3D hand over the place of a hand painted whole: with more of the picture shown, too, no second one comes at the cuff. */
+const overHand = (job: Job) => !!job.models?.length && job.mask.some((stroke) => stroke.found)
+
 export function setHandFit(handFit: boolean) {
   set({ handFit })
 }
@@ -456,7 +459,8 @@ export function setUnder(under: Under | null) {
   const state = get()
   if (!state.session || state.paint !== 'mend' || !(alone(state) || (under && paintedFirst))) return
   const mask = madeWhole(`anatomy:${state.session.session}`, state.marks.mask, under)
-  if (mask) edit((m) => ({ ...m, mask: mask.map((stroke) => ({ ...stroke, erase: !!stroke.erase })) }))
+  const before = new Set<object>(state.marks.mask)
+  if (mask) edit((m) => ({ ...m, mask: mask.map((stroke) => ({ ...stroke, erase: !!stroke.erase, ...(before.has(stroke) ? {} : { found: true as const }) })) }))
 }
 
 let underComing: Promise<Under | null> | null = null
@@ -491,7 +495,7 @@ async function untilUnder() {
 /** The rest of the hand painted over too. */
 export function paintWhole() {
   const { under } = get()
-  if (under) edit((m) => ({ ...m, mask: [...m.mask, { points: under.stroke.points, width: under.stroke.width, erase: false }] }))
+  if (under) edit((m) => ({ ...m, mask: [...m.mask, { points: under.stroke.points, width: under.stroke.width, erase: false, found: true }] }))
 }
 
 /** Only what the user painted of the hand. */
@@ -820,7 +824,7 @@ export async function runVariants() {
       if (!isOpen(session)) return
       job = currentJob() // the whole hand may have been painted meanwhile
     }
-    const run = await ask(session, (id) => api.run(id, job, { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras(), ...(job.paint !== 'erase' && alone(get()) && get().under?.what === 'hand' && get().handRoom ? { hand: true } : {}), ...(mendsHand(get()) && get().handFit ? { fit: true } : {}) }))
+    const run = await ask(session, (id) => api.run(id, job, { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras(), ...(get().handRoom && (overHand(job) || (job.paint !== 'erase' && alone(get()) && get().under?.what === 'hand')) ? { hand: true } : {}), ...(mendsHand(get()) && get().handFit ? { fit: true } : {}) }))
     give(session, { run, drawnWith: checkpoint })
     if (isOpen(session)) poll()
   } catch (error) {

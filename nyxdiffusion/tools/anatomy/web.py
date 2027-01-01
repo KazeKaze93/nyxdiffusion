@@ -115,7 +115,7 @@ def clean_job(given):
             pts = _points(stroke.get("points"))
             if pts:
                 job["mask"].append({"points": pts, "width": _number(stroke.get("width"), 20.0, LIMITS["width"]),
-                                    "erase": bool(stroke.get("erase"))})
+                                    "erase": bool(stroke.get("erase")), **({"found": True} if stroke.get("found") is True else {})})
     for bone in given.get("bones") or []:
         if isinstance(bone, dict):
             pts = _points(bone.get("points"), 2)

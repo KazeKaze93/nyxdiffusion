@@ -17,6 +17,7 @@ picture is the one the model gives otherwise to within a few levels of 255.
 Nothing here is imported by the A1111 family, nor by the ComfyUI extension.
 """
 
+import gc
 import hashlib
 import json
 import os
@@ -279,6 +280,7 @@ class Turbo(object):
 
         with self._lock:
             self._building.add(made_for)
+        unet = program = None
         try:
             extra = sdxl_extra(patcher.model.diffusion_model)
             if not extra:
@@ -327,8 +329,8 @@ class Turbo(object):
                 data = torch_tensorrt.dynamo.convert_exported_program_to_serialized_trt_engine(
                     program, arg_inputs=specs, enabled_precisions={dtype}, truncate_double=True,
                     timing_cache_path=os.path.join(self.folder, "timing_cache.bin"))
-            del program, unet
-            mm.soft_empty_cache()
+            unet = program = None
+            freed(mm)
             os.makedirs(self.engines(), exist_ok=True)
             fresh = self._file(made_for) + ".new"
             with open(fresh, "wb") as file:
@@ -342,6 +344,9 @@ class Turbo(object):
             self._failed[made_for] = worded(error)
             raise
         finally:
+            if unet is not None:
+                unet = program = None
+                freed(mm)
             with self._lock:
                 self._building.discard(made_for)
 
@@ -373,6 +378,13 @@ class Turbo(object):
         with self._lock:
             had, self._loaded = self._loaded is not None, None
         return had
+
+
+def freed(mm):
+    """The copy of the UNet and its export hold each other (doubled): left to Python's own time they kept 4.9 GB of
+    the graphics card beside the engine for several pictures, and an upscaler went over into the computer's memory."""
+    gc.collect()
+    mm.soft_empty_cache()
 
 
 def baked_unet(patcher, dtype, device):

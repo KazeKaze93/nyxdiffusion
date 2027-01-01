@@ -126,6 +126,48 @@ class PaintedPlaceTest(unittest.TestCase):
                 self.assertTrue(near(drawn(skin, leaves), skin), "no hand there yet: the arm tells")
         self.assertTrue(near(drawn(grey, (60, 70, 160)), grey), "a glove is no skin: as before, the wrist")
 
+    def test_under_a_3d_hand_the_old_hand_goes_and_what_is_beside_it_stays(self):
+        """[FIX-103] The page paints the whole place of a hand, a box: the sleeve and the leaves in it were erased too, and
+        Anima made a second hand, a bag or a lantern of the blot that was left."""
+        import cv2
+        import numpy as np
+
+        from nyxdiffusion.tools.anatomy import job, web
+
+        leaves = np.kron(np.random.default_rng(3).integers(40, 120, (80, 75, 1), np.uint8), np.ones((4, 4, 1), np.uint8)) * np.array([2, 1, 0], np.uint8)
+        place = {"points": [[110, 150], [190, 150]], "width": 200, "found": True}
+        hand = {"kind": "hand", "line": [[190, 262], [215, 110]], "thumb": "left", "pose": "open"}
+
+        def drawn(skin, *strokes):
+            picture = leaves.copy()
+            cv2.rectangle(picture, (100, 240), (200, 319), (188, 190, 204), -1)  # the sleeve
+            old = np.zeros(picture.shape[:2], np.uint8)
+            cv2.circle(old, (150, 190), 42, 1, -1)
+            for x, y in ((90, 130), (125, 85), (150, 75), (175, 85)):
+                cv2.line(old, (150, 180), (x, y), 1, 14)
+            picture[old > 0] = (40, 20, 30)
+            picture[cv2.erode(old, np.ones((5, 5), np.uint8)) > 0] = skin
+            made = job.build(picture, web.clean_job({"mask": list(strokes), "paint": "mend", "models": [hand]}))
+            return picture, old > 0, made
+
+        for skin in ((240, 200, 188), (198, 142, 112), (110, 70, 52)):
+            with self.subTest(skin):
+                picture, old, made = drawn(skin, place)
+                room = job.paint_mask(picture.shape, [place])
+                self.assertTrue(made.mask[old & room].all(), "the whole of the old hand is taken away, its outline too")
+                self.assertLess(made.mask.sum(), 0.6 * room.sum())
+                left = room & ~made.mask & (made.levels <= 0.02)
+                self.assertGreater(left.sum(), 0.2 * room.sum())
+                self.assertTrue((made.draft[left] == picture[left]).all(), "the leaves and the sleeve are the picture's own")
+        # What the user painted is taken whole, and so is a place where no hand is told by its color.
+        mine = {"points": [[60, 60], [90, 60]], "width": 30}
+        picture, _, made = drawn((240, 200, 188), mine, place)
+        self.assertTrue(made.mask[job.paint_mask(picture.shape, [mine])].all())
+        picture, _, made = drawn((240, 200, 188), dict(place, found=False))
+        self.assertTrue((made.mask == job.paint_mask(picture.shape, [place])).all())
+        bare = job.build(leaves, web.clean_job({"mask": [place], "paint": "mend", "models": [dict(hand, line=[[20, 300], [20, 200]])], "look": {"color": [240, 200, 188]}}))
+        self.assertTrue((bare.mask == job.paint_mask(leaves.shape, [place])).all())
+
     def test_a_drawn_hand_gets_the_skin_and_the_run_a_background_with_texture(self):
         """[FIX-071] With the wrist painted over the 3D hand came out in the color of the sleeve; the room around it was a smooth blot."""
         import numpy as np

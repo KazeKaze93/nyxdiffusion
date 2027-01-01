@@ -282,6 +282,13 @@ def build(rgb, job):
     models = _models(job)
     copies = [d for d in job.get("donors") or []
               if len(d.get("source") or []) >= 3 and len(d.get("from") or []) >= 2 and len(d.get("to") or []) >= 2]
+    found = [stroke for stroke in job.get("mask") or [] if stroke.get("found")]
+    if found and models and not bones:
+        # The place of a hand, painted whole by the page: under a 3D hand the old hand goes, what is beside it stays.
+        own = paint_mask(shape, [stroke for stroke in job["mask"] if not stroke.get("found")])
+        place = paint_mask(shape, found) & mask
+        color = color or tuple(int(v) for v in M3.skin_of_hand(rgb, models, place, mask))
+        mask = own | M3.old_hand(rgb, place, color)
     # Painted over with nothing to put there: what is there is mended, unless erasing was chosen.
     mend = job.get("paint") == "mend" and not (bones or models or copies)
     mended = mask.copy() if mend else np.zeros(shape[:2], bool)
