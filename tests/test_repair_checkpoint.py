@@ -137,8 +137,9 @@ class PaintedPlaceTest(unittest.TestCase):
         leaves = np.kron(np.random.default_rng(3).integers(40, 120, (80, 75, 1), np.uint8), np.ones((4, 4, 1), np.uint8)) * np.array([2, 1, 0], np.uint8)
         place = {"points": [[110, 150], [190, 150]], "width": 200, "found": True}
         hand = {"kind": "hand", "line": [[190, 262], [215, 110]], "thumb": "left", "pose": "open"}
+        fan = [{"points": [[x, 165], [x + lean, 90]], "width": 16, "preset": "finger"} for x, lean in ((125, -15), (145, -5), (165, 5), (185, 15))]
 
-        def drawn(skin, *strokes):
+        def drawn(skin, *strokes, **parts):
             picture = leaves.copy()
             cv2.rectangle(picture, (100, 240), (200, 319), (188, 190, 204), -1)  # the sleeve
             old = np.zeros(picture.shape[:2], np.uint8)
@@ -147,12 +148,13 @@ class PaintedPlaceTest(unittest.TestCase):
                 cv2.line(old, (150, 180), (x, y), 1, 14)
             picture[old > 0] = (40, 20, 30)
             picture[cv2.erode(old, np.ones((5, 5), np.uint8)) > 0] = skin
-            made = job.build(picture, web.clean_job({"mask": list(strokes), "paint": "mend", "models": [hand]}))
+            made = job.build(picture, web.clean_job(dict({"mask": list(strokes), "paint": "mend"}, **(parts or {"models": [hand]}))))
             return picture, old > 0, made
 
-        for skin in ((240, 200, 188), (198, 142, 112), (110, 70, 52)):
-            with self.subTest(skin):
-                picture, old, made = drawn(skin, place)
+        # [FIX-104] Bones over the old hand too: a grey thing came beside it, of the sleeve that was erased with it.
+        for skin, parts in ((skin, parts) for skin in ((240, 200, 188), (198, 142, 112), (110, 70, 52)) for parts in ({"models": [hand]}, {"bones": fan})):
+            with self.subTest(skin, parts=list(parts)):
+                picture, old, made = drawn(skin, place, **parts)
                 room = job.paint_mask(picture.shape, [place])
                 self.assertTrue(made.mask[old & room].all(), "the whole of the old hand is taken away, its outline too")
                 self.assertLess(made.mask.sum(), 0.6 * room.sum())
