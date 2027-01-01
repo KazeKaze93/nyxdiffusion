@@ -304,6 +304,8 @@ name`. */
   cardMarks: Record<string, CardMarkInfo>
   /** Ask for the pictures of these cards, those not known yet (all of them with `again`). */
   markCards: (cards: CardRef[], again?: boolean) => Promise<void>
+  /** Read the sheets and the tray again: something other than a job of the page changed them. */
+  readAgain: () => Promise<void>
   /** Start asking how the jobs are getting on (a job was asked for elsewhere). */
   watchJobs: () => void
   /** A job a station asked for itself: shown at once and watched. */
@@ -1358,6 +1360,7 @@ ${one.name}`, one])) } }))
         }
       }
     },
+    readAgain: loadLibrary,
     watchJobs: () => watch(),
     viewing: null,
     versions: {},

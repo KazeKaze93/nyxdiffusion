@@ -6,6 +6,7 @@ import { create } from 'zustand'
 import { api } from '@/api'
 import { LiveFinish, LiveTile } from '@/components/LiveTile'
 import { BatchMenu } from '@/components/BatchMenu'
+import { CutRuns, FinishButton } from '@/components/pipelines/FinishPanel'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { menuOf } from '@/components/PictureMenu'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
@@ -26,6 +27,7 @@ import { lastFrame } from '@/lib/livePicture'
 import { arrive, seenEarly } from '@/lib/motion'
 import { GAP, fitTiles } from '@/lib/tiles'
 import { ModelPart } from '@/components/ModelPart'
+import { runOf, usePipelines } from '@/lib/pipelines'
 import { pinNames, type Pin as PinKey } from '@/lib/pins'
 import { SizeTools } from '@/components/SizeTools'
 import { HintScope, HintNote, ListDetail, useHintTarget, useInHintScope, type Hint } from '@/components/Hint'
@@ -1366,6 +1368,10 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
   const picked = sheet.pictures.filter((picture) => picture.picked).length
   const rejected = sheet.pictures.filter((picture) => picture.rejected).length
   const took = sheet.pictures.reduce((sum, picture) => sum + (picture.took ?? 0), 0)
+  // Finishing is offered where there is something to finish: on the newest batch always, on another once a picture is picked or a run is there.
+  const newest = useStore((state) => state.sheets[0]?.id === sheet.id)
+  const finishing = usePipelines((state) => !!runOf(state.told, sheet.id))
+  const finishes = !job && sheet.pictures.some((picture) => picture.kind === 'draft' && !picture.params.page) && (newest || finishing || picked > 0)
   const coming = job ? Math.max(0, job.total - sheet.pictures.length) : 0
   // Not made yet: the size it was asked for in, whatever the form says since.
   const [wide, high] = job?.width && job.height ? [job.width, job.height] : [request?.width ?? 1, request?.height ?? 1]
@@ -1399,7 +1405,8 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
       }}
       onBlur={() => setCursor('')}
     >
-      <header className="flex h-7 items-center gap-3" title={prompt || undefined}>
+      <div className="nx-batch-line">
+      <header className="flex min-h-7 items-center gap-x-3" title={prompt || undefined}>
         <span className="shrink-0 text-sm font-semibold tabular-nums">{waiting && !first ? t('now') : time(sheet.created)}</span>
         <h2 className="min-w-0 max-w-[560px] shrink-[99] truncate text-sm">
           {what}
@@ -1415,6 +1422,11 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
           {cursor && t('cursor on seed {0} · ', cursor)}
           {counts}
         </span>
+        {finishes && (
+          <span data-batch-acts className="flex min-w-0 shrink-0 items-center gap-1.5">
+            <FinishButton sheet={sheet} />
+          </span>
+        )}
         {!job && first && <PinButton sheet={sheet.id} />}
         {!job && <BatchMenu sheet={sheet} name={what || more} />}
         {job?.state === 'waiting' && (
@@ -1429,6 +1441,7 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
           </button>
         )}
       </header>
+      </div>
       <div
         className="grid"
         data-fit={fit ? fit.columns : undefined}
@@ -1849,6 +1862,7 @@ function SheetList({ alone }: { alone: boolean }) {
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <TourHint steps={['making', 'save', 'end']} />
+      <CutRuns />
       {above.length > 0 && (
         <button
           type="button"

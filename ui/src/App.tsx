@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { startPipelines } from '@/lib/pipelines'
 import { readWatching } from '@/lib/watching'
 
 import { keepOwnMenus } from './lib/ownMenus'
@@ -94,6 +95,7 @@ export default function App() {
     followSounds()
     followEnded()
     readWatching()
+    startPipelines()
     sayLibraryMoved()
     sayLostKeys()
     const [saves, tour, news, update] = [followSaves(), followTour(), sayWhatIsNew(), followUpdate()]

@@ -332,6 +332,24 @@
     display: inline;
   }
 }
+/* The line of a batch: what can be done with its picked pictures goes under it where it is narrow. */
+.nx-batch-line {
+  container-type: inline-size;
+}
+@container (max-width: 719px) {
+  .nx-batch-line [data-batch-acts] {
+    order: 1;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    padding-bottom: 4px;
+  }
+  .nx-batch-line header:has([data-batch-acts]) {
+    flex-wrap: wrap;
+  }
+  .nx-batch-line header:has([data-batch-acts]) h2 {
+    flex: 1 1 0;
+  }
+}
 /* The words of a tile's quick actions: only on a tile wide enough for them in one line; on a
    smaller one the keys go too (their hints name them), and the icons stay whole. */
 @container (max-width: 459px) {

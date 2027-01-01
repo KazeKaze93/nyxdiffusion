@@ -135,6 +135,118 @@ export interface WatchTold {
   engine?: boolean
 }
 
+/** The steps of a pipeline (runs.rs, Steps), in the order they are done. */
+export interface PipelineSteps {
+  hires: { on: boolean; how: FinishHow }
+  /** `stack`: the preset as it was, where a run is made again; else it is looked up by its name. */
+  adjust: { on: boolean; look: string; stack?: unknown }
+  export: { on: boolean; settings: PipelineExport; folder: string }
+}
+
+export interface PipelineExport {
+  format: 'png' | 'jpeg' | 'webp'
+  quality: number
+  lossless: boolean
+  long_side: number | null
+  words: boolean
+  names: string
+}
+
+export interface RunFile {
+  name: string
+  folder: string
+  sha: string
+  size: number
+  width: number
+  height: number
+}
+
+/** A picture of a run. */
+export interface RunItem {
+  id: string
+  /** Which of the run's `sets` it goes by. */
+  set: number
+  state: 'waits' | 'runs' | 'ready' | 'failed' | 'skipped'
+  stage: '' | 'hires' | 'adjust' | 'export'
+  /** Seconds in which it can still be taken back. */
+  hold: number
+  why: string
+  /** The newest version the run made of it, '' for none. */
+  version: string
+  file: RunFile | null
+  took: number
+  job: string
+  /** Other jobs go before it. */
+  queued?: boolean
+  progress?: number
+  share?: number
+  /** What the engine does now (lib/stage.ts). */
+  doing?: string
+}
+
+/** The pipelines at work on one batch (runs.rs, Run::told). */
+export interface PipelineRun {
+  id: string
+  sheet: string
+  name: string
+  state: 'trial' | 'look' | 'run' | 'stopped' | 'cut' | 'ended'
+  /** Why it stopped by itself: disk, cancelled, ledger. */
+  why: string
+  trial: string
+  stop: boolean
+  again: number
+  sets: PipelineSteps[]
+  items: RunItem[]
+}
+
+export interface RunsTold {
+  runs: PipelineRun[]
+  /** Seconds the last picture with Hires fix took; null before the first. */
+  pace: number | null
+  engine: boolean
+  /** The run an order began. */
+  run?: string
+}
+
+/** What a run would do (runs_web.rs, plan). */
+export interface RunPlan {
+  pictures: number
+  files: string[]
+  folder: string
+  width: number
+  height: number
+  bytes: number
+  free: number | null
+  missing: { name: string; count: number }[]
+  stop: 'nothing' | 'engine' | 'model' | 'preset' | 'settings' | 'folder' | 'disk' | 'library' | 'none' | null
+  why: string | null
+}
+
+export interface RunAsk {
+  sheet: string
+  ids: string[]
+  steps: PipelineSteps
+  name?: string
+  hold?: number
+  trial?: boolean
+  again?: boolean
+}
+
+export interface SavedPipeline {
+  id: string
+  name: string
+  steps: PipelineSteps
+  pinned: boolean
+}
+
+export interface PipelinesTold {
+  pipelines: SavedPipeline[]
+  last: { name: string; steps: PipelineSteps } | null
+  saved?: string
+  deleted?: SavedPipeline
+  at?: number
+}
+
 type FixTool = 'anatomy' | 'text' | 'repaint' | 'extend' | 'redraw' | 'letter'
 
 const BASE = '/nyxdiffusion'
@@ -251,6 +363,14 @@ export const api = {
   watchLook: (folder: string) => post<{ pictures: number }>('/watching/look', { folder }),
   watchBegin: (asked: { folder: string; old: boolean; how?: FinishHow | null; prompt?: string; model?: string; look?: WatchLook }) => post<WatchTold>('/watching/begin', asked),
   watchDo: (what: 'pause' | 'resume' | 'retry' | 'end') => post<WatchTold>(`/watching/${what}`, {}),
+  runs: () => get<RunsTold>('/runs'),
+  runPlan: (ask: RunAsk) => post<RunPlan>('/runs/plan', ask),
+  /** The same `key` is the same order, however often it is sent. */
+  runStart: (key: string, ask: RunAsk) => post<RunsTold>('/runs/start', { key, ...ask }),
+  runAccept: (run: string, ids: string[], steps: PipelineSteps) => post<RunsTold>('/runs/accept', { run, ids, steps }),
+  runDo: (what: 'stop' | 'go' | 'leave' | 'retry' | 'back' | 'cancel', run: string, ids: string[] = []) => post<RunsTold>(`/runs/${what}`, { run, ids }),
+  pipelines: () => get<PipelinesTold>('/pipelines'),
+  pipelineDo: (what: 'save' | 'rename' | 'pin' | 'delete' | 'restore', asked: object) => post<PipelinesTold>(`/pipelines/${what}`, asked),
   jobs: () => get<{ jobs: Job[]; model?: string }>('/jobs'),
   /** How the picture being made looks; only {seq} when nothing changed since `seen`. */
   live: (seen: number) => get<LiveWork | { seq: number }>(`/live?seen=${seen}`),

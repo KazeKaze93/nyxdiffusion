@@ -6,6 +6,7 @@ import { api } from '@/api'
 import { MoreOnScroll } from '@/components/ui/more'
 import { Button, ICON_GHOST, QUIET_LINK } from '@/components/ui/button'
 import { BatchRow } from '@/components/BatchFields'
+import { FinishPanel } from '@/components/pipelines/FinishPanel'
 import { TourHint, TourOffer } from '@/components/Tour'
 import { dropOffer } from '@/lib/tour'
 import { FoldAll, FoldButton } from '@/components/ui/fold'
@@ -25,6 +26,7 @@ import { onLabels } from '@/lib/sampling'
 import { namesOf, regionColor } from '@/lib/regions'
 import { cardTitle, categoryOf, drawFrom, holdsToken, packWord, sliceOf, tokenLine, tokensOf, variantLine, variantsOf } from '@/lib/tokens'
 import { focusTile, moveInTiles } from '@/lib/tileKeys'
+import { closeFinishPanel, usePipelines } from '@/lib/pipelines'
 import { pinNames } from '@/lib/pins'
 import { cn } from '@/lib/utils'
 import { styleTags } from '@/lib/styleTags'
@@ -868,7 +870,12 @@ export function ComposeStation() {
   const [allBlocks, setAllBlocks] = useState(false)
   const composeSetup = useStore((state) => state.options?.setup)
   const form = useStore((state) => state.openPanel === 'form')
-  const setForm = (open: boolean) => useStore.getState().setOpenPanel('form', open)
+  // The steps of a pipeline stand in the place of the prompt as well; the settings opened over them close them.
+  const finishing = usePipelines((state) => !!state.panel) && !form
+  const setForm = (open: boolean) => {
+    closeFinishPanel()
+    useStore.getState().setOpenPanel('form', open)
+  }
   const asked = useRef(0)
   const refCount = useStore((state) => state.refCards.length)
   const guideCount = useStore((state) => state.request?.controls?.length ?? 0)
@@ -1770,7 +1777,7 @@ export function ComposeStation() {
         )}
       </main>
       <aside
-        className={cn('shrink-0 flex-col border-l bg-card', form ? 'w-[420px]' : 'w-[360px]', folded.right ? 'hidden' : 'flex')}
+        className={cn('shrink-0 flex-col border-l bg-card', form ? 'w-[420px]' : 'w-[360px]', folded.right && !finishing ? 'hidden' : 'flex')}
         onKeyDown={(event) => {
           // Esc goes back from the settings to the prompt; in a list or a box open over them it closes that alone.
           if (event.key === 'Escape' && form && !event.defaultPrevented && !document.querySelector('[role="listbox"], [role="dialog"]')) return setForm(false)
@@ -1781,8 +1788,9 @@ export function ComposeStation() {
         }}
       >
         {form && <RequestForm onClose={() => setForm(false)} />}
+        {finishing && <FinishPanel />}
         {/* Kept behind the settings, as it was left. */}
-        <div className={cn('scroll-thin min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3', form ? 'hidden' : 'flex')}>
+        <div className={cn('scroll-thin min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3', form || finishing ? 'hidden' : 'flex')}>
           {/* The heading stays while the panel scrolls: the button that folds it is always at hand. */}
           <div className="sticky -top-3 z-10 -mb-1 -mr-2 -mt-3 flex items-center gap-1 bg-card pb-1 pt-2">
             <h2 className="min-w-0 truncate text-base font-semibold">{t('Prompt and settings')}</h2>
@@ -1988,7 +1996,7 @@ export function ComposeStation() {
             )
           })()}
         </div>
-        <div className="flex shrink-0 flex-col gap-2 border-t px-4 py-3">
+        <div className={cn('shrink-0 flex-col gap-2 border-t px-4 py-3', finishing ? 'hidden' : 'flex')}>
           <div className="flex">
             <button
               type="button"
@@ -2050,7 +2058,7 @@ export function ComposeStation() {
           {why && <p id="why-not" className="text-xs leading-snug text-muted-foreground">{why}</p>}
         </div>
       </aside>
-      {folded.right && (
+      {folded.right && !finishing && (
         <FoldedPanel side="right" label={t('Show the prompt and settings')} onOpen={() => fold('right', false)}>
           <Button
             size="icon-sm"

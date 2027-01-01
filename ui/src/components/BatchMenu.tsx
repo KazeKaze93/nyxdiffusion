@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Copy, EyeOff, Images, MoreHorizontal, Pin, PinOff, RefreshCw, SlidersHorizontal } from 'lucide-react'
+import { Check, Copy, EyeOff, Images, MoreHorizontal, Pin, PinOff, RefreshCw, SlidersHorizontal, Workflow } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 
 import { api } from '@/api'
 import { t } from '@/lib/i18n'
 import { copyText, parametersOf } from '@/lib/parameters'
+import { openFinishPanel, runOf, usePipelines } from '@/lib/pipelines'
 import { cn } from '@/lib/utils'
 import { fromPicked, useStore } from '@/store'
 import type { RefWay, Sheet } from '@/types'
@@ -21,6 +22,7 @@ export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
   const pinned = useStore((state) => state.pinned === sheet.id)
   const { batchFromPicked, hideSheet, mark, pinSheet, repeatMatrix, repeatSheet, takeSheet } = useStore.getState()
   const cards = useStore((state) => state.refCards)
+  const run = usePipelines((state) => runOf(state.told, sheet.id))
   const model = String(sheet.pictures[0]?.params.model ?? '')
   const anima = useStore((state) => state.options?.modelDefaults?.[model]?.family === 'anima')
   // What the batch's own model can follow, asked as the menu opens: the form may stand on another.
@@ -44,6 +46,8 @@ export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
   // Made by a generation, not taken in from a file: it can be made again.
   const made = useMemo(() => sheet.pictures.length > 0 && sheet.pictures[0].params.imported === undefined && !sheet.pictures[0].params.page, [sheet])
   if (!sheet.pictures.length) return null
+  // Comic pages are finished already.
+  const pagesOnly = sheet.pictures.every((picture) => picture.kind !== 'draft' || !!picture.params.page)
   const unpicked = sheet.pictures.filter((picture) => !picture.picked && !picture.rejected)
   const picked = sheet.pictures.filter((picture) => picture.picked).length
   const lean = ways ? fromPicked(sheet, ways, cards, anima) : { most: 0, why: '' }
@@ -62,6 +66,10 @@ export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
           <DropdownMenu.Item className={ROW} disabled={!made || compared || (plot && !asked)} onSelect={() => void (plot ? repeatMatrix(sheet.id) : repeatSheet(sheet.id))}>
             <RefreshCw aria-hidden />
             {t('Generate again with new seeds')}
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={ROW} disabled={pagesOnly} onSelect={() => openFinishPanel(sheet.id, !run || run.state === 'ended')}>
+            <Workflow aria-hidden />
+            {t('Finish the picked…')}
           </DropdownMenu.Item>
           <DropdownMenu.Item className={cn(ROW, 'h-auto min-h-8 items-start py-1.5')} disabled={!made || compared || !taken} onSelect={() => void batchFromPicked(sheet.id, lean.most)}>
             <Images aria-hidden className="mt-0.5" />
