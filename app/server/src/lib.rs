@@ -2741,6 +2741,14 @@ fn engine_session(headers: &axum::http::HeaderMap) -> String {
     headers.get("x-nyxd-engine").and_then(|value| value.to_str().ok()).unwrap_or("").chars().take(64).collect()
 }
 
+/// What an engine's question for work says of itself (`x-nyxd-ask`, `x-nyxd-held`).
+fn asking(headers: &axum::http::HeaderMap) -> jobs::Asking {
+    let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    let number = text("x-nyxd-ask").and_then(|number| number.parse().ok()).unwrap_or(0);
+    let held = text("x-nyxd-held").map(|ids| ids.split(',').filter(|id| !id.is_empty()).map(str::to_string).collect());
+    jobs::Asking { number, held }
+}
+
 /// The engine's port as it is now, for the line: when it has just gone (the app cleared it, the
 /// engine stopped or failed), the jobs the engine held fail.
 fn engine_gone(shared: &Shared) {
@@ -2907,7 +2915,7 @@ async fn worker_next(State(shared): State<Shared>, headers: axum::http::HeaderMa
     // engine stopped, and the jobs it held fail. (A late word from it changes nothing.)
     engine_gone(&shared);
     shared.line.seen(&engine_session(&headers));
-    answered(200, json!({"job": shared.line.next(jobs::NEXT_WAIT).await}))
+    answered(200, json!({"job": shared.line.next(jobs::NEXT_WAIT, &asking(&headers)).await}))
 }
 
 /// POST /worker/jobs/{id}/yield: the job asked meanwhile that goes first, or none.
@@ -2916,7 +2924,7 @@ async fn worker_yield(State(shared): State<Shared>, headers: axum::http::HeaderM
     if !from_the_engine(&shared, &headers) {
         return not_the_engine();
     }
-    match shared.line.yield_to(&id) {
+    match shared.line.yield_to(&id, &asking(&headers)) {
         Some((job, stop)) => answered(200, json!({"job": job, "stop": stop})),
         None => answered(404, json!({"error": "There is no such job."})),
     }
