@@ -7518,6 +7518,24 @@
   "What is ready stays. The rest remain picked drafts.": "已完成的会保留，其余仍为已选草稿。",
   "What will be done": "将要执行的操作",
   "with the prompt": "包含提示词",
-  "without the prompt": "不含提示词"
+  "without the prompt": "不含提示词",
+  "{0} {0|picture goes|pictures go} through “{1}” in 5 seconds.": "{0} 张图片将在 5 秒后按“{1}”处理。",
+  "3 of 3 are pinned. Unpin one first.": "已固定 3 条，共 3 条。请先取消固定一条。",
+  "A pipeline works on pictures you have picked. The prompt, model and seed stay those of each picture; to keep those, save a recipe.": "流水线处理已选图片。提示词、模型和种子保持各图片原有的值；如需保存这些，请保存配方。",
+  "Delete the pipeline {0}": "删除流水线 {0}",
+  "not saved": "未保存",
+  "Pin to the batches": "固定到批次",
+  "Pin: one press on the next batch": "固定：下一批次只需一次点击",
+  "Pipeline": "流水线",
+  "Rename the pipeline": "重命名流水线",
+  "Save the pipeline": "保存流水线",
+  "Save these steps under a name to use them on the next batch by one press.": "将这些步骤命名保存，下一批次即可一键使用。",
+  "Starts at once on the {0} picked {0|picture|pictures} of this batch. It can be taken back for 5 seconds.": "立即处理此批次已选的 {0} 张图片。5 秒内可撤回。",
+  "Take back": "撤回",
+  "the last settings": "上次的设置",
+  "The pipeline {0} is deleted.": "流水线 {0} 已删除。",
+  "“{0}” is pinned: on the next batch it is one press.": "“{0}”已固定：下一批次只需一次点击。",
+  "“{0}” is saved.": "“{0}”已保存。",
+  "“{0}” is there already: saving replaces its steps.": "“{0}”已存在：保存会替换其步骤。"
  }
 }

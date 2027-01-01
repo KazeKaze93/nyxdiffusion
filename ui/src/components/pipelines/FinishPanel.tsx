@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { Check, CircleAlert, FolderOpen, Loader2, RotateCcw, Workflow, X } from 'lucide-react'
 
 import { api, type PipelineRun, type RunItem, type RunPlan } from '@/api'
+import { PipelineRow } from '@/components/pipelines/Saved'
 import { Steps } from '@/components/pipelines/Steps'
 import { Button, FOCUS, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { ownSeed } from '@/lib/captions'
 import { escapeTaken } from '@/lib/closing'
 import { storedLanguage, t } from '@/lib/i18n'
-import { atWork, closeFinishPanel, counts, doing, openFinishPanel, pickedOf, runDo, runOf, startRun, stepsNow, summary, usePipelines, usePlan } from '@/lib/pipelines'
+import { atWork, closeFinishPanel, counts, doing, openFinishPanel, pickedOf, runDo, runOf, sameSteps, startRun, stepsNow, summary, usePipelines, usePlan } from '@/lib/pipelines'
 import { noFolders, openFolder } from '@/lib/saving'
 import { percent } from '@/lib/stage'
 import { cn } from '@/lib/utils'
@@ -125,6 +126,8 @@ function Plan({ plan, hires, details, out }: { plan: RunPlan | null; hires: bool
 
 function Setup({ sheet, run }: { sheet: Sheet; run: PipelineRun | undefined }) {
   const steps = usePipelines((state) => state.steps) ?? stepsNow()
+  const saved = usePipelines((state) => state.saved.length > 0)
+  const name = usePipelines((state) => state.saved.find((one) => one.id === state.chosen && sameSteps(one.steps, steps))?.name ?? '')
   const [starting, setStarting] = useState(false)
   const { rest } = pickedOf(sheet, run)
   const ids = rest.map((picture) => picture.id)
@@ -133,7 +136,7 @@ function Setup({ sheet, run }: { sheet: Sheet; run: PipelineRun | undefined }) {
   const go = async () => {
     if (!plan || !fresh || why || starting) return
     setStarting(true)
-    const id = await startRun({ sheet: sheet.id, ids, steps })
+    const id = await startRun({ sheet: sheet.id, ids, steps, name })
     setStarting(false)
     if (id) usePipelines.setState({ panel: { sheet: sheet.id, setup: false } })
   }
@@ -141,8 +144,10 @@ function Setup({ sheet, run }: { sheet: Sheet; run: PipelineRun | undefined }) {
     <>
       <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-3 pt-1">
         <Chosen sheet={sheet} run={run} />
+        {saved && <PipelineRow />}
         <Steps plan={plan} onCheck={again} />
         <Plan plan={plan} hires={steps.hires.on} details={steps.hires.how.detail} out={steps.export.on} />
+        {!saved && <PipelineRow />}
       </div>
       <div className="flex shrink-0 flex-col gap-1.5 border-t px-4 py-3">
         {why && <p id="pipeline-why" data-why className="text-xs leading-snug text-warning">{why}</p>}

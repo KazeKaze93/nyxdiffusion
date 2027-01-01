@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { clearTray, inApp, makeSheet, open, ownSettings, results, settled, sheets } from './helpers'
+import { choose, clearTray, inApp, makeSheet, notice, open, ownSettings, results, settled, sheets } from './helpers'
 
 // Pipelines: the picked drafts of one batch go through Hires fix, a preset of Adjust and export.
 
@@ -55,6 +55,7 @@ test.afterEach(async ({ page, request }) => {
     await request.post(`${BASE}/runs/stop`, { data: { run: run.id } })
     await request.post(`${BASE}/runs/cancel`, { data: { run: run.id } })
   }
+  for (const { id } of (await (await request.get(`${BASE}/pipelines`)).json()).pipelines) await request.post(`${BASE}/pipelines/delete`, { data: { id } })
   await settled(request)
   rmSync(folder, { recursive: true, force: true })
 })
@@ -257,3 +258,85 @@ for (const colorScheme of ['dark', 'light'] as const)
     await expect(panel(page).locator('[data-go]')).toBeInViewport()
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
   })
+
+const pipeline = (request: APIRequestContext, name: string, set: object, pinned = true) => request.post(`${BASE}/pipelines/save`, { data: { name, steps: set, pinned } })
+const pinnedOne = (page: Page, sheet: string, name: string) => block(page, sheet).locator(`[data-pinned="${name}"]`)
+const row = (page: Page) => panel(page).getByRole('group', { name: 'Pipeline', exact: true })
+
+test('[PIPE-027] steps are saved under a name, pinned to the batches, called otherwise, deleted and brought back', async ({ page, request }) => {
+  const sheet = await batch(request, 'to be saved', 2, [0])
+  await beginWith(page, steps())
+  await open(page)
+  await results(page)
+  await finish(page, sheet.id).click()
+  await row(page).locator('[data-save]').click()
+  const window = page.getByRole('dialog', { name: 'Save the pipeline' })
+  await expect(window).toContainText('JPEG')
+  await window.getByLabel('Name', { exact: true }).fill('Web post')
+  await window.getByLabel('Name', { exact: true }).press('Enter')
+  await expect(window).toHaveCount(0)
+  await expect(pinnedOne(page, sheet.id, 'Web post')).toHaveText('Web post1')
+  // Changed steps are said to be so, and the saved ones come back by choosing it again.
+  await turn(page, 'Hires fix').click()
+  await expect(row(page).getByRole('combobox')).toHaveText('Web post · changed')
+  await expect(row(page).getByRole('button', { name: 'Unpin' })).toBeVisible()
+  await row(page).getByRole('button', { name: 'Unpin' }).click()
+  await expect(pinnedOne(page, sheet.id, 'Web post')).toHaveCount(0)
+  await row(page).getByRole('button', { name: 'Rename' }).click()
+  const other = page.getByRole('dialog', { name: 'Rename the pipeline' })
+  await other.getByLabel('Name', { exact: true }).fill('For the web')
+  await other.locator('[data-keep]').click()
+  await expect(row(page).getByRole('combobox')).toHaveText('For the web · changed')
+  await row(page).getByRole('button', { name: 'Delete' }).click()
+  await expect(panel(page)).toContainText('Save these steps under a name')
+  await notice(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(row(page).getByRole('combobox')).toHaveText('For the web · changed')
+  // Three are pinned at most, and the window says so.
+  for (const name of ['One', 'Two', 'Three']) expect((await pipeline(request, name, steps())).ok()).toBe(true)
+  expect((await pipeline(request, 'Four', steps())).status()).toBe(400)
+  await page.reload()
+  await results(page)
+  await expect(block(page, sheet.id).locator('[data-pinned]')).toHaveCount(3)
+  await finish(page, sheet.id).click()
+  await row(page).locator('[data-save]').click()
+  await expect(window).toContainText('3 of 3 are pinned')
+  await expect(window.getByRole('checkbox')).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(window).toHaveCount(0)
+  await expect(panel(page)).toBeVisible()
+  await choose(page, row(page).getByRole('combobox'), 'Two')
+  await expect(row(page).getByRole('combobox')).toHaveText('Two')
+})
+
+test('[PIPE-028] a pinned pipeline begins by one press and is taken back for 5 seconds', async ({ page, request }) => {
+  const sheet = await batch(request, 'one press', 3, [0, 2])
+  await pipeline(request, 'Web', steps())
+  await open(page)
+  await results(page)
+  await pinnedOne(page, sheet.id, 'Web').click()
+  await expect(notice(page)).toContainText('2 pictures go through “Web” in 5 seconds.')
+  await expect(pinnedOne(page, sheet.id, 'Web')).toBeDisabled()
+  await notice(page).getByRole('button', { name: 'Take back' }).click()
+  await expect(pinnedOne(page, sheet.id, 'Web')).toHaveText('Web2')
+  expect(await runOf(request, sheet.id)).toBeUndefined()
+  // Picked by hand, they stay picked.
+  expect((await sheets(request))[0].pictures.map((one) => one.picked)).toEqual([true, false, true])
+  await pinnedOne(page, sheet.id, 'Web').click()
+  await ended(request, sheet.id)
+  expect(readdirSync(folder)).toHaveLength(2)
+  await expect(finish(page, sheet.id)).toHaveText('2 of 2 ready')
+})
+
+test('[PIPE-029] a pinned pipeline that cannot begin opens its steps with the reason', async ({ page, request }) => {
+  const sheet = await batch(request, 'no such preset', 1, [0])
+  await pipeline(request, 'Lost', steps({ adjust: { on: true, look: 'Gone' } }))
+  await open(page)
+  await results(page)
+  await pinnedOne(page, sheet.id, 'Lost').click()
+  await expect(panel(page).locator('[data-why]')).toContainText('The preset “Gone” is not here any more.')
+  await expect(row(page).getByRole('combobox')).toHaveText('Lost')
+  expect(await runOf(request, sheet.id)).toBeUndefined()
+  await turn(page, 'Adjust preset').click()
+  await panel(page).locator('[data-go]').click()
+  await ended(request, sheet.id)
+})

@@ -133,7 +133,7 @@ class BuiltInTest(unittest.TestCase):
         translations have; another one gets words of its own (`API key`, `Hatching`, `Next step`)."""
         meant = {
             "Key": ("stations/audio/",), "Split": ("components/Viewer.tsx",), "Shape": ("stations/extend/", "stations/video/"),
-            "To": ("components/DraftPost.tsx",), "Step": ("components/Shell.tsx", "stations/warp/"), "Caption": ("stations/letter/",),
+            "To": ("components/DraftPost.tsx",), "Step": ("components/Shell.tsx", "components/pipelines/Steps.tsx", "stations/warp/"), "Caption": ("stations/letter/",),
             "Style": ("stations/compose/", "stations/instruct/", "stations/recipes/contents.ts"), "Voice": ("stations/video/",),
             "Large": ("components/Sheet.tsx", "stations/compare/"), "Next": ("stations/compose/",),
             "Less": (), "Reading": (), "mask": ("stations/text/",),

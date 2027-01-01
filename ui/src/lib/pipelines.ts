@@ -89,6 +89,9 @@ export const sameCore = (a: PipelineSteps, b: PipelineSteps) => {
   return core(a) === core(b)
 }
 
+/** The same steps, whatever was left unsaid. */
+export const sameSteps = (a: PipelineSteps, b: PipelineSteps) => sameCore(a, b) && JSON.stringify(Object.entries(whole(a).export.on ? { ...whole(a).export.settings, folder: a.export.folder } : {}).sort()) === JSON.stringify(Object.entries(whole(b).export.on ? { ...whole(b).export.settings, folder: b.export.folder } : {}).sort())
+
 // ---------------------------------------------------------------- which pictures
 
 export const runOf = (told: RunsTold | null, sheet: string) => told?.runs.find((run) => run.sheet === sheet)
@@ -183,6 +186,33 @@ export async function startRun(ask: RunAsk): Promise<string> {
     fail(error)
     return ''
   }
+}
+
+const HOLD = 5
+
+/** Begins at once and can be taken back for 5 seconds: a pinned pipeline, or a picture taken and finished.
+ * What cannot begin opens its steps, with the reason under them. */
+export async function finishHeld(sheet: string, ids: string[], steps: PipelineSteps, name: string) {
+  const id = await startRun({ sheet, ids, steps: whole(steps), name, hold: HOLD })
+  if (!id) {
+    setSteps(whole(steps), usePipelines.getState().saved.find((one) => one.name === name)?.id)
+    openFinishPanel(sheet, true)
+    return
+  }
+  const notice = t('{0} {0|picture goes|pictures go} through “{1}” in 5 seconds.', ids.length, name || t('the last settings'))
+  useStore.setState({
+    error: '',
+    notice,
+    noticeUndo: {
+      notice,
+      label: t('Take back'),
+      run: () => void runDo('back', id, ids).then((done) => done && useStore.setState({ notice: '', noticeUndo: null })),
+    },
+  })
+  window.setTimeout(() => {
+    // Too late to take it back: the button goes, unless something else is said by now.
+    if (useStore.getState().notice === notice) useStore.setState({ notice: '', noticeUndo: null })
+  }, HOLD * 1000)
 }
 
 export async function runDo(what: Parameters<typeof api.runDo>[0], run: string, ids: string[] = []) {

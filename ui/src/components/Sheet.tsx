@@ -7,6 +7,7 @@ import { api } from '@/api'
 import { LiveFinish, LiveTile } from '@/components/LiveTile'
 import { BatchMenu } from '@/components/BatchMenu'
 import { CutRuns, FinishButton } from '@/components/pipelines/FinishPanel'
+import { PinnedPipelines } from '@/components/pipelines/Saved'
 import { keptWidth, PullEdge } from '@/components/PullEdge'
 import { menuOf } from '@/components/PictureMenu'
 import { RegionChip, checkTitle } from '@/components/RegionMark'
@@ -1424,6 +1425,7 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
         </span>
         {finishes && (
           <span data-batch-acts className="flex min-w-0 shrink-0 items-center gap-1.5">
+            <PinnedPipelines sheet={sheet} />
             <FinishButton sheet={sheet} />
           </span>
         )}
