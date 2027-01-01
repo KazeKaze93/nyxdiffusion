@@ -479,8 +479,8 @@ For the engine and the server alone: each takes only the run's worker key (`x-ny
 |---|---|---|
 | `GET /worker/jobs` | server | The job line as the engine's `Queue.state()` and `busy()` gave it: `jobs`, `busy` |
 | `POST /worker/jobs` | server | `{kind, request, total}`: a job asked for, its pictures' requests drawn by the server (`cells`): `job` |
-| `GET /worker/jobs/next` | server | The oldest waiting job, now running, or none after up to 25 seconds |
-| `POST /worker/jobs/{id}/yield` | server | The job asked meanwhile that goes first, or none |
+| `GET /worker/jobs/next` | server | The oldest waiting job, now running, or none after up to 25 seconds. The header `x-nyxd-held` names the jobs the engine has, `x-nyxd-ask` numbers its questions: a job given to an earlier one and not named never came, and waits again |
+| `POST /worker/jobs/{id}/yield` | server | The job asked meanwhile that goes first, or none; the same headers |
 | `POST /worker/jobs/{id}/said` | server | `{job}`: how a job ended, or what it holds now |
 | `POST /worker/pictures/keep` | server | A picture the engine made (4 bytes of length, that much JSON, then its RGB and alpha bytes), kept with its PNG, its thumbnail and its row, a film's, sound's or mesh's file beside it: `record` |
 | `POST /worker/pictures/carried` | server | A picture shown half-way, made whole: `record`, null for one that is not there |

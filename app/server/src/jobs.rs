@@ -13,6 +13,10 @@
 //! engine's port (stopped or failed) or when a new engine asks for work under another session
 //! (`x-nyxd-engine`). The jobs it held fail with why, keeping what it said they had made; the
 //! waiting ones stay in the line for the engine that comes next.
+//!
+//! An answer with a job may be lost on its way. Each question for work names the jobs in the
+//! engine's hands (`x-nyxd-held`, those whose end was not heard here among them) and has a number
+//! (`x-nyxd-ask`): a job given to an earlier question and not named never came, and waits again.
 
 use std::time::Duration;
 
@@ -48,6 +52,17 @@ pub struct Job {
     pub passed: bool,
     /// The engine's own description, last said: for a job in its hands or ended by it.
     pub said: Option<Map<String, Value>>,
+    /// The number of the engine's question it was given to, 0 for one without a number.
+    pub given_to: u64,
+    /// What was made before the pass and went out with it, until the engine is known to have it.
+    pub sent: Option<Value>,
+}
+
+/// An engine's question for work: its number, and the jobs it has (none told: nothing is known of them).
+#[derive(Clone, Debug, Default)]
+pub struct Asking {
+    pub number: u64,
+    pub held: Option<Vec<String>>,
 }
 
 impl Job {
@@ -113,9 +128,22 @@ impl Job {
         matches!(self.state.as_str(), "done" | "failed" | "cancelled")
     }
 
-    /// What the engine needs to run it.
-    fn handed(&self) -> Value {
-        json!({"id": self.id, "kind": self.kind, "request": self.request, "total": self.total})
+    /// What the engine needs to run it, now running there. What was made before the pass is not
+    /// kept in the request as well: aside, until the engine is known to have it.
+    fn hand(&mut self, number: u64) -> Value {
+        self.state = "running".into();
+        self.given_to = number;
+        let handed = json!({"id": self.id, "kind": self.kind, "request": self.request, "total": self.total});
+        self.sent = self.request.shift_remove("prepared");
+        handed
+    }
+
+    /// The engine never got it: it waits again in its old place, or is over if it was cancelled meanwhile.
+    fn take_back(&mut self) {
+        self.state = if self.stop { "cancelled" } else { "waiting" }.into();
+        if let Some(sent) = self.sent.take() {
+            self.request.insert("prepared".into(), sent);
+        }
     }
 }
 
@@ -142,9 +170,23 @@ pub struct Line {
     there: std::sync::atomic::AtomicBool,
 }
 
+/// The jobs given to an earlier question than this one that the engine does not have.
+fn take_back_lost(jobs: &mut [Job], asking: &Asking) {
+    let Some(held) = &asking.held else { return };
+    for job in jobs.iter_mut().filter(|job| matches!(job.state.as_str(), "running" | "paused")) {
+        if held.contains(&job.id) {
+            job.sent = None;
+        } else if job.given_to != 0 && job.given_to < asking.number {
+            eprintln!("NyxDiffusion: the engine never got the job {} ({}): it waits again.", job.id, job.kind);
+            job.take_back();
+        }
+    }
+}
+
 /// The jobs the engine held, failed: it stopped.
 fn fail_held(jobs: &mut [Job]) {
     for job in jobs.iter_mut().filter(|job| matches!(job.state.as_str(), "running" | "paused")) {
+        job.sent = None;
         job.state = "failed".into();
         job.failed_here = Some(STOPPED.into());
     }
@@ -168,6 +210,8 @@ impl Line {
             said: None,
             failed_here: None,
             passed: false,
+            given_to: 0,
+            sent: None,
         };
         let described = job.describe();
         self.with(|jobs| {
@@ -219,30 +263,26 @@ impl Line {
 
     /// The oldest waiting job, marked running: first what the user asked for, then a file of the
     /// watched folder, then what is made ready for later; None when there is none.
-    fn take_next(&self) -> Option<Value> {
+    fn take_next(&self, number: u64) -> Option<Value> {
         self.with(|jobs| {
             let turn = |job: &Job| (job.watched(), job.ahead());
             let waits = |wanted: (bool, bool)| jobs.iter().position(|one| one.state == "waiting" && turn(one) == wanted);
             let at = waits((false, false)).or_else(|| waits((true, false))).or_else(|| waits((false, true)))?;
-            let job = &mut jobs[at];
-            job.state = "running".into();
-            let handed = job.handed();
-            // What was made before the pass is the engine's now: not kept here as well.
-            job.request.shift_remove("prepared");
-            Some(handed)
+            Some(jobs[at].hand(number))
         })
     }
 
     /// The oldest waiting job for the engine, waiting up to `wait` for one.
-    pub async fn next(&self, wait: Duration) -> Option<Value> {
+    pub async fn next(&self, wait: Duration, asking: &Asking) -> Option<Value> {
         let until = tokio::time::Instant::now() + wait;
+        self.with(|jobs| take_back_lost(jobs, asking));
         loop {
             let woken = self.wake.notified();
-            if let Some(job) = self.take_next() {
+            if let Some(job) = self.take_next(asking.number) {
                 return Some(job);
             }
             if tokio::time::timeout_at(until, woken).await.is_err() {
-                return self.take_next();
+                return self.take_next(asking.number);
             }
         }
     }
@@ -250,8 +290,9 @@ impl Line {
     /// `Queue.let_others_go`, one step: the job asked meanwhile that runs now while this one is
     /// paused, or None (this one runs again). With it, whether this one was told to stop. What is
     /// made ready for later lets a file of the watched folder go first too.
-    pub fn yield_to(&self, id: &str) -> Option<(Option<Value>, bool)> {
+    pub fn yield_to(&self, id: &str, asking: &Asking) -> Option<(Option<Value>, bool)> {
         self.with(|jobs| {
+            take_back_lost(jobs, asking);
             let at = jobs.iter().position(|one| one.id == id)?;
             let stop = jobs[at].stop;
             let ahead = jobs[at].ahead();
@@ -266,10 +307,7 @@ impl Line {
                 }
                 Some(other) => {
                     jobs[at].state = "paused".into();
-                    jobs[other].state = "running".into();
-                    let handed = jobs[other].handed();
-                    jobs[other].request.shift_remove("prepared");
-                    Some((Some(handed), stop))
+                    Some((Some(jobs[other].hand(asking.number)), stop))
                 }
             }
         })
@@ -289,6 +327,7 @@ impl Line {
                 }
             }
             job.said = Some(described.clone());
+            job.sent = None;
             true
         })
     }
@@ -301,6 +340,7 @@ impl Line {
                 let Some(id) = said.get("id").and_then(Value::as_str) else { continue };
                 if let Some(job) = jobs.iter_mut().find(|job| job.id == id && matches!(job.state.as_str(), "running" | "paused")) {
                     job.said = Some(said.clone());
+                    job.sent = None;
                 }
             }
         });
@@ -434,12 +474,12 @@ mod tests {
         let file = line.submit("finish", watched.clone(), 1);
         let previews = line.submit("card_pictures", Map::new(), 1);
         let sheet = line.submit("sheet", Map::new(), 1);
-        assert_eq!(line.take_next().map(|job| job["id"].clone()), Some(previews["id"].clone()));
+        assert_eq!(line.take_next(0).map(|job| job["id"].clone()), Some(previews["id"].clone()));
         // The previews let the user's batch go first, not the folder's file.
         let id = previews["id"].as_str().unwrap_or_default();
-        assert_eq!(line.yield_to(id).and_then(|(job, _)| job).map(|job| job["id"].clone()), Some(sheet["id"].clone()));
-        assert!(line.yield_to(id).is_some_and(|(job, _)| job.is_none()));
-        assert_eq!(line.take_next().map(|job| job["id"].clone()), Some(file["id"].clone()));
+        assert_eq!(line.yield_to(id, &Asking::default()).and_then(|(job, _)| job).map(|job| job["id"].clone()), Some(sheet["id"].clone()));
+        assert!(line.yield_to(id, &Asking::default()).is_some_and(|(job, _)| job.is_none()));
+        assert_eq!(line.take_next(0).map(|job| job["id"].clone()), Some(file["id"].clone()));
         assert_eq!(line.state().len(), 2, "the page is not told of the folder's file among the jobs");
         assert!(line.busy());
     }
@@ -452,12 +492,12 @@ mod tests {
         request.insert("prepared".into(), json!({"mask": "data:image/png;base64,AAAA"}));
         let first = line.submit("repaint", request.clone(), 1);
         line.submit("sheet", request, 1);
-        let handed = line.take_next().expect("a job waits");
+        let handed = line.take_next(0).expect("a job waits");
         assert_eq!(handed["request"]["prepared"]["mask"], json!("data:image/png;base64,AAAA"));
         let id = first["id"].as_str().unwrap_or_default().to_string();
         assert!(line.get(&id).is_some_and(|job| !job.request.contains_key("prepared") && job.request.contains_key("label")));
         // A job handed while another yields to it is not kept either.
-        let (other, _) = line.yield_to(&id).expect("the job is there");
+        let (other, _) = line.yield_to(&id, &Asking::default()).expect("the job is there");
         assert_eq!(other.expect("the sheet runs meanwhile")["request"]["prepared"]["mask"], json!("data:image/png;base64,AAAA"));
         assert!(line.state().len() == 2 && line.with(|jobs| jobs.iter().all(|job| !job.request.contains_key("prepared"))));
     }
@@ -498,13 +538,13 @@ mod tests {
     fn only_what_waits_is_dropped() {
         let line = Line::default();
         let ids: Vec<String> = (0..4).map(|_| line.submit("sheet", Map::new(), 1)["id"].as_str().unwrap_or_default().to_string()).collect();
-        assert_eq!(line.take_next().map(|job| job["id"].clone()), Some(json!(ids[0])));
+        assert_eq!(line.take_next(0).map(|job| job["id"].clone()), Some(json!(ids[0])));
         let dropped = line.drop_waiting(&[ids[0].clone(), ids[1].clone(), ids[3].clone(), "gone".into()]);
         assert_eq!(dropped.iter().map(|job| job["id"].clone()).collect::<Vec<_>>(), vec![json!(ids[1]), json!(ids[3])]);
         let states: Vec<Value> = line.state().into_iter().map(|job| job["state"].clone()).collect();
         assert_eq!(states, vec![json!("running"), json!("cancelled"), json!("waiting"), json!("cancelled")]);
         assert!(line.drop_waiting(&[]).is_empty());
-        assert_eq!(line.take_next().map(|job| job["id"].clone()), Some(json!(ids[2])));
+        assert_eq!(line.take_next(0).map(|job| job["id"].clone()), Some(json!(ids[2])));
     }
 
     /// [GEN-115] What the engine makes ready for later holds up nobody: a file of the watched folder
@@ -520,12 +560,12 @@ mod tests {
             assert!(line.busy() && !line.asked_for(), "{kind}");
             let first = id(&line.submit("finish", watched.clone(), 1));
             assert!(line.asked_for());
-            assert_eq!(line.take_next().map(|job| id(&job)), Some(first.clone()), "{kind}");
+            assert_eq!(line.take_next(0).map(|job| id(&job)), Some(first.clone()), "{kind}");
             line.said(&first, &asked(json!({"state": "done"})));
-            assert_eq!(line.take_next().map(|job| id(&job)), Some(ready.clone()));
+            assert_eq!(line.take_next(0).map(|job| id(&job)), Some(ready.clone()));
             let file = id(&line.submit("finish", watched.clone(), 1));
             let sheet = id(&line.submit("sheet", Map::new(), 1));
-            let next = || line.yield_to(&ready).and_then(|(job, _)| job).map(|job| id(&job));
+            let next = || line.yield_to(&ready, &Asking::default()).and_then(|(job, _)| job).map(|job| id(&job));
             assert_eq!((next(), next(), next()), (Some(sheet), Some(file), None), "{kind}");
             assert_eq!(line.get(&ready).map(|job| job.state), Some("running".into()));
             // Stopped, it lets nothing go first.
@@ -546,12 +586,12 @@ mod tests {
         line.port_there(true);
         let failed = line.submit("sheet", Map::new(), 1)["id"].clone();
         line.submit("sheet", Map::new(), 1);
-        line.take_next();
+        line.take_next(0);
         line.port_there(false);
         let told = || line.state().into_iter().find(|job| job["id"] == failed).expect("it is remembered");
         assert_eq!((told()["state"].clone(), told()["error"].clone(), told().get("passed").cloned()), (json!("failed"), json!(STOPPED), None));
         // What waited is made, and the model is made ready by itself: neither was asked for since.
-        let next = line.take_next().expect("the other one waits");
+        let next = line.take_next(0).expect("the other one waits");
         line.said(next["id"].as_str().unwrap_or_default(), &asked(json!({"state": "done"})));
         line.submit("prepare", Map::new(), 1);
         assert!(told().get("passed").is_none());
@@ -560,5 +600,37 @@ mod tests {
         assert!(told().get("passed").is_none());
         line.submit("sheet", Map::new(), 1);
         assert_eq!(told()["passed"], json!(true));
+    }
+
+    /// [GEN-250] A job whose answer was lost waits again, with what was prepared for it. Not one the engine
+    /// has, nor one given to a later question, nor one of an engine that does not say what it has.
+    #[test]
+    fn a_job_the_engine_never_got_waits_again() {
+        let line = Line::default();
+        let asking = |number: u64, held: &[&String]| Asking { number, held: Some(held.iter().map(|id| id.to_string()).collect()) };
+        let id = |job: &Value| job["id"].as_str().unwrap_or_default().to_string();
+        let state = |id: &String| line.get(id).map(|job| job.state).unwrap_or_default();
+        let lost = id(&line.submit("repaint", asked(json!({"prepared": {"mask": "AAAA"}})), 1));
+        assert_eq!(line.take_next(1).map(|job| id(&job)), Some(lost.clone()));
+        // The question before it, late on its way, and one that says nothing: it stays.
+        line.with(|jobs| take_back_lost(jobs, &asking(1, &[])));
+        line.with(|jobs| take_back_lost(jobs, &Asking { number: 5, held: None }));
+        assert_eq!(state(&lost), "running");
+        line.with(|jobs| take_back_lost(jobs, &asking(2, &[])));
+        assert_eq!(state(&lost), "waiting");
+        let again = line.take_next(2).expect("it waits again");
+        assert_eq!((id(&again), again["request"]["prepared"]["mask"].clone()), (lost.clone(), json!("AAAA")));
+        // Had by the engine, it is not given again, and nothing is kept for that any more.
+        line.with(|jobs| take_back_lost(jobs, &asking(3, &[&lost])));
+        assert!(state(&lost) == "running" && line.get(&lost).is_some_and(|job| job.sent.is_none()));
+        // Lost while another yields to it: it is given at the next step. Cancelled meanwhile, it is over.
+        let cards = id(&line.submit("card_pictures", Map::new(), 3));
+        line.said(&lost, &asked(json!({"state": "done"})));
+        line.take_next(4);
+        let sheet = id(&line.submit("sheet", Map::new(), 1));
+        let given = |number: u64| line.yield_to(&cards, &asking(number, &[&cards])).and_then(|(job, _)| job).map(|job| id(&job));
+        assert_eq!((given(5), given(6)), (Some(sheet.clone()), Some(sheet.clone())));
+        line.cancel(&sheet);
+        assert_eq!((given(7), state(&sheet), state(&cards)), (None, "cancelled".into(), "running".into()));
     }
 }
