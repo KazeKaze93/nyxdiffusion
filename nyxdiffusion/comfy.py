@@ -2603,6 +2603,39 @@ class ComfyHost(Host):
                     raise
                 raise RuntimeError("%s: %s" % (type(error).__name__, error))
 
+    TURN = 3.0  # the most seconds the end of a pass is waited for before its files are taken from it
+
+    def let_go_of(self, paths):
+        # type: (List[str]) -> bool
+        """Whatever is kept that is a map of one of these files goes: a model with its text encoder and VAE, one mixed
+        in, a ControlNet, an upscaler. Found by the weights themselves, not by names, which differ with each of them."""
+        import comfy.model_management
+
+        wanted = {read_files.place(path) for path in paths}
+        mine = self._turn.acquire(timeout=self.TURN)
+        try:
+            for name, kept in list(vars(self).items()):
+                if kept is not None and read_files.holds(kept, wanted, but=(self,)):
+                    setattr(self, name, {} if isinstance(kept, dict) else None)
+            kept = None  # the last one looked at is not to be held by this very look
+            for more in (_UPSCALER, _IMAGESR, _PREPARED):
+                if read_files.holds(more, wanted, but=(self,)):
+                    more.clear()
+            speaker = self._speaker
+            if speaker is not None and any(path.startswith(os.path.join(read_files.place(speaker.folder), "")) for path in wanted):
+                self._speaker = None
+                speaker.close()
+            speaker = None
+            gc.collect()
+            if mine:  # a pass going on has the card to itself
+                comfy.model_management.cleanup_models_gc()
+                comfy.model_management.reset_cast_buffers()
+                comfy.model_management.soft_empty_cache()
+        finally:
+            if mine:
+                self._turn.release()
+        return mine
+
     def _let_go_of_changed(self):
         """Models are kept by their names: when the file of one is another by now, all that is kept goes and is
         read anew. Not for a LoRA, which is read each time."""

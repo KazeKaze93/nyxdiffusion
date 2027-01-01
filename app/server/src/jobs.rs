@@ -425,6 +425,21 @@ impl Line {
         self.with(|jobs| jobs.iter().any(|job| !job.finished() && job.request.values().any(|value| any(value, wanted))))
     }
 
+    /// The jobs that wait or run and use a model: one of the texts they were asked for with is `wanted`, or,
+    /// with `loaded`, they draw and name no model, so that the one loaded is meant.
+    pub fn using(&self, wanted: &dyn Fn(&str) -> bool, loaded: bool) -> Vec<String> {
+        fn any(value: &Value, wanted: &dyn Fn(&str) -> bool) -> bool {
+            match value {
+                Value::String(one) => wanted(one),
+                Value::Array(all) => all.iter().any(|one| any(one, wanted)),
+                Value::Object(all) => all.values().any(|one| any(one, wanted)),
+                _ => false,
+            }
+        }
+        let unnamed = |job: &Job| job.request.contains_key("prompt") && job.request.get("model").and_then(Value::as_str).unwrap_or_default().is_empty();
+        self.with(|jobs| jobs.iter().filter(|job| !job.finished() && (job.request.values().any(|value| any(value, wanted)) || (loaded && unnamed(job)))).map(|job| job.id.clone()).collect())
+    }
+
     /// Every text the jobs that wait or run were asked for with: the ids of the pictures, films, sounds
     /// and models they take are among them.
     pub fn in_use(&self) -> std::collections::HashSet<String> {

@@ -512,7 +512,7 @@ pub async fn answer_download(downloads: &Arc<Downloads>, data: &Path, facts: &Va
         return (400, json!({"error": ELSEWHERE}));
     }
     if gated(info.get("gated")) && token_of(data).is_empty() {
-        return (400, json!({"error": GATED}));
+        return (400, json!({"error": GATED, "needs": {"site": "huggingface", "why": "key", "page": format!("{}/{id}", base()), "name": id}}));
     }
     let Some(root) = models::download_folder(facts, data, &kind) else { return (400, json!({"error": format!("The engine has no folder for {kind}.")})) };
     let folder = crate::downloads::subfolder(&root, &text_or(body.get("folder")));
@@ -525,7 +525,7 @@ pub async fn answer_download(downloads: &Arc<Downloads>, data: &Path, facts: &Va
                        "kind": kind, "folder": folder.to_string_lossy(), "size": size, "done": 0, "path": "", "source": "huggingface", "remote": path});
     let Value::Object(shown) = shown else { unreachable!("a JSON object") };
     let wanted = Wanted { shown, target, url, sha: text_or(file.get("sha256")), size, source: Source::Hub, replaces: None };
-    match downloads.ask_for(wanted) {
+    match downloads.ask_for(wanted).await {
         Ok(job) => (200, job),
         Err(trouble) => trouble.answer(),
     }

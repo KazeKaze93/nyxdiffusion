@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ChevronRight, Download, ExternalLink } from 'lucide-react'
 
 import { api } from '@/api'
+import { DeleteFile, DeleteModel } from '@/components/DeleteModel'
 import { Select } from '@/components/ui/controls'
 import { EXAMPLE_WIDTH, FOLDER_WORDS, RUNS, outside, settingsRows, sized, shortCount, shortSize, typeWord } from '@/lib/civitai'
 import { cn } from '@/lib/utils'
@@ -23,6 +24,9 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
   const [example, setExample] = useState(0)
   const [long, setLong] = useState(false)
   const [again, setAgain] = useState(0)
+  // One deleted, brought back or downloaded: what is here is asked anew.
+  const seen = useStore((state) => state.modelsSeen)
+  const arrived = useStore((state) => state.downloads.filter((job) => job.source !== 'huggingface' && job.state === 'done').length)
 
   useEffect(() => {
     const control = new AbortController()
@@ -35,7 +39,7 @@ export function ModelPage({ id, version, name, adult, index }: { id: number; ver
       })
       .catch((error: Error) => !control.signal.aborted && setProblem(error.message))
     return () => control.abort()
-  }, [id, again])
+  }, [id, again, seen, arrived])
 
   if (problem) {
     return (
@@ -315,10 +319,14 @@ function FileCard({ version, file, index }: { version: CivitaiVersion; file: Civ
       ) : there ? (
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
-            {t('already in')}{' '}{FOLDER_WORDS[there.kind]}/{there.folder ? `${there.folder}/` : ''}
+            {t('In your folders')}: {FOLDER_WORDS[there.kind]}/{there.folder ? `${there.folder}/` : ''}
           </span>
-          <button type="button" disabled className={cn(BORDERED, 'h-[26px] w-auto')}>
-            {t('In your folders')}</button>
+          <DeleteModel kind={there.kind} entry={there} />
+        </div>
+      ) : file.here ? (
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground" title={file.here}>{t('In your folders')}: {FOLDER_WORDS[kind]}</span>
+          <DeleteFile kind={kind} path={file.here} />
         </div>
       ) : !file.safe ? (
         <div className="flex items-center gap-2">

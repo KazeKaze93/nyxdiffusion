@@ -27,6 +27,7 @@ pub mod checkpoint_names;
 #[cfg(all(test, windows))]
 mod held_files;
 pub mod hashes;
+pub mod held;
 pub mod danbooru;
 pub mod fontjoin;
 pub mod fontsource;
@@ -351,6 +352,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         let shared = asker.clone();
         Box::pin(async move { tell_model(&shared, path, kind).await })
     }));
+    shared.downloads.freed_by(let_go(&shared));
     if shared.edits.watched() {
         watch_edits(&shared);
     }
@@ -577,12 +579,12 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/kits/folder"), axum::routing::post(kits_folder))
         .route(&format!("{PREFIX}/kits/check"), axum::routing::post(|state, body| kits_files(state, body, kits::answer_check)))
         .route(&format!("{PREFIX}/kits/remove"), axum::routing::post(|State(shared): State<Shared>, body| {
-            let (config, shelf) = (shared.config.clone(), shared.shelf.clone());
-            kits_files(State(shared), body, move |facts, given| kits::answer_remove(facts, given, &kits::Places::new(&config.root, &config.data, facts), &shelf))
+            let (config, shelf, free) = (shared.config.clone(), shared.shelf.clone(), let_go(&shared));
+            kits_files(State(shared), body, move |facts, given| kits::answer_remove(facts, given, &kits::Places::new(&config.root, &config.data, facts), &shelf, &free))
         }))
         .route(&format!("{PREFIX}/kits/mend"), axum::routing::post(|State(shared): State<Shared>, body| {
-            let config = shared.config.clone();
-            kits_files(State(shared), body, move |facts, given| kits::answer_mend(facts, given, &kits::Places::new(&config.root, &config.data, facts)))
+            let (config, free) = (shared.config.clone(), let_go(&shared));
+            kits_files(State(shared), body, move |facts, given| kits::answer_mend(facts, given, &kits::Places::new(&config.root, &config.data, facts), &free))
         }))
         .route(&format!("{PREFIX}/kits/plan"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_plan)))
         .route(&format!("{PREFIX}/kits/stop"), axum::routing::post(|state, body| kits_line(state, body, kits::answer_stop)))
@@ -2093,9 +2095,9 @@ async fn models_delete(State(shared): State<Shared>, body: axum::body::Bytes) ->
         Ok(facts) => facts,
         Err(response) => return response,
     };
-    let (host, given) = (shared.host.clone(), object_of(&body));
+    let (host, given, free) = (shared.host.clone(), object_of(&body), let_go(&shared));
     let (status, answer) = on_files(move || {
-        shared.shelf.answer_delete(&shared.model_index, &facts, &shared.config.root, &shared.config.data, &shared.line, &given)
+        shared.shelf.answer_delete(&shared.model_index, &facts, &shared.config.root, &shared.config.data, &shared.line, &free, &given)
     })
     .await;
     host.forget().await;
@@ -2261,7 +2263,13 @@ async fn civitai_fill(State(shared): State<Shared>, body: axum::body::Bytes) -> 
 }
 
 async fn civitai_model(State(shared): State<Shared>, Query(pairs): Query<Vec<(String, String)>>) -> Response {
-    let (status, answer) = civitai::answer_model(&shared.config.data, &card_answers::query_of(pairs)).await;
+    let (status, mut answer) = civitai::answer_model(&shared.config.data, &card_answers::query_of(pairs)).await;
+    if let Ok(facts) = facts_of(&shared).await {
+        answer = on_files(move || {
+            civitai::mark_here(&mut answer, &facts);
+            answer
+        }).await;
+    }
     answered(status, answer)
 }
 
@@ -2596,7 +2604,11 @@ async fn kits_install(State(shared): State<Shared>, body: axum::body::Bytes) -> 
         Ok(facts) => facts,
         Err(response) => return response,
     };
-    let (status, answer) = kits::answer_install(&shared.downloads, &facts, &object_of(&body));
+    let body = object_of(&body);
+    if let Some((status, answer)) = kits::locked(&shared.downloads, &facts, &body).await {
+        return answered(status, answer);
+    }
+    let (status, answer) = kits::answer_install(&shared.downloads, &facts, &body);
     answered(status, answer)
 }
 
@@ -2834,6 +2846,20 @@ async fn ask_engine(shared: &Shared, method: axum::http::Method, path: &str, bod
     }
     let bytes = tokio::time::timeout(wait, answer.into_body().collect()).await.ok()?.ok()?.to_bytes();
     serde_json::from_slice::<Value>(&bytes).ok()
+}
+
+/// What has the engine and the reading of hashes let go of model files before they are deleted (held.rs).
+fn let_go(shared: &Shared) -> held::LetGo {
+    let shared = shared.clone();
+    Arc::new(move |paths| {
+        shared.hashes.let_go(paths);
+        let asked = json!({"paths": paths.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>()});
+        // The engine waits a few seconds for the end of a pass, and its memory takes a moment to empty.
+        let asking = ask_engine(&shared, axum::http::Method::POST, "/worker/models/let-go", Some(asked), std::time::Duration::from_secs(30));
+        let told = tokio::runtime::Handle::current().block_on(asking);
+        let engine = told.as_ref().and_then(|told| told["process"].as_u64()).and_then(|process| u32::try_from(process).ok());
+        engine.into_iter().chain([std::process::id()]).collect()
+    })
 }
 
 /// What a model file that came is, for the downloads (downloads::Told): nothing where the engine does not say.

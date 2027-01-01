@@ -67,7 +67,7 @@ class Speaker(object):
 
     def __init__(self, engine, folder, packages, site, device, native=None):
         # type: (str, str, str, str, str, Optional[Dict[str, Any]]) -> None
-        self.family, self.rate = engine, 0
+        self.family, self.rate, self.folder = engine, 0, folder
         self.lines = queue.Queue()  # type: Any
         roads = [unpacked(packages, site), os.path.join(HERE, "stand_in")]
         # Nothing is asked of the network: all it needs is in its folder.

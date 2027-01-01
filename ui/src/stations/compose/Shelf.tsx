@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Box, Check, ChevronRight, FolderOpen, Hash, Layers, NotebookPen, Plus, SlidersHorizontal, Star, Trash2, X } from 'lucide-react'
+import { Box, Check, ChevronRight, FolderOpen, Hash, Layers, NotebookPen, Plus, SlidersHorizontal, SquareCheck, Star, Trash2, X } from 'lucide-react'
 
 import { Button, ICON_GHOST, SMALL_GHOST, SMALL_OUTLINE } from '@/components/ui/button'
 import { api } from '@/api'
@@ -207,6 +207,7 @@ const Tile = memo(function Tile({
   onSelect,
   onMark,
   onDelete,
+  onBin,
   loaded = false,
   settings = '',
   onMain,
@@ -225,6 +226,7 @@ const Tile = memo(function Tile({
   onSelect: (entry: ModelEntry) => void
   onMark: (entry: ModelEntry, range: boolean) => void
   onDelete: (entry: ModelEntry) => void
+  onBin: (entry: ModelEntry) => void
   onMain: (entry: ModelEntry) => void
   onStar: (entry: ModelEntry) => void
   /** A checkpoint that lies in the memory now. */
@@ -281,6 +283,22 @@ const Tile = memo(function Tile({
       {marked && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
     </button>
   )
+  // While several are picked one press deletes them all: then it stands in the bar alone.
+  const bin = !marking && (
+    <button
+      type="button"
+      aria-label={t('Delete {0}', entry.name)}
+      title={t('Into the Recycle Bin, with its preview and its settings file.')}
+      onClick={(event) => {
+        event.stopPropagation()
+        onBin(entry)
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+      className={cn('flex size-6 shrink-0 items-center justify-center rounded-md text-destructive outline-none hover:bg-destructive hover:text-destructive-foreground focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring', !compact && 'bg-[hsl(var(--canvas)/0.75)]')}
+    >
+      <Trash2 className="size-3.5" aria-hidden />
+    </button>
+  )
   return (
     <div
       role="button"
@@ -288,15 +306,16 @@ const Tile = memo(function Tile({
       data-model-file={entry.file}
       aria-pressed={selected}
       aria-label={entry.name}
-      onClick={(event) => (event.ctrlKey || event.metaKey || event.shiftKey ? onMark(entry, event.shiftKey) : onSelect(entry))}
+      onClick={(event) => (marking || event.ctrlKey || event.metaKey || event.shiftKey ? onMark(entry, event.shiftKey) : onSelect(entry))}
       // Shift and a click would mark the words between.
       onMouseDown={(event) => event.shiftKey && event.preventDefault()}
-      onDoubleClick={(event) => !event.ctrlKey && !event.metaKey && !event.shiftKey && onMain(entry)}
+      onDoubleClick={(event) => !marking && !event.ctrlKey && !event.metaKey && !event.shiftKey && onMain(entry)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
-          onSelect(entry)
+          if (marking) onMark(entry, false)
+          else onSelect(entry)
         } else if (event.key === 'Delete' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !event.repeat) {
           event.preventDefault()
           event.stopPropagation()
@@ -325,6 +344,7 @@ const Tile = memo(function Tile({
             <StarButton entry={entry} onStar={() => onStar(entry)} className="bg-[hsl(var(--canvas)/0.75)]" />
           </span>
           {sign && <span className="absolute bottom-1.5 left-1.5 flex">{sign}</span>}
+          {bin && <span className="absolute bottom-1.5 right-1.5 flex">{bin}</span>}
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -354,7 +374,12 @@ const Tile = memo(function Tile({
         {about && <span data-about className={cn('mt-0.5 text-xs leading-snug [overflow-wrap:anywhere]', compact ? 'line-clamp-3' : 'line-clamp-2')}>{about}</span>}
       </div>
       {compact && take}
-      {compact && <StarButton entry={entry} onStar={() => onStar(entry)} className="shrink-0" />}
+      {compact && (
+        <span className="flex shrink-0 flex-col items-center justify-between gap-1 self-stretch">
+          <StarButton entry={entry} onStar={() => onStar(entry)} className="shrink-0" />
+          {bin}
+        </span>
+      )}
     </div>
   )
 })
@@ -692,6 +717,8 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   /** Ticked for what is done to several at once, and the one ticked last. */
   const [marked, setMarked] = useState<string[]>([])
   const lastMarked = useRef('')
+  /** `Select` is on: a press on a tile ticks it. */
+  const [picking, setPicking] = useState(false)
   const seen = useStore((state) => state.modelsSeen)
   const asked = useRef(0)
   const list = useRef<HTMLDivElement>(null)
@@ -751,6 +778,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     setLines([])
     setTypes([])
     setMarked([])
+    setPicking(false)
   }, [kind])
 
   const searching = !!query || favourites || types.length > 0 || bases.length > 0 || lines.length > 0
@@ -877,13 +905,23 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   const deleting = useDeleteModels(kind, inPlace, (files) => {
     setMarked((was) => was.filter((file) => !files.includes(file)))
     if (files.includes(selected)) setSelected('')
+    setPicking(false)
   })
+  const many = picking || ticked.length > 0
+  const stopPicking = () => {
+    setMarked([])
+    setPicking(false)
+  }
+  /** What stands open on the shelf now: what is folded away is not picked unseen. */
+  const inSight = [...shown.filter((entry) => !order || !folds.folded.includes(groupOf(entry, order))), ...others.filter((group) => othersOpen.includes(group.fit)).flatMap((group) => group.entries)]
+  const allTicked = inSight.length > 0 && inSight.every((entry) => marked.includes(entry.file))
   // Delete on one of those ticked is for all of them, on another one for it alone.
   const remove = (entry: ModelEntry) => deleting.remove(ticked.some((one) => one.file === entry.file) ? [entry, ...ticked.filter((one) => one.file !== entry.file)] : [entry])
   /** In the page wherever one is: the ends, for Tab from outside, and the one that takes the keys after a deletion. */
   const also = [inPlace[0]?.file, inPlace.at(-1)?.file, deleting.next.current].filter((file) => !!file) as string[]
-  const now = useRef({ main, star, settings, mark, remove })
-  now.current = { main, star, settings, mark, remove }
+  const bin = (entry: ModelEntry) => deleting.remove([entry])
+  const now = useRef({ main, star, settings, mark, remove, bin })
+  now.current = { main, star, settings, mark, remove, bin }
   const [tileDo] = useState(() => ({
     select: (entry: ModelEntry) => setSelected(entry.file),
     main: (entry: ModelEntry) => now.current.main(entry),
@@ -891,6 +929,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
     settings: (entry: ModelEntry) => now.current.settings(entry),
     mark: (entry: ModelEntry, range: boolean) => now.current.mark(entry, range),
     remove: (entry: ModelEntry) => now.current.remove(entry),
+    bin: (entry: ModelEntry) => now.current.bin(entry),
   }))
 
   /** The tiles of some models, by folder or by family when that is the order. */
@@ -927,10 +966,11 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               compact={group.rows}
               selected={entry.file === selected}
               marked={marked.includes(entry.file)}
-              marking={ticked.length > 0}
+              marking={many}
               onSelect={tileDo.select}
               onMark={tileDo.mark}
               onDelete={tileDo.remove}
+              onBin={tileDo.bin}
               onMain={tileDo.main}
               onStar={tileDo.star}
               onSettings={tileDo.settings}
@@ -949,9 +989,9 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
       <div
         className="relative flex min-w-0 flex-1 flex-col"
         onKeyDown={(event) => {
-          if (event.key !== 'Escape' || !marked.length || (event.target as HTMLElement).closest('input')) return
+          if (event.key !== 'Escape' || !many || (event.target as HTMLElement).closest('input')) return
           event.stopPropagation()
-          setMarked([])
+          stopPicking()
         }}
       >
         {/* Where the middle column is narrow (1280 px), the count goes under the rest and the search gives way first. */}
@@ -973,8 +1013,21 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             {(baseOptions.length > 1 || bases.length > 0) && <FilterMany name={t('Model family')} value={bases} options={baseOptions} onChange={setBases} className="max-w-72" />}
             {!film && (lineOptions.length > 1 || lines.length > 0) && <FilterMany name={t('SDXL family')} value={lines} options={lineOptions} onChange={setLines} className="max-w-72" />}
             <Select small label={t('Sort')} className="h-8 w-auto shrink-0" value={sort} onValueChange={setSort} items={sorts.map((entry) => ({ value: entry.value, label: entry.label }))} />
-            {headings.length > 1 && <FoldAll folded={headings.every((one) => folds.folded.includes(one))} onToggle={() => folds.toggleAll(headings)} />}
           </div>
+          <button
+            type="button"
+            aria-pressed={many}
+            disabled={!entries.length}
+            title={t('Pick several models, to delete them at once')}
+            onClick={() => (many ? stopPicking() : setPicking(true))}
+            className={cn(
+              'flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring disabled:pointer-events-none disabled:text-disabled-foreground',
+              many ? 'border-chosen bg-chosen-soft text-foreground' : 'border-input text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <SquareCheck className="size-3.5" aria-hidden />
+            {t('Select')}</button>
+          {headings.length > 1 && <FoldAll folded={headings.every((one) => folds.folded.includes(one))} onToggle={() => folds.toggleAll(headings)} />}
           <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
             {found ? (filtering ? t('{0} of {1}', entries.length, all.length) : howMany(kind, entries.length)) : names.many}
             {kind !== 'checkpoints' && ' · '}
@@ -996,7 +1049,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               {t('Set it')}</button>{' '}
             {t('to hide LoRAs for other families.')}</p>
         )}
-        <div ref={list} className={cn('scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 [overflow-anchor:none]', ticked.length > 0 ? 'pb-20' : 'pb-3')}>
+        <div ref={list} className={cn('scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 [overflow-anchor:none]', many ? 'pb-20' : 'pb-3')}>
           {found === null ? (
             <p className="text-xs text-muted-foreground">{t('Reading the model folders…')}</p>
           ) : entries.length === 0 && filtering && all.length > 0 ? (
@@ -1036,11 +1089,12 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             </>
           )}
         </div>
-        {ticked.length > 0 && (
+        {many && (
           <div role="group" aria-label={t('Selected models')} className="absolute inset-x-4 bottom-4 z-10 mx-auto flex w-fit flex-wrap items-center gap-2 rounded-panel border bg-popover px-3 py-2 shadow-elevation-3">
-            <span className="text-sm tabular-nums">{t('{0} {0|model|models}', ticked.length)} · {megabytes(ticked.reduce((sum, entry) => sum + entry.size, 0))}</span>
-            <Button size="sm" variant="ghost" onClick={() => setMarked([])}>{t('Clear the selection')}</Button>
-            <Button size="sm" variant="destructive" busy={deleting.busy} onClick={() => deleting.remove(ticked)}>
+            <span className="text-sm tabular-nums">{t('{0} {0|model|models}', ticked.length)}{ticked.length > 0 && ` · ${megabytes(ticked.reduce((sum, entry) => sum + entry.size, 0))}`}</span>
+            <Button size="sm" variant="outline" disabled={!inSight.length || allTicked} onClick={() => setMarked((was) => [...new Set([...was, ...inSight.map(fileOf)])])}>{t('All shown ({0})', inSight.length)}</Button>
+            <Button size="sm" variant="ghost" onClick={stopPicking}>{ticked.length ? t('Clear the selection') : t('Cancel')}</Button>
+            <Button size="sm" variant="destructive" className="ml-2" disabled={!ticked.length} title={ticked.length ? undefined : t('Nothing is selected yet.')} busy={deleting.busy} onClick={() => deleting.remove(ticked)}>
               <Trash2 aria-hidden /> {t('Delete')}
             </Button>
           </div>

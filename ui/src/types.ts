@@ -1,3 +1,4 @@
+import type { Needs } from '@/lib/keyAsk'
 import type { Seed } from './lib/seeds'
 
 /** What a sheet of pictures is asked with. */
@@ -1614,6 +1615,8 @@ export interface CivitaiFile {
   primary: boolean
   url: string
   safe: boolean
+  /** Where it lies already, of a kind the shelf has no list of. */
+  here?: string
 }
 
 /** A picture of a version: how it was made, as a request takes it. */
@@ -1666,6 +1669,8 @@ export interface CivitaiDownload {
   again?: { file: number; folder: string }
   /** The kind it was taken for: its header showed another, and it lies in the folder of that one. */
   takenFor?: FileKind
+  /** A finished one whose file is still where it was put. */
+  here?: boolean
   /** The family of a model that does not run here, as its header tells. */
   unfit?: string
   /** The old version it took the place of, which no bin takes: it is still here. */
@@ -1680,6 +1685,8 @@ export interface CivitaiDownload {
   source?: 'huggingface' | 'modelscope' | 'pypi' | 'github' | 'fonts' | 'polyhaven'
   /** The second source the set was asked of; `Try again` asks the same. */
   from?: 'modelscope'
+  /** What its site wants before it gives the file: a key, or the terms accepted. */
+  needs?: Needs
   /** Its site gave no answer: another source may help. */
   unreached?: boolean
   /** Stopped to be gone on with: what came of it is on the disk. */
@@ -1822,6 +1829,9 @@ export interface CatalogFont {
 /** Where a file from Hugging Face can go: the host's folder of each kind. */
 export type HubKind = ModelKind | 'diffusion_models' | 'text_encoders' | 'clip_vision' | 'vae' | 'controlnet' | 'upscale_models'
 /** Where any downloaded file can go. */
+/** What the deletion of a model needs to know of it. Of a kind without a list on the shelf `file` is its path. */
+export type Deletable = Pick<ModelEntry, 'name' | 'file' | 'path'>
+
 export type FileKind = HubKind | 'ultralytics_bbox' | 'other'
 
 /** A repository on Hugging Face, as the search lists it. */

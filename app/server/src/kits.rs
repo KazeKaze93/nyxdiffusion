@@ -41,6 +41,7 @@ use serde_json::{json, Map, Value};
 
 use crate::civitai::{text_or, Site, Trouble};
 use crate::downloads::{came_before, part_of, same_place, Downloads, Source, Wanted};
+use crate::held::{self, LetGo};
 use crate::shelf::Shelf;
 use crate::{hf, models, py, recycle, storage};
 
@@ -295,6 +296,14 @@ pub fn kits() -> Vec<Kit> {
         kit.files.retain(|file| file.os.is_empty() || file.os == std::env::consts::OS);
     }
     all
+}
+
+/// The names of the sets that are whole and use one of these files.
+pub fn whole_with(paths: &[&Path], facts: &Value) -> Vec<String> {
+    kits().iter().filter(|kit| {
+        let found: Vec<Option<PathBuf>> = kit.files.iter().map(|file| file.found(facts)).collect();
+        found.iter().all(Option::is_some) && found.iter().flatten().any(|one| paths.iter().any(|path| same_place(&one.to_string_lossy(), &path.to_string_lossy())))
+    }).map(|kit| kit.name.clone()).collect()
 }
 
 /// The other sets that are whole and use a file at this path.
@@ -649,6 +658,27 @@ fn lacking<'a>(kit: &'a Kit, facts: &Value) -> Result<Vec<(&'a KitFile, PathBuf,
     Ok(ready)
 }
 
+/// What stands in the way of a set before the first byte of any of its files: a repository that wants a
+/// token or its terms accepted. Each repository is asked once; none when nothing stands there.
+pub async fn locked(downloads: &Downloads, facts: &Value, body: &Map<String, Value>) -> Option<(u16, Value)> {
+    if text_or(body.get("from")) == FROM_MODELSCOPE {
+        return None;
+    }
+    let kits = kits_of(body).ok()?;
+    let mut repos: Vec<&str> = Vec::new();
+    let mut files = Vec::new();
+    for kit in &kits {
+        for (file, ..) in lacking(kit, facts).unwrap_or_default() {
+            let (_, source) = file.site(false);
+            if source == Source::Hub && !repos.contains(&file.repo.as_str()) {
+                repos.push(&file.repo);
+                files.push((kit.name.clone(), file.url(false), source));
+            }
+        }
+    }
+    downloads.given(files).await.err().map(Trouble::answer)
+}
+
 /// POST /kits/install {"id" or "ids", "from"}: the files of the sets that are not here into the
 /// download line, from the Hub, or from ModelScope when `from` says so. One that is being fetched
 /// already is left to it. Of several sets one that cannot be fetched is told in `refused`, and the
@@ -737,7 +767,7 @@ pub fn answer_check(facts: &Value, body: &Map<String, Value>) -> (u16, Value) {
 /// into the bin, with `undo` for POST /models/restore. Only one that bears the set's own name, serves
 /// no other whole set and lies in no folder of another program goes, whatever was sent. Where the
 /// bin does not take them it is asked (`ask`), and they go for good only with "forever".
-pub fn answer_remove(facts: &Value, body: &Map<String, Value>, places: &Places, shelf: &Shelf) -> (u16, Value) {
+pub fn answer_remove(facts: &Value, body: &Map<String, Value>, places: &Places, shelf: &Shelf, free: &LetGo) -> (u16, Value) {
     let kit = match kit_of(body) {
         Ok(kit) => kit,
         Err(refused) => return refused,
@@ -758,9 +788,10 @@ pub fn answer_remove(facts: &Value, body: &Map<String, Value>, places: &Places, 
         return (200, json!({"ask": {"forever": going.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(), "bytes": bytes}}));
     }
     let since = std::time::SystemTime::now();
-    let left = recycle::delete(&going, binned);
+    let own = free(&going);
+    let left = held::delete(&going, binned);
     if left.len() == going.len() {
-        return py::not_deleted();
+        return held::not_deleted(&left, &own);
     }
     // It came whole while others were still on their way: deleted, it is not wanted again.
     change_wanted(places.data, |now| now.retain(|id| *id != kit.id));
@@ -773,7 +804,7 @@ pub fn answer_remove(facts: &Value, body: &Map<String, Value>, places: &Places, 
 /// POST /kits/mend {"id"}: the files of the set that are broken, compared anew, out of the way; the
 /// download line fetches them again (answer_install). Ours are deleted, into the bin where it takes
 /// them; one in a folder of another program stays there and is passed over from now on.
-pub fn answer_mend(facts: &Value, body: &Map<String, Value>, places: &Places) -> (u16, Value) {
+pub fn answer_mend(facts: &Value, body: &Map<String, Value>, places: &Places, free: &LetGo) -> (u16, Value) {
     let kit = match kit_of(body) {
         Ok(kit) => kit,
         Err(refused) => return refused,
@@ -785,8 +816,10 @@ pub fn answer_mend(facts: &Value, body: &Map<String, Value>, places: &Places) ->
     }
     let ours: Vec<PathBuf> = ours.into_iter().map(|(_, path)| path).collect();
     let bytes: u64 = ours.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|about| about.len()).sum();
-    if !recycle::delete(&ours, recycle::takes(&ours)).is_empty() {
-        return py::not_deleted();
+    let own = free(&ours);
+    let left = held::delete(&ours, recycle::takes(&ours));
+    if !left.is_empty() {
+        return held::not_deleted(&left, &own);
     }
     (200, json!({"deleted": ours.len(), "bytes": bytes}))
 }

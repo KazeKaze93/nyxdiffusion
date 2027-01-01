@@ -4161,6 +4161,12 @@ class Works(object):
         body = body if isinstance(body, dict) else {}
         return 200, what_model.what(str(body.get("path") or ""), str(body.get("kind") or ""))
 
+    def answer_worker_let_go(self, body):
+        """For the app's server: these model files are about to be deleted."""
+        given = body.get("paths") if isinstance(body, dict) else None
+        paths = [one for one in given if isinstance(one, str) and one] if isinstance(given, list) else []
+        return 200, {"free": self.host.let_go_of(paths) if paths else True, "process": os.getpid()}
+
     def answer_worker_addons_changed(self, _body=None):
         """For the app's server: an add-on was switched, added or removed: load again what the
         add-ons give (their sampling options and code, LUTs, fonts)."""
@@ -6343,6 +6349,7 @@ def routes(works, tools):
         ("POST", "/fix/keep", "json", keep),
         ("GET", "/worker/addons/failed", "json", works.answer_worker_addons_failed),
         ("POST", "/worker/models/what", "json", works.answer_worker_model),
+        ("POST", "/worker/models/let-go", "json", works.answer_worker_let_go),
         ("POST", "/worker/addons/changed", "json", works.answer_worker_addons_changed),
         ("POST", "/finish/folder", "json", wants_client(works.answer_finish_folder)),
         ("POST", "/video", "json", works.answer_video),

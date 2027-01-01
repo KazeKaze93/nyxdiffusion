@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ChevronRight, ExternalLink, Lock } from 'lucide-react'
 
 import { api } from '@/api'
+import { DeleteFile } from '@/components/DeleteModel'
 import { Button, FOCUS } from '@/components/ui/button'
 import { Select, SwitchField } from '@/components/ui/controls'
 import { FilterChip } from '@/components/ui/filter'
@@ -399,6 +400,7 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
   const coming = downloads.filter((job) => job.source === 'huggingface' && job.model === id && (job.state === 'waiting' || job.state === 'running')).map((job) => job.remote)
   const [besideWrong, setBesideWrong] = useState('')
   const [tries, setTries] = useState(0)
+  const seen = useStore((state) => state.modelsSeen) // one deleted or brought back: what is here is asked anew
   useEffect(() => {
     const control = new AbortController()
     api
@@ -409,7 +411,7 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
       })
       .catch((error: Error) => !control.signal.aborted && setProblem(error.message))
     return () => control.abort()
-  }, [id, reads, tries])
+  }, [id, reads, tries, seen])
   if (problem)
     return (
       <div className="flex flex-col items-start gap-2">
@@ -633,7 +635,10 @@ function FileRow({ id, file, kind, alone, memory, best, unfit, take }: {
           {unfit ? <span className="text-2xs text-warning">{UNFIT_WORDS[unfit]}</span> : how && <span className={cn('text-2xs', how === 'no' ? 'text-warning' : 'text-muted-foreground')}>{best && how === 'whole' ? t('Take this one: it fits in the {0} GB of your card', gigabytes) : HELD_WORDS[how](gigabytes)}</span>}
         </div>
         {file.here ? (
-          <span className="shrink-0 text-xs text-chosen-text" title={file.here}>{t('already here')}</span>
+          <>
+            <span className="shrink-0 text-xs text-chosen-text" title={file.here}>{t('already here')}</span>
+            <DeleteFile kind={kind} path={file.here} />
+          </>
         ) : (
           <Button variant="outline" size="sm" busy={asking} disabled={!kind || busy} onClick={() => void download()}>{busy ? t('Queued') : t('Download')}</Button>
         )}

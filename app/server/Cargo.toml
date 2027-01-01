@@ -78,7 +78,7 @@ ab_glyph = "0.2.33"
 
 [target."cfg(windows)".dependencies]
 winreg = "0.55"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_RestartManager", "Win32_System_Threading"] }
 
 # The keyring of the desktop, for the keys of the sites (vault.rs). Its D-Bus library is already
 # under Tauri on Linux.

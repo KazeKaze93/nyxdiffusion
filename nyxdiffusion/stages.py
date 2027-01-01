@@ -149,7 +149,10 @@ def watch_loaders():
             if _reads and (given or "ckpt" in named):
                 read_files.note(given[0] if given else named["ckpt"])
             with doing("load"):
-                return _loader(*given, **named)
+                made = _loader(*given, **named)
+            if _reads and (given or "ckpt" in named):
+                read_files.mapped(given[0] if given else named["ckpt"], made[0] if isinstance(made, tuple) else made)
+            return made
 
         told = functools.wraps(loader)(told)
         told._nyx_stage = True  # type: ignore[attr-defined]

@@ -1,7 +1,10 @@
+import { useEffect } from 'react'
 import { Popover } from 'radix-ui'
 import { Check, Download } from 'lucide-react'
 
 import { api } from '@/api'
+import { DeleteFile, LISTED } from '@/components/DeleteModel'
+import { Button } from '@/components/ui/button'
 import { KitsLeft } from '@/components/KitsTogether'
 import { FOLDER_WORDS, shortSize } from '@/lib/civitai'
 import { baseName } from '@/lib/hub'
@@ -20,7 +23,6 @@ import { downloaded, troubleSaid } from '@/stations/settings/UpdatesSection'
 /** Take jobs off the list; the engine keeps its own. */
 const clear = (ids: string[]) => useStore.setState((state) => ({ downloadsCleared: [...state.downloadsCleared, ...ids] }))
 
-const LISTED = ['checkpoints', 'loras', 'embeddings']
 
 const folderOf = (job: CivitaiDownload) => {
   if (job.kind === 'fonts') return `${t('Fonts')}/${job.name}/`
@@ -90,6 +92,11 @@ export function DownloadsPart() {
   const cleared = useStore((state) => state.downloadsCleared)
   const speeds = useStore((state) => state.downloadSpeeds)
   const jobs = standing(all, cleared)
+  const seen = useStore((state) => state.modelsSeen)
+  // One deleted or brought back: its row says so.
+  useEffect(() => {
+    if (seen) void useStore.getState().readDownloads().catch(() => undefined)
+  }, [seen])
   const finished = jobs.filter((job) => job.state === 'done' || job.state === 'failed' || job.state === 'cancelled')
   const own = useOwnUpdate()
   const count = jobs.length + (own ? 1 : 0)
@@ -176,7 +183,8 @@ export function DownloadsPart() {
                   {job.takenFor && <span className="text-2xs">{t('Its file shows it is of another kind, so it went to: {0}.', FOLDER_WORDS[job.kind as FileKind])}</span>}
                   {job.unfit && <span className="text-2xs text-warning">{t('It does not run here: {0} models are not supported yet.', job.unfit)}</span>}
                   {job.stayed && <span className="break-all text-2xs text-muted-foreground">{t('The old version stays, no bin takes it here: {0}', job.stayed)}</span>}
-                  {LISTED.includes(job.kind) && <button
+                  {job.here !== false && <DeleteFile kind={job.kind} path={job.path} />}
+                  {LISTED.includes(job.kind) && job.here !== false && <button
                     type="button"
                     className={cn(QUIET_LINK, 'self-start')}
                     onClick={async () => {
@@ -193,8 +201,8 @@ export function DownloadsPart() {
               {job.state === 'failed' && (
                 <>
                   <span className="text-2xs text-destructive">{job.error}</span>
-                  <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => void again(job)}>
-                    {t('Try again')}</button>
+                  {!job.needs ? <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => void again(job)}>{t('Try again')}</button> : <Button variant="outline" size="sm" className="self-start" onClick={() => void again(job)}>
+                    {job.needs.why === 'access' ? t('Get access and go on') : job.needs.site === 'civitai' ? t('Set the key and go on') : t('Set the token and go on')}</Button>}
                 </>
               )}
             </li>
