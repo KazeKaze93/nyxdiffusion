@@ -1035,6 +1035,7 @@
  "The engine has no folder for these models.",
  "The engine has no folder for {0}.",
  "The engine has no inpainting ControlNet (union ProMax, promax in its name): turn Fit what is around off.",
+ "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.",
  "The engine is not running.",
  "The engine reads no files.",
  "The engine stopped while this was being made.",

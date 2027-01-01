@@ -366,9 +366,9 @@ An add-on is a folder of `<data>/addons` with a manifest (`nyxdiffusion/addons.p
 
 | Route | Body | What it does |
 |---|---|---|
-| `GET /addons` *server* | | `addons`: each with its manifest (`id`, `name`, `version`, `author`, `url`, `license`, `description`), `contents` (how many locales, themes, packs, cards, LUTs, fonts, looks, recipes, sampling options, steps of Adjust, tools of Fix, stations, mock-ups and setups it has), `stations` (`name`, `label`, `description`, `icon`, `page`, `asks`), `on`, `cover`, `code`, `trusted`, `problem` (why it cannot be read) and `failed` (why the engine could not load one that is on) |
+| `GET /addons` *server* | | `addons`: each with its manifest (`id`, `name`, `version`, `author`, `url`, `license`, `description`), `contents` (how many locales, themes, packs, cards, LUTs, fonts, looks, recipes, sampling options, steps of Adjust, tools of Fix, stations, mock-ups and setups it has), `stations` (`name`, `label`, `description`, `icon`, `page`, `asks`), `on`, `cover`, `code`, `trusted`, `problem` (why it cannot be read) and `failed` (why the engine could not load one that is on, or that it has not got through loading its code) |
 | `GET /addons/{id}/cover` *server* | | Its cover picture |
-| `POST /addons/stage` *server* | a `.zip` | Unpacked into `addons/.incoming` and checked, waiting to be confirmed: `token`, `addon`, `replaces`. 400 with the reason it is refused |
+| `POST /addons/stage` *server* | a `.zip` | Unpacked into `addons/.incoming` and checked, waiting to be confirmed: `token`, `addon`, `replaces` (the version of the one here with its `id`, or null) and `former` (the `name`, `version` and `author` of that one, null when there is none or it cannot be read). 400 with the reason it is refused |
 | `POST /addons/confirm` *server* | `token`, `trust` | Moved in, in place of one of its id, and switched on: `addon`, `addons`. Code not trusted is refused 409 with `trust: true` until it is sent with `trust` |
 | `POST /addons/cancel` *server* | `token` | The staged add-on dropped: `addons` |
 | `POST /addons/switch` *server* | `id`, `on`, `trust` | On (checked first) or off; code not trusted as it is now goes on only with `trust` (409 otherwise): `addons` |

@@ -7462,6 +7462,13 @@
   "It cannot reach your files or the rest of the app. This browser may still let it reach the network: open it only if you trust whoever made it.": "它无法访问你的文件或应用的其他部分。但这个浏览器仍可能让它访问网络：只有在信任其作者时才打开。",
   "It runs its own code in the engine, with the same rights as you: it can read and change your files, read the saved keys of Civitai and Hugging Face, and use the network. Go on only if you trust whoever made it.": "它会在引擎中以你的权限运行自己的代码：可以读取和修改你的文件，读取已保存的 Civitai 和 Hugging Face 密钥，并访问网络。只有在信任其作者时才继续。",
   "It brings pages of its own, shown in a closed frame: they get only what each one’s menu lists, such as the pictures you picked and their prompts. Go on only if you trust whoever made it.": "它带有自己的页面，在封闭的框架中显示：页面只能得到各自菜单中列出的内容，例如你选中的图片及其提示词。只有在信任其作者时才继续。",
-  "Brings pages of its own": "带有自己的页面"
+  "Brings pages of its own": "带有自己的页面",
+  "It takes the place of “{0}”, which has the same ID and another author: {1} there, {2} here. Go on only if you expected that.": "它会取代 ID 相同但作者不同的“{0}”：原作者为 {1}，此处为 {2}。只有在你预料之中时才继续。",
+  "It takes the place of “{0}”, which has the same ID.": "它会取代 ID 相同的“{0}”。",
+  "It is older than the one installed: {0} here, {1} there.": "它比已安装的版本旧：此处为 {0}，已安装 {1}。",
+  "not named": "未注明",
+  "“{0}” is not working. The reason is in its row.": "“{0}”无法工作。原因见其所在行。",
+  "Not working.": "无法工作。",
+  "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.": "引擎未能加载完它的代码：引擎卡在那里，或已退出。请重启引擎：它会在没有该附加组件的情况下启动。"
  }
 }

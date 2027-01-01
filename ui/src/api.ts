@@ -730,7 +730,7 @@ export const api = {
   /** A .zip of an add-on, unpacked and checked; nothing is in until confirmAddon(token). */
   stageAddon: (file: Blob) =>
     fetch(`${BASE}/addons/stage`, { method: 'POST', body: file }).then((response) =>
-      unwrap<{ token: string; addon: Addon; replaces: string | null }>(response),
+      unwrap<{ token: string; addon: Addon; replaces: string | null; former: { name: string; version: string; author: string } | null }>(response),
     ),
   confirmAddon: (token: string, trust = false) => post<{ addon: Addon; addons: Addon[] }>('/addons/confirm', { token, trust }),
   cancelAddon: (token: string) => post<{ addons: Addon[] }>('/addons/cancel', { token }),
