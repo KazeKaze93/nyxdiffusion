@@ -1,3 +1,6 @@
+import { createSocket } from 'node:dgram'
+import { createServer, type AddressInfo } from 'node:net'
+
 import { expect, test, type Page } from '@playwright/test'
 
 import { current, goTo, notice, open, settled, sheets, zipOf } from './helpers'
@@ -197,6 +200,71 @@ test('a station from an add-on: in the rail, its page sandboxed, it asks by mess
   const { setup } = await (await request.get('/nyxdiffusion/setup')).json()
   expect(setup.addonPins).toEqual([{ addon: 'board-kit', name: 'board', label: 'Board', from: 'Board kit' }])
   expect((await request.post('/nyxdiffusion/setup', { data: { setup: { ...setup, addonPins: [] } } })).ok()).toBe(true)
+})
+
+// A page that opens connections of several kinds, itself and from frames of its own. What listens is
+// on this computer alone.
+const SENDER = (udp: number, tcp: number) => {
+  const call = `(async () => {
+    for (const urls of ['stun:127.0.0.1:${udp}', 'turn:127.0.0.1:${udp}', 'turn:127.0.0.1:${tcp}?transport=tcp']) {
+      try {
+        const peer = new RTCPeerConnection({ iceServers: [{ urls, username: 'x', credential: 'x' }] })
+        peer.createDataChannel('x')
+        await peer.setLocalDescription(await peer.createOffer())
+      } catch (e) { /* refused */ }
+    }
+  })()`
+  const page = JSON.stringify(`<script>${call}</script>`).replace(/<\//g, '<\\/')
+  return `<!doctype html><link rel="preconnect" href="http://127.0.0.1:${tcp}/"><pre id="out"></pre><script>${call}
+    const html = ${page}
+    for (const [key, value] of [['srcdoc', html], ['src', 'data:text/html,' + encodeURIComponent(html)], ['src', URL.createObjectURL(new Blob([html], { type: 'text/html' }))]]) {
+      const frame = document.createElement('iframe')
+      frame[key] = value
+      document.body.append(frame)
+    }
+    const away = document.createElement('iframe')
+    away.src = 'http://127.0.0.1:${tcp}/'
+    document.body.append(away)
+    setTimeout(() => { document.getElementById('out').textContent = 'tried' }, 2500)
+  </script>`
+}
+
+test('[ADDON-015] the page of a station reaches nothing outside the app, and its menu says what the browser holds it to', async ({ page, request }) => {
+  const heard: string[] = []
+  const udp = createSocket('udp4')
+  udp.on('message', () => heard.push('udp'))
+  await new Promise<void>((done) => udp.bind(0, '127.0.0.1', done))
+  const tcp = createServer((socket) => {
+    heard.push('tcp')
+    socket.on('error', () => undefined)
+  })
+  await new Promise<void>((done) => tcp.listen(0, '127.0.0.1', done))
+  const addon = {
+    'nyxdiffusion-addon.json': JSON.stringify({ id: 'sender-kit', name: 'Sender kit', version: '1.0', api: 1, permissions: ['code'] }),
+    'stations/sender.json': JSON.stringify({ name: 'sender', label: 'Sender' }),
+    'stations/sender/index.html': SENDER(udp.address().port, (tcp.address() as AddressInfo).port),
+  }
+  const staged = await (await request.post('/nyxdiffusion/addons/stage', { data: zipOf(addon) })).json()
+  expect((await request.post('/nyxdiffusion/addons/confirm', { data: { token: staged.token, trust: true } })).ok()).toBe(true)
+  const openIt = async () => {
+    await rail(page).getByRole('button', { name: 'Add-on stations' }).click()
+    await page.getByRole('dialog', { name: 'Add-on stations' }).getByRole('button', { name: 'Open Sender' }).click()
+    await expect(frame(page, 'Sender').locator('#out')).toHaveText('tried', { timeout: 20_000 })
+    await page.locator('header').getByRole('button', { name: 'More' }).click()
+  }
+  await open(page)
+  await openIt()
+  expect(heard).toEqual([])
+  await expect(page.getByText('It cannot reach your files, the network or the rest of the app.')).toBeVisible()
+
+  // A browser that does not know the rule: the menu does not promise it.
+  await page.addInitScript(`Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36' })`)
+  await open(page)
+  await openIt()
+  await expect(page.getByText('This browser may still let it reach the network')).toBeVisible()
+  expect((await request.post('/nyxdiffusion/addons/remove', { data: { id: 'sender-kit' } })).ok()).toBe(true)
+  udp.close()
+  tcp.close()
 })
 
 test('[ADDON-012] an add-on left out of the start is named, and why it is off is said in its row', async ({ page }) => {

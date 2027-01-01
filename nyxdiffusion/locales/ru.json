@@ -7459,6 +7459,7 @@
   "The model sees more of the picture around the hand, so the hand keeps its size and color. Very small hands may lose detail.": "Модель видит больше картинки вокруг кисти, и та сохраняет размер и цвет. Совсем маленькие кисти могут потерять детали.",
   "Leave out: {0}": "Убрать: {0}",
   "Tags about the whole picture often make the model draw a small person instead of the hand.": "Из-за тегов про всю картинку модель часто рисует вместо кисти маленького человека.",
-  "Anima models usually redraw a hand with the same fingers. To correct them, lay a 3D hand over it in Anatomy.": "Модели Anima обычно перерисовывают кисть с теми же пальцами. Чтобы исправить их, наложите 3D-кисть в «Анатомии»."
+  "Anima models usually redraw a hand with the same fingers. To correct them, lay a 3D hand over it in Anatomy.": "Модели Anima обычно перерисовывают кисть с теми же пальцами. Чтобы исправить их, наложите 3D-кисть в «Анатомии».",
+  "It cannot reach your files or the rest of the app. This browser may still let it reach the network: open it only if you trust whoever made it.": "Доступа к вашим файлам и остальному приложению у неё нет. Но этот браузер может пустить её в сеть: открывайте, только если доверяете автору."
  }
 }

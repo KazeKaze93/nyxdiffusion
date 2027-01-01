@@ -2880,6 +2880,7 @@
   "Isolation: share of the steps": "",
   "It also needs": "",
   "It can no longer be brought back here. Look in the Recycle Bin.": "",
+  "It cannot reach your files or the rest of the app. This browser may still let it reach the network: open it only if you trust whoever made it.": "",
   "It cannot reach your files, the network or the rest of the app.": "",
   "It contains a file not allowed in an add-on: {0}. Add-ons store packs, LUTs, fonts, presets and recipes in their own folders.": "",
   "It contains a link ({0}). Links are not imported.": "",
