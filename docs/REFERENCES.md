@@ -56,6 +56,12 @@ From trying Face with `flux-2-klein-4b`, on 6 photographed and 3 drawn people wh
 - The dark skin of two drawn characters came out lighter, and the measure does not see it. Named in the prompt (`with dark brown skin`) it stayed dark in all 8 pictures tried, against none of 8 without the words; in one the hair turned dark too. The page says so beside the reference.
 - With one person in the reference, Face and Character differ little. Face is for a reference with several people, or with a scene that must not come over.
 
+## FLUX.3 Klein
+
+Character and Face as with FLUX.2 Klein, no weight, for the usual model and the base. Tried with the int8 file on an RTX 5080: a person of a reference in a new scene in 8 s, the face alone, and a pose and clothes taken from other pictures in Change, 9 to 14 s with one and two pictures (33 s on the base). Likeness was not measured as it was for FLUX.2 Klein.
+
+A reference that was itself drawn from the noise the new picture starts from, as happens with a fixed seed, brings its place and pose back too; the program keeps the two apart for this family.
+
 ## New batch from the picked
 
 Each picture of the new batch follows one of the picked pictures, in turn, as a Character reference, from 20% of the steps on. From trying it with a drawn SDXL checkpoint, Anima, FLUX.2 Klein 4B and Qwen-Image 2.1 Turbo, two prompts, two picked pictures, four pictures a batch:
@@ -64,9 +70,13 @@ Each picture of the new batch follows one of the picked pictures, in turn, as a 
 - From 20% on the poses and the frames differed about as much as without references, and the character stayed nearer to the picked one. From 30% on the SDXL checkpoint began to lose the color of the hair.
 - Two references in one picture were read by Qwen-Image 2.1 as two people. One in each picture gave one person in every picture. A batch that follows takes longer than a usual one.
 
-## Z-Image
+## Ideogram 4.6
 
-No reference pictures.
+Character and Face, no weight, up to three pictures; the face alone too. A caption of the picture is written first by its text encoder, which sees the references. To give the person another thing to hold, say what it replaces: `reads a book instead of holding the mug`. In Change an edit took 11 to 17 s with the int8 file at 1024 on 16 GB.
+
+## Z-Image, FLUX.1, Chroma, Qwen-Image, MOSS-Image, ERNIE-Image and Ideogram 4
+
+No reference pictures. Z-Image, FLUX.1, Qwen-Image and MOSS-Image follow a picture through a ControlNet, see the [README](../README.md#controlnet).
 
 ## MiniMax H3 Image
 

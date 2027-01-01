@@ -33,7 +33,7 @@ its picture; a readme and a licence may stand there too.
 | `luts/` | `.cube` | LUTs for Adjust |
 | `fonts/` | `.ttf` `.otf` `.ttc` | Fonts for Letter and the text tool |
 | `looks/` | `.json` | Looks for Adjust |
-| `recipes/` | `.json` | Recipes, as `Hand over…` of the Recipes page saves them |
+| `recipes/` | `.json` | Recipes, as `Export recipe…` of the Recipes page saves them |
 | `wildcards/` | `.txt` | Lists for `__name__` in a prompt, one entry a line |
 | `mockups/` | `.json` and its picture | Mock-up templates |
 | `themes/` | `.json` and sounds | Themes of the interface |

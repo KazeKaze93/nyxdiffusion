@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned after the first release. There are no dates. The order inside a group may change, and anything marked *trial first* is made only if the trial goes well.
+What is planned next. There are no dates. The order inside a group may change, and anything marked *trial first* is made only if the trial goes well.
 
 Something missing, or something here you need more than the rest? Say so in [Issues](https://github.com/KazeKaze93/nyxdiffusion/issues).
 
@@ -12,7 +12,6 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - Your own workflow as a button, such as your upscale or your face pass: the picture goes to your ComfyUI, and the result comes back as a new version
 
 ## Your own way of working
-- Pinned recipes on Generate: your whole setup, with its model, LoRAs and settings, by one press
 - Chains: drafts, a pick, Hires fix, faces, colour and saving as one list of steps, run by one press and shared as one file. No graph
 - A track of steps: the prompt, LoRAs, CFG and ControlNet changing along one picture
 - More places in a pass where an add-on or a node of ComfyUI's core can be put in
@@ -22,11 +21,9 @@ Something missing, or something here you need more than the rest? Say so in [Iss
 - When somebody asks: a built-in MCP server, so that an AI assistant can run the program for you. Off until you switch it on
 - Projects: pictures, a recipe, references and a character kept together and opened where you stopped
 - The queue put in another order by mouse or keyboard
-- Fields of the form pinned, so that a recipe or a PNG does not change them
 - Linked variants: words, LoRAs and references that change together
 - X/Y/Z plot with fewer pictures: every pair of values at least once
 - What was really applied, and what was not, in one place
-- The source found by a file you once exported
 
 ## Other ways to see your work
 Mock-ups of all of these come first, then the ones that prove useful are built. The usual list of pictures stays.
@@ -55,10 +52,7 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 
 ## Models
 - Pictures: FLUX.2 dev
-- Video: LTX-2.3 and SCAIL-2, besides those under "Video and sound"
-- Sound: Stable Audio 3, MiniMax Music 3, YuE2
-- 3D: Pixal3D
-- When somebody asks: SD 3.5, HiDream, Lumina 2, Fibo 2 and others that ComfyUI's core reads. Tell us which one you use
+- Picture models of other families that ComfyUI's core reads (SD 3.5, HiDream, Lumina 2 and more) already draw, with a prompt, LoRAs and Hires fix. The rest of the tools come for the ones people use: tell us which one you do
 
 ## Pictures
 - Move a thing in a picture: click it, lift it off, the place behind it is filled in, then drag, resize or remove it
@@ -75,18 +69,18 @@ Mock-ups of all of these come first, then the ones that prove useful are built. 
 - DAAM: see where in the picture each word of the prompt acted, to find why something leaks from one place to another (*trial first*)
 
 ## Video and sound
-- Wan VACE 2.1: a control film and reference pictures, then repainting a part of a film
+- Recipes for videos, as in Generate: the model, LoRAs, settings and prompt kept under a name and used again with one press
+- Wan VACE 2.1: repainting a part of a film
 - A flaw in a finished film mended by itself: paint over it, and only that place in those frames is drawn anew, on MiniMax H3 too (*trial first*)
-- HunyuanVideo 1.5
-- RelayVSR for enlarging a film, beside SeedVR2
 - More ways to enlarge a film: ObsSplat, TaoMate-RefVSR (*trial first*)
 - Generated speech checked by listening to it again, with the missing words marked (*trial first*)
 
 ## Engine
 - The next version of ComfyUI's core, with SDForcer for TRELLIS.2, several matching pictures at once in Qwen-Image 2.1, and RAVU upscaling
-- More places to find a model file you do not have: CivArchive, Arc en Ciel, OpenModelDB
+- More places to find a model file you do not have, beside Civitai, Hugging Face and the link to CivArchive: Arc en Ciel, OpenModelDB
 
 ## Interface
+- Recipes found by name, note, model or LoRA, filtered, sorted and opened from Quick find
 - A choice of size for LoRA cards
 - A sound file of your own for each event
 
