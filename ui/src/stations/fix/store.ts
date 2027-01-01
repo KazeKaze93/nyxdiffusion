@@ -122,6 +122,8 @@ interface State {
   tagsBack: boolean
   /** More of the picture is shown around a hand. */
   handRoom: boolean
+  /** The spot of a hand is made to fit what is around it (Anima alone: the engine passes it over elsewhere). */
+  handFit: boolean
   /** Fix was pressed while it is still being looked for. */
   looking: boolean
   guide: GuideSettings
@@ -167,6 +169,7 @@ export const useStore = create<State>(() => ({
   under: null,
   tagsBack: false,
   handRoom: true,
+  handFit: true,
   looking: false,
   guide: { kind: 'none', weight: 0.6, end: 0.6, model: '' },
 
@@ -429,6 +432,13 @@ export function setTagsBack(tagsBack: boolean) {
 
 export function setHandRoom(handRoom: boolean) {
   set({ handRoom })
+}
+
+/** Whether what will be painted is a hand, not only taken away. */
+export const mendsHand = (state: State) => onHand(state) && !(alone(state) && state.paint === 'erase')
+
+export function setHandFit(handFit: boolean) {
+  set({ handFit })
 }
 
 /** What the model is told where the prompt is empty: of the hand or foot drawn there, of what the painted place
@@ -785,6 +795,7 @@ function fresh(state: State, session: SessionInfo): Partial<State> {
     paint: 'mend',
     tagsBack: false,
     handRoom: true,
+    handFit: true,
     // The words are of the spot, not of the whole picture: with those a person came out in the place of a hand.
     prompts: { ...state.prompts, prompt: '', negative: session.negative },
   }
@@ -809,7 +820,7 @@ export async function runVariants() {
       if (!isOpen(session)) return
       job = currentJob() // the whole hand may have been painted meanwhile
     }
-    const run = await ask(session, (id) => api.run(id, job, { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras(), ...(job.paint !== 'erase' && alone(get()) && get().under?.what === 'hand' && get().handRoom ? { hand: true } : {}) }))
+    const run = await ask(session, (id) => api.run(id, job, { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras(), ...(job.paint !== 'erase' && alone(get()) && get().under?.what === 'hand' && get().handRoom ? { hand: true } : {}), ...(mendsHand(get()) && get().handFit ? { fit: true } : {}) }))
     give(session, { run, drawnWith: checkpoint })
     if (isOpen(session)) poll()
   } catch (error) {

@@ -321,3 +321,36 @@ test('[FIX-069] Anatomy in Russian: what a painted spot is for is said by verbs,
   await expect(page.getByRole('radio', { name: 'Исправить', exact: true })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Стереть', exact: true })).toBeVisible()
 })
+
+for (const tool of ['Inpaint', 'Anatomy'])
+  test(`[FIX-102] ${tool}: on Anima a hand is made to fit what is around it by itself, with the switch as the way back; on others nothing changes`, async ({ page, request }) => {
+    const asked: Record<string, unknown>[] = []
+    await page.route(tool === 'Inpaint' ? '**/nyxdiffusion/fix/repaint' : '**/nyxdiffusion/anatomy/run', async (route) => {
+      const body = route.request().postDataJSON()
+      asked.push(tool === 'Inpaint' ? { fit: body.inpaint ?? false } : { fit: body.model.fit ?? false })
+      await route.fulfill({ status: 400, json: { error: 'Not now.' } })
+    })
+    const fit = page.getByRole('switch', { name: /Fit what is around/ })
+    const run = page.getByRole('button', { name: /^(Inpaint|Fix) · \d+ variants?$/ })
+    const paint = async () => {
+      if (tool === 'Anatomy') await page.getByRole('navigation', { name: 'Tools of Anatomy' }).getByRole('button', { name: 'Mask' }).click()
+      await stroke(page, tool === 'Anatomy' ? page.locator('[data-canvas] img').first() : undefined)
+      await expect(page.locator('[data-spot-hint]')).toBeVisible()
+    }
+    await withHand(page, request, tool, 'turns', ['hand'], 'a woman waving in a street', 'anima')
+    if (tool === 'Inpaint') await expect(fit).not.toBeChecked() // no hand yet: as the user left it
+    await paint()
+    await expect(fit).toBeChecked()
+    await run.click()
+    await expect.poll(() => asked.at(-1)).toEqual({ fit: true })
+    await fit.click()
+    await expect(fit).not.toBeChecked()
+    await run.click()
+    await expect.poll(() => asked.at(-1)).toEqual({ fit: false })
+    if (tool === 'Anatomy') return
+    // Another family that can fit keeps the switch as it was left.
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await withHand(page, request, tool, 'turns', ['hand'], 'a woman waving in a street', 'krea2')
+    await paint()
+    await expect(fit).not.toBeChecked()
+  })

@@ -573,6 +573,8 @@ def answer_run(body, host):
         return 400, {"error": "Nothing to do yet: paint a mask or place a tool first."}
     # A hand under the paint: of this run, not one of the settings that are kept.
     hand = isinstance(body.get("model"), dict) and body["model"].get("hand") is True
+    # And the spot of a hand made to fit what is around it, where the host can.
+    fit = isinstance(body.get("model"), dict) and body["model"].get("fit") is True
     seed = model["seed"] if model["seed"] >= 0 else int(np.random.randint(0, 2 ** 31 - 1 - model["count"]))
     run = Run(model["count"])
     counting = built.counting(session.rgb)
@@ -588,7 +590,7 @@ def answer_run(body, host):
         # edges on, the host also gets the strength map, to repaint each pixel by it.
         pad = passes.hand_room(area.shape, model["padding"]) if hand else model["padding"]
         settings = dict(model, padding=passes.context_padding(area, pad),
-                        levels=built.levels if model["soft"] else None)
+                        levels=built.levels if model["soft"] else None, **({"fit": True} if fit else {}))
         if guide is not None:
             return host.inpaint(image, area, prompt, negative, strength, this_seed, settings, guide=guide)
         return host.inpaint(image, area, prompt, negative, strength, this_seed, settings)
