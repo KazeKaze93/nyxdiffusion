@@ -147,6 +147,12 @@ class Host(object):
         except Exception:
             return 0
 
+    def let_go_of(self, paths):
+        # type: (List[str]) -> bool
+        """These files are about to be deleted: nothing of them is kept in memory from now on, and the
+        other models stay. False where the work going on may hold them still."""
+        return True
+
     def make_room(self, size):
         # type: (int) -> None
         """Free this many bytes on the graphics card for a model of NyxDiffusion's own (the

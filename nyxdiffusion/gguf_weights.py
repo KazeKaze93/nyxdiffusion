@@ -92,6 +92,9 @@ def read(path, reader, loader, tensor_class, torch_types):
         else:
             raw = tuple(tensor.as_subclass(torch.Tensor).shape)
             tensors[name] = tensor_class(data.view(raw), tensor_type=kind, tensor_shape=torch.Size(shape))
+    from . import read_files
+
+    read_files.mapped(path, tensors)
     return tensors, extra.get("metadata", {})
 
 

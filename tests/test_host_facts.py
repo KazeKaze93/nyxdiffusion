@@ -180,6 +180,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         given = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         if self.path == "/nyxdiffusion/worker/models/what" and self.headers.get("x-nyxd-worker-key") == self.server.key and not self.server.down:
             self.say(*self.server.works.answer_worker_model(given))
+        elif self.path == "/nyxdiffusion/worker/models/let-go" and self.headers.get("x-nyxd-worker-key") == self.server.key and not self.server.down:
+            self.say(*self.server.works.answer_worker_let_go(given))
         else:
             self.say(404, {"error": "no"})
 
