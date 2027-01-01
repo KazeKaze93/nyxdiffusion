@@ -33,7 +33,7 @@ class BatchingTest(unittest.TestCase):
             ({"_references": [{"kind": "character"}]}, "References"),
             ({"_controls": [{"kind": "depth"}]}, "ControlNet"),
             ({"regions": {"parts": []}}, "Regions"),
-            ({"turbo": True}, "Turbo"),
+            ({"turbo": True}, "TensorRT"),
             ({"transparent": True}, "Transparent"),
             ({"sampler": "some_addon_sampler"}, "This sampler"),
         ]

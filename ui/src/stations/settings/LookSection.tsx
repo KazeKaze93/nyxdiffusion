@@ -12,7 +12,7 @@ import { chooseLive, storedLive } from '@/lib/livePicture'
 import { chooseFigure, chooseSplash, storedFigure, storedSplash, type Figure, type Splash } from '@/lib/splash'
 import { Button, FOCUS, FOCUS_OUT } from '@/components/ui/button'
 import { Select, Switch } from '@/components/ui/controls'
-import { chooseRestore, storedRestore } from '@/lib/session'
+import { chooseRestore, storedRestore, type Restore } from '@/lib/session'
 import { arranged } from '@/lib/layout'
 import { beginTour } from '@/lib/tour'
 import { cn } from '@/lib/utils'
@@ -318,21 +318,26 @@ const MOTIONS: [Motion, string][] = [
   ['none', t('Off')],
 ]
 
-/** Whether the prompt panel opens as it was left. */
+const RESTORES: Record<Restore, string> = { all: t('Everything'), model: t('Model, LoRAs and settings'), nothing: t('Nothing') }
+
+/** What of the last session a start brings back. */
 function SessionChoice() {
-  const [on, setOn] = useState(storedRestore)
+  const [what, setWhat] = useState(storedRestore)
   return (
     <Setting
       id="session"
       icon={History}
       title={t('Restore the last session')}
-      about={t('The prompt, styles, LoRAs, ControlNet, Regional Prompter, reference images, generation settings and results open as you left them. Off: each start is empty; the pictures stay in the library.')}
+      about={what === 'all' ? t('The prompt, styles, LoRAs, ControlNet, Regional Prompter, reference images, generation settings and results open as you left them.') : what === 'model' ? t('Each start has the model, its LoRAs and the generation settings as you left them, without the prompt and results. The pictures stay in the library.') : t('Each start is empty, with the usual settings. The pictures stay in the library.')}
       control={
-        <Switch
-          aria-label={t('Restore the last session')}
-          checked={on}
-          onCheckedChange={(next) => {
-            setOn(next)
+        <Select
+          label={t('Restore the last session')}
+          className="w-64"
+          value={what}
+          items={(Object.keys(RESTORES) as Restore[]).map((value) => ({ value, label: RESTORES[value] }))}
+          onValueChange={(value) => {
+            const next = value as Restore
+            setWhat(next)
             chooseRestore(next, useStore.getState().request, useStore.getState().options?.model, useStore.getState().pins)
           }}
         />

@@ -320,7 +320,6 @@ let lastOpen = ''
 /** Recipes: the way of working kept as files, to use again and to hand to others. */
 export function RecipesView() {
   const recipes = useStore((state) => state.recipes)
-  const { openRecipe } = useStore.getState()
   const draft = useRecipeDraft()
   const { worthIt } = draft
   const [open, setOpenNow] = useState(lastOpen)
@@ -364,17 +363,18 @@ export function RecipesView() {
           ref={file}
           type="file"
           accept=".json,application/json"
+          multiple
           className="hidden"
           onChange={(event) => {
-            const picked = event.target.files?.[0]
-            if (picked) openRecipe(picked)
+            const picked = [...(event.target.files ?? [])]
+            if (picked.length) void useStore.getState().openJson(picked)
             event.target.value = ''
           }}
         />
         <Button variant="outline" className="h-9 shrink-0" onClick={pickFile}>
-          {t('Open a recipe file')}</Button>
+          {t('Open recipe files')}</Button>
         <p className="text-xs leading-snug text-muted-foreground">
-          {t('Or drop a')}{' '}<code>.nyxd.json</code> {' '}{t('file anywhere on the page. A recipe from someone else only fills the forms; it makes nothing by itself.')}</p>
+          {t('Or drop a')}{' '}<code>.nyxd.json</code> {' '}{t('file, or several, anywhere on the page. A recipe from someone else only fills the forms; it makes nothing by itself.')}</p>
         <div className="sticky -bottom-3 -mx-3 -mb-3 mt-auto flex flex-col border-t bg-background p-3">
         <Button className={cn('h-9 shrink-0', DISABLED)} disabled={!worthIt} title={worthIt ? undefined : t('Nothing to save yet: the prompt is empty.')} onClick={() => void save()}>
           {t('Save as a recipe')}</Button>

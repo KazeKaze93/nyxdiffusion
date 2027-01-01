@@ -7073,21 +7073,22 @@ class ComfyHost(Host):
         from . import lora_steps, turbo
 
         if not self.can_turbo():
-            return None, "Turbo works only in NyxDiffusion's engine."
-        if not self._turbo.installed():
-            return None, "Turbo is not installed."
+            return None, "TensorRT works only in NyxDiffusion's engine."
         why = turbo.why_not(request)
         if why:
             return None, why
         name = self._checkpoint_for(request.get("model"))
         if self.family(name):
-            return None, "Turbo works with SDXL checkpoints."
-        prompt, over = lora_steps.split(str(request.get("prompt") or ""), int(request.get("steps") or 25))
-        if over:
-            return None, "Not with a LoRA whose weight changes over the steps."
+            return None, "TensorRT works only with SDXL checkpoints."
         import folder_paths
 
         path = folder_paths.get_full_path("checkpoints", name) or name
+        header = tensors_of(path)
+        if isinstance(header, dict) and is_sd15(header):
+            return None, "TensorRT works only with SDXL checkpoints."
+        prompt, over = lora_steps.split(str(request.get("prompt") or ""), int(request.get("steps") or 25))
+        if over:
+            return None, "Not with a LoRA whose weight changes over the steps."
         return turbo.key(path, split_loras(prompt)[1], request["width"], request["height"]), None
 
     def want_turbo(self, on):
@@ -7120,6 +7121,8 @@ class ComfyHost(Host):
         made_for, why = self._turbo_key(request)
         if made_for is None:
             return {"state": "off", "why": why}
+        if not self._turbo.installed():
+            return {"state": "install", "why": ""}
         if self._turbo.ready(made_for):
             return {"state": "ready", "why": ""}
         if self._turbo.building(made_for):
@@ -7131,7 +7134,7 @@ class ComfyHost(Host):
 
     def install_turbo(self, say, stopped):
         if not self.can_turbo():
-            raise RuntimeError("Turbo works only in NyxDiffusion's engine.")
+            raise RuntimeError("TensorRT works only in NyxDiffusion's engine.")
         self._turbo.install(say, stopped)
 
     def build_turbo(self, request, stopped):
@@ -7139,6 +7142,8 @@ class ComfyHost(Host):
         made_for, why = self._turbo_key(request)
         if made_for is None:
             raise RuntimeError(why)
+        if not self._turbo.installed():
+            raise RuntimeError("TensorRT is not installed.")
         if self._turbo.ready(made_for):
             return
 
@@ -7160,7 +7165,7 @@ class ComfyHost(Host):
         for this request is built; as it was otherwise. keep: a pass without it keeps the loaded
         engine (a repaint between the finishes of a run)."""
         made_for = self._turbo_key(request)[0] if request.get("turbo") and self.can_turbo() else None
-        if made_for is None or not self._turbo.ready(made_for):
+        if made_for is None or not self._turbo.installed() or not self._turbo.ready(made_for):
             if keep:
                 return model
             # An engine holds the UNet's weights on the graphics card: a pass without it lets it go.

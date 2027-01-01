@@ -466,7 +466,9 @@ function SetupsSection() {
             className="hidden"
             onChange={(event) => {
               const picked = event.target.files?.[0]
-              if (picked) void importSetup(picked)
+              if (!picked) return
+              useStore.setState({ error: '' })
+              void importSetup([picked])
               event.target.value = ''
             }}
           />

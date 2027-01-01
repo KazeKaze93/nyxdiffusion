@@ -561,11 +561,11 @@ class Host(object):
         # type: (Dict[str, Any]) -> Dict[str, Any]
         """What turbo does for a sheet of this request: {"state": "ready" | "build" | "building"
         | "failed" | "off", "why": text}."""
-        return {"state": "off", "why": "Turbo works only in NyxDiffusion's engine."}
+        return {"state": "off", "why": "TensorRT works only in NyxDiffusion's engine."}
 
     def install_turbo(self, say, stopped):
         # type: (Callable[[str], None], Callable[[], bool]) -> None
-        raise RuntimeError("Turbo works only in NyxDiffusion's engine.")
+        raise RuntimeError("TensorRT works only in NyxDiffusion's engine.")
 
     def gguf_state(self):
         # type: () -> Dict[str, Any]
@@ -579,7 +579,7 @@ class Host(object):
 
     def build_turbo(self, request, stopped):
         # type: (Dict[str, Any], Callable[[], bool]) -> None
-        raise RuntimeError("Turbo works only in NyxDiffusion's engine.")
+        raise RuntimeError("TensorRT works only in NyxDiffusion's engine.")
 
     def prepare_finish(self, image, params, how):
         # type: (Image.Image, Dict[str, Any], Dict[str, Any]) -> bool

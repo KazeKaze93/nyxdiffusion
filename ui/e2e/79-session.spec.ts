@@ -4,7 +4,7 @@ import { systemLanguage } from '../src/lib/i18n'
 import { counted, countTags, describesPerson, missingCount, peopleOf, withPeople } from '../src/lib/people'
 import { restored, type Here } from '../src/lib/session'
 import type { SheetRequest } from '../src/types'
-import { current, goTo, makeSheet, notice, open, results } from './helpers'
+import { choose, current, goTo, makeSheet, notice, open, results } from './helpers'
 
 const panel = (page: Page) => page.locator('aside').last()
 const prompt = (page: Page) => panel(page).getByLabel('Prompt', { exact: true })
@@ -37,9 +37,9 @@ test('off in Settings: what was kept is deleted, and the next start is empty', a
   await expect.poll(async () => (await kept(page))?.prompt).toBe('a lamp')
   await page.getByRole('navigation', { name: 'Stations' }).getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Appearance', exact: true }).click()
-  const choice = page.locator('[data-setting="session"]').getByRole('switch', { name: 'Restore the last session' })
-  await expect(choice).toBeChecked()
-  await choice.click()
+  const choice = page.locator('[data-setting="session"]').getByRole('combobox', { name: 'Restore the last session' })
+  await expect(choice).toHaveText('Everything')
+  await choose(page, choice, 'Nothing')
   expect(await kept(page)).toBeNull()
   await goTo(page, 'Generate')
   await prompt(page).fill('a second lamp')

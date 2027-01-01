@@ -176,6 +176,8 @@ export interface SelectItem {
   disabled?: boolean
   /** Options of one group stand together under its name. */
   group?: string
+  /** A word at the right of the option in the open list; the closed field shows the label alone. */
+  note?: string
 }
 
 /** Radix keeps '' for "nothing chosen": an option whose value is '' stands under this name. */
@@ -274,6 +276,7 @@ export function Select({
               <SelectPrimitive.Item
                 value={inner(option)}
                 disabled={off(option)}
+                aria-description={items?.[index]?.note}
                 className={cn(
                   'relative flex cursor-default items-center rounded-sm py-1.5 pr-2 pl-7 text-sm outline-none select-none data-[disabled]:text-disabled-foreground data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground',
                   detail && 'flex-col items-start gap-0.5 data-[state=checked]:bg-accent',
@@ -287,6 +290,7 @@ export function Select({
                 <span className={cn(detail && 'text-xs font-semibold')}>
                   <SelectPrimitive.ItemText>{renderOption ? renderOption(option) : option}</SelectPrimitive.ItemText>
                 </span>
+                {items?.[index]?.note && <span className="ml-auto shrink-0 pl-4 text-xs text-muted-foreground">{items[index].note}</span>}
                 {detail?.(option)}
               </SelectPrimitive.Item>
               </React.Fragment>

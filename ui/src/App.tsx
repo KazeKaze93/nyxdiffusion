@@ -155,19 +155,14 @@ export default function App() {
       event.preventDefault()
       setOver(false)
       const dropped = Array.from(event.dataTransfer?.files ?? [])
-      // A setup of the page is taken in. A recipe file and pictures are read first, for what they
+      // Layouts of the page are taken in. Recipe files and pictures are read first, for what they
       // hold, and nothing is taken until a choice is made there.
-      const recipe = dropped.find((entry) => entry.name.toLowerCase().endsWith('.json'))
+      const json = dropped.filter((entry) => entry.name.toLowerCase().endsWith('.json'))
       const pictures = dropped.filter((entry) => entry.type.startsWith('image/'))
       const films = dropped.filter(isFilm)
-      if (recipe)
-        void recipe
-          .text()
-          .then((text) => (JSON.parse(text.replace(/^\uFEFF/, '')) as { kind?: unknown }).kind === 'nyxdiffusion-setup')
-          .catch(() => false)
-          .then((setup) => (setup ? useStore.getState().importSetup(recipe) : useStore.getState().openRecipe(recipe)))
+      if (json.length) void useStore.getState().openJson(json)
       // What nothing here opens is named: a file dropped is never passed over in silence.
-      const strange = dropped.filter((entry) => entry !== recipe && !pictures.includes(entry) && !films.includes(entry) && !entry.name.toLowerCase().endsWith('.json'))
+      const strange = dropped.filter((entry) => !json.includes(entry) && !pictures.includes(entry) && !films.includes(entry))
       if (strange.length) {
         const names = strange.slice(0, 3).map((entry) => entry.name).join(', ') + (strange.length > 3 ? '…' : '')
         useStore.setState({ error: t('Not opened: {0}. Pictures, videos, recipes and layouts (.json) can be dropped here.', names) })
@@ -175,7 +170,7 @@ export default function App() {
       if (pictures.length) void useStore.getState().readFiles(pictures)
       if (films.length) {
         takeFilms(films)
-        if (!pictures.length && !recipe && useStore.getState().station !== 'video') useStore.getState().goTo('video')
+        if (!pictures.length && !json.length && useStore.getState().station !== 'video') useStore.getState().goTo('video')
       }
     }
     window.addEventListener('dragover', onOver)

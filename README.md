@@ -60,7 +60,7 @@ It is meant for any model family the engine can put together, not for one kind o
 | **Prompt** | Tag autocomplete in every prompt field, a picture's tags or its description read off it, a short prompt expanded by TIPO, the A1111 prompt syntax, Dynamic Prompts' variants and wildcards. |
 | **Models** | Checkpoints, LoRAs and embeddings with previews, trigger words, notes, favourites, a checkpoint's own settings, and how often each was used and picked. |
 | **Sampling options and a refiner** | Deep Shrink, HyperTile, FreeU, SAG, PAG, NAG, Detail Daemon, CFG Rescale, step caches and the rest; a second checkpoint mixed in, or taking over the last steps. |
-| **Speed** | Pictures shown at half of their steps and carried on in the background; Turbo (TensorRT) for a series with one checkpoint and size. |
+| **Speed** | Pictures shown at half of their steps and carried on in the background; a TensorRT engine for a series with one checkpoint and size. |
 | **Reference images and ControlNet** | A picture followed for its pose, its character or its face, as the model can, and up to four ControlNet units, each showing what the model sees. |
 | **Regional Prompter** | Two to four characters with prompts of their own: columns, rows, a 2 × 2 grid, a painted mask, or one region per figure of a pose. |
 | **Fix** | Fifteen tools for a picked picture: anatomy ([sd-anatomy-fix](https://github.com/KazeKaze93/sd-anatomy-fix)), text in the picture ([sd-text-fix](https://github.com/KazeKaze93/sd-text-fix)), inpaint, retouch, outpaint, img2img, changes said in plain words, relighting, colorizing, LivePortrait, colour and tone, crop, motion, puppet warp and pixel art. Or the picture opened in Photoshop, Krita or GIMP, each save coming back as a new version. |
@@ -110,7 +110,7 @@ For Linux (x64) the [releases page](https://github.com/KazeKaze93/nyxdiffusion/r
 
 ## Quick start
 
-1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up. It opens on Generate; `Opens on` in Settings › Appearance chooses another station or the last one open.
+1. Start NyxDiffusion from the Start menu. Its window opens once the engine is up. It opens on Generate; `Opens on` in Settings › Appearance chooses another station or the last one open. `Restore the last session` beside it says what comes back: everything, only the model with its LoRAs and settings, or nothing.
 2. No model yet? Press `Choose a model` on `Generate`. DreamShaper 8 is the smallest (2 GB) and runs on nearly any card; the others draw better and need more video memory. If you have models, the first screen asked for their folder.
 3. On `Generate`, write a prompt at the right, choose styles if you like, and press `Generate` (`Ctrl+Enter` does the same). The pictures appear under `Results`. On another station, one notice says when all of it is ready and leads there; `Hires fix` has its own.
 4. Click the ones worth keeping. They go to the tray at the bottom and stay there, also after a restart. Drafts you did not pick are deleted in time, see [Results](#results).
@@ -170,9 +170,9 @@ The line above the button opens them: the prompt's side turns into a panel with 
 - **Sampling options**, all off unless turned on: SAG, PAG, FreSca, APG, TCFG, Perp-Neg, Detail Daemon, NAG (FLUX.2 klein at CFG 1), skip-layer guidance (Anima, Z-Image, FLUX.1 dev, Chroma, FLUX.2 klein, Krea 2, MOSS-Image, ERNIE-Image, Ideogram 4); CFG Rescale, Dynamic Thresholding, AutomaticCFG, Skimmed CFG; Deep Shrink, HyperTile, FreeU; Cutoff; Skip late CFG, DeepCache, EasyCache, LazyCache and Spectrum. What the model cannot take is not offered.
 - Clip skip (SD 1.5, SDXL), a VAE of your choice, Shift for Anima, Z-Image, FLUX.1, Chroma, FLUX.3 klein, Qwen-Image, Krea 2, MOSS-Image and ERNIE-Image, Distilled CFG for FLUX.1 dev and Krea dev, v-pred for a checkpoint whose file does not say it.
 - While a picture is being made, its tile shows it at every step. `Skip this one` drops a bad one and the rest of the batch goes on. Hires fix and detailers mark the spot they are working on. `Show each step on the tile` in `Settings` › `Appearance` turns this off.
-- `Show pictures at halfway` shows each picture at half of its steps and completes it in the background. `Turbo (TensorRT)` builds an engine once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time.
+- `Show pictures at halfway` shows each picture at half of its steps and completes it in the background. `TensorRT engine` (SDXL checkpoints) is built once for each set of checkpoint, LoRAs and size; a step then takes about 45% less time. It is for speed only, has nothing to do with Turbo LoRAs, and no recipe needs it.
 - `Transparent background` (LayerDiffuse, SDXL only) needs `layer_xl_transparent_attn.safetensors` and `vae_transparent_decoder.safetensors` in a `layer_model` folder of the models.
-- `Seamless tile` makes textures that tile, or a 360° panorama to look round in (SD 1.5 and SDXL, not with Turbo).
+- `Seamless tile` makes textures that tile, or a 360° panorama to look round in (SD 1.5 and SDXL, not with TensorRT).
 
 ### Results
 
@@ -558,7 +558,7 @@ A recipe is a way of working kept as one file: the prompt, styles, model, LoRAs,
 - The pin of a recipe puts it on `Generate`, under the heading of `Prompt and settings`: one press there fills in the whole recipe, and Undo brings back the form. Five at most. `Save…` beside them keeps what the form has now as a recipe, pinned at once if you leave the tick.
 - `What it needs` says which models are missing and lets you choose others. A style someone does not have is written into the prompt; whatever was replaced is named.
 - `Export recipe…` saves it as a `.nyxd.json` file: with an example picture (18+ can be marked, it then opens blurred), a note, the parts you tick and, if you want, the pictures the generation went by. Models go by name, size, hash and page, never as files; your folders and your name stay with you.
-- A `.nyxd.json` file dropped on the page is shown first: nothing is kept or changed until you press. Model files are told by their hash, so a renamed one is found and another file of the same name is not mistaken for it.
+- A `.nyxd.json` file dropped on the page is shown first: nothing is kept or changed until you press. Several at once stand in one window, each with what is missing for it, and are imported together. Model files are told by their hash, so a renamed one is found and another file of the same name is not mistaken for it.
 - Missing files are looked up on Civitai when you press `Find`, by their hashes alone, and downloaded one by one; a file is kept only when its hash agrees.
 
 A style preset is only a set of styles; a recipe can hold the whole setup.
@@ -603,7 +603,7 @@ Files go to a `NyxDiffusion` folder beside the models they were made from, with 
 - **Sounds**: off at first; the volume, and each event by itself.
 - **Updates**, in the app: whether to look for a new version, and what is new in this one.
 - **Storage**: how much room each kind of file takes, where what you save goes, `Move to another folder…` for the whole library, `Use another library…`, and `Clear cache and temporary files…` for what the program makes again by itself: small copies of pictures, temporary files, samples of fonts.
-- **Connection**: the proxy for everything the program downloads: the system's, an address of your own, or none (the GGUF loader, Turbo and add-ons follow the system's alone); `Check the connection` says whether it works.
+- **Connection**: the proxy for everything the program downloads: the system's, an address of your own, or none (the GGUF loader, TensorRT and add-ons follow the system's alone); `Check the connection` says whether it works.
 - **Diagnostics**: what the program runs on, `Report a problem…` and the logs.
 
 ### Themes
