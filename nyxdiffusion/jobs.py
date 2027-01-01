@@ -289,6 +289,13 @@ def _reach(request, timeout):
     raise AssertionError("not reached")
 
 
+def _to_server(described):
+    # type: (Dict[str, Any]) -> Dict[str, Any]
+    """A job's description without its list of cards: the server has that from the request, and with
+    thousands of them the description was larger than it takes."""
+    return dict((key, value) for key, value in described.items() if key != "cards")
+
+
 class ServerQueue(object):
     """Queue's methods over the line the app's server keeps. One thread takes the jobs from the
     server one at a time and runs them; the jobs it holds are kept here, as Job objects the
@@ -394,7 +401,7 @@ class ServerQueue(object):
             held = list(self._held)
         part = self._part() if any(job.state == "running" for job in held) else 0.0
         steps = self._steps() if part else (0, 0)
-        return [job.describe(part, steps, self._stage()) if job.state == "running" else job.describe() for job in held]
+        return [_to_server(job.describe(part, steps, self._stage()) if job.state == "running" else job.describe()) for job in held]
 
     def stop(self, job_id, interrupt):
         # type: (str, bool) -> Optional[Dict[str, Any]]
@@ -430,16 +437,26 @@ class ServerQueue(object):
 
     def _told(self, job):
         # type: (Job) -> bool
-        """Whether the server has answered: nothing more is to be said then."""
-        try:
-            self._ask("POST", "/worker/jobs/%s/said" % job.id, {"job": job.describe()})
-        except urllib.error.HTTPError as error:
-            if error.code != 404:  # 404: the server no longer remembers it
+        """Whether the server has answered: nothing more is to be said then. Refused for good (too large, most
+        likely), the job is ended there in few words: untold it would stand as running for ever."""
+        told = _to_server(job.describe())
+        few = {"id": job.id, "kind": job.kind, "state": "failed", "total": job.total, "done": job.done, "progress": told["progress"],
+               "sheet": told["sheet"], "label": told["label"], "pictures": told["pictures"][:500], "notes": {},
+               "error": "The app did not take the engine's report on this job. What was made is in the library."}
+        for said in (told, few):
+            try:
+                self._ask("POST", "/worker/jobs/%s/said" % job.id, {"job": said})
+                return True
+            except urllib.error.HTTPError as error:
+                if error.code == 404:  # the server no longer remembers it
+                    return True
+                if error.code >= 500:  # in trouble for now
+                    return False
                 print("NyxDiffusion: the server refused the end of the job %s: %s" % (job.id, error), flush=True)
-                with self._lock:
-                    self._refused.append(job.id)  # named as in these hands, so that it is not made again
-        except Exception:
-            return False
+            except Exception:
+                return False
+        with self._lock:
+            self._refused.append(job.id)  # named as in these hands, so that it is not made again
         return True
 
     def _ask_for_work(self, method, path, body=None, timeout=30.0):

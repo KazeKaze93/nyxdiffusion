@@ -69,9 +69,15 @@ impl Job {
     /// `Job.describe()`: the engine's own word for a job it holds or ended, else (a job not yet
     /// in its hands) as Job.describe gives it with nothing made yet.
     pub fn describe(&self) -> Value {
+        let cards = if self.kind == "card_pictures" {
+            self.request.get("cards").filter(|cards| crate::library::truthy(Some(cards))).cloned().unwrap_or(json!([]))
+        } else {
+            json!([])
+        };
         if let Some(said) = &self.said {
             let mut said = said.clone();
             said.insert("state".into(), json!(self.state));
+            said.insert("cards".into(), cards); // not sent back by the engine: it may be a list of thousands
             if let Some(error) = &self.failed_here {
                 said.insert("error".into(), json!(error));
             }
@@ -81,11 +87,6 @@ impl Job {
         let progress = if self.state == "done" { 1.0 } else { 0.0 };
         let text = |key: &str| self.request.get(key).cloned().unwrap_or(json!(""));
         let tiles = self.kind == "finish" && self.request.get("how").and_then(|how| how.get("tiles")).is_some_and(|tiles| crate::library::truthy(Some(tiles)));
-        let cards = if self.kind == "card_pictures" {
-            self.request.get("cards").filter(|cards| crate::library::truthy(Some(cards))).cloned().unwrap_or(json!([]))
-        } else {
-            json!([])
-        };
         json!({"id": self.id, "kind": self.kind, "state": self.state, "total": self.total, "done": 0,
                "progress": progress, "error": self.failed_here.clone().unwrap_or_default(), "pictures": [],
                "sheet": text("sheet"), "label": text("label"), "current": text("current"),
