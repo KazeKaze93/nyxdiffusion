@@ -197,7 +197,7 @@ export function WordsField({ value, onChange, cards = false, side, model, areaRe
   }, [at])
 
   return (
-    <div>
+    <>
     <div className="relative">
       <textarea
         {...rest}
@@ -293,6 +293,6 @@ export function WordsField({ value, onChange, cards = false, side, model, areaRe
       )}
     </div>
     {anima && <ArtistsNote text={value} />}
-    </div>
+    </>
   )
 }
