@@ -7,6 +7,10 @@ import subprocess
 import sys
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from core_script import skip_without_a_package  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = os.path.join(REPO, "app", "core")
 
@@ -104,8 +108,8 @@ class SeedMaskRateTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         done = subprocess.run([sys.executable, "-c", SCRIPT % (CORE, REPO)], cwd=CORE, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
-        if done.returncode and "No module named" in done.stderr:
-            raise unittest.SkipTest(done.stderr.strip().splitlines()[-1])
+        if done.returncode:
+            skip_without_a_package(done.stderr)
         if done.returncode:
             raise AssertionError(done.stderr[-3000:])
         cls.told = json.loads([line for line in done.stdout.splitlines() if line.startswith("TOLD ")][0][5:])

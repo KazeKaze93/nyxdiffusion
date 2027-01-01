@@ -32,6 +32,17 @@ DENIED = 1.0
 HELD = 2.0  # seconds to ask again for a file another program lets nobody read
 
 
+def checked(folder, hashes):
+    # type: (str, dict) -> list
+    """What is asked of uv or pip to install these packages and no others: each held to the sha256 given for it,
+    and one that comes as source built with the setuptools that are here, so that nothing else is fetched for it."""
+    path = os.path.join(folder, "packages.txt")
+    with open(path, "w", encoding="utf-8") as file:
+        for name, known in hashes.items():
+            file.write(" ".join([name] + ["--hash=sha256:" + one for one in known]) + "\n")
+    return ["--require-hashes", "--no-build-isolation", "-r", path]
+
+
 def read_kept(path):
     # type: (str) -> Any
     """A JSON file of the data folder that is written anew whole: what it holds, None where it is

@@ -117,7 +117,7 @@ pub struct Kit {
     #[serde(default)]
     ram: u64,
     /// Whether the Hub gives its files only to an account that accepted the licence on the model's
-    /// page. It lists no sha256 of such files to a stranger either: one without it here is held to its size.
+    /// page. It lists no sha256 of such files to a stranger: theirs are in kits.json from the publisher's own ModelScope.
     #[serde(default)]
     gated: bool,
     /// Whether every file of it that is on the Hub is on ModelScope too.
@@ -785,6 +785,7 @@ pub fn folder_of(facts: &Value, body: &Map<String, Value>) -> Result<std::io::Re
 mod tests {
     use super::*;
 
+    /// [KITS-026] Every file of every set is held to its sha256, those of a gated model too.
     #[test]
     fn the_list_is_whole() {
         let all: Vec<Kit> = serde_json::from_str(LIST).unwrap();
@@ -817,9 +818,6 @@ mod tests {
                 assert!(file.size > 0 && !file.path.split('/').any(|part| part.is_empty() || part.starts_with('.')), "{}", file.path);
                 assert!(file.also.iter().all(|size| *size >= TELLING && *size != file.size), "{}", file.path);
                 assert_eq!(crate::downloads::safe_name(file.name()), file.name(), "a name a disk takes");
-                if kit.gated && file.sha256.is_empty() {
-                    continue;
-                }
                 assert!(file.sha256.len() == 64 && file.sha256.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()), "{}: held to its sha256", file.path);
             }
         }

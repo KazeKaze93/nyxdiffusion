@@ -7,6 +7,10 @@ import subprocess
 import sys
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from core_script import skip_without_a_package  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = os.path.join(REPO, "app", "core")
 
@@ -182,8 +186,8 @@ class RegionStepsTest(unittest.TestCase):
         """[GEN-082] Words that change over the steps go on past their first text with regions."""
         done = subprocess.run([sys.executable, "-c", SCRIPT % (CORE, REPO)], cwd=CORE, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=600)
-        if done.returncode and "No module named" in done.stderr:
-            self.skipTest(done.stderr.strip().splitlines()[-1])
+        if done.returncode:
+            skip_without_a_package(done.stderr)
         self.assertEqual(done.returncode, 0, done.stderr[-3000:])
         found = [line.split(" ", 3)[1:] for line in done.stdout.splitlines() if line.startswith("== ")]
         self.assertEqual(found, [[kind, name, steps] for kind in ("sdxl", "anima", "zimage", "flux2klein") for name, steps in WANTED])

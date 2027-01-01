@@ -32,15 +32,25 @@ try:
 except ImportError:  # pragma: no cover
     pass
 
-from . import lora_blocks
+from . import lora_blocks, shared
 from .jobs import worded
 
 # torch-tensorrt and TensorRT for each torch the engine may run on: (torch "major.minor", CUDA).
 PACKAGES = {
     ("2.14", "13.0"): {
         "indexes": ["https://download.pytorch.org/whl/cu130", "https://pypi.nvidia.com"],
-        "packages": ["torch_tensorrt==2.14.0+cu130", "tensorrt==11.1.0.106", "tensorrt_cu13==11.1.0.106",
-                     "tensorrt_cu13_libs==11.1.0.106", "tensorrt_cu13_bindings==11.1.0.106", "dllist==2.0.0"],
+        # Each with the sha256 of its files for Python 3.12 on Windows and Linux, as its index names them.
+        "packages": {
+            "torch_tensorrt==2.14.0+cu130": ["01f337c1ca94a8b13291d9d6e2ad2631f3ad3a0c00c83261ca116855c0940a05",
+                                             "4eb7a8178054995e2df054f34197b9d44f605bbbb5f4cb662f3764f480f4c512"],
+            "tensorrt==11.1.0.106": ["18ee99dc9cb0b2c14d12a68e1a062a79699c05a684ae564390130a1293af059a"],
+            "tensorrt_cu13==11.1.0.106": ["7511c9fa102306c5841a3a261a18a99eab3a5e4bf2e1f64a34f3331475f8e804"],
+            "tensorrt_cu13_libs==11.1.0.106": ["b727cb67d272d0b6d8eedba560a9ab6f5edc06057e82bafe7952a58c611488c7",
+                                               "eeb8bb436c80976d920db56c7ef27b8dd07c3203619a2c1ef18fe042525b6d6d"],
+            "tensorrt_cu13_bindings==11.1.0.106": ["42864885cfc87f904ee30eb817a3aa8062608a6b5b0cb3cea72feb557d83c047",
+                                                   "c02e93843a7bbe0b1cba15fb1fa01424d240f9037326e66d21628a2f1fcf2bf2"],
+            "dllist==2.0.0": ["cd307b1a91bc46fae084f8c817d79be7e34951b149a2fd69004772e03573bfb3"],
+        },
         "download": "1.8 GB",
         "disk": "2.3 GB",
     },
@@ -160,22 +170,22 @@ class Turbo(object):
             raise RuntimeError("No TensorRT for torch %s is available here." % torch.__version__)
         fresh = self.site() + ".new"
         shutil.rmtree(fresh, ignore_errors=True)
-        os.makedirs(self.folder, exist_ok=True)
+        # What the installers unpack on the way stays in the turbo folder, not in the system's temp.
+        scratch = os.path.join(self.folder, "tmp")
+        os.makedirs(scratch, exist_ok=True)
+        asked = shared.checked(scratch, wanted["packages"])
         indexes = []  # type: List[str]
         for one in wanted["indexes"]:
             indexes += ["--extra-index-url", one]
         if self.uv and os.path.isfile(self.uv):
             command = [self.uv, "pip", "install", "--no-config", "--python", sys.executable, "--target", fresh, "--no-deps",
-                       "--index-strategy", "unsafe-best-match"] + indexes + wanted["packages"]
+                       "--index-strategy", "unsafe-best-match"] + indexes + asked
             environment = dict(os.environ, UV_CACHE_DIR=os.path.join(self.folder, "cache"), UV_NO_PROGRESS="1")
         else:
             command = [sys.executable, "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--target", fresh,
-                       "--no-deps", "--progress-bar", "off"] + indexes + wanted["packages"]
+                       "--no-deps", "--progress-bar", "off"] + indexes + asked
             environment = dict(os.environ)
         environment.pop("VIRTUAL_ENV", None)
-        # What the installers unpack on the way stays in the turbo folder, not in the system's temp.
-        scratch = os.path.join(self.folder, "tmp")
-        os.makedirs(scratch, exist_ok=True)
         environment.update(TMP=scratch, TEMP=scratch, TMPDIR=scratch, PIP_NO_CACHE_DIR="1")
         flags = 0x08000000 if os.name == "nt" else 0  # no console window
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,

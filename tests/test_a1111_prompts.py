@@ -11,8 +11,10 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = os.path.join(REPO, "app", "core")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
+from core_script import skip_without_a_package  # noqa: E402
 from nyxdiffusion import axes, comfy as engine, lora_names, lora_steps, masked_lora, prompt_syntax, video  # noqa: E402
 
 try:
@@ -304,8 +306,8 @@ class CoreTest(unittest.TestCase):
         # One thread: torch's own wait for each other by spinning, and beside a busy processor that took over 600 s for 4.
         env = {**os.environ, "OMP_NUM_THREADS": "1"}
         done = subprocess.run([sys.executable, "-c", SCRIPT % (CORE, REPO)], cwd=CORE, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
-        if done.returncode and "No module named" in done.stderr:
-            raise unittest.SkipTest(done.stderr.strip().splitlines()[-1])
+        if done.returncode:
+            skip_without_a_package(done.stderr)
         cls.done = done
         cls.found = [line[3:] for line in done.stdout.splitlines() if line.startswith("== ")]
 

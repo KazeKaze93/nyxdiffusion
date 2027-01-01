@@ -73,7 +73,7 @@ class WhatMayUseItTest(unittest.TestCase):
             self.assertTrue(turbo.why_not(request), request)
 
     def test_packages_for_the_torch_of_the_lock(self):
-        self.assertEqual(turbo.packages("2.14.1+cu130", "13.0")["packages"][0], "torch_tensorrt==2.14.0+cu130")
+        self.assertEqual(turbo.packages("2.14.1+cu130", "13.0")["packages"].keys() & {"torch_tensorrt==2.14.0+cu130"}, {"torch_tensorrt==2.14.0+cu130"})
         self.assertIsNone(turbo.packages("2.13.0+cu128", "12.8"))
 
 

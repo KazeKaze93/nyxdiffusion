@@ -7,8 +7,10 @@ import sys
 import textwrap
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from core_script import skip_without_a_package  # noqa: E402
 from nyxdiffusion import lora_halves  # noqa: E402
 
 try:
@@ -161,8 +163,8 @@ class OnTheModelTest(unittest.TestCase):
             print(near(alone, halves["b"]), near(both, halves["a"] + halves["b"]), near(alone, halves["a"] + halves["b"]))
         """) % (CORE, REPO)
         done = subprocess.run([sys.executable, "-c", script], cwd=CORE, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
-        if done.returncode and "No module named" in done.stderr:
-            self.skipTest(done.stderr.strip().splitlines()[-1])
+        if done.returncode:
+            skip_without_a_package(done.stderr)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertEqual(done.stdout.strip().splitlines()[-1], "1 1 0")
 
@@ -305,8 +307,8 @@ class HostTest(unittest.TestCase):
         """ComfyHost's LoRAs of the prompt, on blocks, over the steps and in regions, on a small
         model with SDXL's names, through ComfyUI's own loaders."""
         done = subprocess.run([sys.executable, "-c", HOST_SCRIPT % (CORE, REPO)], cwd=CORE, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
-        if done.returncode and "No module named" in done.stderr:
-            self.skipTest(done.stderr.strip().splitlines()[-1])
+        if done.returncode:
+            skip_without_a_package(done.stderr)
         self.assertEqual(done.returncode, 0, done.stderr[-3000:])
         said = dict(line.split(" ", 1) for line in done.stdout.strip().splitlines() if line.split(" ", 1)[0] in
                     ("loras", "weight", "blocks", "converted", "text", "steps", "regions", "steps-blocks", "steps-some", "regions-blocks", "regions-none", "steps-other"))
