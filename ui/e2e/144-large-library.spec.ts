@@ -15,6 +15,8 @@ test.afterAll(async ({ request }) => {
 const found = async (request: APIRequestContext, query = {}) => (await request.post('/nyxdiffusion/library/search', { data: { limit: 200, ...query } })).json()
 const tile = (page: Page, id: string) => page.locator(`[data-found="${id}"]`)
 const button = (page: Page, id: string) => tile(page, id).getByRole('button', { name: /press to open/ })
+/** What a scroll brings near is drawn with the next frame. */
+const frame = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
 /** Only those near the view are in the page, with the first and the last of all. */
 const loadedNow = async (page: Page) => Number(await page.locator('[data-pictures]').getAttribute('data-pictures'))
 /** Those in the page stand as in `all`, without a gap between the two ends. */
@@ -109,6 +111,7 @@ test('[SPEED-004] one picture deleted far down a long list: the rest is not aske
   const met = new Set<string>()
   for (let top = 0; top < (await list.evaluate((box) => box.scrollHeight)); top += 400) {
     await list.evaluate((box, to) => box.scrollTo({ top: to }), top)
+    await frame(page)
     await inPlace(page, all)
     for (const id of await shown(page)) met.add(id)
   }
@@ -180,7 +183,10 @@ test('[SPEED-011] of thousands of pictures only those near the view are in the p
   await expect(list).toHaveAttribute('data-pictures', '3000')
   await inPlace(page, all)
   expect((await shown(page)).length).toBeLessThan(400)
-  const jump = (part: number) => list.evaluate((box, to) => box.scrollTo({ top: box.scrollHeight * to }), part)
+  const jump = async (part: number) => {
+    await list.evaluate((box, to) => box.scrollTo({ top: box.scrollHeight * to }), part)
+    await frame(page)
+  }
 
   // From one far up to one far down.
   await button(page, all[2]).click({ modifiers: ['Control'] })
@@ -265,6 +271,7 @@ test('[SPEED-013] of thousands of LoRAs only those near the view are in the page
     }
     const end = await list.evaluate((box) => { const was = box.scrollTop; box.scrollTop += box.clientHeight; return box.scrollTop - was < 1 })
     if (end) break
+    await frame(page)
   }
   expect(met.size).toBe(2000)
   expect(await tiles.last().getAttribute('data-model-file')).toBe(order.at(-1))
