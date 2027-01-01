@@ -74,6 +74,7 @@
   {"name": "HiDream", "civitai": ["HiDream", "HiDream-O1"], "hub": "hidream", "core": true},
   {"name": "HunyuanVideo 1.5 super-resolution", "civitai": [], "hub": "hunyuan-?video-?1-?5.*(-sr-|super)"},
   {"name": "HunyuanVideo 1.5 I2V, few steps", "family": "hunyuan15_i2v_step", "civitai": [], "hub": "hunyuan-?video-?1-?5.*i2v.*step-?distil", "needs": {"text_encoders": ["qwen_2.5_vl_7b", "byt5_small_glyphxl"], "vae": ["hunyuanvideo15_vae"]}},
+  {"name": "HunyuanVideo 1.5 I2V, without guidance", "family": "hunyuan15_i2v_cfg", "civitai": [], "hub": "hunyuan-?video-?1-?5.*i2v.*distil", "needs": {"text_encoders": ["qwen_2.5_vl_7b", "byt5_small_glyphxl"], "vae": ["hunyuanvideo15_vae"]}},
   {"name": "HunyuanVideo 1.5 I2V", "family": "hunyuan15_i2v", "civitai": [], "hub": "hunyuan-?video-?1-?5.*i2v", "needs": {"text_encoders": ["qwen_2.5_vl_7b", "byt5_small_glyphxl"], "vae": ["hunyuanvideo15_vae"]}},
   {"name": "HunyuanVideo 1.5, without guidance", "family": "hunyuan15_t2v_cfg", "civitai": [], "hub": "hunyuan-?video-?1-?5.*t2v.*distil", "needs": {"text_encoders": ["qwen_2.5_vl_7b", "byt5_small_glyphxl"], "vae": ["hunyuanvideo15_vae"]}},
   {"name": "HunyuanVideo 1.5", "family": "hunyuan15_t2v", "civitai": [], "hub": "hunyuan-?video-?1-?5", "needs": {"text_encoders": ["qwen_2.5_vl_7b", "byt5_small_glyphxl"], "vae": ["hunyuanvideo15_vae"]}},
