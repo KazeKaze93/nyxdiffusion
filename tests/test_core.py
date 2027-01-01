@@ -27,6 +27,7 @@ from nyxdiffusion.library import Library, clean_strokes, describe, read_paramete
 from nyxdiffusion import web  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 from nyxdiffusion import detail as _detail
+from keeping import keeps_the_newest  # noqa: E402
 from waiting import wait_for  # noqa: E402
 
 # The steps of detailing as they are when nothing was set by hand.
@@ -39,6 +40,7 @@ BY_HAND = {"hires_steps": 0, "own": ["upscaler", "scale", "denoise"], "pose": Fa
 class Temp(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-test-")
+        keeps_the_newest(self.folder)
 
     def tearDown(self):
         shutil.rmtree(self.folder, ignore_errors=True)
@@ -183,6 +185,7 @@ class LibraryTest(Temp):
         old, new = self.small(library, "old"), self.small(library, "new")
         kept = library_module.KEEP_SHEETS
         library_module.KEEP_SHEETS = 1
+        keeps_the_newest(self.folder, 1)
         try:
             again = Library(self.folder)
         finally:

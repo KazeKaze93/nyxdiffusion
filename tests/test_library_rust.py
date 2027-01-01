@@ -30,6 +30,7 @@ from PIL import Image  # noqa: E402
 from nyxdiffusion import web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
+from keeping import keeps_the_newest  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER = os.path.join(REPO, "app", "server")
@@ -99,6 +100,7 @@ class Both(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="nyxdiffusion-rust-")
         self.engine_folder = os.path.join(self.root, "engine")
+        keeps_the_newest(self.engine_folder)
         self.server_folder = os.path.join(self.root, "server")
         self.styles = os.path.join(self.root, "styles")
         os.makedirs(self.styles)

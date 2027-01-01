@@ -6777,6 +6777,8 @@
   "Old copy": "Старая копия",
   "Only what can be made again is cleared here.": "Здесь очищается только то, что можно создать заново.",
   "Open Storage": "Открыть «Хранилище»",
+  "Old drafts": "Старые черновики",
+  "Old drafts you did not pick take {0}. You can keep those of the newest batches alone.": "Старые черновики, которые вы не выбрали, занимают {0}. Можно хранить черновики только новейших батчей.",
   "Open the folder of the library": "Открыть папку библиотеки",
   "Open the folder of the old copy": "Открыть папку старой копии",
   "These files will be permanently deleted. Your pictures, models, recipes, settings and backups are not touched.": "Эти файлы удалятся навсегда. Картинки, модели, рецепты, настройки и резервные копии не затрагиваются.",

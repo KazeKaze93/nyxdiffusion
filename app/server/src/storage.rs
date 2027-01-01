@@ -7,9 +7,14 @@
 //! cannot be told of whether it can be made again is not among them.
 //!
 //! The rule stands in storage.json of the data folder, read by the engine too (library.kept_sheets):
-//! {"batches": 12}; 0 keeps every draft. No file: the usual number. One that cannot be read keeps
-//! everything, so that no draft is lost to a broken file. The newest KEEP_SHEETS are always whole:
-//! Results show them.
+//! {"batches": 12}; 0 keeps every draft. One that cannot be read, or is not there, keeps everything, so that
+//! no draft is lost to a lost file. The newest KEEP_SHEETS are always whole: Results show them.
+//!
+//! A new library keeps every draft. Up to 0.2.0 it was the newest 12 batches, by no file at all: a library of
+//! that time gets its rule written down at the first start (`settle`), so that it goes on as it did. The base says which
+//! it is: one that this version began or has settled bears MARK as its application_id, and its copies with it.
+//!
+//! "told" in it: the user has answered the one offer to clear old drafts (`answer_room`).
 //!
 //! "pinned" beside it is the batch the user pinned in Results (POST /library/pin): its drafts are
 //! never thrown away, however old it is.
@@ -34,7 +39,6 @@ const MADE: [(&str, &str); 4] = [("pictures", "picture"), ("films", "film"), ("s
 pub fn kept_sheets(data: &Path) -> Option<usize> {
     let raw = match std::fs::read(data.join(FILE)) {
         Ok(raw) => raw,
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Some(KEEP_SHEETS),
         Err(_) => return None,
     };
     let said = serde_json::from_slice::<Value>(&raw).ok().and_then(|rule| rule.get("batches").and_then(Value::as_u64));
@@ -50,8 +54,55 @@ pub fn pinned(data: &Path) -> String {
     rule.and_then(|rule| rule.get("pinned").and_then(Value::as_str).map(str::to_string)).unwrap_or_default()
 }
 
-/// Change the rule: one at a time, and the other part of it stays as it was.
+/// Whether the one offer to clear old drafts was answered.
+fn told(data: &Path) -> bool {
+    std::fs::read(data.join(FILE)).ok().and_then(|raw| serde_json::from_slice::<Value>(&raw).ok()).is_some_and(|rule| rule["told"] == true)
+}
+
+/// application_id of a library whose rule was written down (`settle`); the engine gives it to one it begins
+/// (nyxdiffusion/library.py SETTLED).
+const MARK: i32 = 0x4e79_7832;
+
+/// At the start of the server, before anything is added: without a rule a library of 0.2.0 or older gets the one it
+/// had, one not begun yet keeps every draft. What cannot be told now (the base is damaged, or another program holds it)
+/// is left for the next start; until then everything is kept.
+pub fn settle(data: &Path) {
+    let base = data.join("library.db");
+    let bare = matches!(std::fs::metadata(data.join(FILE)), Err(why) if why.kind() == std::io::ErrorKind::NotFound);
+    let begun = || {
+        data.join("index.json").exists() || std::fs::read_dir(data.join("images")).is_ok_and(|mut files| files.next().is_some())
+    };
+    match std::fs::metadata(&base) {
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => {
+            if bare {
+                let _ = write_rule(data, Some(if begun() { KEEP_SHEETS } else { 0 }), None);
+            }
+            return;
+        }
+        Err(_) => return,
+        Ok(_) => {}
+    }
+    let Ok(db) = rusqlite::Connection::open_with_flags(&base, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE) else { return };
+    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
+    let Ok(mark) = db.query_row("PRAGMA application_id", [], |row| row.get::<_, i32>(0)) else { return };
+    if mark == MARK {
+        return;
+    }
+    if bare {
+        let Ok(some) = db.query_row("SELECT EXISTS (SELECT 1 FROM records)", [], |row| row.get::<_, bool>(0)) else { return };
+        if write_rule(data, Some(if some || begun() { KEEP_SHEETS } else { 0 }), None).is_err() {
+            return;
+        }
+    }
+    let _ = db.execute_batch(&format!("PRAGMA application_id = {MARK}"));
+}
+
+/// Change the rule: one at a time, and the other parts of it stay as they were.
 fn write_rule(data: &Path, batches: Option<usize>, pin: Option<&str>) -> std::io::Result<()> {
+    change_rule(data, batches, pin, false)
+}
+
+fn change_rule(data: &Path, batches: Option<usize>, pin: Option<&str>, tell: bool) -> std::io::Result<()> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match std::fs::read(data.join(FILE)) {
@@ -62,6 +113,9 @@ fn write_rule(data: &Path, batches: Option<usize>, pin: Option<&str>) -> std::io
     let pin = pin.map_or_else(|| pinned(data), str::to_string);
     if !pin.is_empty() {
         rule["pinned"] = Value::String(pin);
+    }
+    if tell || told(data) {
+        rule["told"] = Value::Bool(true);
     }
     py::write_whole(&data.join(FILE), &py::dumps(&rule))
 }
@@ -83,6 +137,32 @@ pub fn answer_keep(data: &Path, body: &Map<String, Value>) -> (u16, Value) {
     };
     match write_rule(data, Some(number), None) {
         Ok(()) => (200, json!({"keep": number})),
+        Err(_) => py::not_saved(),
+    }
+}
+
+/// Less than this of old drafts is not worth a word, however full the disk is.
+const WORTH: u64 = 5_000_000_000;
+
+/// Whether old drafts take a noticeable share of the disk: a tenth or more of what would be free without them.
+fn noticeable(drafts: u64, free: u64) -> bool {
+    drafts >= WORTH && drafts.saturating_mul(10) >= free.saturating_add(drafts)
+}
+
+/// GET /storage/room: where every draft is kept, whether those outside the newest KEEP_SHEETS batches take so much of the
+/// disk that clearing them is offered. Once: after an answer never again.
+pub fn answer_room(library: &Library, data: &Path) -> Result<Value, Trouble> {
+    if kept_sheets(data).is_some() || told(data) {
+        return Ok(json!({"ask": false}));
+    }
+    let (drafts, bytes) = library.outside(&[KEEP_SHEETS])?[0];
+    Ok(json!({"ask": free_space(data).is_some_and(|free| noticeable(bytes, free)), "drafts": drafts, "bytes": bytes}))
+}
+
+/// POST /storage/room/seen: the user closed the offer or went to Storage by it.
+pub fn answer_room_seen(data: &Path) -> (u16, Value) {
+    match change_rule(data, None, None, true) {
+        Ok(()) => (200, json!({"ask": false})),
         Err(_) => py::not_saved(),
     }
 }
@@ -466,7 +546,7 @@ mod tests {
     #[test]
     fn the_rule_of_keeping() {
         let data = folder("rule");
-        assert_eq!(kept_sheets(&data), Some(KEEP_SHEETS), "no file");
+        assert_eq!(kept_sheets(&data), None, "no file");
         for (text, wanted) in [("{\"batches\": 50}", Some(50)), ("{\"batches\": 0}", None), ("{\"batches\": 1}", Some(KEEP_SHEETS)),
                                // A broken file deletes nothing.
                                ("", None), ("{", None), ("[]", None), ("{\"batches\": \"50\"}", None), ("{\"batches\": -5}", None)] {
@@ -483,12 +563,90 @@ mod tests {
         std::fs::remove_dir_all(&data).unwrap();
     }
 
+    fn base(data: &Path, sql: &str) {
+        rusqlite::Connection::open(data.join("library.db")).unwrap().execute_batch(&format!("{} PRAGMA user_version = 2; {sql}", include_str!("../../../nyxdiffusion/library.sql"))).unwrap();
+    }
+    const ONE: &str = "INSERT INTO records (id, seq, sheet, created, kind, parent, medium, picked, rejected, station, gone, body, rev) VALUES ('a', 1, 's', 1, 'draft', '', 'picture', 0, 0, 'pick', 0, '{}', 1);";
+
+    /// [SAFE-051] The usual number became "all": a new library keeps every draft, one of 0.2.0 whose owner never chose goes
+    /// on with the newest 12 batches, one with a rule of its own keeps it, and a rule lost later deletes nothing.
+    #[test]
+    fn a_new_library_keeps_every_draft_and_one_of_before_its_rule() {
+        let new = folder("settle-new");
+        settle(&new);
+        assert_eq!(kept_sheets(&new), None, "new");
+        assert!(new.join(FILE).is_file());
+
+        let empty = folder("settle-empty");
+        base(&empty, "");
+        settle(&empty);
+        assert_eq!(kept_sheets(&empty), None, "installed before, nothing made yet");
+
+        let old = folder("settle-old");
+        base(&old, ONE);
+        settle(&old);
+        assert_eq!(kept_sheets(&old), Some(KEEP_SHEETS), "never chosen");
+        // The file is lost later: nothing is deleted for it.
+        std::fs::remove_file(old.join(FILE)).unwrap();
+        settle(&old);
+        assert_eq!(kept_sheets(&old), None, "lost");
+
+        for (name, rule, wanted) in [("own", "{\"batches\": 50, \"pinned\": \"s\"}", Some(50)), ("all", "{\"batches\": 0}", None), ("broken", "{", None)] {
+            let own = folder(&format!("settle-{name}"));
+            base(&own, ONE);
+            std::fs::write(own.join(FILE), rule).unwrap();
+            settle(&own);
+            assert_eq!((kept_sheets(&own), std::fs::read_to_string(own.join(FILE)).unwrap().as_str()), (wanted, rule), "{name}");
+            std::fs::remove_file(own.join(FILE)).unwrap();
+            settle(&own);
+            assert_eq!(kept_sheets(&own), None, "{name}, then lost");
+            std::fs::remove_dir_all(&own).unwrap();
+        }
+
+        // What was there before the base, and a base that cannot be read: kept as it was, or left for later.
+        let index = folder("settle-index");
+        std::fs::write(index.join("index.json"), "[]").unwrap();
+        settle(&index);
+        assert_eq!(kept_sheets(&index), Some(KEEP_SHEETS));
+        let damaged = folder("settle-damaged");
+        std::fs::write(damaged.join("library.db"), "no base at all, and long enough to be looked at").unwrap();
+        settle(&damaged);
+        assert!(!damaged.join(FILE).exists());
+        assert_eq!(kept_sheets(&damaged), None);
+        for one in [new, empty, old, index, damaged] {
+            std::fs::remove_dir_all(&one).unwrap();
+        }
+    }
+
+    /// [SAFE-052] One offer, where every draft is kept and they take a tenth of what would be free; after an answer none.
+    #[test]
+    fn the_clearing_is_offered_once() {
+        const GB: u64 = 1_000_000_000;
+        for (drafts, free, wanted) in [(4, 0, false), (5, 45, true), (5, 46, false), (60, 500, true), (50, 500, false), (0, 0, false)] {
+            assert_eq!(noticeable(drafts * GB, free * GB), wanted, "{drafts} of {free}");
+        }
+        let data = folder("offer");
+        base(&data, ONE);
+        std::fs::write(data.join(FILE), "{\"batches\": 0}").unwrap();
+        let library = Library::new(data.clone());
+        assert_eq!(answer_room(&library, &data).unwrap(), json!({"ask": false, "drafts": 0, "bytes": 0}));
+        assert_eq!(answer_room_seen(&data).0, 200);
+        assert_eq!(answer_room(&library, &data).unwrap(), json!({"ask": false}));
+        // What is chosen and pinned afterwards does not bring it back.
+        assert_eq!(answer_keep(&data, json!({"batches": 50}).as_object().unwrap()).0, 200);
+        pin(&data, "b").unwrap();
+        assert_eq!(answer_keep(&data, json!({"batches": 0}).as_object().unwrap()).0, 200);
+        assert!(told(&data) && pinned(&data) == "b" && kept_sheets(&data).is_none());
+        drop(library);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
     #[test]
     fn the_pin_and_the_number_stand_in_one_file_and_do_not_undo_each_other() {
         let data = folder("pin");
         assert_eq!(pinned(&data), "", "no file");
         pin(&data, "a1").unwrap();
-        assert_eq!((pinned(&data).as_str(), kept_sheets(&data)), ("a1", Some(KEEP_SHEETS)));
+        assert_eq!((pinned(&data).as_str(), kept_sheets(&data)), ("a1", None));
         assert_eq!(answer_keep(&data, json!({"batches": 50}).as_object().unwrap()).0, 200);
         assert_eq!((pinned(&data).as_str(), kept_sheets(&data)), ("a1", Some(50)));
         pin(&data, "").unwrap();

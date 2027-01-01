@@ -40,6 +40,7 @@ import foreign_files  # noqa: E402
 from nyxdiffusion import card_pictures, web  # noqa: E402
 from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
 from nyxdiffusion.references import References  # noqa: E402
+from keeping import keeps_the_newest  # noqa: E402
 
 KEY = "k" * 32
 TOO_LARGE = 64 * 1024 * 1024 + 1  # web.MAX_IMPORT and references.MAX_BYTES, one byte over
@@ -112,6 +113,7 @@ class Both(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="nyxdiffusion-import-")
         self.engine_folder = os.path.join(self.root, "engine")
+        keeps_the_newest(self.engine_folder)
         self.server_folder = os.path.join(self.root, "server")
         self.styles = os.path.join(self.root, "styles")
         os.makedirs(self.styles)

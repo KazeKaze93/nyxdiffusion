@@ -21,6 +21,7 @@ import { arrive } from '@/lib/motion'
 import { detailerName, detailsOn, finishingSentence, plainWay } from '@/lib/loras'
 import { pageable, PICTURE_DRAG } from '@/lib/pages'
 import { useRestored } from '@/lib/restored'
+import { RoomMessage, useRoom } from '@/components/RoomMessage'
 import { cn } from '@/lib/utils'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { QuickFindButton } from '@/components/QuickFind'
@@ -304,7 +305,8 @@ export function Message() {
   const [held, setHeld] = useState(false)
   // One that went from under the pointer or the focus holds the rest no longer.
   const restored = useRestored(({ told }) => !!told && told.day !== null && !told.seen)
-  const count = said.length + (wrong ? 1 : 0) + (restored ? 1 : 0)
+  const crowded = useRoom(({ drafts }) => drafts > 0)
+  const count = said.length + (wrong ? 1 : 0) + (restored ? 1 : 0) + (crowded ? 1 : 0)
   const counted = useRef(count)
   useEffect(() => {
     if (count < counted.current) setHeld(false)
@@ -330,6 +332,7 @@ export function Message() {
       className="pointer-events-none absolute bottom-2 left-1/2 z-40 flex [body:has([data-selection-bar])_&]:bottom-[84px] w-max max-w-[min(720px,calc(100%-32px))] -translate-x-1/2 flex-col items-center gap-1.5"
     >
       <RestoredMessage className={MESSAGE} />
+      <RoomMessage className={MESSAGE} />
       {said.map((entry) => (
         <Notice key={entry.id} entry={entry} undoable={canUndo(said, entry)} held={held} />
       ))}

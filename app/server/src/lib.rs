@@ -314,6 +314,7 @@ impl Shared {
 /// Every route of the server, with the worker behind the ones it does not have.
 pub fn router(config: Config, worker: Worker) -> Router {
     let client = Client::builder(TokioExecutor::new()).build_http();
+    storage::settle(&config.data);
     let library = Arc::new(library::Library::new(config.data.clone()));
     let setups = Arc::new(setups::Setups::new(config.data.clone()));
     let page_settings = Arc::new(page_settings::PageSettings::new(config.data.clone()));
@@ -413,6 +414,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/stats"), get(library_stats))
         .route(&format!("{PREFIX}/storage"), get(storage_list))
         .route(&format!("{PREFIX}/storage/keep"), axum::routing::post(storage_keep))
+        .route(&format!("{PREFIX}/storage/room"), axum::routing::get(storage_room))
+        .route(&format!("{PREFIX}/storage/room/seen"), axum::routing::post(storage_room_seen))
         .route(&format!("{PREFIX}/library/pin"), axum::routing::post(library_pin))
         .route(&format!("{PREFIX}/storage/delete"), axum::routing::post(storage_delete))
         .route(&format!("{PREFIX}/storage/clear"), axum::routing::post(storage_clear))
@@ -2466,6 +2469,19 @@ async fn storage_list(State(shared): State<Shared>) -> Response {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
     }
+}
+
+async fn storage_room(State(shared): State<Shared>) -> Response {
+    let data = shared.config.data.clone();
+    match ask_library(&shared, move |library, _| storage::answer_room(library, &data)).await {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+async fn storage_room_seen(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || storage::answer_room_seen(&shared.config.data)).await;
+    answered(status, answer)
 }
 
 async fn storage_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {

@@ -36,6 +36,7 @@ from test_host_facts import Engine  # noqa: E402
 
 from nyxdiffusion import jobs, library as library_module, web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
+from keeping import keeps_the_newest  # noqa: E402
 
 KEY = "k" * 32
 PACK = u"﻿name,prompt,negative_prompt\r\nHAIR_Red,red hair,blue hair\r\nSCENE_Park,park,indoors\r\n"
@@ -63,8 +64,10 @@ class Both(unittest.TestCase):
         os.makedirs(self.styles)
         with io.open(os.path.join(self.styles, "one.csv"), "w", encoding="utf-8", newline="") as handle:
             handle.write(PACK)
+        keeps_the_newest(os.path.join(self.root, "a"))
         self.alone = web.Works(FakeHost(), os.path.join(self.root, "a"), self.styles)
         self.folder = os.path.join(self.root, "b")
+        keeps_the_newest(self.folder)
         self.works = web.Works(FakeHost(), self.folder, self.styles)
         self.engine = Engine(self.works, KEY)
         threading.Thread(target=self.engine.serve_forever, daemon=True).start()
@@ -271,7 +274,9 @@ class KeepTest(Both):
         self.assertEqual(sheets(1), 2)
         os.remove(os.path.join(self.folder, "storage.json"))
         os.remove(os.path.join(self.alone.library.folder, "storage.json"))
-        self.assertEqual(sheets(1), 5)
+        self.assertEqual(sheets(3), 2)               # nor does one that is lost
+        rule('{"batches": %d}' % usual)
+        self.assertEqual(sheets(1), 8)
 
     def test_films_sounds_and_meshes_are_kept_with_their_files(self):
         def making(library, ending, data):
@@ -371,6 +376,7 @@ class KeepTest(Both):
                 works.queue.close()
                 works.library.close()
         # [PLOT-011] An engine that starts clears nothing under the app: a job of the server's line may wait with it.
+        keeps_the_newest(os.path.join(self.root, "e"))
         old = library_module.Library(os.path.join(self.root, "e"))
         old.needed = lambda: set(["oldest"])
         oldest = [old.add(Image.new("RGB", (8, 8)), {"prompt": "x"}, "oldest" if not number else "s%d" % number)["id"] for number in range(library_module.KEEP_SHEETS + 1)][0]

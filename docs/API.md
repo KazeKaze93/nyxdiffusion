@@ -466,7 +466,9 @@ How the page is laid out (`app/server/src/setups.rs`, held to `nyxdiffusion/setu
 | `POST /library/restored/return` *server* | | Take them into the library under the ids they have, from what their files say, as pictures that were added; nothing is deleted. Asked again while it goes on, it tells how it stands |
 | `POST /library/restored/stop` *server* | | End that: what was read so far is in the library, the rest can be asked for again |
 | `GET /storage` *server* | | What the data folder and the models take: `parts` (`id`, `files`, `bytes`, `folder`, `folders`, `shared`, `stamp`: what the files are, `again`: the program makes it again by itself), `free`, `keep`, `choices` |
-| `POST /storage/keep` *server* | `batches` (0: all, otherwise 12 at least) | How many batches are kept: `keep` |
+| `POST /storage/keep` *server* | `batches` (0: all, otherwise 12 at least) | How many batches are kept: `keep`. A new library keeps all; one of 0.2.0 or older without a rule gets 12 written down at the start |
+| `GET /storage/room` *server* | | Whether clearing old drafts is offered: `ask`, `drafts`, `bytes`. Only where all are kept, once, and when they are 5 GB or more and a tenth of what would be free without them |
+| `POST /storage/room/seen` *server* | | The offer was answered: it does not come again |
 | `POST /storage/open` *server* | `id` (a part) | Open its folder |
 | `POST /storage/delete` *server* | `id`, `files` and `stamp` (as `GET /storage` gave them) | Delete everything of one part, into the bin where there is one: `freed`, `left`, `first`, `kept` (small copies whose picture is damaged). 409 when the files are others by now, and while a job runs |
 | `POST /storage/clear` *server* | `parts`: `{id: files}` | Clear parts that can be made again (`small`, `temporary`, `cache`; 400 for any other), each with the number of files that was shown: `freed`, `left`, `first`, `kept`, `changed` (parts left alone, for they hold another number now). 409 while a job runs |

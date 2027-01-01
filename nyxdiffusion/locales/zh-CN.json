@@ -6777,6 +6777,8 @@
   "Old copy": "旧副本",
   "Only what can be made again is cleared here.": "此处只清除可以重新生成的内容。",
   "Open Storage": "打开“存储”",
+  "Old drafts": "旧草稿",
+  "Old drafts you did not pick take {0}. You can keep those of the newest batches alone.": "未选中的旧草稿占用了 {0}。可以只保留最新批次的草稿。",
   "Open the folder of the library": "打开图库文件夹",
   "Open the folder of the old copy": "打开旧副本文件夹",
   "These files will be permanently deleted. Your pictures, models, recipes, settings and backups are not touched.": "这些文件将被永久删除。图片、模型、配方、设置和备份不受影响。",

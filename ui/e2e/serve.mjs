@@ -34,6 +34,8 @@ if (!existsSync(serve)) process.exit(1)
 rmSync(run, { recursive: true, force: true })
 mkdirSync(join(run, 'data'), { recursive: true })
 mkdirSync(join(run, 'styles'), { recursive: true })
+// As after an update from 0.2.0: the newest 12 batches keep their drafts. A new library keeps all.
+writeFileSync(join(run, 'data', 'storage.json'), JSON.stringify({ batches: 12 }))
 // A wildcard list for __pets__ in the words.
 mkdirSync(join(run, 'data', 'wildcards'), { recursive: true })
 writeFileSync(join(run, 'data', 'wildcards', 'pets.txt'), 'cat\ndog\nfox\n')

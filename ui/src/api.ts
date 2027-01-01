@@ -914,6 +914,9 @@ export const api = {
   /** What the engine runs on. */
   about: () => get<EngineAbout>('/about'),
   storage: () => get<StorageState>('/storage'),
+  /** Whether clearing old drafts is offered, and how much they take. */
+  room: () => get<{ ask: boolean; drafts?: number; bytes?: number }>('/storage/room'),
+  roomSeen: () => post<{ ask: boolean }>('/storage/room/seen', {}),
   keepBatches: (batches: number) => post<{ keep: number }>('/storage/keep', { batches }),
   /** `files`: how many were shown before the user said yes. */
   /** `kept`: small copies left, for the picture they are of is damaged. */

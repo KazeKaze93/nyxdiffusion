@@ -23,6 +23,7 @@ from PIL import Image  # noqa: E402
 
 from nyxdiffusion import library as library_module, shared  # noqa: E402
 from nyxdiffusion.library import KEEP_BACKUPS, KEEP_SHEETS, Library  # noqa: E402
+from keeping import keeps_the_newest  # noqa: E402
 
 RED, BLUE = (200, 20, 20), (20, 20, 200)
 
@@ -85,6 +86,7 @@ def child(folder, what, at):
 class Base(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-safe-")
+        keeps_the_newest(self.folder)
         self.opened = []
 
     def tearDown(self):
