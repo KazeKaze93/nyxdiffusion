@@ -65,7 +65,7 @@ fn cases() -> Vec<Case> {
             let _ = crate::luts::Luts::new(data.to_path_buf()).add(cube, "new.cube");
         })),
         ("last form", "settings.json", json!({"prompt": "kept-one"}), Box::new(|data| {
-            crate::settings::Settings::new(data.to_path_buf()).remember_finish(json!({"scale": 2.0}));
+            let _ = crate::settings::Settings::new(data.to_path_buf()).remember_finish(json!({"scale": 2.0}));
         })),
         ("add-ons", "addons.json", json!({"version": 1, "on": ["kept-one", "other"], "remove": [], "trusted": {}}), Box::new(|data| {
             crate::addon_store::Store::new(data).put_off("other");

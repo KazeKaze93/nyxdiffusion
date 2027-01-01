@@ -664,6 +664,8 @@ let downloadsRead = 0
 
 /** The finishing settings are sent this long after their last change (POST /finish/settings). */
 const FINISH_SAVE_MS = 500
+/** A Hires fix began, and its settings could not be written. */
+const FINISH_UNKEPT = t('The Hires fix settings could not be saved. This run uses them, but they will be lost at the next start.')
 /** Between two looks at the folders of models. */
 const LOOK_MODELS_MS = 3000
 /** What the folders of models were like when their lists were last read. */
@@ -2584,9 +2586,10 @@ ${one.name}`, one])) } }))
       const ids = toFinish(get()).map((picture) => picture.id)
       if (!finish || !ids.length) return
       try {
-        const { job } = await api.finish(ids, finish, get().turbo)
+        const { job, unkept } = await api.finish(ids, finish, get().turbo)
         set({ finishAsked: { ...get().finishAsked, [job.id]: ids } })
         started(job)
+        if (unkept) set({ error: FINISH_UNKEPT })
       } catch (error) {
         fail(error)
       }
@@ -2602,9 +2605,10 @@ ${one.name}`, one])) } }))
       get().setOpenPanel('finish', false)
       try {
         const again = !picture || !unfinished(picture)
-        const { job } = await api.finish([id], finish, turbo, again)
+        const { job, unkept } = await api.finish([id], finish, turbo, again)
         set({ finishAsked: { ...get().finishAsked, [job.id]: [id] } })
         started(job)
+        if (unkept) set({ error: FINISH_UNKEPT })
       } catch (error) {
         fail(error)
       }

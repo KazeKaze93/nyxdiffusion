@@ -275,7 +275,7 @@ export const api = {
   turboInstall: () => post<{ job?: Job; installed?: boolean }>('/turbo/install', {}),
   ggufInstall: () => post<{ job?: Job; installed?: boolean }>('/gguf/install', {}),
   /** `again`: one finished or fixed already, from the version before its first Hires fix. */
-  finish: (ids: string[], how: FinishHow, turbo = false, again = false) => post<{ job: Job }>('/finish', { ids, how, turbo, ...(again && { again }) }),
+  finish: (ids: string[], how: FinishHow, turbo = false, again = false) => post<{ job: Job; unkept?: boolean }>('/finish', { ids, how, turbo, ...(again && { again }) }),
   /** Keep how pictures are finished with no finish: a reload and a new start bring it back. */
   finishSettings: (how: FinishHow) => postKept<{ finish: FinishHow }>('/finish/settings', { how }),
   /** The pictures of a folder on the host's machine after the file `after`, taken in as one sheet and finished (wholeFolder). A

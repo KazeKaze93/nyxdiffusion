@@ -22,6 +22,8 @@ import unittest
 import urllib.error
 import urllib.request
 
+from PIL import Image
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -157,6 +159,22 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual(read(self.served), read(self.twin_folder), "%s: %r" % (label, body))
                 cases += 1
         self.assertEqual(cases, 12 * len(FILES))
+
+    def test_what_could_not_be_kept_is_said(self):
+        """[SAFE-058] It was answered as kept, and the next start had the settings of before. A Hires fix begins all
+        the same, and its answer says so."""
+        for folder in (self.served, self.twin_folder):
+            put(folder, FILES["a request"])
+            os.mkdir(os.path.join(folder, "settings.json.tmp"))
+        status, answer = post(self.port, "/finish/settings", b'{"how": {"own": ["scale"], "scale": 3}}')
+        self.assertEqual((status, answer), (500, {"error": "The Hires fix settings could not be saved."}))
+        self.assertEqual(self.twin.answer_finish_settings({"how": {"own": ["scale"], "scale": 3}}), (status, answer))
+        self.assertEqual(read(self.served), FILES["a request"])
+        picture = self.works.library.add(Image.new("RGB", (64, 64)), {}, "sheet")["id"]
+        self.works.queue.submit = lambda kind, request, total: {"id": "j"}
+        self.assertEqual(self.works.answer_finish({"ids": [picture], "how": {"scale": 2}}), (200, {"job": {"id": "j"}, "unkept": True}))
+        os.rmdir(os.path.join(self.served, "settings.json.tmp"))
+        self.assertEqual(self.works.answer_finish({"ids": [picture], "how": {"scale": 2}}), (200, {"job": {"id": "j"}}))
 
     def test_bodies_that_are_no_object(self):
         for body in (b"", b"not json", b"[1]", b"null", b"5", b'{"how": 5}', b'{"how": null}', b'{"how": [1]}', b'{"how": "scale"}',

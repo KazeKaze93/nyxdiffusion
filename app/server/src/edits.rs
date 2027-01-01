@@ -350,6 +350,8 @@ struct Inner {
     state: Map<String, Value>,
     /// The file could not be read yet: `state` is empty and is not written over it.
     unread: bool,
+    /// What is known was not written: the next look writes it.
+    unsaved: bool,
     /// How many edits came back: the page asks, and reads the library again.
     changes: u64,
     /// The newest edit of each picture, by its draft.
@@ -370,7 +372,7 @@ pub type Bring<'a> = &'a dyn Fn(&str, &str, Opened) -> Result<Option<String>, ()
 impl Edits {
     pub fn new(folder: PathBuf) -> Edits {
         let (state, unread) = read(&folder).map_or_else(|_| (Map::new(), true), |state| (state, false));
-        Edits { folder, inner: Mutex::new(Inner { state, unread, changes: 0, last: HashMap::new() }), watching: AtomicBool::new(false) }
+        Edits { folder, inner: Mutex::new(Inner { state, unread, unsaved: false, changes: 0, last: HashMap::new() }), watching: AtomicBool::new(false) }
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -427,12 +429,15 @@ impl Edits {
     pub fn look(&self, now: f64, bring: Bring) -> Vec<String> {
         let mut made = Vec::new();
         let mut held = self.held();
+        if held.unsaved {
+            held.unsaved = self.write(&held).is_err();
+        }
         let names: Vec<String> = files(&held.state).keys().cloned().collect();
         for name in names {
             let path = self.folder.join(&name);
             let Some(now_stamp) = stamp(&path) else {
                 files_mut(&mut held.state).shift_remove(&name);
-                let _ = self.write(&held);
+                held.unsaved = self.write(&held).is_err();
                 continue;
             };
             let Some(entry) = files(&held.state).get(&name).cloned() else { continue };
@@ -444,6 +449,10 @@ impl Edits {
             let Some(opened) = std::fs::read(&path).ok().and_then(|data| pictures::brought(&data)) else { continue };
             let draft = entry.get("draft").map(py::py_str).unwrap_or_default();
             let from = entry.get("from").map(py::py_str).unwrap_or_default();
+            // Not to be marked as taken in now: it would be taken in once more after the next start.
+            if self.write(&held).is_err() {
+                continue;
+            }
             // Not kept (the disk is full, the library is busy): the file stays as not seen, asked again.
             let Ok(new_id) = bring(&draft, &from, opened) else { continue };
             let Some(Value::Object(kept)) = files_mut(&mut held.state).get_mut(&name) else { continue };
@@ -455,7 +464,7 @@ impl Edits {
                 held.last.insert(draft, new_id);
                 held.changes += 1;
             }
-            let _ = self.write(&held);
+            held.unsaved = self.write(&held).is_err();
         }
         made
     }
@@ -529,6 +538,38 @@ mod tests {
         assert_eq!(edits.look(later, &bring), ["version-2"]);
         assert_eq!(edits.look(later, &bring), Vec::<String>::new());
         assert_eq!(*brought.borrow(), [("draft".to_string(), 5)]);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// [SAFE-059] An edit whose mark could not be written came back once more after the next start. It is taken in
+    /// once it can be marked, and a mark that failed after it is written with the next look.
+    #[test]
+    fn an_edit_that_cannot_be_marked_is_taken_in_once() {
+        let folder = crate::tests::scratch("edits-unmarked");
+        let edits = Edits::new(folder.clone());
+        let grey = Pixels { width: 4, height: 4, channels: 3, data: vec![9; 48] };
+        let path = edits.save(&grey, "origin", "origin", "one").unwrap();
+        std::fs::write(&path, pictures::png(&Pixels { width: 4, height: 4, channels: 3, data: vec![99; 48] }, &[])).unwrap();
+        let (later, brought) = (py::seconds_now() + 60.0, std::cell::RefCell::new(Vec::new()));
+        let temp = folder.join("edits.json.tmp");
+        let bring = |_: &str, from: &str, _: Opened| {
+            brought.borrow_mut().push(from.to_string());
+            Ok(Some(format!("made-{}", brought.borrow().len())))
+        };
+        std::fs::create_dir(&temp).unwrap();
+        assert!(edits.look(later, &bring).is_empty(), "not to be marked: it waits");
+        std::fs::remove_dir(&temp).unwrap();
+        // The disk fills up while it is taken in.
+        let breaking = |draft: &str, from: &str, opened: Opened| {
+            std::fs::create_dir(&temp).unwrap();
+            bring(draft, from, opened)
+        };
+        assert_eq!(edits.look(later, &breaking), ["made-1"]);
+        assert!(edits.look(later, &bring).is_empty());
+        std::fs::remove_dir(&temp).unwrap();
+        assert!(edits.look(later, &bring).is_empty());
+        assert!(Edits::new(folder.clone()).look(later, &bring).is_empty(), "nor after the next start");
+        assert_eq!(*brought.borrow(), ["origin"]);
         let _ = std::fs::remove_dir_all(folder);
     }
 
