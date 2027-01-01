@@ -11,8 +11,8 @@ import { cn } from '@/lib/utils'
 
 const FRAME = 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
-/** The frame of both windows: a title, the picture at the left, what is said at the right, the buttons below. */
-export function RecipeWindow({ title, about, left, children, foot, onClose }: { title: string; about: string; left: ReactNode; children: ReactNode; foot: ReactNode; onClose: () => void }) {
+/** The frame of these windows: a title, the picture at the left where there is one, what is said at the right, the buttons below. */
+export function RecipeWindow({ title, about, left, children, foot, onClose }: { title: string; about: string; left?: ReactNode; children: ReactNode; foot: ReactNode; onClose: () => void }) {
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
@@ -20,7 +20,7 @@ export function RecipeWindow({ title, about, left, children, foot, onClose }: { 
         <Dialog.Content
           data-keeps-panels
           aria-describedby={undefined}
-          className="fixed left-1/2 top-1/2 z-50 flex h-[760px] max-h-[calc(100vh-48px)] w-[1040px] max-w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border bg-card shadow-lg outline-none"
+          className={cn('fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-48px)] max-w-[calc(100vw-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border bg-card shadow-lg outline-none', left ? 'h-[760px] w-[1040px]' : 'w-[720px]')}
         >
           <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
             <Dialog.Title className="shrink-0 text-md font-bold">{title}</Dialog.Title>
@@ -30,7 +30,7 @@ export function RecipeWindow({ title, about, left, children, foot, onClose }: { 
               {t('Close')}</Dialog.Close>
           </div>
           <div className="relative flex min-h-0 flex-1">
-            <div className="flex w-[340px] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border p-4 max-[999px]:w-60 max-[999px]:p-3">{left}</div>
+            {left && <div className="flex w-[340px] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border p-4 max-[999px]:w-60 max-[999px]:p-3">{left}</div>}
             <div className="scroll-thin flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">{children}</div>
             <Message />
           </div>

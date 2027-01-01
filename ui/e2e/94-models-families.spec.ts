@@ -118,7 +118,7 @@ test('[MODEL-013] the pill in the top bar is a plain list of the models; a press
   await expect(pill).toContainText(model)
   await expect(pill.locator('[data-loaded]')).toHaveCount(1)
   await pill.click()
-  await expect(page.getByRole('option')).toHaveText(models)
+  await expect(page.getByRole('option')).toHaveText(models.map((one: string) => (one === model ? `${one}loaded` : one)))
   await expect(page.getByRole('listbox').getByRole('textbox')).toHaveCount(0)
   const other = models.find((one: string) => one !== model)
   await page.getByRole('option', { name: other, exact: true }).click()

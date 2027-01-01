@@ -65,7 +65,7 @@ def why_not(request, samplers=SAMPLERS, family=None):
     if request.get("regions"):
         return "Regions work with one picture at a time."
     if request.get("turbo"):
-        return "Turbo's engine is built for one picture at a time."
+        return "A TensorRT engine is built for one picture at a time."
     if request.get("transparent"):
         return "Transparent pictures are made one at a time."
     if request.get("sampler") not in samplers:

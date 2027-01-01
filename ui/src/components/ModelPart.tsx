@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 
 import { SMALL_OUTLINE } from '@/components/ui/button'
 import { useHintTarget, useInHintScope } from '@/components/Hint'
-import { Select, SliderField } from '@/components/ui/controls'
+import { Select, SliderField, type SelectItem } from '@/components/ui/controls'
 import { useClosing } from '@/lib/closing'
 import { NotForPictures, OtherModelPart } from '@/components/OtherModel'
 import { FamilyChoice, FamilyWhy, hasFamily } from '@/components/FamilyChoice'
 import { entryOfCheckpoint, finishingSentence, ownSettingsLine, shortName } from '@/lib/loras'
 import { cn } from '@/lib/utils'
 import { goOnBlock, mixBlock, modelOf, useStore } from '@/store'
-import type { CheckpointDefaults, SheetRequest } from '@/types'
+import type { CheckpointDefaults, Options, SheetRequest } from '@/types'
 import { t } from '@/lib/i18n'
 
 /* The model part of the form panel: `Model` with the checkpoint's
@@ -29,13 +29,21 @@ export function useStationChoice(station: string, names: string[], pick: (name: 
   }, [station, key])
 }
 
+/** The checkpoints, each once, with the loaded one marked. `model`: the one chosen; one that is not
+ * among them (none at all, or a file deleted since) stands first and cannot be pressed. */
+export const modelItems = (options: Options, model: string): SelectItem[] => [
+  ...(options.models.includes(model) ? [] : [{ value: '', label: model || t('no model loaded'), disabled: true }]),
+  ...options.models.map((name) => ({ value: name, label: name, note: name === options.model ? t('loaded') : undefined })),
+]
+
 /** The checkpoint to make the next sheet with: the one that is loaded, or another of the host's.
+ * A request that names none ('') is made with the loaded one, so that one is shown as chosen.
  * Picking one takes its own settings, or its family's, over the form's (`pickModel`). */
 function ModelSelect() {
   const options = useStore((state) => state.options)
-  const model = useStore((state) => state.request?.model ?? '')
+  const model = useStore(modelOf)
   const strip = useInHintScope()
-  const target = useHintTarget({ name: t('Model'), value: shortName(model || options?.model || ''), entry: options?.descriptions?.fields.model })
+  const target = useHintTarget({ name: t('Model'), value: shortName(model), entry: options?.descriptions?.fields.model })
   if (!options || !options.models.length) return null
   return (
     <label className="flex min-w-0 flex-col gap-1" {...target}>
@@ -43,9 +51,10 @@ function ModelSelect() {
         {t('Model')}</span>
       <Select
         label={t('Model')}
-        value={model}
+        value={options.models.includes(model) ? model : ''}
         onValueChange={(value) => useStore.getState().pickModel(value)}
-        items={[{ value: '', label: `${t('Loaded now:')} ${options.model || t('none')}` }, ...options.models.map((name) => ({ value: name, label: name }))]}
+        items={modelItems(options, model)}
+        after={!!model && model === options.model && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{t('loaded')}</span>}
       />
     </label>
   )

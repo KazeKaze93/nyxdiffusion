@@ -1,4 +1,4 @@
-import { loraNameOf } from '@/lib/loras'
+import { loraNameOf, tagOf } from '@/lib/loras'
 import { t } from '@/lib/i18n'
 import { piecesIn } from '@/lib/pieces'
 import { asSeed } from '@/lib/seeds'
@@ -10,12 +10,19 @@ import type { CardRef, Options, SheetRequest } from '@/types'
 const KEY = 'nyxdiffusion.session'
 const ON_KEY = 'nyxdiffusion.restoreSession'
 
-/** On unless turned off. */
-export const storedRestore = () => {
+/** What a start brings back: all of the form and the results, only the model with its LoRAs and the
+ * generation settings, or nothing. */
+export type Restore = 'all' | 'model' | 'nothing'
+/** As they are kept: '1' and '0' are those of the switch this was before. */
+const KEPT_AS: Record<Restore, string> = { all: '1', model: 'model', nothing: '0' }
+
+/** All of it unless chosen otherwise. */
+export const storedRestore = (): Restore => {
   try {
-    return window.localStorage.getItem(ON_KEY) !== '0'
+    const kept = window.localStorage.getItem(ON_KEY)
+    return kept === KEPT_AS.nothing ? 'nothing' : kept === KEPT_AS.model ? 'model' : 'all'
   } catch {
-    return true
+    return 'all'
   }
 }
 
@@ -41,22 +48,33 @@ export const windowBegun = () => {
   }
 }
 
-/** Off: what was kept is forgotten at once. */
-export const chooseRestore = (on: boolean, request: SheetRequest | null, loaded = '', pins: string[] = []) => {
+/** What is not to come back is forgotten at once. */
+export const chooseRestore = (what: Restore, request: SheetRequest | null, loaded = '', pins: string[] = []) => {
   try {
-    window.localStorage.setItem(ON_KEY, on ? '1' : '0')
-    if (on && request) keepSession(request, loaded, pins)
+    window.localStorage.setItem(ON_KEY, KEPT_AS[what])
+    if (what !== 'nothing' && request) keepSession(request, loaded, pins)
     else window.localStorage.removeItem(KEY)
   } catch {
     // A browser that keeps nothing: every start is a fresh one.
   }
 }
 
+/** What of a form is the model with its LoRAs and the generation settings. */
+const SETTINGS = ['model', 'vae', 'clipSkip', 'width', 'height', 'count', 'batch', 'steps', 'cfg', 'guidance', 'sampler', 'scheduler', 'seed', 'variation', 'subseed', 'shift', 'prediction', 'sampling', 'switch', 'mix', 'transparent', 'seamless', 'asWritten'] as const
+
+/** That part alone, with no word of the prompt: its LoRAs stand in it as their tags. Without them the
+ * few steps of a Turbo LoRA would come back with nothing to draw in so few. */
+export const settingsOnly = (request: SheetRequest): Partial<SheetRequest> => {
+  const loras = (request.loras ?? []).map((chip) => ({ ...chip, triggers: [] }))
+  return { ...Object.fromEntries(SETTINGS.filter((key) => request[key] !== undefined).map((key) => [key, request[key]])), loras, prompt: loras.map(tagOf).join(', ') }
+}
+
 /** `loaded`: the checkpoint an unnamed one stands for now. After the next start another one stands for it.
  * `pins`: the pinned fields (lib/pins.ts), kept with the values they hold. */
 export const keepSession = (request: SheetRequest, loaded = '', pins: string[] = []) => {
   // A trial of the Merge station and the recipe a form was set from are not the person's own form.
-  const { merge: _merge, recipe: _recipe, ...kept } = request
+  const { merge: _merge, recipe: _recipe, ...whole } = request
+  const kept = storedRestore() === 'model' ? settingsOnly(request) : whole
   try {
     window.localStorage.setItem(KEY, JSON.stringify({ ...kept, ...(kept.model || !loaded ? {} : { loaded }), ...(pins.length ? { pins } : {}) }))
   } catch {
@@ -65,7 +83,7 @@ export const keepSession = (request: SheetRequest, loaded = '', pins: string[] =
 }
 
 export const readSession = (): Record<string, unknown> | null => {
-  if (!storedRestore()) return null
+  if (storedRestore() === 'nothing') return null
   try {
     const kept: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? 'null')
     return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Record<string, unknown>) : null

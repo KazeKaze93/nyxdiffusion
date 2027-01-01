@@ -1933,7 +1933,7 @@ class Works(object):
     def answer_turbo_install(self, _body=None):
         state = self.host.turbo_state()
         if not state.get("can"):
-            return 400, {"error": state.get("why") or "Turbo works only in NyxDiffusion's engine."}
+            return 400, {"error": state.get("why") or "TensorRT works only in NyxDiffusion's engine."}
         if state.get("installed"):
             return 200, {"installed": True}
         return 200, {"job": self.queue.submit("turbo_install", {}, 1)}

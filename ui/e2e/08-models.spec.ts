@@ -218,7 +218,7 @@ test('the model part: its own settings with Undo, going on with a second model, 
   // The click on the notice closed the settings.
   if (!(await steps.count())) await settingsButton(page).click()
   await expect(steps).toHaveValue('25')
-  await expect(model).toHaveText(/^Loaded now:/)
+  await expect(model).toContainText('loaded')
 
   // Go on with fake-b from 50%: in the sentence and in the request; regions wait for None.
   const second = page.getByRole('group', { name: 'A second model' })

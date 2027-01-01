@@ -25,7 +25,7 @@ export const names = (): Record<string, [string, string]> => ({
   count: [t('Batch count'), t('How many times in a row the model goes')],
   batch: [t('Batch size'), t('How many pictures at once, where the engine can')],
   early: [t('Show pictures at halfway'), t('Only where the engine can')],
-  turbo: [t('Turbo (TensorRT)'), t('Only where the engine has it')],
+  turbo: [t('TensorRT engine'), t('For speed only; not a Turbo LoRA')],
   transparent: [t('Transparent background'), t('Only where LayerDiffuse is on disk')],
   asWritten: [t('Prompt as written'), t('Ideogram 4')],
   seamless: [t('Seamless tile'), t('Textures and patterns; SD 1.5 and SDXL checkpoints')],

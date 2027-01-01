@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import type { CivitaiDownload, RecipeChange, RecipeFile, RecipeFound, RecipePart, RecipeRead } from '@/types'
 import { contents, FILE_WORDS, isHere, pageOf, wayOf } from './contents'
+import { RecipesReading } from './RecipesReading'
 import { ExamplePicture, PageLink, RecipeWindow } from './parts'
 
 const NO_STEPS: { name: string }[] = []
@@ -132,7 +133,8 @@ function FileRow({ file, found, asked, job, change, onChange, onRead, onStop, on
  * changed or sent anywhere until a button is pressed. */
 export function RecipeReading() {
   const opened = useStore((state) => state.openedRecipe)
-  return opened ? <Reading key={opened.at} file={opened.file} /> : null
+  const several = useStore((state) => state.openedRecipes)
+  return opened ? <Reading key={opened.at} file={opened.file} /> : several ? <RecipesReading key={several.at} files={several.files} /> : null
 }
 
 function Reading({ file }: { file: File }) {

@@ -105,7 +105,7 @@ function TransparentField() {
   return (
     <Labeled
       label={t('Transparent background')}
-      hint={t('Pictures have transparent backgrounds and are saved as PNGs: LayerDiffuse, with SDXL checkpoints only. Not with Turbo.')}
+      hint={t('Pictures have transparent backgrounds and are saved as PNGs: LayerDiffuse, with SDXL checkpoints only. Not with TensorRT.')}
     >
       {(id) => (
         <span className="flex min-h-[26px] items-center gap-2">
@@ -125,7 +125,7 @@ function SeamlessField() {
   return (
     <Labeled
       label={t('Seamless tile')}
-      hint={t('Tile: the picture tiles with no seam, its left edge meeting its right and its top its bottom, for textures and patterns. 360° panorama: only its left and right edges meet, for a picture to look round in (make it twice as wide as high). SD 1.5 and SDXL checkpoints. Not with Turbo.')}
+      hint={t('Tile: the picture tiles with no seam, its left edge meeting its right and its top its bottom, for textures and patterns. 360° panorama: only its left and right edges meet, for a picture to look round in (make it twice as wide as high). SD 1.5 and SDXL checkpoints. Not with TensorRT.')}
     >
       {() => (
         <span className="flex min-h-[26px] items-center gap-2">
@@ -180,6 +180,8 @@ function TurboField() {
       .catch((failed: unknown) => setError(failed instanceof Error ? failed.message : String(failed)))
   }
   const said = state.for
+  // Not for the model or the request as it stands: that is said, and nothing is offered to download.
+  const not = !state.installed && !installing && said?.state === 'off' ? said.why : ''
   const note = !said
     ? ''
     : said.state === 'ready'
@@ -192,20 +194,22 @@ function TurboField() {
             ? t('Could not be built: {0}', said.why)
             : t('{0} Pictures are made without it.', said.why)
   return (
-    <Labeled label={t('Turbo (TensorRT)')} hint={t('Each combination of checkpoint, LoRAs and size is built once and saved. A step then takes about 45% less time. The same build handles Hires fix at up to twice the size.')}>
+    <Labeled label={t('TensorRT engine')} hint={t('A separate engine that makes each step faster. It is not a Turbo LoRA, and no LoRA or recipe needs it. Each combination of checkpoint, LoRAs and size is built once and saved. A step then takes about 45% less time. The same build handles Hires fix at up to twice the size.')}>
       {(id) =>
         state.installed ? (
           <span className="flex min-h-[26px] items-center gap-2">
             <Switch id={id} checked={turbo} onCheckedChange={setTurbo} />
             {turbo && note && <span className="text-2xs leading-snug text-muted-foreground">{note}</span>}
           </span>
+        ) : not ? (
+          <span id={id} className="flex min-h-[26px] items-center text-2xs leading-snug text-muted-foreground">{not}</span>
         ) : (
           <span className="flex min-h-[26px] flex-wrap items-center gap-2">
             <Button id={id} variant="outline" size="sm" onClick={install} disabled={installing}>
-              {installing ? t('Installing…') : t('Install turbo')}
+              {installing ? t('Installing…') : t('Install TensorRT')}
             </Button>
             <span className="text-2xs leading-snug text-muted-foreground">
-              {t('Downloads')}{' '}{state.download} {' '}{t('once (')}{state.disk} {' '}{t('on disk).')}</span>
+              {t('For speed only: no LoRA or recipe needs it. Downloads {0} once ({1} on disk).', state.download ?? '', state.disk ?? '')}</span>
             {error && <span className="text-2xs leading-snug text-destructive">{error}</span>}
           </span>
         )
@@ -848,7 +852,7 @@ const HIDDEN_NAMES = (): Record<string, string> => ({
   sampling: t('Sampling options'),
   batch: t('Batch size'),
   early: t('Show pictures at halfway'),
-  turbo: t('Turbo (TensorRT)'),
+  turbo: t('TensorRT engine'),
   seamless: t('Seamless tile'),
   asWritten: t('Prompt as written'),
   likeness: t('More like this: how different'),

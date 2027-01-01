@@ -2008,7 +2008,7 @@ export interface TurboState {
   download?: string
   disk?: string
   engines?: { checkpoint: string; loras: [string, number][]; width: number; height: number; bytes: number }[]
-  for?: { state: 'ready' | 'build' | 'building' | 'failed' | 'off'; why: string }
+  for?: { state: 'ready' | 'build' | 'building' | 'failed' | 'off' | 'install'; why: string }
 }
 
 /** An add-on: a folder of data (packs, LUTs, fonts, presets, recipes), and code once trusted
