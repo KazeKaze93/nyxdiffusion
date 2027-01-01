@@ -278,7 +278,7 @@ pub enum Own {
 
 /// `CardPictures._load`: the index as the engine reads it, each part of its kind, in the
 /// order the engine writes it.
-fn whole(index: &Path) -> Map<String, Value> {
+fn whole(index: &Path) -> std::io::Result<Map<String, Value>> {
     let mut data = Map::new();
     data.insert("v".into(), json!(1));
     data.insert("base".into(), json!(BASE));
@@ -287,7 +287,7 @@ fn whole(index: &Path) -> Map<String, Value> {
     data.insert("model".into(), Value::Null);
     data.insert("seconds".into(), json!({}));
     data.insert("cards".into(), json!({}));
-    let Some(Value::Object(saved)) = py::read_kept(index) else { return data };
+    let Some(Value::Object(saved)) = py::read_kept(index)? else { return Ok(data) };
     for field in ["base", "negative"] {
         if let Some(text @ Value::String(_)) = saved.get(field) {
             data.insert(field.into(), text.clone());
@@ -318,7 +318,7 @@ fn whole(index: &Path) -> Map<String, Value> {
         let kept: Map<String, Value> = cards.iter().filter(|(_, entry)| entry.is_object()).map(|(key, entry)| (key.clone(), entry.clone())).collect();
         data.insert("cards".into(), Value::Object(kept));
     }
-    data
+    Ok(data)
 }
 
 /// `_now()` for a step written by hand without its record: the time now (UTC; the engine
@@ -350,12 +350,11 @@ fn entry_of<'a>(data: &'a mut Map<String, Value>, source: &str, name: &str) -> &
 }
 
 /// `CardPictures._load`'s cards: the entries that are objects.
-fn entries(index: &Path) -> Map<String, Value> {
-    let Some(Value::Object(saved)) = py::read_kept(index) else { return Map::new() };
-    match saved.get("cards") {
+fn entries(index: &Path) -> std::io::Result<Map<String, Value>> {
+    Ok(match py::read_kept(index)?.as_ref().and_then(|saved| saved.get("cards")) {
         Some(Value::Object(cards)) => cards.iter().filter(|(_, entry)| entry.is_object()).map(|(key, entry)| (key.clone(), entry.clone())).collect(),
         _ => Map::new(),
-    }
+    })
 }
 
 impl CardPictures {
@@ -422,7 +421,7 @@ impl CardPictures {
         let fitted = fit(picture);
         std::fs::create_dir_all(&self.folder)?;
         let _held = self.hold();
-        let mut data = whole(&self.index());
+        let mut data = whole(&self.index())?;
         let key = key_of(source, name);
         let had = truthy(entry_of(&mut data, source, name).get(kind)) && self.file(&key, kind).is_file();
         if undoable {
@@ -445,20 +444,20 @@ impl CardPictures {
     }
 
     /// `remove`: the picture on show taken off when it is chosen or made. Its kind, or None.
-    pub fn remove(&self, source: &str, name: &str) -> Option<&'static str> {
+    pub fn remove(&self, source: &str, name: &str) -> std::io::Result<Option<&'static str>> {
         let _held = self.hold();
-        let mut data = whole(&self.index());
+        let mut data = whole(&self.index())?;
         let key = key_of(source, name);
-        let kind = *self.own_kinds(&data, &key).first()?;
+        let Some(kind) = self.own_kinds(&data, &key).first().copied() else { return Ok(None) };
         self.keep_removed(&mut data, &[(key, kind)]);
         let _ = self.save(&data);
-        Some(kind)
+        Ok(Some(kind))
     }
 
     /// `use_stylegrid`: chosen and made both taken off, as one step. The kinds taken off.
-    pub fn use_stylegrid(&self, source: &str, name: &str) -> Vec<&'static str> {
+    pub fn use_stylegrid(&self, source: &str, name: &str) -> std::io::Result<Vec<&'static str>> {
         let _held = self.hold();
-        let mut data = whole(&self.index());
+        let mut data = whole(&self.index())?;
         let key = key_of(source, name);
         let kinds = self.own_kinds(&data, &key);
         if !kinds.is_empty() {
@@ -466,18 +465,18 @@ impl CardPictures {
             self.keep_removed(&mut data, &items);
             let _ = self.save(&data);
         }
-        kinds
+        Ok(kinds)
     }
 
     /// `hide`: Style Grid's picture of a card hidden, or shown again, as the step Undo takes
     /// back. Whether anything changed.
-    pub fn hide(&self, source: &str, name: &str, hidden: bool) -> bool {
+    pub fn hide(&self, source: &str, name: &str, hidden: bool) -> std::io::Result<bool> {
         let _held = self.hold();
-        let mut data = whole(&self.index());
+        let mut data = whole(&self.index())?;
         let key = key_of(source, name);
         let was = data["cards"].get(&key).is_some_and(|entry| truthy(entry.get("hidden")));
         if was == hidden {
-            return false;
+            return Ok(false);
         }
         let _ = std::fs::remove_dir_all(self.removed());
         self.note_step(&[json!({"key": key, "source": source, "name": name, "hidden": was})]);
@@ -488,15 +487,15 @@ impl CardPictures {
             entry.shift_remove("hidden");
         }
         let _ = self.save(&data);
-        true
+        Ok(true)
     }
 
     /// `undo`: the last step put back. (source, name, the kinds put back), or None.
-    pub fn undo(&self) -> Option<(Value, Value, Vec<String>)> {
+    pub fn undo(&self) -> std::io::Result<Option<(Value, Value, Vec<String>)>> {
         let _held = self.hold();
-        let raw = std::fs::read(self.removed().join("step.json")).ok()?;
-        let step: Value = std::str::from_utf8(&raw).ok().and_then(|text| serde_json::from_str(text).ok())?;
-        let mut data = whole(&self.index());
+        let raw = std::fs::read(self.removed().join("step.json")).ok();
+        let Some(step) = raw.and_then(|raw| serde_json::from_str::<Value>(std::str::from_utf8(&raw).ok()?).ok()) else { return Ok(None) };
+        let mut data = whole(&self.index())?;
         let mut put: Vec<String> = Vec::new();
         let mut card: Option<(Value, Value)> = None;
         for item in step.as_array().into_iter().flatten() {
@@ -537,9 +536,9 @@ impl CardPictures {
             card = Some((source, name));
         }
         let _ = std::fs::remove_dir_all(self.removed());
-        let (source, name) = card.filter(|_| !put.is_empty())?;
+        let Some((source, name)) = card.filter(|_| !put.is_empty()) else { return Ok(None) };
         let _ = self.save(&data);
-        Some((source, name, put))
+        Ok(Some((source, name, put)))
     }
 
     fn file(&self, key: &str, kind: &str) -> PathBuf {
@@ -571,7 +570,9 @@ impl CardPictures {
                 return found.clone();
             }
         }
-        let found = Arc::new(entries(&self.index()));
+        // Not to be read now: the cards as they were known, and it is asked for again the next time.
+        let Ok(found) = entries(&self.index()) else { return read.as_ref().map(|(_, found)| found.clone()).unwrap_or_default() };
+        let found = Arc::new(found);
         *read = Some((stamp, found.clone()));
         found
     }
@@ -632,8 +633,8 @@ impl CardPictures {
     /// `CardPictures.settings`: {base, negative, kept, model, seconds} as the index has them.
     pub fn settings(&self) -> Map<String, Value> {
         let _held = self.hold();
-        let data = whole(&self.index());
-        ["base", "negative", "kept", "model", "seconds"].iter().map(|key| (key.to_string(), data[*key].clone())).collect()
+        let data = whole(&self.index()).unwrap_or_default();
+        ["base", "negative", "kept", "model", "seconds"].iter().map(|key| (key.to_string(), data.get(*key).cloned().unwrap_or(Value::Null))).collect()
     }
 
     /// `about_all`: what the page needs of the pictures of many cards, (source, name) each.

@@ -32,10 +32,15 @@ fn now() -> String {
     chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
-/// The presets as kept; none when the file is missing or unreadable.
+/// The presets as kept, to show; none when the file is missing or unreadable.
 pub fn read(data: &Path) -> Vec<Preset> {
-    let Some(Value::Array(kept)) = py::read_kept(&data.join(PRESETS)) else { return Vec::new() };
-    kept.iter().filter_map(|one| one.as_object()).filter_map(preset_of).collect()
+    to_change(data).unwrap_or_default()
+}
+
+/// The same for who writes them again: an error while the file cannot be read.
+fn to_change(data: &Path) -> std::io::Result<Vec<Preset>> {
+    let Some(Value::Array(kept)) = py::read_kept(&data.join(PRESETS))? else { return Ok(Vec::new()) };
+    Ok(kept.iter().filter_map(|one| one.as_object()).filter_map(preset_of).collect())
 }
 
 fn preset_of(one: &Map<String, Value>) -> Option<Preset> {
@@ -82,7 +87,9 @@ fn changed(places: &Places, lock: &std::sync::Mutex<()>, change: impl FnOnce(&mu
     let mut held = places.data.join(PRESETS).into_os_string();
     held.push(".lock");
     let held = crate::lockfile::Held::take(PathBuf::from(held));
-    let mut presets = read(&places.data);
+    let Ok(mut presets) = to_change(&places.data) else {
+        return (500, json!({"error": "The presets could not be saved."}));
+    };
     match change(&mut presets) {
         Ok(answer) => {
             if write(&held, &places.data, &ordered(presets)).is_err() {

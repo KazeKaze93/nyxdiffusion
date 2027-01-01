@@ -48,7 +48,7 @@ import uuid
 import zipfile
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .shared import read_kept, settled
+from .shared import Unread, read_kept, settled, shown
 
 MANIFEST = "nyxdiffusion-addon.json"
 PYCACHE = "__pycache__"  # never part of an add-on: not unpacked, not looked into
@@ -695,7 +695,7 @@ class Addons(object):
         if not clean:
             return
         shutil.rmtree(os.path.join(folder, INCOMING), ignore_errors=True)
-        state = self._state()
+        state = shown(self._state) or {}  # not to be read now: what waits to be deleted waits for the next start
         for addon_id in state.get("remove", []):
             if ID.match(addon_id):
                 shutil.rmtree(os.path.join(folder, addon_id), ignore_errors=True)
@@ -753,21 +753,23 @@ class Addons(object):
     def loading(self, addon_id):
         """Around the loading of an add-on's code: a mark on the disk that stays when the code
         crashes or hangs the engine, for the next start. sys.exit() in it is a failure as any other."""
-        state = self._loading_state()
-        self._keep_loading_state(dict(state, loading=addon_id))
+        state = shown(self._loading_state)  # None: it is loaded without the mark, what the file says stays
+        if state is not None:
+            self._keep_loading_state(dict(state, loading=addon_id))
         try:
             yield
         except SystemExit:
             raise Refused("it asked the engine to end (sys.exit).")
         finally:
-            self._keep_loading_state(dict(state, loading=""))
+            if state is not None:
+                self._keep_loading_state(dict(state, loading=""))
 
     def after_broken_start(self):
         # type: () -> str
         """The add-on whose code was being loaded when the last engine ended, "" for none: kept
         as stopped. The caller switches it off."""
-        state = self._loading_state()
-        addon_id = state["loading"]
+        state = shown(self._loading_state)
+        addon_id = state["loading"] if state else ""
         if not addon_id:
             return ""
         known = ID.match(addon_id) is not None and addon_id in self.on()
@@ -777,8 +779,8 @@ class Addons(object):
     def stopped(self):
         # type: () -> List[str]
         """The add-ons switched off for that and not switched on since."""
-        state = self._loading_state()
-        if state["stopped"]:
+        state = shown(self._loading_state)
+        if state and state["stopped"]:
             on, here = set(self.on()), set(self._folders())
             left = [item for item in state["stopped"] if item in here and item not in on]
             if left != state["stopped"]:
@@ -795,7 +797,7 @@ class Addons(object):
         """The ids of the add-on folders here, by name."""
         if not os.path.isdir(self.folder):
             return []
-        removed = set(self._state()["remove"])
+        removed = set((shown(self._state) or {}).get("remove", []))
         return sorted(name for name in os.listdir(self.folder)
                       if ID.match(name) and name not in removed and os.path.isdir(os.path.join(self.folder, name))
                       and not _linked(os.path.join(self.folder, name)))
@@ -803,7 +805,7 @@ class Addons(object):
     def on(self):
         # type: () -> List[str]
         """The ids of the add-ons that are on and here."""
-        wanted = set(self._state()["on"])
+        wanted = set((shown(self._state) or {}).get("on", []))
         return [addon_id for addon_id in self._folders() if addon_id in wanted]
 
     # ------------------------------------------------------------ what the loaders read
@@ -833,7 +835,7 @@ class Addons(object):
     def trusted(self, addon_id):
         # type: (str) -> bool
         """Whether an add-on's code, as it is now, was trusted."""
-        return self._state()["trusted"].get(addon_id) == code_hash(os.path.join(self.folder, addon_id))
+        return (shown(self._state) or {"trusted": {}})["trusted"].get(addon_id) == code_hash(os.path.join(self.folder, addon_id))
 
     def sampling(self):
         # type: () -> List[Dict[str, Any]]
@@ -1020,6 +1022,7 @@ class Addons(object):
         place = os.path.dirname(root)
         try:
             with self._lock:
+                state = self._state()
                 old = None
                 if os.path.isdir(target):
                     old = os.path.join(place, "old")
@@ -1028,7 +1031,6 @@ class Addons(object):
                     except OSError:
                         raise Refused("The existing add-on is in use: switch it off, restart the app and add it again.")
                 os.replace(root, target)
-                state = self._state()
                 state["on"] = [other for other in state["on"] if other != about["id"]] + [about["id"]]
                 state["remove"] = [other for other in state["remove"] if other != about["id"]]
                 state["trusted"].pop(about["id"], None)

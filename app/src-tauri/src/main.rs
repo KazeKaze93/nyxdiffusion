@@ -345,6 +345,9 @@ async fn save_setup(app: AppHandle, setup: Setup) -> Result<String, String> {
         return Err("The library is not in its place yet.".into());
     }
     let (models_root, layout) = detect::take_models(&PathBuf::from(setup.models_root.trim()), &state.places)?;
+    if settings::is_held(&state.places.settings) {
+        return Err("settings.toml cannot be read".into());
+    }
     let (mut saved, _) = settings::load(&state.places.settings).unwrap_or_default().migrated();
     saved.models.layout = layout.into();
     saved.models.root = models_root.to_string_lossy().into_owned();

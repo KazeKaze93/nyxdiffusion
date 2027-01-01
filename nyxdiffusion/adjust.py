@@ -69,7 +69,7 @@ from PIL import Image
 from scipy.interpolate import PchipInterpolator
 
 from . import luts, seeds
-from .shared import Guard, read_kept, settled
+from .shared import Guard, read_kept, settled, shown
 
 VERSION = 1
 MAX_STEPS = 32
@@ -1724,7 +1724,7 @@ class Looks(object):
     def list(self):
         # type: () -> List[Dict[str, Any]]
         with self._lock:
-            looks = self._read()
+            looks = shown(self._read) or []
         for look in self._added():
             if not any(_same_name(other["name"], look["name"]) for other in looks):
                 looks.append(look)

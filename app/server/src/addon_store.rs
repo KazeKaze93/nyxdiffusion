@@ -889,7 +889,8 @@ impl Store {
             seen: Mutex::new(HashMap::new()),
         };
         let _ = std::fs::remove_dir_all(store.folder.join(INCOMING));
-        let mut state = store.state();
+        // Not to be read now: what waits to be deleted waits for the next start.
+        let mut state = store.to_change().unwrap_or_else(|_| store.state_of(Map::new()));
         let removed = list_of(&state, "remove");
         for id in &removed {
             if py::matches(&ID, id) {
@@ -904,11 +905,20 @@ impl Store {
         store
     }
 
-    /// `_state`.
+    /// `_state`, to show and to ask: with none switched on while it cannot be read.
     fn state(&self) -> Map<String, Value> {
-        let given = py::read_kept(&self.state_path)
-            .and_then(|given| given.as_object().cloned())
-            .unwrap_or_default();
+        self.to_change().unwrap_or_else(|_| self.state_of(Map::new()))
+    }
+
+    /// The same for who writes it again: refused while the file cannot be read.
+    fn to_change(&self) -> Result<Map<String, Value>, Said> {
+        match py::read_kept(&self.state_path) {
+            Ok(given) => Ok(self.state_of(given.and_then(|given| given.as_object().cloned()).unwrap_or_default())),
+            Err(_) => refused("The choice could not be saved."),
+        }
+    }
+
+    fn state_of(&self, given: Map<String, Value>) -> Map<String, Value> {
         let strings = |key: &str| -> Value {
             match given.get(key) {
                 Some(Value::Array(items)) => Value::Array(items.iter().filter(|item| item.is_string()).cloned().collect()),
@@ -1051,7 +1061,7 @@ impl Store {
             return refused("There is no such add-on.");
         }
         let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut state = self.state();
+        let mut state = self.to_change()?;
         if on {
             let folder = self.folder.join(id);
             let about = check(&folder)?;
@@ -1120,6 +1130,7 @@ impl Store {
         let place = root.parent().map(Path::to_path_buf).unwrap_or_default();
         let moved = (|| {
             let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = self.to_change()?;
             if target.is_dir() && std::fs::rename(&target, place.join("old")).is_err() {
                 return refused("The existing add-on is in use: switch it off, restart the app and add it again.");
             }
@@ -1128,7 +1139,6 @@ impl Store {
                 let _ = std::fs::rename(place.join("old"), &target);
                 return refused("The add-on could not be installed.");
             }
-            let mut state = self.state();
             let mut on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| *other != id).map(Value::String).collect();
             on.push(json!(id));
             let remove: Vec<Value> = list_of(&state, "remove").into_iter().filter(|other| *other != id).map(Value::String).collect();
@@ -1162,7 +1172,7 @@ impl Store {
     /// `put_off`: an add-on whose code ended the engine as it was loaded, switched off; its trust is kept.
     pub fn put_off(&self, id: &str) {
         let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut state = self.state();
+        let Ok(mut state) = self.to_change() else { return };
         let on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| other != id).map(Value::String).collect();
         state.insert("on".into(), Value::Array(on));
         self.save(&state);
@@ -1176,7 +1186,7 @@ impl Store {
         }
         {
             let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut state = self.state();
+            let mut state = self.to_change()?;
             let on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| other != id).map(Value::String).collect();
             state.insert("on".into(), Value::Array(on));
             if let Some(Value::Object(trusted)) = state.get_mut("trusted") {
@@ -1195,7 +1205,7 @@ impl Store {
         let gone = !folder.exists();
         if !gone {
             let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut state = self.state();
+            let Ok(mut state) = self.to_change() else { return gone };
             let mut remove: Vec<Value> = list_of(&state, "remove").into_iter().filter(|other| other != id).map(Value::String).collect();
             remove.push(json!(id));
             state.insert("remove".into(), Value::Array(remove));

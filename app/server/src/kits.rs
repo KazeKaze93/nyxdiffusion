@@ -338,10 +338,13 @@ fn stamp(path: &Path) -> Option<(String, u64, u64)> {
     Some((path.to_string_lossy().into_owned(), about.len(), at))
 }
 
+fn passed_before(data: &Path) -> std::io::Result<Passed> {
+    Ok(py::read_kept(&data.join(PASSED))?.and_then(|kept| serde_json::from_value(kept).ok()).unwrap_or_default())
+}
+
 /// Read once, when the server begins.
 pub fn begin(data: &Path) {
-    let kept = std::fs::read_to_string(data.join(PASSED)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
-    *PASSED_BY.lock().unwrap_or_else(PoisonError::into_inner) = kept;
+    *PASSED_BY.lock().unwrap_or_else(PoisonError::into_inner) = passed_before(data).unwrap_or_default();
 }
 
 fn passed(path: &Path) -> bool {
@@ -354,7 +357,13 @@ fn pass(paths: &[PathBuf], data: &Path) {
     // One that changed or went since is no longer known.
     all.retain(|one| stamp(Path::new(&one.0)).as_ref() == Some(one));
     all.extend(paths.iter().filter_map(|path| stamp(path)));
-    if let Err(why) = py::write_whole(&data.join(PASSED), &json!(*all).to_string()) {
+    // With what is in the file and could not be read at the start.
+    let kept = passed_before(data).and_then(|before| {
+        let more: Passed = before.into_iter().filter(|one| !all.contains(one) && stamp(Path::new(&one.0)).as_ref() == Some(one)).collect();
+        all.extend(more);
+        py::write_whole(&data.join(PASSED), &json!(*all).to_string())
+    });
+    if let Err(why) = kept {
         eprintln!("The list of broken files was not written: {why}");
     }
 }
@@ -365,13 +374,18 @@ static WANTING: Mutex<()> = Mutex::new(());
 
 /// The sets that were asked for and have not all come yet, in the order asked.
 pub fn wanted(data: &Path) -> Vec<String> {
-    std::fs::read_to_string(data.join(WANTED)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    wanted_to_change(data).unwrap_or_default()
 }
 
-/// The list changed and kept. A list that cannot be written stops no download.
-fn change_wanted(data: &Path, change: impl FnOnce(&mut Vec<String>)) {
+/// The same for who writes it again: an error while the file cannot be read.
+fn wanted_to_change(data: &Path) -> std::io::Result<Vec<String>> {
+    Ok(py::read_kept(&data.join(WANTED))?.and_then(|kept| serde_json::from_value(kept).ok()).unwrap_or_default())
+}
+
+/// The list changed and kept. A list that cannot be read or written stops no download.
+pub(crate) fn change_wanted(data: &Path, change: impl FnOnce(&mut Vec<String>)) {
     let _one = WANTING.lock().unwrap_or_else(PoisonError::into_inner);
-    let was = wanted(data);
+    let Ok(was) = wanted_to_change(data) else { return };
     let mut now = was.clone();
     change(&mut now);
     if now != was {

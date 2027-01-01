@@ -29,16 +29,18 @@ PATIENCE = 10.0  # seconds to wait for another program; what is read is then rea
 # be written to. Going on without the lock there lost writes (tests/test_looks_rust.py), and
 # so did adding up refusals that came apart from each other during one long wait.
 DENIED = 1.0
+HELD = 2.0  # seconds to ask again for a file another program lets nobody read
 
 
 def read_kept(path):
     # type: (str) -> Any
     """A JSON file of the data folder that is written anew whole: what it holds, None where it is
-    not there. One another program holds for a moment is asked for again, for up to a second. One
+    not there. One another program holds for a moment is asked for again (HELD), and is then
+    Unread: who changes the file writes nothing then, or all that was in it would be gone. One
     that is damaged is kept beside as <name>.damaged (py::read_kept of the app's server does the
     same) before it is taken as empty: the next write would else take away what a person could
     still save from it."""
-    end = time.time() + 1.0
+    end = time.time() + HELD
     while True:
         try:
             with open(path, "rb") as handle:
@@ -48,7 +50,8 @@ def read_kept(path):
             return None
         except OSError:
             if time.time() > end:
-                return None
+                print("%s cannot be read now: another program holds it" % path, flush=True)
+                raise Unread()
             time.sleep(0.02)
     try:
         return json.loads(raw.decode("utf-8-sig"))
@@ -65,6 +68,14 @@ def read_kept(path):
     return None
 
 
+def shown(read, *given):
+    """What `read` gives to show it, None while the file cannot be read. Never to write it again."""
+    try:
+        return read(*given)
+    except Unread:
+        return None
+
+
 def settled(handle):
     """The file just written is on the disk, not only in the memory of the system: asked before it
     takes the place of the old one, or a power cut leaves an empty file and the old one gone."""
@@ -78,6 +89,11 @@ class Busy(OSError):
     def __init__(self):
         OSError.__init__(self, "The library is busy: another program is changing it, or its folder cannot be written to. "
                                "Nothing was changed. Try again in a moment.")
+
+
+class Unread(Busy):
+    """A file that is there and that another program lets nobody read now: what is in it is not known, and it
+    is not written over."""
 
 
 def _own(path, handle):
@@ -143,6 +159,7 @@ class Guard(object):
         self._held = None  # type: Any  # the lock file, open, while it is held
         self._nowhere = False  # there was no folder to make it in
         self._stamp = None  # type: Any
+        self._unread = False  # the index is there and could not be read: what is in memory is not written over it
 
     def _now(self):
         try:
@@ -190,9 +207,12 @@ class Guard(object):
             self._held = self._take()
             try:
                 stamp = self._now()
-                if stamp != self._stamp:
-                    self._reload()
-                    self._stamp = stamp
+                if stamp != self._stamp or self._unread:
+                    try:
+                        self._reload()
+                        self._stamp, self._unread = stamp, False
+                    except Unread:  # reading goes on with what was known, a write is refused (sure)
+                        self._unread = True
             except BaseException:
                 # Not held after all: a failed read must not leave the lock to the next caller,
                 # who would wait it out.
@@ -224,7 +244,7 @@ class Guard(object):
         if self._held is None and self._depth and self._nowhere:
             os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)  # the first thing kept there
             self._held = self._take()
-        if self._held is None:
+        if self._held is None or self._unread:
             self.forget()
             raise Busy()
 
