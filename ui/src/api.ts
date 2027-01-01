@@ -218,6 +218,8 @@ export interface RunPlan {
   bytes: number
   free: number | null
   missing: { name: string; count: number }[]
+  /** The steps as they will be done: cleaned, the preset and the folder found. */
+  steps: PipelineSteps
   stop: 'nothing' | 'engine' | 'model' | 'preset' | 'settings' | 'folder' | 'disk' | 'library' | 'none' | null
   why: string | null
 }

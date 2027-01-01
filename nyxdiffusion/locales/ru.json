@@ -7536,6 +7536,21 @@
   "The pipeline {0} is deleted.": "Пайплайн {0} удалён.",
   "“{0}” is pinned: on the next batch it is one press.": "«{0}» закреплён: для следующего батча хватит одного нажатия.",
   "“{0}” is saved.": "«{0}» сохранён.",
-  "“{0}” is there already: saving replaces its steps.": "«{0}» уже есть: сохранение заменит его шаги."
+  "“{0}” is there already: saving replaces its steps.": "«{0}» уже есть: сохранение заменит его шаги.",
+  "All the steps on one picture. Look at it, then the rest is done; this one is not made again.": "Все шаги на одной картинке. Посмотрите на неё, потом доделаются остальные. Эта заново не делается.",
+  "Finish the other {0}": "Довести ещё {0}",
+  "Keep it": "Принять",
+  "Keep it, finish the other {0}": "Принять и довести ещё {0}",
+  "Look at the trial": "Посмотреть пробу",
+  "Open both large": "Открыть обе крупно",
+  "Seed {0}. Press to take it for the trial.": "Сид {0}. Нажмите, чтобы пробовать на ней.",
+  "The trial counts: it is not made again.": "Проба засчитана, заново она не делается.",
+  "The trial counts: only its file is written anew.": "Проба засчитана, заново записывается только её файл.",
+  "The trial had other settings: it is made again, its version stays.": "У пробы были другие настройки. Она делается заново, прежняя версия остаётся.",
+  "The trial is ready": "Проба готова",
+  "trial": "проба",
+  "Trial": "Проба",
+  "Trial on one picture": "Проба на одной картинке",
+  "Try on one": "Проба на одной"
  }
 }

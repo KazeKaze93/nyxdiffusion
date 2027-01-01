@@ -9,7 +9,7 @@ import { Progress } from '@/components/ui/progress'
 import { ownSeed } from '@/lib/captions'
 import { escapeTaken } from '@/lib/closing'
 import { storedLanguage, t } from '@/lib/i18n'
-import { atWork, closeFinishPanel, counts, doing, openFinishPanel, pickedOf, runDo, runOf, sameSteps, startRun, stepsNow, summary, usePipelines, usePlan } from '@/lib/pipelines'
+import { acceptTrial, atWork, closeFinishPanel, counts as countsOf, doing, itemOf, openFinishPanel, pickedOf, runDo, runOf, sameCore, sameFile, sameSteps, startRun, stepsNow, summary, usePipelines, usePlan, viewTrial } from '@/lib/pipelines'
 import { noFolders, openFolder } from '@/lib/saving'
 import { percent } from '@/lib/stage'
 import { cn } from '@/lib/utils'
@@ -28,8 +28,8 @@ export function FinishButton({ sheet }: { sheet: Sheet }) {
   const { rest, failed } = pickedOf(sheet, run)
   const fresh = rest.length - failed.length
   const offer = !run || (run.state === 'ended' && fresh > 0)
-  const n = run && counts(run)
-  const words = offer ? (rest.length ? t('Finish {0}…', rest.length) : t('Finish…')) : t('{0} of {1} ready', n!.ready, n!.total)
+  const n = run && countsOf(run)
+  const words = offer ? (rest.length ? t('Finish {0}…', rest.length) : t('Finish…')) : run.state === 'look' ? t('Look at the trial') : t('{0} of {1} ready', n!.ready, n!.total)
   const warns = !offer && (run.state === 'cut' || run.state === 'stopped' || n!.failed > 0)
   return (
     <button
@@ -47,20 +47,36 @@ export function FinishButton({ sheet }: { sheet: Sheet }) {
 }
 
 /** Which pictures, and why they are fewer than the picked ones. */
-function Chosen({ sheet, run }: { sheet: Sheet; run: PipelineRun | undefined }) {
+function Chosen({ sheet, run, all, trial, choose }: { sheet: Sheet; run: PipelineRun | undefined; /** Those the steps are for. */ all: Picture[]; /** The one a trial is made on. */ trial: string; choose?: (id: string) => void }) {
   const others = useStore((state) => state.tray.filter((picture) => picture.sheet !== sheet.id).length)
-  const { picked, ready, working, rest } = pickedOf(sheet, run)
-  const apart = picked.length - ready.length - working.length - rest.length
+  const { picked, ready: made, working, rest } = pickedOf(sheet, run)
+  const ready = made.filter((picture) => !all.includes(picture))
+  const apart = picked.length - made.length - working.length - rest.length
   return (
     <div className="flex flex-col gap-1.5" data-chosen>
       <p className="text-xs text-muted-foreground">
         <span className="tabular-nums text-foreground">{timeOf(sheet)}</span> · {t('{0} picked {0|picture|pictures} of this batch', picked.length)}
       </p>
-      {rest.length > 0 && (
+      {all.length > 0 && (
         <div className="flex flex-wrap items-end gap-1.5">
-          {rest.map((picture) => (
-            <img key={picture.id} src={api.imageUrl(picture.id, 'thumb')} alt={t('Seed {0}', seedOf(picture))} title={t('Seed {0}', seedOf(picture))} className="h-[58px] w-10 rounded-md object-cover" />
-          ))}
+          {all.map((picture) => {
+            const chosen = all.length > 1 && picture.id === trial
+            return (
+              <button
+                key={picture.id}
+                type="button"
+                disabled={!choose || all.length < 2}
+                aria-pressed={chosen}
+                aria-label={t('Seed {0}', seedOf(picture))}
+                title={choose && all.length > 1 ? t('Seed {0}. Press to take it for the trial.', seedOf(picture)) : t('Seed {0}', seedOf(picture))}
+                onClick={() => choose?.(picture.id)}
+                className={cn('relative h-[58px] w-10 overflow-hidden rounded-md', FOCUS, chosen && 'ring-2 ring-chosen')}
+              >
+                <img src={api.imageUrl(picture.id, 'thumb')} alt="" className="h-full w-full object-cover" />
+                {chosen && <span className="absolute inset-x-0 bottom-0 bg-overlay/80 text-center text-2xs leading-[15px] text-on-overlay">{t('trial')}</span>}
+              </button>
+            )
+          })}
         </div>
       )}
       {(ready.length > 0 || working.length > 0 || apart > 0) && (
@@ -80,10 +96,11 @@ function Chosen({ sheet, run }: { sheet: Sheet; run: PipelineRun | undefined }) 
 }
 
 /** What the start would make: passes, files, room on the disk. Worked out by the server. */
-function Plan({ plan, hires, details, out }: { plan: RunPlan | null; hires: boolean; details: boolean; out: boolean }) {
+function Plan({ plan, hires, details, out, trial }: { plan: RunPlan | null; hires: boolean; details: boolean; out: boolean; /** What becomes of a trial that was made. */ trial: string }) {
   const [names, setNames] = useState(false)
   const pace = usePipelines((state) => state.told?.pace)
   if (!plan) return null
+  if (!plan.pictures && trial) return <p data-plan className="text-xs leading-snug text-muted-foreground">{trial}</p>
   if (!plan.pictures) return <p className="text-xs leading-snug text-muted-foreground">{t('Pick pictures in the batch: a press on a picture. Picking starts nothing.')}</p>
   const files = plan.files
   return (
@@ -120,6 +137,7 @@ function Plan({ plan, hires, details, out }: { plan: RunPlan | null; hires: bool
         <p>{t('No files: new versions stay in the library.')}</p>
       )}
       {hires && <p className="text-muted-foreground">{pace ? t('About {0} s for each, by the last one.', Math.round(pace)) : t('The time is known after the first one.')}</p>}
+      {trial && <p className="text-muted-foreground">{trial}</p>}
     </div>
   )
 }
@@ -129,31 +147,55 @@ function Setup({ sheet, run }: { sheet: Sheet; run: PipelineRun | undefined }) {
   const saved = usePipelines((state) => state.saved.length > 0)
   const name = usePipelines((state) => state.saved.find((one) => one.id === state.chosen && sameSteps(one.steps, steps))?.name ?? '')
   const [starting, setStarting] = useState(false)
+  const [trialOn, setTrialOn] = useState('')
   const { rest } = pickedOf(sheet, run)
-  const ids = rest.map((picture) => picture.id)
+  // A trial that waits for its word counts as long as Hires fix and the preset are the same: the server says how the steps come out.
+  const tried = run?.state === 'look' ? sheet.pictures.find((picture) => picture.id === run.trial) : undefined
+  const was = tried && run!.sets[itemOf(run, tried.id)?.set ?? 0]
+  const [same, setSame] = useState(true)
+  const all = tried ? [tried, ...rest] : rest
+  const trial = all.find((picture) => picture.id === trialOn)?.id ?? all[0]?.id ?? ''
+  const counts = !!was && same
+  const ids = (counts ? rest : all).map((picture) => picture.id)
   const { plan, fresh, again } = usePlan({ sheet: sheet.id, ids, steps })
-  const why = plan?.stop ? plan.why : null
-  const go = async () => {
+  const now = plan?.steps
+  useEffect(() => {
+    if (was && now) setSame(sameCore(was, now))
+  }, [was, now])
+  const why = plan?.stop && !(counts && plan.stop === 'none') ? plan.why : null
+  const said = !was ? '' : !counts ? t('The trial had other settings: it is made again, its version stays.') : now && now.export.on && !sameFile(was, now) ? t('The trial counts: only its file is written anew.') : t('The trial counts: it is not made again.')
+  const go = async (asTrial: boolean) => {
     if (!plan || !fresh || why || starting) return
     setStarting(true)
-    const id = await startRun({ sheet: sheet.id, ids, steps, name })
+    const begun = async () => {
+      if (counts) return acceptTrial(run!, ids, steps)
+      // The whole batch without a trial: the one that waited is given up, its version stays.
+      if (tried && !asTrial && !(await runDo('cancel', run!.id))) return false
+      return !!(await startRun({ sheet: sheet.id, ids: asTrial ? [trial] : ids, steps, name, trial: asTrial }))
+    }
+    const done = await begun()
     setStarting(false)
-    if (id) usePipelines.setState({ panel: { sheet: sheet.id, setup: false } })
+    if (done) usePipelines.setState({ panel: { sheet: sheet.id, setup: false } })
   }
   return (
     <>
       <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-3 pt-1">
-        <Chosen sheet={sheet} run={run} />
+        <Chosen sheet={sheet} run={run} all={all} trial={trial} choose={tried ? undefined : setTrialOn} />
         {saved && <PipelineRow />}
         <Steps plan={plan} onCheck={again} />
-        <Plan plan={plan} hires={steps.hires.on} details={steps.hires.how.detail} out={steps.export.on} />
+        <Plan plan={plan} hires={steps.hires.on} details={steps.hires.how.detail} out={steps.export.on} trial={said} />
         {!saved && <PipelineRow />}
       </div>
       <div className="flex shrink-0 flex-col gap-1.5 border-t px-4 py-3">
         {why && <p id="pipeline-why" data-why className="text-xs leading-snug text-warning">{why}</p>}
         <div className="flex gap-2">
-          <Button data-go className="h-9 min-w-0 flex-1" busy={starting} aria-disabled={!!why || !fresh || undefined} aria-describedby={why ? 'pipeline-why' : undefined} onClick={() => void go()}>
-            <span className="truncate">{rest.length ? t('Finish {0}', rest.length) : t('Finish')}</span>
+          {all.length > 1 && !counts && (
+            <Button data-trial variant="outline" className="h-9" aria-disabled={!!why || !fresh || undefined} title={t('All the steps on one picture. Look at it, then the rest is done; this one is not made again.')} onClick={() => void go(true)}>
+              {t('Try on one')}
+            </Button>
+          )}
+          <Button data-go className="h-9 min-w-0 flex-1" busy={starting} aria-disabled={!!why || !fresh || undefined} aria-describedby={why ? 'pipeline-why' : undefined} onClick={() => void go(false)}>
+            <span className="truncate">{counts ? (rest.length ? t('Finish the other {0}', rest.length) : t('Keep it')) : all.length ? t('Finish {0}', all.length) : t('Finish')}</span>
           </Button>
         </div>
       </div>
@@ -162,7 +204,7 @@ function Setup({ sheet, run }: { sheet: Sheet; run: PipelineRun | undefined }) {
 }
 
 /** A picture of a run: what it became, what is done with it now, or why it was not made. */
-function RunRow({ picture, item }: { picture: Picture | undefined; item: RunItem }) {
+function RunRow({ picture, item, trial }: { picture: Picture | undefined; item: RunItem; trial: boolean }) {
   const now = doing(item)
   const file = item.file
   return (
@@ -173,6 +215,7 @@ function RunRow({ picture, item }: { picture: Picture | undefined; item: RunItem
           {item.state === 'ready' && <Check className="size-3.5 shrink-0 text-success" aria-hidden />}
           {item.state === 'failed' && <CircleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden />}
           <span className="min-w-0 truncate" title={file ? `${file.folder}\n${file.name}` : undefined}>{item.state === 'ready' ? (file?.name ?? t('New version in the library')) : t('Seed {0}', seedOf(picture))}</span>
+          {trial && <span className="shrink-0 text-xs text-muted-foreground">{t('trial')}</span>}
         </span>
         {item.state === 'runs' && (
           <>
@@ -191,7 +234,7 @@ function RunRow({ picture, item }: { picture: Picture | undefined; item: RunItem
 
 /** Why a run stands still, in a sentence; '' while it goes or is whole. */
 function standsSaid(run: PipelineRun, engine: boolean): string {
-  const n = counts(run)
+  const n = countsOf(run)
   if (run.state === 'cut') return t('NyxDiffusion was closed in the middle of this. What was ready is kept, nothing goes on by itself.')
   if (run.state === 'stopped' && run.why === 'disk') return t('The disk is nearly full. Free some space, then go on.')
   if (run.state === 'stopped' && run.why === 'cancelled') return t('The picture was stopped half-way. It is waiting again.')
@@ -208,7 +251,7 @@ function RunView({ sheet, run }: { sheet: Sheet | undefined; run: PipelineRun })
   const engine = usePipelines((state) => state.told?.engine ?? true)
   const [busy, setBusy] = useState('')
   const { rest } = pickedOf(sheet, run)
-  const n = counts(run)
+  const n = countsOf(run)
   const live = run.items.find((item) => item.state === 'runs')
   // Full only when all is ready: one that failed leaves its share empty.
   const share = (n.ready + (live ? (doing(live).share ?? 0) : 0)) / Math.max(1, n.total)
@@ -220,19 +263,34 @@ function RunView({ sheet, run }: { sheet: Sheet | undefined; run: PipelineRun })
     await runDo(what, run.id)
     setBusy('')
   }
+  const accept = async () => {
+    setBusy('accept')
+    await acceptTrial(run, rest.map((picture) => picture.id), set)
+    setBusy('')
+  }
   const waits = run.state === 'cut' || run.state === 'stopped'
   return (
     <>
       <div data-run={run.state} className="scroll-thin flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 pb-3 pt-1">
         <div className="flex flex-col gap-1.5">
-          <p role="status" className="text-md font-semibold tabular-nums">{t('{0} of {1} ready', n.ready, n.total)}</p>
-          <Progress label={t('Done')} share={share} />
+          <p role="status" className="text-md font-semibold tabular-nums">{run.state === 'trial' ? t('Trial on one picture') : run.state === 'look' ? t('The trial is ready') : t('{0} of {1} ready', n.ready, n.total)}</p>
+          {run.state !== 'look' && <Progress label={t('Done')} share={share} />}
           <p className="text-xs leading-snug text-muted-foreground [overflow-wrap:anywhere]">{[timeOf(sheet), run.name, set && summary(set)].filter(Boolean).join(' · ')}</p>
           {said && <p data-stands className="text-sm leading-snug">{said}</p>}
         </div>
+        {run.state === 'look' && (
+          <button type="button" data-look onClick={() => viewTrial(run)} title={t('Open both large')} className={cn('grid shrink-0 grid-cols-2 gap-1.5 rounded-md', FOCUS)}>
+            {[run.trial, itemOf(run, run.trial)?.version || run.trial].map((id, at) => (
+              <span key={at} className="relative block overflow-hidden rounded-md">
+                <img src={api.imageUrl(id, 'full')} alt="" className="w-full object-cover" />
+                <span className="absolute left-1.5 top-1.5 rounded bg-overlay/70 px-1.5 py-1 text-2xs font-medium leading-none text-on-overlay">{at ? t('Trial') : t('Draft')}</span>
+              </span>
+            ))}
+          </button>
+        )}
         <ul className="flex flex-col">
           {run.items.map((item) => (
-            <RunRow key={item.id} item={item} picture={sheet?.pictures.find((one) => one.id === item.id)} />
+            <RunRow key={item.id} item={item} picture={sheet?.pictures.find((one) => one.id === item.id)} trial={item.id === run.trial} />
           ))}
         </ul>
         {run.state === 'ended' && (
@@ -250,6 +308,13 @@ function RunView({ sheet, run }: { sheet: Sheet | undefined; run: PipelineRun })
       <div className="flex shrink-0 gap-2 border-t px-4 py-3 empty:hidden">
         {waits && <Button data-leave variant="outline" className="h-9" busy={busy === 'leave'} title={t('What is ready stays. The rest remain picked drafts.')} onClick={() => void act('leave')}>{t('Leave it so')}</Button>}
         {waits && <Button data-goon className="h-9 min-w-0 flex-1" busy={busy === 'go'} onClick={() => void act('go')}><span className="truncate">{t('Go on: {0} left', n.waits)}</span></Button>}
+        {run.state === 'look' && sheet && <Button variant="outline" data-change className="h-9" onClick={() => openFinishPanel(sheet.id, true)}>{t('Change…')}</Button>}
+        {run.state === 'look' && set && (
+          <Button data-accept className="h-9 min-w-0 flex-1" busy={busy === 'accept'} onClick={() => void accept()}>
+            <span className="truncate">{rest.length ? t('Keep it, finish the other {0}', rest.length) : t('Keep it')}</span>
+          </Button>
+        )}
+        {run.state === 'trial' && <Button data-cancel variant="outline" className="h-9 w-full" busy={busy === 'cancel'} onClick={() => void act('cancel').then(() => sheet && openFinishPanel(sheet.id, true))}>{t('Cancel')}</Button>}
         {run.state === 'run' && <Button data-stop variant="outline" className="h-9 w-full" disabled={run.stop || n.waits === 0} title={n.waits ? undefined : t('This is the last one.')} onClick={() => void act('stop')}>{t('Stop after this one')}</Button>}
         {run.state === 'ended' && n.failed > 0 && (
           <Button data-retry className="h-9 w-full" busy={busy === 'retry'} onClick={() => void act('retry')}>
@@ -278,7 +343,7 @@ export function FinishPanel() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   if (!panel) return null
-  const setup = !run || (panel.setup && run.state === 'ended')
+  const setup = !run || (panel.setup && (run.state === 'ended' || run.state === 'look'))
   return (
     <section aria-label={t('Finish the picked')} data-finish-panel className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 px-4 pb-1 pt-2.5">
@@ -299,7 +364,7 @@ export function CutRuns() {
   const run = told?.runs.find((one) => one.state === 'cut' && !later.includes(one.id))
   const open = usePipelines((state) => !!run && state.panel?.sheet === run.sheet)
   if (!run || open) return null
-  const n = counts(run)
+  const n = countsOf(run)
   return (
     <div role="status" data-cut className="mx-4 mt-2 flex shrink-0 flex-wrap items-center gap-2 rounded-panel border bg-card px-3 py-2 text-sm">
       <span className="min-w-0 flex-1">{t('NyxDiffusion was closed in the middle: {0} of {1} ready, {2} {2|waits|wait}.', n.ready, n.total, n.waits)}</span>

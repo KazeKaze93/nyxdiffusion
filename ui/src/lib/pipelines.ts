@@ -43,8 +43,11 @@ function whole(given: Partial<PipelineSteps> | null | undefined): PipelineSteps 
     // A broken setting is forgotten.
   }
   const settings = { format: kept.format ?? 'jpeg', quality: kept.quality ?? 92, lossless: kept.lossless ?? false, long_side: kept.long_side ?? null, words: kept.words ?? false, names: kept.names || '{seed}' }
+  // All of it is as the panel shows it, whatever the engine's own settings become (`own`).
+  const how: FinishHow = { ...USUAL, ...useStore.getState().finish, ...given?.hires?.how }
+  delete how.own
   return {
-    hires: { on: given?.hires?.on ?? true, how: { ...USUAL, ...useStore.getState().finish, ...given?.hires?.how } },
+    hires: { on: given?.hires?.on ?? true, how },
     adjust: { on: given?.adjust?.on ?? false, look: given?.adjust?.look ?? '' },
     export: { on: given?.export?.on ?? true, settings: { ...settings, ...given?.export?.settings }, folder: given?.export?.folder ?? '' },
   }
@@ -72,31 +75,33 @@ export function setSteps(steps: PipelineSteps, chosen?: string) {
 }
 export const wholeSteps = whole
 
-/** Hires fix as the panel sets it: what was set by hand is kept as such, as in its own settings. */
 export function setHires(changes: Partial<FinishHow>) {
   const steps = stepsNow()
-  const touched = (['upscaler', 'scale', 'denoise'] as const).filter((key) => key in changes)
-  setSteps({ ...steps, hires: { ...steps.hires, how: { ...steps.hires.how, ...changes, own: [...new Set([...(steps.hires.how.own ?? []), ...touched])] } } })
+  setSteps({ ...steps, hires: { ...steps.hires, how: { ...steps.hires.how, ...changes } } })
 }
 
 /** `Hires fix ×1.5 → Evening → JPEG 1600 px` */
 export const summary = ({ hires, adjust, export: out }: PipelineSteps) =>
   [hires.on && `Hires fix ×${hires.how.scale}`, adjust.on && adjust.look, out.on && `${FORMATS[out.settings.format]}${out.settings.long_side ? ` ${out.settings.long_side} px` : ''}`].filter(Boolean).join(' → ')
 
-/** What makes the picture, apart from its export: a trial counts as long as this is the same. */
-export const sameCore = (a: PipelineSteps, b: PipelineSteps) => {
-  const core = ({ hires, adjust }: PipelineSteps) => JSON.stringify([hires.on && Object.entries({ ...USUAL, ...hires.how }).sort(([one], [two]) => one.localeCompare(two)), adjust.on && adjust.look])
-  return core(a) === core(b)
-}
+/** A value written the same way whatever the order of its keys. */
+const plain = (value: unknown): string =>
+  JSON.stringify(value, (_key, one: unknown) => (one && typeof one === 'object' && !Array.isArray(one) ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))) : one))
 
-/** The same steps, whatever was left unsaid. */
-export const sameSteps = (a: PipelineSteps, b: PipelineSteps) => sameCore(a, b) && JSON.stringify(Object.entries(whole(a).export.on ? { ...whole(a).export.settings, folder: a.export.folder } : {}).sort()) === JSON.stringify(Object.entries(whole(b).export.on ? { ...whole(b).export.settings, folder: b.export.folder } : {}).sort())
+/** What makes the picture, apart from its export: a trial counts as long as this is the same. */
+const core = ({ hires, adjust }: PipelineSteps) => plain([hires.on && hires.how, adjust.on && [adjust.look, adjust.stack ?? null]])
+const file = ({ export: out }: PipelineSteps) => plain(out.on && [out.settings, out.folder])
+/** Both as the server cleaned them: of a run, or of a plan. */
+export const sameCore = (a: PipelineSteps, b: PipelineSteps) => core(a) === core(b)
+export const sameFile = (a: PipelineSteps, b: PipelineSteps) => file(a) === file(b)
+/** Both as the page has them, whatever was left unsaid. */
+export const sameSteps = (a: PipelineSteps, b: PipelineSteps) => sameCore(whole(a), whole(b)) && sameFile(whole(a), whole(b))
 
 // ---------------------------------------------------------------- which pictures
 
 export const runOf = (told: RunsTold | null, sheet: string) => told?.runs.find((run) => run.sheet === sheet)
 export const atWork = (run: PipelineRun | undefined) => !!run && (run.state === 'run' || run.state === 'trial')
-const itemOf = (run: PipelineRun | undefined, id: string) => run?.items.find((item) => item.id === id)
+export const itemOf = (run: PipelineRun | undefined, id: string) => run?.items.find((item) => item.id === id)
 
 /** What a run may take: a whole draft, no page of a comic. */
 const takable = (picture: Picture) => picture.kind === 'draft' && !picture.early && !picture.params.page
@@ -224,6 +229,24 @@ export async function runDo(what: Parameters<typeof api.runDo>[0], run: string, 
     fail(error)
     return false
   }
+}
+
+/** The trial counts, and the others go the same way. */
+export async function acceptTrial(run: PipelineRun, ids: string[], steps: PipelineSteps) {
+  try {
+    takeRuns(await api.runAccept(run.id, ids, steps))
+    await useStore.getState().readAgain()
+    return true
+  } catch (error) {
+    fail(error)
+    return false
+  }
+}
+
+/** The trial large, beside the draft it was made from. */
+export const viewTrial = (run: PipelineRun) => {
+  const item = itemOf(run, run.trial)
+  if (item?.version) useStore.getState().view({ ids: [item.version], index: 0, beside: null, before: item.id })
 }
 
 /** Opens the steps of a batch, or how its run stands, in the place of the prompt. */

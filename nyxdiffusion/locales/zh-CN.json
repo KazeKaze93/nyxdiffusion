@@ -7536,6 +7536,21 @@
   "The pipeline {0} is deleted.": "流水线 {0} 已删除。",
   "“{0}” is pinned: on the next batch it is one press.": "“{0}”已固定：下一批次只需一次点击。",
   "“{0}” is saved.": "“{0}”已保存。",
-  "“{0}” is there already: saving replaces its steps.": "“{0}”已存在：保存会替换其步骤。"
+  "“{0}” is there already: saving replaces its steps.": "“{0}”已存在：保存会替换其步骤。",
+  "All the steps on one picture. Look at it, then the rest is done; this one is not made again.": "先对一张图片执行所有步骤。查看后再处理其余图片，这张不会重做。",
+  "Finish the other {0}": "精修其余 {0} 张",
+  "Keep it": "采用",
+  "Keep it, finish the other {0}": "采用并精修其余 {0} 张",
+  "Look at the trial": "查看试做",
+  "Open both large": "放大查看两张",
+  "Seed {0}. Press to take it for the trial.": "种子 {0}。点击用它试做。",
+  "The trial counts: it is not made again.": "试做已计入，不会重做。",
+  "The trial counts: only its file is written anew.": "试做已计入，仅重新写入其文件。",
+  "The trial had other settings: it is made again, its version stays.": "试做用的是其他设置。将重新制作，原版本保留。",
+  "The trial is ready": "试做已完成",
+  "trial": "试做",
+  "Trial": "试做",
+  "Trial on one picture": "用一张图片试做",
+  "Try on one": "先试一张"
  }
 }
