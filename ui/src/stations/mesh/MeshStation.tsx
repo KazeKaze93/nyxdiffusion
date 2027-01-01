@@ -103,7 +103,14 @@ function MeshForm({ shapes, form, model, setForm, lastSeed, error, setError, onA
 }) {
   const chosen = useStore((state) => state.meshFrom)
   const { setMeshFrom, watchJobs } = useStore.getState()
-  const [views, setViews] = useWork<Partial<Record<keyof typeof SIDES, string>>>('mesh:views', '', {})
+  // The other sides belong to their front picture: another object has sides of its own, and the first has its again.
+  const [sides, setSides] = useWork<Record<string, Partial<Record<keyof typeof SIDES, string>>>>('mesh:views', '', {})
+  const views = sides[chosen ?? ''] ?? {}
+  const setFront = (id: string) => {
+    // Sides put in before any front picture go to the first one.
+    if (id && !chosen && sides['']) setSides(({ '': early, ...rest }) => ({ ...rest, [id]: { ...rest[id], ...early } }))
+    setMeshFrom(id || null)
+  }
   const [count, setCount] = useVariants('mesh', shapes.most)
   const family = shapes.families[model.family]
   const detail = family.details.includes(form.detail) ? form.detail : family.defaults.detail
@@ -124,13 +131,13 @@ function MeshForm({ shapes, form, model, setForm, lastSeed, error, setError, onA
     <>
       <div className="flex flex-col gap-1.5">
         <div className="flex justify-center">
-          <FrameSlot label={family.views.length ? t('Front') : t('From the picture')} shape={{ width: 1, height: 1, tall: 220 }} value={chosen ?? ''} whole onChange={(id) => setMeshFrom(id || null)} />
+          <FrameSlot label={family.views.length ? t('Front') : t('From the picture')} shape={{ width: 1, height: 1, tall: 220 }} value={chosen ?? ''} whole onChange={setFront} />
         </div>
         {family.views.length > 0 && (
           <div className="grid grid-cols-3 gap-1">
             {family.views.map((side) => (
               <FrameSlot key={side} label={SIDES[side]} shape={{ width: 1, height: 1, tall: 90 }} value={views[side] ?? ''} whole
-                onChange={(id) => setViews({ ...views, [side]: id })} />
+                onChange={(id) => setSides((was) => ({ ...was, [chosen ?? '']: { ...was[chosen ?? ''], [side]: id } }))} />
             ))}
           </div>
         )}

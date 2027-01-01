@@ -1001,6 +1001,25 @@ export function ComposeStation() {
     setGuideView({ mode: 'none' })
   }, [referencesAsk])
 
+  // ControlNet or Regional Prompter asked for from elsewhere: brought into sight, with the keys on it. Nothing is opened.
+  const blockAsk = useStore((state) => state.blockAsk)
+  useEffect(() => {
+    if (!blockAsk) return
+    useStore.setState({ blockAsk: '' })
+    foldPanel(middle, 'right', false)
+    let tries = 0
+    const look = () => {
+      const block = document.querySelector<HTMLElement>(`[data-block="${blockAsk}"]`)
+      // The panel may be on its way: folded out, or its layout changed.
+      if (!block?.getClientRects().length) return void (tries++ < 20 && window.setTimeout(look, 50))
+      block.scrollIntoView({ block: 'center' })
+      block.querySelector('button')?.focus({ preventScroll: true })
+      block.classList.add('nx-found')
+      window.setTimeout(() => block.classList.remove('nx-found'), 2000)
+    }
+    window.setTimeout(look, 0)
+  }, [blockAsk, middle])
+
   // Generate pressed over an editor (ControlNet, its picker, Regional Prompter): the editor gives
   // way to the results, or the press seems to have done nothing.
   const toSheet = useStore((state) => state.toSheet)
@@ -1863,7 +1882,7 @@ export function ComposeStation() {
                 </>
               ),
               guides: (
-                <>
+                <div data-block="guides" className="flex flex-col gap-3 rounded-lg">
                 <GuidesBlock
                   open={!regionsOpen && guideView.mode === 'edit' ? guideView.index : null}
                   onOpen={(index) => openGuides({ mode: 'edit', index })}
@@ -1872,10 +1891,10 @@ export function ComposeStation() {
                   // The one that is open stays open under its new number.
                   onRemove={(gone) => setGuideView((view) => (view.mode === 'none' || (view.mode === 'pick' && view.what === 'new') || view.index < gone ? view : view.index === gone ? { mode: 'none' } : { ...view, index: view.index - 1 }))}
                 />
-                </>
+                </div>
               ),
               regions: (
-                <>
+                <div data-block="regions" className="flex flex-col gap-3 rounded-lg">
                 <RegionsBlock
                   open={regionsOpen}
                   onOpen={() => {
@@ -1884,7 +1903,7 @@ export function ComposeStation() {
                   }}
                   onClose={closeRegions}
                 />
-                </>
+                </div>
               ),
               words: (
                 <>

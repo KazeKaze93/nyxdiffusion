@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ListOrdered, X } from 'lucide-react'
 import { Popover } from 'radix-ui'
 
@@ -118,8 +118,9 @@ function QueueList({ children }: { children: ReactNode }) {
   const all = active(jobs)
   const waiting = waitingOf(jobs)
   const begun = all.filter((job) => job.state !== 'waiting')
+  const [asked, setAsked] = useState(false)
   return (
-    <Popover.Root>
+    <Popover.Root onOpenChange={() => setAsked(false)}>
       <Popover.Trigger asChild>{children}</Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
@@ -140,12 +141,21 @@ function QueueList({ children }: { children: ReactNode }) {
                 <span className="text-xs text-muted-foreground">
                   {t('Waiting')} <span className="tabular-nums">{waiting.length}</span>
                 </span>
-                {waiting.length > 1 && (
-                  <Button variant="ghost" size="sm" onClick={() => void useStore.getState().dropWaiting(waiting.map((job) => job.id))}>
+                {waiting.length > 1 && !asked && (
+                  <Button variant="ghost" size="sm" onClick={() => setAsked(true)}>
                     {t('Remove all waiting')}
                   </Button>
                 )}
               </div>
+              {waiting.length > 1 && asked && (
+                <div role="group" aria-label={t('Remove all waiting')} className="mb-1 flex flex-col gap-2 rounded-md bg-muted p-2">
+                  <p className="text-sm">{t('Remove the {0} {0|job|jobs} that {0|waits|wait}? What is being made goes on.', waiting.length)}</p>
+                  <div className="flex justify-end gap-2">
+                    <Button autoFocus variant="outline" size="sm" onClick={() => setAsked(false)}>{t('Keep them')}</Button>
+                    <Button variant="destructive" size="sm" onClick={() => { setAsked(false); void useStore.getState().dropWaiting(waiting.map((job) => job.id)) }}>{t('Remove {0}', waiting.length)}</Button>
+                  </div>
+                </div>
+              )}
               <ul aria-label={t('Waiting')} className="flex flex-col">
                 {waiting.map((job) => <QueueRow key={job.id} job={job} jobs={jobs} />)}
               </ul>

@@ -105,7 +105,7 @@ test('[EXPORT-001] an export says how many pictures could not be read', async ({
   await page.getByRole('button', { name: 'Export…' }).click()
   await dialog(page).getByRole('radio', { name: 'Remove them' }).click()
   await dialog(page).getByRole('button', { name: 'Export', exact: true }).click()
-  await expect(dialog(page).getByRole('status')).toContainText('2 pictures could not be read and were left out.')
+  await expect(dialog(page).getByRole('status').first()).toContainText('2 pictures could not be read and were left out.')
 })
 
 test('[UI-061] a key held down asks for more like it once', async ({ page, request }) => {

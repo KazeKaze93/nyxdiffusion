@@ -431,8 +431,8 @@ export function LibraryView() {
     }, fail)
   }
   const here = new Set(inOrder.map((one) => one.id))
-  const known = [...selected].every((id) => here.has(id)) ? inOrder.map((one) => ({ id: one.id, shown: one.final || one.id, imported: one.params.imported !== undefined })) : every.current
-  /** Those selected, in the order they stand. */
+  const known = [...selected].every((id) => here.has(id)) ? pictures.map((one) => ({ id: one.id, shown: one.final || one.id, imported: one.params.imported !== undefined })) : every.current
+  /** Those selected, in the order of Sort: the groups on the page change with what is loaded, and the numbers of an export with them. */
   const chosen = known.filter((one) => selected.has(one.id))
   /** The selected ones, or the one with the keys; the next one takes the keys after it. */
   const remove = (ids: string[]) =>
@@ -521,7 +521,9 @@ export function LibraryView() {
         )}
         {found && pictures.length > 0 && (
           <ExportDialog
-            ids={() => (found.total === pictures.length ? Promise.resolve(ids) : api.libraryIds(query(0)).then((answer) => answer.ids.slice(0, MOST)))}
+            // Always in the server's order, the one chosen under Sort (the newest first unless another is chosen), whatever the
+            // groups and however much was scrolled: `{index}` gives a picture the same number each time.
+            ids={() => api.libraryIds(query(0)).then((answer) => answer.ids.slice(0, MOST))}
             label={found.total > MOST ? t('Export the first {0} found', MOST) : t('Export all found ({0})', found.total)}
             hint={t('Export the newest version of every picture found, also those further down. To export a few, select them: click with Ctrl or Shift, or Ctrl+A for all shown.')}
             row={EXPORT}

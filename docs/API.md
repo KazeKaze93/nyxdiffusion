@@ -356,7 +356,7 @@ Pictures of the library written out as PNG, JPEG or WebP (`app/server/src/export
 | `POST /export/marks/delete` *server* | `name` | Let a watermark picture go: `marks` |
 | `POST /export/preview` *server* | `id`, `settings` | The picture as it would be exported, 768 px a side at most, a PNG (alpha on white); its exported size in the `x-nyxd-size` header |
 | `POST /export/names` *server* | as `/export/start` | What the files would be called, nothing written: `names`, `numbered` (how many get `-2`, `-3`, their name being another's already) |
-| `POST /export/start` *server* | `ids` (1 to 2000), `settings`, `to` (`download`, `folder`), `folder` (a full path, made when missing; `exports/<today>` of the library when left out) | Start an export: `run` {`id`, `total`, `done`, `state` (`running`, `done`, `failed`, `cancelled`), `why`, `file`, `file_name`, `folder`, `names`, `words_left_out`}. 404 for a picture not in the library |
+| `POST /export/start` *server* | `ids` (1 to 2000), `settings`, `to` (`download`, `folder`), `folder` (a full path, made when missing; `exports/<today>` of the library when left out) | Start an export: `run` {`id`, `total`, `done`, `state` (`running`, `done`, `failed`, `cancelled`), `why`, `file`, `file_name`, `folder`, `names`, `words_left_out`, `unread` (how many could not be read and are not in it), `missing` (the names the first 50 of those would have had)}. 404 for a picture not in the library |
 | `GET /export/run/{id}` *server* | | `run`: how it goes. 404 for an export not known |
 | `POST /export/run/{id}/cancel` *server* | | Stop it before its next picture. 404 when it is not running |
 | `GET /export/run/{id}/file` *server* | | The file of a done export to download: the picture, or a `.zip` of many |

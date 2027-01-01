@@ -106,6 +106,8 @@ export interface ExportRun {
   words_left_out: number
   /** Pictures that could not be read, and so are not among the files. */
   unread?: number
+  /** What their files would have been called; of very many the first fifty. */
+  missing?: string[]
 }
 
 /** A preset of Adjust as the watched folder takes it. */

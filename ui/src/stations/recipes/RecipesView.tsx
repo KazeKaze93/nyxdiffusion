@@ -10,10 +10,10 @@ import { CardName, useCardMarks } from '@/components/CardMark'
 import { DISABLED } from '@/components/Shell'
 import { modelFile } from '@/lib/captions'
 import { MOST_PINNED, pinRecipe, pinsFull, usePinnedRecipes } from '@/lib/pinnedRecipes'
-import { RECIPE_PARTS } from '@/lib/recipeParts'
+import { addedNames, addedOf, RECIPE_PARTS } from '@/lib/recipeParts'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
-import type { Recipe, RecipePart } from '@/types'
+import type { Recipe, RecipePart, SheetRequest } from '@/types'
 import { contents, FILE_WORDS, isHere, type Content } from './contents'
 import { ExamplePicture } from './parts'
 import { RecipeHandout } from './RecipeHandout'
@@ -63,16 +63,33 @@ function Needs({ recipe, whole }: { recipe: Recipe; whole: boolean }) {
 const MENU_ROW = 'flex h-8 w-full items-center rounded-sm px-2 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent'
 const PANEL = 'z-50 rounded-panel border bg-popover p-1.5 text-sm text-popover-foreground shadow-elevation-3 outline-none'
 
+/** What a part brings that its name does not say, and what of the form gives way to it. */
+function Brings({ recipe, part, form }: { recipe: Recipe; part: RecipePart; form: SheetRequest | null }) {
+  const brought = addedOf(recipe.request, [part])
+  if (!brought.length) return null
+  const over = form ? addedOf(form, [part]).filter((key) => brought.includes(key)) : []
+  return (
+    <span className="block text-xs text-muted-foreground">
+      {t('with {0}', addedNames(brought))}
+      {over.length > 0 && <span className="text-foreground">{` · ${t('in place of yours: {0}', addedNames(over))}`}</span>}
+    </span>
+  )
+}
+
 /** Only some of a recipe over what the form has now. */
 function UseParts({ recipe, held }: { recipe: Recipe; held: Content[] }) {
   const [chosen, setChosen] = useState<RecipePart[]>([])
+  const form = useStore((state) => state.request)
   return (
     <div role="group" aria-label={t('Use parts')} title={t('Fill in only some of it, over what the form has now')} className="flex flex-col gap-0.5 text-sm">
       <SectionName className="mb-1">{t('Use parts')}</SectionName>
       {held.map(({ part, label }) => (
         <label key={part} className="flex min-h-7 cursor-pointer items-center gap-2">
           <input type="checkbox" checked={chosen.includes(part)} onChange={(event) => setChosen(event.target.checked ? [...chosen, part] : chosen.filter((one) => one !== part))} />
-          {label}
+          <span>
+            {label}
+            <Brings recipe={recipe} part={part} form={form} />
+          </span>
         </label>
       ))}
       <Button size="sm" variant="outline" className={cn('mt-2 h-8', DISABLED)} disabled={!chosen.length} onClick={() => void useStore.getState().useRecipe(recipe.id, chosen)}>

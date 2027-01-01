@@ -97,11 +97,14 @@ const settingsOf = (choices: ExportChoices, words: boolean) => ({
 })
 
 /** Ready choices for what people export for. The watermark is the one set up already, where one is asked for. */
-const marked = (mark: ExportChoices['mark']): ExportChoices['mark'] => ({ ...mark, kind: mark.kind !== 'none' ? mark.kind : mark.text ? 'text' : mark.picture ? 'picture' : 'none' })
-const READY: { name: string; hint: string; of: (now: ExportChoices) => Partial<ExportChoices> }[] = [
+const marked = (mark: ExportChoices['mark']): ExportChoices['mark'] => {
+  const there = { none: false, text: !!mark.text.trim(), picture: !!mark.picture }
+  return { ...mark, kind: there[mark.kind] ? mark.kind : there.text ? 'text' : there.picture ? 'picture' : 'none' }
+}
+const READY: { name: string; hint: string; /** Said to come with the watermark. */ marked?: boolean; of: (now: ExportChoices) => Partial<ExportChoices> }[] = [
   { name: t('Original'), hint: t('PNG as made, with the generation settings'), of: (now) => ({ format: 'png', long_side: null, words: true, mark: { ...now.mark, kind: 'none' } }) },
-  { name: t('Post'), hint: t('JPEG 95 %, without the generation settings, with your watermark'), of: (now) => ({ format: 'jpeg', quality: 95, long_side: null, words: false, mark: marked(now.mark) }) },
-  { name: t('Preview'), hint: t('WebP 80 %, at most 1280 px, without the generation settings, with your watermark'), of: (now) => ({ format: 'webp', quality: 80, lossless: false, long_side: 1280, words: false, mark: marked(now.mark) }) },
+  { name: t('Post'), hint: t('JPEG 95 %, without the generation settings, with your watermark'), marked: true, of: (now) => ({ format: 'jpeg', quality: 95, long_side: null, words: false, mark: marked(now.mark) }) },
+  { name: t('Preview'), hint: t('WebP 80 %, at most 1280 px, without the generation settings, with your watermark'), marked: true, of: (now) => ({ format: 'webp', quality: 80, lossless: false, long_side: 1280, words: false, mark: marked(now.mark) }) },
 ]
 const PRESETS_KEY = 'nyxdiffusion.exportPresets'
 type Preset = { name: string; choices: Partial<ExportChoices> }
@@ -199,6 +202,9 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
   const [names, setNames] = useState<{ names: string[]; numbered: number } | null>(null)
   const [presets, setPresets] = useState(storedPresets)
   const [naming, setNaming] = useState<string | null>(null)
+  /** A ready choice that promises the watermark was pressed: which one there is, or that there is none, is said. */
+  const [promised, setPromised] = useState(false)
+  const markPart = useRef<HTMLDivElement>(null)
   const file = useRef<HTMLInputElement | null>(null)
 
   /** The export could not be started: it can be tried again as it is. */
@@ -318,7 +324,8 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
           if (unheard.current) setProblem('')
           unheard.current = 0
           setRun(answer.run)
-          if (answer.run.state === 'done' && answer.run.file) {
+          // With pictures missing from it the file is saved only when asked for.
+          if (answer.run.state === 'done' && answer.run.file && !answer.run.unread) {
             saveFile(api.exportFileUrl(answer.run.id), answer.run.file_name)
           }
         })
@@ -433,12 +440,12 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
               <Field label={t('Presets')}>
                 <div role="group" aria-label={t('Presets')} className="flex flex-wrap gap-1.5">
                   {READY.map((one) => (
-                    <button key={one.name} type="button" title={one.hint} onClick={() => change(one.of(choices))} className={PRESET}>
+                    <button key={one.name} type="button" title={one.hint} onClick={() => { change(one.of(choices)); setPromised(!!one.marked) }} className={PRESET}>
                       {one.name}</button>
                   ))}
                   {presets.map((one) => (
                     <span key={one.name} className="flex">
-                      <button type="button" title={t('Your preset')} onClick={() => setChoices(known(one.choices))} className={cn(PRESET, 'rounded-r-none')}>
+                      <button type="button" title={t('Your preset')} onClick={() => { setChoices(known(one.choices)); setPromised(false) }} className={cn(PRESET, 'rounded-r-none')}>
                         {one.name}</button>
                       <button type="button" aria-label={t('Delete the preset {0}', one.name)} title={t('Delete the preset {0}', one.name)} onClick={() => keepPresets(presets.filter((other) => other !== one))} className={cn(PRESET, '-ml-px rounded-l-none px-1')}>
                         <X className="size-3" aria-hidden />
@@ -464,6 +471,24 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                     />
                   )}
                 </div>
+                {promised && (
+                  <p role="status" className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                    {mark.kind === 'none' ? (
+                      <>
+                        <span className="text-foreground">{t('You have no watermark yet: it is exported without one.')}</span>
+                        <Button variant="outline" size="sm" onClick={() => {
+                          changeMark({ kind: 'text' })
+                          requestAnimationFrame(() => {
+                            markPart.current?.scrollIntoView({ block: 'nearest' })
+                            markPart.current?.querySelector<HTMLInputElement>('input')?.focus()
+                          })
+                        }}>{t('Set it up')}</Button>
+                      </>
+                    ) : (mark.kind === 'text' ? mark.text.trim() : mark.picture) ? (
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{t('Watermark: {0}', mark.kind === 'text' ? `“${mark.text.trim()}”` : mark.picture)}</span>
+                    ) : null}
+                  </p>
+                )}
               </Field>
               <PanelSection title={t('Format')}>
                 <ToggleGroup
@@ -505,6 +530,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                   ))}
                 </div>
               </PanelSection>
+              <div ref={markPart}>
               <PanelSection title={t('Watermark')}>
                 <ToggleGroup
                   value={mark.kind}
@@ -578,6 +604,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                   </>
                 )}
               </PanelSection>
+              </div>
               <section className="flex flex-col gap-2">
                 <Field label={t('File names')} hint={t('Words and the variables under the field; a name used already gets -2, -3')}>
                   <Input value={choices.names} onChange={(event) => change({ names: event.target.value })} aria-label={t('File names')} maxLength={120} />
@@ -621,9 +648,14 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                 <span className="text-muted-foreground">{t('Exporting {0} of {1}…', run.done + 1 > run.total ? run.total : run.done + 1, run.total)}</span>
               ) : ended && run.state === 'done' ? (
                 <span className="text-muted-foreground">
-                  {run.folder ? t('{0} {0|file|files} written into {1}.', run.names.length, run.folder) : written ? savedWords([written]) : t('{0} {0|file|files} exported.', run.names.length)}
+                  {run.file && run.unread ? (written ? savedWords([written]) : t('{0} of {1} pictures are ready.', run.names.length, run.total)) : run.folder ? t('{0} {0|file|files} written into {1}.', run.names.length, run.folder) : written ? savedWords([written]) : t('{0} {0|file|files} exported.', run.names.length)}
                   {run.words_left_out > 0 && ' ' + t('{0} {0|picture|pictures} kept no settings: too long for a JPEG.', run.words_left_out)}
                   {!!run.unread && <span className="text-destructive"> {t('{0} {0|picture|pictures} could not be read and {0|was|were} left out.', run.unread)}</span>}
+                  {!!run.unread && !!run.missing?.length && (
+                    <span data-export-missing className="scroll-thin block max-h-16 overflow-y-auto text-foreground [overflow-wrap:anywhere]">
+                      {run.missing.join(', ')}{run.unread > run.missing.length && ` ${t('and {0} more', run.unread - run.missing.length)}`}
+                    </span>
+                  )}
                 </span>
               ) : ended && run.state === 'cancelled' ? (
                 <span className="text-muted-foreground">{run.folder ? t('Stopped: {0} written.', run.names.length) : t('Stopped: nothing was written.')}</span>
@@ -640,6 +672,10 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
             {ended && run.state === 'done' && written && (
               <Button variant="outline" className="h-9" onClick={() => showSaved(written)}>
                 {t('Show in folder')}</Button>
+            )}
+            {ended && run.state === 'done' && run.file && !!run.unread && !written && (
+              <Button variant="outline" className="h-9" onClick={() => saveFile(api.exportFileUrl(run.id), run.file_name)}>
+                {t('Save the other {0}', run.names.length)}</Button>
             )}
             {running ? (
               <Button variant="outline" className="h-9" onClick={() => void api.exportCancel(run.id).catch(() => undefined)}>

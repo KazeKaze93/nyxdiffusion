@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CircleStop, FileSearch, FolderClock, ImagePlus, Images, LayoutPanelTop, MessageSquareWarning, Moon, Puzzle, ScanFace, Scissors, Search, Settings, Settings2, Shapes, SlidersHorizontal, Sun, Wand2 } from 'lucide-react'
+import { CircleStop, Columns2, FileOutput, FileSearch, FolderClock, ImagePlus, Images, LayoutPanelTop, MessageSquareWarning, Moon, Puzzle, ScanFace, Scissors, Search, Settings, Settings2, Shapes, SlidersHorizontal, Spline, Sun, Wand2 } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 
 import { StationSign } from '@/components/AddonFolder'
+import { openExport } from '@/components/ExportDialog'
 import { FIX_TOOLS } from '@/components/FixPalette'
 import { STATIONS } from '@/components/Rail'
 import { active, jobLine } from '@/components/Shell'
@@ -12,7 +13,8 @@ import { Row } from '@/components/ui/row'
 import { folderRows } from '@/lib/addonStations'
 import { reportProblem } from '@/lib/desktop'
 import { foundOf } from '@/lib/found'
-import { shown, type StationId, type ToolId } from '@/lib/layout'
+import { arranged, shown, withPlace, type PlaceName, type StationId, type ToolId } from '@/lib/layout'
+import { newestOf } from '@/lib/saving'
 import { choosePictures, windowOpen } from '@/lib/openPictures'
 import { otherNames, type OtherName } from '@/lib/otherNames'
 import { openWatching } from '@/lib/watching'
@@ -35,6 +37,8 @@ interface Entry {
   also?: OtherName[]
   /** Why it cannot be done now, in words. */
   off?: string
+  /** The layout hides it: it is found only by its words, and a press shows it first. */
+  hidden?: boolean
   run: () => void
 }
 
@@ -67,21 +71,46 @@ function entriesNow(): Entry[] {
   const report = reportProblem()
   const light = currentBase() === 'light'
   const sections = new Map(sectionGroups().flatMap(([, list]) => list))
+  /** Something the layout hides, put back into it and then opened; said so before the press. */
+  const behind = (place: PlaceName, id: string, entry: Entry): Entry => ({
+    ...entry,
+    hidden: true,
+    note: `${t('Hidden in this layout: show and open')} · ${entry.note}`,
+    run: () => {
+      void state.setSetup(withPlace(setup, place, arranged(place, setup).map((part) => (part.id === id ? { ...part, hidden: false } : part))))
+      entry.run()
+    },
+  })
+  const hides = (place: PlaceName) => arranged(place, setup).filter((part) => part.hidden).map((part) => part.id)
+  const stationOf = (id: StationId | 'settings'): Entry => {
+    const { label, hint, icon: Icon } = STATIONS[id]
+    return { id: `station:${id}`, kind: 'station', label, note: hint, icon: <Icon />, off: id === 'fix' ? noPicture : undefined, run: () => goTo(id) }
+  }
+  const toolOf = (id: ToolId): Entry => {
+    const { label, hint, icon: Icon } = FIX_TOOLS[id]
+    return { id: `tool:${id}`, kind: 'tool', label, note: hint, icon: <Icon />, off: noPicture, run: () => (goTo('fix'), state.setFixTool(id)) }
+  }
+  /** A block of Generate, brought into sight there. */
+  const blockOf = (id: 'guides' | 'regions', entry: Omit<Entry, 'id' | 'kind' | 'run'>): Entry => {
+    const whole: Entry = { ...entry, id, kind: 'action', run: () => state.showBlock(id) }
+    return hides('compose').includes(id) ? behind('compose', id, whole) : whole
+  }
+  const openHires = () => (['video', 'audio', 'mesh'].includes(station) && goTo('compose'), state.setOpenPanel('finish', true))
   const entries: Entry[] = [
-    ...stations.map((id): Entry => {
-      const { label, hint, icon: Icon } = STATIONS[id]
-      return { id: `station:${id}`, kind: 'station', label, note: hint, icon: <Icon />, off: id === 'fix' ? noPicture : undefined, run: () => goTo(id) }
-    }),
+    ...stations.map(stationOf),
+    ...(hides('stations') as StationId[]).filter((id) => id !== 'merge' || options?.merge?.can).map((id) => behind('stations', id, stationOf(id))),
     ...[...rows.pinned, ...rows.other].map((row): Entry => ({ id: row.key, kind: 'station', label: row.label, note: t('From {0}', row.addonName), icon: <StationSign icon={row.icon} />, run: () => goTo(row.key) })),
-    ...(shown('fixTools', setup) as ToolId[]).map((id): Entry => {
-      const { label, hint, icon: Icon } = FIX_TOOLS[id]
-      return { id: `tool:${id}`, kind: 'tool', label, note: hint, icon: <Icon />, off: noPicture, run: () => (goTo('fix'), state.setFixTool(id)) }
-    }),
+    ...(shown('fixTools', setup) as ToolId[]).map(toolOf),
+    ...(hides('fixTools') as ToolId[]).map((id) => behind('fixTools', id, toolOf(id))),
     ...(options?.fixAddons ?? []).map((tool): Entry => ({ id: tool.tool, kind: 'tool', label: tool.label, note: t('From {0}', tool.addon), icon: <Puzzle />, off: noPicture, run: () => (goTo('fix'), state.setFixTool(tool.tool)) })),
     ...(running ? [{ id: 'stop', kind: 'action', label: t('Stop what is being made'), note: jobLine(running), icon: <CircleStop />, run: () => void state.cancel(running.id) } satisfies Entry] : []),
     { id: 'results', kind: 'action', label: t('Show the results'), note: STATIONS.compose.label, icon: <Images />, run: state.showResults },
     { id: 'form', kind: 'action', label: t('Generation settings'), note: t('Checkpoint, size, steps, CFG, sampler and the rest'), icon: <Settings2 />, run: () => (goTo('compose'), state.setOpenPanel('form', true)) },
-    { id: 'finish', kind: 'action', label: t('Hires fix settings'), note: t('Upscaler, scale, strength and ADetailer for the pictures of the tray'), icon: <Wand2 />, off: noPicture, run: () => (['video', 'audio', 'mesh'].includes(station) && goTo('compose'), state.setOpenPanel('finish', true)) },
+    { id: 'finish', kind: 'action', label: t('Hires fix settings'), note: t('Upscaler, scale, strength and ADetailer for the pictures of the tray'), icon: <Wand2 />, off: noPicture, run: openHires },
+    { id: 'details', kind: 'action', label: t('ADetailer in Hires fix'), note: t('Faces and hands are found by themselves and redrawn after enlarging'), icon: <ScanFace />, off: noPicture, run: openHires },
+    blockOf('guides', { label: t('ControlNet'), note: t('Pose, depth, outline and the rest the pictures follow'), icon: <Spline /> }),
+    blockOf('regions', { label: t('Regional Prompter'), note: t('The frame split into regions, each with its own prompt'), icon: <Columns2 /> }),
+    { id: 'export', kind: 'action', label: t('Export…'), note: t('The pictures of the tray: format, size, watermark, file names'), icon: <FileOutput />, off: noPicture, run: () => openExport(tray.map(newestOf)) },
     { id: 'read', kind: 'action', label: t('Read a picture file…'), note: t('Its prompt and settings, to take whole or line by line'), icon: <FileSearch />, run: () => choosePictures((files) => void state.readFiles(files)) },
     { id: 'open', kind: 'action', label: t('Open a picture…'), note: t('From the disk into the tray (Ctrl+O)'), icon: <ImagePlus />, run: () => choosePictures() },
     { id: 'references', kind: 'action', label: t('Reference images'), note: t('The same character, face or style as in a picture of yours'), icon: <ScanFace />, run: state.showReferences },
@@ -97,7 +126,8 @@ function entriesNow(): Entry[] {
     ...settingRows(setup).map(([section, label, hint, at]): Entry => ({
       id: `setting:${section}:${at || label}`,
       kind: 'setting',
-      label,
+      // The place of a part in the layout, not the part itself.
+      label: at.startsWith('[data-part') ? t('{0}: place in the layout', label) : label,
       note: [sections.get(section), hint].filter(Boolean).join(' · '),
       icon: <SlidersHorizontal />,
       run: () => state.showSettings(section, at),
@@ -152,7 +182,7 @@ function Finder({ close }: { close: () => void }) {
   const groups = useMemo((): [string, Entry[]][] => {
     if (!words.trim()) {
       const recent = last.map((id) => entries.find((entry) => entry.id === id)).filter((entry): entry is Entry => !!entry)
-      const rest = entries.filter((entry) => entry.kind !== 'setting' && !recent.includes(entry))
+      const rest = entries.filter((entry) => entry.kind !== 'setting' && !entry.hidden && !recent.includes(entry))
       return [[t('Used lately'), recent], ...KINDS.map((kind): [string, Entry[]] => [KIND_WORDS[kind], rest.filter((entry) => entry.kind === kind)])]
     }
     const found = foundOf(entries, words)
