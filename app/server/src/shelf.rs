@@ -158,6 +158,7 @@ impl Shelf {
     /// each file; nothing goes where another file has the name by now. What the user should know before is
     /// asked back (`ask`): that a model is loaded, or lies where other programs read it too; and apart
     /// from that, that the bin does not take one and it would go for good.
+    #[allow(clippy::too_many_arguments)]
     pub fn answer_delete(&self, index: &ModelIndex, facts: &Value, root: &Path, data: &Path, line: &Line, free: &LetGo, body: &Map<String, Value>) -> (u16, Value) {
         let kind = text(body, "kind");
         let folders = models::folders_of(facts, kind);

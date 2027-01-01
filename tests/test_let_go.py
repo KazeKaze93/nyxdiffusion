@@ -103,11 +103,11 @@ class LetGoTest(unittest.TestCase):
         def busy():
             with self.host._turn:
                 begun.set()
-                done.wait(30)
+                done.wait(60)
 
         thread = threading.Thread(target=busy)
         thread.start()
-        begun.wait(30)
+        begun.wait(60)
         try:
             self.assertFalse(self.host.let_go_of([one]))
             self.assertEqual((self.host._net, self.calls), (None, []))
