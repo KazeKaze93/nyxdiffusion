@@ -343,10 +343,10 @@
     flex-wrap: wrap;
     padding-bottom: 4px;
   }
-  .nx-batch-line header:has([data-batch-acts]) {
+  .nx-batch-line > div:has([data-batch-acts]) {
     flex-wrap: wrap;
   }
-  .nx-batch-line header:has([data-batch-acts]) h2 {
+  .nx-batch-line > div:has([data-batch-acts]) h2 {
     flex: 1 1 0;
   }
 }

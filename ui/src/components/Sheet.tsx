@@ -1413,8 +1413,8 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
       }}
       onBlur={() => setCursor('')}
     >
-      <div className="nx-batch-line">
-      <header className="flex min-h-7 items-center gap-x-3" title={prompt || undefined}>
+      <header className="nx-batch-line" title={prompt || undefined}>
+      <div className="flex min-h-7 items-center gap-x-3">
         <span className="shrink-0 text-sm font-semibold tabular-nums">{waiting && !first ? t('now') : time(sheet.created)}</span>
         <h2 className="min-w-0 max-w-[560px] shrink-[99] truncate text-sm">
           {what}
@@ -1449,8 +1449,8 @@ function SheetBlock({ sheet, waiting, oldest, room }: { sheet: SheetData; waitin
             <X className="size-4" aria-hidden />
           </button>
         )}
-      </header>
       </div>
+      </header>
       <div
         className="grid"
         data-fit={fit ? fit.columns : undefined}
