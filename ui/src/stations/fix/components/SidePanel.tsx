@@ -371,9 +371,7 @@ function RunSection() {
   const left = useLeftOut()
   const hand = useStore(mendsHand)
   const fit = useStore((s) => s.handFit)
-  const picture = usePage((state) => state.tray.find((entry) => entry.id === state.fixing))
-  const checkpoint = useAnatomyCheckpoint(picture)
-  const anima = usePage((state) => keepsHand(state.options, checkpoint || String(picture?.params.model ?? '')))
+  const anima = usePage((state) => keepsHand(state.options, drawsWith))
   // The mask's own settings say it already.
   const told = useStore((s) => s.tool === 'mask' && !!s.under && !s.marks.bones.length && !s.marks.models.length && !s.marks.donors.length)
 
