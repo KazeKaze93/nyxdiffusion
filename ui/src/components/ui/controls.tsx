@@ -508,6 +508,23 @@ export function Section({
   )
 }
 
+/** The name of a part of a panel that does not fold: the same as of one that does. Larger than the
+ * names of the settings under it; a part with one setting has that setting's `Field`, no name of its own. */
+export function SectionName({ className, children }: { className?: string; children: React.ReactNode }) {
+  return <h3 className={cn('text-sm font-semibold', className)}>{children}</h3>
+}
+
+/** A part of a tool's panel that does not fold: more room above it than between its settings.
+ * With no title, settings that belong to no named part, kept apart from the part above them. */
+export function PanelSection({ title, className, children, ...props }: Omit<React.ComponentProps<'section'>, 'title'> & { title?: string }) {
+  return (
+    <section data-part className={cn('flex flex-col gap-2 [&:not(:first-child)]:pt-2', className)} {...props}>
+      {title && <SectionName>{title}</SectionName>}
+      {children}
+    </section>
+  )
+}
+
 /** A label above a control, with the control's value at the right. */
 export function Field({
   label,

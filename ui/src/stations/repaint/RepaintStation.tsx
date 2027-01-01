@@ -10,7 +10,7 @@ import { Labeled } from '@/components/Sheet'
 import { KitOffer } from '@/components/KitInstall'
 import { DISABLED } from '@/components/Shell'
 import { Button, SMALL_OUTLINE } from '@/components/ui/button'
-import { SliderField, Switch, SwitchField, ToggleGroup } from '@/components/ui/controls'
+import { SectionName, SliderField, Switch, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
 import { placeIn, useFirstShown, useToolJob } from '@/lib/toolJob'
@@ -663,7 +663,7 @@ export function RepaintStation() {
         />
         <NoHands painted={mode === 'repaint' && (painted || !!mask)} />
         <section aria-label={t('Mask')} className="flex flex-col gap-2 border-t border-divider pt-2.5">
-          <h3 className="text-sm font-semibold">{t('Mask')}</h3>
+          <SectionName>{t('Mask')}</SectionName>
           {hand === 'click' ? (
             <p className="text-xs leading-snug text-muted-foreground">
               {t('Click the object, then click again to add more of it. Alt+click or right-click marks what to exclude.')}

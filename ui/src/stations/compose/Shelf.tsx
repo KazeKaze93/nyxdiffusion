@@ -8,7 +8,7 @@ import { FoldAll, FoldButton } from '@/components/ui/fold'
 import { NearTiles, useNear } from '@/components/ui/near'
 import { useFolds } from '@/lib/folds'
 import { Described } from '@/components/Described'
-import { Select, SliderField } from '@/components/ui/controls'
+import { SectionName, Select, SliderField } from '@/components/ui/controls'
 import { FamilyChoice, FamilyWhy, hasFamily } from '@/components/FamilyChoice'
 import { useLoraPlace } from '@/lib/loraPlace'
 import { MAKES, animaNote, embeddingWord, entryOfCheckpoint, fitOf, fitWords, makesOf, makesPictures, type Makes, otherBase, ownSettingsLine, recommendedOf, shortName, startWeight, triggersOf, weightText } from '@/lib/loras'
@@ -589,7 +589,7 @@ function Detail({
           </p>
           {recommended && (
             <section aria-label={t('Recommended settings')} className="flex flex-col gap-1.5">
-              <h3 className="text-xs font-semibold">{t('Recommended settings')}</h3>
+              <SectionName>{t('Recommended settings')}</SectionName>
               <p className="text-xs leading-snug text-muted-foreground">
                 {ownSettingsLine(recommended.values, options).line}
                 <span className="block">{recommended.whose === 'own' ? t('Kept by you for this checkpoint') : recommended.whose === 'family' ? t('Usual for its family') : t('The usual settings')}</span>

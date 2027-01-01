@@ -4,7 +4,7 @@ import { api } from '@/api'
 import { KitInstall } from '@/components/KitInstall'
 import { AddFilm, FilmsComing, FilmsSaving } from '@/components/AddFilm'
 import { Button } from '@/components/ui/button'
-import { Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
+import { SectionName, Select, SliderField, SwitchField, Textarea, ToggleGroup } from '@/components/ui/controls'
 import { FIELD } from '@/components/Sheet'
 import { saveFilm } from '@/lib/saveFilms'
 import { cn } from '@/lib/utils'
@@ -447,7 +447,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section aria-label={t('Sound')} className="flex flex-col gap-3 rounded-md border p-3">
-          <span className="text-xs font-medium">{t('Sound')}</span>
+          <SectionName>{t('Sound')}</SectionName>
           <SwitchField label={t("Keep original video sound")} checked={edit.sound} onChange={(sound) => setEdit((was) => ({ ...was, sound }))} />
           <Select label={t('Music')} value={edit.music?.id ?? NO_MUSIC} options={[NO_MUSIC, ...sounds.map((one) => one.id)]} renderOption={soundName}
             onValueChange={(id) => setEdit((was) => ({ ...was, music: id === NO_MUSIC ? null : { volume: 1, fade: 2, ...was.music, id } }))} />
@@ -464,7 +464,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
         </section>
 
         <section aria-label={t('Shape')} className="flex flex-col gap-3 rounded-md border p-3">
-          <span className="text-xs font-medium">{t('Shape')}</span>
+          <SectionName>{t('Shape')}</SectionName>
           <ToggleGroup value={edit.shape} onValueChange={(shape) => setEdit((was) => ({ ...was, shape }))}
             items={[{ value: 'film', label: t('As the first film') }, { value: '16:9', label: t('16:9 wide') },
               { value: '9:16', label: t('9:16 Shorts, Reels'), hint: t('Tall, for Shorts, Reels and stories') }, { value: '1:1', label: t('1:1 square') }]} />
@@ -476,7 +476,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
 
       <section aria-label={t('Titles')} className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
-          <span className="flex-1 text-xs font-medium">{t('Titles and subtitles')}</span>
+          <SectionName className="flex-1">{t('Titles and subtitles')}</SectionName>
           <Button size="sm" variant="outline" disabled={edit.clips.length === 0 || edit.titles.length >= MOST_TITLES}
             onClick={() => setEdit((was) => ({ ...was, titles: [...was.titles, { text: '', from: 0, to: tenths(Math.min(3, editLength(was.clips))), place: 'bottom', size: 'medium' }] }))}>
             <Plus />

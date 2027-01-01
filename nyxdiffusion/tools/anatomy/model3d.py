@@ -390,9 +390,10 @@ def skin_for(rgb, models, mask=None):
     return middle_color(np.concatenate(samples)) if samples else (220, 180, 160)
 
 
-def skin_of_hand(rgb, models, found, mask):
-    """The skin of the hand found under the models: the old hand is asked itself, in the middle of its place, as
-    the wrist of a model laid over it met the cuff or the leaves. skin_for where it has no tone of skin (a glove)."""
+def skin_of_hand(rgb, models, found, mask, bones=()):
+    """The skin of the hand found under the models or the bones: the old hand is asked itself, in the middle of its place, as
+    the wrist of a model laid over it met the cuff or the leaves. As without it where it has no tone of skin (a glove)."""
+    from .bones import hand_color
     from .common import middle_color
 
     if found.any():
@@ -402,7 +403,7 @@ def skin_of_hand(rgb, models, found, mask):
         toned = pixels[skin_toned(pixels)]
         if len(toned) > 0.1 * len(pixels):
             return middle_color(toned)
-    return skin_for(rgb, models, mask)
+    return hand_color(rgb, bones, mask) if bones else skin_for(rgb, models, mask)
 
 
 def old_hand(rgb, found, skin):

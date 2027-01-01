@@ -437,8 +437,8 @@ export function setHandRoom(handRoom: boolean) {
 /** Whether a painted hand alone is mended. Under a 3D hand or bones the fit was tried too: it changed nothing for the better. */
 export const mendsHand = (state: State) => alone(state) && state.under?.what === 'hand' && state.paint !== 'erase'
 
-/** A 3D hand over the place of a hand painted whole: with more of the picture shown, too, no second one comes at the cuff. */
-const overHand = (job: Job) => !!job.models?.length && job.mask.some((stroke) => stroke.found)
+/** A 3D hand or the bones of fingers over the place of a hand painted whole: with more of the picture shown, too, no second one comes at the cuff. */
+const overHand = (job: Job) => (!!job.models?.length || job.bones.some((bone) => bone.preset === 'finger')) && job.mask.some((stroke) => stroke.found)
 
 export function setHandFit(handFit: boolean) {
   set({ handFit })

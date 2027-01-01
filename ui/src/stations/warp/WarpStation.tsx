@@ -9,7 +9,7 @@ import { crisp } from '@/lib/fit'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { PlayerBar } from '@/components/Player'
-import { SliderField, Steps, ToggleGroup } from '@/components/ui/controls'
+import { Field, PanelSection, SliderField, Steps, ToggleGroup } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
@@ -489,13 +489,12 @@ function Warping({ picture }: { picture: Picture }) {
         )}
       </CanvasFrame>
       <ToolPanel className="gap-4 overflow-y-auto px-3.5 py-3">
-        <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Step')}</h3>
+        <Field label={t('Step')}>
           <Steps label={t('Step')} value={step} onValueChange={go}
             items={[{ value: 'part', label: t('Part'), hint: t('Paint or lasso the part that moves'), done: hasCut },
               { value: 'pins', label: t('Pins'), hint: t('Put pins on the part, and join them with bones'), done: warp.pins.length > 0 },
               { value: 'pose', label: t('Pose'), hint: t('Drag the pins: the part bends with them'), done: moved }]} />
-        </section>
+        </Field>
         {step === 'part' && (
           <section aria-label={t('Part')} className="flex flex-col gap-2">
             <ToggleGroup columns={3} value={paint} onValueChange={setPaint}
@@ -543,8 +542,7 @@ function Warping({ picture }: { picture: Picture }) {
               <p className="text-2xs leading-snug text-muted-foreground">
                 {t('The preview is small; Keep warps the full-size picture and saves it as a new version.')}</p>
             </section>
-            <section aria-label={t('Poses for video')} className="flex flex-col gap-2">
-              <h3 className="text-xs font-semibold">{t('Poses for video')}</h3>
+            <PanelSection aria-label={t('Poses for video')} title={t('Poses for video')}>
               <p className="text-2xs leading-snug text-muted-foreground">
                 {t('Keep two or more poses. The video moves through them and back, slowing smoothly at each, and loops.')}</p>
               <div className="flex flex-wrap gap-1.5">
@@ -579,7 +577,7 @@ function Warping({ picture }: { picture: Picture }) {
                   </div>
                 </>
               )}
-            </section>
+            </PanelSection>
           </>
         )}
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}

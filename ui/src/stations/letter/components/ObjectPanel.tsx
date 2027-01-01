@@ -6,7 +6,7 @@ import { bubbleLine, chosenKey, useStore, worded } from '../store'
 import type { Region } from '../types'
 import { word } from '../words'
 import { ListDetail } from '@/components/Hint'
-import { NumberField } from '@/components/ui/controls'
+import { NumberField, SectionName } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { FillSelect, KindSelect, LookRow, ShapeGrid, useWords } from './choices'
 import { Button, ColorField, Icon, IconButton, Select, Slider, Toggle } from './controls'
@@ -57,7 +57,7 @@ function Head({ id, text = true, order }: { id: string; text?: boolean; order?: 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2 border-t border-cl-border pt-2">
-      <h3 className="text-xs font-semibold text-cl-text">{title}</h3>
+      <SectionName className="text-cl-text">{title}</SectionName>
       {children}
     </div>
   )

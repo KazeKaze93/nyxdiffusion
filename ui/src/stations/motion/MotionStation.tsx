@@ -10,7 +10,7 @@ import { crisp } from '@/lib/fit'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { PlayerBar } from '@/components/Player'
-import { SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
+import { Field, PanelSection, SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
@@ -392,14 +392,12 @@ function Filming({ picture }: { picture: Picture }) {
         )}
       </CanvasFrame>
       <ToolPanel className="gap-4 overflow-y-auto px-3.5 py-3">
-        <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Move')}</h3>
-          <ToggleGroup value={motion.move} onValueChange={(move) => setMotion({ move })} items={MOVES} columns={3} />
+        <Field label={t('Move')}>
+          <ToggleGroup label={t('Move')} value={motion.move} onValueChange={(move) => setMotion({ move })} items={MOVES} columns={3} />
           <p className="text-2xs leading-snug text-muted-foreground">{MOVES.find((one) => one.value === motion.move)?.hint}</p>
-        </section>
+        </Field>
         {drawing && (
-          <section aria-label={t('Paint')} className="flex flex-col gap-2">
-            <h3 className="text-xs font-semibold">{t('Paint')}</h3>
+          <PanelSection aria-label={t('Paint')} title={t('Paint')}>
             {brushes.length > 1 && (
               <ToggleGroup value={how} onValueChange={(chosen) => setBrush({ how: chosen })} items={brushes} columns={3} />
             )}
@@ -428,51 +426,49 @@ function Filming({ picture }: { picture: Picture }) {
               <p className="text-2xs leading-snug text-muted-foreground">
                 {t('Paint over both eyes, a little past the lids.')}</p>
             )}
-          </section>
+          </PanelSection>
         )}
-        <SliderField label={t('Strength')} value={motion.strength} min={0} max={100} step={1} onChange={(strength) => setMotion({ strength })} />
-        {byDepth && (
-          <SliderField label={t('Stays still')} hint={t('Which depth does not move: 0 is the far background, 100 the nearest part.')}
-            value={motion.focus} min={0} max={100} step={1} onChange={(focus) => setMotion({ focus })} />
-        )}
-        <SliderField label={t('Length')} value={motion.seconds} min={2} max={12} step={1} format={(value) => t('{0} s', String(value))}
-          onChange={(seconds) => setMotion({ seconds })} />
-        <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Frames a second')}</h3>
-          <ToggleGroup columns={2} value={String(motion.fps) as '24' | '30'} onValueChange={(fps) => setMotion({ fps: fps === '30' ? 30 : 24 })}
-            items={[{ value: '24', label: '24' }, { value: '30', label: '30' }]} />
-        </section>
-        <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Video size')}</h3>
-          <ToggleGroup columns={3} value={String(motion.size) as '720' | '1080' | '0'} onValueChange={(value) => setMotion({ size: value === '0' ? 0 : value === '720' ? 720 : 1080 })}
-            items={[{ value: '720', label: '720' }, { value: '1080', label: '1080' }, { value: '0', label: t('Full'), hint: t('The picture\'s own size, up to 1920 on the long side') }]} />
-          {size && (
-            <dl data-video-facts className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs tabular-nums">
-              <dt className="text-muted-foreground">{t('Source')}</dt>
-              <dd>{t('{0} × {1}', own.width, own.height)}</dd>
-              <dt className="text-muted-foreground">{t('Video')}</dt>
-              <dd>{t('{0} × {1} · {2} fps · {3} s', size.width, size.height, motion.fps, motion.seconds)}</dd>
-            </dl>
+        <PanelSection className="gap-4">
+          <SliderField label={t('Strength')} value={motion.strength} min={0} max={100} step={1} onChange={(strength) => setMotion({ strength })} />
+          {byDepth && (
+            <SliderField label={t('Stays still')} hint={t('Which depth does not move: 0 is the far background, 100 the nearest part.')}
+              value={motion.focus} min={0} max={100} step={1} onChange={(focus) => setMotion({ focus })} />
           )}
-        </section>
-        <section aria-label={t('Particles')} className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Particles')}</h3>
-          <ToggleGroup value={motion.overlay} onValueChange={(overlay) => setMotion({ overlay })} items={OVERLAYS} columns={3} />
-        </section>
-        {motion.overlay !== 'none' && (
-          <>
-            <SliderField label={t('How many')} value={motion.amount} min={0} max={100} step={1} onChange={(amount) => setMotion({ amount })} />
-            {byDepth && (
-              <section className="flex flex-col gap-2">
-                <ToggleGroup columns={2} value={motion.place} onValueChange={(place) => setMotion({ place })}
-                  items={[{ value: 'front', label: t('In front'), hint: t('Over the whole picture') },
-                    { value: 'behind', label: t('Behind'), hint: t('Hidden by what is nearer than the depth that stays still') }]} />
-              </section>
+          <SliderField label={t('Length')} value={motion.seconds} min={2} max={12} step={1} format={(value) => t('{0} s', String(value))}
+            onChange={(seconds) => setMotion({ seconds })} />
+          <Field label={t('Frames a second')}>
+            <ToggleGroup label={t('Frames a second')} columns={2} value={String(motion.fps) as '24' | '30'} onValueChange={(fps) => setMotion({ fps: fps === '30' ? 30 : 24 })}
+              items={[{ value: '24', label: '24' }, { value: '30', label: '30' }]} />
+          </Field>
+          <Field label={t('Video size')}>
+            <ToggleGroup label={t('Video size')} columns={3} value={String(motion.size) as '720' | '1080' | '0'} onValueChange={(value) => setMotion({ size: value === '0' ? 0 : value === '720' ? 720 : 1080 })}
+              items={[{ value: '720', label: '720' }, { value: '1080', label: '1080' }, { value: '0', label: t('Full'), hint: t('The picture\'s own size, up to 1920 on the long side') }]} />
+            {size && (
+              <dl data-video-facts className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs tabular-nums">
+                <dt className="text-muted-foreground">{t('Source')}</dt>
+                <dd>{t('{0} × {1}', own.width, own.height)}</dd>
+                <dt className="text-muted-foreground">{t('Video')}</dt>
+                <dd>{t('{0} × {1} · {2} fps · {3} s', size.width, size.height, motion.fps, motion.seconds)}</dd>
+              </dl>
             )}
-          </>
-        )}
-        <section aria-label={t('Light and water')} className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Light and water')}</h3>
+          </Field>
+        </PanelSection>
+        <PanelSection aria-label={t('Particles')} title={t('Particles')}>
+          <ToggleGroup value={motion.overlay} onValueChange={(overlay) => setMotion({ overlay })} items={OVERLAYS} columns={3} />
+          {motion.overlay !== 'none' && (
+            <>
+              <SliderField label={t('How many')} value={motion.amount} min={0} max={100} step={1} onChange={(amount) => setMotion({ amount })} />
+              {byDepth && (
+                <section className="flex flex-col gap-2">
+                  <ToggleGroup columns={2} value={motion.place} onValueChange={(place) => setMotion({ place })}
+                    items={[{ value: 'front', label: t('In front'), hint: t('Over the whole picture') },
+                      { value: 'behind', label: t('Behind'), hint: t('Hidden by what is nearer than the depth that stays still') }]} />
+                </section>
+              )}
+            </>
+          )}
+        </PanelSection>
+        <PanelSection aria-label={t('Light and water')} title={t('Light and water')}>
           <ToggleGroup value={motion.light} onValueChange={(light) => setMotion({ light })} items={LIGHTS} columns={3} />
           {lights && (
             <>
@@ -480,9 +476,8 @@ function Filming({ picture }: { picture: Picture }) {
               <SliderField label={t('Strength of the light')} value={motion.glow} min={0} max={100} step={1} onChange={(glow) => setMotion({ glow })} />
             </>
           )}
-        </section>
-        <section aria-label={t('A part that moves')} className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('A part that moves')}</h3>
+        </PanelSection>
+        <PanelSection aria-label={t('A part that moves')} title={t('A part that moves')}>
           <ToggleGroup value={motion.part} onValueChange={(part) => setMotion({ part })} items={PARTS} columns={3} />
           {moving && (
             <>
@@ -490,7 +485,7 @@ function Filming({ picture }: { picture: Picture }) {
               <SliderField label={t('How much it moves')} value={motion.swing} min={0} max={100} step={1} onChange={(swing) => setMotion({ swing })} />
             </>
           )}
-        </section>
+        </PanelSection>
         <EyesSection of={source} motion={motion} setMotion={setMotion} made={made} eyeless={eyeless} spot={eyeSpot} size={{ width, height }}
           box={eyeBox(used.filter((one) => one.how === 'eyes'), width, height)}
           keep={async (variant, which) => {
@@ -578,8 +573,7 @@ function EyesSection({ of, motion, setMotion, made, eyeless, spot, keep, box, si
     }
   }
   return (
-    <section aria-label={t('Eyes')} className="flex flex-col gap-2">
-      <h3 className="text-xs font-semibold">{t('Eyes')}</h3>
+    <PanelSection aria-label={t('Eyes')} title={t('Eyes')}>
       <SwitchField label={t('Blink')} checked={motion.blink} onChange={(blink) => setMotion({ blink })} />
       <SwitchField label={t('Look aside')} checked={motion.glance} onChange={(glance) => setMotion({ glance })} />
       {wanted.length > 0 && (
@@ -613,7 +607,7 @@ function EyesSection({ of, motion, setMotion, made, eyeless, spot, keep, box, si
           )}
         </div>
       ))}
-    </section>
+    </PanelSection>
   )
 }
 
