@@ -44,11 +44,14 @@ A file of any other kind, or a link, and the whole archive is refused.
 
 ## Tools with code
 
-These run Python in the engine, with the rights of the app. The manifest must say
+These run Python in the engine, with the rights of the user: such code can read and change the
+user's files, the saved keys among them, and use the network. Nothing holds it back, so the user is
+told this before it runs. The manifest must say
 `"permissions": ["code"]`, and the user is asked to trust the add-on; when its code changes, they are asked again.
 
-The app gives the engine neither the Hugging Face token nor the Civitai key, and `HF_TOKEN` and
-`CIVITAI_API_KEY` are taken out of its environment: code that needs a key asks for its own.
+The app does not hand its keys to the engine, and `HF_TOKEN` and `CIVITAI_API_KEY` are taken out of
+its environment. That keeps a key from being used by mistake and is no protection from code that
+looks for it. An add-on that needs a key asks the user for one of its own and says so in its readme.
 
 **A step of Adjust**: `adjust/posterise.json` and the `.py` it names.
 

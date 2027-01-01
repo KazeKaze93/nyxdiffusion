@@ -98,8 +98,8 @@ INCOMING = ".incoming"
 STATE = "addons.json"
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 REPARSE = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT: a junction or a link on Windows
-TRUST = ("“%s” runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your "
-         "files. Switch it on only if you trust whoever made it.")
+TRUST = ("“%s” runs its own code in the engine, with the same rights as you: it can read and change your files, read "
+         "the saved keys of Civitai and Hugging Face, and use the network. Switch it on only if you trust whoever made it.")
 
 
 class Refused(ValueError):

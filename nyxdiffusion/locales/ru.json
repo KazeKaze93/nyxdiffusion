@@ -1520,7 +1520,6 @@
   "It could not be saved.": "Не удалось сохранить.",
   "It has a file outside its own folder ({0}).": "В нём есть файл вне его собственной папки ({0}).",
   "It is too big: at most {0} files and 2 GB.": "Оно слишком большое: не больше {0} {0|файла|файлов|файлов} и 2 ГБ.",
-  "It runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Go on only if you trust whoever made it.": "Оно запускает свой код в движке с теми же правами, что и NyxDiffusion: может читать и менять ваши файлы. Продолжайте, только если доверяете автору.",
   "it was made from this": "она сделана из этой",
   "It was made with": "Использованы стили:",
   "It works.": "Работает.",
@@ -7460,6 +7459,9 @@
   "Leave out: {0}": "Убрать: {0}",
   "Tags about the whole picture often make the model draw a small person instead of the hand.": "Из-за тегов про всю картинку модель часто рисует вместо кисти маленького человека.",
   "Anima models usually redraw a hand with the same fingers. To correct them, lay a 3D hand over it in Anatomy.": "Модели Anima обычно перерисовывают кисть с теми же пальцами. Чтобы исправить их, наложите 3D-кисть в «Анатомии».",
-  "It cannot reach your files or the rest of the app. This browser may still let it reach the network: open it only if you trust whoever made it.": "Доступа к вашим файлам и остальному приложению у неё нет. Но этот браузер может пустить её в сеть: открывайте, только если доверяете автору."
+  "It cannot reach your files or the rest of the app. This browser may still let it reach the network: open it only if you trust whoever made it.": "Доступа к вашим файлам и остальному приложению у неё нет. Но этот браузер может пустить её в сеть: открывайте, только если доверяете автору.",
+  "It runs its own code in the engine, with the same rights as you: it can read and change your files, read the saved keys of Civitai and Hugging Face, and use the network. Go on only if you trust whoever made it.": "Оно запускает свой код в движке с вашими правами: может читать и менять ваши файлы, прочитать сохранённые ключи Civitai и Hugging Face и выходить в сеть. Продолжайте, только если доверяете автору.",
+  "It brings pages of its own, shown in a closed frame: they get only what each one’s menu lists, such as the pictures you picked and their prompts. Go on only if you trust whoever made it.": "Оно приносит свои страницы, они открываются в закрытой рамке: им доступно только то, что перечислено в меню каждой, например выбранные вами картинки и их промпты. Продолжайте, только если доверяете автору.",
+  "Brings pages of its own": "Приносит свои страницы"
  }
 }

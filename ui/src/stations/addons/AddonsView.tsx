@@ -13,8 +13,11 @@ import { cn } from '@/lib/utils'
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const asksTrust = (error: unknown) => error instanceof Answered && error.body.trust === true
-const CODE_WORDS =
-  t('It runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Go on only if you trust whoever made it.')
+/** What is asked before the code of an add-on runs. A station's page is held in its frame; any other code is not. */
+const codeWords = ({ sampling, adjust, fix, stations }: Addon['contents']) =>
+  stations && !sampling && !adjust && !fix
+    ? t('It brings pages of its own, shown in a closed frame: they get only what each one’s menu lists, such as the pictures you picked and their prompts. Go on only if you trust whoever made it.')
+    : t('It runs its own code in the engine, with the same rights as you: it can read and change your files, read the saved keys of Civitai and Hugging Face, and use the network. Go on only if you trust whoever made it.')
 /** Where making one is described. */
 const GUIDE = 'https://github.com/KazeKaze93/nyxdiffusion/blob/main/docs/ADDONS.md'
 /** Options came or went with an add-on: the sampling panel reads them anew. */
@@ -97,7 +100,7 @@ function AddonRow({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[
         {addon.code && (
           <p className="flex min-w-0 items-center gap-1.5 text-warning">
             <Code className="size-3.5 shrink-0" aria-hidden />
-            {t('Runs its own code in the engine')}</p>
+            {addon.contents.stations && !addon.contents.sampling && !addon.contents.adjust && !addon.contents.fix ? t('Brings pages of its own') : t('Runs its own code in the engine')}</p>
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1">
@@ -138,7 +141,7 @@ function AddonRow({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[
         {addon.failed && <p className="text-xs leading-snug text-destructive">{addon.failed}</p>}
         {asking && (
           <div role="note" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-warning/60 bg-background p-2.5 text-xs leading-snug">
-            <p className="min-w-0 flex-1 basis-80">{CODE_WORDS}</p>
+            <p className="min-w-0 flex-1 basis-80">{codeWords(addon.contents)}</p>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" disabled={busy} onClick={() => void act(async () => (await api.switchAddon(addon.id, true, true)).addons)}>
                 {t('Trust and switch on')}</Button>
@@ -301,7 +304,7 @@ export function AddonsView() {
             {waiting.addon.code && (
               <p role="note" className="flex items-start gap-2 rounded-md border border-warning/60 p-2.5 text-xs leading-snug">
                 <Code className="mt-px size-4 shrink-0 text-warning" aria-hidden />
-                {CODE_WORDS}
+                {codeWords(waiting.addon.contents)}
               </p>
             )}
             </div>

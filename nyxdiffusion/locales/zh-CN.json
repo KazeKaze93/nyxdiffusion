@@ -1520,7 +1520,6 @@
   "It could not be saved.": "无法保存。",
   "It has a file outside its own folder ({0}).": "它有文件位于自身文件夹之外（{0}）。",
   "It is too big: at most {0} files and 2 GB.": "它太大了：最多 {0} 个文件、2 GB。",
-  "It runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Go on only if you trust whoever made it.": "它会在引擎中运行自己的代码，权限与 NyxDiffusion 相同：可以读取和修改你的文件。只有在信任其作者时才继续。",
   "it was made from this": "由这张生成",
   "It was made with": "生成所用",
   "It works.": "有效。",
@@ -7460,6 +7459,9 @@
   "Leave out: {0}": "去掉：{0}",
   "Tags about the whole picture often make the model draw a small person instead of the hand.": "描述整幅画面的标签，常会让模型在手的位置画出一个小人。",
   "Anima models usually redraw a hand with the same fingers. To correct them, lay a 3D hand over it in Anatomy.": "Anima 模型重绘手时，通常会保留原来的手指。要修正手指，请在“人体结构”中叠加一只 3D 手。",
-  "It cannot reach your files or the rest of the app. This browser may still let it reach the network: open it only if you trust whoever made it.": "它无法访问你的文件或应用的其他部分。但这个浏览器仍可能让它访问网络：只有在信任其作者时才打开。"
+  "It cannot reach your files or the rest of the app. This browser may still let it reach the network: open it only if you trust whoever made it.": "它无法访问你的文件或应用的其他部分。但这个浏览器仍可能让它访问网络：只有在信任其作者时才打开。",
+  "It runs its own code in the engine, with the same rights as you: it can read and change your files, read the saved keys of Civitai and Hugging Face, and use the network. Go on only if you trust whoever made it.": "它会在引擎中以你的权限运行自己的代码：可以读取和修改你的文件，读取已保存的 Civitai 和 Hugging Face 密钥，并访问网络。只有在信任其作者时才继续。",
+  "It brings pages of its own, shown in a closed frame: they get only what each one’s menu lists, such as the pictures you picked and their prompts. Go on only if you trust whoever made it.": "它带有自己的页面，在封闭的框架中显示：页面只能得到各自菜单中列出的内容，例如你选中的图片及其提示词。只有在信任其作者时才继续。",
+  "Brings pages of its own": "带有自己的页面"
  }
 }

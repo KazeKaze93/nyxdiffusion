@@ -125,3 +125,26 @@ test('[ADDON-001] the list is rows with columns, one under another in a small wi
   expect((await holds('Film colours', '12 LUTs')).x).toBeCloseTo((await holds('Film colours', 'Contrast grows')).x, 0)
   expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
 })
+
+test('[ADDON-016] before code is trusted it is said that it can read the saved keys; a station alone is not said to run in the engine', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Add-ons')
+  const check = page.getByRole('region', { name: 'Check before installing' })
+  const manifest = (id: string) => JSON.stringify({ id, name: 'Kit', version: '1.0', api: 1, permissions: ['code'] })
+  await pick(page, 'step.zip', {
+    'nyxdiffusion-addon.json': manifest('step-kit'),
+    'adjust/plain.json': JSON.stringify({ name: 'plain', code: 'plain.py' }),
+    'adjust/plain.py': 'def apply(image, settings, ctx):\n    return image\n',
+  })
+  await expect(check.getByRole('note')).toContainText('it can read and change your files, read the saved keys of Civitai and Hugging Face, and use the network')
+  await check.getByRole('button', { name: 'Cancel' }).click()
+  await pick(page, 'station.zip', {
+    'nyxdiffusion-addon.json': manifest('station-kit'),
+    'stations/board.json': JSON.stringify({ name: 'board' }),
+    'stations/board/index.html': '<!doctype html>',
+  })
+  await expect(check.getByRole('note')).toContainText('shown in a closed frame')
+  await expect(check.getByRole('note')).not.toContainText('engine')
+  await check.getByRole('button', { name: 'Cancel' }).click()
+  await expect(check).toHaveCount(0)
+})

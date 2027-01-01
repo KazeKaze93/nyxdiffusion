@@ -51,7 +51,7 @@ const MAX_FILES: usize = 5000;
 /// A description of sampling/, adjust/, fix/ or stations/, a file of looks/.
 pub const MAX_JSON: u64 = 1024 * 1024;
 const INCOMING: &str = ".incoming";
-const TRUST: &str = "runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Switch it on only if you trust whoever made it.";
+const TRUST: &str = "runs its own code in the engine, with the same rights as you: it can read and change your files, read the saved keys of Civitai and Hugging Face, and use the network. Switch it on only if you trust whoever made it.";
 const PICTURES: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
 const TEMPLATE_FILE: u64 = 64 * 1024;
 const TEMPLATE_SIDE: u32 = 4096;
