@@ -372,6 +372,13 @@ class RepairCheckpointTest(unittest.TestCase):
                     image = run(image)
                 with self.subTest(name):
                     self.assertTrue(np.array_equal(np.asarray(image), first))
+        # The VAE of Qwen Image and Anima is half a level too bright by itself: cut, it comes out even.
+        wan = type("WanVAE", (), {"__module__": "comfy.ldm.wan.vae"})()
+        bright = types.SimpleNamespace(first_stage_model=wan, decode=lambda image: model(image) + 0.5 / 255.0)
+        image = Image.fromarray(first)
+        for _ in range(8):
+            image = comfy.ComfyHost._picture(bright, image)
+        self.assertTrue(np.array_equal(np.asarray(image), first))
         area = np.zeros((64, 64), bool)
         area[20:44, 20:44] = True
         made = first

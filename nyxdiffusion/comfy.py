@@ -5939,7 +5939,11 @@ class ComfyHost(Host):
         decoded = vae.decode(samples)
         if decoded.dim() == 5:  # some VAEs give a batch of frames
             decoded = decoded.reshape(-1, *decoded.shape[-3:])
-        pixels = (decoded[0, :, :, :3].detach().float().cpu().numpy() * 255.0).round().clip(0, 255).astype(np.uint8)
+        levels = decoded[0, :, :, :3].detach().float().cpu().numpy() * 255.0
+        # The VAE of Qwen Image and Anima (Wan's first) itself gives half a level too bright, measured in
+        # full precision too: cut, a picture keeps its light over many passes; rounded, it would gain it each time.
+        bright = type(getattr(vae, "first_stage_model", None)).__module__ == "comfy.ldm.wan.vae"
+        pixels = (levels if bright else levels.round()).clip(0, 255).astype(np.uint8)
         return Image.fromarray(pixels)
 
     @staticmethod
