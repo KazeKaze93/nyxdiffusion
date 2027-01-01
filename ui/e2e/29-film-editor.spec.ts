@@ -329,6 +329,28 @@ test('[VIDEO-041] a long line of clips scrolls in its own place: the editor stay
   }
 })
 
+test('[VIDEO-204] the editor says what the video will be: the size and the rate of the best clip, in the shape asked', async ({ page, request }) => {
+  const [film] = await filmIds(request)
+  const clip = { id: film, from: 0, to: 0.2, speed: 0.25, fade: 0 }
+  const { width, height, fps } = await (await request.post('/nyxdiffusion/video/edit/size', { data: { edit: { clips: [clip] } } })).json()
+  await page.addInitScript((edit) => localStorage.setItem('nyxdiffusion.video.edit', edit), JSON.stringify({ clips: [clip], music: null, sound: true, shape: 'film', fit: 'crop', titles: [] }))
+  await open(page)
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  const shape = page.getByRole('main', { name: 'Video editor' }).getByRole('region', { name: 'Shape' })
+  await expect(shape).toContainText(`The video will be ${width} × ${height}, ${fps} fps`)
+  await shape.getByRole('radio', { name: '1:1 square' }).click()
+  await expect(shape).toContainText(/The video will be (\d+) × \1, /)
+  // The film made is what was said.
+  const said = (await shape.innerText()).match(/(\d+) × (\d+), ([\d.]+) fps/)!.slice(1).map(Number)
+  const { film: made } = await (await request.post('/nyxdiffusion/video/edit', { data: { edit: { clips: [clip], shape: '1:1' } } })).json()
+  expect([made.width, made.height, made.video.fps]).toEqual(said)
+  await page.setViewportSize({ width: 960, height: 520 })
+  const line = shape.getByText(/The video will be/)
+  await line.scrollIntoViewIfNeeded()
+  expect(await line.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true)
+})
+
 /** A mono WAV of 16 bits at 8 kHz: clicks `bpm` a minute, or an even hum for 0. */
 function wav(bpm: number, seconds: number) {
   const rate = 8000

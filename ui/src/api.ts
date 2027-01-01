@@ -817,6 +817,8 @@ export const api = {
     if (!response.ok) return unwrap<string>(response) // throws with the server's reason
     return URL.createObjectURL(await response.blob())
   },
+  /** The size and the frames a second the edit's film will have. */
+  editSize: (edit: FilmEdit) => post<{ width: number; height: number; fps: number }>('/video/edit/size', { edit }),
   /** The edit's music over the time of its film: how loud it is and what its effect does, in equal steps. */
   editMusic: (edit: FilmEdit) => post<MusicSeen>('/video/edit/music', { edit }),
   /** The film written as a GIF or a WebM, to be fetched at `madeFilmUrl`; `take`: a token, as with `addFilm`. */

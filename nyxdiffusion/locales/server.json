@@ -1245,6 +1245,7 @@
  "The size and the seed are whole numbers.",
  "The size is 1 to 50 % of the short side.",
  "The slices could not be written.",
+ "The sound of the loop could not be written.",
  "The source video for motion is no longer in the library.",
  "The space between pages is from 0 to 1000 pixels.",
  "The speech engine did not answer for {0} minutes and was ended.",

@@ -250,11 +250,8 @@ impl Seen {
 
 /// A rate as ffmpeg is told it: 29.97 is 30000/1001.
 fn told_rate(fps: f64) -> String {
-    let near = (fps * 1.001).round();
-    if (near / 1.001 - fps).abs() < 0.01 && (fps - fps.round()).abs() > 0.001 {
-        return format!("{}/1001", near as u64 * 1000);
-    }
-    cutting::trimmed(fps)
+    let told = film::Rate::of(fps).told();
+    if told.ends_with("/1001") { told } else { cutting::trimmed(fps) }
 }
 
 /// ffmpeg's arguments that write the film at `given` to `out`, its first `most` seconds when given.

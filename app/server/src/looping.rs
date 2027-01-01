@@ -7,8 +7,14 @@
 //! but the film's frame k - 1, and the first is frame k: the loop has no seam. Only the head's
 //! k frames are held while the film streams through.
 
+use std::path::Path;
+use std::process::{Command, Stdio};
+
 use serde_json::{json, Value};
 
+use crate::cutting;
+
+use crate::film::{self, Rate};
 use crate::pictures::Pixels;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,9 +84,9 @@ fn apart(a: &[u8], b: &[u8]) -> f32 {
 /// The cut of a blended loop of the film whose small frames are `small`, at `fps`. The loop
 /// keeps at least half the film; with `trim`, its end is the one whose tail looks most like
 /// the head it is blended into (a longer loop wins a near tie), else the film's own end.
-pub fn cut(small: &[Vec<u8>], fps: u32, settings: &Settings) -> Result<Cut, String> {
+pub fn cut(small: &[Vec<u8>], fps: impl Into<Rate>, settings: &Settings) -> Result<Cut, String> {
     let count = small.len();
-    let blend = ((settings.blend * fps as f32).round() as usize).max(1);
+    let blend = ((f64::from(settings.blend) * fps.into().value()).round() as usize).max(1);
     let shortest = (2 * blend).max(count.div_ceil(2));
     if count < blend + shortest {
         return Err(TOO_SHORT.into());
@@ -120,6 +126,34 @@ pub fn blended(film: impl Iterator<Item = Pixels>, cut: Cut) -> impl Iterator<It
             Some(mix(&frame, &head[j], x * x * (3.0 - 2.0 * x)))
         }
     })
+}
+
+/// The sound of `film` put under the blended loop at `pictures`, cut and blended as its frames were.
+pub fn sounded(ffmpeg: &Path, film: &Path, cut: Cut, fps: Rate, pictures: &Path) -> Result<(), String> {
+    let at = |frames: usize| cutting::trimmed(frames as f64 / fps.value());
+    let (head, end) = (at(cut.blend), at(cut.length + cut.blend));
+    let graph = format!(
+        "[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration={end},asplit[a][b];\
+         [a]atrim=start={head},asetpts=PTS-STARTPTS[body];[b]atrim=duration={head}[head];[body][head]acrossfade=d={head}[aout]"
+    );
+    let out = pictures.with_extension("sound.mp4");
+    let done = film::finished(
+        film::quiet(&mut Command::new(ffmpeg))
+            .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
+            .arg(pictures)
+            .args(film::FROM_LIBRARY)
+            .arg("-i")
+            .arg(film)
+            .args(["-filter_complex", &graph, "-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-f", "mp4"])
+            .arg(&out)
+            .stdin(Stdio::null()),
+    );
+    let whole = done.is_ok_and(|done| done.status.success()) && std::fs::rename(&out, pictures).is_ok();
+    if !whole {
+        let _ = std::fs::remove_file(&out);
+        return Err("The sound of the loop could not be written.".into());
+    }
+    Ok(())
 }
 
 /// The frames of a loop played forward and back: the film, then the film reversed without its
@@ -191,14 +225,14 @@ mod tests {
         let values: Vec<u8> = (0..20).map(|i| [10, 20, 30, 40, 50, 60, 70, 80, 70, 60, 50, 40, 30, 20, 10, 20, 30, 40, 90, 99][i]).collect();
         let settings = Settings { how: How::Blend, blend: 0.1, trim: true };
         // fps 20 and 0.1 s: a blend of 2 frames.
-        assert_eq!(cut(&small(&values), 20, &settings).unwrap(), Cut { length: 14, blend: 2 });
+        assert_eq!(cut(&small(&values), 20u32, &settings).unwrap(), Cut { length: 14, blend: 2 });
         // Without trim the film's own end.
-        assert_eq!(cut(&small(&values), 20, &Settings { trim: false, ..settings }).unwrap(), Cut { length: 18, blend: 2 });
+        assert_eq!(cut(&small(&values), 20u32, &Settings { trim: false, ..settings }).unwrap(), Cut { length: 18, blend: 2 });
         // A still film: every end is as good, and the longest wins.
         assert_eq!(cut(&small(&[50; 30]), 10, &Settings { blend: 0.5, ..settings }).unwrap(), Cut { length: 25, blend: 5 });
         // At least half the film is kept, even when an earlier end matches better.
         let early: Vec<u8> = (0..20).map(|i| if i == 4 || i == 5 { 0 } else { 10 * i as u8 }).collect();
-        assert!(cut(&small(&early), 20, &settings).unwrap().length >= 10);
+        assert!(cut(&small(&early), 20u32, &settings).unwrap().length >= 10);
     }
 
     #[test]
@@ -212,17 +246,17 @@ mod tests {
         values[18] = 2;
         values[19] = 2;
         let settings = Settings { how: How::Blend, blend: 0.1, trim: true };
-        assert_eq!(cut(&small(&values), 20, &settings).unwrap().length, 18);
+        assert_eq!(cut(&small(&values), 20u32, &settings).unwrap().length, 18);
         // A little better at 12 (2 %; the shorter pays 4 %, the longer 1 %): still the longer.
         values[12] = 98;
         values[13] = 98;
         values[18] = 100;
         values[19] = 100;
-        assert_eq!(cut(&small(&values), 20, &settings).unwrap().length, 18);
+        assert_eq!(cut(&small(&values), 20u32, &settings).unwrap().length, 18);
         // Clearly better at 12: the shorter wins.
         values[18] = 150;
         values[19] = 150;
-        assert_eq!(cut(&small(&values), 20, &settings).unwrap().length, 12);
+        assert_eq!(cut(&small(&values), 20u32, &settings).unwrap().length, 12);
     }
 
     #[test]
@@ -231,7 +265,7 @@ mod tests {
         // fps 10: a blend of 5 needs 5 + 10 frames.
         assert_eq!(cut(&small(&[1; 14]), 10, &settings).unwrap_err(), TOO_SHORT);
         assert!(cut(&small(&[1; 15]), 10, &settings).is_ok());
-        assert_eq!(cut(&small(&[]), 10, &settings).unwrap_err(), TOO_SHORT);
+        assert_eq!(cut(&small(&[]), 10u32, &settings).unwrap_err(), TOO_SHORT);
         // The blend is a frame at least.
         assert_eq!(cut(&small(&[1; 4]), 1, &Settings { blend: 0.2, ..settings }).unwrap(), Cut { length: 3, blend: 1 });
     }

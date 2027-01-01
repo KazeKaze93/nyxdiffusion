@@ -37,6 +37,60 @@ impl Format {
     }
 }
 
+/// Frames a second as a film keeps them: 23.976 is 24000/1001. Rounded to a whole number a picture
+/// comes twice every 42 seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rate(u32, u32);
+
+impl Rate {
+    pub fn of(fps: f64) -> Rate {
+        let near = (fps * 1.001).round();
+        if (near / 1.001 - fps).abs() < 0.01 && (fps - fps.round()).abs() > 0.001 {
+            Rate(near as u32 * 1000, 1001)
+        } else if (fps - fps.round()).abs() <= 0.001 {
+            Rate(fps.round() as u32, 1)
+        } else {
+            Rate((fps * 1000.0).round() as u32, 1000)
+        }
+    }
+
+    pub fn value(self) -> f64 {
+        f64::from(self.0) / f64::from(self.1)
+    }
+
+    /// As ffmpeg is told it.
+    pub fn told(self) -> String {
+        if self.1 == 1 { self.0.to_string() } else { format!("{}/{}", self.0, self.1) }
+    }
+
+    /// As the library keeps it: 24, 23.976.
+    pub fn wire(self) -> serde_json::Value {
+        if self.1 == 1 { self.0.into() } else { ((self.value() * 1000.0).round() / 1000.0).into() }
+    }
+}
+
+impl From<u32> for Rate {
+    fn from(fps: u32) -> Rate {
+        Rate(fps, 1)
+    }
+}
+
+/// The colours of every film written here are BT.709, and the film says so, as the engine's do.
+/// Left to itself ffmpeg writes BT.601 and says nothing, and a player takes a film of 720 lines or
+/// more for BT.709. To `scale`, then after it.
+pub const TO_709: &str = "out_color_matrix=bt709:out_range=tv";
+pub const SAYS_709: &str = "format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1:range=tv";
+
+/// Whether the film ffmpeg describes in `said` doesn't tell its colours and is BT.709 to a player,
+/// by its 720 lines or more. ffmpeg takes every such film for BT.601.
+pub fn guessed_709(said: &str) -> bool {
+    static PICTURES: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r": Video: .*?, yuv\w+(?:\(([^)]*)\))?, \d+x(\d+)").expect("a fixed pattern"));
+    let Some(found) = said.lines().filter(|line| !line.contains("(attached pic)")).find_map(|line| PICTURES.captures(line)) else { return false };
+    let matrix = |word: &str| ["bt709", "bt470bg", "smpte170m", "smpte240m", "fcc", "ycgco", "bt2020nc", "bt2020c"].contains(&word.split('/').next().unwrap_or(""));
+    let told = found.get(1).is_some_and(|words| words.as_str().split(", ").any(matrix));
+    !told && found[2].parse::<u32>().is_ok_and(|lines| lines >= 720)
+}
+
 /// The app's ffmpeg: ffmpeg/bin beside the code once installed, app/ffmpeg/bin of the
 /// repository while developing.
 pub fn find(code: &Path) -> Option<PathBuf> {
@@ -46,19 +100,20 @@ pub fn find(code: &Path) -> Option<PathBuf> {
 }
 
 /// ffmpeg's arguments for frames of `size` at `fps` into `out`.
-pub fn arguments(format: Format, size: (u32, u32), fps: u32, out: &Path) -> Vec<String> {
+pub fn arguments(format: Format, size: (u32, u32), fps: Rate, out: &Path) -> Vec<String> {
     let mut args: Vec<String> = ["-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24"].map(String::from).to_vec();
-    args.extend(["-s".into(), format!("{}x{}", size.0, size.1), "-r".into(), fps.to_string(), "-i".into(), "-".into()]);
+    args.extend(["-s".into(), format!("{}x{}", size.0, size.1), "-r".into(), fps.told(), "-i".into(), "-".into()]);
     // 4:2:0 colour needs an even width and height: a last row or column repeated.
     let even = "pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0:color=black,fillborders=right=1:bottom=1:mode=smear".to_string();
+    let coloured = format!("{even},scale={TO_709},{SAYS_709}");
     match format {
         Format::Mp4 => {
-            let rate = (size.0 as u64 * size.1 as u64 * fps as u64 / 5).max(500_000);
-            args.extend(["-vf".into(), even, "-c:v".into(), "libopenh264".into(), "-b:v".into(), rate.to_string()]);
+            let rate = (size.0 as u64 * size.1 as u64 * fps.value().round() as u64 / 5).max(500_000);
+            args.extend(["-vf".into(), coloured, "-c:v".into(), "libopenh264".into(), "-b:v".into(), rate.to_string()]);
             args.extend(["-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4"].map(String::from));
         }
         Format::Webm => {
-            args.extend(["-vf".into(), even]);
+            args.extend(["-vf".into(), coloured]);
             args.extend(["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p", "-f", "webm"].map(String::from));
         }
         Format::Gif => {
@@ -120,6 +175,10 @@ m4v,matroska,mjpeg,mjpeg_2000,mlp,mov,mp3,mpc,mpc8,mpeg,mpegts,mpegvideo,mulaw,m
 png_pipe,ppm_pipe,psd_pipe,qcp,qoa,qoi_pipe,rm,roq,sbc,shn,smk,sol,sox,spdif,svs,swf,tak,tiff_pipe,truehd,tta,vc1,vc1test,\
 vivo,voc,vqf,vvc,w64,wav,webp_anim,webp_pipe,wsaud,wtv,wv,xa,xwma,yuv4mpegpipe"];
 
+/// The same before a clip of an edit: films of the library are of these kinds. There are up to 50 of
+/// them in one command, and the whole list before each is longer than Windows lets a command be.
+pub(crate) const FROM_LIBRARY: [&str; 2] = ["-format_whitelist", "mov,matroska"];
+
 pub(crate) fn quiet(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
@@ -131,8 +190,9 @@ pub(crate) fn quiet(command: &mut Command) -> &mut Command {
 }
 
 /// The frames, all of `size` and RGB, written as a film of `format` at `fps` frames a second.
-pub fn write(ffmpeg: &Path, frames: impl IntoIterator<Item = Pixels>, size: (u32, u32), fps: u32, format: Format, out: &Path) -> Result<usize, String> {
-    if size.0 == 0 || size.1 == 0 || !(1..=120).contains(&fps) {
+pub fn write(ffmpeg: &Path, frames: impl IntoIterator<Item = Pixels>, size: (u32, u32), fps: impl Into<Rate>, format: Format, out: &Path) -> Result<usize, String> {
+    let fps = fps.into();
+    if size.0 == 0 || size.1 == 0 || !(1.0..=120.0).contains(&fps.value()) {
         return Err("A video needs a size and 1 to 120 frames a second.".into());
     }
     if !ffmpeg.is_file() {
@@ -343,6 +403,35 @@ mod tests {
                 std::fs::remove_file(&out).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn video_205_a_rate_is_kept_as_it_is() {
+        for (fps, told, wire) in [(24.0, "24", 24.0), (23.976, "24000/1001", 23.976), (23.98, "24000/1001", 23.976), (29.97, "30000/1001", 29.97), (59.94, "60000/1001", 59.94), (12.5, "12500/1000", 12.5), (16.0, "16", 16.0), (120.0, "120", 120.0)] {
+            let rate = Rate::of(fps);
+            assert_eq!((rate.told().as_str(), rate.wire().as_f64()), (told, Some(wire)));
+            assert!((rate.value() - wire).abs() < 0.001);
+        }
+        assert_eq!(Rate::of(24.0), 24.into());
+    }
+
+    #[test]
+    fn video_200_what_a_film_says_of_its_colours() {
+        let said = |pixels: &str, size: &str| guessed_709(&format!("  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), {pixels}, {size} [SAR 1:1 DAR 16:9], 96 kb/s, 24 fps\n"));
+        for (pixels, size, guessed) in [
+            ("yuv420p(progressive)", "1920x1080", true),
+            ("yuv420p", "1280x720", true),
+            ("yuv420p(tv, progressive)", "720x1280", true),
+            ("yuv420p(tv, unknown/bt709/bt709, progressive)", "1280x720", true),
+            ("yuv420p(progressive)", "1080x608", false),
+            ("yuv420p(tv, bt709, progressive)", "1920x1080", false),
+            ("yuv420p(tv, bt709/bt709/iec61966-2-1, progressive)", "1920x1080", false),
+            ("yuvj420p(pc, bt470bg/unknown/unknown, progressive)", "1920x1080", false),
+        ] {
+            assert_eq!(said(pixels, size), guessed, "{pixels} {size}");
+        }
+        assert!(!guessed_709("  Stream #0:0: Audio: flac, 48000 Hz\n  Stream #0:1: Video: mjpeg, yuvj420p(pc), 1000x1000 (attached pic)\n"));
+        assert!(!guessed_709(""));
     }
 
     #[test]
