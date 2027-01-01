@@ -225,6 +225,14 @@ class SoundFileTest(unittest.TestCase):
             stream = sound.streams.audio[0]
             self.assertEqual((stream.codec_context.name, stream.rate, stream.channels), ("flac", 8000, 2))
             self.assertAlmostEqual(float(sound.duration) / 1e6, 1.0, places=2)
+        # [AUDIO-051] Louder than a file can hold: quieter as a whole, its tops as they were. Of 1.3
+        # 44 samples of 100 were flat. What fits is not touched.
+        for peak, kept in ((1.3, 0.98), (1.0, 1.0), (0.5, 0.5)):
+            wave = peak * np.sin(2 * np.pi * 300 * moments)
+            audio.write_sound(wave, 8000, path)
+            with av.open(path) as sound:
+                heard = np.concatenate([frame.to_ndarray().ravel() for frame in sound.decode(audio=0)]) / 32767.0
+            self.assertLess(np.abs(heard - wave / np.abs(wave).max() * kept).max(), 0.002, peak)
         picture = audio.waveform(np.zeros((2, 100)), 200, 50)
         self.assertEqual(picture.size, (200, 50))
 
