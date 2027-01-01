@@ -232,5 +232,23 @@ class WholeTest(Colours):
         # Nothing clear in it: an ordinary picture.
         self.same(imports.enc(palette, "PNG", transparency=bytes([255, 255, 255])), palette.convert("RGB"))
 
+    def test_a_png_and_a_webp_are_turned_as_they_say(self):
+        """[COLOUR-005] Only a JPEG was turned upright; a PNG or a WebP lay on its side."""
+        self.begin()
+        image = colourful((40, 24))
+        image.putalpha(Image.linear_gradient("L").resize(image.size))
+        for turn in range(1, 9):
+            exif = Image.Exif()
+            exif[0x0112] = turn
+            for kind, options in (("PNG", {}), ("WEBP", {"lossless": True, "exact": True})):
+                with self.subTest(turn, kind=kind):
+                    data = imports.enc(image, kind, exif=exif, **options)
+                    self.same(data, ImageOps.exif_transpose(Image.open(io.BytesIO(data))))
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        whole = imports.enc(image, "PNG")
+        late = whole[:-12] + imports.chunk(b"eXIf", exif.tobytes()[6:]) + whole[-12:]  # after the picture's data, as some programs write it
+        self.assertEqual(self.taken(late).size, (24, 40))
+
 if __name__ == "__main__":
     unittest.main()

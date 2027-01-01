@@ -3871,7 +3871,7 @@ class Works(object):
             image.load()
             text, _, info, other_program = file_read.texts_of(image)
             prompt = info.get("prompt")
-            image = brought.put_right(ImageOps.exif_transpose(image))  # a photo of a phone held upright
+            image = brought.put_right(image)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         found, tags, graph = {}, [], False  # type: Dict[str, Any], List[str], bool

@@ -2,7 +2,7 @@
 app/server/src/pictures.rs `brought` and profiles.rs."""
 import io
 
-from PIL import Image, ImageCms
+from PIL import Image, ImageCms, ImageOps
 
 SAME = 2  # a profile that moves no colour by more levels than this says sRGB in its own words
 
@@ -41,8 +41,9 @@ def _in_srgb(image):
 
 def put_right(image):
     # type: (Image.Image) -> Image.Image
-    """A loaded picture from outside in sRGB, clear where its palette or one colour of it
+    """A loaded picture from outside, upright, in sRGB, clear where its palette or one colour of it
     is clear."""
+    image = ImageOps.exif_transpose(image)
     if "transparency" in image.info:
         info = dict((key, value) for key, value in image.info.items() if key != "transparency")
         made = image.convert("RGBA")

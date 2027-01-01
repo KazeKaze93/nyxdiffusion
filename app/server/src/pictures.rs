@@ -338,10 +338,15 @@ pub struct Opened {
 }
 
 impl Opened {
-    /// Its colours in sRGB by the profile of its file.
-    fn put_right(mut self, profile: Option<Vec<u8>>) -> Opened {
+    /// Its colours in sRGB by the profile of its file, itself turned as its EXIF says.
+    fn put_right(mut self, profile: Option<Vec<u8>>, turn: u16) -> Opened {
         if let Some(profile) = profile {
             crate::profiles::to_srgb(&mut self.rgb, &profile);
+        }
+        if turn > 1 {
+            let (width, height) = (self.rgb.width, self.rgb.height);
+            self.alpha = self.alpha.map(|alpha| upright(Pixels::new(width, height, 1, alpha), turn).data);
+            self.rgb = upright(self.rgb, turn);
         }
         self
     }
@@ -367,8 +372,8 @@ pub fn open(data: &[u8]) -> Option<Opened> {
 }
 
 /// A file from outside (opened, dropped, pasted, from a watched folder, back from an editor, a
-/// reference) as other programs show it: its colours brought to sRGB by its colour profile,
-/// and clear where it is clear, by a palette or in a GIF too.
+/// reference) as other programs show it: its colours brought to sRGB by its colour profile, turned
+/// upright, and clear where it is clear, by a palette or in a GIF too.
 pub fn brought(data: &[u8]) -> Option<Opened> {
     opened(data, true)
 }
@@ -382,11 +387,12 @@ fn opened(data: &[u8], outside: bool) -> Option<Opened> {
         if !outside {
             return Some(made);
         }
-        return Some(made.put_right(crate::profiles::in_png(data)));
+        let turn = crate::png_read::chunk(data, b"eXIf").and_then(orientation_of).unwrap_or(1);
+        return Some(made.put_right(crate::profiles::in_png(data), turn));
     }
     if data.starts_with(&[0xFF, 0xD8]) {
         let made = open_jpeg(data)?; // upright already
-        return Some(if outside { made.put_right(crate::profiles::in_jpeg(data)) } else { made });
+        return Some(if outside { made.put_right(crate::profiles::in_jpeg(data), 1) } else { made });
     }
     let reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?;
     let format = reader.format()?;
@@ -398,7 +404,7 @@ fn opened(data: &[u8], outside: bool) -> Option<Opened> {
     reader.set_format(format);
     reader.no_limits();
     let mut decoder = reader.into_decoder().ok()?;
-    let mut profile = None;
+    let (mut profile, mut turn) = (None, 1);
     if outside {
         use image::ImageDecoder as _;
         profile = if format == image::ImageFormat::Tiff {
@@ -407,6 +413,11 @@ fn opened(data: &[u8], outside: bool) -> Option<Opened> {
         } else {
             decoder.icc_profile().ok().flatten()
         };
+        // A WebP's EXIF may begin as a JPEG's does; a TIFF has the tag among its own.
+        let exif = decoder.exif_metadata().ok().flatten();
+        turn = exif
+            .and_then(|exif| orientation_of(exif.strip_prefix(b"Exif\0\0").unwrap_or(&exif)))
+            .unwrap_or_else(|| decoder.orientation().map_or(1, |turn| u16::from(turn.to_exif())));
     }
     let picture = image::DynamicImage::from_decoder(decoder).ok()?;
     let gif = format == image::ImageFormat::Gif;
@@ -425,7 +436,7 @@ fn opened(data: &[u8], outside: bool) -> Option<Opened> {
         image::ImageFormat::Pnm => "ppm",
         _ => "",
     };
-    Some(Opened { format, rgb: Pixels::new(width, height, 3, rgb.into_raw()), alpha, texts: Default::default() }.put_right(profile))
+    Some(Opened { format, rgb: Pixels::new(width, height, 3, rgb.into_raw()), alpha, texts: Default::default() }.put_right(profile, turn))
 }
 
 /// Whether a JPEG's data reaches its end marker (EOI) after its first scan. libjpeg reading a
