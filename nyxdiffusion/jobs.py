@@ -36,13 +36,35 @@ _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _DAMAGED = re.compile(r"File path: (.+?)\s*\n\s*The safetensors file is corrupt")
 
 
-def worded(error):
-    # type: (BaseException) -> str
+# The graphics card out of memory, as torch and the core say it: also in an error raised again with their words.
+_MEMORY = re.compile(r"(?:torch\.)?(?:cuda\.)?(?:OutOfMemoryError\b|(?:CUDA|HIP|XPU|MPS backend|CUDA error:) out of memory|Allocation on device)", re.I)
+# What can be done about it, by the kind of the job: only what its own station has.
+_DRAWN = ("sheet", "like", "matrix", "go_on", "card_pictures")
+
+
+def out_of_memory(error):
+    # type: (BaseException) -> bool
+    return type(error).__name__ == "OutOfMemoryError" or bool(_MEMORY.match(str(error)))
+
+
+def _memory_said(kind):
+    # type: (str) -> str
+    if kind in _DRAWN:
+        return "The graphics card ran out of memory. Try a smaller size, a smaller batch size or a lighter model."
+    if kind == "finish":
+        return "The graphics card ran out of memory. Turn on Tiled Hires fix, or choose a smaller Upscale by."
+    return "The graphics card ran out of memory. Close other programs that use it, or choose a lighter model."
+
+
+def worded(error, kind=""):
+    # type: (BaseException, str) -> str
     """What the page is told of an error. A RuntimeError is raised here with a sentence for a person:
     that sentence alone, as the page translates it by its words. Any other kind is named, as its
     text alone often says little (KeyError: 'model'), and so is one with no text."""
     if isinstance(error, SystemExit):
         return "The code of an add-on or a library asked the engine to end. The engine goes on, this job does not."
+    if out_of_memory(error):
+        return _memory_said(kind)
     said = str(error)
     damaged = _DAMAGED.search(said)
     if damaged:
@@ -233,7 +255,7 @@ class Queue(object):
                 job.state = "cancelled"
             else:
                 traceback.print_exc()
-                job.error = worded(error)
+                job.error = worded(error, job.kind)
                 job.state = "failed"
 
     def _work(self):
@@ -448,7 +470,7 @@ class ServerQueue(object):
                 job.state = "cancelled"
             else:
                 traceback.print_exc()
-                job.error = worded(error)
+                job.error = worded(error, job.kind)
                 job.state = "failed"
         with self._lock:
             if job in self._held:

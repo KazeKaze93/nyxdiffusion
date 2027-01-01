@@ -89,14 +89,14 @@ test('criterion 1: Civitai in the top bar; LoRAs on; the filters go to the searc
   await expect(kind).toHaveAccessibleName('Type: LoRA, LoCon, DoRA')
   await expect(page.getByRole('option', { name: 'Watercolor Look' })).toBeVisible()
   const first = asked[asked.length - 1]
-  expect([first.get('types'), first.get('nsfw'), first.get('sort'), first.get('period')]).toEqual(['LORA,LoCon,DoRA', 'true', 'Highest Rated', 'AllTime'])
+  expect([first.get('types'), first.get('nsfw'), first.get('sort'), first.get('period')]).toEqual(['LORA,LoCon,DoRA', 'false', 'Highest Rated', 'AllTime'])
 
-  // Adult models off: nsfw=false goes along, and the button of the folded filters says it.
+  // Adult models on: nsfw=true goes along, and the button of the folded filters says it.
   const folded = page.getByRole('search', { name: 'Search Civitai' }).getByRole('button', { name: /^More: / })
   await folded.click()
   await page.getByRole('switch', { name: 'Adult models' }).click()
-  await expect.poll(() => asked[asked.length - 1].get('nsfw')).toBe('false')
-  await expect(folded).toHaveAccessibleName('More: nothing adult')
+  await expect.poll(() => asked[asked.length - 1].get('nsfw')).toBe('true')
+  await expect(folded).toHaveAccessibleName('More: adult models too')
   await page.getByRole('switch', { name: 'Adult models' }).click()
   await page.keyboard.press('Escape')
 
@@ -436,12 +436,12 @@ test('catalog: what a tile knows, the filters, a preview that fails, the page sh
   await expect(tile(/^Here/)).not.toContainText('did not load')
   await expect(side).toHaveCount(0)
 
-  // Adult models off: a preview for adults is not loaded.
-  await page.getByRole('button', { name: /^More: / }).click()
-  await page.getByRole('switch', { name: 'Adult models' }).click()
+  // Adult models off, as in a new library: a preview for adults is not loaded.
   await expect(tile(/^Coming/)).toContainText('Adult preview hidden')
   await expect(tile(/^Coming/).locator('img[src]')).toHaveCount(0)
+  await page.getByRole('button', { name: /^More: / }).click()
   await page.getByRole('switch', { name: 'Adult models' }).click()
+  await expect(tile(/^Coming/)).not.toContainText('Adult preview hidden')
 
   // What is here can be left out; the author and the tag go to the search.
   await page.getByRole('switch', { name: 'Hide installed' }).click()

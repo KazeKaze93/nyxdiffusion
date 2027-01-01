@@ -45,6 +45,7 @@ It is meant for any model family the engine can put together, not for one kind o
 - [Settings](#settings)
 - [Add-ons](#add-ons)
 - [Where things are kept](#where-things-are-kept)
+- [What leaves your computer](#what-leaves-your-computer)
 - [Limits](#limits)
 - [Troubleshooting](#troubleshooting)
 - [For developers](#for-developers)
@@ -571,7 +572,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 
 ## Catalog
 
-- **Civitai**: words or a pasted link; base model, type, period, author, tag. Adult models and previews are hidden unless `Adult models` is on. A model's page has its versions, files, trigger words and examples; `Use these settings` fills the form.
+- **Civitai**: words or a pasted link; base model, type, period, author, tag. Adult models and previews are hidden unless `Adult models` is on; it is off in a new library, and stays as it was for who used the program before 0.2.1. A model's page has its versions, files, trigger words and examples; `Use these settings` fills the form.
 - **Hugging Face**: words or `owner/name`; a model's files are listed and each goes into the folder it belongs to, checked by its sha256.
 - A model of a family that is not put together here says `Does not run here` in the place of `Fits, …`; it can be downloaded all the same. For one loaded in parts the page names the text encoder and the VAE it needs. After a download the file's header is read: one of another kind goes to the folder of that kind, and one that will not run is named under `Downloads`.
 - **Downloads** go two at a time into your model folders. One that broke off goes on from where it stood when you ask for the file again, also after a restart, wherever the whole file can be checked at the end. A file Civitai's scan did not pass is marked. A language model of no use here is said to be one.
@@ -652,6 +653,22 @@ Pictures are full PNG files, about 1.3 MB each at SDXL size. `Results` shows the
 `Library` can read the data of imported pictures anew, for example when a prompt, a sampler or a schedule type was read wrong: the button with the file and the lens at the top for all of them, `Reread metadata` for those you selected. It says first how many would change and which could not be read; picks, rejections and later versions stay, and the former values can be brought back. A JPEG, a WebP or a ComfyUI picture that came in without its data is read from the original file, if it came from the watched folder and still lies there; otherwise add the file again.
 
 The library can be moved to another folder or disk in Settings, `Storage`, with everything in it. The program restarts, copies it, compares every file, and only then uses the new place; the old copy stays until you remove it there. A folder synced by OneDrive, Dropbox or the like is warned of: syncing can damage the database. `Use another library…` opens one that lies elsewhere, such as the one you left for an empty library while its disk was away; the one in use stays as it is. If the move is broken off, by a full disk, a disk pulled out or the power, the library is whole in its old folder, and the next start offers to go on. If the folder is not there at a start, the program says so and begins no empty library in its stead. A network drive is refused: the database could be damaged there.
+
+## What leaves your computer
+
+Generating, editing and everything in the library work on your computer alone. There is no account, and the program sends no statistics of its use; the telemetry of the libraries inside it is switched off. What does go out:
+
+| When | Where | What |
+|---|---|---|
+| At the first start, after an update, and when you install optional models or a tool | PyPI, PyTorch, GitHub, Hugging Face and the other sites the files lie on | Requests for the files |
+| Shortly after the start and once a day, in the app, unless `Settings` › `Updates` has it off | GitHub | A question whether there is a newer version |
+| When you open the `Catalog`, and while you use it | Civitai, Hugging Face | The search, and your key for that site if you gave one. Previews are loaded from these two sites and their picture servers alone; a picture a model's author keeps elsewhere is a link |
+| When you press `Check for newer versions`, `Find` or ask for a model's data | Civitai | The hashes of model files, never the files |
+| When you open `Fonts` in Settings or the list of HDRIs, look for pictures on the web, or fetch tags | Fontsource, jsDelivr and GitHub; Poly Haven; Openverse and the sites of its pictures; Danbooru | The search, and requests for the files |
+| When you post a draft | Civitai | The pictures you chose and the data you left with them |
+| When you press `Report a problem…` | GitHub, in your browser | Versions, the graphics card and the end of the logs; your user name, keys and tokens are taken out wherever they can be told. GitHub's form opens with the text in it, and it is published only when you press `Create` there |
+
+As on any site, the one asked sees your IP address. Add-ons with code of their own may connect to what they like. The window is drawn by the system's WebView2 (WebKitGTK on Linux), which has settings of its own in the system.
 
 ## Limits
 

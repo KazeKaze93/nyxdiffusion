@@ -438,6 +438,10 @@ async fn net_011_the_pictures_of_the_catalog_go_the_way_that_was_set() {
     set(&data, json!({"mode": "system", "address": ""}));
     if System::now().from != "environment" {
         assert!(matches!(answer(url).await, Ok(Picture::There(there)) if there == url));
+        // [PRIVACY-004] A picture of another site is not asked for by the window either.
+        for other in ["https://pictures.example/x.png", "https://huggingface.co.example/x.png", "https://huggingface.co@pictures.example/x.png", "https://192.168.0.1/x.png"] {
+            assert_eq!(answer(other).await.err().map(|(status, _)| status), Some(400), "{other}");
+        }
     }
     set(&data, json!({"mode": "off"}));
     assert!(!window_goes_the_same_way());

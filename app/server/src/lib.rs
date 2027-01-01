@@ -314,6 +314,7 @@ impl Shared {
 /// Every route of the server, with the worker behind the ones it does not have.
 pub fn router(config: Config, worker: Worker) -> Router {
     let client = Client::builder(TokioExecutor::new()).build_http();
+    page_settings::mark_begun(&config.data);
     storage::settle(&config.data);
     let library = Arc::new(library::Library::new(config.data.clone()));
     let setups = Arc::new(setups::Setups::new(config.data.clone()));
@@ -2385,8 +2386,9 @@ async fn fonts_download(State(shared): State<Shared>, body: axum::body::Bytes) -
 async fn outside_picture(Query(pairs): Query<Vec<(String, String)>>) -> Response {
     use catalog_pictures::Picture;
     match catalog_pictures::answer(card_answers::query_of(pairs).get("url").map_or("", String::as_str)).await {
-        // Asked again each time: another proxy may be chosen meanwhile.
-        Ok(Picture::There(url)) => (StatusCode::FOUND, [(header::LOCATION, url), (header::CACHE_CONTROL, "no-store".into())]).into_response(),
+        // Asked again each time: another proxy may be chosen meanwhile. The site is not told of this
+        // page, by a clip neither: a <video> has no say in it of its own.
+        Ok(Picture::There(url)) => (StatusCode::FOUND, [(header::LOCATION, url), (header::CACHE_CONTROL, "no-store".into()), (header::REFERRER_POLICY, "no-referrer".into())]).into_response(),
         Ok(Picture::Here(bytes, kind)) => ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "private, max-age=86400"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response(),
         Err((status, answer)) => answered(status, answer),
     }

@@ -64,18 +64,18 @@ fn told(data: &Path) -> bool {
 const MARK: i32 = 0x4e79_7832;
 
 /// At the start of the server, before anything is added: without a rule a library of 0.2.0 or older gets the one it
-/// had, one not begun yet keeps every draft. What cannot be told now (the base is damaged, or another program holds it)
-/// is left for the next start; until then everything is kept.
+/// had, one begun since keeps every draft (`page_settings::is_new`, the one mark of that; the number in the base says
+/// another thing, that the rule was written once, so that a library copied without it is not taken for an old one).
+/// What cannot be told now (the base is damaged, or another program holds it) is left for the next start; until then
+/// everything is kept.
 pub fn settle(data: &Path) {
     let base = data.join("library.db");
     let bare = matches!(std::fs::metadata(data.join(FILE)), Err(why) if why.kind() == std::io::ErrorKind::NotFound);
-    let begun = || {
-        data.join("index.json").exists() || std::fs::read_dir(data.join("images")).is_ok_and(|mut files| files.next().is_some())
-    };
+    let rule = if crate::page_settings::is_new(data) { 0 } else { KEEP_SHEETS };
     match std::fs::metadata(&base) {
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => {
             if bare {
-                let _ = write_rule(data, Some(if begun() { KEEP_SHEETS } else { 0 }), None);
+                let _ = write_rule(data, Some(rule), None);
             }
             return;
         }
@@ -88,11 +88,8 @@ pub fn settle(data: &Path) {
     if mark == MARK {
         return;
     }
-    if bare {
-        let Ok(some) = db.query_row("SELECT EXISTS (SELECT 1 FROM records)", [], |row| row.get::<_, bool>(0)) else { return };
-        if write_rule(data, Some(if some || begun() { KEEP_SHEETS } else { 0 }), None).is_err() {
-            return;
-        }
+    if bare && write_rule(data, Some(rule), None).is_err() {
+        return;
     }
     let _ = db.execute_batch(&format!("PRAGMA application_id = {MARK}"));
 }
@@ -572,19 +569,24 @@ mod tests {
     /// on with the newest 12 batches, one with a rule of its own keeps it, and a rule lost later deletes nothing.
     #[test]
     fn a_new_library_keeps_every_draft_and_one_of_before_its_rule() {
+        // As the server starts: the mark of a new library first.
+        let start = |data: &Path| {
+            crate::page_settings::mark_begun(data);
+            settle(data);
+        };
         let new = folder("settle-new");
-        settle(&new);
+        start(&new);
         assert_eq!(kept_sheets(&new), None, "new");
         assert!(new.join(FILE).is_file());
 
         let empty = folder("settle-empty");
         base(&empty, "");
-        settle(&empty);
-        assert_eq!(kept_sheets(&empty), None, "installed before, nothing made yet");
+        start(&empty);
+        assert_eq!(kept_sheets(&empty), Some(KEEP_SHEETS), "installed before, nothing made yet");
 
         let old = folder("settle-old");
         base(&old, ONE);
-        settle(&old);
+        start(&old);
         assert_eq!(kept_sheets(&old), Some(KEEP_SHEETS), "never chosen");
         // The file is lost later: nothing is deleted for it.
         std::fs::remove_file(old.join(FILE)).unwrap();
@@ -606,14 +608,19 @@ mod tests {
         // What was there before the base, and a base that cannot be read: kept as it was, or left for later.
         let index = folder("settle-index");
         std::fs::write(index.join("index.json"), "[]").unwrap();
-        settle(&index);
+        start(&index);
         assert_eq!(kept_sheets(&index), Some(KEEP_SHEETS));
+        let pictures = folder("settle-pictures");
+        std::fs::create_dir(pictures.join("images")).unwrap();
+        std::fs::write(pictures.join("images").join("a.png"), "a").unwrap();
+        start(&pictures);
+        assert_eq!(kept_sheets(&pictures), Some(KEEP_SHEETS), "the base is lost, its pictures are there");
         let damaged = folder("settle-damaged");
         std::fs::write(damaged.join("library.db"), "no base at all, and long enough to be looked at").unwrap();
         settle(&damaged);
         assert!(!damaged.join(FILE).exists());
         assert_eq!(kept_sheets(&damaged), None);
-        for one in [new, empty, old, index, damaged] {
+        for one in [new, empty, old, index, pictures, damaged] {
             std::fs::remove_dir_all(&one).unwrap();
         }
     }

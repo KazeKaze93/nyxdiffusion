@@ -7,8 +7,8 @@
 //! - Where the window's own way is the same, it is sent to the site itself (302): many at once,
 //!   none of them through here.
 //! - Only those sites, over https, also where they lead on; up to MOST; only what is a picture or a
-//!   clip by its first bytes. A picture elsewhere (a card of Hugging Face may name one) is not
-//!   asked for in the window's place.
+//!   clip by its first bytes. A picture elsewhere (a card of Hugging Face may name one) is asked
+//!   for by neither: the page has a link to it (hf.rs, `picture_of`).
 
 use std::time::Duration;
 
@@ -32,7 +32,7 @@ pub enum Picture {
 }
 
 /// One of the Catalog's sites, or a place of theirs: https, its usual port, nobody's name in it.
-fn of_the_catalog(uri: &Uri) -> bool {
+pub fn of_the_catalog(uri: &Uri) -> bool {
     uri.scheme_str() == Some("https")
         && uri.port_u16().is_none_or(|port| port == 443)
         && uri.authority().is_some_and(|one| !one.as_str().contains('@'))
@@ -55,14 +55,11 @@ fn kind_of(data: &[u8]) -> Option<&'static str> {
 pub async fn answer(url: &str) -> Result<Picture, (u16, Value)> {
     let wrong = || (400, json!({"error": NOT_ONE}));
     let uri: Uri = url.parse().map_err(|_| wrong())?;
-    if uri.scheme_str() != Some("https") || uri.host().is_none() {
+    if !of_the_catalog(&uri) {
         return Err(wrong());
     }
     if proxy::window_goes_the_same_way() {
         return Ok(Picture::There(uri.to_string()));
-    }
-    if !of_the_catalog(&uri) {
-        return Err(wrong());
     }
     let site = Site { leads: Some(of_the_catalog), ..Site::web("The picture's site") };
     let data = openverse::fetch(uri.to_string(), &site, MOST, WAIT).await.map_err(Trouble::answer)?;

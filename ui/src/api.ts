@@ -244,6 +244,8 @@ export interface Deleted {
 
 export const api = {
   options: () => get<Options>('/options'),
+  /** `begun`: the version the library was begun with, '' for one older than the mark. */
+  pageSettings: () => get<{ begun: string }>('/page-settings'),
   library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number; pinned?: string }>('/library'),
   /** The batch that stays in sight in Results, and is never thrown away by the limit; '' for none. */
   pinSheet: (sheet: string) => inTurn('pin', () => post<{ pinned: string; sheets: Sheet[] }>('/library/pin', { sheet })),

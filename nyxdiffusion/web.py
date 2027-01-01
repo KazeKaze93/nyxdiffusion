@@ -2380,6 +2380,8 @@ class Works(object):
                 self.library.add(self._as_clear(out, source), dict(params, finish=dict(how, detail=False)), record["sheet"], infotext,
                                  parent=picture_id, kind="final", made_from=source)
                 self.library.mark(picture_id, {"station": "fix"})
+                if jobs_module.out_of_memory(error):
+                    raise RuntimeError("The picture is finished, but the graphics card ran out of memory while going over its details. Close other programs that use it, then try again.") from error
                 raise RuntimeError("The picture is finished, but going over its details failed: %s" % (str(error) or type(error).__name__))
         if job.stop or self.live.end():
             return

@@ -224,14 +224,32 @@ class HubTest(CivitaiRig):
         def one(name, **more):
             return dict({"id": "m/" + name}, **more)
         Stand.script[("GET", "/api/models")] = ok([
-            one("a", widgetData=[{"text": "x"}, {"output": {"url": "https://cdn/x.mp4"}}, {"output": {"url": "https://cdn/a.PNG?x=1"}}],
+            one("a", widgetData=[{"text": "x"}, {"output": {"url": "https://cdn.huggingface.co/x.mp4"}}, {"output": {"url": "https://cdn.huggingface.co/a.PNG?x=1"}}],
                 baseModels={"relation": "adapter", "models": [{"id": "black/FLUX"}]}),
             one("b", widgetData=[{"output": {"url": "images/b.jpg"}}], tags=["not-for-all-audiences"]),
-            one("c", cardData={"thumbnail": "http://plain/c.png"}), one("d", cardData={"thumbnail": "https://cdn/d.webp"}, widgetData="x")])
+            one("c", cardData={"thumbnail": "http://plain/c.png"}), one("d", cardData={"thumbnail": "https://image.civitai.com/d.webp"}, widgetData="x")])
         made = self.ask("GET", "/hf/search?purpose=text-to-image")[1]["models"]
         self.assertEqual([(item["picture"], item["adult"], item["baseModel"]) for item in made],
-                         [("https://cdn/a.PNG?x=1", False, "black/FLUX"), ("https://huggingface.co/m/b/resolve/main/images/b.jpg", True, ""),
-                          ("", False, ""), ("https://cdn/d.webp", False, "")])
+                         [("https://cdn.huggingface.co/a.PNG?x=1", False, "black/FLUX"), ("https://huggingface.co/m/b/resolve/main/images/b.jpg", True, ""),
+                          ("", False, ""), ("https://image.civitai.com/d.webp", False, "")])
+
+    def test_a_picture_on_another_site_is_a_link(self):
+        """[PRIVACY-004] A card's picture was loaded by itself from whatever site the card named."""
+        def one(name, *urls, **more):
+            return dict({"id": "m/" + name, "widgetData": [{"output": {"url": url}} for url in urls]}, **more)
+        other = "https://pictures.example/a.png"
+        cards = [one("a", other), one("b", other, "b.jpg"), one("c", cardData={"thumbnail": other}), one("d", "https://huggingface.co.example/a.png"),
+                 one("e", "https://huggingface.co@pictures.example/a.png"), one("f", "![a](%s)" % other, '<img src="%s">' % other, '<video poster="%s">' % other),
+                 one("g", "//pictures.example/a.png"), one("h", "https://cdn-uploads.huggingface.co/production/a.png")]
+        Stand.script[("GET", "/api/models")] = ok(cards)
+        own = "https://huggingface.co/m/%s/resolve/main/%s"
+        made = dict((item["id"][2:], item["picture"]) for item in self.ask("GET", "/hf/search")[1]["models"])
+        self.assertNotIn("://pictures.example", made.pop("f"), "markdown and HTML are no address")
+        self.assertEqual(made, {"a": "", "b": own % ("b", "b.jpg"), "c": "", "d": "", "e": "", "g": own % ("g", "pictures.example/a.png"),
+                                "h": "https://cdn-uploads.huggingface.co/production/a.png"})
+        for card, elsewhere in ((cards[0], other), (cards[1], other), (cards[2], other), (cards[7], "")):
+            self.script(listing(**{"widgetData": card["widgetData"], "cardData": card.get("cardData", {})}))
+            self.assertEqual(self.ask("GET", "/hf/model?id=maker/look")[1]["elsewhere"], elsewhere, card["id"])
 
     def test_a_controlnet_goes_to_its_own_folder(self):
         """[MODEL-022] The folder of a tool's models is made when it is not there yet."""

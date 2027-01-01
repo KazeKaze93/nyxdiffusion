@@ -234,7 +234,7 @@ The modules of `app/server/src` not named above, each as its own doc comment has
 | `themes.rs` | Themes of the page made by others: JSON files of `<data>/themes` and of the add-ons that are on, which set colours only and may bring sounds of their own for the page's sounds |
 | `locales.rs` | Translations of the page: the built-in ones of `nyxdiffusion/locales`, `<data>/locales` and the add-ons', each text looked up by its English; the app's own words are read from the same files |
 | `setups.rs` | The page's setups, kept and handed to others: a port of `setups.py` |
-| `page_settings.rs` | `page.json` of the data folder: what the page keeps in its browser (theme, scale, session), kept beside the library too, for a browser profile that is lost |
+| `page_settings.rs` | `page.json` of the data folder: what the page keeps in its browser (theme, scale, session), kept beside the library too, for a browser profile that is lost; `begun.json`, the version the library was begun with |
 | `storage.rs` | What the data folder and the models take on the disk, what of it can be cleared, and how many batches keep their drafts (Settings › Storage) |
 | `restored.rs` | The library put back from a daily copy: the pictures made after that copy found on the disk and taken in again under their own ids |
 | `own_styles.rs` | The user's own styles, in one pack (`my_styles.csv`, the file before a change beside it as `.bak`), and packs taken in from a file. No other pack is written to |

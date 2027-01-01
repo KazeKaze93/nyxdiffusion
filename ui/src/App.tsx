@@ -61,6 +61,7 @@ import { followSaves } from './lib/saving'
 import { sayLostKeys } from './lib/lostKeys'
 import { sayWhatIsNew } from './lib/releaseNotes'
 import { followUpdate } from './lib/update'
+import { learnAdultAtFirst } from './lib/adult'
 import { followTour } from './lib/tour'
 import { ExportHost } from './components/ExportDialog'
 import { useStore } from './store'
@@ -98,6 +99,7 @@ export default function App() {
     readWatching()
     sayLibraryMoved()
     sayLostKeys()
+    void learnAdultAtFirst().catch(() => undefined)
     const [saves, tour, news, update] = [followSaves(), followTour(), sayWhatIsNew(), followUpdate()]
     return () => {
       saves()

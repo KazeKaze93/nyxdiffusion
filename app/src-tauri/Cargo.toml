@@ -27,6 +27,8 @@ semver = "1"
 # socks: such a proxy too (proxy.rs of the server), for the updater, which uses the same build.
 reqwest = { version = "0.13", default-features = false, features = ["socks"] }
 sha2 = "0.10"
+# In the build already, under the server: what a report of a problem is cleaned by (report.rs).
+regex = "1"
 
 # For the tests alone: the updater's TLS, which it takes up itself in the program.
 [dev-dependencies]

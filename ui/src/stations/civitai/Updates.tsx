@@ -8,7 +8,8 @@ import { Button, FOCUS_OUT } from '@/components/ui/button'
 import { ToggleGroup } from '@/components/ui/controls'
 import { EmptyState } from '@/components/ui/empty'
 import { SearchField } from '@/components/ui/search'
-import { FOLDER_WORDS, forAdults, sameArchitecture, sameFamily, shortSize, storedFilters, typeWord } from '@/lib/civitai'
+import { FOLDER_WORDS, forAdults, sameArchitecture, sameFamily, shortSize, typeWord } from '@/lib/civitai'
+import { useAdult } from '@/lib/adult'
 import { holding } from '@/lib/found'
 import { storedLanguage, t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -116,7 +117,7 @@ export function UpdatesView({ index, open }: { index: ModelEntry[]; open: (id: n
   const [choosing, setChoosing] = useState<Row | null>(null)
   const [several, setSeveral] = useState(false)
   const [problem, setProblem] = useState('')
-  const [adult] = useState(() => storedFilters()?.adult !== false)
+  const adult = useAdult()
   const newer = useMemo(
     () => (rows ?? []).flatMap((one): Row[] => {
       const found = updateOf(one)
