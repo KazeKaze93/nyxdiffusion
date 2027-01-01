@@ -492,15 +492,17 @@ class HubTest(CivitaiRig):
 
     def test_gated_models(self):
         self.script(info=listing(gated="manual"))
-        self.assertEqual(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}), (400, {"error": GATED}))
+        self.assertEqual(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}),
+                         (400, {"error": GATED, "needs": {"site": "huggingface", "why": "key", "page": "%s/maker/look" % os.environ["NYXD_HF"], "name": "maker/look"}}))
         self.assertEqual([path for _method, path, _auth in self.asked()], ["/api/models/maker/look?blobs=true"], "the file is not asked for")
         self.ask("POST", "/hf/key", {"key": TOKEN})
         Stand.script[("GET", "/maker/look/resolve/%s/look.safetensors" % REV)] = (401, {"X-Error-Code": "GatedRepo"}, b"")
         job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}))
-        self.assertEqual((job["state"], job["error"]), ("failed", GATED), "a token not let in yet")
+        self.assertEqual((job["state"], job["needs"]["why"]), ("failed", "refused"), "a refusal that comes only with the file itself")
         Stand.script[("GET", "/maker/look/resolve/%s/look.safetensors" % REV)] = (403, {}, b"")
         job = self.finished(self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}))
-        self.assertEqual((job["state"], job["error"]), ("failed", GATED))
+        self.assertEqual((job["state"], job["needs"]["why"]), ("failed", "access"))
+        self.assertIn("accept the terms", job["error"])
         self.assertEqual(self.on_disk(self.loras), {})
 
     def test_a_download_refused_before_it_starts(self):

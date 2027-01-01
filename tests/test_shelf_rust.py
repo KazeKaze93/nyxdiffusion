@@ -102,11 +102,38 @@ class DeleteTest(ShelfRig):
         put(os.path.join(theirs, "theirs.safetensors"))
         put(os.path.join(self.checkpoints, "one.safetensors"))
         self.works.host.model = lambda: "one.safetensors"
-        for file, ask in (("one.safetensors", {"loaded": ["one.safetensors"], "folders": []}), ("theirs.safetensors", {"loaded": [], "folders": [theirs]})):
+        for file, ask in (("one.safetensors", {"loaded": ["one.safetensors"], "folders": [], "sets": []}), ("theirs.safetensors", {"loaded": [], "folders": [theirs], "sets": []})):
             self.assertEqual(self.delete(file, kind="checkpoints"), (200, {"ask": ask}))
             self.assertIn(file, self.listed("checkpoints"))
             self.assertEqual(self.delete(file, kind="checkpoints", sure=True)[1]["deleted"], [file])
         self.assertEqual(self.listed("checkpoints"), [])
+
+    def test_a_file_the_shelf_does_not_list_is_deleted_by_its_path(self):
+        """[MODEL-273] A VAE or an upscaler that came from the Catalog could be deleted nowhere."""
+        vae = os.path.join(self.root, "models", "vae")
+        os.makedirs(vae)
+        self.works.host.part_folders = lambda: {"vae": [vae]}
+        own, other = os.path.join(vae, "mine.safetensors"), os.path.join(self.root, "elsewhere.safetensors")
+        put(own)
+        put(other)
+        words = os.path.join(vae, "words.txt")
+        put(words)
+        for path in (other, words, os.path.join(vae, "..", "..", "elsewhere.safetensors")):
+            self.assertEqual(self.delete(path, kind="vae", sure=True)[0], 404, path)
+        gone = self.delete(own, kind="vae")[1]
+        self.assertEqual((gone["deleted"], os.path.exists(own), os.path.exists(other), os.path.exists(words)), ([own], False, True, True))
+        self.assertEqual(self.ask("POST", "/models/restore", {"undo": gone["undo"]})[0], 200)
+        self.assertTrue(os.path.exists(own))
+
+    def test_the_engine_lets_go_of_a_model_before_it_is_deleted(self):
+        """[MODEL-274] A model that had been used could not be deleted: its weights were a map of the file, and Windows
+        puts no such file into its bin. The stand-in bin took it, so no test saw that."""
+        asked = []
+        self.works.host.let_go_of = lambda paths: asked.append((list(paths), [os.path.exists(path) for path in paths])) or True
+        self.lora("ink")
+        path = os.path.join(os.path.realpath(self.loras), "ink.safetensors")
+        self.assertEqual(self.delete("ink.safetensors")[1]["deleted"], ["ink.safetensors"])
+        self.assertEqual(asked, [([path], [True])])
 
     def test_model_065_without_a_bin_it_is_asked_apart_and_there_is_no_undo(self):
         """[MODEL-065]"""
@@ -125,9 +152,13 @@ class DeleteTest(ShelfRig):
         self.lora("held", ".json")
         self.lora("free")
         with io.open(os.path.join(self.loras, "held.safetensors"), "rb"):
-            self.assertEqual(self.delete("held.safetensors")[0], 409)
+            status, answer = self.delete("held.safetensors")
+            self.assertEqual(status, 409)
+            # [MODEL-272] The program that holds it is named; here that is the engine's own process, this one.
+            self.assertIn("the work in progress still uses the file", answer["error"])
             answer = self.delete("held.safetensors", "free.safetensors")[1]
         self.assertEqual((answer["deleted"], answer["left"]), (["free.safetensors"], ["held.safetensors"]))
+        self.assertEqual(answer["by"], ["NyxDiffusion"])
         self.assertEqual(self.files(), ["held.json", "held.safetensors"])
 
     def test_model_067_only_a_listed_file_and_never_a_path(self):

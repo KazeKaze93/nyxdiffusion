@@ -116,7 +116,7 @@ class DownloadsTest(CivitaiRig):
             during(lambda job_id: self.ask("POST", "/civitai/downloads/cancel", {"id": job_id}, port=port)[1], listed)
         end = time.time() + 60
         while any(job["state"] in ("waiting", "running") for job in listed()):
-            self.assertLess(time.time(), end, "the server's downloads did not end")
+            self.assertLess(time.time(), end, "the server's downloads did not end: %s" % listed())
             time.sleep(0.02)
         return answers, listed()
 
@@ -138,6 +138,7 @@ class DownloadsTest(CivitaiRig):
             for status, answer in answers:
                 answer = dict(answer)
                 answer.pop("id", None)
+                answer.pop("needs", None)
                 answer.pop("again", None)  # the server's own: how it is asked for again
                 out.append((status, answer))
             listed = []
@@ -145,6 +146,8 @@ class DownloadsTest(CivitaiRig):
                 job = dict(job)
                 job.pop("id")
                 job.pop("again", None)
+                job.pop("here", None)  # whether the file is still there
+                job.pop("needs", None)  # the same: what the page asks the user for
                 if not keep_progress:
                     job.pop("done")
                 if job["error"].startswith((civitai.UNREACHABLE.split("%s")[0], civitai.UNWRITTEN.split("%s")[0])):
@@ -273,7 +276,7 @@ class DownloadsTest(CivitaiRig):
         self.named("Newer.safetensors")
         with open(os.path.join(self.loras, "Held.safetensors"), "rb"):
             job = self.replaced(old)
-        self.assertIn("another program holds it", job["error"])
+        self.assertRegex(job["error"], "The old version could not be removed: .*Held.safetensors is held by |another program holds it")
         self.assertEqual((self.side("Newer"), self.side("Held")), (("look style, soft", PNG), ("old", b"old picture")))
 
     def test_model_025_one_of_another_kind_does_not_take_its_place(self):
@@ -498,6 +501,20 @@ class DownloadsTest(CivitaiRig):
             return "written"
         return answer
 
+    def test_a_model_is_deleted_while_another_is_downloaded(self):
+        """[MODEL-277] A download that runs is no reason to refuse a deletion."""
+        self.script(12, file_answer=self.slow())
+        here = self.here("Old.safetensors")
+        said = []
+
+        def during(_cancel, listed):
+            self.assertIn(listed()[0]["state"], ("waiting", "running"))
+            said.append(self.ask("POST", "/models/delete", {"kind": "loras", "files": [here["file"]], "forever": True, "sure": True}))
+
+        _answers, jobs = self.server_round([{"version": 12}], during)
+        self.assertEqual((said[0][0], said[0][1].get("deleted"), jobs[0]["state"]), (200, ["Old.safetensors"], "done"))
+        self.assertFalse(os.path.exists(os.path.join(self.loras, "Old.safetensors")))
+
     def test_failures_while_running(self):
         def broken(handler):
             handler.send_response(200)
@@ -718,6 +735,27 @@ class DownloadsTest(CivitaiRig):
             self.assertEqual((jobs[0]["state"], asked), ("failed", ["bytes=7000-"]), "not asked for again")
             self.assertTrue(jobs[0]["error"].startswith(said), jobs[0]["error"])
             self.assertEqual(files, {self.PART: CONTENT[:7000]})
+
+    def test_a_locked_file_is_said_before_it_is_queued(self):
+        """[MODEL-266] It waited its turn behind other downloads, and the key was asked for when that came. What came of a
+        file that is refused midway stays, says what it needs, and goes on once the key is there."""
+        self.script(12)
+        locked = ("HEAD", "/api/download/models/12")
+        Stand.script[locked] = (401, {}, b"")
+        status, answer = self.ask("POST", "/civitai/download", {"version": 12})
+        self.assertEqual((status, answer["error"]), (502, "Civitai asks for an API key for this."))
+        self.assertEqual((answer["needs"]["site"], answer["needs"]["why"]), ("civitai", "key"))
+        self.assertEqual(self.ask("GET", "/civitai/downloads")[1]["jobs"], [])
+        del Stand.script[locked]
+        asked = []
+        self.leftover(CONTENT[:7000])
+        self.script(12, file_answer=self.refusing(asked, 9, 401))
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], jobs[0]["needs"]["why"], files), ("failed", "key", {self.PART: CONTENT[:7000]}))
+        asked = []
+        self.script(12, file_answer=self.store(asked))
+        jobs, files = self.alone([{"version": 12}])
+        self.assertEqual((jobs[0]["state"], asked, files[self.MODEL]), ("done", ["bytes=7000-"], CONTENT))
 
     def test_model_033_a_leftover_longer_than_the_file_starts_over_once(self):
         asked = []

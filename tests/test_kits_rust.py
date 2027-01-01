@@ -116,6 +116,39 @@ class KitsTest(CivitaiRig):
         # Asked for once more: nothing to fetch.
         self.assertEqual(self.ask("POST", "/kits/install", {"id": "colour"}), (200, {"jobs": []}))
 
+    def test_a_locked_file_of_a_set_is_said_before_the_first_byte(self):
+        """[MODEL-265] The open files of a set came, gigabytes of them, and only then its locked one was refused."""
+        kits = json.loads(json.dumps(KITS))
+        kits[0]["files"][1].update(repo="maker/locked", folder="colorization")
+        with open(os.environ["NYXD_KITS"], "w", encoding="utf-8") as handle:
+            json.dump(kits, handle)
+        CivitaiRig.tearDown(self)
+        CivitaiRig.setUp(self)
+        self.works.host.kit_folders = lambda: {"colorization": [self.colours]}
+        self.script()
+        locked = "/maker/locked/resolve/%s/config.json" % REV
+        page = "http://127.0.0.1:%d/maker/locked" % self.stand.server_address[1]
+        Stand.script[("HEAD", locked)] = (401, {}, b"")
+        for body in ({"id": "colour"}, {"ids": ["colour"]}):
+            status, answer = self.ask("POST", "/kits/install", body)
+            self.assertEqual((status, answer.get("needs")), (502, {"site": "huggingface", "why": "key", "page": page, "name": "Colours"}), answer)
+        self.assertEqual(self.ask("GET", "/civitai/downloads")[1]["jobs"], [])
+        self.assertEqual(Stand.seen, [], "not one file was asked for")
+        # A token is there, and the terms are not accepted: another word, and the page of that model.
+        token = "hf_" + "a1B2" * 9
+        self.assertEqual(self.ask("POST", "/hf/key", {"key": token})[0], 200)
+        Stand.script[("HEAD", locked)] = (403, {}, b"")
+        status, answer = self.ask("POST", "/kits/install", {"id": "colour"})
+        self.assertEqual((status, answer["needs"]["why"], answer["needs"]["page"]), (502, "access", page))
+        self.assertIn("accept the terms", answer["error"])
+        Stand.script[("HEAD", locked)] = (401, {}, b"")
+        self.assertEqual(self.ask("POST", "/kits/install", {"id": "colour"})[1]["needs"]["why"], "refused")
+        # Let in: the whole set comes.
+        del Stand.script[("HEAD", locked)]
+        Stand.script[("GET", locked)] = (200, {}, SMALL)
+        self.assertEqual(self.ask("POST", "/kits/install", {"id": "colour"})[0], 200)
+        self.assertEqual([job["state"] for job in self.ended()], ["done", "done"])
+
     def test_what_is_here_is_not_fetched_whatever_its_name(self):
         self.script()
         os.makedirs(os.path.join(self.colours, "mine"))

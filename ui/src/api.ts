@@ -2,11 +2,12 @@ import type { FolderPart } from '@/lib/folderParts'
 import type { LiveWork } from '@/lib/liveFrames'
 import { translateAnswer, type Language } from '@/lib/i18n'
 import { inTurn } from '@/lib/inTurn'
+import { keyed } from '@/lib/keyAsk'
 import { keptPost } from '@/lib/keptSoon'
 import { readJson, writeJson, type Seed } from '@/lib/seeds'
 import type { SaidLine } from '@/lib/subtitles'
 import type { Theme } from '@/lib/theme'
-import type { SavedFrom, UnusableLook } from '@/types'
+import type { Deletable, FileKind, SavedFrom, UnusableLook } from '@/types'
 import type { Box, Outfit } from '@/types'
 import type {
   EngineAbout,
@@ -866,8 +867,8 @@ export const api = {
   /** Changes whenever a file of any kind of model came, went or was written. */
   modelsRev: () => get<{ rev: string }>('/models/rev'),
   /** One or several models into the Recycle Bin. `ask`: what has to be known before; `sure` answers the first, `forever` the second. */
-  deleteModels: (kind: ModelKind, entries: ModelEntry[], sure: boolean, forever: boolean) =>
-    post<{ ask?: { loaded?: string[]; folders?: string[]; forever?: string[]; bytes?: number }; deleted?: string[]; left?: string[]; binned?: boolean; undo?: string }>('/models/delete', {
+  deleteModels: (kind: FileKind, entries: Deletable[], sure: boolean, forever: boolean) =>
+    post<{ ask?: { jobs?: string[]; sets?: string[]; loaded?: string[]; folders?: string[]; forever?: string[]; bytes?: number }; deleted?: string[]; left?: string[]; by?: string[]; binned?: boolean; undo?: string }>('/models/delete', {
       kind, files: entries.map((entry) => entry.file), paths: Object.fromEntries(entries.map((entry) => [entry.file, entry.path])), sure, forever,
     }),
   restoreModels: (undo: string) => post<Record<string, never>>('/models/restore', { undo }),
@@ -899,7 +900,7 @@ export const api = {
   /** `replace`: the model here whose place it takes; that one goes to the bin once the new one is whole, or stays where no bin takes it. */
   /** With `sha256` it is the version's file of that hash and no other. */
   civitaiDownload: (version: number, file: number, folder: string, replace?: { kind: ModelKind; file: string }, sha256?: string) =>
-    post<CivitaiDownload>('/civitai/download', { version, file, folder, ...(replace && { replace }), ...(sha256 && { sha256 }) }),
+    keyed(() => post<CivitaiDownload>('/civitai/download', { version, file, folder, ...(replace && { replace }), ...(sha256 && { sha256 }) })),
   civitaiEnums: () => get<{ types: string[]; bases: string[] }>('/civitai/enums'),
   civitaiAccount: () => get<SiteAccount>('/civitai/account'),
   /** Put what Civitai knows beside up to 20 models, only where it is missing. */
@@ -916,7 +917,7 @@ export const api = {
     fetch(`${BASE}/hf/search?${new URLSearchParams(query)}`, { signal }).then((response) => unwrap<{ models: HubItem[]; next: string | null }>(response)),
   hfModel: (id: string, signal?: AbortSignal) =>
     fetch(`${BASE}/hf/model?id=${encodeURIComponent(id)}`, { signal }).then((response) => unwrap<HubModel>(response)),
-  hfDownload: (id: string, path: string, kind: HubKind, folder = '') => post<CivitaiDownload>('/hf/download', { id, path, kind, folder }),
+  hfDownload: (id: string, path: string, kind: HubKind, folder = '') => keyed(() => post<CivitaiDownload>('/hf/download', { id, path, kind, folder })),
   /** What the engine runs on. */
   about: () => get<EngineAbout>('/about'),
   storage: () => get<StorageState>('/storage'),
@@ -935,10 +936,10 @@ export const api = {
   transferTake: (folder: string, parts: TransferPart[]) => post<Partial<Record<TransferPart, number>> & { leftOut: number }>('/transfer/take', { folder, parts }),
   transferDisconnect: (folder: string) => post<Record<string, never>>('/transfer/disconnect', { folder }),
   kits: () => get<{ kits: Kit[]; free: number | null; memory?: number; ram?: number }>('/kits'),
-  installKit: (id: KitId, from?: 'modelscope') => post<{ jobs: CivitaiDownload[] }>('/kits/install', { id, from }),
+  installKit: (id: KitId, from?: 'modelscope') => keyed(() => post<{ jobs: CivitaiDownload[] }>('/kits/install', { id, from })),
   /** Several sets together: counted, fetched, stopped with what came kept, given up. */
   planKits: (ids: KitId[]) => post<KitPlan>('/kits/plan', { ids }),
-  installKits: (ids: KitId[]) => post<{ jobs: CivitaiDownload[]; refused: { id: KitId; error: string }[] }>('/kits/install', { ids }),
+  installKits: (ids: KitId[]) => keyed(() => post<{ jobs: CivitaiDownload[]; refused: { id: KitId; error: string }[] }>('/kits/install', { ids })),
   stopKits: (ids: KitId[]) => post<{ stopped: number }>('/kits/stop', { ids }),
   forgetKits: (ids: KitId[]) => post<{ stopped: number }>('/kits/forget', { ids }),
   checkKit: (id: KitId) => post<{ files: { name: string; state: 'whole' | 'broken' | 'own' }[] }>('/kits/check', { id }),

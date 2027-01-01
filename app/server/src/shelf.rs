@@ -15,9 +15,10 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::downloads::{own_beside, same_place};
+use crate::held::{self, LetGo};
 use crate::jobs::Line;
 use crate::models::{self, ModelIndex};
-use crate::{py, recycle, storage};
+use crate::{recycle, storage};
 
 /// The deletions that can be undone on the page: more than it has room for notices.
 const KEPT: usize = 5;
@@ -115,6 +116,15 @@ pub fn revision(index: &ModelIndex, facts: &Value) -> String {
     hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// The name a file has in the lists, by its path: the rest of it from the folder of its kind.
+fn under(folders: &[String], path: &str) -> Option<String> {
+    let whole = plain(path);
+    folders.iter().find_map(|folder| {
+        let folder = format!("{}/", plain(folder).trim_end_matches('/'));
+        whole.starts_with(&folder).then(|| path.replace('\\', "/")[folder.len()..].to_string())
+    })
+}
+
 fn text<'a>(body: &'a Map<String, Value>, key: &str) -> &'a str {
     body.get(key).and_then(Value::as_str).unwrap_or_default()
 }
@@ -148,7 +158,7 @@ impl Shelf {
     /// each file; nothing goes where another file has the name by now. What the user should know before is
     /// asked back (`ask`): that a model is loaded, or lies where other programs read it too; and apart
     /// from that, that the bin does not take one and it would go for good.
-    pub fn answer_delete(&self, index: &ModelIndex, facts: &Value, root: &Path, data: &Path, line: &Line, body: &Map<String, Value>) -> (u16, Value) {
+    pub fn answer_delete(&self, index: &ModelIndex, facts: &Value, root: &Path, data: &Path, line: &Line, free: &LetGo, body: &Map<String, Value>) -> (u16, Value) {
         let kind = text(body, "kind");
         let folders = models::folders_of(facts, kind);
         let mut asked: Vec<&str> = body.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
@@ -158,7 +168,14 @@ impl Shelf {
             return (400, json!({"error": format!("At most {MOST} models are deleted at once.")}));
         }
         let shown = body.get("paths").and_then(Value::as_object);
-        let here: Vec<(&str, PathBuf)> = asked.iter().filter_map(|file| Some((*file, index.model_path(kind, &folders, file)?))).collect();
+        let here: Vec<(&str, PathBuf)> = if models::KINDS.contains(&kind) {
+            // One the shelf shows no more is told by its path: a download may lie under a name that was not read yet.
+            asked.iter().filter_map(|file| Some((*file, index.model_path(kind, &folders, file).or_else(|| index.model_path(kind, &folders, &under(&folders, file)?))?))).collect()
+        } else {
+            // A part or a tool's model has no list on the shelf: it is named by its path, and is one only in a folder of its kind.
+            let all = models::named_under(&models::download_folders_of(facts, kind));
+            asked.iter().filter_map(|file| Some((*file, all.iter().find(|(_, path)| models::is_model(&path.to_string_lossy()) && same_place(&path.to_string_lossy(), file))?.1.clone()))).collect()
+        };
         if here.iter().any(|(file, path)| !as_shown(shown.and_then(|shown| shown.get(*file)), path)) {
             return (409, json!({"error": "The files have changed since they were shown. Look at the list again."}));
         }
@@ -171,17 +188,22 @@ impl Shelf {
             return (404, json!({"error": NONE}));
         }
         let loaded = |file: &str| kind == "checkpoints" && facts["model"].as_str().is_some_and(|model| names(kind, file, model));
-        if found.iter().any(|(file, _)| line.asks(&|said| asked_for(kind, file, facts, said)) || (loaded(file) && line.busy())) {
-            return (409, json!({"error": "The work in progress uses it. Wait until that ends, or cancel it first."}));
+        let mut jobs: Vec<String> = found.iter().flat_map(|(file, _)| line.using(&|said| asked_for(kind, file, facts, said), loaded(file))).collect();
+        if !jobs.is_empty() {
+            jobs.sort();
+            jobs.dedup();
+            return (200, json!({"ask": {"jobs": jobs}}));
         }
         let yes = |key: &str| body.get(key) == Some(&json!(true));
         let outside: Vec<String> = found.iter().filter(|(_, path)| storage::outside(root, data, path)).filter_map(|(_, path)| Some(path.parent()?.to_string_lossy().into_owned())).collect();
         let loaded: Vec<&str> = found.iter().map(|(file, _)| *file).filter(|file| loaded(file)).collect();
-        if !yes("sure") && (!outside.is_empty() || !loaded.is_empty()) {
+        // A set that works now would lack it. Of what the shelf lists the user knows what it is.
+        let sets = if models::KINDS.contains(&kind) { Vec::new() } else { crate::kits::whole_with(&found.iter().map(|(_, path)| path.as_path()).collect::<Vec<_>>(), facts) };
+        if !yes("sure") && (!outside.is_empty() || !loaded.is_empty() || !sets.is_empty()) {
             let mut folders = outside;
             folders.sort();
             folders.dedup();
-            return (200, json!({"ask": {"loaded": loaded, "folders": folders}}));
+            return (200, json!({"ask": {"loaded": loaded, "folders": folders, "sets": sets}}));
         }
         // All of them together: a bin that is full throws out for good what came first.
         let fits = recycle::fits(&found.iter().map(|(_, path)| own_beside(path)).collect::<Vec<_>>());
@@ -191,13 +213,16 @@ impl Shelf {
             return (200, json!({"ask": {"forever": lost.iter().map(|(file, _)| file).collect::<Vec<_>>(), "bytes": bytes}}));
         }
         let forever: Vec<&str> = lost.iter().map(|(file, _)| *file).collect();
+        let own = free(&found.iter().map(|(_, path)| path.clone()).collect::<Vec<_>>());
+        let mut held = Vec::new();
         let (since, mut binned, mut needed, mut deleted, mut left) = (SystemTime::now(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for (file, path) in &found {
             let bin = !forever.contains(file);
             let all = own_beside(path);
             // The model first: while another program holds it, what lies beside it stays too.
-            if !recycle::delete(std::slice::from_ref(path), bin).is_empty() {
+            if !held::delete(std::slice::from_ref(path), bin).is_empty() {
                 left.push(*file);
+                held.push(path.clone());
                 continue;
             }
             recycle::delete(&all[1..], bin);
@@ -208,11 +233,11 @@ impl Shelf {
             }
         }
         if deleted.is_empty() {
-            return py::not_deleted();
+            return held::not_deleted(&held, &own);
         }
         let all_binned = deleted.iter().all(|file| !forever.contains(file));
         let undo = if binned.is_empty() { String::new() } else { self.undo(since, binned, needed) };
-        (200, json!({"deleted": deleted, "left": left, "binned": all_binned, "undo": undo}))
+        (200, json!({"deleted": deleted, "left": left, "by": if held.is_empty() { Vec::new() } else { held::holders(&held, &own) }, "binned": all_binned, "undo": undo}))
     }
 
     /// POST /models/restore {"undo"}: what a deletion took, out of the bin and back in its place.

@@ -214,6 +214,27 @@ impl Source {
     }
 }
 
+/// A refusal for want of a key or of accepted terms, told apart, with what the page asks the user
+/// for: {"site", "why": "key" | "refused" | "access", "page": of the model, "name"}.
+fn needs(trouble: Trouble, source: &Source, site: &Site, url: &str, name: &str) -> Trouble {
+    let Trouble::Locked(said, status, Value::Null) = trouble else { return trouble };
+    let none = site.key.is_empty();
+    let (of, why, said) = match source {
+        Source::Civitai(_) => ("civitai", if none { "key" } else { "refused" }, if none { said } else { CIVITAI_REFUSED.into() }),
+        Source::Hub if said != crate::hf::GATED => return Trouble::Locked(said, status, Value::Null),
+        Source::Hub if none => ("huggingface", "key", said),
+        Source::Hub if status == 401 => ("huggingface", "refused", HUB_REFUSED.into()),
+        Source::Hub => ("huggingface", "access", HUB_TERMS.into()),
+        _ => return Trouble::Locked(said, status, Value::Null),
+    };
+    let page = if of == "huggingface" { url.split("/resolve/").next().unwrap_or_default() } else { "" };
+    Trouble::Locked(said, status, json!({"site": of, "why": why, "page": page, "name": name}))
+}
+
+const CIVITAI_REFUSED: &str = "Civitai did not give this file for the key that is set: the key no longer works, or the model is not open to this account.";
+const HUB_REFUSED: &str = "Hugging Face no longer accepts this token. Replace it with a new one.";
+const HUB_TERMS: &str = "Your token is set, but this account has no access to the model yet: open its page on Hugging Face and accept the terms.";
+
 /// A file to fetch, as a source hands it to the line.
 pub struct Wanted {
     pub shown: Map<String, Value>,
@@ -277,6 +298,8 @@ pub struct Downloads {
     state: Mutex<Jobs>,
     /// What tells a file that came by its header; none while no engine has been met.
     tells: std::sync::OnceLock<Tells>,
+    /// What has the engine let go of a model that is replaced (held.rs).
+    frees: std::sync::OnceLock<crate::held::LetGo>,
 }
 
 /// What a model file is: asked with its path and the kind it was taken for.
@@ -408,12 +431,17 @@ pub(crate) fn hashed(path: &Path) -> std::io::Result<(Sha256, u64)> {
 
 impl Downloads {
     pub fn new(data: &Path) -> Downloads {
-        Downloads { data: data.to_path_buf(), state: Mutex::new(Jobs::default()), tells: std::sync::OnceLock::new() }
+        Downloads { data: data.to_path_buf(), state: Mutex::new(Jobs::default()), tells: std::sync::OnceLock::new(), frees: std::sync::OnceLock::new() }
     }
 
     /// Who is asked what a file is (lib.rs: the engine). The first one given stays.
     pub fn told_by(&self, tells: Tells) {
         let _ = self.tells.set(tells);
+    }
+
+    /// What lets go of a model before it is replaced. The first one given stays.
+    pub fn freed_by(&self, frees: crate::held::LetGo) {
+        let _ = self.frees.set(frees);
     }
 
     /// A model that came is told by its header: one of another kind goes to the folder of that kind,
@@ -456,7 +484,13 @@ impl Downloads {
     }
 
     pub fn list(&self) -> Vec<Value> {
-        self.state().jobs.iter().map(|job| Value::Object(job.shown.clone())).collect()
+        let mut all: Vec<Map<String, Value>> = self.state().jobs.iter().map(|job| job.shown.clone()).collect();
+        for shown in all.iter_mut().filter(|shown| shown["state"] == json!("done")) {
+            // It may have been deleted or moved since.
+            let here = shown["path"].as_str().is_some_and(|path| Path::new(path).is_file());
+            shown.insert("here".into(), json!(here));
+        }
+        all.into_iter().map(Value::Object).collect()
     }
 
     /// The ids of the jobs that wait or run: what is cut when the program ends.
@@ -533,10 +567,35 @@ impl Downloads {
     }
 
     /// A single file put in the line, if there is room for it. (A set is counted as a whole, kits.rs.)
-    pub fn ask_for(self: &Arc<Self>, wanted: Wanted) -> Done<Value> {
+    pub async fn ask_for(self: &Arc<Self>, wanted: Wanted) -> Done<Value> {
         self.free_for(&wanted)?;
         self.room_for(&wanted)?;
+        let name = wanted.shown.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+        self.given(vec![(name, wanted.url.clone(), wanted.source.clone())]).await?;
         self.enqueue(wanted)
+    }
+
+    /// Every file of a request asked for before the first byte of any: one that wants a key, or terms
+    /// accepted, is said at once, not when the files before it are here. A site that does not answer
+    /// now is left to the download itself, which tries again. Each with the name it is told by.
+    pub(crate) async fn given(&self, files: Vec<(String, String, Source)>) -> Done<()> {
+        let mut asked = tokio::task::JoinSet::new();
+        for (at, (name, url, source)) in files.into_iter().enumerate() {
+            let site = source.site(&self.data);
+            asked.spawn(async move {
+                let answer = civitai::gives(&url, &site, WAIT_FIRST).await;
+                (at, answer.map_err(|trouble| needs(trouble, &source, &site, &url, &name)))
+            });
+        }
+        let mut refused: Option<(usize, Trouble)> = None;
+        while let Some(done) = asked.join_next().await {
+            if let Ok((at, Err(trouble @ (Trouble::Locked(..) | Trouble::Remote(_))))) = done {
+                if refused.as_ref().is_none_or(|(before, _)| at < *before) {
+                    refused = Some((at, trouble));
+                }
+            }
+        }
+        refused.map_or(Ok(()), |(_, trouble)| Err(trouble))
     }
 
     /// The data folder.
@@ -619,7 +678,7 @@ impl Downloads {
         if let Some(old) = &replaces {
             shown.insert("replaces".into(), old.said.clone());
         }
-        self.ask_for(Wanted { shown, target, url, sha, size: None, source: Source::Civitai(version), replaces })
+        self.ask_for(Wanted { shown, target, url, sha, size: None, source: Source::Civitai(version), replaces }).await
     }
 
     /// `name`, or `name_2` and so on, that no file of the folder has and no job brings; the one
@@ -861,7 +920,14 @@ impl Downloads {
                 if self.stopped(id) {
                     return Err(Ended::Stopped);
                 }
-                let answer = match civitai::open_at(url.clone(), None, &site, first, written).await {
+                let answer = civitai::open_at(url.clone(), None, &site, first, written).await;
+                let answer = answer.map_err(|trouble| needs(trouble, source, &site, &url, shown["name"].as_str().unwrap_or("")));
+                if let Err(Trouble::Locked(_, _, needs @ Value::Object(_))) = &answer {
+                    self.set(id, |job| {
+                        job.insert("needs".into(), needs.clone());
+                    });
+                }
+                let answer = match answer {
                     Ok(answer) => answer,
                     Err(Trouble::NoRest(_)) if written > 0 && !anew => {
                         // The site has no rest of what was left (416: the file changed): once,
@@ -977,7 +1043,7 @@ impl Downloads {
             if let Some(one) = replaces.as_ref().filter(|one| one.path.is_file() && same_place(&stem(&one.path.to_string_lossy()), &stem(&place))) {
                 old = tokio::task::block_in_place(|| aside(&one.path)).map_err(|held| {
                     if origin.is_empty() {
-                        return Ended::Failed(in_use(&held));
+                        return Ended::Failed(in_use(&held, &[]));
                     }
                     Ended::Kept(format!("Another program holds the old version: {}. The new one is kept: close that program and try again.", held.display()))
                 })?;
@@ -1025,12 +1091,15 @@ impl Downloads {
         if let Some(replaced) = replaces {
             (replaced.after)(&target, &found);
             let away = if old.is_empty() { own_beside(&replaced.path) } else { old.into_iter().map(|(_, now)| now).collect() };
+            // The place it had is the one the engine knows it by.
+            let files: Vec<PathBuf> = std::iter::once(replaced.path.clone()).chain(away.first().cloned()).collect();
+            let own = tokio::task::block_in_place(|| self.frees.get().map_or_else(Vec::new, |free| free(&files)));
             match put_away(&away) {
                 Ok(true) => (),
                 Ok(false) => self.set(id, |job| {
                     job.insert("stayed".into(), json!(away[0].to_string_lossy()));
                 }),
-                Err(path) => held = Err(path),
+                Err(path) => held = Err((path, own)),
             }
         }
         let stem = target.with_file_name(split_ending(name).0).to_string_lossy().into_owned();
@@ -1040,7 +1109,7 @@ impl Downloads {
             std::fs::write(&side, text).map_err(|error| Ended::Failed(unwritten(error)))?;
         }
         preview(version, &stem).await;
-        held.map_err(|held| Ended::Failed(in_use(&held)))
+        held.map_err(|(held, own)| Ended::Failed(in_use(&held, &own)))
     }
 }
 
@@ -1053,7 +1122,11 @@ pub(crate) fn same_place(one: &str, other: &str) -> bool {
     one == other || (cfg!(windows) && one.to_lowercase() == other.to_lowercase())
 }
 
-fn in_use(held: &Path) -> String {
+fn in_use(held: &Path, own: &[u32]) -> String {
+    let by = crate::held::holders(&[held.to_path_buf()], own);
+    if !by.is_empty() {
+        return format!("The old version could not be removed: {} is held by {}.", held.display(), by.join(", "));
+    }
     format!("The old version could not be removed, another program holds it: {}.", held.display())
 }
 
@@ -1077,7 +1150,7 @@ fn put_away(all: &[PathBuf]) -> Result<bool, PathBuf> {
         if !crate::recycle::takes(std::slice::from_ref(model)) {
             return Ok(false);
         }
-        if let Some(held) = crate::recycle::delete(std::slice::from_ref(model), true).pop() {
+        if let Some(held) = crate::held::delete(std::slice::from_ref(model), true).pop() {
             return Err(held);
         }
         crate::recycle::delete(rest, true);

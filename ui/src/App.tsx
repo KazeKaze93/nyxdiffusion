@@ -5,6 +5,7 @@ import { readWatching } from '@/lib/watching'
 import { keepOwnMenus } from './lib/ownMenus'
 import { PictureMenu } from './components/PictureMenu'
 import { DeletePictures } from '@/lib/deletePictures'
+import { KeyWindow } from './components/KeyWindow'
 import { Message, TopBar, Tray } from './components/Shell'
 import { Collage } from './components/Collage'
 import { FixPalette } from './components/FixPalette'
@@ -238,6 +239,7 @@ export default function App() {
         <Message />
         <Guard place="window" close={() => useStore.setState({ pictureMenu: null })}><PictureMenu /></Guard>
         <Guard place="window"><DeletePictures /></Guard>
+        <Guard place="window"><KeyWindow /></Guard>
         <Guard place="window"><ExportHost /></Guard>
         {/* A file dragged over the page: dropped anywhere but on a words field, it is taken in. */}
         {over && (

@@ -292,6 +292,7 @@
  "Civitai asks for an API key for this.",
  "Civitai cannot be reached: {0}.",
  "Civitai did not accept this key. Copy all of it, or make a new one.",
+ "Civitai did not give this file for the key that is set: the key no longer works, or the model is not open to this account.",
  "Civitai does not say what kind of model this is, so where it goes is not known.",
  "Civitai has no such thing.",
  "Civitai is limiting requests. Try again in a minute.",
@@ -515,6 +516,7 @@
  "Hugging Face did not accept this token. Copy all of it, or make a new one.",
  "Hugging Face has no such thing.",
  "Hugging Face is limiting requests. Try again in a minute.",
+ "Hugging Face no longer accepts this token. Replace it with a new one.",
  "Hugging Face's answer could not be read.",
  "Hugging Face's listing of this model has no such file.",
  "Hypernetworks do not work here: {0} was left out.",
@@ -708,6 +710,8 @@
  "Nothing is said in this sound.",
  "Nothing to do yet: paint a mask or place a tool first.",
  "Nothing to undo.",
+ "Nothing was deleted. These programs use the file: {0}. Close them and try again.",
+ "Nothing was deleted: the work in progress still uses the file. Try again when it ends.",
  "NyxDiffusion downloads model files only (.safetensors, .gguf, .ckpt, .pt, .pth, .bin).",
  "NyxDiffusion keeps its own files in this folder, in a folder inside it or in one around it. Choose another folder.",
  "NyxDiffusion saves files into this folder, into one inside it or into one around it, and would take them for new pictures. Choose another folder here or for saving (Settings, Storage).",
@@ -1182,6 +1186,7 @@
  "The note could not be saved.",
  "The old copy of the library is still in {0}. Remove it first.",
  "The old version could not be removed, another program holds it: {0}.",
+ "The old version could not be removed: {0} is held by {1}.",
  "The one for v-pred models with zero terminal SNR (NoobAI v-pred): measured at CFG 5 and 9, the share of burnt-out pixels fell from 54–66% to 5–6%. 0.7 as usual; on eps models it flattens a little.",
  "The order of the shelf: by folder, most used, most picked, last used or newest files.",
  "The original diffusion sampler: fresh noise at every step, like Euler a.",
@@ -1568,5 +1573,6 @@
  "Write what the QR code should say.",
  "Write what the sound should be.",
  "Write what the video should show.",
- "Write what to change."
+ "Write what to change.",
+ "Your token is set, but this account has no access to the model yet: open its page on Hugging Face and accept the terms."
 ]

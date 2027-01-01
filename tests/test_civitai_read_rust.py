@@ -38,6 +38,7 @@ class Stand(http.server.BaseHTTPRequestHandler):
 
     script = {}
     seen = []
+    asked_first = []
 
     def log_message(self, *_args):
         pass
@@ -60,6 +61,14 @@ class Stand(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def do_HEAD(self):  # noqa: N802
+        """Asked before a download whether it is given: yes, unless the script says otherwise."""
+        said = Stand.script.get(("HEAD", self.path), (200, {}, b""))
+        Stand.asked_first.append((self.path, self.headers.get("Authorization")))
+        self.send_response(said[0])
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_GET(self):  # noqa: N802
         self.answer("GET")
@@ -132,7 +141,7 @@ class CivitaiRig(unittest.TestCase):
         cls.stand.server_close()
 
     def setUp(self):
-        Stand.script, Stand.seen[:] = {}, []
+        Stand.script, Stand.seen[:], Stand.asked_first[:] = {}, [], []
         self.old_key = os.environ.pop(civitai.KEY_ENV, None)
         self.root = tempfile.mkdtemp(prefix="nyxdiffusion-civitai-read-")
         self.loras = os.path.join(self.root, "models", "loras")

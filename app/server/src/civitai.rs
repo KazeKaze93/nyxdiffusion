@@ -34,7 +34,7 @@ use hyper_util::rt::TokioExecutor;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use crate::{proxy, py, vault};
+use crate::{models, proxy, py, vault};
 
 pub const API: &str = "https://civitai.com/api/v1";
 /// Another address for the API (a stand-in server in the tests).
@@ -93,6 +93,9 @@ pub enum Trouble {
     Busy(String),
     /// 416: the file has nothing from where the rest was asked for.
     NoRest(String),
+    /// 502: the site gives it only for a key, or to an account that accepted its terms: what is said,
+    /// the site's own answer, and for a download what the page asks the user for (`downloads::needs`).
+    Locked(String, u16, Value),
 }
 
 impl Trouble {
@@ -101,6 +104,8 @@ impl Trouble {
             Trouble::Missing(why) => (404, json!({"error": why})),
             Trouble::Bad(why) => (400, json!({"error": why})),
             Trouble::Remote(why) | Trouble::Away(why) | Trouble::Busy(why) | Trouble::NoRest(why) => (502, json!({"error": why})),
+            Trouble::Locked(why, _, Value::Null) => (502, json!({"error": why})),
+            Trouble::Locked(why, _, needs) => (502, json!({"error": why, "needs": needs})),
         }
     }
 }
@@ -464,7 +469,7 @@ impl Trouble {
     /// What a download's job says of it.
     pub(crate) fn said(self) -> String {
         match self {
-            Trouble::Missing(why) | Trouble::Bad(why) | Trouble::Remote(why) | Trouble::Away(why) | Trouble::Busy(why) | Trouble::NoRest(why) => why,
+            Trouble::Missing(why) | Trouble::Bad(why) | Trouble::Remote(why) | Trouble::Away(why) | Trouble::Busy(why) | Trouble::NoRest(why) | Trouble::Locked(why, ..) => why,
         }
     }
 }
@@ -552,27 +557,7 @@ pub(crate) async fn open_at(url: String, body: Option<Vec<u8>>, site: &Site, wai
     for hop in 0..=MOST_REDIRECTS {
         let uri: Uri = url.parse().map_err(|error| unreachable(&error))?;
         let posting = body.is_some();
-        let mut request = Request::builder().method(if posting { Method::POST } else { Method::GET }).uri(uri.clone()).header(header::USER_AGENT, site.agent);
-        if site.json {
-            request = request.header(header::ACCEPT, "application/json");
-        }
-        if site.gzip {
-            request = request.header(header::ACCEPT_ENCODING, "gzip");
-        }
-        if posting {
-            request = request.header(header::CONTENT_TYPE, "application/json");
-        }
-        if from > 0 {
-            request = request.header(header::RANGE, format!("bytes={from}-"));
-        }
-        let private = uri.scheme_str() == Some("https") || on_this_computer(&uri);
-        if hop == 0 && private && !site.key.is_empty() && uri.authority().is_some_and(|one| one.as_str() == site.host) {
-            // Not sent on to another place when the site redirects (to its file store), nor where
-            // anyone on the way could read it.
-            request = request.header(header::AUTHORIZATION, format!("Bearer {}", site.key));
-        }
-        let request = request.body(Full::new(Bytes::from(body.clone().unwrap_or_default()))).map_err(|error| unreachable(&error))?;
-        let answer = tokio::time::timeout(wait, client().request(request)).await.map_err(|_| unreachable(&"timed out"))?.map_err(|error| proxy::said(&error, &site.name).map_or_else(|| unreachable(&error), Trouble::Away))?;
+        let answer = asked_once(if posting { Method::POST } else { Method::GET }, &uri, &body, site, wait, from, hop == 0).await?;
         let status = answer.status();
         if status.is_success() {
             let mut answer = answer;
@@ -599,6 +584,42 @@ pub(crate) async fn open_at(url: String, body: Option<Vec<u8>>, site: &Site, wai
     Err(unreachable(&"too many redirects"))
 }
 
+/// One request to one address, its redirect not followed. The key goes with the `first` alone.
+async fn asked_once(method: Method, uri: &Uri, body: &Option<Vec<u8>>, site: &Site, wait: Duration, from: u64, first: bool) -> Done<hyper::Response<hyper::body::Incoming>> {
+    let unreachable = |why: &dyn std::fmt::Display| unreachable_at(&site.name, why);
+    let posting = method == Method::POST;
+    let mut request = Request::builder().method(method).uri(uri.clone()).header(header::USER_AGENT, site.agent);
+    if site.json {
+        request = request.header(header::ACCEPT, "application/json");
+    }
+    if site.gzip {
+        request = request.header(header::ACCEPT_ENCODING, "gzip");
+    }
+    if posting {
+        request = request.header(header::CONTENT_TYPE, "application/json");
+    }
+    if from > 0 {
+        request = request.header(header::RANGE, format!("bytes={from}-"));
+    }
+    let private = uri.scheme_str() == Some("https") || on_this_computer(uri);
+    if first && private && !site.key.is_empty() && uri.authority().is_some_and(|one| one.as_str() == site.host) {
+        // Not sent on to another place when the site redirects (to its file store), nor where
+        // anyone on the way could read it.
+        request = request.header(header::AUTHORIZATION, format!("Bearer {}", site.key));
+    }
+    let request = request.body(Full::new(Bytes::from(body.clone().unwrap_or_default()))).map_err(|error| unreachable(&error))?;
+    tokio::time::timeout(wait, client().request(request)).await.map_err(|_| unreachable(&"timed out"))?.map_err(|error| proxy::said(&error, &site.name).map_or_else(|| unreachable(&error), Trouble::Away))
+}
+
+/// Whether the site gives the file at this address to who asks now: its head alone is asked for, so that
+/// no store is asked and no byte of the file comes. Only a refusal (401, 403) says no; whatever else it
+/// answers, the download itself finds out.
+pub(crate) async fn gives(url: &str, site: &Site, wait: Duration) -> Done<()> {
+    let uri: Uri = py::strip(url).parse().map_err(|error| unreachable_at(&site.name, error))?;
+    let status = asked_once(Method::HEAD, &uri, &None, site, wait, 0, true).await?.status();
+    if matches!(status.as_u16(), 401 | 403) { Err(refused(site, status)) } else { Ok(()) }
+}
+
 /// Where a redirect from `uri` leads, when it may be followed: on the web, never from https to http,
 /// and only where the site's own may lead.
 fn led(site: &Site, uri: &Uri, location: &str, status: StatusCode) -> Done<String> {
@@ -619,8 +640,8 @@ fn led(site: &Site, uri: &Uri, location: &str, status: StatusCode) -> Done<Strin
 fn refused(site: &Site, status: StatusCode) -> Trouble {
     let name = &site.name;
     match status.as_u16() {
-        401 => Trouble::Remote(site.locked.clone()),
-        403 if site.locked_403 => Trouble::Remote(site.locked.clone()),
+        401 => Trouble::Locked(site.locked.clone(), 401, Value::Null),
+        403 if site.locked_403 => Trouble::Locked(site.locked.clone(), 403, Value::Null),
         404 => Trouble::Missing(format!("{name} has no such thing.")),
         429 => Trouble::Busy(format!("{name} is limiting requests. Try again in a minute.")),
         416 => Trouble::NoRest(format!("{name} answered 416.")),
@@ -977,7 +998,7 @@ pub(crate) async fn whose(url: String, site: &Site, field: &str) -> Done<Option<
     let site = Site { locked: String::new(), locked_403: false, gzip: true, ..site.clone() };
     let answer = match open_at(url, None, &site, TIMEOUT, 0).await {
         Ok(answer) => answer,
-        Err(Trouble::Remote(why)) if why.is_empty() => return Ok(None),
+        Err(Trouble::Locked(why, ..)) if why.is_empty() => return Ok(None),
         Err(trouble) => return Err(trouble),
     };
     let said = unpacked(answer, &site.name).await?.and_then(|data| serde_json::from_slice::<Value>(&data).ok()).unwrap_or(Value::Null);
@@ -1304,6 +1325,32 @@ pub fn installed_kind(body: &Map<String, Value>) -> Result<String, (u16, Value)>
     } else {
         Err((400, json!({"error": format!("There is no such kind of model: {kind}.")})))
     }
+}
+
+/// Where a file of a version lies already, for the kinds that have no list on the shelf (its models are told by
+/// their sha256): the same name and size in a folder of its kind.
+pub fn mark_here(answer: &mut Value, facts: &Value) {
+    fn mark(value: &mut Value, facts: &Value) {
+        match value {
+            Value::Array(all) => all.iter_mut().for_each(|one| mark(one, facts)),
+            Value::Object(all) => {
+                let (name, kind) = (all.get("name").and_then(Value::as_str).unwrap_or_default(), all.get("kind").and_then(Value::as_str).unwrap_or_default());
+                let size = all.get("size").and_then(Value::as_f64).unwrap_or(0.0);
+                if all.contains_key("sha256") && size > 0.0 && !name.is_empty() && !kind.is_empty() && !models::KINDS.contains(&kind) {
+                    // The site counts in kilobytes, so the last of them may be rounded.
+                    let same = |path: &Path| std::fs::metadata(path).is_ok_and(|about| about.is_file() && (about.len() as f64 - size).abs() <= 1024.0);
+                    let all_of_kind = models::named_under(&models::download_folders_of(facts, kind));
+                    let here = all_of_kind.into_iter().map(|(_, path)| path).find(|path| path.file_name().is_some_and(|one| one.eq_ignore_ascii_case(name)) && same(path));
+                    if let Some(path) = here {
+                        all.insert("here".into(), json!(path.to_string_lossy()));
+                    }
+                }
+                all.values_mut().for_each(|one| mark(one, facts));
+            }
+            _ => {}
+        }
+    }
+    mark(answer, facts);
 }
 
 /// POST /civitai/installed: the installed models of a kind Civitai knows by their sha256.
