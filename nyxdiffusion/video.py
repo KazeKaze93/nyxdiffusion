@@ -1100,17 +1100,37 @@ def frame_at(path, seconds):
     raise RuntimeError("The video has no frames.")
 
 
+# BT.709, as FFmpeg numbers it: the colours of every film, said in it as ComfyUI's core says them. Left
+# to itself PyAV writes BT.601 and says nothing, and a player takes a film of 720 lines or more for BT.709.
+BT709, SRGB_CURVE, LIMITED = 1, 13, 1
+
+
+def film_stream(film, fps, size):
+    # type: (Any, Any, Tuple[int, int]) -> Any
+    """The H.264 pictures of a film being written with PyAV; each goes through film_frame first."""
+    stream = film.add_stream("libx264", rate=fps)
+    stream.width, stream.height = size
+    stream.pix_fmt = "yuv420p"
+    stream.codec_context.colorspace = stream.codec_context.color_primaries = BT709
+    stream.codec_context.color_trc, stream.codec_context.color_range = SRGB_CURVE, LIMITED
+    return stream
+
+
+def film_frame(frame):
+    # type: (Any) -> Any
+    """An RGB frame of PyAV as film_stream takes it."""
+    return frame.reformat(format="yuv420p", dst_colorspace=BT709, dst_color_range=LIMITED)
+
+
 def write_film(pictures, fps, path):
     # type: (List[Any], int, str) -> None
     """Pictures (PIL, all of one size) written as an H.264 .mp4 without sound: the fake host's films."""
     import av
 
     with av.open(path, "w") as film:
-        stream = film.add_stream("libx264", rate=int(fps))
-        stream.width, stream.height = pictures[0].size
-        stream.pix_fmt = "yuv420p"
+        stream = film_stream(film, int(fps), pictures[0].size)
         for picture in pictures:
-            for packet in stream.encode(av.VideoFrame.from_image(picture.convert("RGB"))):
+            for packet in stream.encode(film_frame(av.VideoFrame.from_image(picture.convert("RGB")))):
                 film.mux(packet)
         for packet in stream.encode():
             film.mux(packet)

@@ -797,6 +797,21 @@ class SoundPutToFilmTest(unittest.TestCase):
                             for frame in made.decode(audio=0) if np.abs(frame.to_ndarray()[0]).max() > 0.1)
             self.assertLess(abs(beep - flash), 0.002, rate)
 
+    def test_a_video_says_its_colours(self):
+        """[VIDEO-200] LivePortrait's films were BT.601 and did not say so: red 230 20 20 was shown as 246 38 18."""
+        import av
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        path = os.path.join(root, "film.mp4")
+        video.write_film([Image.new("RGB", (1280, 720), (230, 20, 20))] * 3, 24, path)
+        with av.open(path) as film:
+            about = film.streams.video[0].codec_context
+            self.assertEqual([int(one) for one in (about.colorspace, about.color_primaries, about.color_trc, about.color_range)], [1, 1, 13, 1])
+            frame = next(film.decode(video=0))
+            shown = frame.reformat(format="rgb24", src_colorspace=1).to_ndarray()[360, 640]
+        self.assertLessEqual(np.abs(shown.astype(int) - (230, 20, 20)).max(), 4, shown)
+
 
 class FrameAtTest(unittest.TestCase):
     def test_a_frame_of_a_long_video_is_found_without_decoding_all_before_it(self):

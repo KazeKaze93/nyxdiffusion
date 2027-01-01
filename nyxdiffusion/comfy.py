@@ -3965,8 +3965,7 @@ class ComfyHost(Host):
         made = {"cover": None}
         try:
             with av.open(quiet, "w") as out, films_in.opened(film) as opened:
-                stream = out.add_stream("libx264", rate=video.rate_of(fps))
-                stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
+                stream = video.film_stream(out, video.rate_of(fps), (width, height))
 
                 def frames():
                     for index, frame in enumerate(opened.decode(video=0)):
@@ -3978,7 +3977,7 @@ class ComfyHost(Host):
                     rgb = rgb[:height, :width]
                     if made["cover"] is None:
                         made["cover"] = Image.fromarray(rgb)
-                    for packet in stream.encode(av.VideoFrame.from_ndarray(rgb.copy(order="C"), format="rgb24")):
+                    for packet in stream.encode(video.film_frame(av.VideoFrame.from_ndarray(rgb.copy(order="C"), format="rgb24"))):
                         out.mux(packet)
 
                 count = portrait.animate(networks, source, box, frames(), face_of, request["strength"], write, stopped,
