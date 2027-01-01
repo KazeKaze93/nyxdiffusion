@@ -332,6 +332,69 @@ class JobsTest(unittest.TestCase):
         finally:
             side.close()
 
+    def lossy(self, side, lose):
+        """The engine's questions reach the server; the answers lose(path, answer) names are lost on their way."""
+        ask = side.queue._ask
+
+        def asked(method, path, *more, **named):
+            answer = ask(method, path, *more, **named)
+            if lose(path, answer):
+                raise ConnectionResetError("the answer was lost")
+            return answer
+        side.queue._ask = asked
+
+    def test_a_job_whose_answer_was_lost_is_run_after_all(self):
+        """[GEN-251] It stood as running for good: the server had given it, the engine never got it."""
+        side = Served()
+        try:
+            lost = []
+
+            def lose(path, answer):
+                label = ((answer.get("job") or {}).get("request") or {}).get("label")
+                if path.endswith(("/next", "/yield")) and label in ("first", "between") and label not in lost:
+                    lost.append(label)
+                    return True
+                return False
+            self.lossy(side, lose)
+            side.submit("sheet", {"label": "first"}, 1)
+            self.settled(side, 1)
+            side.runs.hold("cards")
+            side.submit("card_pictures", {"label": "cards"}, 3)
+            wait_until(lambda: ("cards", "running") in self.labels(side), "cards running")
+            side.submit("sheet", {"label": "between"}, 1)
+            side.runs.let("cards", 3)
+            self.settled(side, 3)
+            self.assertEqual(lost, ["first", "between"])
+            self.assertEqual(side.runs.order, ["first", "cards", "between"])
+            self.assertEqual(self.labels(side), [("first", "done"), ("cards", "done"), ("between", "done")])
+        finally:
+            side.close()
+
+    def test_a_job_whose_end_was_lost_is_not_made_twice(self):
+        """[GEN-252] The server did not hear that it ended: it is told again, with what was made, and not run again."""
+        side = Served()
+        try:
+            ask, away = side.queue._ask, [12]  # more than the tries of one end
+
+            def asked(method, path, *more, **named):
+                if path.endswith("/said") and away[0]:
+                    away[0] -= 1
+                    raise ConnectionResetError("not heard")
+                return ask(method, path, *more, **named)
+            side.queue._ask, sleep = asked, jobs.time.sleep
+            jobs.time.sleep = lambda seconds: sleep(min(seconds, 0.05))
+            try:
+                side.submit("sheet", {"label": "one"}, 2)
+                side.submit("sheet", {"label": "two"}, 1)
+                self.settled(side, 2)
+            finally:
+                jobs.time.sleep = sleep
+            self.assertEqual(side.runs.order, ["one", "two"])
+            self.assertEqual([(one["label"], one["state"], one["pictures"]) for one in side.jobs()],
+                             [("one", "done", ["one-0", "one-1"]), ("two", "done", ["two-0"])])
+        finally:
+            side.close()
+
     def test_odd_cancel_bodies(self):
         side = Served()
         try:

@@ -278,6 +278,9 @@ class ServerQueue(object):
         self._lock = threading.Lock()
         self._held = []      # type: List[Job]  # taken and not ended, the oldest first
         self._ended = []     # type: List[Job]  # ended here, for get() (a take-back)
+        self._untold = []    # type: List[Job]  # ended here, and the server has not heard of it yet
+        self._refused = []   # type: List[str]  # ids of those whose end the server would not take
+        self._asks = 0       # the number of the last question for work
         self._closed = False
         self._worker = None  # type: Optional[threading.Thread]
         # This engine's run: a new one tells the server the last engine stopped, and the jobs
@@ -294,10 +297,10 @@ class ServerQueue(object):
     def close(self):
         self._closed = True
 
-    def _ask(self, method, path, body=None, timeout=30.0):
-        # type: (str, str, Any, float) -> Dict[str, Any]
+    def _ask(self, method, path, body=None, timeout=30.0, headers=None):
+        # type: (str, str, Any, float, Optional[Dict[str, str]]) -> Dict[str, Any]
         data = None if body is None else json.dumps(body).encode("utf-8")
-        request = urllib.request.Request(self._address + path, data=data, method=method)
+        request = urllib.request.Request(self._address + path, data=data, method=method, headers=headers or {})
         if data is not None:
             request.add_header("Content-Type", "application/json")
         if self._key:
@@ -387,15 +390,47 @@ class ServerQueue(object):
 
     def _say(self, job):
         # type: (Job) -> None
-        """The job's description to the server: a few tries, as a run's end must not be lost."""
+        """The job's description to the server: a few tries, as a run's end must not be lost. Not heard
+        by then, it is said again before the next question for work."""
         for attempt in range(5):
-            try:
-                self._ask("POST", "/worker/jobs/%s/said" % job.id, {"job": job.describe()})
+            if self._told(job):
                 return
-            except urllib.error.HTTPError:
-                return  # the server no longer remembers it
-            except Exception:
-                time.sleep(0.5 * (attempt + 1))
+            time.sleep(0.5 * (attempt + 1))
+        with self._lock:
+            if job not in self._untold:
+                self._untold.append(job)
+
+    def _told(self, job):
+        # type: (Job) -> bool
+        """Whether the server has answered: nothing more is to be said then."""
+        try:
+            self._ask("POST", "/worker/jobs/%s/said" % job.id, {"job": job.describe()})
+        except urllib.error.HTTPError as error:
+            if error.code != 404:  # 404: the server no longer remembers it
+                print("NyxDiffusion: the server refused the end of the job %s: %s" % (job.id, error), flush=True)
+                with self._lock:
+                    self._refused.append(job.id)  # named as in these hands, so that it is not made again
+        except Exception:
+            return False
+        return True
+
+    def _ask_for_work(self, method, path, body=None, timeout=30.0):
+        # type: (str, str, Any, float) -> Dict[str, Any]
+        """The server's answer with the next job. The question names every job in these hands, those
+        whose end the server has not heard of among them: a job it gave that is not named never came
+        (its answer was lost), and waits again. Numbered, as a question late on its way knows nothing
+        of the jobs given since. No question while an end cannot be told: the answer may take 25
+        seconds, and the page would show that job as running all the while."""
+        with self._lock:
+            untold = list(self._untold)
+        told = [job for job in untold if self._told(job)]
+        with self._lock:
+            self._untold = [job for job in self._untold if job not in told]
+            here = ",".join([job.id for job in self._held] + self._refused[-50:])
+            if self._untold:
+                raise ConnectionError("the server did not hear how a job ended")
+        self._asks += 1
+        return self._ask(method, path, body, timeout, {"x-nyxd-ask": str(self._asks), "x-nyxd-held": here})
 
     def _do(self, job):
         # type: (Job) -> None
@@ -423,7 +458,7 @@ class ServerQueue(object):
         ran = False
         while True:
             try:
-                answer = self._ask("POST", "/worker/jobs/%s/yield" % job.id, {})
+                answer = self._ask_for_work("POST", "/worker/jobs/%s/yield" % job.id, {})
             except Exception:
                 return ran  # no word from the server: this one goes on
             if answer.get("stop"):
@@ -440,7 +475,7 @@ class ServerQueue(object):
     def _work(self):
         while not self._closed:
             try:
-                given = self._ask("GET", "/worker/jobs/next", timeout=40.0).get("job")
+                given = self._ask_for_work("GET", "/worker/jobs/next", timeout=40.0).get("job")
             except Exception:
                 time.sleep(1.0)
                 continue

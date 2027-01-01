@@ -988,6 +988,35 @@ fn page_rights(port: u16) -> String {
     PAGE_RIGHTS.replace(":PORT\"", &format!(":{port}\""))
 }
 
+/// The environment without what an AppImage added to it, for the copy that starts after this one:
+/// each variable that names a place under `mount`, with the rest of it, or none when no rest is.
+#[cfg(any(target_os = "linux", test))]
+fn without_mount(vars: impl Iterator<Item = (String, String)>, mount: &str) -> Vec<(String, Option<String>)> {
+    let mount = mount.trim_end_matches('/');
+    let inside = |part: &str| part.strip_prefix(mount).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    vars.filter(|(_, value)| !mount.is_empty() && value.split(':').any(inside))
+        .map(|(name, value)| {
+            let rest: Vec<&str> = value.split(':').filter(|part| !part.is_empty() && !inside(part)).collect();
+            (name, (!rest.is_empty()).then(|| rest.join(":")))
+        })
+        .collect()
+}
+
+/// An AppImage starts with its own libraries first on the path, and a restart hands that path to the
+/// new copy, whose first step is the system's own `env` and `bash`: on a system newer than the one
+/// it was built on they do not run with these libraries, and nothing comes up again.
+#[cfg(target_os = "linux")]
+fn leave_mount() {
+    let Ok(mount) = std::env::var("APPDIR") else { return };
+    let vars = std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
+    for (name, rest) in without_mount(vars, &mount) {
+        match rest {
+            Some(rest) => std::env::set_var(name, rest),
+            None => std::env::remove_var(name),
+        }
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(
@@ -1156,13 +1185,49 @@ fn main() {
             library::library_open,
             library::library_remove_old
         ])
-        .run(tauri::generate_context!())
-        .expect("NyxDiffusion could not start");
+        .build(tauri::generate_context!())
+        .expect("NyxDiffusion could not start")
+        .run(|_app, _event| {
+            // The last word before Tauri starts the next copy, when one was asked for.
+            #[cfg(target_os = "linux")]
+            if let tauri::RunEvent::Exit = _event {
+                leave_mount();
+            }
+        });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{fitted, install_trouble, look_of, picture_of, repairing, update, zoom_of, AtWork, Loss, PageState, Phase};
+    use super::{fitted, install_trouble, look_of, picture_of, repairing, update, without_mount, zoom_of, AtWork, Loss, PageState, Phase};
+
+    /// [SHELL-043] The copy that starts after an update or a move of the library gets the system's
+    /// own libraries: nothing of the old AppImage's mount stays, and nothing else is touched.
+    #[test]
+    fn a_restart_leaves_the_mount_of_the_appimage() {
+        let old = "/tmp/.mount_NyxDifab";
+        let vars = [
+            ("APPDIR", "/tmp/.mount_NyxDifab"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_NyxDifab/usr/lib/:/tmp/.mount_NyxDifab/lib/:"),
+            ("GTK_PATH", "/tmp/.mount_NyxDifab//usr/lib/gtk-3.0"),
+            ("PATH", "/tmp/.mount_NyxDifab/usr/bin/:/usr/local/bin:/usr/bin"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_NyxDifab/usr/share:/usr/share:"),
+            ("APPIMAGE", "/home/me/NyxDiffusion.AppImage"),
+            ("OTHER", "/tmp/.mount_NyxDifabc/usr/lib"),
+            ("HOME", "/home/me"),
+        ];
+        let vars = || vars.iter().map(|(name, value)| (name.to_string(), value.to_string()));
+        let of = |name: &str, rest: Option<&str>| (name.to_string(), rest.map(String::from));
+        let left = [
+            of("APPDIR", None),
+            of("LD_LIBRARY_PATH", None),
+            of("GTK_PATH", None),
+            of("PATH", Some("/usr/local/bin:/usr/bin")),
+            of("XDG_DATA_DIRS", Some("/usr/share")),
+        ];
+        assert_eq!(without_mount(vars(), old), left);
+        assert_eq!(without_mount(vars(), &format!("{old}/")), left);
+        assert_eq!(without_mount(vars(), ""), []);
+    }
 
     /// [SHELL-032] Only a picture that is there is shown, and nothing that names a way out of the folder.
     #[test]
