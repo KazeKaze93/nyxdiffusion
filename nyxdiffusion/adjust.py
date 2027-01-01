@@ -1712,15 +1712,17 @@ class Looks(object):
         self.path = path
         self._extra = extra or (lambda: [])
         self._lock = Guard(path, lambda: None)  # the file is read again each time anyway
+        self._aside = ""
 
     def _read(self):
         # type: () -> Tuple[Dict[str, Any], List[Dict[str, Any]]]
         """What the file holds besides the looks, and each thing in its list: "raw", as it is there,
         "name" ("" when it has none), "look", or None with "problem" when it cannot be used."""
+        self._aside = ""
         saved = read_kept(self.path)
         looks = saved.get("looks", []) if isinstance(saved, dict) else None
-        if saved is not None and not isinstance(looks, list):
-            put_aside(self.path)  # of another make: written over it would be gone
+        if not isinstance(looks, list) and os.path.isfile(self.path) and os.path.getsize(self.path):
+            self._aside = put_aside(self.path)  # damaged, or of another make: written over it would be gone
         found = []
         for raw in looks if isinstance(looks, list) else []:
             entry = {"raw": raw, "name": "", "look": None, "problem": ""}
@@ -1810,6 +1812,13 @@ class Looks(object):
         # type: () -> List[Dict[str, Any]]
         with self._lock:
             return (shown(self._read) or ({}, []))[1]
+
+    def damaged(self):
+        # type: () -> str
+        """The name of the copy of a file that cannot be read, until the next look is saved; else ""."""
+        with self._lock:
+            shown(self._read)
+            return self._aside
 
     def unusable(self):
         # type: () -> List[Dict[str, Any]]

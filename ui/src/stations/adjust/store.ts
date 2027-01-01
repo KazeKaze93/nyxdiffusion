@@ -95,7 +95,9 @@ interface AdjustState {
   looks: Look[]
   /** Kept, but not to be used now. */
   unusable: UnusableLook[]
-  setLooks: (answer: { looks: Look[]; unusable: UnusableLook[] }) => void
+  /** The name of the copy of a file of presets that cannot be read, until the next one is saved. */
+  damagedLooks: string
+  setLooks: (answer: { looks: Look[]; unusable: UnusableLook[]; damaged: string }) => void
   /** The LUTs taken in (.cube files). */
   luts: Lut[]
   setLuts: (luts: Lut[]) => void
@@ -184,7 +186,8 @@ export const useAdjust = create<AdjustState>((set, get) => ({
 
   looks: [],
   unusable: [],
-  setLooks: ({ looks, unusable }) => set({ looks, unusable }),
+  damagedLooks: '',
+  setLooks: ({ looks, unusable, damaged }) => set({ looks, unusable, damagedLooks: damaged }),
   luts: [],
   setLuts: (luts) => set({ luts }),
   look: null,

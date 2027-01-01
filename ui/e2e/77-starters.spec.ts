@@ -214,6 +214,9 @@ test('[KITS-023] the choice by the keyboard, in the smallest window', async ({ p
   await page.getByRole('option').last().click()
   await expect(model(page, 'anime')).toHaveText('Animagine XL 4.0')
   expect(await card(page, 'anime').evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true)
+  // In a wider font too, as Linux has: the button ran out of its card.
+  await page.addStyleTag({ content: '[data-starter] { letter-spacing: 0.08em }' })
+  expect(await card(page, 'anime').evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true)
 })
 
 test('[KITS-024] Animagine half fetched or installed before the choice came is still the one the card shows', async ({ page }) => {

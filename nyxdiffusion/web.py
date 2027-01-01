@@ -5693,7 +5693,7 @@ class Works(object):
             got = change()
         except adjust.Refused as error:
             return 400, {"error": str(error)}
-        answer = {"looks": self.looks.list(), "unusable": self.looks.unusable()}
+        answer = self.answer_looks()[1]
         if extra:
             answer[extra] = got
         return 200, answer
@@ -6051,7 +6051,7 @@ class Works(object):
             return os.path.basename(path), handle.read(), kind
 
     def answer_looks(self, _body=None):
-        return 200, {"looks": self.looks.list(), "unusable": self.looks.unusable()}
+        return 200, {"looks": self.looks.list(), "unusable": self.looks.unusable(), "damaged": self.looks.damaged()}
 
     def answer_look_save(self, body):
         body = body or {}

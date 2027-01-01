@@ -307,6 +307,8 @@ test('[UI-067] many marks at once: the tray is what the library holds, whichever
 })
 
 test('[LIB-014] pictures added take no place among the kept batches, and the one the next generation empties stays the same', async ({ page, request }) => {
+  // The limit is a rule one chooses: a new library keeps every draft.
+  await request.post('/nyxdiffusion/storage/keep', { data: { batches: 12 } })
   const { keep } = await (await request.get('/nyxdiffusion/library')).json()
   // Plots and comparisons are counted apart, and another file may have left some.
   const here = async () => (await sheets(request)).filter((sheet) => !sheet.taken && !sheet.trial)
@@ -339,4 +341,5 @@ test('[LIB-014] pictures added take no place among the kept batches, and the one
   const now = await sheets(request)
   expect(now.filter((sheet) => !sheet.taken && !sheet.trial).map((sheet) => sheet.id).slice(1)).toEqual(before.map((sheet) => sheet.id).slice(0, -1))
   expect(now.filter((sheet) => sheet.taken).length).toBeGreaterThan(0)
+  await request.post('/nyxdiffusion/storage/keep', { data: { batches: 0 } })
 })

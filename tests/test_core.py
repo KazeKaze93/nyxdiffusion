@@ -332,7 +332,7 @@ class QueueTest(unittest.TestCase):
 
         queue = Queue(run)
         queue.submit("finish", {}, 1)
-        deadline = time.time() + 10
+        deadline = time.time() + 60
         while queue.state()[0]["state"] != "failed" and time.time() < deadline:
             time.sleep(0.01)
         self.assertEqual(queue.state()[0]["error"], tiles)

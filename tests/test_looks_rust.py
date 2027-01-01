@@ -159,7 +159,7 @@ class Both(unittest.TestCase):
         else:
             self.assertEqual(server, engine, "the file byte for byte after " + where)
         for folder in (self.server_folder, self.engine_folder):
-            self.assertEqual(sorted(name for name in os.listdir(folder) if name.startswith("looks") and not name.endswith(".damaged")), ["looks.json"] if engine is not None else [],
+            self.assertEqual(sorted(name for name in os.listdir(folder) if name.startswith("looks") and ".damaged" not in name), ["looks.json"] if engine is not None else [],
                              "no lock or temporary file is left after " + where)
         return answer
 
@@ -356,6 +356,20 @@ class SameAnswersTest(Both):
                 self.assertIn(raw, aside)
                 self.assertEqual([one["name"] for one in json.loads(self.file(folder).decode("utf-8"))["looks"]], ["New"])
             self.assertEqual(len(aside), 5, "every one of them, once")
+
+    def test_addon_022_a_damaged_file_is_named_until_the_next_preset(self):
+        """[ADDON-022] The list of presets was empty and nothing said why."""
+        os.makedirs(self.engine_folder, exist_ok=True)
+        self.start()
+        for raw in (b'{"looks": [{"name": "aa', b'[{"name": "a list"}]'):
+            for folder in (self.engine_folder, self.server_folder):
+                write_looks(folder, None, raw)
+            named = self.same(self.works.answer_looks(), "GET", "/adjust/looks")["damaged"]
+            with io.open(os.path.join(self.server_folder, named), "rb") as handle:
+                self.assertEqual(handle.read(), raw)
+        body = {"name": "New", "stack": stack(1)}
+        self.assertEqual(self.same(self.works.answer_look_save(body), "POST", "/adjust/looks/save", body, any_time=True)["damaged"], "")
+        self.assertEqual(self.same(self.works.answer_looks(), "GET", "/adjust/looks")["damaged"], "")
 
     def test_addon_020_without_a_copy_nothing_is_written(self):
         """[ADDON-020]"""

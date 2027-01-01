@@ -6782,6 +6782,7 @@
   "Old copy": "Старая копия",
   "Only what can be made again is cleared here.": "Здесь очищается только то, что можно создать заново.",
   "Open Storage": "Открыть «Хранилище»",
+  "The file with your presets is damaged. It is kept as {0} in the program’s data folder.": "Файл с вашими пресетами повреждён. Он сохранён как {0} в папке данных программы.",
   "sampler, steps, size, seed, checkpoint, batch": "сэмплер, семплер, шаги, размер, сид, чекпоинт, батч, пакет, несколько картинок",
   "image to image, redraw": "картинка в картинку, имг2имг, перерисовать картинку",
   "inpainting, mask, remove an object": "инпеинт, инпейнт, маска, перерисовать, убрать предмет, убрать лишнее",

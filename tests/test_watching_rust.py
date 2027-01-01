@@ -31,7 +31,6 @@ class FoldersTest(Both):
         was = os.environ.get("NYXD_DOWNLOADS")
         os.environ["NYXD_DOWNLOADS"] = self.downloads
         self.addCleanup(lambda: os.environ.pop("NYXD_DOWNLOADS") if was is None else os.environ.update(NYXD_DOWNLOADS=was))
-        os.makedirs(self.engine_folder)
         self.start()
 
     def look(self, folder):

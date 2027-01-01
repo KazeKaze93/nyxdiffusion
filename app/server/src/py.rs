@@ -320,19 +320,20 @@ pub fn read_kept(path: &std::path::Path) -> std::io::Result<Option<Value>> {
 }
 
 /// `shared.put_aside`: a copy of a file that cannot be used beside it, as `<name>.damaged`, `.damaged-2`
-/// and so on: those of earlier damages stay, and the same bytes are kept once.
-pub fn put_aside(path: &std::path::Path, raw: &[u8]) -> std::io::Result<()> {
+/// and so on: those of earlier damages stay, and the same bytes are kept once. The name of the copy.
+pub fn put_aside(path: &std::path::Path, raw: &[u8]) -> std::io::Result<String> {
     for number in 1..100 {
         let mut beside = path.as_os_str().to_owned();
         beside.push(if number == 1 { ".damaged".to_string() } else { format!(".damaged-{number}") });
         let beside = std::path::PathBuf::from(beside);
+        let name = beside.file_name().unwrap_or_default().to_string_lossy().into_owned();
         if beside.is_file() {
             if std::fs::read(&beside)? == raw {
-                return Ok(());
+                return Ok(name);
             }
         } else if !beside.exists() {
             eprintln!("{} is damaged; it is kept beside as {}", path.display(), beside.display());
-            return std::fs::write(&beside, raw).inspect_err(|_| {
+            return std::fs::write(&beside, raw).map(|_| name).inspect_err(|_| {
                 let _ = std::fs::remove_file(&beside); // half of a copy is none
             });
         }

@@ -6782,6 +6782,7 @@
   "Old copy": "旧副本",
   "Only what can be made again is cleared here.": "此处只清除可以重新生成的内容。",
   "Open Storage": "打开“存储”",
+  "The file with your presets is damaged. It is kept as {0} in the program’s data folder.": "保存预设的文件已损坏。它已在程序的数据文件夹中保留为 {0}。",
   "sampler, steps, size, seed, checkpoint, batch": "采样器, 步数, 尺寸, 种子, 大模型, 批次",
   "image to image, redraw": "图生图, 重绘",
   "inpainting, mask, remove an object": "局部重绘, 蒙版, 移除物体",

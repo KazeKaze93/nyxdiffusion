@@ -5937,6 +5937,7 @@
   "the file of this name here is another one": "",
   "The file that came is not a .deb package.": "",
   "The file was not saved. Check the free disk space, then press “{0}” on the picture again.": "",
+  "The file with your presets is damaged. It is kept as {0} in the program’s data folder.": "",
   "The file would be larger than 4 MB: leave some of the pictures out.": "",
   "The files are kept. New pictures will appear here.": "",
   "The files go to the Recycle Bin. Any that do not fit are permanently deleted.": "",

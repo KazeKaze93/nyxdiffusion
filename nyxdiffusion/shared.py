@@ -75,9 +75,10 @@ def read_kept(path):
 
 
 def put_aside(path, raw=None):
-    # type: (str, Optional[bytes]) -> None
+    # type: (str, Optional[bytes]) -> str
     """A copy of a file that cannot be used beside it, as <name>.damaged, .damaged-2 and so on: those
-    of earlier damages stay, and the same bytes are kept once. Unread when it cannot be made."""
+    of earlier damages stay, and the same bytes are kept once. The name of the copy; Unread when it
+    cannot be made."""
     try:
         if raw is None:
             with open(path, "rb") as handle:
@@ -87,7 +88,7 @@ def put_aside(path, raw=None):
             if os.path.isfile(beside):
                 with open(beside, "rb") as handle:
                     if handle.read() == raw:
-                        return
+                        return os.path.basename(beside)
             elif not os.path.exists(beside):
                 print("%s is damaged; it is kept beside as %s" % (path, os.path.basename(beside)), flush=True)
                 try:
@@ -97,7 +98,7 @@ def put_aside(path, raw=None):
                     with contextlib.suppress(OSError):
                         os.remove(beside)  # half of a copy is none
                     raise
-                return
+                return os.path.basename(beside)
     except OSError as error:
         print("%s is damaged and could not be kept beside: %s" % (path, error), flush=True)
     raise Unread()

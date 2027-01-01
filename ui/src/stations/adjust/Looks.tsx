@@ -358,6 +358,7 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
 export function LookRow() {
   const looks = useAdjust((state) => state.looks)
   const unusable = useAdjust((state) => state.unusable)
+  const damaged = useAdjust((state) => state.damagedLooks)
   const look = useAdjust((state) => state.look)
   const stack = useAdjust((state) => state.stack)
   const [open, setOpen] = useState(false)
@@ -436,6 +437,11 @@ export function LookRow() {
                 <span className="truncate">{entry.name}</span>
               </button>
             ))}
+            {damaged && (
+              <p className="mt-1 break-words border-t px-2.5 py-1.5 text-xs leading-snug text-destructive">
+                {t('The file with your presets is damaged. It is kept as {0} in the program’s data folder.', damaged)}
+              </p>
+            )}
             {unusable.length > 0 && (
               <div role="group" aria-label={t('Cannot be used now')} className="mt-1 flex flex-col border-t pt-1">
                 <p className="px-2.5 py-1 text-xs text-muted-foreground">{t('Cannot be used now')}</p>

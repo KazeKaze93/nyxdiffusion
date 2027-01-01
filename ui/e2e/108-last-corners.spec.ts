@@ -453,6 +453,14 @@ test('[ADJUST-009] a grade kept after Adjust was left is not asked about on clos
   await expect.poll(asks).toBe(false)
 })
 
+test('[ADDON-022] a file of presets that cannot be read is named by its copy', async ({ page, request }) => {
+  const [id] = await picked(request, 1)
+  await page.route('**/nyxdiffusion/adjust/looks', (route) => route.fulfill({ json: { looks: [], unusable: [], damaged: 'looks.json.damaged-2' } }))
+  await fix(page, id, 'Adjust')
+  await page.getByRole('button', { name: /^(Preset|None)/ }).filter({ hasText: 'None' }).click()
+  await expect(page.getByText('The file with your presets is damaged. It is kept as looks.json.damaged-2 in the program’s data folder.')).toBeVisible()
+})
+
 test('[ADDON-019] a preset that cannot be used now is named with the reason, deleted and put back', async ({ page, request }) => {
   const [id] = await picked(request, 1)
   const kept = { name: 'Newer 108', stack: { v: 2, steps: [] } }

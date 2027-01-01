@@ -253,9 +253,9 @@ class RunsTest(unittest.TestCase):
             return real(path, *rest, **more)
 
         with mock.patch("builtins.open", opened):
-            refused, _sheet, ids, skipped = self.works._take_folder({"folder": folder, web.CLIENT: "127.0.0.1"}, "no")
+            refused, _sheet, ids, after = self.works._take_folder({"folder": folder, web.CLIENT: "127.0.0.1"}, "no")
         self.assertIsNone(refused)
-        self.assertEqual((len(ids), skipped), (1, ["held.png"]))
+        self.assertEqual((len(ids), after), (1, {"skipped": ["held.png"], "left": 0, "next": ""}))
         self.assertEqual(self.works.library.open(ids[0]).size, (64, 96))
 
     def test_the_seed_of_a_picture_that_says_none_is_written_down(self):

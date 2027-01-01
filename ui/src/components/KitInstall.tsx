@@ -420,7 +420,7 @@ export function KitInstall({ id, bare = false, starter = false, row = false, und
       ) : (
         <div className="flex flex-wrap gap-2">
           {/* While several are ticked the one button of them all is the main one. */}
-          <Button variant={under || (starter && picked.length) ? 'outline' : undefined} disabled={asking} onClick={() => void install()}>
+          <Button variant={under || (starter && picked.length) ? 'outline' : undefined} className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left" disabled={asking} onClick={() => void install()}>
             <Download aria-hidden /> {wrong ? t('Try again') : t('Download and install · {0}', kitMissing(kit))}
           </Button>
           {!starter && !under && (

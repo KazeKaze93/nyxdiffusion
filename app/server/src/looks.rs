@@ -54,6 +54,8 @@ impl Kept {
 struct File {
     rest: Map<String, Value>,
     kept: Vec<Kept>,
+    /// The copy beside it, when it cannot be read or is of another make.
+    damaged: String,
 }
 
 pub struct Looks {
@@ -127,8 +129,10 @@ impl Looks {
     fn read(&self) -> Result<File, Refused> {
         let not_saved = |_| Refused("The presets could not be saved.".into());
         let mut file = File::default();
+        let aside = || std::fs::read(self.path()).and_then(|raw| if raw.is_empty() { Ok(String::new()) } else { py::put_aside(&self.path(), &raw) });
         match py::read_kept(&self.path()).map_err(not_saved)? {
-            None => {}
+            None if !self.path().exists() => {}
+            None => file.damaged = aside().map_err(not_saved)?,
             Some(Value::Object(mut saved)) if matches!(saved.get("looks"), None | Some(Value::Array(_))) => {
                 if let Some(Value::Array(looks)) = saved.shift_remove("looks") {
                     file.kept = looks.into_iter().map(Kept::of).collect();
@@ -137,7 +141,7 @@ impl Looks {
             }
             Some(other) => {
                 // Of another make: written over it would be gone.
-                std::fs::read(self.path()).and_then(|raw| py::put_aside(&self.path(), &raw)).map_err(not_saved)?;
+                file.damaged = aside().map_err(not_saved)?;
                 if let Value::Object(mut saved) = other {
                     saved.shift_remove("looks");
                     file.rest = saved;
@@ -329,15 +333,24 @@ impl Looks {
 
     // ------------------------------------------------------------ answers
 
+    /// `damaged`: the name of the copy of a looks.json that cannot be read, until the next look is saved.
+    fn all(&self) -> Value {
+        let damaged = {
+            let _held = self.hold();
+            self.read().unwrap_or_default().damaged
+        };
+        json!({"looks": self.list(), "unusable": self.unusable(), "damaged": damaged})
+    }
+
     pub fn answer_list(&self) -> (u16, Value) {
-        (200, json!({"looks": self.list(), "unusable": self.unusable()}))
+        (200, self.all())
     }
 
     fn answer<T: Into<Value>>(&self, change: Result<T, Refused>, extra: Option<&str>) -> (u16, Value) {
         match change {
             Err(refused) => (400, json!({"error": refused.0})),
             Ok(got) => {
-                let mut answer = json!({"looks": self.list(), "unusable": self.unusable()});
+                let mut answer = self.all();
                 if let Some(key) = extra {
                     answer[key] = got.into();
                 }
