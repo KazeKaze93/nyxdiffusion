@@ -48,6 +48,8 @@ test('a sheet of films is made, finished, and a frame of it goes to Fix', async 
   const before = (await (await request.get('/nyxdiffusion/library')).json()).tray.length
   // The moment in the middle of the film, and what the film shows there and a frame before and after (24 in a second).
   const looked = await player.locator('video').evaluate(async (film: HTMLVideoElement) => {
+    // Its length and first frame are read a moment after it is shown.
+    if (film.readyState < 2) await new Promise((done) => film.addEventListener('loadeddata', done, { once: true }))
     const seen = async (at: number) => {
       const there = new Promise((done) => film.addEventListener('seeked', done, { once: true }))
       film.pause()
