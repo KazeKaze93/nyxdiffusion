@@ -396,7 +396,7 @@ class JobsTest(unittest.TestCase):
             side.close()
 
     def test_a_long_list_of_cards_ends_as_a_short_one_does(self):
-        """[GEN-259] Its end carried the whole list once more and was refused as too large: it stood as running for
+        """[GEN-262] Its end carried the whole list once more and was refused as too large: it stood as running for
         good, and the queue as busy."""
         side = Served()
         try:
@@ -413,7 +413,7 @@ class JobsTest(unittest.TestCase):
             side.close()
 
     def test_an_end_the_server_will_not_take_ends_the_job_with_an_error(self):
-        """[GEN-260] Whatever the description holds: refused for good it is told in few words, a server in trouble is
+        """[GEN-263] Whatever the description holds: refused for good it is told in few words, a server in trouble is
         told again, and nothing is made twice."""
         side = Served()
         try:
