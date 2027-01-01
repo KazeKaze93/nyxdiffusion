@@ -133,7 +133,7 @@ test('[LIB-048] pictures made while the Library is scrolled down do not stop the
   all = [...Array.from({ length: 90 }, (_, index) => ({ ...all[0], id: `ff${String(index).padStart(2, '0')}${id.slice(4)}` })), ...all]
   await expect
     .poll(async () => {
-      await page.locator('[data-found]').last().scrollIntoViewIfNeeded()
+      await page.locator('[data-pictures]').evaluate((box) => (box.scrollTop = box.scrollHeight))
       return Number(await page.locator('[data-pictures]').getAttribute('data-pictures'))
     }, { timeout: 30_000 })
     .toBe(220)
