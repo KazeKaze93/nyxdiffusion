@@ -7466,6 +7466,12 @@ class ComfyHost(Host):
                 if params.get("sampling"):  # those the picture was made with, as in Inpaint
                     settings["sampling"] = params["sampling"]
                     host._check_sampling(dict(params, regions=None, prompt=prompt))
+                # Anima hardly sees what is around a hand and paints a background of its own behind it, which ends
+                # in an edge: the two are matched at each step, as in Inpaint. Tried for a hand on no other family.
+                family = host.family(host._checkpoint_for(params.get("model")))
+                turns = around.TURNS[family] if model.get("fit") and family == "anima" else 0
+                if turns and settings.get("sampling"):  # as in repaint(): they would take the turns for steps
+                    settings["sampling"] = dict((name, given) for name, given in settings["sampling"].items() if name not in sampling.CACHES)
                 follow = None
                 if guide is not None:
                     if not guide.model:
@@ -7487,7 +7493,7 @@ class ComfyHost(Host):
                     return host._masked(image, area, prompt, negative, float(strength), int(seed), settings,
                                         int(model["resolution"]), int(model["padding"]), float(model["blur"]),
                                         levels=model.get("levels"), guide=follow, turbo=sheet,
-                                        checkpoint=params.get("model") or None, mix=params.get("mix"))
+                                        checkpoint=params.get("model") or None, mix=params.get("mix"), turns=turns)
 
                 return host._run(work)
 

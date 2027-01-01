@@ -409,7 +409,7 @@ A tool whose model is missing offers to install it: the size, the licence, the f
   - `More context around the hand`: the model sees more of the picture, so the hand keeps its size and colour better. A very small hand may lose detail.
   - `Leave out: …`: with an empty prompt, tags about the whole picture (`1girl`, `solo`, `cowboy shot`) are not used, as they often drew a small person in place of the hand. Your own words and prompts in sentences are never cut.
   - Hard poses, a hand from the side or with bent fingers, still come out wrong and need several variants. Now and then a hand has another colour. Anima models mostly keep the number of fingers the hand had: lay a 3D hand over it in `Anatomy`.
-- `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima, FLUX.1 dev, Chroma, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, Qwen-Image and Ideogram 4 by extra steps, in two to four times the time. It is shown only where it works. `Feather` softens the edge.
+- `Fit what is around` makes a new thing fit its surroundings: on SDXL by an inpainting ControlNet (union ProMax), on Anima, FLUX.1 dev, Chroma, FLUX.2 Klein, FLUX.3 Klein, Krea 2, MOSS-Image, Qwen-Image and Ideogram 4 by extra steps, in two to four times the time. It is shown only where it works. On Anima it is on by itself for a painted hand, and Anatomy has it there too. `Feather` softens the edge.
 
 **Also in the large view:** `Save without background` (a BiRefNet file in `background_removal`), and `Put on a mock-up…`: a poster, a frame, a phone, a book, a mug.
 

@@ -411,7 +411,7 @@ Krea 2 的姿势通过参考图中的`姿势`设定。FLUX.2 klein、FLUX.3 klei
   - `包含更多手周围的画面`：模型能看到更多画面，手的大小和颜色更容易保持。很小的手可能会损失细节。
   - `去掉：…`：提示词为空时，不使用描述整张图的标签（`1girl`、`solo`、`cowboy shot`），因为它们常常会在手的位置画出一个小人。你自己写的词和用句子写的提示词不会被删减。
   - 困难的姿势（侧面的手、弯曲的手指）仍会画错，需要多生成几个变体。偶尔手的颜色会不同。Anima 模型大多会保留原来的手指数量：请在 `人体结构` 中叠放一只 3D 手。
-- `与周围相融` 让新内容贴合周围：SDXL 用局部重绘 ControlNet（union ProMax），Anima、FLUX.1 dev、Chroma、FLUX.2 klein、FLUX.3 klein、Krea 2、MOSS-Image、Qwen-Image 和 Ideogram 4 用额外的步数，耗时为两到四倍。只在有效时提供。`羽化` 柔化边缘。
+- `与周围相融` 让新内容贴合周围：SDXL 用局部重绘 ControlNet（union ProMax），Anima、FLUX.1 dev、Chroma、FLUX.2 klein、FLUX.3 klein、Krea 2、MOSS-Image、Qwen-Image 和 Ideogram 4 用额外的步数，耗时为两到四倍。只在有效时提供。在 Anima 上涂抹手部时会自动开启，`人体结构` 里也有。`羽化` 柔化边缘。
 
 **大图查看中还有：** 去背景保存（`background_removal` 中的 BiRefNet 文件）和样机：海报、画框、手机、书、马克杯。
 

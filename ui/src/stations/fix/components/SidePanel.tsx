@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { WordsField } from '@/components/WordsField'
 import { keepVariants, VariantsField } from '@/components/Variants'
 import { Field, Input, Section, Select, SliderField, SwitchField, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
-import { POSES, leftOut, paintPart, setHandRoom, setTagsBack, clearMarks, copyAgain, endSlide, isEmpty, levelsChanged, modelFor, resetLevels, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, setUnderComing, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
+import { POSES, leftOut, mendsHand, paintPart, setHandFit, setHandRoom, setTagsBack, clearMarks, copyAgain, endSlide, isEmpty, levelsChanged, modelFor, resetLevels, setModelItem, setPose, runVariants, setEye, setGaze, setGuide, setLevels, setLook, setModel, setMouth, setPaint, paintWhole, setPrompts, setTool, setTools, setUnder, setUnderComing, standIn, stopRun, undoImage, useStore } from '@/stations/fix/store'
 import type { GuideKind } from '@/stations/fix/types'
 import { HintScope, HintNote, Hinted, ListDetail } from '@/components/Hint'
 import { useStore as usePage } from '@/store'
@@ -369,6 +369,11 @@ function RunSection() {
   const erases = useStore(erasesOnly)
   const instead = useStore(standIn)
   const left = useLeftOut()
+  const hand = useStore(mendsHand)
+  const fit = useStore((s) => s.handFit)
+  const picture = usePage((state) => state.tray.find((entry) => entry.id === state.fixing))
+  const checkpoint = useAnatomyCheckpoint(picture)
+  const anima = usePage((state) => keepsHand(state.options, checkpoint || String(picture?.params.model ?? '')))
   // The mask's own settings say it already.
   const told = useStore((s) => s.tool === 'mask' && !!s.under && !s.marks.bones.length && !s.marks.models.length && !s.marks.donors.length)
 
@@ -421,6 +426,7 @@ function RunSection() {
       {options?.canSoften && (
         <SwitchField label={t('Soft edges')} hint={t('Repaint each pixel as strongly as shown in Strength, using the engine\'s soft inpainting so the painted areas blend into the picture.')} checked={!!model.soft} onChange={(soft) => setModel({ soft })} />
       )}
+      {hand && anima && <SwitchField label={t('Fit what is around')} hint={t('A new thing takes the light and the lines around it. It takes two to four times as long.')} checked={fit} onChange={setHandFit} />}
 
       {draft && (
         <div className="rounded-md border px-2.5 py-2 text-xs text-muted-foreground">

@@ -152,13 +152,45 @@ pub fn read_parameters_with_other(text: &str) -> (Map<String, Value>, Vec<Value>
     (found, other)
 }
 
-/// `describe(params, size)`: the parameters as the A1111 family writes them into a PNG.
+/// `second_pass(params)`: the Hires fix a picture has had; one that was only enlarged had no pass of the model.
+fn second_pass(params: &Map<String, Value>) -> Option<&Map<String, Value>> {
+    let how = params.get("finish")?.as_object()?;
+    (truthy(how.get("scale")) && how.get("denoise").is_some_and(Value::is_number) && !truthy(how.get("enlarge_only"))).then_some(how)
+}
+
+/// `_finish_words(params)`: Hires fix, or the enlarging alone, in the words of the A1111 family (its Extras tab for the second).
+fn finish_words(params: &Map<String, Value>) -> Vec<(&'static str, Value)> {
+    let Some(how) = params.get("finish").and_then(Value::as_object) else { return Vec::new() };
+    let Some(scale) = how.get("scale").and_then(Value::as_f64).filter(|scale| *scale != 0.0) else { return Vec::new() };
+    let file = how.get("upscaler").and_then(Value::as_str).filter(|name| !name.is_empty()).unwrap_or("Lanczos").replace('\\', "/");
+    let file = file.rsplit('/').next().unwrap_or_default();
+    let mut upscaler = Regex::new(r"(?i)\.(safetensors|pth|pt|bin)$").expect("a fixed pattern").replace(file, "").into_owned();
+    if upscaler.contains([',', ':', '"']) {
+        upscaler = json!(upscaler).to_string();
+    }
+    let number = |value: f64| json!(value.to_string());
+    if truthy(how.get("enlarge_only")) {
+        return vec![("Postprocess upscale by", number(scale)), ("Postprocess upscaler", json!(upscaler))];
+    }
+    let Some(denoise) = second_pass(params).and_then(|how| how["denoise"].as_f64()) else { return Vec::new() };
+    // That family runs every one of its Hires steps: those that were run are told, not the share they were.
+    let share = |own: i64| if denoise >= 1.0 { own.max(1) } else { py::round_whole(own.max(1) as f64 * denoise).max(1) };
+    let steps = how.get("hires_steps").and_then(Value::as_i64).filter(|steps| *steps != 0);
+    let steps = steps.or_else(|| params.get("steps").and_then(Value::as_i64).filter(|own| *own != 0).map(share));
+    vec![("Denoising strength", number(denoise)), ("Hires upscale", number(scale)), ("Hires steps", json!(steps)), ("Hires upscaler", json!(upscaler))]
+}
+
+/// `describe(params, size)`: the parameters as the A1111 family writes them into a PNG: after Hires fix the
+/// size is that of the first pass, and the enlarging is told beside it.
 pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
     let get = |key: &str| params.get(key).cloned().unwrap_or(Value::Null);
     let or_none = |key: &str| if truthy(params.get(key)) { get(key) } else { Value::Null };
     let noise = params.get("sampling").and_then(|options| options.get("a1111noise"));
     let drawn = |key: &str| noise.and_then(|noise| noise.get(key)).filter(|value| truthy(Some(value))).cloned().unwrap_or(Value::Null);
-    let parts = [
+    let finish = finish_words(params);
+    let side = |key: &str| params.get(key).and_then(Value::as_u64).filter(|side| *side > 0).and_then(|side| u32::try_from(side).ok());
+    let size = side("width").zip(side("height")).filter(|_| !finish.is_empty()).unwrap_or(size);
+    let mut parts = vec![
         ("Steps", get("steps")),
         ("Sampler", get("sampler")),
         ("Schedule type", if truthy(params.get("ownSchedule")) { Value::Null } else { get("scheduler") }),
@@ -170,6 +202,9 @@ pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
         ("Model", get("model")),
         ("Clip skip", or_none("clipSkip")),
         ("VAE", or_none("vae")),
+    ];
+    parts.extend(finish);
+    parts.extend([
         // Another checkpoint than the picture's own, taken for a repair alone.
         ("Inpaint checkpoint", params.get("repaint").and_then(|made| made.get("model")).cloned().unwrap_or(Value::Null)),
         ("Anatomy checkpoint", params.get("repair").and_then(|made| made.get("model")).cloned().unwrap_or(Value::Null)),
@@ -177,7 +212,7 @@ pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
         ("Variation seed strength", or_none("variation")),
         ("ENSD", drawn("ensd")),
         ("RNG", drawn("source")),
-    ];
+    ]);
     let line: Vec<String> = parts
         .iter()
         .filter(|(_, value)| !matches!(value, Value::Null) && value.as_str() != Some(""))
@@ -220,7 +255,8 @@ pub fn chunk_of(params: &Map<String, Value>, card_of: CardOf) -> Option<String> 
         _ => Vec::new(),
     };
     let regions = params.get("regions").filter(|regions| regions.is_object());
-    if own.is_none() && cards.is_empty() && regions.is_none() {
+    let hires = second_pass(params).filter(|_| !py::strip(&text_or_empty(params.get("prompt"))).is_empty());
+    if own.is_none() && cards.is_empty() && regions.is_none() && hires.is_none() {
         return None;
     }
     let (words, negative) = match own {
@@ -241,8 +277,12 @@ pub fn chunk_of(params: &Map<String, Value>, card_of: CardOf) -> Option<String> 
         }
         regions
     });
-    let kept = json!({"v": CHUNK_VERSION, "words": text_or_empty(words), "negative": text_or_empty(negative),
+    let mut kept = json!({"v": CHUNK_VERSION, "words": text_or_empty(words), "negative": text_or_empty(negative),
                       "cards": cards, "regions": regions.unwrap_or(Value::Null)});
+    if let Some(hires) = hires {
+        // The A1111 words tell how many were run; this, what was chosen: 0 is a share of the picture's own by the strength.
+        kept["hires_steps"] = json!(hires.get("hires_steps").and_then(Value::as_i64).unwrap_or(0));
+    }
     Some(py::dumps_line(&kept))
 }
 
@@ -1033,6 +1073,22 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [LIB-053], as tests/test_finish_words.py.
+    #[test]
+    fn hires_fix_is_told_as_the_a1111_family_tells_it() {
+        let made = |finish: Value| json!({"prompt": "p", "steps": 22, "width": 832, "height": 1216, "finish": finish}).as_object().cloned().unwrap();
+        let said = |finish: Value| describe(&made(finish), (1248, 1824));
+        let hires = made(json!({"scale": 1.5, "denoise": 0.35, "upscaler": "up/4x-UltraSharpV2.safetensors", "hires_steps": 0, "enlarge_only": false}));
+        assert_eq!(describe(&hires, (1248, 1824)), "p\nSteps: 22, Size: 832x1216, Denoising strength: 0.35, Hires upscale: 1.5, Hires steps: 8, Hires upscaler: 4x-UltraSharpV2");
+        assert_eq!(chunk_of(&hires, &|_, _| None).unwrap(), r#"{"v": 1, "words": "p", "negative": "", "cards": [], "regions": null, "hires_steps": 0}"#);
+        assert!(said(json!({"scale": 2.0, "denoise": 0.5, "upscaler": "", "hires_steps": 12})).ends_with("Hires upscale: 2, Hires steps: 12, Hires upscaler: Lanczos"));
+        assert!(said(json!({"scale": 2.0, "denoise": 0.5, "upscaler": "one, two.pth"})).ends_with("Hires steps: 11, Hires upscaler: \"one, two\""));
+        let enlarged = json!({"scale": 1.5, "denoise": 0.35, "upscaler": "a.pth", "enlarge_only": true});
+        assert!(said(enlarged.clone()).ends_with("Size: 832x1216, Postprocess upscale by: 1.5, Postprocess upscaler: a"));
+        assert_eq!(chunk_of(&made(enlarged), &|_, _| None), None);
+        assert_eq!(said(Value::Null), "p\nSteps: 22, Size: 1248x1824");
+    }
 
     #[test]
     fn the_a1111_words_are_read_as_the_engine_reads_them() {

@@ -243,6 +243,11 @@ export function RepaintStation() {
   const found = useUnder(source && fixing ? { id: fixing, version: source } : null, size, strokes, mask, mode === 'repaint' && finds.some((what) => what === 'hand' || what === 'face'))
   const [handRoom, setHandRoom] = useWork('repaint.handRoom', source, true)
   const keeps = useStore((state) => keepsHand(state.options, chosen || own))
+  // Anima paints a background of its own behind a hand, which ends in an edge: there the spot is made to fit by
+  // itself, with the switch as its way back, and the switch of the other spots stays as it was.
+  const handFits = canFit && keeps && found?.what === 'hand'
+  const [handFit, setHandFit] = useWork('repaint.handFit', source, true)
+  const fits = canFit && (handFits ? handFit : switches.inpaint)
   const [tagsBack, setTagsBack] = useWork('repaint.tagsBack', source, false)
   const made = String(picture?.params.prompt ?? '')
   const forHand = found?.what === 'hand' ? handStandIn(made, tagsBack) : null
@@ -349,7 +354,7 @@ export function RepaintStation() {
     press(runs)
     const started = await useStore.getState().repaint(sent, words, take ? takeStrength : faceMode ? faceStrength : strength, runs, {
       ...(switches.feather ? { soft: true, blur: switches.feather } : {}),
-      inpaint: switches.inpaint && canFit,
+      inpaint: fits,
       hand: mode === 'repaint' && found?.what === 'hand' && handRoom,
       take,
       loras: switches.loras && !take,
@@ -772,7 +777,7 @@ export function RepaintStation() {
             onChange={setRepaintStrength}
           />
         )}
-        {fromNothing && !(canFit && switches.inpaint) && (
+        {fromNothing && !fits && (
           <p className="text-xs leading-snug text-muted-foreground" data-from-nothing>
             {canFit
               ? t('At this strength nothing of the spot is kept, and hands and faces rarely come out. Turn on “Fit what is around” or lower it to about 0.75.')
@@ -797,7 +802,7 @@ export function RepaintStation() {
               <span className="break-words text-xs leading-snug text-muted-foreground" title={fitWay === 'control' ? inpaintModel : undefined}>
                 {fitWay === 'control' ? t('{0}: a new thing is drawn whole and sits on the surface.', modelName(inpaintModel)) : t('A new thing takes the light and the lines around it. It takes two to four times as long.')}</span>
             </span>
-            <Switch className="mt-0.5" checked={switches.inpaint} onCheckedChange={(value) => setSwitch({ inpaint: value, byStrength: false })} />
+            <Switch className="mt-0.5" checked={fits} onCheckedChange={(value) => (handFits ? setHandFit(value) : setSwitch({ inpaint: value, byStrength: false }))} />
           </label>
         )}
         {!take && picture && <PictureLoras picture={picture} model={chosen} checked={switches.loras} onChange={(loras) => setSwitch({ loras })} />}

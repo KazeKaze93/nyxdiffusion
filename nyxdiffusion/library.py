@@ -1553,14 +1553,46 @@ def read_parameters(text, other=None):
     return found
 
 
+def second_pass(params):
+    # type: (Dict[str, Any]) -> Optional[Dict[str, Any]]
+    """The Hires fix a picture has had, or None: one that was only enlarged had no pass of the model."""
+    how = params.get("finish")
+    return how if isinstance(how, dict) and how.get("scale") and how.get("denoise") is not None and not how.get("enlarge_only") else None
+
+
+def _finish_words(params):
+    # type: (Dict[str, Any]) -> List[Tuple[str, Any]]
+    """Hires fix, or the enlarging alone, in the words of the A1111 family (its Extras tab for the second)."""
+    how = params.get("finish")
+    if not isinstance(how, dict) or not how.get("scale"):
+        return []
+    upscaler = re.sub(r"\.(safetensors|pth|pt|bin)$", "", str(how.get("upscaler") or "Lanczos").replace("\\", "/").split("/")[-1], flags=re.I)
+    if re.search('[,:"]', upscaler):
+        upscaler = json.dumps(upscaler, ensure_ascii=False)
+    if how.get("enlarge_only"):
+        return [("Postprocess upscale by", "%g" % how["scale"]), ("Postprocess upscaler", upscaler)]
+    if second_pass(params) is None:
+        return []
+    # That family runs every one of its Hires steps: those that were run are told, not the share they were.
+    steps, denoise = how.get("hires_steps") or None, float(how["denoise"])
+    if steps is None and params.get("steps"):
+        own = max(1, int(params["steps"]))
+        steps = own if denoise >= 1.0 else max(1, int(round(own * denoise)))
+    return [("Denoising strength", "%g" % denoise), ("Hires upscale", "%g" % how["scale"]), ("Hires steps", steps), ("Hires upscaler", upscaler)]
+
+
 def describe(params, size):
-    """The generation parameters as the A1111 family writes them into a PNG."""
+    """The generation parameters as the A1111 family writes them into a PNG: after Hires fix the size is that of
+    the first pass, and the enlarging is told beside it."""
+    finish = _finish_words(params)
+    if finish and params.get("width") and params.get("height"):
+        size = (params["width"], params["height"])
     parts = [("Steps", params.get("steps")), ("Sampler", params.get("sampler")), ("Schedule type", None if params.get("ownSchedule") else params.get("scheduler")),
              ("CFG scale", params.get("cfg")), ("Distilled CFG Scale", params.get("guidance") or None), ("Seed", params.get("seed")), ("Size", "%dx%d" % tuple(size)),
              ("Model", params.get("model")),
              # Made on a merge that was not saved: the model is its first checkpoint alone.
              ("Merge", json.dumps(merging.short(params["merge"]), ensure_ascii=False) if params.get("merge") else None),
-             ("Clip skip", params.get("clipSkip") or None), ("VAE", params.get("vae") or None),
+             ("Clip skip", params.get("clipSkip") or None), ("VAE", params.get("vae") or None)] + finish + [
              # Another checkpoint than the picture's own, taken for a repair alone.
              ("Inpaint checkpoint", (params.get("repaint") or {}).get("model")),
              ("Anatomy checkpoint", (params.get("repair") or {}).get("model")),

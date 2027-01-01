@@ -122,6 +122,8 @@ interface State {
   tagsBack: boolean
   /** More of the picture is shown around a hand. */
   handRoom: boolean
+  /** The spot of a painted hand is made to fit what is around it (Anima alone: the engine passes it over elsewhere). */
+  handFit: boolean
   /** Fix was pressed while it is still being looked for. */
   looking: boolean
   guide: GuideSettings
@@ -167,6 +169,7 @@ export const useStore = create<State>(() => ({
   under: null,
   tagsBack: false,
   handRoom: true,
+  handFit: true,
   looking: false,
   guide: { kind: 'none', weight: 0.6, end: 0.6, model: '' },
 
@@ -431,6 +434,13 @@ export function setHandRoom(handRoom: boolean) {
   set({ handRoom })
 }
 
+/** Whether a painted hand alone is mended. Under a 3D hand or bones the fit was tried too: it changed nothing for the better. */
+export const mendsHand = (state: State) => alone(state) && state.under?.what === 'hand' && state.paint !== 'erase'
+
+export function setHandFit(handFit: boolean) {
+  set({ handFit })
+}
+
 /** What the model is told where the prompt is empty: of the hand or foot drawn there, of what the painted place
  * lies on, else what the whole picture was made with. */
 export function standIn(state: State): string {
@@ -444,15 +454,23 @@ export function standIn(state: State): string {
 export function setUnder(under: Under | null) {
   set({ under })
   const state = get()
-  if (!state.session || state.paint !== 'mend' || !alone(state)) return
+  if (!state.session || state.paint !== 'mend' || !(alone(state) || (under && paintedFirst))) return
   const mask = madeWhole(`anatomy:${state.session.session}`, state.marks.mask, under)
   if (mask) edit((m) => ({ ...m, mask: mask.map((stroke) => ({ ...stroke, erase: !!stroke.erase })) }))
 }
 
 let underComing: Promise<Under | null> | null = null
+/** The hand was painted, and looked for, before anything was placed on it. The first look takes seconds (the
+ * detector is loaded): a 3D hand taken meanwhile is no reason to leave the rest of the old one. */
+let paintedFirst = false
+let answered = true
 /** What the painted place lies on is being looked for: the answer to come, null when it is known already. */
 export function setUnderComing(coming: Promise<Under | null> | null) {
   underComing = coming
+  paintedFirst = !!coming && (alone(get()) || (paintedFirst && !answered))
+  answered = false
+  // The next stroke ends the look before with null: that was no answer.
+  void coming?.then((found) => (answered ||= !!found || coming === underComing))
 }
 
 /** The longest that Fix waits for it: loading the detector takes seconds, and another job may be on the card. */
@@ -777,6 +795,7 @@ function fresh(state: State, session: SessionInfo): Partial<State> {
     paint: 'mend',
     tagsBack: false,
     handRoom: true,
+    handFit: true,
     // The words are of the spot, not of the whole picture: with those a person came out in the place of a hand.
     prompts: { ...state.prompts, prompt: '', negative: session.negative },
   }
@@ -801,7 +820,7 @@ export async function runVariants() {
       if (!isOpen(session)) return
       job = currentJob() // the whole hand may have been painted meanwhile
     }
-    const run = await ask(session, (id) => api.run(id, job, { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras(), ...(job.paint !== 'erase' && alone(get()) && get().under?.what === 'hand' && get().handRoom ? { hand: true } : {}) }))
+    const run = await ask(session, (id) => api.run(id, job, { ...model, ...prompts, prompt: prompts.prompt.trim() ? prompts.prompt : standIn(get()), picture, checkpoint, loras: anatomyLoras(), ...(job.paint !== 'erase' && alone(get()) && get().under?.what === 'hand' && get().handRoom ? { hand: true } : {}), ...(mendsHand(get()) && get().handFit ? { fit: true } : {}) }))
     give(session, { run, drawnWith: checkpoint })
     if (isOpen(session)) poll()
   } catch (error) {

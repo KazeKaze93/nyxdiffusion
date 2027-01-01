@@ -82,7 +82,10 @@ def chunk_of(params, card_of=None):
     own = params.get("own") if isinstance(params.get("own"), dict) else None
     cards = [card for card in params.get("cards") or [] if isinstance(card, dict) and card.get("name")]
     regions = params.get("regions") if isinstance(params.get("regions"), dict) else None
-    if own is None and not cards and regions is None:
+    from .library import second_pass
+
+    hires = second_pass(params) if str(params.get("prompt") or "").strip() else None
+    if own is None and not cards and regions is None and hires is None:
         return None
     words = own.get("prompt") if own is not None else params.get("prompt")
     negative = own.get("negative") if own is not None else params.get("negative")
@@ -96,6 +99,9 @@ def chunk_of(params, card_of=None):
     kept = {"v": CHUNK_VERSION, "words": str(words or ""), "negative": str(negative or ""),
             "cards": [whole(card) for card in cards],
             "regions": regions}
+    if hires is not None:
+        # The A1111 words tell how many were run; this, what was chosen: 0 is a share of the picture's own by the strength.
+        kept["hires_steps"] = int(hires.get("hires_steps") or 0)
     return json.dumps(kept, ensure_ascii=False)
 
 
@@ -605,4 +611,6 @@ def read(data):
             found["own_negative"] = str(kept.get("negative") or "")
             found["cards"] = [card for card in kept.get("cards") or [] if isinstance(card, dict) and isinstance(card.get("name"), str)]
             found["regions"] = kept.get("regions") if isinstance(kept.get("regions"), dict) else None
+            if isinstance(kept.get("hires_steps"), int) and found["settings"].get("hires"):
+                found["settings"]["hires"]["steps"] = kept["hires_steps"]
     return found
