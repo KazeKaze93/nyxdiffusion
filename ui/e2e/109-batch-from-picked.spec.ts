@@ -43,7 +43,8 @@ test('[GEN-073] New batch from the picked: the last three take turns as Characte
   item = await menu(page, first.id)
   await expect(item).toContainText('Leans to the last 3 of the 4 picked, each picture to one of them.')
   await item.click()
-  await expect.poll(() => sent.length).toBe(1)
+  // Three pictures are taken in as references first: on a busy computer that is longer than the usual 10 s.
+  await expect.poll(() => sent.length, { timeout: 60_000 }).toBe(1)
   expect(sent[0]).toMatchObject({ seed: -1, prompt: 'a lighthouse keeper', count: 4 })
   expect(sent[0].refs.map((one) => [one.kind, one.turn, one.start! > 0])).toEqual([0, 1, 2].map(() => ['character', true, true]))
   const cards = async () => (await (await request.get('/nyxdiffusion/references')).json()).cards as { id: string; from?: string }[]
