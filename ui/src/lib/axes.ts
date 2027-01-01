@@ -1,6 +1,6 @@
 import { t } from '@/lib/i18n'
 import { withWeight } from '@/lib/loras'
-import { largeRange, MOST_SEED } from '@/lib/seeds'
+import { largeRange, MOST_SEED, plainNumber } from '@/lib/seeds'
 import type { AxisForm, CardRef, LoraChip, Matrix, Options, SamplingRequest, Sheet, SheetRequest } from '@/types'
 
 /* The axes of an X/Y/Z plot as the page works with them. What the server takes of an axis is in
@@ -13,14 +13,38 @@ export const MOST_RANGE = 100
 /** The weights a LoRA axis may try (axes.py LORA_WEIGHTS). */
 export const LORA_WEIGHTS: [number, number] = [-2, 3]
 
-/** The values of an axis: without the empty lines and what is said twice. Prompt S/R tells
- * `Night` from `night`, as the server does. */
-export function valuesOfAxis(form: Pick<AxisForm, 'kind' | 'values'>): string[] {
+/** To so many places as Python rounds: a half goes to the even one. */
+function rounded(value: number, places: number): number {
+  const [low, high] = [Math.floor(value * 10 ** places), Math.ceil(value * 10 ** places)]
+  // Only eighths and the like stand exactly in the middle.
+  if (Number.isInteger(value * 2 ** (places + 1)) && value * 10 ** places - low === 0.5) return (low % 2 ? high : low) / 10 ** places
+  return Number(value.toFixed(places))
+}
+
+/** A value of an axis of numbers as the engine makes it (axes.py `clean_axis`); any other as it was typed. */
+function asMade(form: Pick<AxisForm, 'kind' | 'which'>, line: string): string {
+  const { kind } = form
+  if (kind === 'sampling' && form.which !== 'several') {
+    if (line === UNCHANGED) return 'off'
+    const value = plainNumber(line.replace(',', '.'))
+    return Number.isFinite(value) ? String(rounded(value, 4)) : line
+  }
+  if (!['cfg', 'guidance', 'lora', 'steps', 'seed'].includes(kind)) return line
+  if (kind === 'seed' && /^\+?\d+$/.test(line)) return BigInt(line.replace('+', '')).toString()
+  const value = plainNumber(line)
+  if (!Number.isFinite(value)) return line
+  return String(kind === 'steps' || kind === 'seed' ? value : rounded(value, 2))
+}
+
+/** The values of an axis as the engine makes them: without the empty lines and what is one value
+ * written twice. Prompt S/R tells `Night` from `night`, as the server does. */
+export function valuesOfAxis(form: Pick<AxisForm, 'kind' | 'values' | 'which'>): string[] {
   const seen = new Set<string>()
   const key = (line: string) => (form.kind === 'replace' ? line : line.toLowerCase())
   return form.values
     .split('\n')
     .map((line) => line.trim())
+    .map((line) => (line ? asMade(form, line) : line))
     .filter((line) => line && !seen.has(key(line)) && !!seen.add(key(line)))
 }
 
@@ -101,7 +125,7 @@ export function numbersOf(text: string): string[] {
 /** What is wrong with a value of an axis of numbers; '' for nothing. `whole`: steps and seeds. */
 export function numberProblem(text: string, limits?: [number, number], words: string[] = [], whole = false): string {
   if (words.includes(text.toLowerCase())) return ''
-  const value = Number(text)
+  const value = plainNumber(text)
   if (!Number.isFinite(value)) return t('“{0}” is not a number.', text)
   if (whole && !Number.isInteger(value)) return t('“{0}” is not a whole number.', text)
   // A seed goes past what is counted as a number.

@@ -95,3 +95,43 @@ test('[STORAGE-007] sounds switched on in Settings stay on when the page opens a
   await check(lost)
   await lost.context().close()
 })
+
+test('[SAFE-060] a setting put back while its change is on the way stays as it was put back', async ({ browser, request }) => {
+  const page = await appWindow(browser)
+  await page.evaluate(() => localStorage.setItem('nyxdiffusion.splash', 'ring'))
+  await expect.poll(async () => (await (await request.get(URL)).json()).values['nyxdiffusion.splash']).toBe('ring')
+  // The library has the change, and its answer is long on the way.
+  let arrived = () => {}
+  const there = new Promise<void>((done) => (arrived = done))
+  let held = true
+  await page.route(`**${URL}`, async (route) => {
+    if (route.request().method() !== 'POST' || !held) return route.fallback()
+    held = false
+    await route.fetch()
+    arrived()
+  })
+  await page.evaluate(() => localStorage.setItem('nyxdiffusion.splash', 'path'))
+  await there
+  await page.evaluate(() => {
+    localStorage.setItem('nyxdiffusion.splash', 'ring')
+    window.dispatchEvent(new Event('pagehide'))
+  })
+  await expect.poll(async () => (await (await request.get(URL)).json()).values['nyxdiffusion.splash']).toBe('ring')
+  await page.context().close()
+
+  // The same where the answer never came at all.
+  const second = await appWindow(browser)
+  let lost = true
+  await second.route(`**${URL}`, async (route) => {
+    if (route.request().method() !== 'POST' || !lost) return route.fallback()
+    lost = false
+    await route.fetch()
+    await route.abort()
+  })
+  const failed = second.waitForEvent('requestfailed')
+  await second.evaluate(() => localStorage.setItem('nyxdiffusion.splash', 'path'))
+  await failed
+  await second.evaluate(() => localStorage.setItem('nyxdiffusion.splash', 'ring'))
+  await expect.poll(async () => (await (await request.get(URL)).json()).values['nyxdiffusion.splash']).toBe('ring')
+  await second.context().close()
+})

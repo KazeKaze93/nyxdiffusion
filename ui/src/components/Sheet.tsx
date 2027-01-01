@@ -189,11 +189,11 @@ function TurboField() {
     : said.state === 'ready'
       ? t('Built for this checkpoint, LoRAs and size.')
       : said.state === 'build'
-        ? t('Built after the next generation, once for this checkpoint, LoRAs and size: about two minutes.')
+        ? [said.why, t('Built after the next generation, once for this checkpoint, LoRAs and size: about two minutes.')].filter(Boolean).join(' ')
         : said.state === 'building'
           ? t('Being built for this set.')
           : said.state === 'failed'
-            ? t('Could not be built: {0}', said.why)
+            ? t('TensorRT is not used: {0}', said.why)
             : t('{0} Pictures are made without it.', said.why)
   return (
     <Labeled label={t('TensorRT engine')} hint={t('A separate engine that makes each step faster, for SDXL checkpoints only. It is not a Turbo LoRA, and no LoRA or recipe needs it. Each combination of checkpoint, LoRAs and size is built once and saved. A step then takes about 45% less time. The same build handles Hires fix at up to twice the size.')}>

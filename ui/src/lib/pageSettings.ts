@@ -42,6 +42,9 @@ function begin() {
 
   /** What the copy has now, as far as this page knows. */
   let there = kept.values
+  /** What is on the way, or whose answer never came: the copy may have it or not, so it is sent with the next. */
+  const unsure = new Map<string, number>()
+  let turn = 0
   let timer = 0
   let sending = false
   const send = (last = false) => {
@@ -52,8 +55,11 @@ function begin() {
     const changes: Record<string, string | null> = {}
     for (const [key, value] of Object.entries(now)) if (there[key] !== value) changes[key] = value
     for (const key of Object.keys(there)) if (!(key in now)) changes[key] = null
+    for (const key of unsure.keys()) changes[key] = now[key] ?? null
     if (!Object.keys(changes).length) return
     sending = true
+    const mine = ++turn
+    for (const key of Object.keys(changes)) unsure.set(key, mine)
     const body = JSON.stringify({ rev, changes })
     // `keepalive` outlives the page, for up to 64 KB.
     fetch(URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: last && body.length < 60_000 })
@@ -62,6 +68,7 @@ function begin() {
         rev = ((await answer.json()) as { rev: number }).rev
         put(REV, String(rev))
         there = now
+        for (const [key, asked] of unsure) if (asked <= mine) unsure.delete(key)
       })
       // The server is away: the next change, or the next start, sends it all.
       .catch(() => undefined)

@@ -2284,7 +2284,7 @@ ${one.name}`, one])) } }))
                 ? samplingAxis(form)
                 : form.kind === 'seed'
                   ? // A random seed is drawn here, so that a picture made later has the same one.
-                    { kind: 'seed', values: form.values.replace(/^\s*-\d+\s*$/gm, () => String(Math.floor(Math.random() * 2 ** 31))) }
+                    { kind: 'seed', values: valuesOfAxis(form).join('\n').replace(/^-\d+$/gm, () => String(Math.floor(Math.random() * 2 ** 31))) }
                 : { kind: form.kind, values: form.values }
       try {
         // A style that changes from picture to picture is put in by the server, not written into the words of all.

@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Browser, type Page, type Rou
 
 import * as kept from '../src/lib/session'
 import type { SheetRequest } from '../src/types'
-import { clearTray, goTo, makeSheet, notice, open, ownSettings, settled, sheets, station } from './helpers'
+import { clearTray, goTo, makeSheet, notice, open, ownSettings, results, settled, sheets, station } from './helpers'
 
 /* TensorRT for SDXL alone, the recipe of the form after a restart, an error on the page, Delete pressed
  * twice, the engine's names of jobs and what is new in the language of the page. */
@@ -384,4 +384,32 @@ test.afterAll(async ({ request }) => {
   await settled(request)
   expect((await (await request.get('/nyxdiffusion/options')).json()).model).toBe('fake-a.safetensors')
   await clearTray(request)
+})
+
+test('[PICK-030] the line between before and after is moved by the main button alone', async ({ page, request }) => {
+  await makeSheet(request, 'a harbour at dawn', 1)
+  const id = (await sheets(request))[0].pictures[0].id
+  const { settings, finish: before } = await (await request.get('/nyxdiffusion/options')).json()
+  expect((await request.post('/nyxdiffusion/finish', { data: { ids: [id], how: { ...(settings.finish ?? {}), scale: 2, enlarge_only: true, detail: false } } })).ok()).toBe(true)
+  await request.post('/nyxdiffusion/finish/settings', { data: { how: before } })
+  await settled(request)
+  await open(page)
+  await results(page)
+  await page.locator('[data-tile]').first().dblclick()
+  const viewer = page.getByRole('dialog')
+  await expect(viewer.getByTitle('Put the version before beside it')).toBeVisible()
+  await page.keyboard.press('b')
+  await viewer.getByRole('button', { name: 'Split', exact: true }).click()
+  const line = viewer.getByRole('slider', { name: 'Where Before ends' })
+  const [box, at] = [(await line.boundingBox())!, await line.getAttribute('aria-valuenow')]
+  const drag = async (button: 'left' | 'right') => {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down({ button })
+    await page.mouse.move(box.x + 90, box.y + box.height / 2, { steps: 4 })
+    await page.mouse.up({ button })
+  }
+  await drag('right')
+  expect(await line.getAttribute('aria-valuenow')).toBe(at)
+  await drag('left')
+  await expect(line).not.toHaveAttribute('aria-valuenow', at!)
 })

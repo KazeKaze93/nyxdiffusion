@@ -36,3 +36,28 @@ test('[REL-006] a page in a browser says it too', async ({ page }) => {
   await open(page)
   await expect(page.locator('html')).toHaveAttribute('data-drawn', 'yes')
 })
+
+test('[SAFE-061] the program is told again what one message did not bring', async ({ page }) => {
+  await page.addInitScript(() => {
+    const told: boolean[] = []
+    let fail = true
+    Object.assign(globalThis, {
+      __told: told,
+      __TAURI__: {
+        core: {
+          invoke: async (command: string, args: { drawn: boolean }) => {
+            if (command !== 'page_state') return
+            if (args.drawn && fail) {
+              fail = false
+              throw new Error('not now')
+            }
+            told.push(args.drawn)
+          },
+        },
+      },
+    })
+  })
+  await open(page)
+  // Nothing of it changes again: it is sent once more all the same.
+  await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __told: boolean[] }).__told.at(-1))).toBe(true)
+})
