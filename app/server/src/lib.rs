@@ -3285,6 +3285,12 @@ async fn addon_cover(State(shared): State<Shared>, axum::extract::Path(id): axum
 /// blobs, styles and scripts inline; nothing from anywhere else, no requests of its own, no forms.
 const PAGE_POLICY: &str = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline' data: blob:; \
      connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
+/// The connections a station's page may open, whatever in it opens them (Connection Allowlists, in
+/// Chromium and WebView2 from 152): to this server alone. The policy above does not speak of every
+/// kind of connection. The frames and workers a page makes itself inherit it, and a file of its own
+/// is served with it. An older browser does not know it, and the station's menu says so
+/// (AddonStationView.tsx).
+const PAGE_CONNECTIONS: (&str, &str) = ("connection-allowlist", "(response-origin)");
 
 async fn addon_page(
     State(shared): State<Shared>,
@@ -3314,6 +3320,7 @@ async fn addon_page(
             (header::CONTENT_TYPE, kind),
             (header::CACHE_CONTROL, "no-store"),
             (header::CONTENT_SECURITY_POLICY, PAGE_POLICY),
+            (header::HeaderName::from_static(PAGE_CONNECTIONS.0), PAGE_CONNECTIONS.1),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             // The frame is sandboxed, so its origin is "null": its scripts of type module and its
             // fonts are fetched with CORS, and only it is answered.

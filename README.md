@@ -577,7 +577,7 @@ How often each style, checkpoint, sampler, schedule, step count, CFG and size wa
 - A model of a family that is not put together here says `Does not run here` in the place of `Fits, …`; it can be downloaded all the same. For one loaded in parts the page names the text encoder and the VAE it needs. After a download the file's header is read: one of another kind goes to the folder of that kind, and one that will not run is named under `Downloads`.
 - **Downloads** go two at a time into your model folders. One that broke off goes on from where it stood when you ask for the file again, also after a restart, wherever the whole file can be checked at the end. A file Civitai's scan did not pass is marked. A language model of no use here is said to be one.
 - **Updates**: `Check for newer versions` sends the hashes of your files to Civitai, only when you press it.
-- **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment; one pasted on the page goes first. A key goes only to the site it was given for, over https; the engine and add-ons do not get it. Kept keys open only for your user on this computer: with the data folder on another one, give them again. A Linux without a keyring keeps them as plain text, and the page says so.
+- **Keys** are needed for some downloads and for posting: paste one on the page, or set `CIVITAI_API_KEY` and `HF_TOKEN` in the environment; one pasted on the page goes first. A key goes only to the site it was given for, over https; the engine is not given it. An add-on with code of its own runs with your rights and could read a kept key, as any program you start can. Kept keys open only for your user on this computer: with the data folder on another one, give them again. A Linux without a keyring keeps them as plain text, and the page says so.
 - **Posting**: `Post a draft to Civitai…` in the tray's menu. Publishing stays on Civitai's site.
 
 ## Merge
@@ -621,7 +621,7 @@ English, Русский, 简体中文, and any translation put into `locales/` o
 
 ## Add-ons
 
-`Install from ZIP` takes an add-on: style packs, LUTs, fonts, looks, recipes, sampling options, steps of Adjust, tools of Fix, stations, mock-ups, layouts, themes, translations. It is shown before it goes in, and switched on and off without a restart. One with code of its own runs with NyxDiffusion's rights, so it asks to be trusted, and asks again when its code changes. If the engine ends while loading such code, the next start leaves that add-on switched off and names it. How to make one: [docs/ADDONS.md](docs/ADDONS.md).
+`Install from ZIP` takes an add-on: style packs, LUTs, fonts, looks, recipes, sampling options, steps of Adjust, tools of Fix, stations, mock-ups, layouts, themes, translations. It is shown before it goes in, and switched on and off without a restart. One with code of its own runs with your rights: it can read and change your files, the saved keys among them, and use the network. So it asks to be trusted, and asks again when its code changes. If the engine ends while loading such code, the next start leaves that add-on switched off and names it. How to make one: [docs/ADDONS.md](docs/ADDONS.md).
 
 ## Where things are kept
 

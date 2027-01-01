@@ -125,3 +125,74 @@ test('[ADDON-001] the list is rows with columns, one under another in a small wi
   expect((await holds('Film colours', '12 LUTs')).x).toBeCloseTo((await holds('Film colours', 'Contrast grows')).x, 0)
   expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
 })
+
+test('[ADDON-016] before code is trusted it is said that it can read the saved keys; a station alone is not said to run in the engine', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Add-ons')
+  const check = page.getByRole('region', { name: 'Check before installing' })
+  const manifest = (id: string) => JSON.stringify({ id, name: 'Kit', version: '1.0', api: 1, permissions: ['code'] })
+  await pick(page, 'step.zip', {
+    'nyxdiffusion-addon.json': manifest('step-kit'),
+    'adjust/plain.json': JSON.stringify({ name: 'plain', code: 'plain.py' }),
+    'adjust/plain.py': 'def apply(image, settings, ctx):\n    return image\n',
+  })
+  await expect(check.getByRole('note')).toContainText('it can read and change your files, read the saved keys of Civitai and Hugging Face, and use the network')
+  await check.getByRole('button', { name: 'Cancel' }).click()
+  await pick(page, 'station.zip', {
+    'nyxdiffusion-addon.json': manifest('station-kit'),
+    'stations/board.json': JSON.stringify({ name: 'board' }),
+    'stations/board/index.html': '<!doctype html>',
+  })
+  await expect(check.getByRole('note')).toContainText('shown in a closed frame')
+  await expect(check.getByRole('note')).not.toContainText('engine')
+  await check.getByRole('button', { name: 'Cancel' }).click()
+  await expect(check).toHaveCount(0)
+})
+
+const broken = (id: string, name: string, more: Record<string, string>, code: string) => ({
+  'nyxdiffusion-addon.json': JSON.stringify({ id, name, version: '1.0', api: 1, permissions: ['code'], ...more }),
+  'adjust/plain.json': JSON.stringify({ name: 'plain', code: 'plain.py' }),
+  'adjust/plain.py': code,
+})
+
+test('[ADDON-017] an add-on whose code does not load is said to be not working, not to be on', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Add-ons')
+  await pick(page, 'broken.zip', broken('broken-kit', 'Broken kit', {}, 'def apply(image, settings, ctx:\n'))
+  await page.getByRole('region', { name: 'Check before installing' }).getByRole('button', { name: 'Trust and install' }).click()
+  const row = page.getByRole('article', { name: 'Broken kit' })
+  await expect(row).toContainText('Not working. Its code adjust/plain.py could not be loaded')
+  await expect(page.getByText('“Broken kit” is not working. The reason is in its row.')).toBeVisible()
+  await expect(page.getByText('Added “Broken kit”: it is on.')).toHaveCount(0)
+  // Switched off and on again, it is said again.
+  await row.getByRole('switch').click()
+  await expect(row.getByText('Not working.')).toHaveCount(0)
+  await expect(page.getByText('“Broken kit” is not working. The reason is in its row.')).toHaveCount(0)
+  await row.getByRole('switch').click()
+  await expect(page.getByText('“Broken kit” is not working. The reason is in its row.')).toBeVisible()
+  await page.request.post('/nyxdiffusion/addons/remove', { data: { id: 'broken-kit' } })
+})
+
+test('[ADDON-018] an add-on that takes the place of another author’s, or of a newer one, says so before', async ({ page }) => {
+  const fine = 'def apply(image, settings, ctx):\n    return image\n'
+  await open(page)
+  await goTo(page, 'Add-ons')
+  const check = page.getByRole('region', { name: 'Check before installing' })
+  await pick(page, 'first.zip', broken('same-id', 'Soft light', { author: 'Alice', version: '1.10' }, fine))
+  await expect(check.getByRole('alert')).toHaveCount(0)
+  await check.getByRole('button', { name: 'Trust and install' }).click()
+  await expect(page.getByRole('article', { name: 'Soft light' })).toBeVisible()
+  // The next version by the same author: nothing to warn of.
+  await pick(page, 'next.zip', broken('same-id', 'Soft light', { author: 'alice', version: '1.11' }, fine))
+  await expect(check).toContainText('1.10 → 1.11')
+  await expect(check.getByRole('alert')).toHaveCount(0)
+  await check.getByRole('button', { name: 'Cancel' }).click()
+  await pick(page, 'other.zip', broken('same-id', 'Hard light', { author: 'Mallory', version: '1.9' }, fine))
+  await expect(check.getByRole('alert')).toHaveText([
+    'It takes the place of “Soft light”, which has the same ID and another author: Alice there, Mallory here. Go on only if you expected that.',
+    'It is older than the one installed: 1.9 here, 1.10 there.',
+  ])
+  await check.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('article', { name: 'Soft light' })).toBeVisible()
+  await page.request.post('/nyxdiffusion/addons/remove', { data: { id: 'same-id' } })
+})

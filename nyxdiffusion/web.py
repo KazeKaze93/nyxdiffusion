@@ -1508,7 +1508,7 @@ class Works(object):
         hash of all of it that changes whenever any of it does.
 
         "references" has the ways of following a reference picture for each model, and under ""
-        for the one loaded; "sampling" the add-ons' sampling options (sampling.ADDED);
+        for the one loaded; "sampling" the add-ons' sampling options (sampling.added_facts);
         "samplingOptions" every sampling option in the order they go on, built in or added, each
         {"name", "settings": [[setting, default, lowest, highest], ...]} (sampling.clean)."""
         models = list(self.host.models())
@@ -1527,7 +1527,7 @@ class Works(object):
                  "samplers": list(self.host.samplers()), "schedulers": list(self.host.schedulers()), "upscalers": list(self.host.upscalers()),
                  "upscaler": self.host.usual_upscaler(), "defaults": dict(self.host.defaults()), "batches": bool(self.host.batches()), "transparent": bool(self.host.transparent()),
                  "merges": bool(self.host.merges()), "detail": can_detail, "detectors": list(self.host.detectors()) if can_detail else [],
-                 "controls": self._control_types(), "references": references, "sampling": dict(sampling.ADDED),
+                 "controls": self._control_types(), "references": references, "sampling": sampling.added_facts(),
                  # The ways for a model the host does not list (asked by name all the same): the
                  # host takes such a name for a checkpoint.
                  "unlistedReferences": list(self.host.references("\x00")),
@@ -3294,7 +3294,7 @@ class Works(object):
         for key in ("name", "note"):
             if isinstance(body.get(key), str):
                 recipe[key] = body[key]
-        self.recipes.save(recipe, recipe["id"])
+        self.recipes.change(recipe, recipe["id"])
         return 200, {"recipes": self.recipes.list()}
 
     def answer_recipe_delete(self, body):
@@ -5693,7 +5693,7 @@ class Works(object):
             got = change()
         except adjust.Refused as error:
             return 400, {"error": str(error)}
-        answer = {"looks": self.looks.list()}
+        answer = {"looks": self.looks.list(), "unusable": self.looks.unusable()}
         if extra:
             answer[extra] = got
         return 200, answer
@@ -6051,7 +6051,7 @@ class Works(object):
             return os.path.basename(path), handle.read(), kind
 
     def answer_looks(self, _body=None):
-        return 200, {"looks": self.looks.list()}
+        return 200, {"looks": self.looks.list(), "unusable": self.looks.unusable()}
 
     def answer_look_save(self, body):
         body = body or {}
@@ -6122,9 +6122,9 @@ class Works(object):
         lut_id = str((body or {}).get("id") or "")
         if self.luts.find(lut_id) is None:
             return 404, {"error": "There is no such LUT."}
-        for look in self.looks.list():
-            if any(step["op"] == "lut" and step["lut"] == lut_id for step in look["stack"]["steps"]):
-                return 400, {"error": "The preset “%s” uses this LUT: change or delete the preset first." % look["name"]}
+        user = self.looks.using(lut_id)
+        if user is not None:
+            return 400, {"error": "The preset “%s” uses this LUT: change or delete the preset first." % user}
         try:
             entry = self.luts.delete(lut_id)
         except luts.Refused as error:

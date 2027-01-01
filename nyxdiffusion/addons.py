@@ -98,8 +98,8 @@ INCOMING = ".incoming"
 STATE = "addons.json"
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 REPARSE = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT: a junction or a link on Windows
-TRUST = ("“%s” runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your "
-         "files. Switch it on only if you trust whoever made it.")
+TRUST = ("“%s” runs its own code in the engine, with the same rights as you: it can read and change your files, read "
+         "the saved keys of Civitai and Hugging Face, and use the network. Switch it on only if you trust whoever made it.")
 
 
 class Refused(ValueError):
@@ -987,8 +987,9 @@ class Addons(object):
 
     def stage(self, data):
         # type: (bytes) -> Dict[str, Any]
-        """Unpack and check a .zip. Returns {"token", "addon", "replaces"}: replaces is the
-        version of the add-on of that id here, or None. Nothing is in until confirm(token)."""
+        """Unpack and check a .zip. Returns {"token", "addon", "replaces", "former"}:
+        replaces is the version of the add-on of that id here, or None; former its name, version
+        and author, None too when it cannot be read. Nothing is in until confirm(token)."""
         token = uuid.uuid4().hex
         place = os.path.join(self.folder, INCOMING, token)
         os.makedirs(place)
@@ -998,13 +999,15 @@ class Addons(object):
         except Exception:
             shutil.rmtree(place, ignore_errors=True)
             raise
-        replaces = None
+        replaces = former = None
         if about["id"] in self._folders():
             here = next((item for item in self.list() if item["id"] == about["id"]), None)
             replaces = (here or {}).get("version") or "?"
+            if here and not here["problem"]:
+                former = dict((key, here[key]) for key in ("name", "version", "author"))
         with self._lock:
             self._staged[token] = (root, about)
-        return {"token": token, "addon": about, "replaces": replaces}
+        return {"token": token, "addon": about, "replaces": replaces, "former": former}
 
     def confirm(self, token, trust=False):
         # type: (str, bool) -> Dict[str, Any]

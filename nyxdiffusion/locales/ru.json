@@ -1520,7 +1520,6 @@
   "It could not be saved.": "Не удалось сохранить.",
   "It has a file outside its own folder ({0}).": "В нём есть файл вне его собственной папки ({0}).",
   "It is too big: at most {0} files and 2 GB.": "Оно слишком большое: не больше {0} {0|файла|файлов|файлов} и 2 ГБ.",
-  "It runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Go on only if you trust whoever made it.": "Оно запускает свой код в движке с теми же правами, что и NyxDiffusion: может читать и менять ваши файлы. Продолжайте, только если доверяете автору.",
   "it was made from this": "она сделана из этой",
   "It was made with": "Использованы стили:",
   "It works.": "Работает.",
@@ -7516,6 +7515,19 @@
   "Takes plain words, tags, or both. Uses LoRAs made for Anima. The model is not for commercial use, its pictures may be.": "Понимает обычные слова, теги или всё вместе. Подходят LoRA для Anima. Сама модель не для коммерческого использования, картинки можно.",
   "Takes tags and plain words, and wants a row of score tags first. Uses LoRAs made for Pony.": "Понимает теги и обычные слова, в начале нужен ряд тегов score. Подходят LoRA для Pony.",
   "No example picture": "Нет примера картинки",
-  "Short descriptions in English, separated by commas: who or what, the surroundings, the light, the lens. In the negative prompt: bad hands, bad anatomy, ugly, deformed.": "Короткие описания по-английски через запятую: кто или что, обстановка, свет, объектив. В негативный промпт: bad hands, bad anatomy, ugly, deformed."
+  "Short descriptions in English, separated by commas: who or what, the surroundings, the light, the lens. In the negative prompt: bad hands, bad anatomy, ugly, deformed.": "Короткие описания по-английски через запятую: кто или что, обстановка, свет, объектив. В негативный промпт: bad hands, bad anatomy, ugly, deformed.",
+  "It cannot reach your files or the rest of the app. This browser may still let it reach the network: open it only if you trust whoever made it.": "Доступа к вашим файлам и остальному приложению у неё нет. Но этот браузер может пустить её в сеть: открывайте, только если доверяете автору.",
+  "It runs its own code in the engine, with the same rights as you: it can read and change your files, read the saved keys of Civitai and Hugging Face, and use the network. Go on only if you trust whoever made it.": "Оно запускает свой код в движке с вашими правами: может читать и менять ваши файлы, прочитать сохранённые ключи Civitai и Hugging Face и выходить в сеть. Продолжайте, только если доверяете автору.",
+  "It brings pages of its own, shown in a closed frame: they get only what each one’s menu lists, such as the pictures you picked and their prompts. Go on only if you trust whoever made it.": "Оно приносит свои страницы, они открываются в закрытой рамке: им доступно только то, что перечислено в меню каждой, например выбранные вами картинки и их промпты. Продолжайте, только если доверяете автору.",
+  "Brings pages of its own": "Приносит свои страницы",
+  "It takes the place of “{0}”, which has the same ID and another author: {1} there, {2} here. Go on only if you expected that.": "Оно займёт место «{0}»: у того такой же ID, но другой автор (там — {1}, здесь — {2}). Продолжайте, только если вы этого ждали.",
+  "It takes the place of “{0}”, which has the same ID.": "Оно займёт место «{0}»: у того такой же ID.",
+  "It is older than the one installed: {0} here, {1} there.": "Эта версия ниже установленной: здесь {0}, установлена {1}.",
+  "not named": "не указан",
+  "“{0}” is not working. The reason is in its row.": "«{0}» не работает. Причина — в его строке.",
+  "Not working.": "Не работает.",
+  "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.": "Движок не смог загрузить его код до конца: он завис на нём или завершился. Перезапустите движок: он запустится без этого дополнения.",
+  "Cannot be used now": "Сейчас не применить",
+  "The preset “{0}” is kept, though it cannot be used now: choose another name, or delete it first.": "Пресет «{0}» сохранён, хотя сейчас его не применить: выберите другое имя или сначала удалите его."
  }
 }

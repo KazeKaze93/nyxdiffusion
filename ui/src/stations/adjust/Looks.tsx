@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, Trash2 } from 'lucide-react'
 import { Dialog, Popover } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 
@@ -22,6 +22,7 @@ import { t } from '@/lib/i18n'
 
 const MENU_ITEM =
   'flex h-7 w-full items-center gap-2 rounded px-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-disabled-foreground'
+const ICON = 'flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent'
 const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -88,9 +89,10 @@ function SaveDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     if (taken && !asking) return setAsking(true)
     setBusy(true)
     try {
-      const { looks: kept } = await api.lookSave(clean, wire(stack))
+      const answer = await api.lookSave(clean, wire(stack))
+      const kept = answer.looks
       const state = useAdjust.getState()
-      state.setLooks(kept)
+      state.setLooks(answer)
       state.setLook({ name: kept.find((entry) => entry.name.toLowerCase() === clean.toLowerCase())?.name ?? clean, stack: state.stack })
       useStore.setState({ error: '', notice: t('Saved the preset “{0}”.', clean), noticeUndo: null })
       onClose()
@@ -152,9 +154,9 @@ function RenameDialog({ name, onClose }: { name: string | null; onClose: () => v
   const rename = async () => {
     if (!name || !to.trim() || to.trim() === name) return onClose()
     try {
-      const { looks } = await api.lookRename(name, to.trim())
+      const answer = await api.lookRename(name, to.trim())
       const state = useAdjust.getState()
-      state.setLooks(looks)
+      state.setLooks(answer)
       if (state.look?.name === name) state.setLook({ ...state.look, name: to.trim() })
       onClose()
     } catch (error) {
@@ -355,6 +357,7 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
 /** The Look row at the top of the panel. */
 export function LookRow() {
   const looks = useAdjust((state) => state.looks)
+  const unusable = useAdjust((state) => state.unusable)
   const look = useAdjust((state) => state.look)
   const stack = useAdjust((state) => state.stack)
   const [open, setOpen] = useState(false)
@@ -366,7 +369,7 @@ export function LookRow() {
   useEffect(() => {
     api
       .looks()
-      .then(({ looks: found }) => useAdjust.getState().setLooks(found))
+      .then((answer) => useAdjust.getState().setLooks(answer))
       .catch((error) => useStore.setState({ error: said(error) }))
   }, [])
 
@@ -376,15 +379,15 @@ export function LookRow() {
 
   const remove = async (name: string) => {
     try {
-      const { looks: left, deleted } = await api.lookDelete(name)
+      const answer = await api.lookDelete(name)
+      const { deleted } = answer
       const state = useAdjust.getState()
-      state.setLooks(left)
+      state.setLooks(answer)
       if (state.look?.name === name) state.setLook(null)
       const notice = t('The preset {0} is deleted.', name)
       const run = async () => {
         try {
-          const { looks: back } = await api.lookRestore(deleted)
-          useAdjust.getState().setLooks(back)
+          useAdjust.getState().setLooks(await api.lookRestore(deleted))
           useStore.setState({ notice: '', noticeUndo: null })
         } catch (error) {
           useStore.setState({ error: said(error) })
@@ -433,6 +436,22 @@ export function LookRow() {
                 <span className="truncate">{entry.name}</span>
               </button>
             ))}
+            {unusable.length > 0 && (
+              <div role="group" aria-label={t('Cannot be used now')} className="mt-1 flex flex-col border-t pt-1">
+                <p className="px-2.5 py-1 text-xs text-muted-foreground">{t('Cannot be used now')}</p>
+                {unusable.map((entry, at) => (
+                  <div key={at} className="flex items-start gap-2 py-1 pl-2.5 pr-1">
+                    <div className="min-w-0 flex-1 text-xs leading-snug">
+                      <p className="truncate" title={entry.name}>{entry.name}</p>
+                      <p className="break-words text-muted-foreground">{entry.problem}</p>
+                    </div>
+                    <button type="button" aria-label={t('Delete “{0}”', entry.name)} title={t('Delete “{0}”', entry.name)} className={ICON} onClick={act(() => void remove(entry.name))}>
+                      <Trash2 className="size-3.5" aria-hidden />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             {inUse && (
               <>
                 <div className="my-1 h-px bg-border" />

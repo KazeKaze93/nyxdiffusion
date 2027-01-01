@@ -1961,6 +1961,12 @@ export interface Look {
   addon?: string
 }
 
+/** A look kept here that cannot be used now, and why: it stays until it can be used again. */
+export interface UnusableLook {
+  name: string
+  problem: string
+}
+
 /** A LUT taken in from a .cube file; a LUT step names it by id. */
 export interface Lut {
   id: string

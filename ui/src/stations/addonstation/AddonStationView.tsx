@@ -27,6 +27,10 @@ export const ASK_WORDS: Record<StationAsk, string> = {
   notify: t('Show short notes'),
 }
 
+/** Whether this browser holds a station's page to the connections the server allows it, all of them
+ * (PAGE_CONNECTIONS in app/server/src/lib.rs): Chromium, and WebView2 with it, from 152. */
+const closed = () => Number(/Chrom(?:e|ium)\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0) >= 152
+
 /** The station of an add-on on the page, or undefined when it is not there (any more). */
 export const useAddonStation = (): AddonStation | undefined =>
   useStore((state) => state.addonStations.find((entry) => entry.key === state.station))
@@ -224,7 +228,9 @@ export function AddonStationMenu() {
               ) : (
                 <span className="pl-6 text-muted-foreground">{t('Nothing of the app: it only shows its page.')}</span>
               )}
-              <span className="pl-6 text-muted-foreground">{t('It cannot reach your files, the network or the rest of the app.')}</span>
+              <span className="pl-6 text-muted-foreground">{closed()
+                  ? t('It cannot reach your files, the network or the rest of the app.')
+                  : t('It cannot reach your files or the rest of the app. This browser may still let it reach the network: open it only if you trust whoever made it.')}</span>
             </div>
           </Popover.Content>
         </Popover.Portal>

@@ -8,6 +8,7 @@ A Guard is used as `with guard:` around every reading and every change of such a
 lets one thread of one program in at a time, and before that it has the index read again when
 the file has changed since this program last read or wrote it.
 """
+import contextlib
 import json
 import os
 import threading
@@ -50,7 +51,7 @@ def read_kept(path):
     Unread: who changes the file writes nothing then, or all that was in it would be gone. One
     that is damaged is kept beside as <name>.damaged (py::read_kept of the app's server does the
     same) before it is taken as empty: the next write would else take away what a person could
-    still save from it."""
+    still save from it. Without that copy it is Unread as well."""
     end = time.time() + HELD
     while True:
         try:
@@ -68,15 +69,38 @@ def read_kept(path):
         return json.loads(raw.decode("utf-8-sig"))
     except ValueError:
         pass
-    beside = path + ".damaged"
-    try:
-        if raw and (not os.path.exists(beside) or os.path.getsize(beside) != len(raw)):
-            print("%s is damaged; it is kept beside as .damaged" % path, flush=True)
-            with open(beside, "wb") as handle:
-                handle.write(raw)
-    except OSError:
-        pass
+    if raw:
+        put_aside(path, raw)
     return None
+
+
+def put_aside(path, raw=None):
+    # type: (str, Optional[bytes]) -> None
+    """A copy of a file that cannot be used beside it, as <name>.damaged, .damaged-2 and so on: those
+    of earlier damages stay, and the same bytes are kept once. Unread when it cannot be made."""
+    try:
+        if raw is None:
+            with open(path, "rb") as handle:
+                raw = handle.read()
+        for number in range(1, 100):
+            beside = path + ".damaged" + ("" if number == 1 else "-%d" % number)
+            if os.path.isfile(beside):
+                with open(beside, "rb") as handle:
+                    if handle.read() == raw:
+                        return
+            elif not os.path.exists(beside):
+                print("%s is damaged; it is kept beside as %s" % (path, os.path.basename(beside)), flush=True)
+                try:
+                    with open(beside, "xb") as handle:
+                        handle.write(raw)
+                except OSError:
+                    with contextlib.suppress(OSError):
+                        os.remove(beside)  # half of a copy is none
+                    raise
+                return
+    except OSError as error:
+        print("%s is damaged and could not be kept beside: %s" % (path, error), flush=True)
+    raise Unread()
 
 
 def shown(read, *given):
