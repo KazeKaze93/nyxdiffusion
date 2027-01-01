@@ -43,9 +43,9 @@ const TOLD: [&str; 7] = ["-hide_banner", "-loglevel", "error", "-nostats", "-pro
 /// The two runs a GIF takes: its palette, then the pictures in it. In one run ffmpeg holds every
 /// picture in memory until the palette is ready, gigabytes of a long film. The first run gives the
 /// pictures to nowhere as well: by them it says how far it is.
-fn gif_runs(film: &Path, palette: &Path, out: &Path) -> [Vec<String>; 2] {
+fn gif_runs(film: &Path, guessed: bool, palette: &Path, out: &Path) -> [Vec<String>; 2] {
     let words = |path: &Path| path.to_string_lossy().into_owned();
-    let small = format!("fps={FPS},scale='if(gte(iw,ih),min({SIDE},iw),-2)':'if(gte(iw,ih),-2,min({SIDE},ih))':flags=lanczos");
+    let small = format!("fps={FPS},{}", crate::film::small(SIDE, guessed));
     let told = || TOLD.map(String::from).to_vec();
     let (mut first, mut second) = (told(), told());
     for run in [&mut first, &mut second] {
@@ -59,8 +59,8 @@ fn gif_runs(film: &Path, palette: &Path, out: &Path) -> [Vec<String>; 2] {
     [first, second]
 }
 
-/// `film`, `long` seconds of it, written to `out`; the error is said to the page.
-pub fn make(ffmpeg: &Path, film: &Path, kind: Kind, long: Option<f64>, out: &Path, take: &Take) -> Result<(), String> {
+/// `film`, `long` seconds of it, its colours BT.709 without its saying so when `guessed`, written to `out`; the error is said to the page.
+pub fn make(ffmpeg: &Path, film: &Path, guessed: bool, kind: Kind, long: Option<f64>, out: &Path, take: &Take) -> Result<(), String> {
     let palette = out.with_extension("png");
     let ran = |args: Vec<String>, share: (f64, f64)| match run(ffmpeg, args, long, take, share) {
         Ok((_, true)) => Ok(()),
@@ -69,7 +69,7 @@ pub fn make(ffmpeg: &Path, film: &Path, kind: Kind, long: Option<f64>, out: &Pat
     };
     let done = match kind {
         Kind::Gif => {
-            let [first, second] = gif_runs(film, &palette, out);
+            let [first, second] = gif_runs(film, guessed, &palette, out);
             ran(first, (0.0, 0.4)).and_then(|()| ran(second, (0.4, 1.0)))
         }
         Kind::Webm => {
@@ -146,7 +146,7 @@ mod tests {
     fn safe_035_every_film_is_read_as_a_film() {
         // [SAFE-035] The kinds a film may be stand right before it, in both runs of a GIF.
         let [told, kinds] = crate::film::FROM_OUTSIDE;
-        for run in gif_runs(Path::new("film.mp4"), Path::new("palette.png"), Path::new("out.gif")) {
+        for run in gif_runs(Path::new("film.mp4"), false, Path::new("palette.png"), Path::new("out.gif")) {
             let at = run.iter().position(|one| one == "film.mp4").unwrap();
             assert_eq!(run[at - 3..at], [told, kinds, "-i"]);
         }
@@ -159,11 +159,11 @@ mod tests {
         for (kind, start) in [(Kind::Gif, &b"GIF89a"[..]), (Kind::Webm, &[0x1a, 0x45, 0xdf, 0xa3][..])] {
             let out = folder.join(format!("out.{}", kind.ending()));
             let take = Take::default();
-            make(&ffmpeg, &film, kind, Some(2.0), &out, &take).unwrap();
+            make(&ffmpeg, &film, false, kind, Some(2.0), &out, &take).unwrap();
             assert!(std::fs::read(&out).unwrap().starts_with(start));
             assert!(take.written.load(Ordering::Relaxed) > 900, "{kind:?}: {}", take.written.load(Ordering::Relaxed));
             let none = folder.join("none");
-            assert_eq!(make(&ffmpeg, &folder.join("gone.mp4"), kind, Some(2.0), &none, &Take::default()), Err(kind.failed().to_string()));
+            assert_eq!(make(&ffmpeg, &folder.join("gone.mp4"), false, kind, Some(2.0), &none, &Take::default()), Err(kind.failed().to_string()));
         }
         let gif = std::fs::read(folder.join("out.gif")).unwrap();
         assert_eq!((u16::from_le_bytes([gif[6], gif[7]]), u16::from_le_bytes([gif[8], gif[9]])), (480, 270));
@@ -181,7 +181,7 @@ mod tests {
             let take = Take::default();
             let out = folder.join(format!("out.{}", kind.ending()));
             let done = std::thread::scope(|scope| {
-                let work = scope.spawn(|| make(&ffmpeg, &film, kind, Some(60.0), &out, &take));
+                let work = scope.spawn(|| make(&ffmpeg, &film, false, kind, Some(60.0), &out, &take));
                 while take.written.load(Ordering::Relaxed) == 0 && !work.is_finished() {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }

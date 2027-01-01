@@ -5822,10 +5822,12 @@ async fn film_written(shared: &Shared, id: String, kind: film_save::Kind, token:
     let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
     let out = data.join("images").join(format!("{}.making.{}", library::token(), kind.ending()));
     let take = shared.takes.begin(&token);
+    let kept = record.clone();
     let _held = film_import::Held { takes: shared.takes.clone(), token, take: take.clone(), files: Vec::new() };
     let made = on_files(move || {
         let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
-        film_save::make(&ffmpeg, &film, kind, long, &out, &take)?;
+        let guessed = !film_of_ours(&kept) && cutting::probe(&ffmpeg, &film).guessed;
+        film_save::make(&ffmpeg, &film, guessed, kind, long, &out, &take)?;
         // From here on it is deleted with what holds it, whoever has left meanwhile.
         let file = film_save::Gone(out);
         if let Some(name) = saving {
@@ -6767,11 +6769,12 @@ async fn library_beside(shared: State<Shared>, axum::extract::Path(id): axum::ex
 async fn library_wallpaper(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
     let found = ask_library(&shared, move |library, _| {
         let Some(film) = library.beside(&id, "video")? else { return Ok(None) };
-        let params = library.record(&id)?.and_then(|version| version.get("params").and_then(Value::as_object).cloned()).unwrap_or_default();
-        Ok(Some((film, params)))
+        let record = library.record(&id)?.unwrap_or_default();
+        let params = record.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+        Ok(Some((film, params, film_of_ours(&record))))
     })
     .await;
-    let (film, params) = match found {
+    let (film, params, ours) = match found {
         Ok(Some(found)) => found,
         Ok(None) => return not_here(),
         Err(response) => return response,
@@ -6783,7 +6786,8 @@ async fn library_wallpaper(State(shared): State<Shared>, axum::extract::Path(id)
     let folder = name.clone();
     let made = on_files(move || {
         let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
-        wallpaper::package(&ffmpeg, &film, &title, &folder, &std::env::temp_dir())
+        let guessed = !ours && cutting::probe(&ffmpeg, &film).guessed;
+        wallpaper::package(&ffmpeg, &film, guessed, &title, &folder, &std::env::temp_dir())
     })
     .await;
     match made {

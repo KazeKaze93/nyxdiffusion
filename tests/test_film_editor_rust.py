@@ -344,6 +344,20 @@ class FilmsTogetherTest(unittest.TestCase):
             else:
                 self.near(shown(saved), RED)
 
+    def test_a_gif_of_a_film_that_does_not_say_its_colours(self):
+        """[VIDEO-210] A camera's film in HD was read as BT.601; an old one of Motion's is that and stays so."""
+        size = (1280, 720)
+        as_709 = ("-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=unknown:color_primaries=unknown:color_trc=unknown:range=unknown")
+        self.film("camera", size, more=as_709, params={"imported": "a.mp4"})
+        self.assertNotIn("bt709", says(self.film_file({"id": self.films["camera"]})))
+        self.film("old motion", size, params={"motion": {"move": "zoom"}})
+        for name in ("camera", "old motion"):
+            saved = os.path.join(self.root, "saved.gif")
+            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/library/%s/gif" % (self.port, self.films[name]), timeout=300) as answer, open(saved, "wb") as handle:
+                handle.write(answer.read())
+            with Image.open(saved) as gif:
+                self.near(gif.convert("RGB").getpixel((200, 100)), RED, 8)
+
     def test_the_colours_of_films_joined_and_looped(self):
         """[VIDEO-200] What a player shows of each clip is what it shows of the film made of them."""
         size = (1280, 720)

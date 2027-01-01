@@ -56,15 +56,15 @@ pub fn project(title: &str) -> Value {
 /// The arguments that make the preview: the first seconds of the film, small, at 12 frames a
 /// second, in a palette worked out from the film itself.
 pub fn preview_arguments(film: &Path, out: &Path) -> Vec<String> {
-    crate::film::gif_arguments(film, out, PREVIEW_SIDE, 12, Some(PREVIEW_SECONDS))
+    crate::film::gif_arguments(film, out, PREVIEW_SIDE, 12, Some(PREVIEW_SECONDS), false)
 }
 
 /// The package of `film` as zip bytes: one folder, `folder`, with the film as it is, its project
-/// file and its preview.
-pub fn package(ffmpeg: &Path, film: &Path, title: &str, folder: &str, scratch: &Path) -> Result<Vec<u8>, String> {
+/// file and its preview. `guessed`: its colours are BT.709 without its saying so.
+pub fn package(ffmpeg: &Path, film: &Path, guessed: bool, title: &str, folder: &str, scratch: &Path) -> Result<Vec<u8>, String> {
     let failed = |_| "The wallpaper could not be made.".to_string();
     let preview = scratch.join(format!("nyxd-wallpaper-{}.gif", crate::library::token()));
-    let gif = match crate::film::gif(ffmpeg, film, &preview, PREVIEW_SIDE, 12, Some(PREVIEW_SECONDS)) {
+    let gif = match crate::film::gif(ffmpeg, film, &preview, PREVIEW_SIDE, 12, Some(PREVIEW_SECONDS), guessed) {
         Ok(()) => std::fs::read(&preview).map_err(failed),
         Err(why) if why == crate::film::STALLED => Err(why),
         Err(_) => Err("The wallpaper's preview could not be made.".to_string()),

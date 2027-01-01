@@ -497,11 +497,18 @@ impl Drop for Frames {
     }
 }
 
+/// The scale of a GIF's pictures: `side` on the long one at most. `guessed`: the film is BT.709
+/// without its saying so (`guessed_709`).
+pub fn small(side: u32, guessed: bool) -> String {
+    let read = if guessed { ":in_color_matrix=bt709" } else { "" };
+    format!("scale='if(gte(iw,ih),min({side},iw),-2)':'if(gte(iw,ih),-2,min({side},ih))':flags=lanczos{read}")
+}
+
 /// ffmpeg's arguments for a looping GIF of `film`: `side` pixels on its long side at most (never
 /// larger than the film), `fps` frames a second, the first `seconds` only when given, in a
-/// palette worked out from the film itself.
-pub fn gif_arguments(film: &Path, out: &Path, side: u32, fps: u32, seconds: Option<u32>) -> Vec<String> {
-    let scale = format!("scale='if(gte(iw,ih),min({side},iw),-2)':'if(gte(iw,ih),-2,min({side},ih))':flags=lanczos");
+/// palette worked out from the film itself. `guessed`: as in `small`.
+pub fn gif_arguments(film: &Path, out: &Path, side: u32, fps: u32, seconds: Option<u32>, guessed: bool) -> Vec<String> {
+    let scale = small(side, guessed);
     let graph = format!("fps={fps},{scale},split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer");
     let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y"].into_iter().chain(TOLD).map(String::from).collect();
     if let Some(seconds) = seconds {
@@ -513,8 +520,8 @@ pub fn gif_arguments(film: &Path, out: &Path, side: u32, fps: u32, seconds: Opti
 }
 
 /// A GIF of `film` made into `out` (see `gif_arguments`).
-pub fn gif(ffmpeg: &Path, film: &Path, out: &Path, side: u32, fps: u32, seconds: Option<u32>) -> Result<(), String> {
-    let done = finished(quiet(&mut Command::new(ffmpeg)).args(gif_arguments(film, out, side, fps, seconds)).stdin(Stdio::null()));
+pub fn gif(ffmpeg: &Path, film: &Path, out: &Path, side: u32, fps: u32, seconds: Option<u32>, guessed: bool) -> Result<(), String> {
+    let done = finished(quiet(&mut Command::new(ffmpeg)).args(gif_arguments(film, out, side, fps, seconds, guessed)).stdin(Stdio::null()));
     match done {
         Ok(done) if done.status.success() && out.is_file() => Ok(()),
         done => {
@@ -682,7 +689,7 @@ mod tests {
         let ways = |source: &Path| {
             let [gif_out, webm] = ["gif", "webm"].map(|kind| out.with_extension(kind));
             let mut open = Vec::new();
-            if gif(&ffmpeg, source, &gif_out, 32, 12, None).is_ok() {
+            if gif(&ffmpeg, source, &gif_out, 32, 12, None, false).is_ok() {
                 open.push("gif");
             }
             if Frames::open(&ffmpeg, source, "", (64, 64)).unwrap().next().is_some() {

@@ -161,6 +161,8 @@ pub struct Seen {
     /// Whether every frame lasts as long as another, as far as is told.
     pub steady: bool,
     pub hdr: bool,
+    /// BT.709 without its saying so (film::guessed_709).
+    pub guessed: bool,
     /// The sound's codec, '' without one.
     pub sound: String,
     pub mono: bool,
@@ -207,6 +209,7 @@ pub fn seen(said: &str) -> Option<Seen> {
         fps,
         steady: told.is_some() && told == base,
         hdr: line.contains("smpte2084") || line.contains("arib-std-b67"),
+        guessed: film::guessed_709(said),
         mono: first_sound.is_some_and(|line| line.contains(", mono") || line.contains(", 1 channels")),
         sound: first_sound.and_then(|line| Some(SOUND.captures(line)?[1].to_string())).unwrap_or_default(),
         seconds: cutting::probed(said).seconds,
@@ -275,6 +278,9 @@ pub fn arguments(given: &Path, seen: &Seen, most: Option<f64>, out: &Path) -> Ve
     // Cut at any frame the pictures are written anew: a copy ends with a whole group of them.
     if seen.plain() && most.is_none() {
         args.extend(["-c:v", "copy"].map(String::from));
+        if seen.guessed {
+            args.extend(["-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"].map(String::from));
+        }
     } else {
         let (wide, tall) = seen.written();
         let mut graph = Vec::new();
@@ -289,7 +295,11 @@ pub fn arguments(given: &Path, seen: &Seen, most: Option<f64>, out: &Path) -> Ve
         } else {
             graph.push(format!("scale={wide}:{tall}:flags=lanczos"));
         }
-        graph.push("setsar=1,format=yuv420p".into());
+        graph.push(match (seen.guessed, seen.pixels.starts_with("yuv") || seen.hdr) {
+            (true, _) => format!("setsar=1,{}", film::SAYS_709),
+            (false, true) => "setsar=1,format=yuv420p".into(),
+            (false, false) => format!("setsar=1,scale={},{}", film::TO_709, film::SAYS_709),
+        });
         args.extend(["-vf".into(), graph.join(","), "-c:v".into(), "libopenh264".into(), "-b:v".into(), seen.bits().to_string()]);
     }
     if seen.sound == "aac" && most.is_none() {
@@ -595,6 +605,26 @@ mod tests {
         assert_eq!((cover.width, cover.height, said), (3542, 2656, Said { short: None, smaller: true }));
         let given = folder.made("fits.mkv", &["-f", "lavfi", "-i", "testsrc=s=640x480:r=2:d=1", "-pix_fmt", "yuv420p", "-c:v", "ffv1"]);
         assert_eq!(folder.take(&given, None).unwrap().2, Said::default());
+    }
+
+    /// [VIDEO-210] A film of 720 lines or more that says nothing of its colours is BT.709 to a player,
+    /// and was BT.601 to all that read it here. In the library it says so, copied or written anew.
+    #[test]
+    fn video_210_a_film_without_its_colours_gets_them() {
+        let folder = Folder::new();
+        let source = "color=0xE61414:s=1280x720:r=5:d=1";
+        let unsaid = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=unknown:color_primaries=unknown:color_trc=unknown:range=unknown";
+        let plain = folder.made("plain.mp4", &["-f", "lavfi", "-i", source, "-vf", unsaid, "-c:v", "libopenh264"]);
+        let anew = folder.made("anew.mkv", &["-f", "lavfi", "-i", source, "-vf", unsaid, "-c:v", "ffv1"]);
+        let rgb = folder.made("rgb.mkv", &["-f", "lavfi", "-i", source, "-pix_fmt", "bgr0", "-c:v", "ffv1"]);
+        for given in [plain, anew, rgb] {
+            let (cover, ..) = folder.take(&given, None).unwrap();
+            let shown = frames(&folder.0.join("out.mp4"));
+            for red in [&cover.data[3000..3003], &shown[4][3000..3003]] {
+                assert!(red.iter().zip([230u8, 20, 20]).all(|(one, was)| one.abs_diff(was) < 10), "{given:?}: {red:?}");
+            }
+            assert!(!folder.kept().guessed);
+        }
     }
 
     #[test]
