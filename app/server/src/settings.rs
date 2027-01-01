@@ -34,20 +34,25 @@ impl Settings {
 
     /// What is kept: `Works._saved`.
     pub fn saved(&self) -> Map<String, Value> {
-        match py::read_kept(&self.path()) {
+        self.to_change().unwrap_or_default()
+    }
+
+    /// The same for who writes it again: an error while the file cannot be read.
+    fn to_change(&self) -> std::io::Result<Map<String, Value>> {
+        Ok(match py::read_kept(&self.path())? {
             Some(Value::Object(saved)) => saved,
             _ => Map::new(),
-        }
+        })
     }
 
     /// Keep a way of finishing, the request as it was: `Works._remember(finish=how)`. A file that
-    /// cannot be written is let be, as the engine lets it be.
+    /// cannot be written, or read before that, is let be, as the engine lets it be.
     pub fn remember_finish(&self, how: Value) {
         let _inside = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut lock = self.path().into_os_string();
         lock.push(".lock");
         let held = Held::take(PathBuf::from(lock));
-        let mut saved = self.saved();
+        let Ok(mut saved) = self.to_change() else { return };
         saved.insert("finish".into(), how);
         let _ = held.write(&self.path(), &py::dumps(&Value::Object(saved)));
     }

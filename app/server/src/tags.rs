@@ -238,10 +238,13 @@ fn source_key(name: &str, tagger: bool) -> String {
 }
 
 fn switched_off(data: &Path) -> HashSet<String> {
-    std::fs::read(data.join("tags").join(OFF_FILE)).ok()
-        .and_then(|raw| serde_json::from_slice::<Vec<String>>(&raw).ok())
-        .map(|names| names.into_iter().collect())
-        .unwrap_or_default()
+    off_to_change(data).unwrap_or_default()
+}
+
+/// The same for who writes it again: an error while the file cannot be read.
+fn off_to_change(data: &Path) -> std::io::Result<HashSet<String>> {
+    let kept = crate::py::read_kept(&data.join("tags").join(OFF_FILE))?;
+    Ok(kept.and_then(|kept| serde_json::from_value(kept).ok()).unwrap_or_default())
 }
 
 fn keep_off(data: &Path, off: &HashSet<String>) -> std::io::Result<()> {
@@ -249,7 +252,7 @@ fn keep_off(data: &Path, off: &HashSet<String>) -> std::io::Result<()> {
     std::fs::create_dir_all(&folder)?;
     let mut names: Vec<&String> = off.iter().collect();
     names.sort();
-    std::fs::write(folder.join(OFF_FILE), serde_json::to_vec(&names)?)
+    crate::py::write_whole(&folder.join(OFF_FILE), &serde_json::to_string(&names)?)
 }
 
 // ------------------------------------------------------------------ the list, kept
@@ -345,10 +348,12 @@ impl TagList {
         if !tagger && !csv_files(&data.join("tags")).iter().any(|path| path.file_name().is_some_and(|one| one.to_string_lossy() == name)) {
             return (404, serde_json::json!({"error": "No such tag list."}));
         }
-        let mut off = switched_off(data);
         let key = source_key(name, tagger);
-        if on { off.remove(&key); } else { off.insert(key); }
-        match keep_off(data, &off) {
+        let kept = off_to_change(data).and_then(|mut off| {
+            if on { off.remove(&key); } else { off.insert(key); }
+            keep_off(data, &off)
+        });
+        match kept {
             Ok(()) => (200, serde_json::json!({"ok": true})),
             Err(_) => (500, serde_json::json!({"error": "The choice could not be saved."})),
         }

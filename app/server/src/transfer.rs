@@ -289,13 +289,23 @@ fn models_of(webui: &Path, facts: &Value) -> (BTreeMap<String, Vec<String>>, usi
 
 /// The connected folders as kept: {webui: {kind: [folder]}}.
 pub fn connected(data: &Path) -> Map<String, Value> {
-    py::read_kept(&data.join(FOLDERS)).and_then(|kept| kept.as_object().cloned()).unwrap_or_default()
+    to_change(data).unwrap_or_default()
+}
+
+/// The same for who writes them again: refused while the file cannot be read.
+fn to_change(data: &Path) -> Result<Map<String, Value>, (u16, Value)> {
+    let kept = py::read_kept(&data.join(FOLDERS)).map_err(|_| not_kept())?;
+    Ok(kept.and_then(|kept| kept.as_object().cloned()).unwrap_or_default())
+}
+
+fn not_kept() -> (u16, Value) {
+    (500, json!({"error": "The model folders could not be saved."}))
 }
 
 /// Folders of a program added to those connected of it already.
 pub fn connect(data: &Path, lock: &Mutex<()>, program: &str, folders: BTreeMap<String, Vec<String>>) -> Result<(), (u16, Value)> {
     let _inside = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut kept = connected(data);
+    let mut kept = to_change(data)?;
     let mut own = kept.get(program).and_then(Value::as_object).cloned().unwrap_or_default();
     for (kind, more) in folders {
         let listed = own.entry(kind).or_insert_with(|| json!([]));
@@ -310,7 +320,7 @@ pub fn connect(data: &Path, lock: &Mutex<()>, program: &str, folders: BTreeMap<S
         }
     }
     kept.insert(program.to_string(), Value::Object(own));
-    py::write_whole(&data.join(FOLDERS), &py::dumps(&Value::Object(kept))).map_err(|_| (500, json!({"error": "The model folders could not be saved."})))
+    py::write_whole(&data.join(FOLDERS), &py::dumps(&Value::Object(kept))).map_err(|_| not_kept())
 }
 
 /// GET /transfer
@@ -451,12 +461,15 @@ pub fn answer_take(cards: &Cards, places: &Places, locks: &Locks, facts: &Value,
 /// POST /transfer/disconnect {"folder"}: its models are no longer listed here; they stay where they are.
 pub fn answer_disconnect(data: &Path, lock: &Mutex<()>, body: &Map<String, Value>) -> (u16, Value) {
     let _inside = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut kept = connected(data);
+    let mut kept = match to_change(data) {
+        Ok(kept) => kept,
+        Err(refused) => return refused,
+    };
     if kept.remove(body.get("folder").and_then(Value::as_str).unwrap_or_default()).is_none() {
         return (404, json!({"error": "This folder is not connected."}));
     }
     if py::write_whole(&data.join(FOLDERS), &py::dumps(&Value::Object(kept))).is_err() {
-        return (500, json!({"error": "The model folders could not be saved."}));
+        return not_kept();
     }
     (200, json!({}))
 }

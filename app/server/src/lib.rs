@@ -24,6 +24,8 @@ pub mod civitai;
 pub mod comics;
 pub mod downloads;
 pub mod checkpoint_names;
+#[cfg(all(test, windows))]
+mod held_files;
 pub mod hashes;
 pub mod danbooru;
 pub mod fontjoin;

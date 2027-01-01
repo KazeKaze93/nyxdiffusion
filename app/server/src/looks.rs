@@ -90,10 +90,10 @@ impl Looks {
         (inside, Held::take(PathBuf::from(lock)))
     }
 
-    fn read(&self) -> Vec<Look> {
-        let Some(Value::Object(saved)) = py::read_kept(&self.path()) else { return Vec::new() };
-        let Some(Value::Array(looks)) = saved.get("looks") else { return Vec::new() };
-        looks.iter().filter_map(|look| clean(look).ok()).collect()
+    fn read(&self) -> Result<Vec<Look>, Refused> {
+        let saved = py::read_kept(&self.path()).map_err(|_| Refused("The presets could not be saved.".into()))?;
+        let Some(Value::Array(looks)) = saved.as_ref().and_then(|saved| saved.get("looks")) else { return Ok(Vec::new()) };
+        Ok(looks.iter().filter_map(|look| clean(look).ok()).collect())
     }
 
     fn write(&self, held: &Held, looks: Vec<Look>) -> Result<(), Refused> {
@@ -117,7 +117,7 @@ impl Looks {
     pub fn list(&self) -> Vec<Look> {
         let mut looks = {
             let _held = self.hold();
-            self.read()
+            self.read().unwrap_or_default()
         };
         for look in self.added() {
             if !looks.iter().any(|other| same_name(named(other), named(&look))) {
@@ -155,7 +155,7 @@ impl Looks {
         let stack = adjust::without_brushes(&adjust::keep_stack(stack)?);
         let look: Look = [("name".to_string(), json!(name)), ("stack".to_string(), stack), ("created".to_string(), json!(py::seconds_now()))].into_iter().collect();
         let (_inside, held) = self.hold();
-        let mut kept: Vec<Look> = self.read().into_iter().filter(|other| !same_name(named(other), &name)).collect();
+        let mut kept: Vec<Look> = self.read()?.into_iter().filter(|other| !same_name(named(other), &name)).collect();
         if kept.len() >= MAX_LOOKS {
             return Err(Self::too_many());
         }
@@ -172,7 +172,7 @@ impl Looks {
         let cut: String = given_name.chars().take(MAX_NAME).collect();
         let base = name(Some(&json!(cut))).ok()?;
         let (_inside, held) = self.hold();
-        let looks = self.read();
+        let looks = self.read().ok()?;
         if let Some(same) = looks.iter().find(|look| look.get("stack").is_some_and(|kept| crate::request::py_eq(kept, &stack))) {
             return Some(named(same).to_string());
         }
@@ -198,7 +198,7 @@ impl Looks {
     pub fn rename(&self, given_name: Option<&Value>, to: Option<&Value>) -> Result<(), Refused> {
         let to = name(to)?;
         let (_inside, held) = self.hold();
-        let mut looks = self.read();
+        let mut looks = self.read()?;
         let Some(at) = Self::place(&looks, given_name) else {
             self.refuse_added(given_name)?;
             return Err(Refused("There is no such preset.".into()));
@@ -213,7 +213,7 @@ impl Looks {
     /// Deletes a look; returns it, for restore().
     pub fn delete(&self, given_name: Option<&Value>) -> Result<Look, Refused> {
         let (_inside, held) = self.hold();
-        let mut looks = self.read();
+        let mut looks = self.read()?;
         let Some(at) = Self::place(&looks, given_name) else {
             self.refuse_added(given_name)?;
             return Err(Refused("There is no such preset.".into()));
@@ -227,7 +227,7 @@ impl Looks {
     pub fn restore(&self, given: Option<&Value>) -> Result<(), Refused> {
         let look = clean(given.unwrap_or(&Value::Null))?;
         let (_inside, held) = self.hold();
-        let mut looks: Vec<Look> = self.read().into_iter().filter(|other| !same_name(named(other), named(&look))).collect();
+        let mut looks: Vec<Look> = self.read()?.into_iter().filter(|other| !same_name(named(other), named(&look))).collect();
         if looks.len() >= MAX_LOOKS {
             return Err(Self::too_many());
         }

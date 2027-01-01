@@ -39,7 +39,7 @@ from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
 from . import audio, batching, checkpoint_names, detail, file_read, foreign, lora_blocks, lora_names, merging, mesh, outfit, seeds, stages, subtitles, video
-from .shared import Guard, read_kept, settled
+from .shared import Guard, Unread, read_kept, settled, shown
 from .library import ADJUSTED, FIX_MARKS, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, pinned_sheet, read_parameters
 from .library import describe as a1111_text
 
@@ -1542,7 +1542,7 @@ class Works(object):
     def settings(self):
         """The request of the last sheet, cleaned: what the form starts with. Before the first
         sheet, the values the model the host starts with is made for."""
-        saved = self._saved()
+        saved = shown(self._saved) or {}
         saved.pop("merge", None)  # settings.json written before a trial was left out of it
         if "steps" not in saved:
             saved = dict(self.usual_values(self.host.model()), **saved)
@@ -1565,12 +1565,15 @@ class Works(object):
 
     def finish_settings(self):
         """How the last pictures were finished, cleaned."""
-        return self.clean_finish(self._saved().get("finish"))
+        return self.clean_finish((shown(self._saved) or {}).get("finish"))
 
     def _remember(self, request=None, finish=None):
         """Keep the last request or the last way of finishing; the other one stays as it was."""
         with self._settings_guard:
-            saved = self._saved()
+            try:
+                saved = self._saved()
+            except Unread:
+                return  # what is in it stays
             kept = saved.get("finish")
             if request is not None:
                 saved = dict(request)
@@ -3441,7 +3444,7 @@ class Works(object):
             offset = int(query.get("offset") or 0)
         except (TypeError, ValueError):
             offset = 0
-        liked = self._card_favourites()
+        liked = shown(self._card_favourites) or set()
         if str(query.get("favourites") or "") in ("1", "true"):
             # The favourites alone: every one that matches, on one page.
             found = self.cards.find(str(query.get("source") or ""), str(query.get("category") or ""),

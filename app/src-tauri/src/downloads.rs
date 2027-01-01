@@ -38,13 +38,19 @@ fn kind_of(url: &str, name: &Path) -> &'static str {
 
 /// The folders chosen; a file that cannot be read has none.
 pub fn chosen(library: &Path) -> BTreeMap<String, String> {
-    let kept: BTreeMap<String, String> = std::fs::read(library.join(FILE)).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
-    kept.into_iter().filter(|(kind, folder)| KINDS.contains(&kind.as_str()) && Path::new(folder).is_absolute()).collect()
+    to_change(library).unwrap_or_default()
+}
+
+/// The same for who writes them again: an error while another program holds the file.
+fn to_change(library: &Path) -> std::io::Result<BTreeMap<String, String>> {
+    let kept = nyxd_server::py::read_kept(&library.join(FILE))?;
+    let kept: BTreeMap<String, String> = kept.and_then(|kept| serde_json::from_value(kept).ok()).unwrap_or_default();
+    Ok(kept.into_iter().filter(|(kind, folder)| KINDS.contains(&kind.as_str()) && Path::new(folder).is_absolute()).collect())
 }
 
 /// Keep the folder of some kinds; an empty one goes back to the usual folder.
 pub fn choose(library: &Path, folders: BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
-    let mut kept = chosen(library);
+    let mut kept = to_change(library).map_err(|error| error.to_string())?;
     for (kind, folder) in folders {
         if !KINDS.contains(&kind.as_str()) || !(folder.is_empty() || Path::new(&folder).is_absolute()) {
             return Err("no such kind or folder".into());
@@ -208,6 +214,30 @@ pub fn ask_folder(app: &AppHandle, start: Option<String>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn folders_chosen_stay_while_another_program_holds_their_file() {
+        // [SAFE-050], of the shell: the folders file and settings.toml.
+        use std::os::windows::fs::OpenOptionsExt;
+        let library = std::env::temp_dir().join(format!("nyxd-shell-held-{}", std::process::id()));
+        std::fs::create_dir_all(&library).unwrap();
+        let (file, toml) = (library.join(FILE), library.join("settings.toml"));
+        choose(&library, [("films".to_string(), "C:/films".to_string())].into()).unwrap();
+        std::fs::write(&toml, "[engine]\nport = 8191\n").unwrap();
+        let held = [&file, &toml].map(|path| std::fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap());
+        assert!(crate::settings::is_held(&toml));
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(1000));
+            drop(held);
+        });
+        let kept = choose(&library, [("sounds".to_string(), "C:/sounds".to_string())].into()).unwrap();
+        free.join().unwrap();
+        assert_eq!(kept.len(), 2, "{kept:?}");
+        assert_eq!(chosen(&library), kept);
+        assert!(!crate::settings::is_held(&toml) && !crate::settings::is_held(&library.join("none.toml")));
+        let _ = std::fs::remove_dir_all(library);
+    }
 
     #[test]
     fn files_go_home_where_the_system_names_no_folder_for_them() {

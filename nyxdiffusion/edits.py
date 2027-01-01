@@ -17,7 +17,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .shared import read_kept, settled
+from .shared import Busy, Unread, read_kept, settled
 
 SYSTEM = "system"   # the program PNG files open with
 WATCH_EVERY = 2.0   # seconds between two looks at the folder
@@ -178,7 +178,8 @@ class Edits(object):
         self.last = {}  # type: Dict[str, str]
         self._lock = threading.Lock()
         self._thread = None  # type: Optional[threading.Thread]
-        self._state = self._read()
+        self._state, self._unread = {"editor": "", "files": {}}, True
+        self._ask()
 
     def _state_path(self):
         return os.path.join(self.folder, "edits.json")
@@ -190,7 +191,17 @@ class Edits(object):
             return state
         return {"editor": "", "files": {}}
 
+    def _ask(self):
+        """The file read, when it could not be before: until then it is not written over."""
+        if self._unread:
+            try:
+                self._state, self._unread = self._read(), False
+            except Unread:
+                pass
+
     def _write(self):
+        if self._unread:
+            raise Busy()
         os.makedirs(self.folder, exist_ok=True)
         temporary = self._state_path() + ".tmp"
         with open(temporary, "w", encoding="utf-8") as handle:
@@ -207,6 +218,7 @@ class Edits(object):
     def choose(self, ident):
         # type: (str) -> None
         with self._lock:
+            self._ask()
             self._state["editor"] = ident
             self._write()
 
@@ -216,6 +228,7 @@ class Edits(object):
         saved again over its file only when the file has not been edited since."""
         os.makedirs(self.folder, exist_ok=True)
         with self._lock:
+            self._ask()
             name = "%s-%s.png" % (_slug(title), from_id[:8])
             path = os.path.join(self.folder, name)
             known = self._state["files"].get(name)
@@ -235,6 +248,7 @@ class Edits(object):
         now = time.time() if now is None else now
         made = []
         with self._lock:
+            self._ask()
             for name, entry in list(self._state["files"].items()):
                 path = os.path.join(self.folder, name)
                 stamp = _stamp(path)

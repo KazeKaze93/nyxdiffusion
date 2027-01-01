@@ -99,7 +99,7 @@ impl Settings {
 /// The settings; None when there are none or they cannot be read. A file edited into something
 /// that is not TOML is kept beside as settings.toml.damaged, before the next save takes its place.
 pub fn load(path: &Path) -> Option<Settings> {
-    let raw = std::fs::read(path).ok()?;
+    let raw = read(path).ok()?;
     let text = String::from_utf8_lossy(&raw);
     match toml::from_str(text.trim_start_matches('\u{feff}')) {
         Ok(settings) => Some(settings),
@@ -108,6 +108,23 @@ pub fn load(path: &Path) -> Option<Settings> {
             None
         }
     }
+}
+
+/// The file as it is; one another program holds is mostly free a moment later.
+fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match std::fs::read(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound && std::time::Instant::now() < end => std::thread::sleep(std::time::Duration::from_millis(20)),
+            done => return done,
+        }
+    }
+}
+
+/// Whether the file is there and another program lets nobody read it now: what is in it is whole, and
+/// nobody writes over it, the set-up page neither.
+pub fn is_held(path: &Path) -> bool {
+    read(path).is_err_and(|error| error.kind() != std::io::ErrorKind::NotFound)
 }
 
 fn beside(path: &Path, more: &str) -> PathBuf {
