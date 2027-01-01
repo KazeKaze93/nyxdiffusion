@@ -844,7 +844,7 @@ mod tests {
         let (first, second) = (root.join("a"), root.join("b"));
         std::fs::create_dir_all(second.join("mine").join("deep")).unwrap();
         let facts = json!({"kitFolders": {"colorization": [first.to_string_lossy(), second.to_string_lossy(), ""]}});
-        let file = |size: u64, folder: &str| KitFile { repo: "a/b".into(), rev: "0".repeat(40), url: String::new(), os: String::new(), path: "x/model.pth".into(), folder: folder.into(),
+        let file = |size: u64, folder: &str| KitFile { repo: "a/b".into(), rev: "0".repeat(40), url: String::new(), middle: String::new(), os: String::new(), path: "x/model.pth".into(), folder: folder.into(),
                                                        size, sha256: String::new(), also: Vec::new(), name: None };
         let large = file(TELLING, "colorization");
         assert_eq!(large.found(&facts), None, "the first folder is not even there");
