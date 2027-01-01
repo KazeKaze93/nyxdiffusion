@@ -6,8 +6,8 @@ release, on a computer with nothing else at work; no part of the tests, where a 
     python scripts/speed_check.py FOLDER [--server PROGRAM] [--code FOLDER] [--times N]
 
 --server and --code: another version's, such as its `..._server_windows-x64.zip` unpacked, to put the two side by
-side. The limits are of the computer named below: our own numbers there with room for a third run slower, not a
-promise for another computer. A few pictures of the library are marked and deleted by each run.
+side. The limits are our own numbers with room, of the computer named
+below: on another one compare two versions instead. A few pictures of the library are marked and deleted by each run.
 """
 import argparse
 import json
@@ -23,7 +23,12 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WINDOWS = os.name == "nt"
 PORT, WORKER = 7981, 7982
-LIMITS = {}
+# Half as much again as 0.2.1 took on 100 000 pictures on a Windows 11 computer, 2027-01-01, and no less than 60 ms:
+# the clock of a short answer goes by steps of 15.
+LIMITS = {
+    "start, until the library answers": 4500, "memory, server": 1100, "memory, engine": 1250, "the newest pictures": 60, "the hundredth page": 60, "a common word": 200,
+    "a rare word": 60, "one checkpoint": 75, "by the size of the file": 320, "all batches": 160, "statistics": 560, "after ten changes by the engine": 60, "mark one": 165, "delete one": 100,
+}
 
 
 class Measured(object):
