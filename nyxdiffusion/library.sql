@@ -31,6 +31,10 @@ CREATE INDEX IF NOT EXISTS records_seq ON records (seq);
 CREATE INDEX IF NOT EXISTS records_sheet ON records (sheet);
 CREATE INDEX IF NOT EXISTS records_parent ON records (parent);
 CREATE INDEX IF NOT EXISTS records_rev ON records (rev);
+-- What the user deleted into the bin, which is looked through for what was put back (`come_back` in
+-- app/server, whose question has these very words). Not every row that is gone: of a library long
+-- in use those are half, drafts deleted by themselves. Versions before 0.2.1 keep it and do not ask it.
+CREATE INDEX IF NOT EXISTS records_binned ON records (seq) WHERE gone = 1 AND body LIKE '%"binned"%';
 
 CREATE TABLE IF NOT EXISTS counter (one INTEGER PRIMARY KEY CHECK (one = 1), rev INTEGER NOT NULL);
 INSERT OR IGNORE INTO counter (one, rev) VALUES (1, 0);

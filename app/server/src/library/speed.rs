@@ -40,6 +40,37 @@ fn few_changes_do_not_read_every_row() {
     assert_eq!(seen, wanted);
 }
 
+/// [SPEED-010] What was put back from the bin is found by going over what is in it, not over the whole
+/// library; a library without the index, as an older version left it, answers the same.
+#[test]
+fn what_is_in_the_bin_is_found_without_reading_every_row() {
+    std::env::set_var("NYXD_NO_BIN", "1");
+    let (folder, library) = begun("speed-binned");
+    let made: Vec<String> = (0..4).map(|n| add(&library, &format!("s{n}"), "draft", "").unwrap()).collect();
+    let db = base(&folder);
+    let plan = || db.query_row(&format!("EXPLAIN QUERY PLAN {}", adding::BINNED), [], |row| row.get::<_, String>(3)).unwrap();
+    assert!(plan().contains("USING INDEX records_binned"), "{}", plan());
+    let there = || library.of_medium("picture").unwrap();
+    for with in [true, false] {
+        if !with {
+            db.execute_batch("DROP INDEX records_binned").unwrap();
+            assert!(!plan().contains("INDEX"), "{}", plan());
+        }
+        // One deleted by itself, which is in no bin, and one by the user, whose file is then put back.
+        let file = picture_file(&folder, &made[1], false);
+        let kept = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        library.forget(&made[1..2]).unwrap();
+        db.execute_batch(&format!("UPDATE counter SET rev = rev + 1;
+            UPDATE records SET gone = 1, body = json_set(body, '$.gone', json('true')), rev = (SELECT rev FROM counter) WHERE id = '{}'", made[2])).unwrap();
+        library.come_back().unwrap();
+        assert_eq!(there(), [made[0].clone(), made[3].clone()]);
+        std::fs::write(&file, kept).unwrap();
+        library.come_back().unwrap();
+        assert_eq!(there(), [made[0].clone(), made[1].clone(), made[3].clone()]);
+    }
+}
+
 /// [SPEED-002] The choices of the filters are counted once, not with every part of the list, and
 /// anew as soon as a picture came, went or was brought back.
 #[test]
