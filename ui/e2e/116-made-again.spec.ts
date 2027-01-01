@@ -302,7 +302,7 @@ test('[VIDEO-073] the card of a clip shows the frame at the end that is moved', 
 })
 
 test('[LIB-053] Hires fix and Enlarge only are told in the file as A1111 tells them, and read back as they were set', async ({ request }) => {
-  const { upscalers } = await (await request.get('/nyxdiffusion/options')).json()
+  const { upscalers, finish } = await (await request.get('/nyxdiffusion/options')).json()
   const upscaler = (upscalers as string[]).at(-1)!
   const short = upscaler.replace(/\.(safetensors|pth|pt|bin)$/, '')
   const made = async (how: Record<string, unknown>) => {
@@ -329,6 +329,8 @@ test('[LIB-053] Hires fix and Enlarge only are told in the file as A1111 tells t
   expect(twelve.text).toContain('Hires steps: 12')
   expect(twelve.read.take_finish).toMatchObject({ hires_steps: 12 })
   const larger = await made({ enlarge_only: true })
+  // Hires fix keeps the settings it was last pressed with: back to those before, for the files after this one.
+  expect((await request.post('/nyxdiffusion/finish/settings', { data: { how: finish } })).ok()).toBe(true)
   expect(larger.text).toContain(`Postprocess upscale by: 1.5, Postprocess upscaler: ${short}`)
   expect(larger.text).not.toMatch(/Hires|Denoising/)
   expect(larger.read.take_finish).toBeUndefined()
