@@ -130,8 +130,11 @@ def by_core():
 
 def watch_loaders():
     # type: () -> None
-    """ComfyUI's loaders say "load" while they work, whichever station asked for the model."""
+    """ComfyUI's loaders say "load" while they work, whichever station asked for the model; the one that reads
+    a file tells which (read_files)."""
     import importlib
+
+    from . import read_files
 
     for module, name in LOADERS:
         try:
@@ -142,7 +145,9 @@ def watch_loaders():
         if loader is None or getattr(loader, "_nyx_stage", False):
             continue
 
-        def told(*given, _loader=loader, **named):
+        def told(*given, _loader=loader, _reads=name == "load_torch_file", **named):
+            if _reads and (given or "ckpt" in named):
+                read_files.note(given[0] if given else named["ckpt"])
             with doing("load"):
                 return _loader(*given, **named)
 
