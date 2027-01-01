@@ -6,7 +6,7 @@ import { useCanvasView } from '@/lib/canvasView'
 import { useCompare } from '@/lib/compare'
 import { useHistory } from '@/lib/history'
 import { api } from '@/api'
-import { Choices, SliderField, SwitchField } from '@/components/ui/controls'
+import { Choices, Field, PanelSection, SliderField, SwitchField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
@@ -200,8 +200,7 @@ function Pixelating({ picture }: { picture: Picture }) {
           format={(value) => t('{0} px', value)}
           onChange={(block) => change({ block })}
         />
-        <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Colours')}</h3>
+        <PanelSection title={t('Colours')}>
           <Choices label={t('Colours')} value={settings.palette} onValueChange={(palette) => change({ palette })}
             items={palettes.map(({ colours, ...one }) => ({ ...one, below: colours.length > 0 && <Swatches colours={colours} /> }))} />
           {(settings.palette === 'own' || settings.palette === 'grey') && (
@@ -220,19 +219,20 @@ function Pixelating({ picture }: { picture: Picture }) {
             checked={settings.dither}
             onChange={(dither) => change({ dither })}
           />
-        </section>
-        <section data-pixel-size={sizes(result)} className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Size kept')}</h3>
-          <Choices
-            label={t('Size kept')}
-            value={settings.large ? 'large' : 'small'}
-            onValueChange={(value) => change({ large: value === 'large' })}
-            items={[
-              { value: 'large', label: t('As large as the picture'), hint: t('Each large pixel drawn as a block, for showing'), aside: sizes(small && { width: small.width * settings.block, height: small.height * settings.block }) },
-              { value: 'small', label: t('One pixel each'), hint: t('The small picture itself, for a game or a sprite editor'), aside: sizes(small) },
-            ]}
-          />
-        </section>
+        </PanelSection>
+        <PanelSection data-pixel-size={sizes(result)}>
+          <Field label={t('Size kept')}>
+            <Choices
+              label={t('Size kept')}
+              value={settings.large ? 'large' : 'small'}
+              onValueChange={(value) => change({ large: value === 'large' })}
+              items={[
+                { value: 'large', label: t('As large as the picture'), hint: t('Each large pixel drawn as a block, for showing'), aside: sizes(small && { width: small.width * settings.block, height: small.height * settings.block }) },
+                { value: 'small', label: t('One pixel each'), hint: t('The small picture itself, for a game or a sprite editor'), aside: sizes(small) },
+              ]}
+            />
+          </Field>
+        </PanelSection>
       </ToolPanel>
     </div>
   )

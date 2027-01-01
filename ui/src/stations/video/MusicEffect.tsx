@@ -43,7 +43,7 @@ export function MusicEffectFields({ effect, seen, onChange }: { effect: MusicEff
   return (
     <>
       <div className="flex flex-col items-start gap-1.5">
-        <span className="text-xs font-medium">{t('Effect to the music')}</span>
+        <span className="text-xs text-muted-foreground">{t('Effect to the music')}</span>
         <ToggleGroup label={t('Effect to the music')} value={effect?.kind ?? 'none'} className="flex-wrap"
           onValueChange={(kind) => onChange(kind === 'none' ? undefined : { ...last.current, kind })}
           items={[{ value: 'none', label: t('None') }, { value: 'zoom', label: t('Zoom closer'), hint: t('The picture comes nearer and goes back') },
@@ -52,7 +52,7 @@ export function MusicEffectFields({ effect, seen, onChange }: { effect: MusicEff
       {effect && (
         <>
           <div className="flex flex-col items-start gap-1.5">
-            <span className="text-xs font-medium">{t('Effect follows')}</span>
+            <span className="text-xs text-muted-foreground">{t('Effect follows')}</span>
             <ToggleGroup label={t('Effect follows')} value={effect.follows} onValueChange={(follows) => onChange({ ...effect, follows })}
               items={[{ value: 'beat', label: t('the beat') }, { value: 'loudness', label: t('the loudness') }]} />
           </div>

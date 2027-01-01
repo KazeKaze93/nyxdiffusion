@@ -10,7 +10,7 @@ import { SeedField } from '@/components/ui/number'
 import { weightText } from '@/lib/loras'
 import { lastSeedOf } from '@/lib/numbers'
 import type { Seed } from '@/lib/seeds'
-import { Field, Input, Select, SliderField, SwitchField, Textarea, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
+import { Field, Input, SectionName, Select, SliderField, SwitchField, Textarea, ToggleGroup, TEXTAREA } from '@/components/ui/controls'
 import { useVariants, VariantsField } from '@/components/Variants'
 import { percent, standing } from '@/lib/stage'
 import { cn } from '@/lib/utils'
@@ -270,7 +270,7 @@ function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<voi
   return (
     <section aria-label={t('Make a loop')} className="flex flex-col gap-2 border-t pt-3">
       <div className="flex flex-col gap-1.5">
-        <h3 className="text-xs font-semibold">{t('Loop')}</h3>
+        <SectionName>{t('Loop')}</SectionName>
         <ToggleGroup columns={2} value={settings.how} onValueChange={(how) => setSettings({ how })}
           items={[{ value: 'blend', label: t('Blend'), hint: t('The end blends into the start where the video loops best') },
             { value: 'bounce', label: t('Back and forth'), hint: t('Video played forward, then backward') }]} />
@@ -530,7 +530,7 @@ function ChosenFilm({ film, asked, plays, large, onLarge, onDelete, onClose, onF
       </div>
       {sounds.length > 0 && (
         <div className="flex flex-col gap-1.5 border-t pt-3">
-          <h3 className="text-xs font-semibold">{t('Video sound')}</h3>
+          <span className="text-xs text-muted-foreground">{t('Video sound')}</span>
           <div className="flex gap-1.5">
             <Select label={t('Video sound')} value={sound} options={sounds.map((one) => one.id)} renderOption={soundName}
               className="h-7 min-w-0 flex-1 text-xs" onValueChange={setSound} />

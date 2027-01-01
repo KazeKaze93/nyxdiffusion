@@ -4,7 +4,7 @@ import { Popover } from 'radix-ui'
 
 import { api } from '@/api'
 import { Button, FOCUS } from '@/components/ui/button'
-import { Select } from '@/components/ui/controls'
+import { SectionName, Select } from '@/components/ui/controls'
 import { EmptyState } from '@/components/ui/empty'
 import { CardName, useCardMarks } from '@/components/CardMark'
 import { DISABLED } from '@/components/Shell'
@@ -68,7 +68,7 @@ function UseParts({ recipe, held }: { recipe: Recipe; held: Content[] }) {
   const [chosen, setChosen] = useState<RecipePart[]>([])
   return (
     <div role="group" aria-label={t('Use parts')} title={t('Fill in only some of it, over what the form has now')} className="flex flex-col gap-0.5 text-sm">
-      <p className="mb-1 text-xs font-semibold">{t('Use parts')}</p>
+      <SectionName className="mb-1">{t('Use parts')}</SectionName>
       {held.map(({ part, label }) => (
         <label key={part} className="flex min-h-7 cursor-pointer items-center gap-2">
           <input type="checkbox" checked={chosen.includes(part)} onChange={(event) => setChosen(event.target.checked ? [...chosen, part] : chosen.filter((one) => one !== part))} />

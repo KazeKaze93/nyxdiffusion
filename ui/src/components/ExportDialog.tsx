@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 import { api, type ExportRun } from '@/api'
 import { Button, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
-import { Field, Input, Select, SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
+import { Field, Input, PanelSection, Select, SliderField, SwitchField, ToggleGroup } from '@/components/ui/controls'
 import { DISABLED } from '@/components/Shell'
 import { lostWords, onSaved, savedWords, saveFile, savePlace, showSaved, type SavedFile } from '@/lib/saving'
 import { t } from '@/lib/i18n'
@@ -429,8 +429,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
               </div>
             </div>
             <div className="scroll-thin flex w-[340px] shrink-0 flex-col gap-4 overflow-y-auto pr-1">
-              <section className="flex flex-col gap-2">
-                <h3 className="text-xs font-semibold">{t('Presets')}</h3>
+              <Field label={t('Presets')}>
                 <div role="group" aria-label={t('Presets')} className="flex flex-wrap gap-1.5">
                   {READY.map((one) => (
                     <button key={one.name} type="button" title={one.hint} onClick={() => change(one.of(choices))} className={PRESET}>
@@ -464,9 +463,8 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                     />
                   )}
                 </div>
-              </section>
-              <section className="flex flex-col gap-2">
-                <h3 className="text-xs font-semibold">{t('Format')}</h3>
+              </Field>
+              <PanelSection title={t('Format')}>
                 <ToggleGroup
                   value={choices.format}
                   onValueChange={(format) => change({ format })}
@@ -480,15 +478,14 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                 {(choices.format === 'jpeg' || (choices.format === 'webp' && !choices.lossless)) && (
                   <SliderField label={t('Quality')} value={choices.quality} min={60} max={100} step={1} onChange={(quality) => change({ quality })} />
                 )}
-              </section>
-              <section className="flex flex-col gap-2">
+              </PanelSection>
+              <PanelSection>
                 <SwitchField label={t('Smaller')} hint={t('Pictures are never made larger')} checked={choices.long_side !== null} onChange={(on) => change({ long_side: on ? 2048 : null })} />
                 {choices.long_side !== null && (
                   <SliderField label={t('Long side')} value={choices.long_side} min={512} max={8192} step={64} format={(value) => t('{0} px', value)} onChange={(long_side) => change({ long_side })} />
                 )}
-              </section>
-              <section className="flex flex-col gap-2">
-                <h3 className="text-xs font-semibold">{t('Generation settings')}</h3>
+              </PanelSection>
+              <PanelSection title={t('Generation settings')}>
                 <p className="text-2xs leading-snug text-muted-foreground">{t('The prompt, seed and model can go with the file, as A1111 writes them, for others to read back.')}</p>
                 <div role="radiogroup" aria-label={t('Generation settings')} aria-required className="flex flex-col gap-1">
                   {[true, false].map((keep) => (
@@ -506,9 +503,8 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                       {keep ? t('Keep the prompt and settings') : t('Remove them')}</button>
                   ))}
                 </div>
-              </section>
-              <section className="flex flex-col gap-2">
-                <h3 className="text-xs font-semibold">{t('Watermark')}</h3>
+              </PanelSection>
+              <PanelSection title={t('Watermark')}>
                 <ToggleGroup
                   value={mark.kind}
                   onValueChange={(kind) => changeMark({ kind, picture: kind === 'picture' && !mark.picture ? (marks[0] ?? '') : mark.picture })}
@@ -580,7 +576,7 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                     <SliderField label={t('Opacity')} value={mark.opacity} min={0} max={100} step={1} format={(value) => `${value} %`} onChange={(opacity) => changeMark({ opacity })} />
                   </>
                 )}
-              </section>
+              </PanelSection>
               <section className="flex flex-col gap-2">
                 <Field label={t('File names')} hint={t('Words and the variables under the field; a name used already gets -2, -3')}>
                   <Input value={choices.names} onChange={(event) => change({ names: event.target.value })} aria-label={t('File names')} maxLength={120} />

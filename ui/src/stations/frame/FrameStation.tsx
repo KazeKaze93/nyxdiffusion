@@ -7,7 +7,7 @@ import { crisp } from '@/lib/fit'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
 import { api } from '@/api'
-import { NumberField, SliderField } from '@/components/ui/controls'
+import { NumberField, PanelSection, SliderField } from '@/components/ui/controls'
 import { t } from '@/lib/i18n'
 import { sizeOf, useToolBar, useVersionSize } from '@/lib/toolbar'
 import { useUnkept } from '@/lib/unkept'
@@ -327,8 +327,7 @@ function Framing({ picture }: { picture: Picture }) {
           <p className="rounded-md bg-secondary px-2.5 py-2 text-2xs leading-snug text-muted-foreground">
             {t('The lettering is framed with the picture: Letter cannot move it afterwards.')}</p>
         )}
-        <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Rotate and flip')}</h3>
+        <PanelSection title={t('Rotate and flip')}>
           <div className="grid grid-cols-2 gap-1.5 [&>button]:gap-1 [&>button]:px-1 [&>button]:tracking-tight">
             <button type="button" className={SMALL_OUTLINE} disabled={!size} onClick={() => reshaped({ ...frame, turns: ((frame.turns + 3) % 4) as Frame['turns'] })}>
               <RotateCcw className="size-3.5" aria-hidden />
@@ -343,8 +342,8 @@ function Framing({ picture }: { picture: Picture }) {
               <FlipVertical2 className="size-3.5" aria-hidden />
               {t('Flip vertically')}</button>
           </div>
-        </section>
-        <section className="flex flex-col gap-2" onPointerDown={() => {
+        </PanelSection>
+        <PanelSection onPointerDown={() => {
             sliding.current = { held: true, stepped: false }
             setStraightening(true)
           }}>
@@ -373,9 +372,8 @@ function Framing({ picture }: { picture: Picture }) {
             <button type="button" className="self-start text-2xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => reshaped({ ...frame, angle: 0 })}>
               {t('Back to level')}</button>
           )}
-        </section>
-        <section className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold">{t('Crop')}</h3>
+        </PanelSection>
+        <PanelSection title={t('Crop')}>
           <div role="radiogroup" aria-label={t('Shape of the crop')} className="flex flex-col gap-1.5">
             {SHAPES.map((shape) => (
               <div key={shape.label} className="grid grid-cols-[52px_1fr] items-center gap-1.5">
@@ -429,7 +427,7 @@ function Framing({ picture }: { picture: Picture }) {
             )}
           </div>
           {found && <p role="status" className="text-2xs leading-snug text-muted-foreground">{BY[found] ?? ''}</p>}
-        </section>
+        </PanelSection>
       </ToolPanel>
     </div>
   )

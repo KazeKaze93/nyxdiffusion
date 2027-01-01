@@ -5,7 +5,7 @@ import { Popover } from 'radix-ui'
 import { api, type WatchTold } from '@/api'
 import { Progress } from '@/components/ui/progress'
 import { Button, ICON_GHOST, QUIET_LINK, SMALL_OUTLINE } from '@/components/ui/button'
-import { Select } from '@/components/ui/controls'
+import { SectionName, Select } from '@/components/ui/controls'
 import { FolderField } from '@/components/ui/folder'
 import { t } from '@/lib/i18n'
 import { checkpointSaid, plainWhy, shortName } from '@/lib/loras'
@@ -192,7 +192,7 @@ function Standing({ told }: { told: WatchTold }) {
       {left.length > 0 && (
         <section aria-label={t('Left out')} className="flex flex-col gap-1">
           <div className="flex items-baseline justify-between gap-3">
-            <h3 className="text-xs font-semibold">{t('Left out')} <span className="font-normal tabular-nums text-muted-foreground">{told.leftAll}</span></h3>
+            <SectionName>{t('Left out')} <span className="font-normal tabular-nums text-muted-foreground">{told.leftAll}</span></SectionName>
             {!!told.failed && <button type="button" className={QUIET_LINK} disabled={asked} onClick={() => act('retry')}>{t('Try the failed ones again')}</button>}
           </div>
           <Files label={t('Left out')} files={left.map((one) => ({ name: one.name, said: REASONS[one.why] ?? one.why, bad: one.failed }))} all={told.leftAll ?? 0} />
@@ -200,7 +200,7 @@ function Standing({ told }: { told: WatchTold }) {
       )}
       {noted.length > 0 && (
         <section aria-label={t('Done otherwise')} className="flex flex-col gap-1">
-          <h3 className="text-xs font-semibold">{t('Done otherwise')} <span className="font-normal tabular-nums text-muted-foreground">{told.notedAll}</span></h3>
+          <SectionName>{t('Done otherwise')} <span className="font-normal tabular-nums text-muted-foreground">{told.notedAll}</span></SectionName>
           <Files label={t('Done otherwise')} files={noted.map((one) => ({ name: one.name, said: notedSaid(one.notes, told.model) }))} all={told.notedAll ?? 0} />
         </section>
       )}
