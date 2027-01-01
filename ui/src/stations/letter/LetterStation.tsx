@@ -38,8 +38,9 @@ function isTextEntry(target: EventTarget | null): target is HTMLElement {
  * the same one keeps what was written and placed. `ready`: the picture is open and what was
  * kept for it is back on it, so what the editor holds from now on is this picture's. */
 /** `shelved`: what was lettered while the picture had another shape; it stays kept until something new is lettered.
+ * `others`: another window lettered it meanwhile, at the opening of this number: the next one reads it anew.
  * `sign`: what is kept already, so that nothing is sent twice. `known`: the copies this window read or sent, by their `at`. */
-let held: { picture: string; clean: string; ready: boolean; shelved: Kept | null; sign: string; known: number[] } | null = null
+let held: { picture: string; clean: string; ready: boolean; shelved: Kept | null; sign: string; known: number[]; others?: number } | null = null
 let first = true // the first picture since the program's page was opened
 
 /** What is lettered is kept with the picture in the library. The browser holds it only until the server
@@ -92,6 +93,7 @@ const signed = (kept: Kept | null) => (!kept || nothingIn(kept) ? '' : JSON.stri
 /** What another window kept stays; what is lettered here is not kept, and that is said. */
 function notOver(picture: string) {
   localStorage.removeItem(KEPT + picture)
+  if (held?.picture === picture) held.others = useWorks.getState().lettering
   useWorks.setState({
     error: t('This picture was lettered in another window meanwhile, and that stays with it. What you see here is not kept: press Keep to have it as a picture, or open the picture again to go on from what is kept.'),
   })
@@ -259,6 +261,7 @@ function StatusLine() {
  * is on the page only while it is the one in use. */
 export function LetterStation() {
   const fixing = useWorks((state) => state.fixing)
+  const lettering = useWorks((state) => state.lettering)
   const picture = useWorks((state) => state.tray.find((entry) => entry.id === state.fixing))
   const clean = picture ? picture.clean || picture.id : null
   const ready = useStore((state) => state.options !== null)
@@ -284,6 +287,8 @@ export function LetterStation() {
   useEffect(() => {
     if (!ready || !fixing || !clean) return
     const editor = useStore.getState()
+    // Opened again after another window lettered it: what is kept now takes the place of what stands here.
+    if (held && held.picture === fixing && held.others !== undefined && held.others !== lettering) held = null
     if (held && held.picture === fixing && held.clean === clean && editor.slots.own) return
     if (held) {
       editor.commit()
@@ -368,9 +373,9 @@ export function LetterStation() {
         useStore.getState().dropOwn()
         useStore.setState({ busy: false, error: error.message })
       })
-    // Only a change of the picture sent opens anew, not every change of the tray.
+    // Only a change of the picture sent, or its being sent again, opens anew, not every change of the tray.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, fixing, clean])
+  }, [ready, fixing, clean, lettering])
 
   // A page asked for from the tray: the dialog's pictures, or a kept page opened
   // again. It runs after the picture above, which puts the editor on that picture first; the

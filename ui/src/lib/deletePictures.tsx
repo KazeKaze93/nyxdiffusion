@@ -43,6 +43,20 @@ interface Run {
 const NOTHING: Run = { asked: null, busy: false, done: 0, total: 0, stop: false }
 const useRun = create<Run>(() => NOTHING)
 
+/** Delete pressed on others while some are being deleted or asked about: their turn comes after those. */
+let later: { ids: string[]; then?: Asked['then'] }[] = []
+/** The ids under way, or the last that were: pressed again on the same ones, they are not asked for twice. */
+let under: string[] = []
+useRun.subscribe((run, before) => {
+  if (run.asked || run.busy || !(before.asked || before.busy)) return
+  // Once what was deleted is off the page.
+  window.setTimeout(() => {
+    const { asked, busy } = useRun.getState()
+    const next = asked || busy ? undefined : later.shift()
+    if (next) deletePictures(next.ids, next.then)
+  })
+})
+
 /** What a picture is called: the file it was brought in from, or its seed. */
 const nameOf = (one: { name?: string; seed?: string }) => one.name || t('Seed {0}', one.seed ?? '')
 
@@ -55,7 +69,13 @@ const draftsOf = (ids: string[]) => {
 
 /** Delete these pictures, by the id of any version of each. */
 export function deletePictures(ids: string[], then?: Asked['then']) {
-  if (!ids.length || useRun.getState().busy || useRun.getState().asked) return
+  if (!ids.length) return
+  if (useRun.getState().busy || useRun.getState().asked) {
+    const more = ids.filter((id) => !under.includes(id) && !later.some((one) => one.ids.includes(id)))
+    if (more.length) later.push({ ids: more, then })
+    return
+  }
+  under = ids
   const held = heldOf(draftsOf(ids))
   useRun.setState({ ...NOTHING, busy: true })
   api

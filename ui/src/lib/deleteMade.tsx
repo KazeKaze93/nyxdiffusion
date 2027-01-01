@@ -42,6 +42,13 @@ export function useDeleteMade(attribute: 'data-film' | 'data-sound' | 'data-shap
   const [what, setWhat] = useState<'both' | 'full'>('both')
   const [busy, setBusy] = useState(false)
   const working = useRef(false)
+  /** Delete pressed on others while one is being deleted or asked about: their turn comes after it. */
+  const later = useRef<{ one: Picture; title: string }[]>([])
+  /** The list as it is when their turn comes, not as it was at the first press. */
+  const now = useRef(list)
+  useEffect(() => { now.current = list }, [list])
+  /** Those deleted here: a list read before that still shows them. */
+  const gone = useRef(new Set<string>())
   /** The one the keys go to once the list is there anew. */
   const focus = useRef('')
   useEffect(() => {
@@ -53,27 +60,38 @@ export function useDeleteMade(attribute: 'data-film' | 'data-sound' | 'data-shap
   }, [list, attribute])
 
   const go = async (one: Picture, title: string, sure: boolean, id = one.id, forever = false, lost = false, since?: number) => {
-    if (working.current) return
+    if (working.current) {
+      if (!sure && !later.current.some((other) => other.one.id === one.id)) later.current.push({ one, title })
+      return
+    }
     working.current = true
+    let asking = false
     setBusy(true)
     const byKey = !!document.activeElement?.closest(`[${attribute}]`)
     try {
       const answer = await api.deleteMade(id, sure, forever, lost, since)
       if (answer.ask) {
+        asking = true
         setWhat('both')
         setAsked({ one, title, ...answer.ask, rev: answer.rev, changed: answer.changed })
         return
       }
       setAsked(null)
+      for (const id of answer.deleted ?? []) gone.current.add(id)
+      const list = now.current
       const at = list.findIndex((other) => other.id === one.id)
       const stays = id !== one.id
-      const next = stays ? one : list[at + 1] ?? list[at - 1] ?? null
+      const there = (other: Picture) => !gone.current.has(other.id)
+      const next = stays ? one : list.slice(at + 1).find(there) ?? list.slice(0, Math.max(0, at)).reverse().find(there) ?? null
       if (byKey && next) focus.current = next.id
       onGone(answer.deleted ?? [], next)
       changed()
       const notice = answer.binned ? t('Deleted: {0}. It is in the Recycle Bin.', title) : t('Deleted: {0}.', title)
       const undo = answer.undo
-      const run = () => void api.restoreMade(undo!).then(changed, fail)
+      const run = () => void api.restoreMade(undo!).then(() => {
+        for (const id of answer.deleted ?? []) gone.current.delete(id)
+        changed()
+      }, fail)
       useStore.setState({ error: '', notice, noticeUndo: undo ? { notice, run } : null })
     } catch (error) {
       setAsked(null)
@@ -82,12 +100,21 @@ export function useDeleteMade(attribute: 'data-film' | 'data-sound' | 'data-shap
     } finally {
       working.current = false
       setBusy(false)
+      // A question has the keys to itself: the rest waits for its answer.
+      if (!asking) goOn()
     }
+  }
+  const goOn = () => {
+    const next = later.current.shift()
+    if (!next) return
+    // Pressed twice on one that is gone by now: once was enough.
+    if (gone.current.has(next.one.id)) goOn()
+    else void go(next.one, next.title, false)
   }
 
   const full = asked?.one.finished
   const dialog: ReactNode = asked && (
-    <Ask title={asked.forever ? t('Permanently delete “{0}”?', asked.title) : t('Delete “{0}”?', asked.title)} yes={asked.forever ? t('Delete permanently') : t('Delete')} destructive busy={busy} onClose={() => setAsked(null)}
+    <Ask title={asked.forever ? t('Permanently delete “{0}”?', asked.title) : t('Delete “{0}”?', asked.title)} yes={asked.forever ? t('Delete permanently') : t('Delete')} destructive busy={busy} onClose={() => { setAsked(null); goOn() }}
       onYes={() => void go(asked.one, asked.title, true, what === 'full' && full ? full : asked.one.id, asked.forever, asked.lost, asked.rev)}>
       {asked.changed && <p>{CHANGED()}</p>}
       {asked.forever && <p>{asked.lost ? NO_UNDO() : NO_BIN()}</p>}

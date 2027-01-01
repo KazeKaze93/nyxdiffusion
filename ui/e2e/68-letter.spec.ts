@@ -763,3 +763,30 @@ test('[LETTER-052] the picture was lettered in another window meanwhile: that st
   await expect(page.getByRole('textbox', { name: 'Caption', exact: true })).toHaveValue('From the other window')
   expect(await inBrowser(page)).toEqual([])
 })
+
+test('[LETTER-068] after another window lettered the picture, the same picture sent to Letter again goes on from what is kept', async ({ page }) => {
+  const id = await lettered(page)
+  await bubble(page, [230, 220, 380, 300], 'Here')
+  await expect.poll(async () => (await kept(page, id))?.regions.map((region) => region.text)).toEqual(['Here'])
+  const there = { at: Date.now(), width: WIDE, height: TALL, text: '', caption: 'From the other window', sfx: '', pins: {}, regions: [], flags: {} }
+  await keep(page, id, there.at, there)
+  await bubble(page, [20, 310, 170, 390], 'Late')
+  const said = page.getByText(/^This picture was lettered in another window meanwhile/)
+  await expect(said).toBeVisible()
+  // Another station and back is not opening it again: what stands here stays to be kept.
+  const stations = page.getByRole('navigation', { name: 'Stations' })
+  await stations.getByRole('button', { name: 'Library', exact: true }).click()
+  await stations.getByRole('button', { name: 'Letter', exact: true }).click()
+  await expect(named(page, 'Late')).toHaveCount(1)
+  const thumb = page.locator('footer').getByRole('button', { name: /^Seed/ }).first()
+  await thumb.hover()
+  await page.locator('[data-tray-panel]').getByRole('button', { name: 'Letter', exact: true }).click()
+  await expect(named(page, 'Late')).toHaveCount(0)
+  await expect(said).toHaveCount(0)
+  await page.getByRole('tab', { name: 'All texts at once' }).click()
+  await expect(page.getByRole('textbox', { name: 'Caption', exact: true })).toHaveValue('From the other window')
+  // And what is lettered from now on is kept.
+  await bubble(page, [230, 310, 380, 390], 'After')
+  await expect.poll(async () => (await kept(page, id))?.regions.map((region) => region.text)).toEqual(['After'])
+  expect((await kept(page, id) as unknown as typeof there).caption).toBe('From the other window')
+})

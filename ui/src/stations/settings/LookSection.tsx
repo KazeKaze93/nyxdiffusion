@@ -328,7 +328,7 @@ function SessionChoice() {
       id="session"
       icon={History}
       title={t('Restore the last session')}
-      about={what === 'all' ? t('The prompt, styles, LoRAs, ControlNet, Regional Prompter, reference images, generation settings and results open as you left them.') : what === 'model' ? t('Each start has the model, its LoRAs and the generation settings as you left them, without the prompt and results. The pictures stay in the library.') : t('Each start is empty, with the usual settings. The pictures stay in the library.')}
+      about={what === 'all' ? t('The prompt, styles, LoRAs, ControlNet, Regional Prompter, reference images, generation settings and results open as you left them.') : what === 'model' ? t('Each start has the model, its LoRAs and the generation settings as you left them, without the prompt and results. After a recipe its own words and Hires fix come back too. The pictures stay in the library.') : t('Each start is empty, with the usual settings. The pictures stay in the library.')}
       control={
         <Select
           label={t('Restore the last session')}
@@ -338,7 +338,8 @@ function SessionChoice() {
           onValueChange={(value) => {
             const next = value as Restore
             setWhat(next)
-            chooseRestore(next, useStore.getState().request, useStore.getState().options?.model, useStore.getState().pins)
+            const { request, options, pins, applied, finish } = useStore.getState()
+            chooseRestore(next, request, options?.model, pins, { applied, finish })
           }}
         />
       }

@@ -101,28 +101,46 @@ const JOB_WORDS: Record<Job['kind'], string> = {
 /** A comparison is made as a plot is, and is Merge's. */
 const wordOf = (job: Job) => (job.kind === 'matrix' && job.tries ? t('Compare') : (JOB_WORDS[job.kind] ?? t('Picture')))
 
+/** What the engine calls a job, in the language of the page. A name given by a person in it stays as it is. */
+function labelOf(job: Job): string {
+  const label = job.label ?? ''
+  if (label === 'Finishing a film') return t('Full steps of a video')
+  if (label === 'Enlarging a film') return t('Enlarging a video')
+  if (label === 'Putting frames between frames') return t('Making a video smoother')
+  // Said by the kind of the job.
+  if (['Video', 'Sound', '3D model'].includes(label)) return wordOf(job)
+  const named = (begins: string) => (label.startsWith(begins) ? label.slice(begins.length) : '')
+  if (job.kind === 'merge_save' && named('Saving ')) return t('Saving {0}', named('Saving '))
+  if (job.kind === 'lora_extract' && named('Extracting ')) return t('Extracting {0}', named('Extracting '))
+  if (job.kind === 'card_pictures' && label.startsWith('Card pictures')) return [t('Style previews'), named('Card pictures · ')].filter(Boolean).join(' · ')
+  const preset = job.kind === 'adjust' ? /^Putting the preset (.+) on (\d+) pictures?( of a folder)?$/s.exec(label) : null
+  if (preset) return preset[3] ? t('Putting the preset {0} on {1} {1|picture|pictures} of a folder', preset[1], preset[2]) : t('Putting the preset {0} on {1} {1|picture|pictures}', preset[1], preset[2])
+  return label
+}
+
 /** What a job is, in a few words. One that says in words of its own what it does is named by them. */
 export const jobName = (job: Job) =>
-  (['card_pictures', 'adjust', 'addon_tool', 'merge_save', 'lora_extract'].includes(job.kind) && job.label) || wordOf(job)
+  (['card_pictures', 'adjust', 'addon_tool', 'merge_save', 'lora_extract'].includes(job.kind) && labelOf(job)) || wordOf(job)
 
 /** How far a job has got, in a few words: "Picture 5 of 8". With `jobs`, a sheet made while a
  * run of card pictures waits for it says so. */
 export function jobLine(job: Job, jobs?: Job[]) {
   if (job.state === 'waiting') return t('Waiting')
+  const label = labelOf(job)
   // A job that says what it does in words (Adjust's look on every picture) is named by them.
   // A run of card pictures says which card it is on, and how long is left once 3 are made.
   if (job.kind === 'card_pictures') {
-    if (job.state === 'paused') return t('{0}: paused at {1} of {2} · goes on after the generation', job.label || t('Style previews'), job.done, job.total)
+    if (job.state === 'paused') return t('{0}: paused at {1} of {2} · goes on after the generation', label || t('Style previews'), job.done, job.total)
     if (job.current) {
       const card = [job.currentCategory && cardCategoryWord(job.currentCategory), job.current].filter(Boolean).join(' · ')
       const left = job.done >= 3 && job.each ? t(' · about {0} left', roughly(job.each * (job.total - job.done))) : ''
-      return t('{0}: {1} of {2} · {3}{4}', job.label || t('Style previews'), placeIn(job), job.total, card, left)
+      return t('{0}: {1} of {2} · {3}{4}', label || t('Style previews'), placeIn(job), job.total, card, left)
     }
   }
   if (job.kind === 'go_on' && job.state === 'paused') return t('Half-way pictures: paused at {0} of {1} · go on after the rest', job.done, job.total)
   const waits = jobs?.some((entry) => entry.kind === 'card_pictures' && entry.state === 'paused') ? t(' · style previews paused') : ''
-  if (waits) return `${job.label || wordOf(job)}${job.label ? ':' : ''} ${t('{0} of {1}', placeIn(job), job.total)}${waits}`
-  if (job.label) return t('{0}: {1} of {2}', job.label, placeIn(job), job.total)
+  if (waits) return `${label || wordOf(job)}${label ? ':' : ''} ${t('{0} of {1}', placeIn(job), job.total)}${waits}`
+  if (label) return t('{0}: {1} of {2}', label, placeIn(job), job.total)
   return `${wordOf(job)} ${t('{0} of {1}', placeIn(job), job.total)}${job.tiles ? t(' · in tiles') : ''}`
 }
 

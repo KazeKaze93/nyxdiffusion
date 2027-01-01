@@ -1,4 +1,4 @@
-import { blocksOf, type Piece } from '@/lib/releaseNotes'
+import { blocksOf, notesFor, type Piece } from '@/lib/releaseNotes'
 
 const Line = ({ pieces }: { pieces: Piece[] }) =>
   pieces.map((piece, index) =>
@@ -13,11 +13,12 @@ const Line = ({ pieces }: { pieces: Piece[] }) =>
     ),
   )
 
-/** The notes of a release, in English whatever the page's language: their marks are drawn, anything else is plain text. */
-export function ReleaseNotes({ notes }: { notes: string }) {
+/** The notes of a release, in the page's language or in English where it has no other: their marks are drawn, anything else is plain text. */
+export function ReleaseNotes({ notes, others }: { notes: string; others?: Record<string, string> }) {
+  const { text, lang } = notesFor(notes, others)
   return (
-    <div lang="en" className="flex max-w-xl flex-col gap-2 break-words text-xs leading-relaxed text-muted-foreground">
-      {blocksOf(notes).map((block, index) =>
+    <div lang={lang} className="flex max-w-xl flex-col gap-2 break-words text-xs leading-relaxed text-muted-foreground">
+      {blocksOf(text).map((block, index) =>
         block.kind === 'list' && block.from !== undefined ? (
           <ol key={index} start={block.from} className="flex list-decimal flex-col gap-1 pl-5">
             {block.items.map((item, at) => <li key={at}><Line pieces={item} /></li>)}

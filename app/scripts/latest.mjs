@@ -1,6 +1,6 @@
 // Writes latest.json, which a release carries beside its installers and the app looks for a new
 // version by (src-tauri/src/update.rs): the version, the notes, the installers with their
-// signatures, and the sha256 of each list of Python packages (`python`), by which the app tells
+// signatures, the notes in the other languages (`notes_in`, see notes.mjs), and the sha256 of each list of Python packages (`python`), by which the app tells
 // before an update whether its first start will download packages again.
 //
 //   node scripts/latest.mjs [--notes FILE] [--url BASE] [--bundle FOLDER] [--out FILE] [--require PLATFORMS]
@@ -12,6 +12,8 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { byLanguage } from './notes.mjs'
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -48,6 +50,7 @@ for (const name of fs.readdirSync(path.join(app, 'python')).filter((one) => one.
   python[name] = createHash('sha256').update(fs.readFileSync(path.join(app, 'python', name))).digest('hex')
 }
 
+const { english, others } = byLanguage(notes ? fs.readFileSync(notes, 'utf8') : '')
 const out = path.resolve(given('--out', path.join(bundle, 'latest.json')))
-fs.writeFileSync(out, `${JSON.stringify({ version, notes: notes ? fs.readFileSync(notes, 'utf8').trim() : '', pub_date: new Date().toISOString(), platforms, python }, null, 1)}\n`)
+fs.writeFileSync(out, `${JSON.stringify({ version, notes: english, ...(Object.keys(others).length ? { notes_in: others } : {}), pub_date: new Date().toISOString(), platforms, python }, null, 1)}\n`)
 console.log(`${out}: ${version} for ${Object.keys(platforms).join(', ')}`)

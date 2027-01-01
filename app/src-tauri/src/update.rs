@@ -31,10 +31,13 @@ pub const ENDPOINT_VARIABLE: &str = "NYXD_UPDATE_URL";
 
 /// A version found, as the page shows it.
 #[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Found {
     pub version: String,
-    /// What the release says of itself, at most NOTES_LONGEST characters.
+    /// What the release says of itself, in English, at most NOTES_LONGEST characters.
     pub notes: String,
+    /// The same in other languages, by their codes, where the release has them.
+    pub notes_in: Notes,
     /// The day it was released (YYYY-MM-DD), when it says.
     pub date: String,
     /// Whether it comes with other Python packages than this version has, or does not say.
@@ -104,13 +107,56 @@ pub fn is_due(auto: bool, last: Option<(Duration, bool)>) -> bool {
 const LOOK_LIMIT: Duration = Duration::from_secs(30);
 const SILENCE: Duration = Duration::from_secs(60);
 
-/// The longest release notes taken, all their languages together; the rest is on GitHub.
+/// The notes in the languages other than English, by the code of each.
+pub type Notes = std::collections::BTreeMap<String, String>;
+
+/// The longest release notes taken, each language by itself; the rest is on GitHub.
 pub const NOTES_LONGEST: usize = 20_000;
 
 /// The notes of this version, built into the program so that they are read without a net: the
 /// message of the release's tag, given to the build in NYXD_RELEASE_NOTES.
-fn own_notes(built_in: Option<&str>) -> String {
-    built_in.unwrap_or_default().trim().to_string()
+fn own_notes(built_in: Option<&str>) -> (String, Notes) {
+    by_language(built_in.unwrap_or_default())
+}
+
+/// The notes as a tag holds them: English first, each other language after a line of its own,
+/// `<!-- ru -->` (app/scripts/notes.mjs reads the same for the release).
+fn by_language(text: &str) -> (String, Notes) {
+    let language = |line: &str| {
+        let code = line.trim_end().strip_prefix("<!-- ")?.strip_suffix(" -->")?;
+        let (language, land) = code.split_once('-').unwrap_or((code, "XX"));
+        let fits = |part: &str, kind: fn(&u8) -> bool| part.len() == 2 && part.as_bytes().iter().all(kind);
+        (fits(language, u8::is_ascii_lowercase) && fits(land, u8::is_ascii_uppercase)).then(|| code.to_string())
+    };
+    let mut parts = vec![(String::new(), String::new())];
+    for line in text.lines() {
+        match language(line) {
+            Some(code) => parts.push((code, String::new())),
+            None => {
+                let (_, part) = parts.last_mut().expect("English is there from the start");
+                part.push_str(line);
+                part.push('\n');
+            }
+        }
+    }
+    let english = parts.remove(0).1.trim().to_string();
+    (english, parts.into_iter().map(|(code, part)| (code, part.trim().to_string())).filter(|(_, part)| !part.is_empty()).collect())
+}
+
+/// The notes in other languages that a release brings beside its English ones: `notes_in` of its
+/// latest.json. Releases before 0.2.1 have none, and anything else there is passed over.
+fn notes_in(release: &serde_json::Value) -> Notes {
+    let given = release["notes_in"].as_object();
+    given.into_iter().flatten().filter_map(|(code, text)| Some((code.clone(), cut(text.as_str()?)))).filter(|(_, text)| !text.is_empty()).collect()
+}
+
+fn cut(notes: &str) -> String {
+    let notes = notes.trim();
+    if notes.chars().count() > NOTES_LONGEST {
+        format!("{}…", notes.chars().take(NOTES_LONGEST).collect::<String>().trim_end())
+    } else {
+        notes.to_string()
+    }
 }
 
 /// What the page and the tray are told.
@@ -119,8 +165,10 @@ fn own_notes(built_in: Option<&str>) -> String {
 pub struct View {
     /// The version running.
     pub current: String,
-    /// What is new in it, as its release says; empty in a build made without it (`own_notes`).
+    /// What is new in it, as its release says, in English; empty in a build made without it (`own_notes`).
     pub notes: String,
+    /// The same in other languages, by their codes.
+    pub notes_in: Notes,
     /// Whether this build can update itself: it carries the key to check a release by.
     pub can: bool,
     /// Whether it looks for a new version a little after the start, and once a day after that.
@@ -155,10 +203,12 @@ pub struct Updates {
 
 impl Updates {
     pub fn new(current: &str, can: bool, auto: bool, unfinished: bool) -> Self {
+        let (notes, notes_in) = own_notes(option_env!("NYXD_RELEASE_NOTES"));
         Updates {
             view: Mutex::new(View {
                 current: current.into(),
-                notes: own_notes(option_env!("NYXD_RELEASE_NOTES")),
+                notes,
+                notes_in,
                 can,
                 auto,
                 checking: false,
@@ -320,14 +370,9 @@ pub fn endpoint(variable: Option<&str>) -> Url {
 /// A release as the page shows it: its notes cut to NOTES_LONGEST characters (with "…"), its
 /// date as a day.
 pub fn found(version: &str, notes: Option<&str>, date: Option<String>, packages: bool) -> Found {
-    let notes = notes.unwrap_or("").trim();
-    let notes = if notes.chars().count() > NOTES_LONGEST {
-        format!("{}…", notes.chars().take(NOTES_LONGEST).collect::<String>().trim_end())
-    } else {
-        notes.to_string()
-    };
+    let notes = cut(notes.unwrap_or(""));
     let date = date.map(|one| one.chars().take(10).collect()).unwrap_or_default();
-    Found { version: version.into(), notes, date, packages }
+    Found { version: version.into(), notes, notes_in: Notes::new(), date, packages }
 }
 
 /// Tells the page that a look or an install has begun, whoever asked for it: it then asks how it goes
@@ -381,7 +426,10 @@ pub async fn check(app: &AppHandle, lock: Option<&Path>) -> View {
         Err(error) => Err((trouble_of(&error), without_password(&error.to_string()))),
     };
     let seen = asked.map(|update| {
-        let shown = update.as_ref().map(|update| found(&update.version, update.body.as_deref(), update.date.map(|day| day.to_string()), other_packages(&update.raw_json, lock)));
+        let shown = update.as_ref().map(|update| Found {
+            notes_in: notes_in(&update.raw_json),
+            ..found(&update.version, update.body.as_deref(), update.date.map(|day| day.to_string()), other_packages(&update.raw_json, lock))
+        });
         (shown, update)
     });
     updates.change(|view| after_look(view, &mut updates.update.lock().unwrap(), seen))
@@ -570,14 +618,31 @@ mod tests {
     #[test]
     fn a_release_as_the_page_shows_it() {
         assert_eq!(found("0.2.0", Some("  Better pictures.\n"), Some("2026-12-20 10:00:00.0 +00:00:00".into()), true),
-                   Found { version: "0.2.0".into(), notes: "Better pictures.".into(), date: "2026-12-20".into(), packages: true });
-        assert_eq!(found("0.2.0", None, None, false), Found { version: "0.2.0".into(), notes: String::new(), date: String::new(), packages: false });
+                   Found { version: "0.2.0".into(), notes: "Better pictures.".into(), notes_in: Notes::new(), date: "2026-12-20".into(), packages: true });
+        assert_eq!(found("0.2.0", None, None, false), Found { version: "0.2.0".into(), notes: String::new(), notes_in: Notes::new(), date: String::new(), packages: false });
         let long = "ж".repeat(NOTES_LONGEST + 5);
         let cut = found("1", Some(&long), None, false).notes;
         assert_eq!(cut.chars().count(), NOTES_LONGEST + 1);
         assert!(cut.ends_with('…'));
         let exact = "a".repeat(NOTES_LONGEST);
         assert_eq!(found("1", Some(&exact), None, false).notes, exact);
+    }
+
+    #[test]
+    fn shell_041_the_notes_come_in_the_languages_of_the_program() {
+        let of = |pairs: &[(&str, &str)]| pairs.iter().map(|(code, text)| (code.to_string(), text.to_string())).collect::<Notes>();
+        let text = "# What is new\n\nFaster.\n\n<!-- ru -->\r\n\r\nБыстрее.\r\n\n<!-- zh-CN -->\n更快。\n";
+        assert_eq!(by_language(text), ("# What is new\n\nFaster.".into(), of(&[("ru", "Быстрее."), ("zh-CN", "更快。")])));
+        // A release before there were others, one language missing or empty, a comment that is no language.
+        assert_eq!(own_notes(Some(" Faster.\n")), ("Faster.".into(), Notes::new()));
+        assert_eq!(own_notes(None), (String::new(), Notes::new()));
+        assert_eq!(by_language("A\n<!-- ru -->\n\n<!-- zh-CN -->\nB").1, of(&[("zh-CN", "B")]));
+        assert_eq!(by_language("A\n<!-- note -->\nB"), ("A\n<!-- note -->\nB".into(), Notes::new()));
+        // As latest.json brings them.
+        assert_eq!(notes_in(&serde_json::json!({"notes": "Faster."})), Notes::new());
+        assert_eq!(notes_in(&serde_json::json!({"notes_in": {"ru": " Быстрее. ", "zh-CN": 5, "de": ""}})), of(&[("ru", "Быстрее.")]));
+        assert_eq!(notes_in(&serde_json::json!({"notes_in": "Быстрее."})), Notes::new());
+        assert_eq!(notes_in(&serde_json::json!({"notes_in": {"ru": "ж".repeat(NOTES_LONGEST + 5)}}))["ru"].chars().count(), NOTES_LONGEST + 1);
     }
 
     #[test]
@@ -689,9 +754,9 @@ mod tests {
 
     #[test]
     fn a_build_without_notes_has_none() {
-        assert_eq!(own_notes(None), "");
-        assert_eq!(own_notes(Some(" \r\n")), "");
-        assert_eq!(own_notes(Some("# What is new in 0.1.0\n\n- Ж\n")), "# What is new in 0.1.0\n\n- Ж");
+        assert_eq!(own_notes(None), Default::default());
+        assert_eq!(own_notes(Some(" \r\n")), Default::default());
+        assert_eq!(own_notes(Some("# What is new in 0.1.0\n\n- Ж\n")), ("# What is new in 0.1.0\n\n- Ж".into(), Notes::new()));
     }
 
     #[test]

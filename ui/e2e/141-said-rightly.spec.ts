@@ -60,8 +60,11 @@ test('[SHELL-040] an add-on left out of the start is told of once for each start
   await open(page)
   await expect(notice(page)).toContainText(said)
   await expect(notice(page)).toContainText('No longer here: gone_away.safetensors.')
+  // What the session lacks is said once too, and not at each opening of the page.
   await page.reload()
-  await expect(notice(page)).toContainText('No longer here: gone_away.safetensors.')
+  await expect(page.getByLabel('Prompt', { exact: true }).first()).toHaveValue('a mill')
+  await page.waitForTimeout(500)
+  await expect(page.getByText('No longer here')).toHaveCount(0)
   await expect(page.getByText(said)).toHaveCount(0)
   start = 'two'
   await page.reload()

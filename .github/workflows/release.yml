@@ -69,7 +69,9 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if [ -n "$TAG" ]; then notes=$(git for-each-ref --format='%(contents)' "refs/tags/$TAG"); else notes=$(printf '# What is new in %s\n\nA **rehearsal**.' "$VERSION"); fi
+          if [ -n "$TAG" ]; then notes=$(git for-each-ref --format='%(contents)' "refs/tags/$TAG"); else notes=$(printf '# What is new in %s\n\nA **rehearsal**.\n\n<!-- ru -->\n\nРепетиция.\n\n<!-- zh-CN -->\n\n演练。' "$VERSION"); fi
+          printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
+          node app/scripts/notes.mjs "$RUNNER_TEMP/notes.md"
           { echo 'notes<<END_OF_THE_NOTES'; printf '%s\n' "$notes"; echo END_OF_THE_NOTES; } >> "$GITHUB_OUTPUT"
 
   build:
@@ -337,6 +339,8 @@ jobs:
           printf '%s\n' "$NOTES" > ../notes.md
           bash scripts/gather.sh ../bundle ../release "$PLATFORMS" ../notes.md
           grep -F 'A **rehearsal**.' ../release/latest.json
+          # Programs before 0.2.1 show `notes` as it is: English alone. The others lie beside it.
+          node -e 'const { notes, notes_in } = JSON.parse(require("fs").readFileSync("../release/latest.json", "utf8")); if (/<!--|Репетиция|演练/.test(notes) || notes_in.ru !== "Репетиция." || notes_in["zh-CN"] !== "演练。") process.exit(1)'
           node scripts/verify.mjs ../release --latest ../release/latest.json --pubkey "$RUNNER_TEMP/test.key.pub" --version "$VERSION"
       - name: What must be refused is
         working-directory: app

@@ -1,4 +1,5 @@
-/** What is new in a version: the text of its release on GitHub, in English. Of this very version
+/** What is new in a version: the text of its release, in the language of the page where the release
+ * has it, else in English. Of this very version
  * the app has a copy built in, so that it can be read without a net.
  *
  * `###` headings, `- ` and `1. ` lists, bold, code and links are read here into plain parts; nothing of it is
@@ -6,6 +7,11 @@
 import { desktopInvoke } from '@/lib/desktop'
 import { t } from '@/lib/i18n'
 import { useStore } from '@/store'
+
+/** The notes in the language of the page, and which language that is. `others`: by the code of each. */
+export function notesFor(notes = '', others: Record<string, string> = {}, language = document.documentElement.lang): { text: string; lang: string } {
+  return others[language] ? { text: others[language], lang: language } : { text: notes, lang: 'en' }
+}
 
 export type Piece = { kind: 'text' | 'bold' | 'code'; text: string } | { kind: 'link'; text: string; url: string }
 export type Block = { kind: 'heading' | 'text'; pieces: Piece[] } | { kind: 'list'; items: Piece[][]; from?: number }

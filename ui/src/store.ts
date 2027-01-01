@@ -67,7 +67,7 @@ import type {
   Addon,
 } from './types'
 import { mergeWords } from '@/lib/merge'
-import { cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, toldOfStart, windowBegun, withoutExtras } from '@/lib/session'
+import { appliedIn, appliedOf, cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, toldOfMissing, toldOfStart, windowBegun, withoutExtras, type Applied } from '@/lib/session'
 import { type Seed } from '@/lib/seeds'
 import { basesBlock, canControl } from '@/lib/controls'
 import { fromServer, t } from '@/lib/i18n'
@@ -86,6 +86,8 @@ interface State {
   cardTarget: number
   setCardTarget: (target: number) => void
   finish: FinishHow | null
+  /** The recipe the form was set from, as it came; it counts while `request.recipe` names it. */
+  applied: Applied | null
   /** How different "more like this" is, 0 to 1. */
   likeness: number
   /** Sheets are shown at half of their steps and carried on in the background (kept in this browser). */
@@ -323,6 +325,8 @@ name`. */
   openFix: (id: string) => void
   /** Send a picked picture to the Letter station. */
   openLetter: (id: string) => void
+  /** How many times a picture was sent to Letter: the same one sent again is told by it. */
+  lettering: number
   /** The picture a film of the Video station starts on, or null. */
   videoFirst: string | null
   /** The picture a video ends on. */
@@ -1312,6 +1316,7 @@ export const useStore = create<State>((write, get, store) => {
     cardTarget: -1,
     setCardTarget: (cardTarget) => set({ cardTarget }),
     finish: null,
+    applied: null,
     likeness: 0.25,
     early: readEarly(),
     turbo: readTurbo(),
@@ -1620,6 +1625,7 @@ ${one.name}`, one])) } }))
         set({
           request: {
             ...now,
+            recipe: now.recipe ?? request.recipe,
             ...(now.prompt.trim() || now.cards.length
               ? {
                   cards: [...request.cards, ...now.cards.filter((card) => !request.cards.some((old) => old.source === card.source && old.name === card.name))],
@@ -1640,7 +1646,7 @@ ${one.name}`, one])) } }))
         })
       }
       set({
-        request: { ...request, cards: [], prompt: '', negative, refs: [], controls: [], regions: undefined, loras: [], pieces: undefined },
+        request: { ...request, cards: [], prompt: '', negative, refs: [], controls: [], regions: undefined, loras: [], pieces: undefined, recipe: undefined },
         error: '',
         notice,
         noticeUndo: { notice, run },
@@ -1786,7 +1792,8 @@ ${one.name}`, one])) } }))
     },
     openFix: (id) => set({ station: 'fix', fixing: id, fixTool: shownTool(get().fixTool, get().options?.setup, get().options?.fixAddons), viewing: null, error: '', notice: '' }),
 
-    openLetter: (id) => set({ station: 'letter', fixing: id, viewing: null, error: '', notice: '' }),
+    lettering: 0,
+    openLetter: (id) => set({ lettering: get().lettering + 1, station: 'letter', fixing: id, viewing: null, error: '', notice: '' }),
     videoFirst: null,
     videoLast: null,
     setVideoLast: (id) => set({ videoLast: id }),
@@ -2123,10 +2130,11 @@ ${one.name}`, one])) } }))
         const run = () => {
           const { request: held } = get()
           const back = (Object.keys(beside) as (keyof typeof beside)[]).filter((key) => get()[key] === beside[key]).map((key) => [key, now[key]])
-          set({ ...Object.fromEntries(back), ...(held && now.request ? { request: takenBack(held, now.request, kept.get(made) ?? made) } : {}), notice: '', noticeUndo: null })
+          set({ ...Object.fromEntries(back), applied: now.applied, ...(held && now.request ? { request: takenBack(held, now.request, kept.get(made) ?? made) } : {}), notice: '', noticeUndo: null })
         }
         const notice = [t('The prompt and settings are filled in from the recipe “{0}”. Nothing is generated until you ask.', recipe.name), said, ...notes].filter(Boolean).join(' ')
         set({ request: made, ...beside, station: 'compose', error: '', notice, noticeUndo: now.request ? { notice, run } : null })
+        set({ applied: appliedOf(recipe, kept.get(made) ?? made, taken, 'finish' in beside) })
       } catch (error) {
         fail(error)
       }
@@ -2419,17 +2427,25 @@ ${one.name}`, one])) } }))
         const fresh = withoutExtras({ ...options.settings, negative: await ownNegative(options.settings), cards: [], prompt: '', refs: [], controls: [] })
         const begun = storedRestore() === 'nothing' ? { ...fresh, ...options.defaults, cards: [], prompt: '', refs: [], controls: [] } : fresh
         const { request, missing } = kept ? await putBack(kept, begun, options) : { request: begun, missing: [] }
+        // The recipe the form was set from stays with it, and one deleted since is named once.
+        const from = appliedIn(kept, options)
+        if (from) request.recipe = from.applied.id
+        const gone = from && !(await api.recipes().then(({ recipes }) => recipes.some((one) => one.id === from.applied.id), () => true)) ? from.applied.name : ''
+        const lost = [
+          missing.length ? t('The last session is restored. No longer here: {0}.', missing.join(', ')) : '',
+          gone ? t('The recipe “{0}” was deleted. What it set stays in the form.', gone) : '',
+        ].filter(Boolean).join(' ')
         // An add-on that kept the program from starting was left out of this start.
         // Said once for each start of the engine, not at each opening of the page.
         const stopped = toldOfStart(options.startedAs) ? [] : (options.stoppedAddons ?? [])
         const said = [
           stopped.length ? t('The add-on “{0}” kept the program from starting and was switched off. Add-ons says why.', stopped.join(', ')) : '',
-          missing.length ? t('The last session is restored. No longer here: {0}.', missing.join(', ')) : '',
+          toldOfMissing(lost) ? '' : lost,
         ].filter(Boolean)
         if (said.length) set({ notice: said.join(' ') })
         // A model that is gone is pinned no more: another one stands in its place.
         const pins = asPins(kept?.pins).filter((pin) => pin !== 'model' || !missing.includes(String(kept?.model || kept?.loaded || '')))
-        set({ options, request, pins, finish: options.finish, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null, !firstOfWindow()), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
+        set({ options, request, pins, finish: from?.finish ?? options.finish, applied: from?.applied ?? null, likeness: options.variation.default, sheets, tray, ...opening(empty ? sheets.filter((sheet) => making.has(sheet.id)) : sheets, tray, options.setup ?? null, !firstOfWindow()), fixTool: shownTool(get().fixTool, options.setup, options.fixAddons) })
         windowBegun()
         words.forget()
         if (starting) set({ error: '' })
@@ -3134,11 +3150,13 @@ const keepNow = () => {
   if (keeping === undefined) return
   window.clearTimeout(keeping)
   keeping = undefined
-  const { request, options, pins } = useStore.getState()
-  if (request && storedRestore() !== 'nothing') keepSession(request, options?.model, pins)
+  const { request, options, pins, applied, finish } = useStore.getState()
+  if (request && storedRestore() !== 'nothing') keepSession(request, options?.model, pins, { applied, finish })
 }
 useStore.subscribe((state, before) => {
-  if (!before.request || (state.request === before.request && state.pins === before.pins && state.options?.model === before.options?.model)) return
+  // Hires fix is kept with the form only where a recipe set it: the server has the person's own.
+  const finish = state.finish === before.finish || !state.applied?.finish
+  if (!before.request || (state.request === before.request && state.pins === before.pins && state.applied === before.applied && finish && state.options?.model === before.options?.model)) return
   if (keeping === undefined) keeping = window.setTimeout(keepNow, KEEP_MS)
 })
 window.addEventListener('pagehide', keepNow)

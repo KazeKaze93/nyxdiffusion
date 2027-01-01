@@ -13,6 +13,8 @@ export type UpdateView = {
   current: string
   /** What is new in it, in English; empty in a build made without it. */
   notes?: string
+  /** The same in other languages, by their codes; absent in a program before 0.2.1. */
+  notesIn?: Record<string, string>
   can: boolean
   auto: boolean
   checking: boolean
@@ -20,7 +22,7 @@ export type UpdateView = {
   /** When a check last succeeded, in milliseconds; absent until one has since the app started. */
   checkedAt?: number | null
   /** `packages`: whether it may bring other Python packages, downloaded at its first start. */
-  found: { version: string; notes: string; date: string; packages?: boolean } | null
+  found: { version: string; notes: string; notesIn?: Record<string, string>; date: string; packages?: boolean } | null
   error: string
   /** What kind of failure `error` is: offline, refused, unreadable, package, denied, signature, other; empty when none. */
   trouble: string
