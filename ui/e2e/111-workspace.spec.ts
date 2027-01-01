@@ -177,8 +177,6 @@ const PIN = 'Pin beside the new ones'
 test('[GEN-090] a pinned batch stays in sight and whole while new ones come, over a restart and past the limit; unpinned, it goes as any other', async ({ page, request }) => {
   test.setTimeout(170_000)
   await request.post('/nyxdiffusion/library/pin', { data: { sheet: '' } })
-  // The limit is a rule one chooses: a new library keeps every draft.
-  await request.post('/nyxdiffusion/storage/keep', { data: { batches: 12 } })
   await makeSheet(request, 'the first weight', 2)
   await open(page)
   await results(page)
@@ -226,7 +224,6 @@ test('[GEN-090] a pinned batch stays in sight and whole while new ones come, ove
   // The one picked above and taken off again stays (SAFE-053), the other goes.
   const still = await Promise.all(first.pictures.map(async ({ id }) => (await request.get(`/nyxdiffusion/image/${id}/full`)).status()))
   expect(still.sort()).toEqual([200, 404])
-  await request.post('/nyxdiffusion/storage/keep', { data: { batches: 0 } })
 })
 
 test('[GEN-091] another batch pinned takes the place of the first; one taken off the screen is unpinned, and Undo brings both back', async ({ page, request }) => {
