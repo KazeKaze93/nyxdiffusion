@@ -524,6 +524,7 @@ SCHEDULERS = {
     "kl optimal": ("A newer spacing for few steps.", "Few steps."),
     "align your steps": ("Step lists tuned by NVIDIA for SD 1.5 and SDXL: good pictures in 10 to 25 steps.", "Speed at near-full quality."),
     "gits": ("A step list found from the shape of the sampling path (GITS): good pictures in 10 to 20 steps.", "Speed at near-full quality."),
+    "qwen image 2.1 turbo": ("The 8 steps the authors of Qwen-Image 2.1 Turbo set for it.", "Only with the Turbo file of Qwen-Image 2.1."),
     "ddim": ("For the DDIM sampler.", "With DDIM."),
     "ddim uniform": ("For the DDIM sampler.", "With DDIM."),
     "turbo": ("For SDXL Turbo.", "Turbo models."),
