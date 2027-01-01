@@ -1184,10 +1184,14 @@ def with_sound(film, sound, path):
                 continue
             packet.stream = copied
             out.mux(packet)
+        # The samples counted: a frame without its time lets the encoder's run-in of 1024 samples
+        # into the film, and the sound comes 21 to 43 ms late.
+        written = 0
         for frame in heard.decode(heard_stream):
             if length and frame.time is not None and frame.time >= length:
                 break
-            frame.pts = None
+            frame.pts, frame.time_base = written, Fraction(1, frame.sample_rate)
+            written += frame.samples
             for packet in voice.encode(frame):
                 out.mux(packet)
         for packet in voice.encode():
