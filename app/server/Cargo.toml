@@ -1,6 +1,6 @@
 [package]
 name = "nyxd-server"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "NyxDiffusion's own server: the page and what it asks, with the Python engine behind it for the rest"
 license = "AGPL-3.0-only"
