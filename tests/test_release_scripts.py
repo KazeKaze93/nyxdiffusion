@@ -3,6 +3,7 @@ packages, smoke, appimage-tools): each passes what is right and stops at what is
 read, with no key of the project and nothing from the network."""
 import base64
 import functools
+import glob
 import hashlib
 import http.server
 import json
@@ -30,6 +31,8 @@ def a_bash():
 
 
 BASH = a_bash()
+# The one Tauri keeps, where an installer was made here.
+MAKENSIS = shutil.which("makensis") or next(iter(glob.glob(os.path.expandvars("%LOCALAPPDATA%/tauri/NSIS*/Bin/makensis.exe"))), None)
 COPIED = ["pyproject.toml", "app/package.json", "app/package-lock.json", "app/appimage-tools.json", "app/src-tauri/tauri.conf.json", "app/src-tauri/Cargo.toml",
           "app/src-tauri/Cargo.lock", "app/server/Cargo.toml", "app/server/Cargo.lock", "app/python/python.lock", "app/python/python-linux.lock"]
 PLATFORMS = "windows-x86_64,linux-x86_64,linux-x86_64-deb"
@@ -412,6 +415,27 @@ class ReleaseScriptsTest(unittest.TestCase):
         self.passes(*self.deb())  # a build from the repository has none
         self.write("notes.md", "\n")
         self.stops("does not hold the text of notes.md", *self.deb(), *more)
+
+    @unittest.skipUnless(MAKENSIS and shutil.which("7z"), "needs NSIS and 7z")
+    def test_rel_012_the_program_of_an_installer_is_found_wherever_the_listing_puts_it(self):
+        """[REL-012] 7z reads an installer's script without its branches: after a SetOutPath of a way out it puts every
+        file under $TEMP, and a whole installer was refused."""
+        self.write("notes.md", "# What is new\n")
+        self.write("in/nyxdiffusion.exe", "MZ\0# What is new\0")
+        files = ["nyxdiffusion/engine.py", "ui/dist/index.html", "ui/dist/assets/index.js", "ui/dist/assets/index.css", "core/nodes.py", "LICENSE",
+                 "SOURCES.md", "uv/uv.exe", "ffmpeg/bin/ffmpeg.exe", "python.lock", "python-cpu.lock"]
+        for one in files:
+            self.write("in/" + one, "x")
+        with open(self.at("in/LICENSE"), "wb") as handle:
+            handle.truncate(61 * 1024 * 1024)
+        name = self.at("bundle/" + PACKAGES[0] % self.version)
+        os.makedirs(os.path.dirname(name), exist_ok=True)
+        for way_out in ("", 'StrCmp $0 "full" 0 room\n  SetOutPath "$TEMP"\n  Quit\n  room:\n'):
+            self.write("made.nsi", "Unicode true\nSetCompress off\nName x\nOutFile \"%s\"\nSection\n  SetOutPath $INSTDIR\n  %s\n%sSectionEnd\n" % (
+                name, way_out, "".join('  File "/oname=%s" "%s"\n' % (one.replace("/", "\\"), self.at("in/" + one)) for one in ["nyxdiffusion.exe"] + files)))
+            subprocess.run([MAKENSIS, "-V1", self.at("made.nsi")], check=True, timeout=120)
+            with self.subTest(way_out=bool(way_out)):
+                self.assertIn("whole", self.passes("packages", "nsis", "--bundle", self.bundle, "--notes", self.at("notes.md")))
 
     def test_a_package_missing_doubled_or_of_another_version_or_size(self):
         self.stops("found nothing", "packages", "deb", "--bundle", self.bundle)
