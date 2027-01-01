@@ -156,6 +156,9 @@ interface State {
   /** The sets ticked to be fetched together: one choice for Generate and the Catalog. */
   kitsPicked: KitId[]
   pickKits: (ids: KitId[]) => void
+  /** The model chosen in a card of those to start with, by the card; kept with the page. */
+  kitsChosen: Record<string, string>
+  chooseKit: (card: string, id: KitId) => void
   /** Bytes of the video card's memory, said with the sets; 0: not known. */
   cardMemory: number
   /** Bytes of the computer's own memory; 0: not known. */
@@ -625,6 +628,16 @@ export const resetHidden = () => {
     useStore.setState({ notice: '', noticeUndo: null })
   }
   useStore.setState({ error: '', notice, noticeUndo: { notice, run } })
+}
+
+const KITS_CHOSEN_KEY = 'nyxdiffusion.starters'
+const readKitsChosen = (): Record<string, string> => {
+  try {
+    const kept: unknown = JSON.parse(window.localStorage.getItem(KITS_CHOSEN_KEY) ?? '{}')
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
 }
 
 const TILE_KEY = 'nyxdiffusion.tiles'
@@ -1401,6 +1414,16 @@ ${one.name}`, one])) } }))
     kitsWanted: [],
     kitsPicked: [],
     pickKits: (kitsPicked) => set({ kitsPicked }),
+    kitsChosen: readKitsChosen(),
+    chooseKit: (card, id) => {
+      const kitsChosen = { ...get().kitsChosen, [card]: id }
+      set({ kitsChosen })
+      try {
+        window.localStorage.setItem(KITS_CHOSEN_KEY, JSON.stringify(kitsChosen))
+      } catch {
+        // Without storage the cards show the recommended models next time.
+      }
+    },
     cardMemory: 0,
     systemMemory: 0,
     readKits: async () => {

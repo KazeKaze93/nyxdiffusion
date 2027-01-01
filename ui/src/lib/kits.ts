@@ -61,8 +61,13 @@ export const KIT_WORDS: Record<KitId, { title: string; about: string }> = {
   'video-larger-4': { title: t('Enlarge a video ×4'), about: t('For Video › Enlarge video: small videos four times as large.') },
   'mesh-pixal': { title: t('3D model with colours'), about: t('Pixal3D: the shape and its colours, close to the picture, and the cut of its background.') },
   'mesh-picture': { title: t('3D model from a picture'), about: t('Hunyuan 3D 2.1: the shape of an object from one picture of it, without colours, and the cut of its background. The licence does not cover the EU, the UK and South Korea.') },
-  anime: { title: t('Anime'), about: t('Drawn characters and scenes. Takes booru tags.') },
-  photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words.') },
+  anima: { title: t('Anima: drawn pictures'), about: t('Takes plain words, tags, or both. Uses LoRAs made for Anima. The model is not for commercial use, its pictures may be.') },
+  noobai: { title: t('NoobAI XL: drawn pictures'), about: t('Takes booru tags. Uses LoRAs made for NoobAI and Illustrious. Not for commercial use, its pictures included.') },
+  illustrious: { title: t('Illustrious XL: drawn pictures'), about: t('Takes booru tags. Uses LoRAs made for Illustrious and NoobAI.') },
+  pony: { title: t('Pony Diffusion V6: cartoons and anime'), about: t('Takes tags and plain words, and wants a row of score tags first. Uses LoRAs made for Pony.') },
+  anime: { title: t('Animagine XL: drawn pictures'), about: t('Takes booru tags. Uses LoRAs made for SDXL.') },
+  photo: { title: t('Photos and any scene'), about: t('Lifelike pictures from a description in plain words. Uses LoRAs made for Z-Image.') },
+  realvis: { title: t('RealVisXL: lifelike pictures'), about: t('Lifelike pictures from short descriptions, and takes a negative prompt. Uses LoRAs made for SDXL.') },
   krea: { title: t('Large, for detail and style'), about: t('Pictures from a detailed description, photographed or drawn, with readable lettering in them.') },
   moss: { title: t('MOSS-Image: pictures from words'), about: t('Photographed or drawn, with English and Chinese lettering. Takes a negative prompt.') },
   flux1: { title: t('FLUX.1 dev: pictures from words'), about: t('Lifelike or drawn, with English lettering. Most FLUX LoRAs are made for it. Not for commercial use.') },
@@ -95,6 +100,22 @@ export const MESH_KITS = ['mesh-picture', 'mesh-pixal'] as const satisfies reado
 /** The models offered while there is none, in this order (Compose, Starters). */
 export const STARTERS = ['anime', 'photo', 'krea', 'edit', 'light'] as const satisfies readonly KitId[]
 export type StarterId = (typeof STARTERS)[number]
+/** The cards with a choice of model: the recommended one first. The card keeps the name of its first set of old. */
+const CHOICES: Partial<Record<StarterId, readonly KitId[]>> = {
+  anime: ['anima', 'noobai', 'illustrious', 'pony', 'anime'],
+  photo: ['photo', 'realvis'],
+}
+const CARD_TITLES: Partial<Record<StarterId, string>> = { anime: t('Anime'), photo: t('Photos and any scene') }
+/** The sets a card offers, those alone the server has. */
+export const choicesOf = (card: StarterId, kits: Kit[] | null): readonly KitId[] => {
+  const all = CHOICES[card] ?? [card]
+  const here = kits ? all.filter((id) => kits.some((kit) => kit.id === id)) : all
+  return here.length ? here : [card]
+}
+/** What a card is for, whichever of its models is shown. */
+export const cardTitle = (card: StarterId) => CARD_TITLES[card]
+/** Every set the cards offer, in the order of the page. */
+export const STARTER_KITS: readonly KitId[] = STARTERS.flatMap((card) => [...(CHOICES[card] ?? [card])])
 /** What a set is for as a model to start with, where a tool names it otherwise. */
 export const STARTER_WORDS: Partial<Record<KitId, { title: string; about: string }>> = {
   edit: { title: t('Fast, and edits pictures'), about: t('Makes a picture in a few steps from plain words, and changes finished ones the same way.') },
@@ -102,6 +123,11 @@ export const STARTER_WORDS: Partial<Record<KitId, { title: string; about: string
 
 /** How to write a prompt for a generative model, as its own page says it. */
 export const KIT_PROMPTS: Partial<Record<KitId, string>> = {
+  anima: t('Plain sentences, booru tags or both: tags first, then a sentence or two saying the same. Write safe among the tags to keep the picture decent. A negative prompt does nothing.'),
+  noobai: t('Booru tags: masterpiece, best quality, newest, absurdres, highres, safe, then who (1girl, 1boy), the character, the series, the artist and the rest. In the negative prompt: nsfw, worst quality, old, early, low quality, lowres, signature, username, logo, bad hands.'),
+  illustrious: t('Booru tags: masterpiece, best quality, then who (1girl, 1boy), the character, the series and the rest. In the negative prompt: nsfw, worst quality, low quality, lowres, signature, username, bad hands.'),
+  pony: t('Always first: score_9, score_8_up, score_7_up, score_6_up, score_5_up, score_4_up. Then source_anime or source_cartoon, rating_safe, and the picture in plain words or tags. It needs no negative prompt.'),
+  realvis: t('Short descriptions in English, separated by commas: who or what, the surroundings, the light, the lens. In the negative prompt: bad hands, bad anatomy, ugly, deformed. Its author advises the sampler DPM++ SDE, the schedule type Karras and 30 steps or more.'),
   anime: t('Booru tags in this order: who (1girl, 1boy), the character, the series, the rating, then the rest. At the end masterpiece, high score, great score, absurdres.'),
   photo: t('Describe the picture in plain words, in detail. Writes English and Chinese lettering in it. A negative prompt does nothing.'),
   krea: t('Describe the picture in plain words, in detail: who or what, the surroundings, the light, the style last. A negative prompt does nothing.'),
@@ -138,6 +164,18 @@ export interface KitState {
   /** A file that failed was asked of ModelScope. */
   mirrored: boolean
   jobs: CivitaiDownload[]
+}
+
+/** The set a card shows: the one chosen there; else the one ticked, on its way, left unfinished or
+ * installed, so that nobody loses sight of what they have; else the recommended one. */
+export function shownOf(card: StarterId, state: { kits: Kit[] | null; downloads: CivitaiDownload[]; kitsWanted: KitId[]; kitsPicked: KitId[]; kitsChosen: Record<string, string> }): KitId {
+  const ids = choicesOf(card, state.kits)
+  const chosen = ids.find((id) => id === state.kitsChosen[card])
+  if (chosen || ids.length === 1) return chosen ?? ids[0]
+  const states = new Map((state.kits ?? []).map((kit) => [kit.id, kitState(kit, state.downloads).state]))
+  const one = (...wanted: KitState['state'][]) => ids.find((id) => wanted.includes(states.get(id) ?? 'missing'))
+  return ids.find((id) => state.kitsPicked.includes(id)) ?? one('running', 'waiting') ?? one('failed')
+    ?? ids.find((id) => state.kitsWanted.includes(id)) ?? one('ready') ?? ids[0]
 }
 
 const live = (job: CivitaiDownload | undefined) => job?.state === 'waiting' || job?.state === 'running'
