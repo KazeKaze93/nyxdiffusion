@@ -3606,7 +3606,9 @@ class ComfyHost(Host):
                     guider.set_conds(positive, negative)
                     guider.set_cfg(parts.get("cfg", 1.0))
                 if sigmas is None:
-                    if graph == "ltxv":
+                    if graph == "ltxv" and parts.get("sigmas"):
+                        sigmas = torch.tensor(parts["sigmas"], dtype=torch.float32)
+                    elif graph == "ltxv":
                         from comfy_extras import nodes_lt
 
                         sigmas = out(nodes_lt.LTXVScheduler.execute(request["steps"], 2.05, 0.95, True, 0.1, latent=latent))[0].cpu()

@@ -209,6 +209,13 @@ FAMILIES = {
              "sampler": "euler", "cfg": 3.0,
              "negative": "low quality, worst quality, deformed, distorted, disfigured, motion smear, motion artifacts, fused fingers, bad anatomy, weird hand, ugly",
              "defaults": {"steps": 30, "fast_steps": 30, "seconds": 4.0, "width": 864, "height": 480}},
+    # Its distilled files (0.9.6 to 0.9.8), told by their names alone: no guidance, and the 8 steps they were
+    # distilled for, as the authors' configs/ltxv-*-distilled.yaml; the second pass at twice the size is not made here.
+    "ltxv_distilled": {"graph": "ltxv", "tell": [], "checkpoint": True, "encoder": ("t5xxl", "t5_xxl"), "clip_type": "ltxv",
+                       "fast": None, "fps": 24, "condition_fps": 25.0, "grid": (8, 1), "first_frame": True, "last_frame": False,
+                       "sampler": "euler", "cfg": 1.0, "negative": "",
+                       "sigmas": (1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0),
+                       "defaults": {"steps": 8, "fast_steps": 8, "seconds": 4.0, "width": 864, "height": 480}},
     # LTX-2.5 (22B, distilled): the film with its sound, made at half the size, enlarged as a latent
     # and gone over once more. As ComfyUI's template video_ltx2_5_i2v: euler_ancestral at CFG 1 on
     # these very sigmas. With a picture to end on, as the blueprint "First & Last Frame to Video
@@ -262,7 +269,7 @@ MAX_WHO = 200  # letters of who in the film is meant (SCAIL-2)
 FOLLOWED = ("pose", "depth", "lines", "film")
 MOST_WEIGHT = 10         # of a LoRA, either way
 # What the LoRAs of each family are made for, as the index of the models says it.
-LORA_LINES = {"minimax_h3": "MiniMax H3", "wan22_5b": "Wan 2.2 5B", "ltxv": "LTX-Video", "ltx25": "LTX-2", "ltx23": "LTX-2", "ltx23_full": "LTX-2",
+LORA_LINES = {"minimax_h3": "MiniMax H3", "wan22_5b": "Wan 2.2 5B", "ltxv": "LTX-Video", "ltxv_distilled": "LTX-Video", "ltx25": "LTX-2", "ltx23": "LTX-2", "ltx23_full": "LTX-2",
               "hunyuan15_t2v": "HunyuanVideo 1.5", "hunyuan15_t2v_cfg": "HunyuanVideo 1.5", "hunyuan15_i2v": "HunyuanVideo 1.5", "hunyuan15_i2v_cfg": "HunyuanVideo 1.5", "hunyuan15_i2v_step": "HunyuanVideo 1.5",
               "wan_vace": "Wan 14B", "wan_vace_small": "Wan 1.3B", "wan_animate2": "Wan 14B", "scail2": "Wan 14B", "wan_i2v": "Wan 14B", "wan_flf2v": "Wan 14B", "wan_s2v": "Wan 14B", "wan22_t2v": "Wan 14B", "wan22_i2v": "Wan 14B"}
 # The sizes offered, as ComfyUI's templates name them: (label, width, height). Each is a
@@ -563,7 +570,8 @@ def family_of(name, header, checkpoint=False):
     # type: (str, Any, bool) -> Optional[str]
     """family_of_names(), and the families a file's name or metadata alone tells."""
     kind = "" if checkpoint else hunyuan_kind(name, header)
-    return "hunyuan15_%s" % kind if kind else family_of_names(header, checkpoint)
+    family = "hunyuan15_%s" % kind if kind else family_of_names(header, checkpoint)
+    return "ltxv_distilled" if family == "ltxv" and "distil" in re.split(r"[\\/]", name)[-1].lower() else family
 
 
 def file_sampling(name, header):
@@ -795,7 +803,7 @@ def clean(body, family, seed=None):
     if cached:
         request["sampling"] = cached
     if parts.get("sigmas"):  # the steps are those of its schedule, whatever is asked
-        request["steps"] = len(parts["sigmas"]) - 1 + (0 if request["last"] else len(parts["sigmas_large"]) - 1)
+        request["steps"] = len(parts["sigmas"]) - 1 + (len(parts["sigmas_large"]) - 1 if parts.get("sigmas_large") and not request["last"] else 0)
     if request["after"]:
         request["first"] = ""
     # Keyframes: pictures the film passes through, in order, between its first and its last; it
