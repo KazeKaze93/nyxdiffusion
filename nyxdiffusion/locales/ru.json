@@ -2,6 +2,9 @@
  "code": "ru",
  "name": "Русский",
  "strings": {
+  "Tiled 3 × 3": "Плитка 3 × 3",
+  "Lay the picture 3 × 3, to see whether its edges meet (T)": "Выложить картинку 3 × 3 и увидеть, сходятся ли края (T)",
+  "Show the picture once again (T)": "Снова показать одну картинку (T)",
   "A separate engine that makes each step faster, for SDXL checkpoints only. It is not a Turbo LoRA, and no LoRA or recipe needs it. Each combination of checkpoint, LoRAs and size is built once and saved. A step then takes about 45% less time. The same build handles Hires fix at up to twice the size.": "Отдельный движок, который ускоряет каждый шаг, только для чекпоинтов SDXL. Это не Turbo LoRA, и ни одной LoRA и ни одному рецепту он не нужен. Каждая комбинация чекпоинта, LoRA и размера собирается один раз и сохраняется. Затем шаг занимает примерно на 45% меньше времени. Эта же сборка работает и в Hires fix при увеличении до двух раз.",
   "A window was closed by an error in the program: {0}. Everything else goes on working.": "Окно закрылось из-за ошибки в программе: {0}. Всё остальное работает дальше.",
   "Each start has the model, its LoRAs and the generation settings as you left them, without the prompt and results. After a recipe its own words and Hires fix come back too. The pictures stay in the library.": "При каждом запуске модель, её LoRA и настройки генерации такие, какими вы их оставили, без промпта и результатов. После рецепта возвращаются и его собственные слова, и его Hires fix. Картинки остаются в библиотеке.",

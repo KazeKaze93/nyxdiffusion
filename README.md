@@ -338,6 +338,7 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 | `C` | Keep it beside the next ones: both always show the same spot at the same size |
 | `B` | The version it was made from beside it |
 | `S` | Side by side or split |
+| `T` | The picture laid 3 × 3, to see whether its edges meet |
 | `H` | Hide the bar |
 | `←` `→` | Step through the batch |
 
@@ -347,6 +348,8 @@ The large view: the wheel zooms, a drag moves, `0` fits. A click beside the pict
 - `Export…` writes PNG, JPEG or WebP, smaller if asked, with a watermark, with or without the generation settings. The library exports a whole selection the same way.
 
 ![Two pictures side by side in the large view, zoomed and moved together](docs/images/viewer-compare.jpg)
+
+**Tiled 3 × 3** (`T`, or `···`) shows whether a texture still meets at its edges after Hires fix or sharpening: any picture, alone or beside an earlier version. `1 : 1` goes to the corner where four tiles meet. Nothing in the picture is changed.
 
 **Before and after.** A picture opened from the tray can stand beside any of its earlier versions, in two panes that move together or under one line to drag. `Split` needs two pictures of the same aspect ratio. `Make … the current version` in the list of versions puts an older one on top again as a new version, and `Undo` in the notice after `Keep` does the same; nothing is deleted.
 

@@ -19,6 +19,7 @@ export function SplitView({
   leftTag,
   rightTag,
   transform,
+  tiles,
 }: {
   before: string
   after: string
@@ -27,6 +28,8 @@ export function SplitView({
   leftTag?: ReactNode
   rightTag?: ReactNode
   transform?: string
+  /** The two laid out as tiles instead (Tiled.tsx), and the size they take together before the lens. */
+  tiles?: { before: ReactNode; after: ReactNode; width: number; height: number }
 }) {
   const root = useRef<HTMLDivElement>(null)
   const picture = useRef<HTMLImageElement>(null)
@@ -35,6 +38,11 @@ export function SplitView({
   const dragging = useRef(false)
 
   const measure = () => {
+    const view = root.current
+    if (tiles) {
+      if (view) setBox({ left: (view.clientWidth - tiles.width) / 2, top: (view.clientHeight - tiles.height) / 2, width: tiles.width, height: tiles.height })
+      return
+    }
     const image = picture.current
     if (image && image.offsetWidth) setBox({ left: image.offsetLeft, top: image.offsetTop, width: image.offsetWidth, height: image.offsetHeight })
   }
@@ -44,7 +52,9 @@ export function SplitView({
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [])
+    // Without tiles the picture tells its size as it loads; the sizes of the tiles are given.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!tiles, tiles?.width, tiles?.height])
 
   const place = (clientX: number) => {
     const element = root.current
@@ -84,10 +94,10 @@ export function SplitView({
   return (
     <div ref={root} className="pointer-events-none relative min-h-0 min-w-0 flex-1 overflow-hidden bg-canvas">
       <div className={layer}>
-        <img src={before} alt="" draggable={false} className={image} style={box ? { ...style, width: box.width, height: box.height } : { ...style, visibility: 'hidden' }} />
+        {tiles ? tiles.before : <img src={before} alt="" draggable={false} className={image} style={box ? { ...style, width: box.width, height: box.height } : { ...style, visibility: 'hidden' }} />}
       </div>
       <div className={layer} style={{ clipPath: `inset(0 0 0 ${x}px)` }}>
-        <img ref={picture} src={after} alt="" draggable={false} onLoad={measure} className={image} style={style} />
+        {tiles ? tiles.after : <img ref={picture} src={after} alt="" draggable={false} onLoad={measure} className={image} style={style} />}
       </div>
       {box && (
         <div

@@ -4,13 +4,14 @@ import { Mockup } from '@/components/Mockup'
 import { EditElsewhere } from '@/components/EditElsewhere'
 import { openExport } from '@/components/ExportDialog'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
-import { ArrowUpToLine, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Download, Eye, EyeOff, FileOutput, History, Sparkles, Trash2, Wand2, X } from 'lucide-react'
+import { ArrowUpToLine, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Copy, Download, Eye, EyeOff, FileOutput, Grid3x3, History, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import { Kbd } from '@/components/ui/kbd'
 
 import { api } from '@/api'
 import { lasting } from '@/lib/axes'
 import { RegionChip, RegionsSection } from '@/components/RegionMark'
 import { SplitView } from '@/components/SplitView'
+import { onTiles, Tiled, TILES } from '@/components/Tiled'
 import { ownSeed } from '@/lib/captions'
 import { useClosing } from '@/lib/closing'
 import { categoryName } from '@/lib/category'
@@ -76,6 +77,7 @@ function Pane({
   parts,
   tag,
   tagAt = 'left',
+  tile,
 }: {
   id: string
   lens: Lens
@@ -84,6 +86,8 @@ function Pane({
   /** A name in the pane's top corner. */
   tag?: ReactNode
   tagAt?: 'left' | 'right'
+  /** Shown as tiles, one of them of this size; null while that is not known yet. */
+  tile?: { width: number; height: number } | null
 }) {
   const picture = useRef<HTMLImageElement>(null)
   // A picture shown half-way is loaded anew once it is whole.
@@ -92,7 +96,7 @@ function Pane({
   const image = picture.current
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-canvas">
-      <img
+      {tile !== undefined ? <Tiled id={id} url={api.imageUrl(id, 'full', early)} tile={tile} lens={lens} onSize={onSize} /> : <img
         ref={picture}
         src={api.imageUrl(id, 'full', early)}
         alt=""
@@ -106,8 +110,8 @@ function Pane({
         }}
         className="max-h-full max-w-full select-none"
         style={{ transform, transformOrigin: 'center' }}
-      />
-      {parts && image && (
+      />}
+      {parts && image && tile === undefined && (
         // Over the picture as it lies on the page, moved by the same lens.
         <div
           aria-hidden
@@ -604,6 +608,8 @@ export function Viewer() {
   const [choosing, setChoosing] = useState(false)
   // A 360° panorama looked round in, over the viewer.
   const [round, setRound] = useState(false)
+  // Three by three of the same picture (T), to see whether its edges meet.
+  const [tiled, setTiled] = useState(false)
   // The bar put away (H): the picture has the whole window.
   const [bare, setBare] = useState(false)
   const madeInside = useRef<HTMLDivElement>(null)
@@ -665,6 +671,12 @@ export function Viewer() {
       return next
     })
 
+  /** The spot one looked at is another in the other layout: it begins at the whole again. */
+  const switchTiled = () => {
+    setTiled((was) => !was)
+    setLens(START)
+  }
+
   // The versions of the picture on show, once for each picture.
   useEffect(() => {
     if (id) void useStore.getState().loadVersions(id)
@@ -693,6 +705,7 @@ export function Viewer() {
     setMenu(false)
     setPointing(false)
     setRound(false)
+    setTiled(false)
     setBare(false)
     const onKey = (event: KeyboardEvent) => {
       // A window over the viewer (Export and the like) has the keys to itself.
@@ -749,6 +762,9 @@ export function Viewer() {
         // The key that opens it closes it, whatever lies over the picture; held down, it does not flicker.
         if (!event.repeat) state.view(null)
       } else if (key === '0') setLens(START)
+      else if (key === 't') {
+        if (!event.repeat) switchTiled()
+      }
       else if (key === 'h' && now.beside === null && !now.before) setBare((was) => !was)
       else if (picture && (key === 'p' || key === ' ')) {
         // Held down, a key marks or asks once.
@@ -818,22 +834,36 @@ export function Viewer() {
         : shownVersion
           ? { width: shownVersion.width, height: shownVersion.height }
           : null
-  const fitted = (width: number, height: number) => (size ? Math.min(width / size.width, height / size.height, 1) : 1)
+  const times = tiled ? TILES : 1
+  const fitted = (width: number, height: number) => (size ? Math.min(width / size.width / times, height / size.height / times, 1) : 1)
   // Two pictures share a strip of their bar; a picture alone has its bar floating under it.
   const fit = fitted(two ? (box.width - 1) / 2 : box.width, box.height - (two ? STRIP : hidden ? 0 : FLOAT))
   const scale = fit * lens.zoom
+  // Nine of a large picture are small: they can be brought to the actual size all the same.
+  const most = tiled ? Math.max(MAX_ZOOM, 2 / fit) : MAX_ZOOM
+  /** One tile before the lens. A version of the same shape is laid just as large, so that the two show the same spot. */
+  const tile = size ? { width: size.width * fit, height: size.height * fit } : null
+  const tileOf = (other: string) => {
+    if (!tiled) return undefined
+    const own = list.find((version) => version.id === other) ?? find(other)
+    if (!tile || !own?.width || !own.height) return tile
+    const share = Math.min(tile.width / own.width, tile.height / own.height)
+    return { width: own.width * share, height: own.height * share }
+  }
   const one = Math.abs(scale - 1) < 0.005
   const of = size ? ` · ${size.width} × ${size.height}` : ''
   const scaleLine = `${one ? 100 : Math.round(scale * 100)}%${of}`
   /** One picture pixel on one pixel of the page; the middle of the view stays where it is. */
   const oneToOne = () => {
-    const zoom = Math.min(MAX_ZOOM, Math.max(1, 1 / fit))
+    const zoom = Math.min(most, Math.max(1, 1 / fit))
+    // Of tiles, where four of them meet: that is what they are laid out for.
+    if (tile && tiled && !lens.x && !lens.y) return setLens({ zoom, x: (tile.width * zoom) / 2, y: (tile.height * zoom) / 2 })
     if (zoom === 1) return setLens(START)
     setLens({ zoom, x: (lens.x * zoom) / lens.zoom, y: (lens.y * zoom) / lens.zoom })
   }
 
   const onWheel = (event: WheelEvent) => {
-    const zoom = Math.min(MAX_ZOOM, Math.max(1, lens.zoom * Math.pow(1.0015, -event.deltaY)))
+    const zoom = Math.min(most, Math.max(1, lens.zoom * Math.pow(1.0015, -event.deltaY)))
     // Back at the whole picture, it sits in the middle again.
     setLens(zoom === 1 ? START : { ...lens, zoom })
   }
@@ -907,6 +937,7 @@ export function Viewer() {
         const moved = !from || Math.hypot(event.clientX - from.x, event.clientY - from.y) > 4
         const target = event.target as HTMLElement
         if (event.detail > 1) return
+        if (target instanceof HTMLCanvasElement && target.dataset.tiled && !moved && !paired && !onTiles(target, event.clientX, event.clientY)) return view(null)
         if (moved || paired || split || target.closest('img, canvas, video, button, a, input, [data-panel]')) return
         view(null)
       }}
@@ -950,11 +981,17 @@ export function Viewer() {
           leftTag={t('Before · {0}', names[before])}
           rightTag={shownName}
           transform={`translate(${lens.x}px, ${lens.y}px) scale(${lens.zoom})`}
+          tiles={tiled && tile ? {
+            before: <Tiled id={before} url={api.imageUrl(before, 'full')} tile={tile} lens={lens} />,
+            after: <Tiled id={id} url={api.imageUrl(id, 'full')} tile={tile} lens={lens} onSize={(width, height) => setLoaded({ id, width, height })} />,
+            width: tile.width * TILES,
+            height: tile.height * TILES,
+          } : undefined}
         />
       ) : (
         <>
-          {beside !== null && <Pane id={beside} lens={lens} />}
-          {before && <Pane id={before} lens={lens} tag={t('Before · {0}', names[before])} />}
+          {beside !== null && <Pane id={beside} lens={lens} tile={tileOf(beside)} />}
+          {before && <Pane id={before} lens={lens} tile={tileOf(before)} tag={t('Before · {0}', names[before])} />}
           <Pane
             id={id}
             lens={lens}
@@ -962,6 +999,7 @@ export function Viewer() {
             parts={pointing && !paired ? draft?.params.regions : null}
             tag={before ? shownName : undefined}
             tagAt="right"
+            tile={tiled ? tile : undefined}
           />
         </>
       )}
@@ -1029,6 +1067,13 @@ export function Viewer() {
           <History className="size-3.5" aria-hidden />
           {t('Before')}
           <Key>B</Key>
+        </button>
+      )}
+      {(tiled || !!draft?.params.seamless) && (
+        <button type="button" onClick={switchTiled} aria-pressed={tiled} title={tiled ? t('Show the picture once again (T)') : t('Lay the picture 3 × 3, to see whether its edges meet (T)')} aria-label={t('Tiled 3 × 3')} className={cn(CHIP, 'aria-pressed:bg-selected aria-pressed:text-selected-foreground')}>
+          <Grid3x3 className="size-3.5" aria-hidden />
+          3 × 3
+          <Key>T</Key>
         </button>
       )}
       <button type="button" onClick={() => saveShown(id)} aria-disabled={earlyShown(id) || undefined} title={earlyShown(id) ? earlyWords() : t('Download as PNG with its settings (Ctrl+S)')} aria-label={t('Download')} className={cn(CHIP, 'aria-disabled:text-disabled-foreground')}>
@@ -1118,6 +1163,15 @@ export function Viewer() {
               {editable && <EditElsewhere id={id} row={ROW} onDone={() => setMenu(false)} />}
               {editable && <Cutout id={id} row={ROW} onDone={() => setMenu(false)} />}
               {editable && <Mockup id={id} row={ROW} onDone={() => setMenu(false)} />}
+              <button type="button" role="menuitemcheckbox" aria-checked={tiled} className={cn(ROW, 'justify-between')}
+                title={t('Lay the picture 3 × 3, to see whether its edges meet (T)')}
+                onClick={() => {
+                  setMenu(false)
+                  switchTiled()
+                }}
+              >
+                <span className="flex items-center gap-2">{tiled && <Check className="size-3.5" strokeWidth={3} aria-hidden />}{t('Tiled 3 × 3')}</span>
+                <span className="text-xs text-muted-foreground">T</span></button>
               {draft?.params.seamless === 'across' && (
                 <button
                   type="button"
