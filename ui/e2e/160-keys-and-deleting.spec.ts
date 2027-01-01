@@ -94,7 +94,11 @@ test('[MODEL-268] terms that are not accepted are another question; the failed r
     route.fulfill({ json: { jobs: [{ ...JOB, state: 'failed', error: 'Your token is set, but this account has no access to the model yet.', needs: { ...NEEDS, why: 'access' } }] } }))
   const asked = await hub(page, () => (accepted ? null : { error: 'Your token is set, but this account has no access to the model yet.', needs: { ...NEEDS, why: 'access' } }))
   await page.getByRole('button', { name: 'Downloads', exact: true }).click()
-  await page.getByRole('button', { name: 'Get access and go on' }).click()
+  // A button that is seen, not a line of grey words.
+  const on = page.getByRole('button', { name: 'Get access and go on' })
+  expect(await on.evaluate((one) => getComputedStyle(one).borderTopWidth)).toBe('1px')
+  await shot(page, 'failed-row')
+  await on.click()
   const steps = window_(page).filter({ hasText: 'its terms have to be accepted' })
   await expect(steps.getByRole('link', { name: 'The model’s page' })).toHaveAttribute('href', NEEDS.page)
   // Not accepted yet: the window stays and says so.
@@ -135,6 +139,13 @@ test('[MODEL-269] the bin of a tile is in sight and deletes that model alone, wi
 test('[MODEL-270] Select picks several by a plain press, or all that are shown, and deletes them together', async ({ page }) => {
   await open(page)
   await shelf(page)
+  // The button that folds the folders stands beside it, in a narrow window and in a wide one.
+  const [fold, select] = [page.getByRole('button', { name: 'Fold all' }), page.getByRole('button', { name: 'Select', exact: true })]
+  for (const width of [1000, 1600]) {
+    await page.setViewportSize({ width, height: 950 })
+    await expect.poll(async () => (await fold.boundingBox())!.y - (await select.boundingBox())!.y).toBe(0)
+    await shot(page, `fold-${width}`)
+  }
   await page.getByLabel(/^Find /).first().fill('binned')
   await expect(tile(page, 'binned_c')).toBeVisible()
   await page.getByRole('button', { name: 'Select', exact: true }).click()

@@ -4,6 +4,7 @@ import { Check, Download } from 'lucide-react'
 
 import { api } from '@/api'
 import { DeleteFile, LISTED } from '@/components/DeleteModel'
+import { Button } from '@/components/ui/button'
 import { KitsLeft } from '@/components/KitsTogether'
 import { FOLDER_WORDS, shortSize } from '@/lib/civitai'
 import { baseName } from '@/lib/hub'
@@ -200,8 +201,8 @@ export function DownloadsPart() {
               {job.state === 'failed' && (
                 <>
                   <span className="text-2xs text-destructive">{job.error}</span>
-                  <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => void again(job)}>
-                    {!job.needs ? t('Try again') : job.needs.why === 'access' ? t('Get access and go on') : job.needs.site === 'civitai' ? t('Set the key and go on') : t('Set the token and go on')}</button>
+                  {!job.needs ? <button type="button" className={cn(QUIET_LINK, 'self-start')} onClick={() => void again(job)}>{t('Try again')}</button> : <Button variant="outline" size="sm" className="self-start" onClick={() => void again(job)}>
+                    {job.needs.why === 'access' ? t('Get access and go on') : job.needs.site === 'civitai' ? t('Set the key and go on') : t('Set the token and go on')}</Button>}
                 </>
               )}
             </li>

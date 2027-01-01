@@ -1013,7 +1013,6 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             {(baseOptions.length > 1 || bases.length > 0) && <FilterMany name={t('Model family')} value={bases} options={baseOptions} onChange={setBases} className="max-w-72" />}
             {!film && (lineOptions.length > 1 || lines.length > 0) && <FilterMany name={t('SDXL family')} value={lines} options={lineOptions} onChange={setLines} className="max-w-72" />}
             <Select small label={t('Sort')} className="h-8 w-auto shrink-0" value={sort} onValueChange={setSort} items={sorts.map((entry) => ({ value: entry.value, label: entry.label }))} />
-            {headings.length > 1 && <FoldAll folded={headings.every((one) => folds.folded.includes(one))} onToggle={() => folds.toggleAll(headings)} />}
           </div>
           <button
             type="button"
@@ -1028,6 +1027,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
           >
             <SquareCheck className="size-3.5" aria-hidden />
             {t('Select')}</button>
+          {headings.length > 1 && <FoldAll folded={headings.every((one) => folds.folded.includes(one))} onToggle={() => folds.toggleAll(headings)} />}
           <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
             {found ? (filtering ? t('{0} of {1}', entries.length, all.length) : howMany(kind, entries.length)) : names.many}
             {kind !== 'checkpoints' && ' · '}
