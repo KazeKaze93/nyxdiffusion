@@ -4,6 +4,7 @@
 ; user's) is offered apart, No by default. Library is never deleted and never offered.
 
 !include LogicLib.nsh
+!include FileFunc.nsh
 
 ; Beside the program from before the first file to after the last one: with it there, the install
 ; did not get to its end, and the program says so and offers to install again (src/update.rs).
@@ -12,7 +13,49 @@
 ; would be a mix of two versions too.
 AllowSkipFiles off
 
+; Room beyond the files themselves, MB: what Windows and the program write meanwhile.
+!define SPARE_ROOM 200
+
+; Takes the size of a folder of the program of before off the room needed, in $1: its files are written over.
+!macro nyxWrittenOver NAME
+  ${If} ${FileExists} "$INSTDIR\${NAME}\*.*"
+    ${GetSize} "$INSTDIR\${NAME}" "/S=0M" $3 $4 $5
+    IntOp $1 $1 - $3
+  ${EndIf}
+!macroend
+
+; Before the first file, and before the mark: the program is written first, over the old one, and on a full
+; disk nothing would be left of either. The room is counted from the files as they are unpacked.
+!macro nyxAskForRoom
+  IntOp $1 ${ESTIMATEDSIZE} / 1024
+  !insertmacro nyxWrittenOver "core"
+  !insertmacro nyxWrittenOver "nyxdiffusion"
+  !insertmacro nyxWrittenOver "ui"
+  !insertmacro nyxWrittenOver "fonts"
+  !insertmacro nyxWrittenOver "uv"
+  !insertmacro nyxWrittenOver "ffmpeg"
+  ${If} $1 < 0
+    StrCpy $1 0
+  ${EndIf}
+  IntOp $1 $1 + ${SPARE_ROOM}
+  ; What this user may still write there. A disk that does not say stops nothing.
+  System::Call 'kernel32::GetDiskFreeSpaceExW(w "$INSTDIR", *l .r2, p 0, p 0) i .r0'
+  ${If} $0 <> 0
+    System::Int64Op $2 / 1048576
+    Pop $2
+    ${If} $2 < $1
+      ; Nobody answers a silent install: it ends with the code alone.
+      MessageBox MB_OK|MB_ICONSTOP "$(nyxNoRoom)" /SD IDOK
+      SetOutPath "$TEMP"
+      RMDir "$INSTDIR" ; only one that is empty: made for this install
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro nyxAskForRoom
   ; The template asks this right after; asked here first, a "no" leaves no mark of an install that
   ; changed nothing.
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
@@ -26,6 +69,9 @@ AllowSkipFiles off
 !macroend
 
 ; By number: this file is read before the languages are loaded. English first, it is the default.
+LangString nyxNoRoom 1033 "There is not enough room to install NyxDiffusion ${VERSION}: $1 MB are needed, $2 MB are free.$\n$\n$INSTDIR$\n$\nNothing was changed. Free some room on this disk and install again."
+LangString nyxNoRoom 1049 "Не хватает места, чтобы установить NyxDiffusion ${VERSION}: нужно $1 МБ, свободно $2 МБ.$\n$\n$INSTDIR$\n$\nНичего не изменено. Освободите место на этом диске и запустите установку ещё раз."
+LangString nyxNoRoom 2052 "空间不足，无法安装 NyxDiffusion ${VERSION}：需要 $1 MB，可用 $2 MB。$\n$\n$INSTDIR$\n$\n未做任何更改。请释放该磁盘的空间，然后重新安装。"
 LangString nyxStays 1033 "The program will be removed. What is yours stays in the folder below: Library (pictures, styles, keys of the sites), Engine, Logs and the settings. A library you moved stays where it is. Models are not touched. The box removes only the data of the program's window."
 LangString nyxStays 1049 "Программа будет удалена. Всё ваше останется в папке ниже: Library (картинки, стили, ключи сайтов), Engine, Logs и настройки. Перенесённая библиотека останется на месте. Модели не затрагиваются. Галочка удаляет только данные окна программы."
 LangString nyxStays 2052 "程序将被删除。您的内容会保留在下面的文件夹中：Library（图片、样式、网站密钥）、Engine、Logs 和设置。已移动到其他文件夹的图库会留在原处。模型不受影响。勾选框只删除程序窗口的数据。"

@@ -292,6 +292,9 @@ jobs:
         run: gh release download --pattern '*-setup.exe' --pattern SHA256SUMS --dir before && (cd before && sha256sum --ignore-missing -c SHA256SUMS)
       - name: Worked with, updated, started twice, removed
         run: node app/scripts/over.mjs before/*-setup.exe bundle/nsis/*-setup.exe
+      - name: On a disk without room the program of before stays whole
+        shell: pwsh
+        run: app/scripts/no-room.ps1 (Get-Item before/*-setup.exe) (Get-Item bundle/nsis/*-setup.exe)
 
   smoke-server:
     needs: build
