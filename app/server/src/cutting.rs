@@ -689,12 +689,11 @@ pub fn render(ffmpeg: &Path, work: &Path, font: Option<&Path>, edit: &Edit, sour
         }
         let args = arguments(edit, sources, "graph.txt", graph.audio, size, fps, out);
         let done = crate::film::finished(crate::film::quiet(&mut Command::new(ffmpeg))
+            .args(crate::film::TOLD)
             .args(args)
             .current_dir(work)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped()))
-            .map_err(|error| format!("ffmpeg could not start: {error}"))?;
+            .stdin(Stdio::null()))
+            .map_err(|error| crate::film::not_run(&error))?;
         if !done.status.success() || !out.is_file() {
             let said = String::from_utf8_lossy(&done.stderr);
             return Err(format!("ffmpeg could not write the film: {}", said.lines().last().unwrap_or("no reason given").trim()));

@@ -66,6 +66,7 @@ pub fn package(ffmpeg: &Path, film: &Path, title: &str, folder: &str, scratch: &
     let preview = scratch.join(format!("nyxd-wallpaper-{}.gif", crate::library::token()));
     let gif = match crate::film::gif(ffmpeg, film, &preview, PREVIEW_SIDE, 12, Some(PREVIEW_SECONDS)) {
         Ok(()) => std::fs::read(&preview).map_err(failed),
+        Err(why) if why == crate::film::STALLED => Err(why),
         Err(_) => Err("The wallpaper's preview could not be made.".to_string()),
     };
     let _ = std::fs::remove_file(&preview);

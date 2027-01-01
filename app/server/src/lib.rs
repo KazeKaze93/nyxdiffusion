@@ -5510,6 +5510,7 @@ fn backward<'a>(ffmpeg: &'a std::path::Path, film: &'a std::path::Path, read: &'
 /// the same; played backwards a sound is noise, so a bounce has none.
 fn loop_film(code: &std::path::Path, film: &std::path::Path, size: (u32, u32), fps: film::Rate, settings: looping::Settings, out: &std::path::Path) -> Result<(pictures::Pixels, usize, bool), String> {
     let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
+    film::cut_off();
     let about = cutting::probe(&ffmpeg, film);
     let read = if about.guessed { "scale=in_color_matrix=bt709" } else { "" };
     let mut cover = None;
@@ -5535,6 +5536,10 @@ fn loop_film(code: &std::path::Path, film: &std::path::Path, size: (u32, u32), f
             }
         }
     };
+    if film::cut_off() {
+        let _ = std::fs::remove_file(out);
+        return Err(film::STALLED.into());
+    }
     if let Some(cut) = sound {
         looping::sounded(&ffmpeg, film, cut, fps, out)?;
     }

@@ -165,6 +165,7 @@ pub struct Seen {
     pub hdr: bool,
     /// The sound's codec, '' without one.
     pub sound: String,
+    pub mono: bool,
     pub seconds: Option<f64>,
 }
 
@@ -208,6 +209,7 @@ pub fn seen(said: &str) -> Option<Seen> {
         fps,
         steady: told.is_some() && told == base,
         hdr: line.contains("smpte2084") || line.contains("arib-std-b67"),
+        mono: first_sound.is_some_and(|line| line.contains(", mono") || line.contains(", 1 channels")),
         sound: first_sound.and_then(|line| Some(SOUND.captures(line)?[1].to_string())).unwrap_or_default(),
         seconds: cutting::probed(said).seconds,
     })
@@ -284,7 +286,16 @@ pub fn arguments(given: &Path, seen: &Seen, most: Option<f64>, out: &Path) -> Ve
         graph.push("setsar=1,format=yuv420p".into());
         args.extend(["-vf".into(), graph.join(","), "-c:v".into(), "libopenh264".into(), "-b:v".into(), seen.bits().to_string()]);
     }
-    args.extend(if seen.sound == "aac" && most.is_none() { ["-c:a", "copy"].map(String::from).to_vec() } else { ["-c:a", "aac", "-b:a", "192k"].map(String::from).to_vec() });
+    if seen.sound == "aac" && most.is_none() {
+        args.extend(["-c:a", "copy"].map(String::from));
+    } else {
+        args.extend(["-c:a", "aac", "-b:a", "192k"].map(String::from));
+        if seen.mono {
+            // At some 4 bits a sample of one channel ffmpeg's usual way of sharing them out never
+            // ends: 192k at 48 kHz, 128k at 32. This one does, and at 192k it is the closer one.
+            args.extend(["-aac_coder", "fast"].map(String::from));
+        }
+    }
     args.extend(["-movflags", "+faststart", "-f", "mp4"].map(String::from));
     args.push(out.to_string_lossy().into_owned());
     args
@@ -362,7 +373,12 @@ fn written(ffmpeg: &Path, given: &Path, seen: &Seen, most: Option<f64>, long: Op
 /// ffmpeg with `-progress pipe:1` run to its end or until `take` is stopped: the frames it wrote and
 /// whether it ended well. `share`: the part of the whole work this run is, from and to.
 pub(crate) fn run(ffmpeg: &Path, args: Vec<String>, long: Option<f64>, take: &Take, share: (f64, f64)) -> Result<(u64, bool), String> {
-    let mut child = film::started(film::quiet(&mut Command::new(ffmpeg)).args(args).stdin(Stdio::null())).map_err(|error| format!("ffmpeg could not start: {error}"))?;
+    run_within(ffmpeg, args, long, take, share, film::QUIET)
+}
+
+fn run_within(ffmpeg: &Path, args: Vec<String>, long: Option<f64>, take: &Take, share: (f64, f64), quiet: u32) -> Result<(u64, bool), String> {
+    let mut child = film::started(film::quiet(&mut Command::new(ffmpeg)).args(args).stdin(Stdio::null())).map_err(|error| film::not_run(&error))?;
+    let mut watch = film::Watch::over(&child, quiet).map_err(|error| film::not_run(&error))?;
     let mut wrong = child.stderr.take().ok_or("ffmpeg gave no word.")?;
     // Read aside: a damaged film has much said of it, and a full pipe would stop ffmpeg.
     let said = std::thread::spawn(move || {
@@ -379,8 +395,11 @@ pub(crate) fn run(ffmpeg: &Path, args: Vec<String>, long: Option<f64>, take: &Ta
         String::from_utf8_lossy(&last).into_owned()
     });
     let mut frames = 0;
-    let lines = std::io::BufReader::new(child.stdout.take().ok_or("ffmpeg gave no word.")?).lines();
-    for line in lines.map_while(Result::ok) {
+    let mut out = std::io::BufReader::new(child.stdout.take().ok_or("ffmpeg gave no word.")?);
+    let mut line = Vec::new();
+    while matches!(out.read_until(b'\n', &mut line), Ok(1..)) {
+        watch.told(&line);
+        let line = String::from_utf8_lossy(&std::mem::take(&mut line)).into_owned();
         if take.stopped() {
             let _ = child.kill();
             break;
@@ -397,6 +416,9 @@ pub(crate) fn run(ffmpeg: &Path, args: Vec<String>, long: Option<f64>, take: &Ta
     let said = said.join().unwrap_or_default();
     if take.stopped() {
         return Err(STOPPED.into());
+    }
+    if watch.stalled() {
+        return Err(film::STALLED.into());
     }
     if said.contains("No space left on device") {
         return Err(DISK_FULL.into());
@@ -518,6 +540,30 @@ mod tests {
         let odd = folder.made("odd.webm", &["-f", "lavfi", "-i", "testsrc=s=65x41:r=10:d=1", "-c:v", "libvpx-vp9", "-b:v", "1M"]);
         let (cover, ..) = folder.take(&odd, None).unwrap();
         assert_eq!((cover.width, cover.height), (64, 40));
+    }
+
+    /// [VIDEO-208] A beep in silence, one channel: its sound was being written for ever.
+    #[test]
+    fn video_208_a_sound_aac_got_stuck_on_comes_in() {
+        let folder = Folder::new();
+        let beep = "aevalsrc='if(between(t,1,1.0416667),0.5*sin(2*PI*1000*(t-1)),0)':d=2:s=";
+        for rate in ["48000", "44100", "32000", "24000", "16000"] {
+            let mut args = vec!["-f", "lavfi", "-i", "testsrc=s=64x48:r=10:d=2", "-f", "lavfi", "-i"];
+            let beep = format!("{beep}{rate}");
+            args.push(&beep);
+            args.extend(H264);
+            args.extend(["-c:a", "pcm_s16le"]);
+            let given = folder.made("beep.mkv", &args);
+            let out = folder.0.join("out.mp4");
+            let asked = Command::new(ffmpeg()).args(["-hide_banner", "-i"]).arg(&given).output().unwrap();
+            let seen = seen(&String::from_utf8_lossy(&asked.stderr)).unwrap();
+            assert!(seen.mono);
+            let done = run_within(&ffmpeg(), arguments(&given, &seen, None, &out), Some(2.0), &Take::default(), (0.0, 1.0), 5);
+            assert_eq!(done, Ok((20, true)), "{rate}");
+        }
+        // One that is stuck all the same is ended, and said.
+        let stuck = ["-loglevel", "error", "-nostats", "-progress", "pipe:1", "-f", "lavfi", "-i", &format!("{beep}48000"), "-c:a", "aac", "-b:a", "192k", "-f", "null", "-"].map(String::from).to_vec();
+        assert_eq!(run_within(&ffmpeg(), stuck, None, &Take::default(), (0.0, 1.0), 3), Err(film::STALLED.into()));
     }
 
     #[test]

@@ -1556,5 +1556,6 @@
  "Write what the QR code should say.",
  "Write what the sound should be.",
  "Write what the video should show.",
- "Write what to change."
+ "Write what to change.",
+ "ffmpeg got stuck on this file: nothing moved for 2 minutes, so it was ended."
 ]

@@ -139,6 +139,7 @@ pub fn sounded(ffmpeg: &Path, film: &Path, cut: Cut, fps: Rate, pictures: &Path)
     let out = pictures.with_extension("sound.mp4");
     let done = film::finished(
         film::quiet(&mut Command::new(ffmpeg))
+            .args(film::TOLD)
             .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
             .arg(pictures)
             .args(film::FROM_LIBRARY)
@@ -148,10 +149,11 @@ pub fn sounded(ffmpeg: &Path, film: &Path, cut: Cut, fps: Rate, pictures: &Path)
             .arg(&out)
             .stdin(Stdio::null()),
     );
+    let stuck = done.as_ref().is_err_and(|error| error.kind() == std::io::ErrorKind::TimedOut);
     let whole = done.is_ok_and(|done| done.status.success()) && std::fs::rename(&out, pictures).is_ok();
     if !whole {
         let _ = std::fs::remove_file(&out);
-        return Err("The sound of the loop could not be written.".into());
+        return Err(if stuck { film::STALLED } else { "The sound of the loop could not be written." }.into());
     }
     Ok(())
 }

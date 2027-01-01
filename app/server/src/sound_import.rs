@@ -4,11 +4,12 @@
 //! (nyxdiffusion/audio.py `waveform`), on a sheet of its own.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use regex::Regex;
 use serde_json::{json, Value};
 
+use crate::film;
 use crate::pictures::Pixels;
 
 /// The largest file taken in.
@@ -106,13 +107,13 @@ pub fn take_in(ffmpeg: &Path, data: &[u8], out: &Path) -> Result<(Pixels, Value)
 }
 
 fn convert(ffmpeg: &Path, given: &Path, out: &Path) -> Result<(Pixels, Value), String> {
-    let written = Command::new(ffmpeg).args(flac_arguments(given, out)).output().map_err(|error| error.to_string())?;
+    let written = film::finished(film::quiet(&mut Command::new(ffmpeg)).args(film::TOLD).args(flac_arguments(given, out)).stdin(Stdio::null())).map_err(|error| error.to_string())?;
     if !written.status.success() || !out.is_file() {
         return Err(NOT_SOUND.into());
     }
-    let said = Command::new(ffmpeg).args(["-hide_banner", "-i"]).arg(out).output().map_err(|error| error.to_string())?;
+    let said = film::finished(film::quiet(&mut Command::new(ffmpeg)).args(["-hide_banner", "-i"]).arg(out).stdin(Stdio::null())).map_err(|error| error.to_string())?;
     let (rate, channels) = stream_of(&String::from_utf8_lossy(&said.stderr)).ok_or(NOT_SOUND)?;
-    let read = Command::new(ffmpeg).args(samples_arguments(out)).output().map_err(|error| error.to_string())?;
+    let read = film::finished(film::quiet(&mut Command::new(ffmpeg)).args(samples_arguments(out)).stdin(Stdio::null())).map_err(|error| error.to_string())?;
     if !read.status.success() {
         return Err(NOT_SOUND.into());
     }

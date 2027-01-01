@@ -2,9 +2,12 @@
 //! app/scripts/ffmpeg.mjs): frames of 8-bit RGB piped in raw, out as MP4 (OpenH264), WebM (VP9)
 //! or a looping GIF with its own palette.
 
-use std::io::Write;
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 use crate::pictures::Pixels;
 
@@ -150,9 +153,188 @@ fn held(child: &Child) {
 #[cfg(not(windows))]
 fn held(_child: &Child) {}
 
-/// The command run to its end (`held`), what it wrote kept.
+/// What ffmpeg is told to say how far it is, line by line on its output; for a run that writes a file.
+pub(crate) const TOLD: [&str; 3] = ["-nostats", "-progress", "pipe:1"];
+
+/// So many seconds without any move, and an ffmpeg is taken for stuck. A long film is slow by
+/// right: only the lack of a move counts, never the whole time.
+pub(crate) const QUIET: u32 = 120;
+pub const STALLED: &str = "ffmpeg got stuck on this file: nothing moved for 2 minutes, so it was ended.";
+
+/// Why ffmpeg gave nothing, in words.
+pub(crate) fn not_run(error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::TimedOut { STALLED.into() } else { format!("ffmpeg could not start: {error}") }
+}
+
+#[derive(Default)]
+struct Watched {
+    /// Goes up with every move that is seen from here.
+    moves: AtomicU64,
+    /// The bytes that came through its pipes: its reports come on when it is stuck, and are no move.
+    piped: AtomicU64,
+    /// Off while ffmpeg waits for us.
+    awaited: AtomicBool,
+    stalled: AtomicBool,
+    over: Mutex<bool>,
+    bell: Condvar,
+}
+
+/// An ffmpeg watched until this is dropped, and ended when it is stuck. A move is a number of its
+/// report that changed, data that came or was taken, or what it reads and writes on the disk.
+pub(crate) struct Watch {
+    state: Arc<Watched>,
+    last: [Vec<u8>; 3],
+}
+
+impl Watch {
+    pub(crate) fn over(child: &Child, quiet: u32) -> std::io::Result<Watch> {
+        let state = Arc::new(Watched { awaited: AtomicBool::new(true), ..Default::default() });
+        let (seen, process) = (state.clone(), Process::of(child)?);
+        std::thread::spawn(move || {
+            let (mut still, mut moves, mut disk) = (0, 0, 0);
+            let mut over = seen.over.lock().unwrap_or_else(PoisonError::into_inner);
+            while !*over {
+                // Seconds counted one by one: a computer that slept has not let them pass.
+                over = seen.bell.wait_timeout(over, Duration::from_secs(1)).unwrap_or_else(PoisonError::into_inner).0;
+                let now = (seen.moves.load(Ordering::Relaxed), process.bytes().saturating_sub(seen.piped.load(Ordering::Relaxed)));
+                // A report may be counted a moment before it is read here.
+                if now.0 != moves || now.1 > disk + 4096 || !seen.awaited.load(Ordering::Relaxed) {
+                    (still, moves, disk) = (0, now.0, now.1.max(disk));
+                } else {
+                    still += 1;
+                }
+                if still >= quiet && !*over {
+                    seen.stalled.store(true, Ordering::SeqCst);
+                    process.end();
+                    return;
+                }
+            }
+        });
+        Ok(Watch { state, last: Default::default() })
+    }
+
+    pub(crate) fn moved(&self, bytes: usize) {
+        self.state.piped.fetch_add(bytes as u64, Ordering::Relaxed);
+        self.state.moves.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// A line of its report.
+    pub(crate) fn told(&mut self, line: &[u8]) {
+        self.state.piped.fetch_add(line.len() as u64, Ordering::Relaxed);
+        for (key, last) in [&b"frame="[..], b"out_time_us=", b"total_size="].into_iter().zip(&mut self.last) {
+            if line.starts_with(key) && line != &last[..] {
+                *last = line.to_vec();
+                self.state.moves.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Whether ffmpeg is waited for now, or has to wait for us.
+    fn awaited(&self, awaited: bool) {
+        self.state.awaited.store(awaited, Ordering::Relaxed);
+        self.state.moves.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn stalled(&self) -> bool {
+        self.state.stalled.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        *self.state.over.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        self.state.bell.notify_all();
+    }
+}
+
+/// A started process as its watch knows it.
+struct Process(#[cfg(windows)] std::os::windows::io::OwnedHandle, #[cfg(not(windows))] u32);
+
+impl Process {
+    #[cfg(windows)]
+    fn of(child: &Child) -> std::io::Result<Process> {
+        use std::os::windows::io::AsHandle;
+        Ok(Process(child.as_handle().try_clone_to_owned()?))
+    }
+
+    #[cfg(not(windows))]
+    fn of(child: &Child) -> std::io::Result<Process> {
+        Ok(Process(child.id()))
+    }
+
+    /// The bytes it read and wrote so far; 0 where the system does not tell.
+    #[cfg(windows)]
+    fn bytes(&self) -> u64 {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::Threading::{GetProcessIoCounters, IO_COUNTERS};
+        let mut count: IO_COUNTERS = unsafe { std::mem::zeroed() };
+        // SAFETY: the handle is our own, the structure the one the call fills.
+        if unsafe { GetProcessIoCounters(self.0.as_raw_handle() as _, &mut count) } == 0 { 0 } else { count.ReadTransferCount.saturating_add(count.WriteTransferCount) }
+    }
+
+    #[cfg(not(windows))]
+    fn bytes(&self) -> u64 {
+        let said = std::fs::read_to_string(format!("/proc/{}/io", self.0)).unwrap_or_default();
+        said.lines().filter_map(|line| line.strip_prefix("rchar: ").or(line.strip_prefix("wchar: "))?.parse::<u64>().ok()).sum()
+    }
+
+    #[cfg(windows)]
+    fn end(&self) {
+        use std::os::windows::io::AsRawHandle;
+        // SAFETY: the handle is our own.
+        unsafe { windows_sys::Win32::System::Threading::TerminateProcess(self.0.as_raw_handle() as _, 1) };
+    }
+
+    #[cfg(not(windows))]
+    fn end(&self) {
+        let _ = Command::new("kill").args(["-9", &self.0.to_string()]).status();
+    }
+}
+
+/// The command run to its end (`held`), what it wrote kept; of a run with TOLD its report is not.
+/// One that is stuck is ended: an error of the kind TimedOut.
 pub(crate) fn finished(command: &mut Command) -> std::io::Result<Output> {
-    started(command)?.wait_with_output()
+    finished_within(command, QUIET)
+}
+
+fn finished_within(command: &mut Command, quiet: u32) -> std::io::Result<Output> {
+    let told = command.get_args().any(|one| one == "-progress");
+    let mut child = started(command)?;
+    let mut watch = Watch::over(&child, quiet)?;
+    let (out, wrong) = (child.stdout.take(), child.stderr.take());
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let state = watch.state.clone();
+    std::thread::scope(|scope| {
+        let state = state.clone();
+        let said = &mut stderr;
+        scope.spawn(move || {
+            let mut part = [0u8; 4096];
+            let Some(mut wrong) = wrong else { return };
+            while let Ok(count @ 1..) = wrong.read(&mut part) {
+                said.extend_from_slice(&part[..count]);
+                state.piped.fetch_add(count as u64, Ordering::Relaxed);
+                state.moves.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        let Some(out) = out else { return };
+        let mut out = std::io::BufReader::with_capacity(1 << 16, out);
+        let mut line = Vec::new();
+        while told && matches!(out.read_until(b'\n', &mut line), Ok(1..)) {
+            watch.told(&line);
+            line.clear();
+        }
+        while let Ok(part @ [_, ..]) = out.fill_buf() {
+            let count = part.len();
+            stdout.extend_from_slice(part);
+            out.consume(count);
+            watch.moved(count);
+        }
+    });
+    let status = child.wait()?;
+    if watch.stalled() {
+        return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, STALLED));
+    }
+    Ok(Output { status, stdout, stderr })
 }
 
 /// The command started (`held`), what it says to be read by the caller.
@@ -204,8 +386,10 @@ pub fn write(ffmpeg: &Path, frames: impl IntoIterator<Item = Pixels>, size: (u32
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("ffmpeg could not start: {error}"))?;
+        .map_err(|error| not_run(&error))?;
     held(&child);
+    let watch = Watch::over(&child, QUIET).map_err(|error| not_run(&error))?;
+    watch.awaited(false);
     let mut count = 0;
     let mut wrong = None;
     {
@@ -215,13 +399,21 @@ pub fn write(ffmpeg: &Path, frames: impl IntoIterator<Item = Pixels>, size: (u32
                 wrong = Some(format!("Frame {} is {}x{} with {} channels, not {}x{} RGB.", count + 1, frame.width, frame.height, frame.channels, size.0, size.1));
                 break;
             }
-            if input.write_all(&frame.data).is_err() {
+            watch.awaited(true);
+            let taken = input.write_all(&frame.data);
+            watch.awaited(false);
+            if taken.is_err() {
                 break;
             }
             count += 1;
         }
     }
+    watch.awaited(true);
     let done = child.wait_with_output().map_err(|error| format!("ffmpeg did not finish: {error}"))?;
+    if watch.stalled() {
+        let _ = std::fs::remove_file(out);
+        return Err(STALLED.into());
+    }
     if let Some(sentence) = wrong {
         let _ = std::fs::remove_file(out);
         return Err(sentence);
@@ -245,6 +437,17 @@ pub struct Frames {
     child: Child,
     out: std::process::ChildStdout,
     size: (u32, u32),
+    watch: Watch,
+}
+
+thread_local! {
+    static CUT_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether frames read on this thread ended since the last asking because ffmpeg was stuck: the
+/// stream itself only ends, as at the film's end.
+pub fn cut_off() -> bool {
+    CUT_OFF.take()
 }
 
 impl Frames {
@@ -263,10 +466,12 @@ impl Frames {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|error| format!("ffmpeg could not start: {error}"))?;
+            .map_err(|error| not_run(&error))?;
         held(&child);
+        let watch = Watch::over(&child, QUIET).map_err(|error| not_run(&error))?;
+        watch.awaited(false);
         let out = child.stdout.take().ok_or("ffmpeg gave no frames.")?;
-        Ok(Frames { child, out, size })
+        Ok(Frames { child, out, size, watch })
     }
 }
 
@@ -274,7 +479,13 @@ impl Iterator for Frames {
     type Item = Pixels;
     fn next(&mut self) -> Option<Pixels> {
         let mut data = vec![0u8; (self.size.0 * self.size.1 * 3) as usize];
-        std::io::Read::read_exact(&mut self.out, &mut data).ok()?;
+        self.watch.awaited(true);
+        let whole = self.out.read_exact(&mut data);
+        self.watch.awaited(false);
+        if self.watch.stalled() {
+            CUT_OFF.set(true);
+        }
+        whole.ok()?;
         Some(Pixels::new(self.size.0, self.size.1, 3, data))
     }
 }
@@ -292,7 +503,7 @@ impl Drop for Frames {
 pub fn gif_arguments(film: &Path, out: &Path, side: u32, fps: u32, seconds: Option<u32>) -> Vec<String> {
     let scale = format!("scale='if(gte(iw,ih),min({side},iw),-2)':'if(gte(iw,ih),-2,min({side},ih))':flags=lanczos");
     let graph = format!("fps={fps},{scale},split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer");
-    let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y"].map(String::from).to_vec();
+    let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y"].into_iter().chain(TOLD).map(String::from).collect();
     if let Some(seconds) = seconds {
         args.extend(["-t".into(), seconds.to_string()]);
     }
@@ -306,9 +517,9 @@ pub fn gif(ffmpeg: &Path, film: &Path, out: &Path, side: u32, fps: u32, seconds:
     let done = finished(quiet(&mut Command::new(ffmpeg)).args(gif_arguments(film, out, side, fps, seconds)).stdin(Stdio::null()));
     match done {
         Ok(done) if done.status.success() && out.is_file() => Ok(()),
-        _ => {
+        done => {
             let _ = std::fs::remove_file(out);
-            Err("The GIF could not be made.".into())
+            Err(done.err().map_or("The GIF could not be made.".into(), |error| not_run(&error)))
         }
     }
 }
@@ -322,7 +533,7 @@ pub fn read(ffmpeg: &Path, film: &Path, size: (u32, u32)) -> Result<Vec<Vec<u8>>
         .arg(film)
         .args(["-vf", &format!("format=rgb24,crop={}:{}:0:0", size.0, size.1), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
         .stdin(Stdio::null()))
-        .map_err(|error| format!("ffmpeg could not start: {error}"))?;
+        .map_err(|error| not_run(&error))?;
     if !done.status.success() {
         return Err(String::from_utf8_lossy(&done.stderr).trim().to_string());
     }
@@ -358,6 +569,9 @@ mod tests {
         child.wait().unwrap();
     }
 
+    /// Silence with a beep of a 24th of a second in it, one channel.
+    pub const BEEP: &str = "aevalsrc='if(between(t,1,1.0416667),0.5*sin(2*PI*1000*(t-1)),0)':s=48000:d=2";
+
     /// A grey field with a red square that moves right by 4 pixels a frame.
     fn frames(w: u32, h: u32, count: usize) -> Vec<Pixels> {
         (0..count)
@@ -378,6 +592,26 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("nyxd-film-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         folder.join(name)
+    }
+
+    /// [VIDEO-208] Stuck is an ffmpeg that does nothing, however long; a slow one goes on past the time.
+    #[test]
+    fn video_208_a_stuck_ffmpeg_is_ended_and_a_slow_one_is_not() {
+        let run = |args: &[&str], most: u32| finished_within(quiet(&mut Command::new(ffmpeg())).args(args).stdin(Stdio::null()), most);
+        // The default way of AAC never ends on this sound: its reports come on, the numbers in them stand.
+        let stuck = ["-loglevel", "error", "-nostats", "-progress", "pipe:1", "-f", "lavfi", "-i", BEEP, "-c:a", "aac", "-b:a", "192k", "-f", "null", "-"];
+        let began = std::time::Instant::now();
+        let error = run(&stuck, 3).unwrap_err();
+        assert_eq!((error.kind(), not_run(&error).as_str()), (std::io::ErrorKind::TimedOut, STALLED));
+        assert!(began.elapsed().as_secs() < 30);
+        // Without reports: nothing comes, nothing is read.
+        assert!(run(&["-loglevel", "error", "-f", "lavfi", "-i", BEEP, "-c:a", "aac", "-b:a", "192k", "-f", "null", "-"], 3).is_err());
+        // Six seconds at the pace they play, two of them allowed without a move.
+        for slow in [&["-loglevel", "error", "-nostats", "-progress", "pipe:1", "-re", "-f", "lavfi", "-i", "color=s=16x16:d=6", "-f", "null", "-"][..], &["-loglevel", "error", "-re", "-f", "lavfi", "-i", "color=s=640x360:d=6", "-f", "rawvideo", "-"]] {
+            let done = run(slow, 2).unwrap();
+            assert!(done.status.success());
+            assert_eq!(done.stdout.is_empty(), slow.contains(&"-progress"));
+        }
     }
 
     #[test]
