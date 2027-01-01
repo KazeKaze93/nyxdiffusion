@@ -158,8 +158,11 @@ test('a picture in work starts a film, and Settings can hide the station', async
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Stations', exact: true }).click()
+  const kept = page.waitForResponse((one) => one.url().endsWith('/nyxdiffusion/setup') && one.request().method() === 'POST')
   await page.locator('li[data-part="video"]').getByRole('switch', { name: 'Show Video' }).click()
   await expect(page.locator('nav[aria-label="Stations"]').getByRole('button', { name: 'Video', exact: true })).toHaveCount(0)
+  // The page's own save first: one that came after this would hide the station from every test that follows.
+  await kept
   await request.post('/nyxdiffusion/setup', { data: { setup: null } })
 })
 

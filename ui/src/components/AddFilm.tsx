@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { Upload } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -7,16 +7,34 @@ import { stopSaving, useSaveFilms } from '@/lib/saveFilms'
 import { FILM_FILES, stopFilm, takeFilms, useTakeFilms } from '@/lib/takeFilms'
 import type { Picture } from '@/types'
 
+/** Fields whose window for files is open. Held here: the button moves to each new batch and its field with it, and what
+ * was chosen in the window still comes to the field it was opened from. */
+const asking = new Set<HTMLInputElement>()
+
 /** Videos of one's own from the disk, put among the videos; `onAdded` gets each as it comes. */
 export function AddFilm({ onAdded, variant = 'ghost', className }: { onAdded?: (film: Picture) => void; variant?: 'ghost' | 'outline'; className?: string }) {
   const file = useRef<HTMLInputElement>(null)
+  const added = useRef(onAdded)
+  useEffect(() => { added.current = onAdded })
+  useEffect(() => {
+    // Heard by the field itself: React hears nothing of one that is off the page. Hence no undoing of it either.
+    const field = file.current!
+    field.onchange = () => {
+      asking.delete(field)
+      takeFilms(Array.from(field.files ?? []), (film) => added.current?.(film))
+      field.value = ''
+    }
+    field.oncancel = () => asking.delete(field)
+  }, [])
+  const ask = () => {
+    if (!file.current) return
+    asking.add(file.current)
+    file.current.click()
+  }
   return (
     <>
-      <input ref={file} type="file" accept={FILM_FILES} multiple hidden aria-label={t('A video file')} onChange={(event) => {
-        takeFilms(Array.from(event.target.files ?? []), onAdded)
-        event.target.value = ''
-      }} />
-      <Button size="sm" variant={variant} className={className} onClick={() => file.current?.click()} title={t('From a phone, a camera or the screen, of any length. A file dropped on the page is added too.')}>
+      <input ref={file} type="file" accept={FILM_FILES} multiple hidden aria-label={t('A video file')} />
+      <Button size="sm" variant={variant} className={className} onClick={ask} title={t('From a phone, a camera or the screen, of any length. A file dropped on the page is added too.')}>
         <Upload aria-hidden />
         {t('Add a video…')}
       </Button>
