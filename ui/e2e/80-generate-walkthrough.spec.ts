@@ -94,6 +94,28 @@ test('[LIB-054] all metadata of a picture after Hires fix: the size of the first
   await copied(() => panel(page).getByRole('button', { name: 'Copy all metadata' }).click())
 })
 
+test('[GEN-256] a batch made without what is no longer here says so, and a prompt too long is refused', async ({ page, request }) => {
+  await open(page)
+  await goTo(page, 'Generate')
+  // Files taken away while the page is open: what it asks for was chosen before.
+  await page.route('**/nyxdiffusion/sheet', (route) => {
+    const body = route.request().postDataJSON() as { request: Record<string, unknown> }
+    return route.continue({ postData: { ...body, request: { ...body.request, sampler: 'Old sampler', vae: 'vae/soft_light.safetensors', switch: { model: 'sub/second_model.safetensors', at: 0.5 }, refs: [{ id: '0'.repeat(32), kind: 'pose', weight: 1 }] } } })
+  })
+  await prompt(page).fill('a quiet harbour')
+  await page.getByRole('button', { name: /^(Generate|Queue)/ }).last().click()
+  await expect(notice(page)).toContainText('The sampler Old sampler is not here: ')
+  await expect(notice(page)).toContainText('A reference picture was deleted before this was made: it was made without it.')
+  await expect(notice(page)).toContainText('Not here any more: soft_light.safetensors, second_model.safetensors. It was made without them.')
+  await settled(request)
+  await page.unroute('**/nyxdiffusion/sheet')
+  const before = (await sheets(request))[0].id
+  await prompt(page).fill(`a long harbour ${'x'.repeat(20000)}`)
+  await page.getByRole('button', { name: /^(Generate|Queue)/ }).last().click()
+  await expect(page.getByRole('alert').filter({ hasText: 'The prompt is too long: 20015 characters with its styles, 20000 at most.' })).toBeVisible()
+  expect((await sheets(request))[0].id).toBe(before)
+})
+
 test('[GEN-003] another prompt and another batch leave the picture made before as it was', async ({ page, request, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await makeSheet(request, 'an old lighthouse', 1)

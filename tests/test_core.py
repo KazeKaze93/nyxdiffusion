@@ -608,6 +608,49 @@ class SecondStepTest(Temp):
         self.assertEqual((job["state"], job["notes"]["lost"], job["notes"]["without"]), ("done", True, ["gone.safetensors", "other.safetensors"]))
         self.assertNotIn("without", get(job["pictures"][0])["params"])
 
+    def made(self, works, body, answer="answer_sheet"):
+        status, said = getattr(works, answer)(body)
+        self.assertEqual(status, 200, said)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = [one for one in works.answer_jobs()[1]["jobs"] if one["id"] == said["job"]["id"]][0]
+        self.assertEqual(job["state"], "done", job)
+        return job, works.library.get(job["pictures"][0])["params"]
+
+    def test_a_batch_says_what_it_goes_without(self):
+        """[GEN-256] A VAE, a second checkpoint, a reference, a style and a sampler that are not here any more: the batch,
+        the plot and the row of models are made without them, and say so; what was applied is what the picture tells."""
+        works = Works(FakeHost(), self.folder)
+        sampler, scheduler = works.host.samplers()[0], works.host.schedulers()[0]
+        asked = {"prompt": "a cat", "seed": 3, "width": 64, "height": 64, "sampler": "No such", "scheduler": "Nor this", "vae": "vae/gone.safetensors",
+                 "switch": {"model": "sub/other.safetensors", "at": 0.5}, "refs": [{"id": "0" * 32, "kind": "pose", "weight": 1}],
+                 "cards": [{"source": "no-pack.csv", "name": "Old_Style"}]}
+        told = {"lost": True, "without": ["gone.safetensors", "other.safetensors", "Old_Style"]}
+        used = works.clean(asked)
+        instead = [["sampler", "No such", used["sampler"]], ["scheduler", "Nor this", used["scheduler"]]]
+        job, params = self.made(works, {"request": asked})
+        self.assertEqual(job["notes"], dict(told, instead=instead))
+        self.assertEqual(params["sampler"], used["sampler"])
+        self.assertFalse({"lost", "without", "instead"} & set(params))
+        job, _ = self.made(works, {"request": asked, "x": {"kind": "sampler", "values": [sampler]}}, "answer_matrix")
+        self.assertEqual(job["notes"], dict(told, instead=instead[1:]))
+        models = works.host.models()
+        job, _ = self.made(works, {"request": asked, "of": [{"label": str(at), "model": (models * 2)[at]} for at in range(2)]}, "answer_beside")
+        self.assertEqual(job["notes"], dict(told, instead=instead))
+        # With everything here, and with nothing chosen, there is nothing to say.
+        for plain in ({"sampler": sampler, "scheduler": scheduler, "vae": "", "refs": [], "cards": []}, {"sampler": "", "vae": None, "switch": None}):
+            job, _ = self.made(works, {"request": dict({"prompt": "a cat", "seed": 3, "width": 64, "height": 64}, **plain)})
+            self.assertEqual(job.get("notes") or {}, {})
+
+    def test_a_prompt_too_long_is_refused_and_not_cut(self):
+        """[GEN-256]"""
+        works = Works(FakeHost(), self.folder)
+        for key, name in (("prompt", "The prompt"), ("negative", "The negative prompt")):
+            request = {"prompt": "a cat", "width": 64, "height": 64, key: "x" * 20001}
+            for answer, more in (("answer_sheet", {}), ("answer_matrix", {"x": {"kind": "seed", "values": [1]}})):
+                status, said = getattr(works, answer)(dict(more, request=request))
+                self.assertEqual((status, said["error"]), (400, name + " is too long: 20001 characters with its styles, 20000 at most."), answer)
+        self.assertEqual(works._request_of({"prompt": "x" * 20000})[1], "")
+
     def test_more_like_this_is_refused_for_what_cannot_be_varied(self):
         works = Works(FakeHost(), self.folder)
         self.assertEqual(works.answer_sheet({"like": {"id": "nope"}})[0], 404)

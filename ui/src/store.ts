@@ -1177,6 +1177,7 @@ export const useStore = create<State>((write, get, store) => {
             job.kind !== 'merge_save' && unscaledSaid(job.notes),
             job.notes?.unread?.map(fromServer).join(' '),
             job.notes?.lost && t('A reference picture was deleted before this was made: it was made without it.'),
+            ...(job.notes?.instead ?? []).map(([which, asked, used]) => (which === 'sampler' ? t('The sampler {0} is not here: {1} was used.', asked, used) : t('The schedule type {0} is not here: {1} was used.', asked, used))),
             job.notes?.without?.length && t('Not here any more: {0}. It was made without {1|it|them}.', job.notes.without.join(', '), job.notes.without.length),
           ].filter(Boolean)
           if (otherwise.length && was && was.state !== job.state && job.state === 'done') {

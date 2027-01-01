@@ -926,6 +926,8 @@
  "That is not a picture.",
  "That is not a setting of the page.",
  "That is not the name of a model on Hugging Face (owner/name).",
+ "The prompt is too long: {0} characters with its styles, {1} at most.",
+ "The negative prompt is too long: {0} characters with its styles, {1} at most.",
  "That is too long for a hidden QR code: use under 1000 characters, ideally a link.",
  "That is {0} pictures; an X/Y/Z plot has {1} at most.",
  "That library was kept by a newer NyxDiffusion, and this version cannot read it. Nothing in it was changed.",

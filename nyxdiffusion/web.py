@@ -233,6 +233,17 @@ def regions_as_written(given):
     return made
 
 
+def too_long(words):
+    # type: (Any) -> str
+    """Why words (a form, or what was put together of it) cannot be used: they are never cut short unsaid."""
+    for key, said in (("prompt", "The prompt is too long: %d characters with its styles, %d at most."),
+                      ("negative", "The negative prompt is too long: %d characters with its styles, %d at most.")):
+        text = words.get(key) if isinstance(words, dict) else None
+        if isinstance(text, str) and len(text) > MAX_TEXT:
+            return said % (len(text), MAX_TEXT)
+    return ""
+
+
 def switch_conflict(request):
     # type: (Dict[str, Any]) -> Optional[str]
     """Why a request cannot go on with a second checkpoint part-way, or None. What NyxDiffusion
@@ -1776,7 +1787,7 @@ class Works(object):
     def _make_sheet(self, job, request, on_image):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None
         """The pictures of a sheet, a sheet like a picture or a sheet with axes."""
-        told = dict((key, request[key]) for key in ("gone", "alike", "other", "lost", "without") if request.get(key))
+        told = dict((key, request[key]) for key in ("gone", "alike", "other", "lost", "without", "instead") if request.get(key))
         if told:
             job.notes.update(told)
             request = dict((key, value) for key, value in request.items() if key not in told)
@@ -2575,6 +2586,7 @@ class Works(object):
             request, why = self._request_of(body.get("request"))
             if why:
                 return 400, {"error": why}
+            request.update(self._goes_without(body["request"], request))
         why = lora_steps_problem(request) or self.blocks_problem(request.get("prompt", "")) or switch_conflict(request)
         if why:
             return 400, {"error": why}
@@ -2594,17 +2606,25 @@ class Works(object):
 
     def _goes_without(self, params, request):
         # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
-        """What a picture was made with and the request like it goes without, for the job's notes: "lost",
-        a reference or a ControlNet picture deleted since; "without", its VAE and its second checkpoint by name."""
+        """What was asked for, or a picture was made with, and the request goes without, for the job's notes: "lost",
+        a reference or a ControlNet picture deleted since; "without", its VAE, its second checkpoint and its
+        styles by name; "instead", a sampler and a schedule type that are not here, each with the one taken for it."""
         told = {}  # type: Dict[str, Any]
         cards = [pick.get(name) for key, name in (("refs", "id"), ("controls", "ref")) for pick in params.get(key) or [] if isinstance(pick, dict)]
         if any(card and self.references.path(card) is None for card in cards):
             told["lost"] = True
         gone = [str(params["vae"])] if params.get("vae") and not request.get("vae") else []
         gone += [str(params[key]["model"]) for key in ("mix", "switch")
-                 if isinstance(params.get(key), dict) and params[key].get("model") and not request.get(key)]
+                 if isinstance(params.get(key), dict) and params[key].get("model") and params[key]["model"] not in self.host.models()]
+        gone = [recipes.model_file(name) for name in gone]
+        gone += [str(pick["name"]) for pick in params.get("cards") or [] if isinstance(pick, dict) and pick.get("name")
+                 and self.cards.get(str(pick.get("source") or ""), str(pick["name"])) is None]
         if gone:
-            told["without"] = [recipes.model_file(name) for name in gone]
+            told["without"] = gone
+        instead = [[key, params[key], str(request.get(key) or "")] for key in ("sampler", "scheduler")
+                   if isinstance(params.get(key), str) and params[key] and params[key] != request.get(key)]
+        if instead:
+            told["instead"] = instead
         return told
 
     def _request_of(self, given, remember=True):
@@ -2618,6 +2638,9 @@ class Works(object):
             return {}, why
         request = self.clean(given)
         composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
+        why = too_long(given) or too_long(composed)
+        if why:
+            return {}, why
         if not composed["prompt"].strip():
             return {}, "Write a prompt or choose styles."
         # What is remembered for the form is the text as written and the cards beside it;
@@ -2626,7 +2649,7 @@ class Works(object):
         if remember and "merge" not in request:  # a trial of the Merge station never becomes the form
             self._remember(request=request)
         request["own"] = {"prompt": request["prompt"], "negative": request["negative"]}
-        request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
+        request["prompt"], request["negative"] = composed["prompt"], composed["negative"]
         self._composed_regions(request)
         if request["seed"] < 0:
             request["seed"] = random.randrange(0, 2 ** 31)
@@ -2657,7 +2680,7 @@ class Works(object):
             seed = cell["seed"]
             cell.pop("count")
             cells.append(dict(cell, sheet=sheet, compare={"at": at, "labels": labels}))
-        return 200, {"job": self.queue.submit("matrix", {"sheet": sheet, "cells": cells}, len(cells)), "sheet": sheet, "seed": seed}
+        return 200, {"job": self.queue.submit("matrix", dict(self._goes_without(given, cells[0]), sheet=sheet, cells=cells), len(cells)), "sheet": sheet, "seed": seed}
 
     def blocks_problem(self, prompt):
         # type: (str) -> str
@@ -2676,7 +2699,7 @@ class Works(object):
         why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
         if why:
             return 400, {"error": why}
-        why = self.model_problem(body.get("request"))
+        why = self.model_problem(body.get("request")) or too_long(body.get("request"))
         if why:
             return 400, {"error": why}
         request = self.clean(body.get("request"))
@@ -2750,7 +2773,10 @@ class Works(object):
             why = lora_steps_problem(cell) or self.blocks_problem(cell.get("prompt", "")) or switch_conflict(cell) or sampling.conflict(cell)
             if why:
                 return 400, {"error": why}
-        return 200, {"job": self.queue.submit("matrix", {"sheet": request["sheet"], "cells": cells}, len(cells)),
+        told = self._goes_without(given_request, request)
+        # What an axis gives is not asked of the form.
+        told["instead"] = [one for one in told.get("instead", []) if one[0] not in [axis["kind"] for axis in used]]
+        return 200, {"job": self.queue.submit("matrix", dict(told, sheet=request["sheet"], cells=cells), len(cells)),
                      "sheet": request["sheet"], "seed": request["seed"]}
 
     # ------------------------------------------------------------ reference cards
