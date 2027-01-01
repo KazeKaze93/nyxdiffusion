@@ -10,7 +10,8 @@
 //! The licence of each is named, with a link to its text (`license_url`) where it is no common one;
 //! a file whose page asks for an account is fetched with the user's own token. A file counts as here by its
 //! name, or, a large one, by its size under another name; so does a file of a size in `also`,
-//! another precision or another published build of the same model. A speech engine with code of its
+//! another precision or another published build of the same model. A model whose size others have too
+//! bears `middle`, by which one under another name is told. A speech engine with code of its
 //! own also has the Python packages it lacks here (nyxdiffusion/speech_apart.py): wheels of PyPI and
 //! the library of audio.cpp from its releases on GitHub, by their `url`, one built for a system with
 //! that system as `os`. NYXD_KITS names another list (tests).
@@ -53,6 +54,8 @@ const FROM_MODELSCOPE: &str = "modelscope";
 const WANTED: &str = "kits-wanted.json";
 /// A file at least this large is known by its size under any name.
 const TELLING: u64 = 1_000_000;
+/// How much of a file `middle` is the sha256 of.
+const MIDDLE: usize = 65_536;
 /// Where the files of releases on GitHub are.
 const RELEASES: &str = "https://github.com/";
 /// How deep under its folder a file is looked for, and how many files at most.
@@ -79,6 +82,10 @@ pub struct KitFile {
     /// The sizes of other files that do as well: the same model in another precision.
     #[serde(default)]
     also: Vec<u64>,
+    /// The sha256 of MIDDLE bytes from its half on, for a model whose size is that of others too (all
+    /// that is trained from one model): a file of the size under another name is it only with these.
+    #[serde(default)]
+    middle: String,
     /// Its name on disk, where it is not the repository's.
     #[serde(default)]
     name: Option<String>,
@@ -172,7 +179,7 @@ impl KitFile {
             return None;
         }
         let sizes: Vec<u64> = std::iter::once(self.size).chain(self.also.iter().copied()).collect();
-        folders.iter().find_map(|folder| same_size(folder, &sizes))
+        folders.iter().find_map(|folder| same_size(folder, &sizes, &|path| self.middle.is_empty() || middle_of(path).is_some_and(|one| one == self.middle)))
     }
 
     /// Whether a file found for it lies in a folder of another program: one added in Settings, or any
@@ -238,8 +245,19 @@ impl KitFile {
     }
 }
 
-/// A file of just one of these sizes under a folder: the same model, kept under another name.
-fn same_size(folder: &Path, sizes: &[u64]) -> Option<PathBuf> {
+/// The sha256 of MIDDLE bytes from the half of a file on.
+fn middle_of(path: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let half = file.metadata().ok()?.len() / 2;
+    file.seek(SeekFrom::Start(half)).ok()?;
+    let mut part = Vec::with_capacity(MIDDLE);
+    file.take(MIDDLE as u64).read_to_end(&mut part).ok()?;
+    Some(format!("{:x}", sha2::Sha256::digest(&part)))
+}
+
+/// A file of just one of these sizes under a folder that `is_it`: the same model, kept under another name.
+fn same_size(folder: &Path, sizes: &[u64], is_it: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
     let mut left = vec![(folder.to_path_buf(), 0)];
     let mut seen = 0;
     while let Some((here, depth)) = left.pop() {
@@ -255,7 +273,7 @@ fn same_size(folder: &Path, sizes: &[u64]) -> Option<PathBuf> {
                 if depth < DEPTH {
                     left.push((path, depth + 1));
                 }
-            } else if sizes.contains(&about.len()) && path.extension().is_none_or(|ending| ending != "part") && !passed(&path) {
+            } else if sizes.contains(&about.len()) && path.extension().is_none_or(|ending| ending != "part") && !passed(&path) && is_it(&path) {
                 return Some(path);
             }
         }
@@ -838,7 +856,7 @@ mod tests {
         let (first, second) = (root.join("a"), root.join("b"));
         std::fs::create_dir_all(second.join("mine").join("deep")).unwrap();
         let facts = json!({"kitFolders": {"colorization": [first.to_string_lossy(), second.to_string_lossy(), ""]}});
-        let file = |size: u64, folder: &str| KitFile { repo: "a/b".into(), rev: "0".repeat(40), url: String::new(), os: String::new(), path: "x/model.pth".into(), folder: folder.into(),
+        let file = |size: u64, folder: &str| KitFile { repo: "a/b".into(), rev: "0".repeat(40), url: String::new(), middle: String::new(), os: String::new(), path: "x/model.pth".into(), folder: folder.into(),
                                                        size, sha256: String::new(), also: Vec::new(), name: None };
         let large = file(TELLING, "colorization");
         assert_eq!(large.found(&facts), None, "the first folder is not even there");

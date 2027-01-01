@@ -56,6 +56,19 @@ class FirstValuesTest(unittest.TestCase):
         for none_known in ("odd.safetensors", "gone.safetensors", ""):
             self.assertEqual(self.start(none_known), usual)
 
+    def test_model_259_what_an_author_advises_is_filled_in(self):
+        """[MODEL-259] RealVisXL came with the usual sampler and steps, and its author's advice stood in words only."""
+        by_name = {"RealVisXL_V5.0_fp16.safetensors": "sub\\RealVisXL_V5.0_fp16.safetensors", "RealVisXL_V5.0_Lightning_fp16.safetensors": "RealVisXL_V5.0_Lightning_fp16.safetensors"}
+        self.works._checkpoints_by_name = lambda: dict((name, ({"base": "SDXL", "file": file}, {})) for name, file in by_name.items())
+        usual = self.start("RealVisXL_V5.0_Lightning_fp16.safetensors")
+        # A host's own names of them; one it does not have is left at the usual.
+        for samplers, schedulers, told in ((["Euler a", "DPM++ SDE"], ["Automatic", "Karras"], {"steps": 30, "sampler": "DPM++ SDE", "scheduler": "Karras"}),
+                                           (["euler", "dpmpp_sde"], ["normal", "karras"], {"steps": 30, "sampler": "dpmpp_sde", "scheduler": "karras"}),
+                                           (["Euler a"], ["Automatic"], {"steps": 30})):
+            self.host.samplers, self.host.schedulers = (lambda found=samplers: found), (lambda found=schedulers: found)
+            self.assertEqual(self.works.usual_sizes(), {"RealVisXL_V5.0_fp16.safetensors": told})
+        self.assertEqual((usual[2], self.start("RealVisXL_V5.0_fp16.safetensors")[:4]), (25, (896, 1152, 30, 5.0)))
+
     def test_the_last_sheets_values_win_and_a_kept_finish_alone_is_no_sheet(self):
         self.works._remember(finish={"scale": 2.0, "own": ["scale"]})
         self.assertEqual(self.start("klein.safetensors")[2], 4)

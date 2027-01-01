@@ -129,6 +129,28 @@ class KitsTest(CivitaiRig):
         # And a file two kits share is here for the other one too.
         self.assertEqual([file["here"] for file in self.kit("face")["files"]], [True, False])
 
+    def test_kits_020_another_model_of_the_same_size_is_not_taken_for_it(self):
+        """[KITS-020] Models trained from one model have one size: one of them under its own name passed for the set."""
+        half = len(LARGE) // 2
+        kits = json.loads(json.dumps(KITS))
+        kits[0]["files"][0]["middle"] = hashlib.sha256(LARGE[half:half + 65536]).hexdigest()
+        with open(os.environ["NYXD_KITS"], "w", encoding="utf-8") as handle:
+            json.dump(kits, handle)
+        CivitaiRig.tearDown(self)
+        CivitaiRig.setUp(self)
+        self.models = os.path.join(self.root, "models")
+        self.colours = os.path.join(self.models, "colorization")
+        self.works.host.kit_folders = lambda: {"colorization": [self.colours]}
+        os.makedirs(self.colours)
+        other = os.path.join(self.colours, "another.pth")
+        with open(other, "wb") as handle:
+            handle.write(LARGE[:half] + b"x" * (len(LARGE) - half))
+        self.assertFalse(self.kit("colour")["files"][0]["here"])
+        with open(os.path.join(self.colours, "renamed.pth"), "wb") as handle:
+            handle.write(LARGE)
+        file = self.kit("colour")["files"][0]
+        self.assertEqual((file["here"], os.path.basename(file["path"])), (True, "renamed.pth"))
+
     def test_a_shared_file_on_its_way_is_not_asked_for_twice(self):
         import threading
         go = threading.Event()
@@ -532,6 +554,86 @@ class FoldersTest(unittest.TestCase):
             self.assertEqual(segment.find([os.path.join(root, "sams")]), [os.path.join(root, "sams", "sam2.1-hiera-small")])
             self.assertEqual(tagger.find([os.path.join(root, "taggers")]), os.path.join(root, "taggers", "wd-swinv2-tagger-v3"))
             self.assertEqual(fill.find_lama([os.path.join(root, "inpaint")]), os.path.join(root, "inpaint", "big-lama.pt"))
+
+
+class StartersTest(CivitaiRig):
+    """The program's own sets to start with, each fetched from a stand-in Hub with small files in place of the large."""
+    SETS = {"anima": ("anima-turbo-v1.2b.safetensors", ""), "noobai": ("NoobAI-XL-v1.1.safetensors", "NoobAI"),
+            "illustrious": ("Illustrious-XL-v2.0.safetensors", "Illustrious"), "pony": ("ponyDiffusionV6XL.safetensors", "Pony"),
+            "realvis": ("RealVisXL_V5.0_fp16.safetensors", ""), "anime": ("animagine-xl-4.0-opt.safetensors", "Animagine")}
+
+    def setUp(self):
+        self.old = {name: os.environ.pop(name, None) for name in ("NYXD_HF", "NYXD_KITS", "HF_TOKEN")}
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(here, "app", "server", "src", "kits.json"), encoding="utf-8") as handle:
+            self.kits = [kit for kit in json.load(handle) if kit["id"] in self.SETS or kit["id"] == "krea"]
+        self.real = json.loads(json.dumps(self.kits))
+        self.lists = tempfile.mkdtemp(prefix="nyxdiffusion-starters-")
+        self.content = {}
+        for kit in self.kits:
+            for file in kit["files"]:
+                made = (file["sha256"] * 400).encode()
+                file.update(size=len(made), sha256=hashlib.sha256(made).hexdigest())
+                file.pop("middle", None)
+                file.pop("also", None)
+                self.content["/%s/resolve/%s/%s" % (file["repo"], file["rev"], file["path"])] = made
+        os.environ["NYXD_HF"] = "http://127.0.0.1:%d" % self.stand.server_address[1]
+        os.environ["NYXD_KITS"] = os.path.join(self.lists, "kits.json")
+        with open(os.environ["NYXD_KITS"], "w", encoding="utf-8") as handle:
+            json.dump(self.kits, handle)
+        CivitaiRig.setUp(self)
+        for path, made in self.content.items():
+            Stand.script[("GET", path)] = (200, {}, made)
+        self.works.host.models_folder = os.path.join(self.root, "models")
+        self.works.host.model_folders = lambda: {"checkpoints": [os.path.join(self.root, "models", "checkpoints")]}
+
+    def tearDown(self):
+        CivitaiRig.tearDown(self)
+        for name, value in self.old.items():
+            os.environ.pop(name, None)
+            if value is not None:
+                os.environ[name] = value
+        import shutil
+        shutil.rmtree(self.lists, ignore_errors=True)
+
+    def install(self, name):
+        status, answer = self.ask("POST", "/kits/install", {"id": name})
+        self.assertEqual(status, 200, answer)
+        end = time.time() + 30
+        while any(job["state"] in ("waiting", "running") for job in self.ask("GET", "/civitai/downloads")[1]["jobs"]):
+            self.assertLess(time.time(), end, "the downloads did not end")
+            time.sleep(0.02)
+        kit = next(kit for kit in self.ask("GET", "/kits")[1]["kits"] if kit["id"] == name)
+        self.assertTrue(kit["ready"], name)
+        return [job["file"] for job in answer["jobs"]], kit
+
+    def test_kits_021_each_model_to_start_with_is_fetched_and_recognised(self):
+        """[KITS-021] The popular models among the first ones: each comes by one press under a name that tells its family."""
+        from nyxdiffusion import comfy, model_index
+        for name, (model, line) in self.SETS.items():
+            with self.subTest(name):
+                files, _kit = self.install(name)
+                self.assertIn(model, files)
+                self.assertEqual(model_index.line_of({}, model), line)
+        # The set of Anima is a turbo one: few steps and no guidance are filled in, and no others.
+        made = comfy.made_for(self.SETS["anima"][0], "anima")
+        self.assertEqual((made["steps"], made["cfg"], made["sampler"], made["width"]), (10, 1.0, "euler", 1024))
+        self.assertEqual(comfy.made_for("anima-aesthetic-v1.1.safetensors", "anima")["steps"], 30)
+
+    def test_what_anima_and_krea_share_comes_once(self):
+        self.install("krea")
+        files, _kit = self.install("anima")
+        self.assertEqual(sorted(files), ["anima-turbo-v1.2b.safetensors", "qwen_3_06b_base.safetensors"])
+
+    def test_each_is_pinned_and_says_its_licence(self):
+        for kit in self.real:
+            self.assertTrue(kit["license"] and (kit["id"] in ("anime", "krea") or kit["license_url"].startswith("https://")), kit["id"])
+            for file in kit["files"]:
+                self.assertRegex(file["rev"], "^[0-9a-f]{40}$")
+                self.assertRegex(file["sha256"], "^[0-9a-f]{64}$")
+        # The sizes of these are shared by others of their line: each is told from them by a piece of itself.
+        for name in ("anima", "noobai", "illustrious", "pony", "realvis"):
+            self.assertEqual(len([file for kit in self.real if kit["id"] == name for file in kit["files"] if len(file.get("middle", "")) == 64]), 1, name)
 
 
 if __name__ == "__main__":

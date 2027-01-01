@@ -156,6 +156,9 @@ interface State {
   /** The sets ticked to be fetched together: one choice for Generate and the Catalog. */
   kitsPicked: KitId[]
   pickKits: (ids: KitId[]) => void
+  /** The model chosen in a card of those to start with, by the card; kept with the page. */
+  kitsChosen: Record<string, string>
+  chooseKit: (card: string, id: KitId) => void
   /** Bytes of the video card's memory, said with the sets; 0: not known. */
   cardMemory: number
   /** Bytes of the computer's own memory; 0: not known. */
@@ -625,6 +628,16 @@ export const resetHidden = () => {
     useStore.setState({ notice: '', noticeUndo: null })
   }
   useStore.setState({ error: '', notice, noticeUndo: { notice, run } })
+}
+
+const KITS_CHOSEN_KEY = 'nyxdiffusion.starters'
+const readKitsChosen = (): Record<string, string> => {
+  try {
+    const kept: unknown = JSON.parse(window.localStorage.getItem(KITS_CHOSEN_KEY) ?? '{}')
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
 }
 
 const TILE_KEY = 'nyxdiffusion.tiles'
@@ -1402,6 +1415,16 @@ ${one.name}`, one])) } }))
     kitsWanted: [],
     kitsPicked: [],
     pickKits: (kitsPicked) => set({ kitsPicked }),
+    kitsChosen: readKitsChosen(),
+    chooseKit: (card, id) => {
+      const kitsChosen = { ...get().kitsChosen, [card]: id }
+      set({ kitsChosen })
+      try {
+        window.localStorage.setItem(KITS_CHOSEN_KEY, JSON.stringify(kitsChosen))
+      } catch {
+        // Without storage the cards show the recommended models next time.
+      }
+    },
     cardMemory: 0,
     systemMemory: 0,
     readKits: async () => {
@@ -3035,11 +3058,17 @@ ${one.name}`, one])) } }))
         values = { steps, cfg, sampler, scheduler, width, height }
         source = t('The usual settings')
       }
-      // A checkpoint made for smaller pictures takes its size, and gives SDXL's back.
-      const small = options.usualSizes?.[next]
-      if (!family && (small || options.usualSizes?.[was])) {
-        const { width, height } = small ?? options.defaults
-        if (width !== options.usualSizes?.[was]?.width || height !== options.usualSizes?.[was]?.height) values = { ...values, width, height }
+      // A checkpoint made for smaller pictures takes its size, and gives SDXL's back; so with the steps
+      // and the sampler an author advises. What both have in common stays as it is in the form.
+      if (!family && (options.usualSizes?.[next] || options.usualSizes?.[was])) {
+        const now = { ...options.defaults, ...options.usualSizes?.[next] }
+        const then = { ...options.defaults, ...options.usualSizes?.[was] }
+        const { steps, cfg, sampler, scheduler, width, height } = now
+        if (width !== then.width || height !== then.height) values = { ...values, width, height }
+        if (steps !== then.steps) values = { ...values, steps }
+        if (cfg !== then.cfg) values = { ...values, cfg }
+        if (sampler !== then.sampler) values = { ...values, sampler }
+        if (scheduler !== then.scheduler) values = { ...values, scheduler }
         source ||= t('The usual settings')
       }
       const own = options.checkpointDefaults?.[next]

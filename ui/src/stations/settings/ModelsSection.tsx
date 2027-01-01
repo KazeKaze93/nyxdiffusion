@@ -6,7 +6,7 @@ import { fileSize } from '@/lib/fileSize'
 import { holding } from '@/lib/found'
 import { SearchField } from '@/components/ui/search'
 import { t } from '@/lib/i18n'
-import { KIT_WORDS, SPEECH_KITS, MESH_KITS, STARTERS, VIDEO_KITS, kitState } from '@/lib/kits'
+import { KIT_WORDS, SPEECH_KITS, MESH_KITS, STARTER_KITS, VIDEO_KITS, kitState } from '@/lib/kits'
 import { cn } from '@/lib/utils'
 import { QUIET_LINK } from '@/stations/civitai/CivitaiStation'
 import { useStore } from '@/store'
@@ -19,7 +19,7 @@ const GROUPS: { title: string; note?: string; ids: KitId[] }[] = [
   { title: t('Animation'), ids: ['face'] },
   { title: t('Video'), note: t('The sets of Wan and SCAIL-2 share a text encoder and a VAE, and so do the two of HunyuanVideo: they are downloaded once.'), ids: [...VIDEO_KITS, 'video-ltx23', 'video-hunyuan', 'video-hunyuan-picture', 'video-scail', 'video-control', 'video-larger', 'video-larger-4'] },
   { title: t('3D'), ids: [...MESH_KITS] },
-  { title: t('Generation'), ids: ['flux1', 'flux1-schnell', 'flux3-klein', 'qwen-image', 'chroma', 'ernie', 'ideogram', 'ideogram46', 'krea-raw', 'moss', 'h3-image', 'transparent', 'krea-look', 'krea-pose'] },
+  { title: t('Generation'), ids: ['anima', 'noobai', 'illustrious', 'pony', 'realvis', 'flux1', 'flux1-schnell', 'flux3-klein', 'qwen-image', 'chroma', 'ernie', 'ideogram', 'ideogram46', 'krea-raw', 'moss', 'h3-image', 'transparent', 'krea-look', 'krea-pose'] },
   { title: t('ControlNet'), note: t('Each goes with the models it is named after.'), ids: ['control', 'control-flux1', 'control-zimage', 'control-qwen', 'control-qwen21', 'control-anima', 'control-moss'] },
   { title: t('Audio'), ids: [...SPEECH_KITS, 'speech-words', 'sound-stable', 'sound-effects', 'song-minimax', 'song-yue'] },
 ]
@@ -28,7 +28,7 @@ const WIDTH: Record<number, [string, string]> = { 1: ['xl:col-span-1', 'xl:grid-
 type Which = 'all' | 'installed' | 'available' | 'coming'
 
 /** Those to make pictures with stand in the Catalog, Where to start, not among the tools' own. */
-const ELSEWHERE: KitId[] = STARTERS.filter((id) => !GROUPS.some((group) => group.ids.includes(id)))
+const ELSEWHERE: KitId[] = STARTER_KITS.filter((id) => !GROUPS.some((group) => group.ids.includes(id)))
 
 /** Settings, Optional models: every set a tool can use, what is here and what is not. */
 export function ModelsSection() {
