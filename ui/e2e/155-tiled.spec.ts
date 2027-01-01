@@ -126,6 +126,7 @@ test('[UI-140] edges that do not meet are seen; 1 : 1 goes where four tiles meet
 })
 
 test('[UI-141] the newest version and the draft are laid out beside each other at one spot, and under the line of Split', async ({ page, request }) => {
+  await clearTray(request) // what other files left there
   await makeSheet(request, 'a tile of waves', 1)
   const { id } = (await sheets(request))[0].pictures[0]
   expect((await request.post('/nyxdiffusion/mark', { data: { id, picked: true } })).ok()).toBe(true)
