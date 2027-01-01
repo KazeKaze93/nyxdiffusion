@@ -4,7 +4,7 @@
 //! lower half of a slice, so a face or a bubble is not split; with none it goes at the full height,
 //! and the slices still join without a seam.
 
-use std::io::Write;
+use std::io::{Seek, Write};
 
 use serde_json::Value;
 
@@ -81,20 +81,18 @@ fn cut(rows: &[u8], width: usize, height: usize) -> (usize, bool) {
     (if last == height { height } else { (first + last).div_ceil(2) }, true)
 }
 
-/// What was made: the slices' files in a zip, how many there are, and how many of the cuts went
-/// through a drawing.
+/// What was made: how many slices there are, and how many of the cuts went through a drawing.
 #[derive(Debug, PartialEq)]
 pub struct Made {
-    pub zip: Vec<u8>,
     pub count: usize,
     pub through: usize,
 }
 
-/// The pages, each opened when its turn comes, as slices in a zip.
-pub fn made(pages: impl Iterator<Item = Result<Pixels, &'static str>>, asked: &Slices) -> Result<Made, &'static str> {
+/// The pages, each opened when its turn comes, as slices in a zip written into `out` as they are cut.
+pub fn made(pages: impl Iterator<Item = Result<Pixels, &'static str>>, asked: &Slices, out: impl Write + Seek) -> Result<Made, &'static str> {
     let (width, height) = (asked.width as usize, asked.height as usize);
     let line = width * 3;
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let mut writer = zip::ZipWriter::new(out);
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     let (mut count, mut through) = (0, 0);
     let mut write = |rows: Vec<u8>| {
@@ -124,13 +122,26 @@ pub fn made(pages: impl Iterator<Item = Result<Pixels, &'static str>>, asked: &S
     if !rows.is_empty() {
         write(rows)?;
     }
-    let zip = writer.finish().map_err(|_| NOT_WRITTEN)?.into_inner();
-    Ok(Made { zip, count, through })
+    writer.finish().and_then(|mut out| Ok(out.flush()?)).map_err(|_| NOT_WRITTEN)?;
+    Ok(Made { count, through })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What was made, with the zip it was written into.
+    #[derive(Debug, PartialEq)]
+    struct Made {
+        zip: Vec<u8>,
+        count: usize,
+        through: usize,
+    }
+
+    fn made(pages: impl Iterator<Item = Result<Pixels, &'static str>>, asked: &Slices) -> Result<Made, &'static str> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        super::made(pages, asked, &mut out).map(|done| Made { zip: out.into_inner(), count: done.count, through: done.through })
+    }
 
     fn asked(height: u32) -> Slices {
         Slices { width: 320, height, space: 0, colour: [255; 3], png: true }
@@ -197,7 +208,7 @@ mod tests {
         let made = made([Ok(page(&[(1000, true)]))].into_iter(), &asked(400)).unwrap();
         assert_eq!((heights(&made), made.through), (vec![400, 400, 200], 2));
         // A gutter in the upper half would leave a slice too short: not taken.
-        let short = super::made([Ok(page(&[(150, true), (20, false), (400, true)]))].into_iter(), &asked(400)).unwrap();
+        let short = self::made([Ok(page(&[(150, true), (20, false), (400, true)]))].into_iter(), &asked(400)).unwrap();
         assert_eq!((heights(&short), short.through), (vec![400, 170], 1));
     }
 
@@ -229,6 +240,6 @@ mod tests {
         wanted.png = false;
         let made = made([Ok(page(&[(300, true)]))].into_iter(), &wanted).unwrap();
         assert_eq!(slices(&made)[0].0, "slice_001.jpg");
-        assert_eq!(super::made([Ok(page(&[(300, true)])), Err("gone")].into_iter(), &wanted), Err("gone"));
+        assert_eq!(self::made([Ok(page(&[(300, true)])), Err("gone")].into_iter(), &wanted), Err("gone"));
     }
 }
