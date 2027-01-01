@@ -26,7 +26,7 @@ for (const [layout, hidden] of [['standard', []], ['minimal', ['ControlNet', 'Re
     await open(page)
     for (const [words, name] of [
       ['ControlNet', 'ControlNet'], ['Regional Prompter', 'Regional Prompter'], ['character sheet', 'Change'], ['watermark', 'Export'], ['cutout', 'Remove the background'],
-      ['same character', 'Reference images'], ['IP-Adapter', 'Reference images'], ['IPAdapter', 'Reference images'], ['speech', 'Audio'], ['ADetailer', 'ADetailer: face and hands'],
+      ['same character', 'Reference images'], ['IP-Adapter', 'Reference images'], ['IPAdapter', 'Reference images'], ['speech', 'Audio'], ['ADetailer', 'ADetailer in Hires fix'],
       ['remove background', 'Remove the background'], ['PNG Info', 'Read a picture file'],
     ]) {
       await find(page, words)

@@ -168,7 +168,8 @@ test('[RECIPE-045] a part of a recipe says what else it brings; what the recipe 
   const save = async (name: string, more: object) =>
     expect((await request.post('/nyxdiffusion/recipes/save', { data: { name, note: '', request: { ...settings, seed: 5, prompt: `a ${name} mill`, cards: [], refs: [], controls: [], regions: null, ...more }, finish: null, axes: null } })).ok()).toBe(true)
   await save('plain', {})
-  await save('split', { regions: { across: true, ratios: [1, 1], prompts: ['a cat', 'a dog'], negatives: ['', ''], common: '', base: 0.2 } })
+  const { card } = await (await request.post('/nyxdiffusion/references/add?name=mill.png', { data: await (await request.get(`/nyxdiffusion/image/${(await picked(request, 'a mill'))[0]}/full`)).body() })).json()
+  await save('split', { refs: [{ id: card.id, kind: 'character', weight: 1 }], regions: { across: true, ratios: [1, 1], prompts: ['a cat', 'a dog'], negatives: ['', ''], common: '', base: 0.2 } })
   await open(page)
   await goTo(page, 'Generate')
   await splitFrame(page)
@@ -183,6 +184,7 @@ test('[RECIPE-045] a part of a recipe says what else it brings; what the recipe 
     await expect(parts).toHaveCount(1)
   }
   await unfold('split')
+  await expect(parts).toContainText('with Reference images')
   await expect(parts).toContainText(/with Regional Prompter · in place of yours: Regional Prompter/)
   await unfold('plain')
   await expect(parts).not.toContainText('Regional Prompter')

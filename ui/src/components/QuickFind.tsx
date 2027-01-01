@@ -107,7 +107,7 @@ function entriesNow(): Entry[] {
     { id: 'results', kind: 'action', label: t('Show the results'), note: STATIONS.compose.label, icon: <Images />, run: state.showResults },
     { id: 'form', kind: 'action', label: t('Generation settings'), note: t('Checkpoint, size, steps, CFG, sampler and the rest'), icon: <Settings2 />, run: () => (goTo('compose'), state.setOpenPanel('form', true)) },
     { id: 'finish', kind: 'action', label: t('Hires fix settings'), note: t('Upscaler, scale, strength and ADetailer for the pictures of the tray'), icon: <Wand2 />, off: noPicture, run: openHires },
-    { id: 'details', kind: 'action', label: t('ADetailer: face and hands'), note: t('Details of Hires fix: found by itself and redrawn after enlarging'), icon: <ScanFace />, off: noPicture, run: openHires },
+    { id: 'details', kind: 'action', label: t('ADetailer in Hires fix'), note: t('Faces and hands are found by themselves and redrawn after enlarging'), icon: <ScanFace />, off: noPicture, run: openHires },
     blockOf('guides', { label: t('ControlNet'), note: t('Pose, depth, outline and the rest the pictures follow'), icon: <Spline /> }),
     blockOf('regions', { label: t('Regional Prompter'), note: t('The frame split into regions, each with its own prompt'), icon: <Columns2 /> }),
     { id: 'export', kind: 'action', label: t('Export…'), note: t('The pictures of the tray: format, size, watermark, file names'), icon: <FileOutput />, off: noPicture, run: () => openExport(tray.map(newestOf)) },

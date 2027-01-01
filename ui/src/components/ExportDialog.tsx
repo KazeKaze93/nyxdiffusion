@@ -476,13 +476,13 @@ function Exporting({ ids, close }: { ids: string[]; close: () => void }) {
                     {mark.kind === 'none' ? (
                       <>
                         <span className="text-foreground">{t('You have no watermark yet: it is exported without one.')}</span>
-                        <button type="button" className={QUIET_LINK} onClick={() => {
+                        <Button variant="outline" size="sm" onClick={() => {
                           changeMark({ kind: 'text' })
                           requestAnimationFrame(() => {
                             markPart.current?.scrollIntoView({ block: 'nearest' })
                             markPart.current?.querySelector<HTMLInputElement>('input')?.focus()
                           })
-                        }}>{t('Set it up')}</button>
+                        }}>{t('Set it up')}</Button>
                       </>
                     ) : (mark.kind === 'text' ? mark.text.trim() : mark.picture) ? (
                       <span className="min-w-0 [overflow-wrap:anywhere]">{t('Watermark: {0}', mark.kind === 'text' ? `“${mark.text.trim()}”` : mark.picture)}</span>

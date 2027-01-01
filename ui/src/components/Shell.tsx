@@ -685,15 +685,19 @@ function Finishing({ waiting, bare }: { waiting: number; bare?: boolean }) {
           {!one && <FolderFinish />}
           </div>
           {one && (
-            <div className="flex shrink-0 items-center gap-3 border-t px-4 py-3">
+            <div className="flex shrink-0 flex-col gap-2 border-t px-4 py-3">
+            {left.length > 0 && (
+              <div className="scroll-thin flex max-h-28 flex-col gap-1 overflow-y-auto text-xs leading-snug text-warning [overflow-wrap:anywhere]">
+                {left.map((line) => <p key={line}>{line}</p>)}
+              </div>
+            )}
+            <div className="flex items-center gap-3">
               {again && !start
                 ? <span className="h-12 w-10 shrink-0 rounded-[4px] bg-secondary" />
                 : <img data-goes-in={start?.source.id ?? one.id} src={api.imageUrl(start?.source.id ?? (one.final || one.id), 'thumb')} alt={start ? t('What goes in: {0}', versionNames(past!.versions)[start.source.id]) : ''} title={start ? t('What goes in: {0}', versionNames(past!.versions)[start.source.id]) : undefined} className="h-12 w-10 shrink-0 rounded-[4px] bg-secondary object-cover" />}
-              <div className="scroll-thin flex max-h-28 min-w-0 flex-1 flex-col gap-1 overflow-y-auto text-xs leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-                {again && <p>{t('It starts from the version on the left. What there is already stays among the versions.')}</p>}
-                {left.map((line) => <p key={line} className="text-warning">{line}</p>)}
-              </div>
+              <p className="min-w-0 flex-1 text-xs leading-snug text-muted-foreground">{again && t('It starts from the version on the left. What there is already stays among the versions.')}</p>
               <Button autoFocus className="h-9 shrink-0" onClick={() => void finishAgain(one.id)}>{t('Hires fix')}</Button>
+            </div>
             </div>
           )}
           <HintNote />
