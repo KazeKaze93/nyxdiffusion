@@ -117,7 +117,7 @@ class TagListRustTest(unittest.TestCase):
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]),
                                          "--data", self.server_folder, "--code", REPO],
                                         env=dict(os.environ, NYXD_WORKER_KEY=KEY), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 urllib.request.urlopen("http://127.0.0.1:%d/" % self.port, timeout=1).close()

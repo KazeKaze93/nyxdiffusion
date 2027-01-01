@@ -5807,6 +5807,7 @@
   "The download is not the size {0} lists; it was not saved.": "",
   "The downloaded file differs from the one {0} lists (its sha256 differs); it was not saved.": "",
   "The downloaded file differs from the one Civitai lists (its sha256 differs); it was not saved.": "",
+  "The downloaded file differs from the one GitHub lists (its sha256 differs); it was not saved.": "",
   "The downloaded part is kept, so you can resume later.": "",
   "The downloaded part is kept: try again to resume.": "",
   "The draft is made": "",

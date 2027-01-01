@@ -89,7 +89,7 @@ class TagTest(unittest.TestCase):
                 paths[file[:-12]] = os.path.join(folder, file)
                 open(paths[file[:-12]], "w").close()
             go = threading.Event()  # a quick disk had read them all before the first answer
-            aliases = lora_names.Aliases(lambda path: go.wait(30) and read_.append(path) or names[os.path.basename(path)])
+            aliases = lora_names.Aliases(lambda path: go.wait(60) and read_.append(path) or names[os.path.basename(path)])
             self.assertEqual(aliases.now(paths), {})  # read meanwhile, not waited for
             go.set()
             self.assertEqual((aliases.all(paths), len(read_)), ({"Ink_Train": "ink"}, 5))

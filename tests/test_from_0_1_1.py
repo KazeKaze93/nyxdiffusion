@@ -62,7 +62,7 @@ class FromTheReleasedVersionTest(unittest.TestCase):
             works.library.close()
 
         self.stop = stop
-        end = time.monotonic() + 20
+        end = time.monotonic() + 60
         while True:
             try:
                 socket.create_connection(("127.0.0.1", self.port), timeout=0.2).close()

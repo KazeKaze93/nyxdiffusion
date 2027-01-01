@@ -997,6 +997,7 @@ export function RegionEditor({ onBack, whole }: { onBack: () => void; /** The ma
                 return (
                   <div
                     key={index}
+                    data-region={index + 1}
                     className={cn('relative flex shrink-0 flex-col gap-1.5 overflow-hidden rounded-lg border bg-background p-2 pl-3', (empty && visited[index]) || unpainted ? 'border-destructive' : 'border-border')}
                   >
                     <span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: regionColor(index) }} />

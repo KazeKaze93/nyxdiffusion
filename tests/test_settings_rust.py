@@ -114,7 +114,7 @@ class SettingsTest(unittest.TestCase):
     def start(self, worker):
         process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(worker), "--data", self.served, "--code", REPO],
                                    env=dict(os.environ, NYXD_WORKER_KEY=KEY), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 urllib.request.urlopen("http://127.0.0.1:%d/" % self.port, timeout=1).close()
@@ -183,7 +183,7 @@ class SettingsTest(unittest.TestCase):
         request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion/finish/settings" % self.port, data=b'{"how": {}}',
                                          headers={"Origin": "http://example.com"}, method="POST")
         with self.assertRaises(urllib.error.HTTPError) as caught:
-            urllib.request.urlopen(request, timeout=10)
+            urllib.request.urlopen(request, timeout=60)
         self.assertEqual(caught.exception.code, 403)
         self.assertIsNone(read(self.served))
 
@@ -210,7 +210,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(done, [])
         self.assertEqual(read(self.served), FILES["a request"])
         let_go()
-        thread.join(15)
+        thread.join(60)
         self.assertEqual(done[0][0], 200)
         self.assertEqual(json.loads(read(self.served))["finish"]["scale"], 3.0)
 
@@ -222,7 +222,7 @@ class SettingsTest(unittest.TestCase):
         time.sleep(1.0)
         self.assertIsNone(read(self.served))
         let_go()
-        thread.join(15)
+        thread.join(60)
         self.assertEqual(json.loads(read(self.served)), {"prompt": "late"})
 
     def test_a_sheet_and_the_finishing_panel_at_once(self):

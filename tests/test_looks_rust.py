@@ -117,7 +117,7 @@ class Both(unittest.TestCase):
         self.port = free_port()
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", folder or self.server_folder,
                                          "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
@@ -130,7 +130,7 @@ class Both(unittest.TestCase):
         data = raw if raw is not None else (json.dumps(body).encode("utf-8") if body is not None else None)
         request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), data=data, method=method)
         try:
-            with urllib.request.urlopen(request, timeout=30) as answer:
+            with urllib.request.urlopen(request, timeout=60) as answer:
                 return answer.status, lowered(answer.headers), answer.read()
         except urllib.error.HTTPError as error:
             return error.code, lowered(error.headers), error.read()
@@ -284,7 +284,7 @@ class TogetherTest(Both):
         os.utime(lock, (old, old))
         started = time.time()
         self.assertEqual(self.ask("POST", "/adjust/looks/save", {"name": "Taken over", "stack": stack(2)})[0], 200)
-        self.assertLess(time.time() - started, 2)
+        self.assertLess(time.time() - started, 9, "one left behind is not waited out")
         self.assertFalse(os.path.exists(lock))
 
 

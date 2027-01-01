@@ -179,7 +179,7 @@ class Both(unittest.TestCase):
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]),
                                          "--data", self.server_folder, "--code", REPO, "--styles", self.styles],
                                         env=dict(os.environ, NYXD_WORKER_KEY=KEY), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
@@ -335,7 +335,7 @@ class WholeWayTest(Both):
         self.works.queue = jobs.ServerQueue("http://127.0.0.1:%d" % self.port, KEY, self.works._run)
         status, answer = self.works.answer_sheet({"request": dict(request, count=count, width=256, height=320)})
         self.assertEqual(status, 200, answer)
-        end = time.time() + 30
+        end = time.time() + 60
         while time.time() < end:
             sheets = self.works.answer_library()[1]["sheets"]
             if sheets and len(sheets[0]["pictures"]) == count:

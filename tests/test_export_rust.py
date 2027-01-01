@@ -90,7 +90,7 @@ class ExportTest(unittest.TestCase):
         self.port = free_port()
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", "1", "--data", self.data, "--code", REPO, "--styles", BASE["styles"]],
                                         env=dict(os.environ, NYXD_OPENED_LOG=self.opened), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):

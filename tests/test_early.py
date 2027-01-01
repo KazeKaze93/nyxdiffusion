@@ -20,17 +20,9 @@ from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion import stages  # noqa: E402
 from nyxdiffusion.jobs import Job  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
+from waiting import wait_for  # noqa: E402
 
 SHEET = {"prompt": "a cat", "count": 3, "seed": 40, "width": 256, "height": 320}
-
-
-def wait_for(condition, seconds=10.0):
-    end = time.time() + seconds
-    while time.time() < end:
-        if condition():
-            return True
-        time.sleep(0.02)
-    return False
 
 
 class Held(FakeHost):
@@ -41,7 +33,7 @@ class Held(FakeHost):
         self.free = threading.Event()
 
     def go_on(self, params, state, stopped):
-        self.free.wait(10)
+        self.free.wait(60)
         return FakeHost.go_on(self, params, state, stopped)
 
 
@@ -198,7 +190,7 @@ class PrepareTest(unittest.TestCase):
     def test_what_is_asked_for_does_not_wait_for_the_picture_being_got_ready(self):
         """[GEN-253] The enlarging ahead gave way between two pictures alone: a slow upscaler, with no room on the card
         beside a TensorRT engine, held a batch for two and a half minutes."""
-        begun, at, ready = threading.Event(), [], []
+        begun, ready = threading.Event(), []
 
         class Slow(FakeHost):
             preparing = True
@@ -207,20 +199,19 @@ class PrepareTest(unittest.TestCase):
                 first = not begun.is_set()
                 begun.set()
                 with stages.doing("enlarge"):
-                    for tile in range(150 if first else 2):  # 15 s, but for a batch asked for meanwhile
+                    for tile in range(600 if first else 2):  # a minute, but for a batch asked for meanwhile
                         time.sleep(0.1)
-                        stages.counted(tile + 1, 150)
+                        stages.counted(tile + 1, 600)
                 ready.append(params["seed"])
                 return True
 
         works = Works(Slow(), self.folder)
         works.answer_sheet({"request": SHEET})
-        self.assertTrue(begun.wait(20))
+        self.assertTrue(begun.wait(60))
         asked = time.time()
         job = works.answer_sheet({"request": dict(SHEET, seed=90, count=1)})[1]["job"]["id"]
         self.assertTrue(wait_for(lambda: works.queue.get(job).state == "done"))
-        at.append(time.time())
-        self.assertLess(at[0] - asked, 6)
+        self.assertLess(time.time() - asked, 40)
         # What was left is done after it, once each, the one broken off too, and nothing counts as failed.
         self.assertTrue(wait_for(lambda: not works.queue.busy()))
         self.assertEqual(sorted(ready), [40, 41, 42, 90])

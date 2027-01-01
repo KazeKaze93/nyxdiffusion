@@ -78,13 +78,13 @@ class StagesTest(unittest.TestCase):
             with stages.job(), stages.doing("enlarge"):
                 stages.counted(1, 3)
                 begun.set()
-                go.wait(10)
+                go.wait(60)
             job.done += 1
 
         queue = Queue(run, stage=stages.now)
         queue.submit("finish", {}, 1)
         queue.submit("finish", {}, 1)
-        self.assertTrue(begun.wait(10))
+        self.assertTrue(begun.wait(60))
         said = [(one["state"], one.get("stage"), one.get("share")) for one in queue.state()]
         go.set()
         while queue.busy():  # the next test has the stages to itself

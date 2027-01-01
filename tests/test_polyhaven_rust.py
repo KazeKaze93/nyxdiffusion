@@ -74,7 +74,7 @@ class HdriTest(CivitaiRig):
         return [path.partition("?")[0] for _method, path, *_rest in Stand.seen]
 
     def ended(self):
-        end = time.time() + 30
+        end = time.time() + 60
         while any(job["state"] in ("waiting", "running") for job in self.ask("GET", "/civitai/downloads")[1]["jobs"]):
             self.assertLess(time.time(), end, "the downloads did not end")
             time.sleep(0.02)
@@ -82,7 +82,7 @@ class HdriTest(CivitaiRig):
 
     def fetch(self, path):
         try:
-            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), timeout=30) as answer:
+            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), timeout=60) as answer:
                 return answer.status, answer.read()
         except urllib.error.HTTPError as error:
             return error.code, error.read()

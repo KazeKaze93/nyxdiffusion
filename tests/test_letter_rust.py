@@ -130,7 +130,7 @@ class Both(unittest.TestCase):
                                          "--data", self.server_folder, "--code", self.code],
                                         env=dict(os.environ, NYXD_WORKER_KEY=KEY, **self.env),
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
@@ -152,7 +152,7 @@ class Both(unittest.TestCase):
 
     def left_nothing(self, folder):
         """What an answer was written into is gone, a moment after the answer at the latest."""
-        end = time.monotonic() + 10
+        end = time.monotonic() + 60
         while os.listdir(folder) and time.monotonic() < end:
             time.sleep(0.02)
         self.assertEqual(os.listdir(folder), [])
@@ -327,7 +327,7 @@ class AdjustFolderTest(Both):
     def next_job(self):
         request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion/worker/jobs/next" % self.port)
         request.add_header("x-nyxd-worker-key", KEY)
-        with urllib.request.urlopen(request, timeout=30) as answer:
+        with urllib.request.urlopen(request, timeout=60) as answer:
             return json.loads(answer.read().decode("utf-8"))["job"]
 
     def names_of(self, folder, pictures):
@@ -481,7 +481,7 @@ class EditsTest(Both):
         time.sleep(1.2)
         for folder in (self.server_folder, self.engine_folder):
             Image.new("RGBA", (40, 30), (250, 0, 0, 200)).save(os.path.join(folder, "edits", name), "PNG")
-        end = time.time() + 15
+        end = time.time() + 60
         state = {"changes": 0}
         while time.time() < end and not state["changes"]:
             time.sleep(0.3)
@@ -510,7 +510,7 @@ class EditsTest(Both):
         # A second save is one more version, made from the first that came back.
         time.sleep(1.2)
         Image.new("RGB", (40, 30), (0, 250, 0)).save(os.path.join(self.server_folder, "edits", name), "PNG")
-        end = time.time() + 15
+        end = time.time() + 60
         while time.time() < end and state["changes"] < 2:
             time.sleep(0.3)
             state = self.get("/edits/state?id=" + draft)[1]
@@ -531,7 +531,7 @@ class EditsWaitTest(EditsTest):
         self.assertEqual(status, 200)
         path = os.path.join(self.server_folder, "edits", opened["file"])
         # An editor writing for five seconds: the file changes every fifth of a second.
-        end = time.time() + 5
+        end = time.time() + 5  # no wait: how long it writes
         n = 0
         while time.time() < end:
             Image.new("RGB", (40, 30), (n % 250, 0, 0)).save(path, "PNG")
@@ -546,7 +546,7 @@ class EditsWaitTest(EditsTest):
         Image.new("RGB", (40, 30), (1, 2, 3)).save(engine_path, "PNG")
         self.assertEqual(self.works.edits.look(os.stat(engine_path).st_mtime + 0.5), [])
         # Left alone, it comes back.
-        end = time.time() + 15
+        end = time.time() + 60
         while time.time() < end and not self.get("/edits/state?id=" + draft)[1]["changes"]:
             time.sleep(0.3)
         self.assertEqual(self.get("/edits/state?id=" + draft)[1]["changes"], 1)

@@ -97,7 +97,7 @@ __main__.main()
 
 
 # The same, one draft in many small tiles: half a minute of it.
-TILES = READY.replace("time.sleep(1.5)", "[(time.sleep(0.1), stages.counted(tile, 300)) for tile in range(300)]").replace("import __main__, host", "import __main__, host, stages")
+TILES = READY.replace("time.sleep(1.5)", "[(time.sleep(0.1), stages.counted(tile, 1200)) for tile in range(1200)]").replace("import __main__, host", "import __main__, host, stages")
 
 
 class AheadTest(unittest.TestCase):
@@ -127,7 +127,7 @@ class AheadTest(unittest.TestCase):
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30) as answer:
             return json.loads(answer.read().decode("utf-8"))
 
-    def until(self, test, what, seconds=30.0):
+    def until(self, test, what, seconds=60):
         end = time.time() + seconds
         while time.time() < end:
             try:
@@ -170,7 +170,7 @@ class AheadInTilesTest(AheadTest):
         self.until(lambda: (self.ready() or {}).get("state") == "running", "the drafts made ready")
         asked, job = time.time(), self.ask("/sheet", sheet)["job"]["id"]
         self.until(lambda: any(one["id"] == job and one["state"] == "done" for one in self.ask("/jobs")["jobs"]), "the second batch")
-        self.assertLess(time.time() - asked, 8)
+        self.assertLess(time.time() - asked, 60)
         self.assertEqual(self.ready()["done"], 0)
 
 

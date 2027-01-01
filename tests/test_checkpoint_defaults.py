@@ -6,7 +6,6 @@ import shutil
 import struct
 import sys
 import tempfile
-import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -14,21 +13,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from nyxdiffusion import model_notes  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
+from waiting import wait_for  # noqa: E402
 
 
 def safetensors(path, metadata):
     header = json.dumps({"__metadata__": metadata}).encode("utf-8")
     with open(path, "wb") as target:
         target.write(struct.pack("<Q", len(header)) + header)
-
-
-def wait_for(done, seconds=10.0):
-    end = time.time() + seconds
-    while time.time() < end:
-        if done():
-            return True
-        time.sleep(0.02)
-    return False
 
 
 class CheckpointDefaultsTest(unittest.TestCase):

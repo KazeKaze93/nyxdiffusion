@@ -343,7 +343,7 @@ class EdgeTest(Colours):
             kept = works.library.add(cut_out((under,) * 3), {"prompt": "p", "seed": 3}, "%032x" % (50 + under))
             works.library.mark(kept["id"], {"picked": True})
             self.assertEqual(works.answer_finish({"ids": [kept["id"]], "how": {"enlarge_only": True, "scale": 2.0, "upscaler": "Lanczos"}})[0], 200)
-            end = time.monotonic() + 30
+            end = time.monotonic() + 60
             while works.queue.busy() and time.monotonic() < end:
                 time.sleep(0.02)
             job = works.answer_jobs()[1]["jobs"][-1]

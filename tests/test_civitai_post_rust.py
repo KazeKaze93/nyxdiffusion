@@ -214,7 +214,7 @@ class PostRig(unittest.TestCase):
         env.pop(civitai.KEY_ENV, None)
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.folder, "--code", REPO],
                                         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 urllib.request.urlopen("http://127.0.0.1:%d/" % self.port, timeout=1).close()
@@ -605,7 +605,7 @@ class SendTest(PostRig):
         env.pop(civitai.KEY_ENV, None)
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.folder, "--code", REPO],
                                         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 urllib.request.urlopen("http://127.0.0.1:%d/" % self.port, timeout=1).close()
@@ -625,7 +625,7 @@ class SendTest(PostRig):
             env = dict(os.environ, NYXD_WORKER_KEY="worker", NYXD_CIVITAI_MCP=self.url)
             self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.folder, "--code", REPO],
                                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            end = time.time() + 20
+            end = time.time() + 60
             while time.time() < end:
                 try:
                     urllib.request.urlopen("http://127.0.0.1:%d/" % self.port, timeout=1).close()

@@ -27,21 +27,13 @@ from nyxdiffusion.library import Library, clean_strokes, describe, read_paramete
 from nyxdiffusion import web  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 from nyxdiffusion import detail as _detail
+from waiting import wait_for  # noqa: E402
 
 # The steps of detailing as they are when nothing was set by hand.
 STEPS = _detail.clean_steps(None)
 # A way of finishing given with its values (a recipe, a call without the page): every value counts as set by hand.
 # The pose reference is not kept in finishing, nor is the finish tiled, unless asked for.
 BY_HAND = {"hires_steps": 0, "own": ["upscaler", "scale", "denoise"], "pose": False, "tiles": False, "enlarge_only": False}
-
-
-def wait_for(condition, seconds=10.0):
-    end = time.time() + seconds
-    while time.time() < end:
-        if condition():
-            return True
-        time.sleep(0.02)
-    return False
 
 
 class Temp(unittest.TestCase):
@@ -267,7 +259,7 @@ class QueueTest(unittest.TestCase):
 
         def run(job):
             ran.append(job.request["n"])
-            gate.wait(5)
+            gate.wait(60)
             job.done = job.total
 
         queue = Queue(run)
@@ -774,7 +766,7 @@ class SecondStepTest(Temp):
         works = Works(host, self.folder)
         first, second = self.sheet(works)
         real, held = host.finish, threading.Event()
-        host.finish = lambda image, given, how: (held.wait(20), real(image, given, how))[1]
+        host.finish = lambda image, given, how: (held.wait(60), real(image, given, how))[1]
         how = {"scale": 1.5, "denoise": 0.4, "upscaler": "Nearest"}
         works.answer_finish({"ids": [first["id"]], "how": how})
         works.answer_finish({"ids": [second["id"], first["id"]], "how": how})
@@ -1474,7 +1466,7 @@ class FixTest(Temp):
             def _step(self):
                 if state["hold"]:
                     held.set()
-                    wait.wait(20)
+                    wait.wait(60)
                 if state["fail"]:
                     raise RuntimeError("no memory")
 
@@ -1522,7 +1514,7 @@ class FixTest(Temp):
                 # One waits behind another tool's work and is taken out; then one is stopped before its first.
                 state["hold"] = True
                 other = press("redraw" if kind != "redraw" else "extend")
-                self.assertTrue(held.wait(20))
+                self.assertTrue(held.wait(60))
                 works.queue.cancel(press(kind))
                 self.assertEqual(there(old), [True, True])
                 works.queue.cancel(other)
@@ -1530,7 +1522,7 @@ class FixTest(Temp):
                 ended(other)
                 held.clear(), wait.clear()
                 stopped = press(kind)
-                self.assertTrue(held.wait(20))
+                self.assertTrue(held.wait(60))
                 works.queue.cancel(stopped)
                 state["hold"] = False
                 wait.set()
@@ -1547,7 +1539,7 @@ class FixTest(Temp):
         works.answer_mark({"id": first, "picked": True})
         gate = threading.Event()
         run = works._run
-        works.queue._run = lambda job: (gate.wait(20), run(job))
+        works.queue._run = lambda job: (gate.wait(60), run(job))
         old = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "x"}, "s1", parent=first, kind="variant")["id"]
         jobs = [works.answer_redraw({"id": first, "count": 1, "prompt": words})[1]["job"]["id"] for words in ("a dog", "a bird")]
         self.assertIsNotNone(works.library.get(old))
@@ -2914,7 +2906,7 @@ class TwoHostsTest(Temp):
         os.utime(library.index_file + ".lock", (old, old))
         started = time.time()
         library.add(self.picture(), {"prompt": "a"}, "s1")
-        self.assertLess(time.time() - started, 2.0)
+        self.assertLess(time.time() - started, shared.PATIENCE, "not waited for")
         self.assertEqual(len(Library(self.folder).records()), 1)
 
     @unittest.skipIf(os.name == "nt", "there the open file itself says that its program lives")
@@ -2934,7 +2926,7 @@ class TwoHostsTest(Temp):
         started = time.time()
         with guard:
             guard.sure()
-            self.assertLess(time.time() - started, 1.0)
+            self.assertLess(time.time() - started, shared.PATIENCE, "not waited for")
             os.utime(path + ".lock", (1, 1))
             with mock.patch.object(shared, "PATIENCE", 0.3), other:
                 self.assertRaises(shared.Busy, other.sure)

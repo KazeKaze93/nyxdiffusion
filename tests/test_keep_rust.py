@@ -72,7 +72,7 @@ class Both(unittest.TestCase):
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]),
                                          "--data", self.folder, "--code", REPO, "--styles", self.styles],
                                         env=dict(os.environ, NYXD_WORKER_KEY=KEY), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
@@ -220,7 +220,7 @@ class KeepTest(Both):
         _draft, there = self.alone.library.versions(first["id"])
         self.assertEqual([one.get("took") for one in there], [6.5, 1.25])
         back = dict((a, b) for b, a in self.ids.items())
-        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/picture/versions?id=%s" % (self.port, back[first["id"]]), timeout=20) as answer:
+        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/picture/versions?id=%s" % (self.port, back[first["id"]]), timeout=60) as answer:
             told = json.loads(answer.read().decode("utf-8"))["versions"]
         self.assertEqual([one.get("took") for one in told], [6.5, 1.25])
 
@@ -263,7 +263,7 @@ class KeepTest(Both):
         self.assertEqual(self.raw("/storage/keep", b'{"batches": 5}', key="")[0], 400)
         self.assertEqual(self.raw("/storage/keep", json.dumps({"batches": usual + 2}).encode(), key=""), (200, {"keep": usual + 2}))
         shutil.copyfile(os.path.join(self.folder, "storage.json"), os.path.join(self.alone.library.folder, "storage.json"))
-        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/storage" % self.port, timeout=20) as answer:
+        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/storage" % self.port, timeout=60) as answer:
             told = json.loads(answer.read().decode("utf-8"))
         self.assertEqual(told["keep"], usual + 2)
         self.assertEqual([(one["batches"], one["drafts"]) for one in told["choices"]], [(usual, 3), (50, 0), (200, 0), (0, 0)])
@@ -329,7 +329,7 @@ class KeepTest(Both):
     def test_a_sheet_made_under_the_server_is_kept_by_it(self):
         status, answer = self.works.answer_sheet({"request": {"prompt": "a cat, {red|blue}", "seed": 5, "count": 3, "width": 64, "height": 64}})
         self.assertEqual(status, 200, answer)
-        end = time.time() + 30
+        end = time.time() + 60
         while time.time() < end:
             sheets = self.works.answer_library()[1]["sheets"]
             if sheets and len(sheets[0]["pictures"]) == 3:

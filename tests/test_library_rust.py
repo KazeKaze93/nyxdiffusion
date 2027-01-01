@@ -58,11 +58,11 @@ def without_an_engine(test, folder, path):
     alone = subprocess.Popen([BINARY, "--port", str(port), "--worker", str(free_port()), "--data", folder, "--code", REPO],
                              env=dict(os.environ, NYXD_WORKER_KEY="the-key"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        end = time.monotonic() + 20
+        end = time.monotonic() + 60
         while time.monotonic() < end:
             test.assertIsNone(alone.poll(), "nyxd-serve ended before it answered")
             try:
-                with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion%s" % (port, path), timeout=5) as answer:
+                with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion%s" % (port, path), timeout=60) as answer:
                     return answer.status, json.loads(answer.read())
             except urllib.error.HTTPError as error:
                 return error.code, json.loads(error.read())
@@ -122,7 +122,7 @@ class Both(unittest.TestCase):
         self.port = free_port()
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
                                          "--code", REPO, "--styles", self.styles], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
@@ -144,7 +144,7 @@ class Both(unittest.TestCase):
         if data is not None:
             request.add_header("Content-Type", "application/json")
         try:
-            with urllib.request.urlopen(request, timeout=30) as answer:
+            with urllib.request.urlopen(request, timeout=60) as answer:
                 return answer.status, lowered(answer.headers), answer.read()
         except urllib.error.HTTPError as error:
             return error.code, lowered(error.headers), error.read()
@@ -652,7 +652,7 @@ class FilesTest(Both):
         # The record is there, its file is not.
         # The server lets go of a file a moment after its answer is sent: Windows refuses to
         # delete a file that is still open.
-        end = time.time() + 5
+        end = time.time() + 60
         while True:
             try:
                 os.remove(os.path.join(self.server_folder, "images", film + ".mp4"))
@@ -675,7 +675,7 @@ class TogetherTest(Both):
             self.port = free_port()
             self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
                                              "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            end = time.time() + 20
+            end = time.time() + 60
             while self.ask_ok() is False and time.time() < end:
                 time.sleep(0.05)
             first = library.add(picture(), {"prompt": "first"}, "s1")["id"]
@@ -725,7 +725,7 @@ class TogetherTest(Both):
         self.port = free_port()
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
                                          "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while self.ask_ok() is False and time.time() < end:
             time.sleep(0.05)
         # Today's copy has the picture; the database is then damaged and holds a later one.
@@ -754,7 +754,7 @@ class TogetherTest(Both):
         self.port = free_port()
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
                                          "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         status = None
         while time.time() < end:
             try:

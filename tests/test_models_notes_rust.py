@@ -164,7 +164,7 @@ class NotesTest(ModelFolders):
         time.sleep(0.6)
         self.assertEqual(said, [], "held while the engine holds the notes")
         let_go()
-        asking.join(20)
+        asking.join(60)
         self.assertEqual((said[0][0], said[0][1]["mine"]["note"]), (200, "waited"))
         self.assertFalse(os.path.exists(lock))
 
@@ -188,7 +188,7 @@ class NotesTest(ModelFolders):
                                          data=json.dumps(self.lora(note="x")).encode("utf-8"),
                                          headers={"Content-Type": "application/json", "Origin": "http://evil.example"}, method="POST")
         with self.assertRaises(urllib.error.HTTPError) as caught:
-            urllib.request.urlopen(request, timeout=10)
+            urllib.request.urlopen(request, timeout=60)
         self.assertEqual(caught.exception.code, 403)
         self.assertNotIn(b'"x"', self.notes_file(self.server_folder))
 

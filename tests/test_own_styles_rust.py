@@ -30,13 +30,13 @@ class OwnStylesTest(Folders):
     def send(self, path, raw, **query):
         request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion%s?%s" % (self.port, path, urllib.parse.urlencode(query)), data=raw, method="POST")
         try:
-            with urllib.request.urlopen(request, timeout=20) as answer:
+            with urllib.request.urlopen(request, timeout=60) as answer:
                 return answer.status, json.loads(answer.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read().decode("utf-8"))
 
     def find(self, **query):
-        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/cards/find?%s" % (self.port, urllib.parse.urlencode(query)), timeout=20) as answer:
+        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/cards/find?%s" % (self.port, urllib.parse.urlencode(query)), timeout=60) as answer:
             return json.loads(answer.read().decode("utf-8"))["cards"]
 
     def own(self):

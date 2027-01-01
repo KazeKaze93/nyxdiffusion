@@ -3,7 +3,6 @@ import os
 import shutil
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -14,15 +13,7 @@ from PIL import Image, ImageDraw  # noqa: E402
 from nyxdiffusion import layers  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
-
-
-def wait_for(condition, seconds=10.0):
-    end = time.time() + seconds
-    while time.time() < end:
-        if condition():
-            return True
-        time.sleep(0.02)
-    return condition()
+from waiting import wait_for  # noqa: E402
 
 
 class LayersTest(unittest.TestCase):

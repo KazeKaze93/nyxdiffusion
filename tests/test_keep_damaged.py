@@ -215,7 +215,7 @@ class SafeWritesTest(unittest.TestCase):
         thread.start()
         self.assertFalse(entered.wait(0.4), "waited for")
         one.__exit__()
-        self.assertTrue(entered.wait(5))
+        self.assertTrue(entered.wait(60))
         thread.join()
         self.assertFalse(os.path.exists(lock))
 

@@ -81,7 +81,7 @@ class Both(unittest.TestCase):
         cls.process = subprocess.Popen([BINARY, "--port", str(cls.port), "--worker", str(cls.stub.server_address[1]), "--data", server_folder,
                                         "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                        env=dict(os.environ, NYXD_WORKER_KEY="pose-key"))
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", cls.port), timeout=0.2):

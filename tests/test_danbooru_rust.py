@@ -254,7 +254,7 @@ class RefreshTest(CivitaiRig):
         gate = threading.Event()
 
         def tags(page):
-            gate.wait(10)
+            gate.wait(60)
             return tag_page(page)
         self.site(tags, lambda at: [])
         self.assertEqual(self.ask("POST", "/tags/refresh", {"most": 5000})[0], 200)

@@ -106,7 +106,7 @@ class FilmImportTest(motion_base.Served):
 
     def begun(self, token, size=10 ** 9, headers=()):
         """A request that has sent only a part of its video."""
-        asked = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        asked = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
         asked.putrequest("POST", "/nyxdiffusion/videos/import?name=big.mp4&take=" + token)
         asked.putheader("Content-Length", str(size))
         asked.endheaders()
@@ -114,7 +114,7 @@ class FilmImportTest(motion_base.Served):
         return asked
 
     def until(self, what):
-        for _ in range(200):
+        for _ in range(2000):
             if what():
                 return
             time.sleep(0.03)
@@ -144,13 +144,13 @@ class FilmImportTest(motion_base.Served):
         worker.start()
         self.until(lambda: self.call("GET", "/videos/import?take=three")[1]["written"] > 0)
         self.call("POST", "/videos/import/stop", json.dumps({"take": "three"}))
-        worker.join(20)
+        worker.join(60)
         self.assertEqual(told["answer"], (400, {"error": "The video was not added: it was stopped."}))
         self.assertEqual(self.left(), [])
 
     def test_one_there_is_no_room_for_is_not_begun(self):
         """[VIDEO-077] [VIDEO-191] Asked before a byte of it is written, for the file and for the copy made of it."""
-        asked = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        asked = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
         asked.putrequest("POST", "/nyxdiffusion/videos/import?name=big.mp4")
         asked.putheader("Content-Length", str(1 << 60))
         asked.endheaders()

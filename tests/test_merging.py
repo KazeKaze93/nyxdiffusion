@@ -293,14 +293,14 @@ class MergeRoutesTest(unittest.TestCase):
 
         def slow(*given):
             going.set()
-            wait.wait(10)
+            wait.wait(60)
             return save(*given)
 
         host.save_merge = slow
         self.addCleanup(wait.set)
         body = {"merge": {"a": "one.safetensors", "b": "two.safetensors"}, "name": "mine"}
         first = works.answer_merge_save(body)[1]
-        self.assertTrue(going.wait(5))
+        self.assertTrue(going.wait(60))
         for name in ("mine", "MINE") if os.name == "nt" else ("mine",):
             status, said = works.answer_merge_save(dict(body, name=name))
             self.assertEqual(status, 400, name)

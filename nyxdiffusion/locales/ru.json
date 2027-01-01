@@ -3685,6 +3685,7 @@
   "That search filter is not available.": "Такого фильтра в поиске нет.",
   "That sort order is not available.": "Такой порядок сортировки не поддерживается.",
   "The downloaded file differs from the one {0} lists (its sha256 differs); it was not saved.": "Пришёл не тот файл, что указан на {0} (sha256 другой); он не сохранён.",
+  "The downloaded file differs from the one GitHub lists (its sha256 differs); it was not saved.": "Пришёл не тот файл, что указан на GitHub (sha256 другой); он не сохранён.",
   "The download is not the size {0} lists; it was not saved.": "Размер пришедшего файла не совпадает с указанным на {0}; он не сохранён.",
   "This file is one part of a split model; NyxDiffusion requires models in one file.": "Этот файл — часть модели из нескольких файлов. NyxDiffusion поддерживает модели в одном файле.",
   "This folder cannot be read.": "Эту папку не удаётся прочитать.",

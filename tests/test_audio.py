@@ -484,9 +484,9 @@ class RoutesTest(unittest.TestCase):
                     heard.set()
         thread = threading.Thread(target=listen)
         thread.start()
-        listens.wait(5)
+        listens.wait(60)
         host.rest()
-        thread.join(5)
+        thread.join(60)
         self.assertEqual(done, ["closed after it was heard"])
         self.assertIsNone(host._speaker)
         # The engine as it ends waits for nobody.
@@ -494,9 +494,9 @@ class RoutesTest(unittest.TestCase):
         listens.clear(), heard.clear()
         thread = threading.Thread(target=listen)
         thread.start()
-        listens.wait(5)
+        listens.wait(60)
         host.rest(wait=False)
-        thread.join(5)
+        thread.join(60)
         self.assertEqual(done[1:], ["killed"])
 
     def test_a_job_that_waits_for_what_is_listened_to_can_be_cancelled(self):
@@ -510,12 +510,12 @@ class RoutesTest(unittest.TestCase):
         def listen():
             with host._turn:  # as words_in holds it (_here)
                 listens.set()
-                over.wait(20)
+                over.wait(180)  # longer than the waits for what it holds up
         listening = threading.Thread(target=listen)
         listening.start()
         self.addCleanup(listening.join, 5)
         self.addCleanup(over.set)
-        self.assertTrue(listens.wait(5))
+        self.assertTrue(listens.wait(60))
         works, ran = self.works(FakeHost()), []
         works.host.rest = host.rest  # a picture or a film waits before it begins, a sound at its own pass
         works._run_kind = lambda job: ran.append((job.kind, host._here(lambda: "made", lambda: job.stop)))
@@ -527,11 +527,11 @@ class RoutesTest(unittest.TestCase):
             waiting.join(0.5)
             self.assertTrue(waiting.is_alive(), kind)  # it does wait
             job.stop = True
-            waiting.join(5)
+            waiting.join(60)
             ended = not waiting.is_alive()
             if not ended:
                 over.set()
-                waiting.join(5)
+                waiting.join(60)
             self.assertTrue(ended, kind)
             self.assertEqual(ran, wanted)
             self.assertFalse(over.is_set())

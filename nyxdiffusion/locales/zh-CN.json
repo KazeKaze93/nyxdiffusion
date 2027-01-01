@@ -3685,6 +3685,7 @@
   "That search filter is not available.": "搜索没有这个筛选条件。",
   "That sort order is not available.": "搜索没有这种排序方式。",
   "The downloaded file differs from the one {0} lists (its sha256 differs); it was not saved.": "收到的文件不是 {0} 列出的那个（sha256 不同）；未保存。",
+  "The downloaded file differs from the one GitHub lists (its sha256 differs); it was not saved.": "收到的文件不是 GitHub 列出的那个（sha256 不同）；未保存。",
   "The download is not the size {0} lists; it was not saved.": "收到的文件大小与 {0} 列出的不符；未保存。",
   "This file is one part of a split model; NyxDiffusion requires models in one file.": "该文件是分片模型的一部分；NyxDiffusion 只接受单文件模型。",
   "This folder cannot be read.": "无法读取此文件夹。",

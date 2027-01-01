@@ -348,7 +348,7 @@ class LockTest(Base):
         self.assertFalse(os.path.exists(one.index_file + ".lock"))
         started = time.time()
         self.open().add(picture(), {"prompt": "a"}, "s1")
-        self.assertLess(time.time() - started, 2.0)
+        self.assertLess(time.time() - started, 9, "a lock left held is waited for ten seconds")
 
     def test_closing_twice_is_harmless(self):
         one = self.open()

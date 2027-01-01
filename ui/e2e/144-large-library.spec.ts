@@ -20,7 +20,18 @@ const frame = (page: Page) => page.evaluate(() => new Promise((done) => requestA
 /** Only those near the view are in the page, with the first and the last of all. */
 const loadedNow = async (page: Page) => Number(await page.locator('[data-pictures]').getAttribute('data-pictures'))
 /** Those in the page stand as in `all`, without a gap between the two ends. */
-async function inPlace(page: Page, all: string[]) {
+const inPlace = (page: Page, all: string[]) => expect(() => inPlaceNow(page, all)).toPass({ timeout: 30_000 })
+/** The pictures well inside the view, once there are any: after a scroll they come when the page gets to it, on a slow
+ * machine later than the next frame. */
+async function wellInside(page: Page) {
+  let inside: string[] = []
+  await expect.poll(async () => {
+    inside = await page.locator('[data-near]:not([style*="absolute"]) > [data-found]').evaluateAll((tiles) => tiles.filter((one) => { const at = one.getBoundingClientRect(); return at.top > 200 && at.bottom < innerHeight - 200 }).map((one) => (one as HTMLElement).dataset.found!))
+    return inside.length
+  }, { timeout: 30_000 }).toBeGreaterThan(0)
+  return inside
+}
+async function inPlaceNow(page: Page, all: string[]) {
   const there = await shown(page)
   // Without those kept wherever one is: the ends, and the one that had the keys.
   const near = await page.locator('[data-near]:not([style*="absolute"]) > [data-found]').evaluateAll((tiles) => tiles.map((one) => (one as HTMLElement).dataset.found!))
@@ -89,7 +100,7 @@ test('[SPEED-004] one picture deleted far down a long list: the rest is not aske
   await expect(page.getByText('329 pictures')).toBeVisible()
   const left = all.filter((id) => id !== all[at])
   await expect.poll(() => loadedNow(page)).toBe(loaded)
-  await expect(async () => inPlace(page, left.slice(0, loaded))).toPass()
+  await expect(async () => inPlaceNow(page, left.slice(0, loaded))).toPass()
   expect(asked).toHaveLength(1)
   expect([asked[0].offset, asked[0].limit]).toEqual([loaded - 1, 1])
   expect(Math.abs((await list.evaluate((box) => box.scrollTop)) - top)).toBeLessThan(5)
@@ -99,7 +110,7 @@ test('[SPEED-004] one picture deleted far down a long list: the rest is not aske
   await notice(page).getByRole('button', { name: 'Undo' }).click()
   await expect(tile(page, all[at])).toHaveCount(1)
   await expect(page.getByText('330 pictures')).toBeVisible()
-  await expect(async () => inPlace(page, all.slice(0, await loadedNow(page)))).toPass()
+  await expect(async () => inPlaceNow(page, all.slice(0, await loadedNow(page)))).toPass()
   expect(asked).toHaveLength(1)
   expect(Math.abs((await list.evaluate((box) => box.scrollTop)) - top)).toBeLessThan(5)
 
@@ -194,7 +205,7 @@ test('[SPEED-011] of thousands of pictures only those near the view are in the p
   await inPlace(page, all)
   // The one with the keys is still there, or they would be lost.
   await expect(button(page, all[2])).toBeFocused()
-  const near = await page.locator('[data-near]:not([style*="absolute"]) > [data-found]').evaluateAll((tiles) => tiles.filter((one) => { const at = one.getBoundingClientRect(); return at.top > 200 && at.bottom < innerHeight - 200 }).map((one) => (one as HTMLElement).dataset.found!))
+  const near = await wellInside(page)
   const far = all.indexOf(near[0])
   expect(far).toBeGreaterThan(1000)
   await button(page, all[far]).click({ modifiers: ['Shift'] })
@@ -215,13 +226,14 @@ test('[SPEED-011] of thousands of pictures only those near the view are in the p
 
   // Opened and closed, a picture leaves the list where it was.
   await jump(0.7)
-  const [one] = await page.locator('[data-near]:not([style*="absolute"]) > [data-found]').evaluateAll((tiles) => tiles.filter((each) => { const at = each.getBoundingClientRect(); return at.top > 200 && at.bottom < innerHeight - 200 }).map((each) => (each as HTMLElement).dataset.found!))
+  await inPlace(page, all)
+  const [one] = await wellInside(page)
   const was = await top(tile(page, one))
   await button(page, one).click()
   await expect(page.getByText(`${all.indexOf(one) + 1} / 3000`, { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByText(`${all.indexOf(one) + 1} / 3000`, { exact: true })).toHaveCount(0)
-  expect(await top(tile(page, one))).toBe(was)
+  await expect.poll(() => top(tile(page, one))).toBe(was)
   await expect(button(page, one)).toBeFocused()
 
   // Another size of the window: what stood at the top of the view is still in sight.
@@ -272,6 +284,12 @@ test('[SPEED-013] of thousands of LoRAs only those near the view are in the page
     const end = await list.evaluate((box) => { const was = box.scrollTop; box.scrollTop += box.clientHeight; return box.scrollTop - was < 1 })
     if (end) break
     await frame(page)
+    // Down to the lower edge of the view, or to the last of all: on a slow machine they come later than the next frame.
+    await expect.poll(() => list.evaluate((box) => {
+      const there = [...box.querySelectorAll<HTMLElement>('[data-near]')].filter((one) => one.style.position !== 'absolute').map((one) => one.getBoundingClientRect())
+      const view = box.getBoundingClientRect()
+      return there.some((one) => one.top <= view.top + 1) && there.some((one) => one.bottom >= view.bottom - 1) || box.scrollTop + box.clientHeight >= box.scrollHeight - 1
+    }), { timeout: 30_000 }).toBe(true)
   }
   expect(met.size).toBe(2000)
   expect(await tiles.last().getAttribute('data-model-file')).toBe(order.at(-1))

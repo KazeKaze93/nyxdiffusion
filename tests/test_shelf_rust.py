@@ -228,7 +228,7 @@ class RevisionTest(ShelfRig):
         path = put(os.path.join(self.loras, "new", "late.safetensors"))
         for change in (lambda: None, lambda: put(path, b"grown"), lambda: put(path[:-12] + ".preview.png"), lambda: os.remove(path)):
             change()
-            end = time.time() + 10
+            end = time.time() + 60
             while rev() in seen and time.time() < end:
                 time.sleep(0.05)
             self.assertNotIn(rev(), seen[-1:])

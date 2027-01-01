@@ -72,7 +72,7 @@ class HubTest(CivitaiRig):
     def finished(self, answer):
         status, job = answer
         self.assertEqual(status, 200, job)
-        end = time.time() + 30
+        end = time.time() + 60
         while True:
             jobs = [one for one in self.ask("GET", "/civitai/downloads")[1]["jobs"] if one["id"] == job["id"]]
             if jobs[0]["state"] not in ("waiting", "running"):
@@ -179,7 +179,7 @@ class HubTest(CivitaiRig):
         port = self.serve({})
         self.assertEqual(self.ask("GET", "/hf/key", port=port)[1]["end"], TOKEN[-4:])
         if os.name == "nt":
-            until = time.time() + 10
+            until = time.time() + 60
             while time.time() < until and TOKEN in open(path, encoding="utf-8").read():
                 time.sleep(0.05)
             self.assertNotIn(TOKEN, open(path, encoding="utf-8").read())
@@ -273,7 +273,7 @@ class HubTest(CivitaiRig):
             self.assertEqual(self.ask("GET", "/hf/account", port=port), not_checked)
             status, job = self.ask("POST", "/hf/download", {"id": "maker/look", "path": "look.safetensors", "kind": "loras"}, port=port)
             self.assertEqual(status, 200, job)
-            end = time.time() + 30
+            end = time.time() + 60
             while self.ask("GET", "/civitai/downloads", port=port)[1]["jobs"][0]["state"] in ("waiting", "running"):
                 self.assertLess(time.time(), end, "the download did not end")
                 time.sleep(0.02)

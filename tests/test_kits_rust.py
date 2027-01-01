@@ -81,7 +81,7 @@ class KitsTest(CivitaiRig):
         return next(kit for kit in answer["kits"] if kit["id"] == name)
 
     def ended(self):
-        end = time.time() + 30
+        end = time.time() + 60
         while True:
             jobs = self.ask("GET", "/civitai/downloads")[1]["jobs"]
             if all(job["state"] not in ("waiting", "running") for job in jobs):
@@ -156,7 +156,7 @@ class KitsTest(CivitaiRig):
         go = threading.Event()
 
         def slow(_handler):
-            go.wait(20)
+            go.wait(60)
             return 200, {}, SMALL
         self.script(config=slow)
         try:
@@ -322,7 +322,7 @@ class KitsTest(CivitaiRig):
         bin_folder = os.path.join(self.root, "bin")
         port = self.serve({"NYXD_BIN": bin_folder, "NYXD_BIN_ROOM": str(len(LARGE) * 2)})
         self.ask("POST", "/kits/install", {"id": "colour"}, port=port)
-        end = time.time() + 30
+        end = time.time() + 60
         while not next(one for one in self.ask("GET", "/kits", port=port)[1]["kits"] if one["id"] == "colour")["ready"]:
             self.assertLess(time.time(), end)
             time.sleep(0.05)
@@ -599,7 +599,7 @@ class StartersTest(CivitaiRig):
     def install(self, name):
         status, answer = self.ask("POST", "/kits/install", {"id": name})
         self.assertEqual(status, 200, answer)
-        end = time.time() + 30
+        end = time.time() + 60
         while any(job["state"] in ("waiting", "running") for job in self.ask("GET", "/civitai/downloads")[1]["jobs"]):
             self.assertLess(time.time(), end, "the downloads did not end")
             time.sleep(0.02)

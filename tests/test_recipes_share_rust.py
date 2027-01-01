@@ -146,7 +146,7 @@ class Side(object):
     def files(self, recipe=None, wait=True, **more):
         """The state of a recipe's files, once none is being read."""
         body = dict({"recipe": recipe} if isinstance(recipe, dict) else {"id": recipe}, **more)
-        end = time.time() + 30
+        end = time.time() + 60
         while True:
             status, answer = self.ask("/recipes/files", body)
             assert status == 200, answer
@@ -156,7 +156,7 @@ class Side(object):
             time.sleep(0.03)
 
     def hand_out(self, recipe_id, **more):
-        end = time.time() + 30
+        end = time.time() + 60
         while True:
             status, answer = self.ask("/recipes/handout", dict({"id": recipe_id, "save": True}, **more))
             assert status == 200, answer
@@ -488,7 +488,7 @@ class ShareTest(CivitaiRig):
         self.assertEqual(sorted(path for _method, path, _auth, body, _accept in Stand.seen), sorted("/api/v1/model-versions/by-hash/" + one for one in (sha(mist), gone)))
         self.assertEqual(side.ask("/civitai/download", {"version": 12, "file": 121, "sha256": gone})[0], 400)
         self.assertEqual(side.ask("/civitai/download", {"version": 12, "file": 121, "sha256": sha(mist)})[0], 200)
-        end = time.time() + 20
+        end = time.time() + 60
         while side.ask("/civitai/downloads")[1]["jobs"][-1]["state"] in ("waiting", "running"):
             self.assertLess(time.time(), end)
             time.sleep(0.02)
@@ -542,7 +542,7 @@ class ShareTest(CivitaiRig):
         self.assertEqual(side.ask("/civitai/download", {"version": 12, "file": 121})[0], 400)  # by itself it is refused as before
         status, answer = side.ask("/civitai/download", {"version": 12, "file": 121, "sha256": sha(mist)})
         self.assertEqual(status, 200, answer)
-        end = time.time() + 20
+        end = time.time() + 60
         while side.ask("/civitai/downloads")[1]["jobs"][-1]["state"] in ("waiting", "running"):
             self.assertLess(time.time(), end)
             time.sleep(0.02)
@@ -583,7 +583,7 @@ class ShareTest(CivitaiRig):
         side.start()
         recipe = {"kind": recipes.MARK, "request": {"model": "large.safetensors"}, "files": [{"kind": "checkpoint", "name": "large.safetensors", "size": 3 << 30, "sha256": "ab" * 32}]}
         self.assertEqual(side.files(recipe)["checkpoint", "large.safetensors"]["state"], "unread")
-        end = time.time() + 20
+        end = time.time() + 60
         while True:
             row = side.files(recipe, wait=False, read=True)["checkpoint", "large.safetensors"]
             if row.get("done"):

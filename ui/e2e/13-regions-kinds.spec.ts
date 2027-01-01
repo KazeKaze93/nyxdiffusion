@@ -8,6 +8,7 @@ test.describe.configure({ mode: 'serial' })
 
 const panel = (page: Page) => page.locator('aside')
 const words = (page: Page, part: number) => page.getByRole('textbox', { name: new RegExp(`^Prompt of region ${part},`) })
+const part = (page: Page, number: number) => page.locator(`[data-region="${number}"]`)
 const sheetButton = (page: Page) => page.getByRole('button', { name: /^Generate / })
 
 /** Compose with the frame split anew, its editor open. */
@@ -108,9 +109,9 @@ test('cards go to a part: badges on the tile, a row in the panel, the part\'s wo
   await panel(page).getByLabel('Prompt', { exact: true }).fill('two knights')
   await words(page, 1).fill('red hair')
   await words(page, 2).fill('blue hair')
-  await expect(words(page, 2).locator('xpath=../../..')).toContainText('Choose styles in the grid')
+  await expect(part(page, 2)).toContainText('Choose styles in the grid')
   // The link closes the editor and sets the target to that part.
-  await words(page, 2).locator('xpath=../../..').getByRole('button', { name: 'Choose styles in the grid' }).click()
+  await part(page, 2).getByRole('button', { name: 'Choose styles in the grid' }).click()
   const row = page.getByRole('toolbar', { name: 'Styles go to' })
   await expect(row.getByRole('button', { name: 'Right' })).toHaveAttribute('aria-pressed', 'true')
   await expect(row).toContainText('A click puts a style into region 2 · Right')
@@ -132,7 +133,7 @@ test('cards go to a part: badges on the tile, a row in the panel, the part\'s wo
 
   // The editor's part names its cards.
   await panel(page).getByRole('button', { name: /^Open the regions:/ }).click()
-  await expect(words(page, 2).locator('xpath=../../..')).toContainText('Styles: Red Coat')
+  await expect(part(page, 2)).toContainText('Styles: Red Coat')
   await page.keyboard.press('Escape')
 
   const sent = page.waitForResponse((answer) => answer.url().endsWith('/nyxdiffusion/sheet') && answer.request().method() === 'POST')
