@@ -77,6 +77,18 @@ The files run in the order of their names on one library: `01-smoke` goes once t
 
 Not covered there: the shell's window and tray, the work of the real models, and `Open folder` (it would open a window on the machine).
 
+### Speed
+By hand before a release, on a computer with nothing else at work; the limits in the script are our own numbers with room. Part of the ordinary tests it is not: a busy moment would fail it.
+
+```
+python scripts/speed_make.py FOLDER 100000
+(cd app/server && cargo build --release --locked --bins)
+python scripts/speed_check.py FOLDER
+python scripts/speed_check.py FOLDER --server OLD/nyxd-serve --code OLD
+```
+
+The last line measures another version on the same library: its `..._server_...` package, unpacked. On another computer compare two versions and leave the limits aside.
+
 ## A release
 
 `.github/workflows/release.yml` makes one from a tag `v*` on `main`: it builds the packages (Windows Server 2025; Ubuntu 22.04, the oldest system the Linux ones are for), installs and starts each of them on machines without a graphics card, puts the Windows one over the last published version with a library in it, runs every test on Linux on that commit (`linux-check.yml`), and only when all of it is green signs them and leaves a **draft** of a release. A person looks at the draft and publishes it. The same run on a branch `ci/**`, or started by hand, is a rehearsal: it signs with a key made for the run, checks that wrong signatures are refused, and makes no draft.
@@ -101,7 +113,7 @@ The update an installed program makes itself is tried by hand, between `sign` an
 - A route is a plain function that returns `(status, body)`, added to the table in `routes()`.
 - Nothing is downloaded without the user's press (Catalog, the kits of models, the first models, updates). A model that is not on disk means the feature is not offered, and the page or the job says what is missing.
 - Errors are sentences for the user, not codes.
-- The page: colors only through the tokens of `ui/src/index.css`, both themes; controls from `ui/src/components/ui/` before new ones; no new runtime dependency without a reason written down. A button is one of seven kinds: main action, button, icon button (`button.tsx`), row (`row.tsx`), chip or filter (`chip.tsx`, `filter.tsx`), mode switch (`controls.tsx`), tile (`tile.tsx`). Orange is for the main action alone, blue for what is picked or switched on. `npx vite build -c vite.sample.config.ts` in `ui/` makes a page of all of them in every state and both themes, `node_modules/.sample/index.html`.
+- The page: colors only through the tokens of `ui/src/index.css`, both themes; controls from `ui/src/components/ui/` before new ones; no new runtime dependency without a reason written down. A button is one of seven kinds: main action, button, icon button (`button.tsx`), row (`row.tsx`), chip or filter (`chip.tsx`, `filter.tsx`), mode switch (`controls.tsx`), tile (`tile.tsx`). A list that grows to thousands of tiles keeps only those near the view in the page (`near.tsx`): what is asked of the whole list goes by its data, never by the elements in the page. Orange is for the main action alone, blue for what is picked or switched on. `npx vite build -c vite.sample.config.ts` in `ui/` makes a page of all of them in every state and both themes, `node_modules/.sample/index.html`.
 - A style is known by its pack and its name together, never by its name alone.
 - Every text the page shows goes through `t()` of `ui/src/lib/i18n.ts`, written whole in English: values as `{0}`, a word that goes by a number as `{0|picture|pictures}`, never English words glued on in code. After changing texts, `node scripts/strings.mjs` in `ui/` writes the template and says what each built-in translation lacks; `--missing ru` prints those texts to fill in.
 - What the server says to the page is written as whole sentences, values through `%s` or `{}`, not glued from pieces: the page finds and translates them that way. After changing them, run `python scripts/server_strings.py`, then `node scripts/strings.mjs`. The desktop app's tray and dialog texts go through `words.tr("…")`, its setup page's through `data-t` and `T('…')`; `strings.mjs` reads those too.
