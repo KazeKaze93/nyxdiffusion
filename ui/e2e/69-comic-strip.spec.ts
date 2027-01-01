@@ -1444,7 +1444,8 @@ test('[LETTER-062] a picture put while a saved page is left for a new comic goes
   await page.getByRole('textbox', { name: 'Name of a new comic' }).fill('Next book')
   await page.keyboard.press('Enter')
   await pictures.nth(1).click()
-  await expect(strip(page).getByRole('button', { name: 'Comic: Next_book' })).toBeVisible()
+  // The saving of the page left behind comes first; on a busy computer that alone took 9 s.
+  await expect(strip(page).getByRole('button', { name: 'Comic: Next_book' })).toBeVisible({ timeout: 40_000 })
   await expect(filled(page)).toHaveCount(1)
   await page.waitForTimeout(500)
   await expect(filled(page)).toHaveCount(1)

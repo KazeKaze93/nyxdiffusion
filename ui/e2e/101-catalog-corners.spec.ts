@@ -328,10 +328,14 @@ test('[UI-057] parts that show nothing new are not asked for without end; a pres
   await catalog(page)
   const item = (id: number) => ({ id, name: `Look ${id}`, type: 'LORA', kind: 'loras', nsfw: false, creator: 'maker', tags: [], baseModel: 'Illustrious', picture: '', stats: {}, latest: id })
   const asked: string[] = []
+  // The search may begin once more as the page learns which base models fit: each is counted by itself.
+  const each = new Map<string, number>()
   await page.route('**/nyxdiffusion/civitai/search?*', (route: Route) => {
     const given = new URL(route.request().url()).searchParams
     const [words, cursor] = [given.get('query') ?? '', Number(given.get('cursor') ?? 0)]
     asked.push(`${words}:${cursor}`)
+    given.delete('cursor')
+    each.set(String(given), (each.get(String(given)) ?? 0) + 1)
     // The first search gives the same model over and over; the other one a new one each time, to its end.
     return route.fulfill({ json: words ? { items: [item(100 + cursor)], next: cursor < 5 ? String(cursor + 1) : null } : { items: [item(1)], next: String(cursor + 1) } })
   })
@@ -343,7 +347,7 @@ test('[UI-057] parts that show nothing new are not asked for without end; a pres
   const before = asked.length
   await page.waitForTimeout(500)
   expect(asked.length).toBe(before)
-  expect(before).toBeLessThanOrEqual(4)
+  expect(Math.max(...each.values())).toBeLessThanOrEqual(4)
   await press.click()
   await expect.poll(() => asked.length).toBeGreaterThan(before)
   await expect(press).toBeVisible()
