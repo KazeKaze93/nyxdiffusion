@@ -156,6 +156,11 @@ class KeyTest(unittest.TestCase):
                         raise RuntimeError("no room")
                     return b"engine"
 
+                def exported(core, *_, **__):
+                    program = types.SimpleNamespace(core=core)
+                    program.graph = types.SimpleNamespace(owner=program)  # a graph and its module know each other
+                    return program
+
                 mm = types.ModuleType("comfy.model_management")
                 mm.get_torch_device = lambda: torch.device("cpu")
                 mm.unload_all_models = lambda: None
@@ -172,7 +177,7 @@ class KeyTest(unittest.TestCase):
                 self.addCleanup(gc.enable)
                 with mock.patch.dict(sys.modules, {"comfy": comfy, "comfy.model_management": mm, "torch_tensorrt": trt}), \
                         mock.patch.object(turbo, "sdxl_extra", lambda _: 8), mock.patch.object(turbo, "baked_unet", baked), \
-                        mock.patch.object(torch.export, "export", lambda core, *_, **__: types.SimpleNamespace(core=core)):
+                        mock.patch.object(torch.export, "export", exported):
                     made = turbo.Turbo(folder)
                     if broken:
                         with self.assertRaises(RuntimeError):
