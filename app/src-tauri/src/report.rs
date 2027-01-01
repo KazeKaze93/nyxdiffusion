@@ -18,9 +18,20 @@ pub const ISSUES: &str = "https://github.com/KazeKaze93/nyxdiffusion/issues/new"
 pub const MOST_IN_ADDRESS: usize = 6600;
 /// The same of the title.
 const MOST_IN_TITLE: usize = 900;
-const CUT: &str = "\n\n*The report was too long for the address: the whole of it is on the clipboard, paste it below.*\n";
+const CUT: &str = "\n\n*The report was too long for the address and is shortened here: the whole of it is on the clipboard, paste it below.*\n";
+/// What a log stands between.
+const FENCE: &str = "```";
+/// In the place of a log's lines that did not fit.
+const EARLIER: &str = "(earlier lines are left out)";
+/// How much of an address one line of a log takes at most.
+const MOST_IN_LINE: usize = 1200;
+/// How much of it is left to the logs, however much the user says.
+const FOR_LOGS: usize = 2800;
 const ENGINE_LINES: usize = 150;
+const BEFORE_LINES: usize = 60;
 const SHELL_LINES: usize = 40;
+/// The heading the app's own part of a report begins with: what the user says stands before it.
+const OWN_PART: &str = "### The app\n";
 
 fn quiet(command: &mut Command) -> Option<String> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -192,6 +203,17 @@ fn tail(path: &Path, count: usize) -> Vec<String> {
     lines[lines.len().saturating_sub(count)..].iter().map(|line| line.to_string()).collect()
 }
 
+/// The last lines of the run before this one: a program that fell and was started again has its
+/// reason there. Nothing where this run's lines still hold them (the engine started again by itself).
+fn run_before(logs: &Path, engine_lines: &[String]) -> Vec<String> {
+    // A start that failed before the engine wrote anything has not moved the logs on.
+    let log = logs.join(if engine_lines.is_empty() { "engine.log" } else { "engine.1.log" });
+    let lines: Vec<String> = tail(&log, BEFORE_LINES).into_iter().filter(|line| !line.trim().is_empty()).collect();
+    let end = &lines[lines.len().saturating_sub(3)..];
+    let said = !end.is_empty() && engine_lines.windows(end.len()).any(|some| some == end);
+    if said { Vec::new() } else { lines }
+}
+
 /// The report, without what happened: the page puts that first.
 pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[String]) -> String {
     let (settings, _) = crate::settings::load(&places.settings).unwrap_or_default().migrated();
@@ -204,8 +226,9 @@ pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[Str
         None => "the app has no lock (a build without it)",
     };
     let engine_lines = &engine_lines[engine_lines.len().saturating_sub(ENGINE_LINES)..];
+    let before = run_before(&places.logs, engine_lines);
     let text = format!(
-        "### The app\n\
+        "{OWN_PART}\
          - NyxDiffusion {version}\n\
          - System: {system}\n\
          - Graphics card: {graphics}\n\
@@ -215,6 +238,8 @@ pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[Str
          - Engine: {phase:?}{message}\n\n\
          ### The engine's last lines\n\
          ```\n{engine}\n```\n\n\
+         ### The end of the run before\n\
+         ```\n{before}\n```\n\n\
          ### The shell's last lines\n\
          ```\n{shell}\n```\n",
         system = system(),
@@ -225,6 +250,7 @@ pub fn make(version: &str, places: &Places, status: &Status, engine_lines: &[Str
         phase = status.phase,
         message = if status.message.is_empty() { String::new() } else { format!(": {}", status.message) },
         engine = if engine_lines.is_empty() { "(none)".to_string() } else { engine_lines.join("\n") },
+        before = if before.is_empty() { "(none)".to_string() } else { before.join("\n") },
         shell = tail(&places.logs.join("shell.log"), SHELL_LINES).join("\n"),
     );
     hide_keys(&hide_user(&nyxd_server::proxy::without_password(&text)))
@@ -259,23 +285,88 @@ fn beginning(text: &str, most: usize) -> &str {
     text
 }
 
-/// The address of a new issue with its title and body. A body longer than MOST_IN_ADDRESS is
-/// cut at a line, with a note that the whole report is on the clipboard.
-pub fn issue_address(title: &str, body: &str) -> String {
-    let body = if fits(body) {
-        body.to_string()
-    } else {
-        // Room for the note and for the end of a code block.
-        let mut cut = beginning(body, MOST_IN_ADDRESS - encode(CUT).len() - 12).to_string();
-        if let Some(at) = cut.rfind('\n') {
+/// A text cut at a line to `most` characters encoded; a code block left open is closed, so that
+/// what follows is not shown as a part of it.
+fn first_lines(text: &str, most: usize) -> String {
+    let mut cut = text.trim_end().to_string();
+    if encode(&cut).len() + 12 > most {
+        cut = beginning(&cut, most.saturating_sub(12)).to_string();
+        // One long paragraph is cut within it.
+        if let Some(at) = cut.rfind('\n').filter(|at| at * 2 > cut.len()) {
             cut.truncate(at);
         }
-        // An open code block is closed so the note is not shown as part of it.
-        if cut.matches("```").count() % 2 == 1 {
-            cut += "\n```";
+    }
+    if cut.matches(FENCE).count() % 2 == 1 {
+        cut.push('\n');
+        cut.push_str(FENCE);
+    }
+    cut
+}
+
+/// The app's part of a report within `most` characters encoded: all but the logs whole, and of
+/// each log its last lines, where the error stands. None when not even that fits.
+fn last_lines(report: &str, most: usize) -> Option<String> {
+    // Every second piece is a log: "\nline\nline\n".
+    let pieces: Vec<&str> = report.split(FENCE).collect();
+    let logs: Vec<Vec<&str>> = pieces.iter().skip(1).step_by(2).map(|piece| piece.trim_matches('\n').lines().collect()).collect();
+    let around: usize = pieces.iter().step_by(2).map(|piece| encode(piece).len()).sum();
+    let mut room = most.checked_sub(around + logs.len() * encode(&format!("``````\n{EARLIER}\n\n")).len())?;
+    let mut taken: Vec<Vec<&str>> = vec![Vec::new(); logs.len()];
+    // In turns from the end of each: two lines of the engine and of its run before, one of the shell.
+    let mut going = true;
+    while going {
+        going = false;
+        for (at, log) in logs.iter().enumerate() {
+            for _ in 0..if at < 2 { 2 } else { 1 } {
+                let Some(line) = log.len().checked_sub(taken[at].len() + 1).map(|next| beginning(log[next], MOST_IN_LINE)) else { continue };
+                let cost = encode(line).len() + 3;
+                if cost <= room {
+                    room -= cost;
+                    taken[at].push(line);
+                    going = true;
+                }
+            }
         }
-        format!("{cut}{CUT}")
-    };
+    }
+    let mut out = String::new();
+    for (at, piece) in pieces.iter().enumerate() {
+        if at % 2 == 0 {
+            out.push_str(piece);
+            continue;
+        }
+        let (log, taken) = (&logs[at / 2], &taken[at / 2]);
+        out.push_str(FENCE);
+        out.push('\n');
+        if taken.len() < log.len() {
+            out.push_str(EARLIER);
+            out.push('\n');
+        }
+        for line in taken.iter().rev() {
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str(FENCE);
+    }
+    Some(out)
+}
+
+/// A body that takes at most MOST_IN_ADDRESS, with the note that the whole is on the clipboard.
+fn shortened(body: &str) -> String {
+    let most = MOST_IN_ADDRESS - encode(CUT).len();
+    if let Some(at) = body.rfind(OWN_PART) {
+        let (said, report) = body.split_at(at);
+        let about = report.find(FENCE).map_or(0, |at| encode(&report[..at]).len());
+        let said = first_lines(said, most.saturating_sub(about + FOR_LOGS)) + if at > 0 { "\n\n" } else { "" };
+        if let Some(report) = last_lines(report, most.saturating_sub(encode(&said).len())) {
+            return format!("{said}{}{CUT}", report.trim_end());
+        }
+    }
+    format!("{}{CUT}", first_lines(body, most))
+}
+
+/// The address of a new issue with its title and body, a long body shortened.
+pub fn issue_address(title: &str, body: &str) -> String {
+    let body = if fits(body) { body.to_string() } else { shortened(body) };
     format!("{ISSUES}?labels=bug&title={}&body={}", encode(beginning(title, MOST_IN_TITLE)), encode(&body))
 }
 
@@ -421,5 +512,64 @@ mod tests {
         ] {
             assert_eq!(hide_keys(same), same);
         }
+    }
+
+    fn report_of(said: &str, engine: &str, before: &str, shell: &str) -> String {
+        format!("### What happened\n{said}\n\n{OWN_PART}- NyxDiffusion 0.2.1\n- System: Windows 11\n- Engine: Ready\n\n\
+                 ### The engine's last lines\n```\n{engine}\n```\n\n### The end of the run before\n```\n{before}\n```\n\n### The shell's last lines\n```\n{shell}\n```\n")
+    }
+
+    fn body_of(address: &str) -> String {
+        let bytes = address.split_once("&body=").unwrap().1.as_bytes();
+        let (mut out, mut at) = (Vec::new(), 0);
+        while at < bytes.len() {
+            let coded = bytes[at] == b'%';
+            out.push(if coded { u8::from_str_radix(std::str::from_utf8(&bytes[at + 1..at + 3]).unwrap(), 16).unwrap() } else { bytes[at] });
+            at += if coded { 3 } else { 1 };
+        }
+        String::from_utf8(out).unwrap()
+    }
+
+    /// [SHELL-044] The address took the beginning of the report: the error stands at its end.
+    #[test]
+    fn shell_044_a_long_report_keeps_the_versions_and_the_last_lines() {
+        let lines = |name: &str, end: &str| (0..150).map(|at| format!("{name} line {at}: C:/a/long/enough/path/to/fill/the/address.py")).chain([end.to_string()]).collect::<Vec<_>>().join("\n");
+        for said in ["It stopped.".to_string(), "Картинка не получилась, и вот что я делал. ".repeat(120), "```\nnot closed".to_string(), "x ```\n".repeat(900)] {
+            let body = report_of(&said, &lines("engine", "RuntimeError: the reason"), &lines("before", "OSError: the older reason"), &lines("shell", "engine failed: the end"));
+            let address = issue_address("t", &body);
+            assert!(address.len() < 8000, "{}", address.len());
+            let sent = body_of(&address);
+            for kept in ["NyxDiffusion 0.2.1", "System: Windows 11", "RuntimeError: the reason", "OSError: the older reason", "engine failed: the end", "on the clipboard", EARLIER, "### The shell's last lines"] {
+                assert!(sent.contains(kept), "{kept}: {sent}");
+            }
+            assert!(!sent.contains("engine line 0:") && sent.contains(&said.chars().take(5).collect::<String>()), "{sent}");
+            assert_eq!(sent.matches("```").count() % 2, 0, "{sent}");
+            assert!(sent.find("engine line 149").unwrap() < sent.find("RuntimeError").unwrap(), "in their order");
+        }
+        // One endless line is cut, and the log does not end before it.
+        let sent = body_of(&issue_address("t", &report_of("x", &format!("{}\nValueError: {}", lines("engine", "a"), "ы".repeat(9000)), "(none)", "one")));
+        assert!(sent.contains("ValueError: ыыы") && sent.contains("engine line 149") && sent.contains("\n(none)\n"), "{sent}");
+    }
+
+    /// [SHELL-045] A program that fell and was started again had nothing of its fall in the report.
+    #[test]
+    fn shell_045_the_end_of_the_run_before_is_in_the_report() {
+        let root = std::env::temp_dir().join(format!("nyxd-report-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let this = ["starting".to_string(), "ready".to_string()];
+        assert!(run_before(&root, &this).is_empty(), "the first run of all");
+        let log: String = (0..100).map(|at| format!("line {at}\n\n")).collect();
+        std::fs::write(root.join("engine.1.log"), log + "RuntimeError: the reason\n").unwrap();
+        let before = run_before(&root, &this);
+        assert_eq!(before.last().unwrap(), "RuntimeError: the reason");
+        assert!(before.len() <= BEFORE_LINES && before.iter().all(|line| !line.is_empty()));
+        // The engine started again by itself: its lines are among those of this run already.
+        let again: Vec<String> = before.iter().cloned().chain(this.clone()).collect();
+        assert!(run_before(&root, &again).is_empty());
+        // Nothing was started yet: the last log is that of the run before.
+        std::fs::write(root.join("engine.log"), "the last words\n").unwrap();
+        assert_eq!(run_before(&root, &[]), ["the last words"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
