@@ -21,6 +21,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
 from PIL import Image
 
@@ -74,7 +75,7 @@ def read(folder):
     try:
         with open(os.path.join(folder, "settings.json"), "rb") as handle:
             return handle.read()
-    except IOError:
+    except FileNotFoundError:
         return None
 
 
@@ -159,6 +160,20 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual(read(self.served), read(self.twin_folder), "%s: %r" % (label, body))
                 cases += 1
         self.assertEqual(cases, 12 * len(FILES))
+
+    def test_a_file_held_for_a_moment_is_read_again(self):
+        """[REL-011] `steady` was to try again, and `read` took the refusal for no file."""
+        put(self.served, b"{}")
+        opened, tries = open, []
+
+        def held(*given, **named):
+            tries.append(given)
+            if len(tries) < 3:
+                raise PermissionError("held")
+            return opened(*given, **named)
+        with mock.patch("builtins.open", held):
+            self.assertEqual(steady(self.served), b"{}")
+        self.assertEqual(len(tries), 3)
 
     def test_what_could_not_be_kept_is_said(self):
         """[SAFE-058] It was answered as kept, and the next start had the settings of before. A Hires fix begins all

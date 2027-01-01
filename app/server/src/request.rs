@@ -322,9 +322,9 @@ pub fn clean(given: &Value, facts: &Value, has_card: &dyn Fn(&str, &str) -> bool
     }
     // A second noise mixed into the seed's, as A1111's variation seed: its strength, and its seed (-1: random).
     let variation = number(given.get("variation")).filter(|share| *share > 0.0 && share.is_finite());
-    if let (Some(share), Some(other)) = (variation, given.get("subseed").filter(|seed| py::is_int(Some(seed)))) {
+    if let (Some(share), Some(other)) = (variation, given.get("subseed").filter(|seed| py::is_int(Some(seed)) || seed.as_f64().is_some_and(|large| large >= u64::MAX as f64))) {
         request.insert("variation".into(), float(py::round_to(share.min(1.0), 3).max(0.001)));
-        request.insert("subseed".into(), if other.is_u64() { other.clone() } else { json!(-1) });
+        request.insert("subseed".into(), if other.is_i64() && !other.is_u64() { json!(-1) } else { seed_in(other) });
     }
     if let Some(Value::String(prediction)) = given.get("prediction") {
         if PREDICTIONS.contains(&prediction.as_str()) {

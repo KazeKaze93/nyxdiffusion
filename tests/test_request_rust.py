@@ -630,6 +630,9 @@ class RequestTest(unittest.TestCase):
         for given, seed in ((2 ** 64 - 1, 2 ** 64 - 1), (2 ** 53 + 1, 2 ** 53 + 1), (2 ** 63, 2 ** 63), (2 ** 70, 2 ** 64 - 1), (1e19, 10 ** 19), (4294967296, 4294967296)):
             self.assertEqual(self.one("rich", {"seed": given})["ok"]["seed"], seed, "[GEN-093]")
         self.assertEqual(self.one("rich", {"seed": -2 ** 63})["ok"]["seed"], -1)
+        # [GEN-261] The variation's seed above the largest is the largest, and the variation stays.
+        answer = self.one("rich", {"variation": 0.4, "subseed": 2 ** 64})["ok"]
+        self.assertEqual((answer.get("variation"), answer.get("subseed")), (0.4, 2 ** 64 - 1))
         odd = self.one("odd", {})["ok"]
         self.assertEqual((odd["sampler"], odd["scheduler"], odd["width"], odd["extra"]), ("ddim", "simple", 1000, [1, 2]))
         self.assertEqual(odd["batch"], 3)  # the host's own default kept

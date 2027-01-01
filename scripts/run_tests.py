@@ -62,7 +62,13 @@ def main():
     given = parser.parse_args()
     modules = sorted(name[:-3] for name in os.listdir(TESTS) if name.startswith("test_") and name.endswith(".py"))
     if given.patterns:
-        modules = [one for one in modules if any(pattern in one for pattern in given.patterns)]
+        # A file's name will do as well: tests/test_x.py.
+        patterns = dict((pattern, re.sub(r"\.py$", "", re.split(r"[\\/]", pattern)[-1])) for pattern in given.patterns)
+        unknown = [pattern for pattern, name in patterns.items() if not name or not any(name in one for one in modules)]
+        if unknown:
+            print("FAILED: no test module is called %s" % ", ".join(unknown))
+            return 1
+        modules = [one for one in modules if any(name in one for name in patterns.values())]
     started = time.time()
     failed, total, left = [], 0, {}
     with concurrent.futures.ThreadPoolExecutor(given.workers) as pool:
@@ -78,6 +84,8 @@ def main():
                 print("=" * 70 + "\nFAILED %s (%.0f s)\n%s" % (module, seconds, output.rstrip()[-6000:]), flush=True)
     print("Skipped %d%s" % (sum(map(len, left.values())), "".join("\n  %s: %s" % (module, "; ".join(sorted(set(why)))) for module, why in left.items())))
     print("Ran %d tests in %.1fs" % (total, time.time() - started))
+    if not total and not left:
+        failed.append("no test was run")
     print("FAILED (%s)" % ", ".join(failed) if failed else "OK")
     return 1 if failed else 0
 
