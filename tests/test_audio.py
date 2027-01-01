@@ -68,6 +68,17 @@ class FamiliesTest(unittest.TestCase):
             self.assertEqual((made["steps"], audio.FAMILIES[family]["cfg"], made["seconds"], "lyrics" in made), (steps, cfg, longest, False), family)
 
 
+    def test_the_base_and_sft_of_ace_step_are_guided(self):
+        """[AUDIO-052] They share the tensors of the turbo and passed for it: 8 steps without guidance, where their authors count on 50 with CFG 7."""
+        for name, family in (("acestep_v1.5_base.safetensors", "ace_step15_base"), ("acestep_v1.5_xl_sft_bf16.safetensors", "ace_step15_base"), ("sub/acestep_v1.5_xl_base_bf16.safetensors", "ace_step15_base"),
+                             ("acestep_v1.5_turbo.safetensors", "ace_step15"), ("acestep_v1.5_xl_sft_turbo_merge.safetensors", "ace_step15"), ("base/my song model.safetensors", "ace_step15")):
+            self.assertEqual(audio.family_of(name, ACE15), family, name)
+        made = audio.clean({"prompt": "folk", "lyrics": "la", "bpm": 90}, "ace_step15_base", seed=1)
+        self.assertEqual((made["steps"], made["bpm"], made["lyrics"], audio.FAMILIES["ace_step15_base"]["cfg"], audio.FAMILIES["ace_step15_base"]["shift"]), (50, 90, "la", 7.0, 3.0))
+        self.assertEqual((audio.clean({"prompt": "folk"}, "ace_step15")["steps"], audio.FAMILIES["ace_step15"]["cfg"]), (8, 1.0))
+        shown = audio.options({"b.safetensors": "ace_step15_base"})["families"]["ace_step15_base"]
+        self.assertEqual((shown["tune"], shown["lyrics"], shown["defaults"]["steps"]), (True, True, 50))
+
     def test_the_song_models_are_told_where_they_lie(self):
         """[AUDIO-033] MiniMax Music 3 is a diffusion model with parts beside it, YuE2 one checkpoint with all inside; a part of either is not a model."""
         minimax = ["cond_layer_logits", "latent_conditioners.0.weight", "diffusion_transformer.transformer.project_in.weight"]

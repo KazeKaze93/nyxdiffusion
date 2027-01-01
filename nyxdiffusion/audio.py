@@ -75,8 +75,9 @@ FAMILIES = {
                      "checkpoint": True, "encoders": [("t5-base", "t5_base")], "clip_type": "stable_audio",
                      "lyrics": False, "seconds": (1.0, 47.0), "sampler": "dpmpp_3m_sde_gpu", "scheduler": "exponential", "cfg": 4.98,
                      "defaults": {"steps": 50, "seconds": 10.0}},
-    # ACE-Step 1.5 (turbo, XL turbo): songs with their words, or instrumentals, up to minutes.
-    "ace_step15": {"graph": "ace_step15", "tell": [("encoder.lyric_encoder.layers.0.input_layernorm.weight", "decoder.layers.0.self_attn_norm.weight")],
+    # ACE-Step 1.5 (turbo, XL turbo): songs with their words, or instrumentals, up to minutes. Its base and
+    # SFT files, told by their names alone, are not distilled: 50 steps with CFG 7 (the authors' card and INFERENCE.md).
+    "ace_step15": {"graph": "ace_step15", "base": "ace_step15_base", "base_named": r"base|sft", "tell": [("encoder.lyric_encoder.layers.0.input_layernorm.weight", "decoder.layers.0.self_attn_norm.weight")],
                    "encoders": [("qwen_0.6b_ace15",), ("qwen_1.7b_ace15", "qwen_4b_ace15")], "clip_type": "ace", "vae": ("ace_1.5_vae", "ace15_vae"),
                    "whole": ("text_encoders.", "vae."),  # ace_step_1.5_turbo_aio, the one ComfyUI's guide puts first
                    "lyrics": True, "tune": True, "instrumental": "[Instrumental]", "seconds": (10.0, 240.0),
@@ -131,9 +132,9 @@ FAMILIES = {
                     "voices": ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"], "card": False,
                     "lyrics": False, "seconds": (0.0, 0.0), "defaults": {"steps": 8, "seconds": 0.0}},
 }  # type: Dict[str, Dict[str, Any]]
-for _family in ("stable_audio3", "stable_audio3_small"):
+for _family in ("stable_audio3", "stable_audio3_small", "ace_step15"):
     FAMILIES[FAMILIES[_family]["base"]] = dict((key, value) for key, value in dict(
-        FAMILIES[_family], tell=[], cfg=7.0, defaults=dict(FAMILIES[_family]["defaults"], steps=50)).items() if key != "base")
+        FAMILIES[_family], tell=[], cfg=7.0, defaults=dict(FAMILIES[_family]["defaults"], steps=50)).items() if key not in ("base", "base_named"))
 FAMILIES.update(speech_cpp.FAMILIES)
 MOST_APART = 2 ** 32 - 1  # the largest seed of those with an engine of their own ("apart")
 HEARING = "hearing"  # the name of the one that writes down what is said (speech_cpp.HEARING)
@@ -158,7 +159,9 @@ def family_of(name, header, checkpoint=False):
     """family_of_names() for a file, whose name alone tells some: the Base of a family that has one."""
     family = family_of_names(header, checkpoint)
     base = FAMILIES[family].get("base") if family else None
-    return base if base and re.search(r"(^|[ _.-])base([ _.-]|$)", re.split(r"[\\/]", name)[-1].lower()) else family
+    called = re.split(r"[\\/]", name)[-1].lower()
+    # One that says turbo too is distilled: a merge of the two, or a base with the turbo's LoRA in it.
+    return base if base and "turbo" not in called and re.search(r"(^|[ _.-])(%s)([ _.-]|$)" % FAMILIES[family].get("base_named", "base"), called) else family
 
 
 def family_of_names(names, checkpoint=False):

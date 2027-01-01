@@ -126,11 +126,11 @@ FAMILIES = {
                        "defaults": {"steps": 50, "cfg": 4.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
     # Qwen-Image 2.1: its text goes in through a norm of its own (txt_in.text_norm), its latent
     # has 64 channels; read by the whole Qwen3-VL 8B, which also sees the reference pictures of
-    # an edit (TextEncodeQwenImage21). Turbo by name, as its template.
+    # an edit (TextEncodeQwenImage21). Turbo by name, on the schedule its authors set for it (SET_SCHEDULES).
     "qwenimage21": {"tell": [("txt_in.text_norm.weight", None), ("img_in.weight", (1, 64))],
                     "encoder": ("qwen3vl_8b",), "clip_type": "qwen_image", "vae": ("qwen_image_2.1_vae",),
                     "defaults": {"steps": 25, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
-                    "named": [("turbo", {"steps": 8, "cfg": 1.0})]},
+                    "named": [("turbo", {"steps": 8, "cfg": 1.0, "scheduler": "qwen_image_2.1_turbo"})]},
     # Qwen-Image, the first one and 2512 alike: 60 double blocks reading Qwen2.5-VL 7B, whose words go in
     # through one norm (txt_norm). The two, and what is distilled from them, have the same tensors to the
     # last one, so only the name tells them. Numbers of the templates: 20 steps for the first, 50 for 2512
@@ -786,6 +786,11 @@ SIGMA_SCHEDULES = {
     "align_your_steps": ("nodes_align_your_steps", "AlignYourStepsScheduler"),
     "gits": ("nodes_gits", "GITSScheduler"),
 }
+# Schedules a model's authors set as they are: name: (family, its sigmas). Qwen-Image 2.1 Turbo's stand in its
+# model_index.json ("sample_sigmas") and in the core's template; its scheduler shifts nothing, so they are run as they stand.
+SET_SCHEDULES = {
+    "qwen_image_2.1_turbo": ("qwenimage21", (1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0.0)),
+}
 
 
 _UPSCALER = {}  # type: Dict[str, Any]  # the upscale model used last: {"name", "model"}
@@ -1283,6 +1288,26 @@ def flux2_sigmas(asked, run, width, height, discard):
     if discard and len(sigmas) > 2:
         sigmas = torch.cat([sigmas[:-2], sigmas[-1:]])
     return sigmas
+
+
+def set_sigmas(name, asked, run):
+    # type: (str, int, int) -> List[float]
+    """The sigmas of a schedule of SET_SCHEDULES for `asked` steps, the last `run` of them where a pass over an
+    existing picture runs fewer. Another number of steps than its own is drawn between its sigmas on a log scale, as the
+    Align Your Steps node does it."""
+    own = SET_SCHEDULES[name][1]
+    asked = max(1, int(asked))
+    if asked == len(own) - 1:
+        made = list(own)
+    else:
+        known = [math.log(one) for one in own[:-1]]
+        made = []
+        for at in range(asked):
+            place = at * (len(known) - 1) / float(max(1, asked - 1))
+            low = min(int(place), len(known) - 2)
+            made.append(math.exp(known[low] + (known[low + 1] - known[low]) * (place - low)))
+        made.append(0.0)
+    return made[-(max(1, int(run)) + 1):]
 
 
 def ays_model_type(config_name):
@@ -2148,7 +2173,7 @@ class ComfyHost(Host):
         except Exception:
             return []
         # The schedules ComfyUI has only as nodes (the A1111 family lists them as schedules).
-        return found + [name for name in SIGMA_SCHEDULES if name not in found and _schedule_node(name) is not None]
+        return found + [name for name in SIGMA_SCHEDULES if name not in found and _schedule_node(name) is not None] + list(SET_SCHEDULES)
 
     def defaults(self):
         """ComfyUI calls its samplers and schedules by other names than the A1111 family."""
@@ -3602,7 +3627,9 @@ class ComfyHost(Host):
                     guider.set_conds(positive, negative)
                     guider.set_cfg(parts.get("cfg", 1.0))
                 if sigmas is None:
-                    if graph == "ltxv":
+                    if graph == "ltxv" and parts.get("sigmas"):
+                        sigmas = torch.tensor(parts["sigmas"], dtype=torch.float32)
+                    elif graph == "ltxv":
                         from comfy_extras import nodes_lt
 
                         sigmas = out(nodes_lt.LTXVScheduler.execute(request["steps"], 2.05, 0.95, True, 0.1, latent=latent))[0].cpu()
@@ -5886,7 +5913,7 @@ class ComfyHost(Host):
         def dropped(sigmas):
             return torch.cat([sigmas[:-2], sigmas[-1:]]) if discard and len(sigmas) > 2 else sigmas
 
-        if switch is not None and (family or request["scheduler"] in SIGMA_SCHEDULES):
+        if switch is not None and (family or request["scheduler"] in SIGMA_SCHEDULES or request["scheduler"] in SET_SCHEDULES):
             raise RuntimeError("Continuing with a second checkpoint works with A1111-family checkpoints and the usual schedules.")
         if own_schedule(family):
             # FLUX.2 and Ideogram 4 have a schedule of their own, set by the size of the picture: what the
@@ -5895,6 +5922,15 @@ class ComfyHost(Host):
 
             ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
             sigmas = {"flux2": flux2_sigmas, "ideogram4": ideogram.sigmas, "ideogram46": ideogram.sigmas_46}[own_schedule(family)](full, steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
+            return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
+                                                   sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
+                                                   callback=callback, disable_pbar=quiet, seed=int(seed)))
+        if request["scheduler"] in SET_SCHEDULES:
+            if family != SET_SCHEDULES[request["scheduler"]][0]:
+                raise RuntimeError("This schedule is made for Qwen-Image 2.1 Turbo; with this model choose another schedule.")
+            import comfy.samplers
+
+            sigmas = dropped(torch.tensor(set_sigmas(request["scheduler"], full + more, steps + more), dtype=torch.float32))
             return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
                                                    sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                                    callback=callback, disable_pbar=quiet, seed=int(seed)))

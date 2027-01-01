@@ -362,8 +362,9 @@ class FamiliesTest(unittest.TestCase):
         self.assertEqual((family["voiceNeeded"], family["talkFps"]), (False, 25))
         self.assertEqual(video.options({"a": "minimax_h3"}, {})["families"]["minimax_h3"]["talkFps"], 24)
         self.assertEqual(video.FAMILIES["wan_s2v"]["fast"], ("lightx2v", "t2v", "high_noise"))
-        self.assertEqual(video.FAMILIES["wan_s2v"]["fast_sampling"], {"cfg": 1.0})
-        self.assertEqual((video.FAMILIES["wan_s2v"]["cfg"], video.FAMILIES["wan_s2v"]["shift"]), (6.0, 8.0))
+        self.assertEqual(video.FAMILIES["wan_s2v"]["fast_sampling"], {"cfg": 1.0, "shift": 8.0})
+        # Those of its authors (wan_s2v_14B.py); the template's are 6 and 8, kept for the fast LoRA alone.
+        self.assertEqual((video.FAMILIES["wan_s2v"]["cfg"], video.FAMILIES["wan_s2v"]["shift"]), (4.5, 3.0))
 
     def test_a_film_moved_as_another_takes_its_rate_and_length(self):
         made = video.clean({"prompt": "x", "motion_from": "dance", "first": "a", "seconds": 5}, "wan_animate2")
@@ -1891,6 +1892,7 @@ class ComfyTalkTest(unittest.TestCase):
         self.assertEqual((float(mode["mask_1"][0, 0, 0]), float(mode["mask_2"][0, 0, 0])), (1.0, 0.0))
 
     def test_wan_s2v_piece_after_piece(self):
+        """[VIDEO-213] With the guidance and the shift of its authors; with the fast LoRA as the template has it."""
         import types
 
         import torch
@@ -1956,13 +1958,13 @@ class ComfyTalkTest(unittest.TestCase):
         self.host._sound_video(dict(asked, frames=17), face, "one.flac", "out.mp4")
         self.assertEqual((self.seen["made"][-1][0], tuple(self.seen["made"][-1][2]["waveform"].shape)), (17, (1, 1, 17000)))
         self.seen["cfg"][:] = self.seen["cfg"][:2]
-        self.assertEqual((self.seen["shift"], self.seen["cfg"]), ([8.0, 8.0], [6.0, 6.0]))
+        self.assertEqual((self.seen["shift"], self.seen["cfg"]), ([3.0, 3.0], [4.5, 4.5]))
         # One piece is enough for 78 frames; fast: lightx2v's Wan 2.2 t2v LoRA at CFG 1.
         calls[:] = []
         self.host._sound_video(dict(asked, frames=78, fast=True, steps=4), face, "one.flac", "out.mp4")
         self.assertEqual([call[0] for call in calls], ["first"])
         self.assertEqual(self.seen["loras"], ["wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors"])
-        self.assertEqual(self.seen["cfg"][-1], 1.0)
+        self.assertEqual((self.seen["cfg"][-1], self.seen["shift"][-1]), (1.0, 8.0))
         # A voice at a rate AAC takes keeps it.
         self.host._sound_video(dict(asked, frames=78), face, "two.flac", "out.mp4")
         self.assertEqual(self.seen["made"][-1][2]["sample_rate"], 8000)
@@ -2130,6 +2132,37 @@ class ComfyPairTest(unittest.TestCase):
         self.put("diffusion_models", "wan2.1_t2v_14B.safetensors", wan(5120, 16))
         self.assertEqual(self.host.video_models(), {self.T2V: "wan22_t2v", "wan2.1_t2v_14B.safetensors": "wan_t2v"})
         self.assertEqual(self.host.video_later(), {"wan2.2_i2v_high_noise_14B.safetensors": "Wan 2.2 14B, high noise", "renamed.safetensors": "Wan 2.2 14B"})
+
+    def test_a_distilled_ltx_runs_the_steps_it_was_distilled_for(self):
+        """[VIDEO-212] Its tensors are those of the full one and it ran as that, 30 steps with CFG 3: the authors have 8 set ones without guidance."""
+        ltx = {"model.diffusion_model.patchify_proj.weight": {"shape": [2048, 128]}, "model.diffusion_model.adaln_single.linear.weight": {"shape": [12288, 2048]}}
+        names = ("ltxv-2b-0.9.8-distilled-fp8.safetensors", "ltxv-2b-0.9.6-dev-04-25.safetensors")
+        for name in names:
+            self.put("checkpoints", name, ltx)
+        self.put("text_encoders", "t5xxl_fp16.safetensors", {})
+        self.assertEqual([self.host.video_models()[name] for name in names], ["ltxv_distilled", "ltxv"])
+        self.assertEqual(video.family_of("distilled/ltxv-2b-dev.safetensors", ltx, checkpoint=True), "ltxv")
+        self.assertEqual([video.clean({"prompt": "x", "steps": 30}, family)["steps"] for family in ("ltxv_distilled", "ltxv")], [8, 30])
+        shown = video.options({"a": "ltxv_distilled"}, {})["families"]["ltxv_distilled"]
+        self.assertEqual((shown["defaults"]["steps"], "last_steps" in shown["defaults"]), (8, False))
+        import torch
+
+        ns = types.SimpleNamespace
+        lt = types.ModuleType("comfy_extras.nodes_lt")
+        node = lambda made: ns(execute=lambda *_, **__: ns(result=made))  # noqa: E731
+        lt.EmptyLTXVLatentVideo = node(({"samples": torch.zeros(1, 128, 4, 1, 2)},))
+        lt.LTXVConditioning = node(("p", "n"))
+        lt.LTXVScheduler = node((torch.linspace(1, 0, 31),))
+        self.host._video_models = lambda name, _family: (ns(name=name), "clip", "vae", None)
+        with mock.patch.dict(sys.modules, {"comfy_extras.nodes_lt": lt}):
+            for name in names:
+                self.stop_at = len(self.calls) + 1
+                try:
+                    self.made(name)
+                except Exception:  # what comes after the sampling is not the matter here
+                    pass
+        self.assertEqual([(cfg, [round(one, 4) for one in sigmas][:9] if cfg == 1.0 else len(sigmas)) for _name, cfg, _sampler, sigmas, _noise, _begun in self.calls],
+                         [(1.0, [1.0, 0.9937, 0.9875, 0.9812, 0.975, 0.9094, 0.725, 0.4219, 0.0]), (3.0, 31)])
 
     def test_each_part_beside_a_model_is_missed_by_name(self):
         """[VIDEO-045] The file and its folder, for one encoder, two, and what only some families need."""
