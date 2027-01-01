@@ -47,7 +47,7 @@ fn named(look: &Look) -> &str {
 pub(crate) fn clean(given: &Value) -> Result<Look, Refused> {
     let Value::Object(look) = given else { return Err(Refused("The preset could not be read.".into())) };
     let name = name(look.get("name"))?;
-    let stack = adjust::without_brushes(&adjust::clean_stack(look.get("stack"))?);
+    let stack = adjust::without_brushes(&adjust::keep_stack(look.get("stack"))?);
     let created = match look.get("created") {
         Some(Value::Number(number)) => number.as_f64().unwrap_or_else(py::seconds_now),
         _ => py::seconds_now(),
@@ -152,7 +152,7 @@ impl Looks {
     /// Keeps a look; one of the same name (case aside) is replaced.
     pub fn save(&self, given_name: Option<&Value>, stack: Option<&Value>) -> Result<Look, Refused> {
         let name = name(given_name)?;
-        let stack = adjust::without_brushes(&adjust::clean_stack(stack)?);
+        let stack = adjust::without_brushes(&adjust::keep_stack(stack)?);
         let look: Look = [("name".to_string(), json!(name)), ("stack".to_string(), stack), ("created".to_string(), json!(py::seconds_now()))].into_iter().collect();
         let (_inside, held) = self.hold();
         let mut kept: Vec<Look> = self.read().into_iter().filter(|other| !same_name(named(other), &name)).collect();
@@ -168,7 +168,7 @@ impl Looks {
     /// look is here already. A name that is taken gets " 2", " 3" and so on. Returns the name it
     /// is under, or None for a stack that cannot be read, a name that is no name, or no room.
     pub fn take_in(&self, given_name: &str, stack: &Value) -> Option<String> {
-        let stack = adjust::without_brushes(&adjust::clean_stack(Some(stack)).ok()?);
+        let stack = adjust::without_brushes(&adjust::keep_stack(Some(stack)).ok()?);
         let cut: String = given_name.chars().take(MAX_NAME).collect();
         let base = name(Some(&json!(cut))).ok()?;
         let (_inside, held) = self.hold();

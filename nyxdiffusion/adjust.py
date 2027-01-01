@@ -58,6 +58,7 @@ import io
 import json
 import math
 import os
+import re
 import threading
 import time
 from collections import namedtuple
@@ -1426,10 +1427,35 @@ def empty():
     return {"v": VERSION, "steps": [], "parts": []}
 
 
-def clean_stack(given):
+# The op of an add-on's step, as addons.py takes their ids and names.
+ADDED_OP = re.compile(r"^addon:[a-z0-9][a-z0-9-]{1,62}:[a-z0-9][a-z0-9-]{0,39}\Z")
+
+
+def _could_be_added(step):
+    # type: (Dict[str, Any]) -> bool
+    """Whether a step whose add-on is not here could be one: its op, and at most 16 settings,
+    each a number, a choice or on and off."""
+    def usable(value):
+        if isinstance(value, str):
+            return len(value) <= 60
+        return isinstance(value, (bool, int)) or (isinstance(value, float) and math.isfinite(value))
+    return (ADDED_OP.match(step["op"]) is not None and isinstance(step.get("on", True), bool)
+            and len([key for key in step if key not in ("op", "on")]) <= 16
+            and all(len(key) <= 41 and usable(value) for key, value in step.items() if key != "op"))
+
+
+def keep_stack(given):
     # type: (Any) -> Dict[str, Any]
+    """clean_stack for a stack that is kept in a file (a look, a recipe): a step of an add-on
+    that is not here stays in it as it is, and works again when its add-on is back. Never for
+    drawing: clean_stack takes such steps out."""
+    return clean_stack(given, keep=True)
+
+
+def clean_stack(given, keep=False):
+    # type: (Any, bool) -> Dict[str, Any]
     """The stack checked and filled: every step with all its settings. Refused with the
-    sentence the page shows."""
+    sentence the page shows. keep: as keep_stack says."""
     stack = _dict(given, "The changes")
     version = stack.get("v", VERSION)
     if isinstance(version, bool) or not isinstance(version, int):
@@ -1454,7 +1480,11 @@ def clean_stack(given):
         name = step.get("op")
         op = OPS.get(name) if isinstance(name, str) else None
         if op is None and isinstance(name, str) and name.startswith(ADDED_PREFIX):
-            continue  # its add-on is not here: the rest of the stack still holds
+            # Its add-on is not here: the rest of the stack still holds.
+            if keep and name not in seen and _could_be_added(step):
+                seen.add(name)
+                clean_steps.append(dict(step))
+            continue
         if op is None:
             raise Refused('Adjust has no step called "%s".' % name)
         if name in seen:
@@ -1705,7 +1735,7 @@ class Looks(object):
         look = _dict(given, "The preset")
         created = look.get("created")
         usable = isinstance(created, (int, float)) and not isinstance(created, bool)
-        return {"name": self.name(look.get("name")), "stack": without_brushes(clean_stack(look.get("stack"))),
+        return {"name": self.name(look.get("name")), "stack": without_brushes(keep_stack(look.get("stack"))),
                 "created": float(created) if usable else time.time()}
 
     def _added(self):
@@ -1743,7 +1773,7 @@ class Looks(object):
     def save(self, name, stack):
         # type: (Any, Any) -> Dict[str, Any]
         """Keep a look; one of the same name (case aside) is replaced. Returns it."""
-        look = {"name": self.name(name), "stack": without_brushes(clean_stack(stack)), "created": time.time()}
+        look = {"name": self.name(name), "stack": without_brushes(keep_stack(stack)), "created": time.time()}
         with self._lock:
             looks = self._read()
             kept = [other for other in looks if not _same_name(other["name"], look["name"])]
@@ -1794,7 +1824,7 @@ class Looks(object):
         there already. A name that is taken gets " 2", " 3" and so on. Returns the name it is
         under, or None for a stack that cannot be read."""
         try:
-            stack = without_brushes(clean_stack(stack))
+            stack = without_brushes(keep_stack(stack))
             base = self.name(name[:MAX_NAME])
         except Refused:
             return None

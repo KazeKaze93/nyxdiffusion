@@ -207,6 +207,55 @@ class SameAnswersTest(Both):
         for raw in (b"not json", b"[1]", b"", b"null", b"\xef\xbb\xbf{}"):
             self.same(self.works.answer_look_save({}), "POST", "/adjust/looks/save", raw=raw)
 
+    def test_addon_014_the_steps_of_an_addon_that_is_off_stay_in_the_presets(self):
+        """[ADDON-014] With an add-on off, another preset saved, renamed, deleted or put back left
+        its steps out of every preset for good. They stay as they are, and work when it is on again."""
+        step = {"op": "addon:poster:posterise", "levels": 3, "mode": "soft", "on": False}
+        mixed = {"v": 1, "steps": [{"op": "grain", "amount": 10}, step], "parts": []}
+        twice = {"v": 1, "steps": [step, dict(step, levels=5)], "parts": []}
+        junk = {"v": 1, "steps": [{"op": "addon:poster:posterise", "levels": {"deep": [1]}}, {"op": "addon:../x:y", "levels": 1}], "parts": []}
+        write_looks(self.engine_folder, [{"name": "With a step", "stack": mixed, "created": 5.0}, {"name": "Twice", "stack": twice, "created": 6.0},
+                                         {"name": "Junk", "stack": junk, "created": 7.0}])
+        addon(self.engine_folder, "poster", "Poster kit", False, {"own.json": {"name": "Its own", "stack": mixed}})
+        self.start()
+
+        def kept(name):
+            return next(one for one in json.loads(self.file(self.server_folder))["looks"] if one["name"] == name)["stack"]["steps"]
+
+        self.same(self.works.answer_look_save({"name": "Other", "stack": stack(4)}), "POST", "/adjust/looks/save", {"name": "Other", "stack": stack(4)}, any_time=True)
+        self.assertIn(step, kept("With a step"))
+        self.assertEqual(kept("Twice"), [step])
+        self.assertEqual(kept("Junk"), [])
+        for path, answer, body in (("rename", self.works.answer_look_rename, {"name": "Other", "to": "Another"}),
+                                   ("delete", self.works.answer_look_delete, {"name": "Another"})):
+            self.same(answer(body), "POST", "/adjust/looks/" + path, body)
+            self.assertIn(step, kept("With a step"))
+        # The preset itself put on a picture and saved under another name, or deleted and put back.
+        body = {"name": "Copy", "stack": mixed}
+        self.same(self.works.answer_look_save(body), "POST", "/adjust/looks/save", body, any_time=True)
+        self.assertIn(step, kept("Copy"))
+        gone = self.same(self.works.answer_look_delete({"name": "Copy"}), "POST", "/adjust/looks/delete", {"name": "Copy"})["deleted"]
+        self.same(self.works.answer_look_restore({"look": gone}), "POST", "/adjust/looks/restore", {"look": gone})
+        self.assertIn(step, kept("Copy"))
+        # It is kept, not drawn: what is put on a picture has no step of it.
+        self.assertEqual([one["op"] for one in adjust.clean_stack(mixed)["steps"]], ["grain"])
+
+    def test_addon_014_a_recipe_keeps_them_too(self):
+        """[ADDON-014] A recipe's preset, as the looks."""
+        from nyxdiffusion import recipes
+
+        step = {"op": "addon:poster:posterise", "levels": 3}
+        given = {"kind": "nyxdiffusion-recipe", "version": 1, "name": "R", "request": {"prompt": "a park"}, "look": {"v": 1, "steps": [step], "parts": []}}
+        self.assertEqual(recipes.clean(given)["look"]["steps"], [step])
+        self.start()
+        status, _headers, data = self.ask("POST", "/recipes/import", given)
+        self.assertEqual(status, 200, data)
+        made = json.loads(data.decode("utf-8"))["recipes"][0]
+        self.assertEqual(made["look"]["steps"], [step])
+        status, _headers, data = self.ask("POST", "/recipes/rename", {"id": made["id"], "name": "Named anew", "note": ""})
+        self.assertEqual(status, 200, data)
+        self.assertEqual(json.loads(data.decode("utf-8"))["recipes"][0]["look"]["steps"], [step])
+
     def test_renaming_deleting_and_restoring(self):
         build(self.engine_folder)
         self.start()

@@ -239,7 +239,7 @@ pub fn clean(given: &Value) -> Option<Recipe> {
     recipe.insert("request".into(), Value::Object(kept));
     if let Some(look @ Value::Object(_)) = given.get("look") {
         // A look without its brush parts: their masks are of one picture.
-        if let Ok(stack) = adjust::clean_stack(Some(look)) {
+        if let Ok(stack) = adjust::keep_stack(Some(look)) {
             recipe.insert("look".into(), adjust::without_brushes(&stack));
         }
     }

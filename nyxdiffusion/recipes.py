@@ -181,7 +181,7 @@ def clean(given):
         from . import adjust
         try:
             # A look without its brush parts: their masks are of one picture.
-            recipe["look"] = adjust.without_brushes(adjust.clean_stack(look))
+            recipe["look"] = adjust.without_brushes(adjust.keep_stack(look))
         except adjust.Refused:
             pass
     finish = given.get("finish")
