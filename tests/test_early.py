@@ -204,9 +204,10 @@ class PrepareTest(unittest.TestCase):
             preparing = True
 
             def prepare_finish(self, image, params, how):
+                first = not begun.is_set()
                 begun.set()
                 with stages.doing("enlarge"):
-                    for tile in range(150 if not at else 2):  # 15 s, but for a batch asked for meanwhile
+                    for tile in range(150 if first else 2):  # 15 s, but for a batch asked for meanwhile
                         time.sleep(0.1)
                         stages.counted(tile + 1, 150)
                 ready.append(params["seed"])

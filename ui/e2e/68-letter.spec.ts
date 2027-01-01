@@ -532,6 +532,24 @@ test('[LETTER-018] bubbles of a picture that has another shape now are not lost,
   expect(JSON.stringify(await kept(page, await lettered(page)))).toContain('Other shape')
 })
 
+test('[UI-147] a notice stands above the zoom of the canvas, in a low window too, and covers none of it', async ({ page }) => {
+  await bubble(page, [230, 220, 380, 300], 'Other shape')
+  await finished(page, WIDE, TALL * 2)
+  const said = page.getByRole('status').filter({ hasText: /^What was lettered on this picture at/ })
+  const zoom = page.getByRole('group', { name: 'Zoom' })
+  for (const size of [{ width: 1093, height: 535 }, { width: 1280, height: 640 }, { width: 960, height: 520 }]) {
+    await page.setViewportSize(size)
+    await expect(zoom.getByRole('button', { name: 'Zoom out' })).toBeEnabled()
+    await page.waitForTimeout(700) // its place is looked at anew a moment after
+    await expect(said).toBeVisible()
+    const [notice, bar] = [(await said.boundingBox())!, (await zoom.boundingBox())!]
+    expect(notice.y + notice.height, JSON.stringify(size)).toBeLessThanOrEqual(bar.y)
+    expect(notice.y).toBeGreaterThan(0)
+  }
+  await zoom.getByRole('button', { name: 'Zoom out' }).click()
+  await expect(said).toBeVisible()
+})
+
 test('[LETTER-019] the eraser and the brush leave a locked and a hidden area alone', async ({ page }) => {
   await bubble(page, [230, 220, 380, 300], 'Kept')
   await page.keyboard.press('Escape')
