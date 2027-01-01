@@ -198,6 +198,9 @@ test('[MODEL-275] work that uses the model is named, and cancelled with the dele
   expect([cancelled, fs.existsSync(lora('binned_a'))]).toEqual([0, true])
   await page.getByRole('button', { name: 'Delete binned_a' }).click()
   await question.getByRole('button', { name: 'Cancel the work and delete' }).click()
+  // The file first: behind the open question no tile is found by its role, deleted or not.
+  await expect.poll(() => fs.existsSync(lora('binned_a'))).toBe(false)
+  await expect(question).toHaveCount(0)
   await expect(tile(page, 'binned_a')).toHaveCount(0)
   expect([cancelled, fs.existsSync(lora('binned_a')), asked.length]).toEqual([1, false, 3])
 })
