@@ -29,7 +29,7 @@ PICTURES = (".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp", ".
 PICTURE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MOST_HEADER = 32 * 1024 * 1024   # a header longer than this is not read
 MOST_TAGS = 30
-CACHE_VERSION = 15   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: FLUX.3 told; 11: LoRAs of HunyuanVideo 1.5 have a line; 12: LoRAs of Chroma told from FLUX.1's; 13: ERNIE-Image told; 14: LoRAs of Anima say for how many blocks; 15: Ideogram 4 told
+CACHE_VERSION = 16   # 2: the base is also told from the tensors' names; 3: checkpoints have a line; 4: audio, 3D and video told; 5: Wan and Hunyuan told; 6: video LoRAs have a line; 7: LoRAs of FLUX.1 and FLUX.2 told; 8: MiniMax H3 Image told from the video model; 9: Qwen-Image told, and its Edit apart; 10: FLUX.3 told; 11: LoRAs of HunyuanVideo 1.5 have a line; 12: LoRAs of Chroma told from FLUX.1's; 13: ERNIE-Image told; 14: LoRAs of Anima say for how many blocks; 15: Ideogram 4 told; 16: ACE-Step as one file told
 
 
 def read_safetensors_shapes(path):
@@ -99,7 +99,7 @@ BY_TENSORS = [
     (r"^model\.blocks\.0\.attn1\.k_norm\.weight$", "3D"),
     (r"(^|\.)patchify_proj\.weight$|individual_token_refiner|(^|\.)adaln_t_table$|(^|\.)audio_patch_proj\.", "Video"),
     (r"(^|\.)img2shape\.", "3D"),
-    (r"^decoder\.condition_embedder\.", "Audio"),
+    (r"^(model\.diffusion_model\.)?decoder\.condition_embedder\.", "Audio"),
     # Wan, a whole model or a LoRA: its layers are q, k, v, o, where Anima's are q_proj, k_proj.
     (r"(^|[._])blocks[._]\d+[._](self|cross)_attn[._](q|k|v|o|k_img|v_img)\.", "Video"),
     # A LoRA of MiniMax H3, and one of LTX with sound.

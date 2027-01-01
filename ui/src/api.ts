@@ -384,6 +384,9 @@ export const api = {
   /** `from`: the version the tool was opened on. `model`: another checkpoint than the picture's own it was made with. */
   keep: (session: string, id: string, tool: FixTool, from: string, model = '') =>
     post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id, tool, from, ...(model ? { model } : {}) }),
+  /** All the data of a picture (`id`), or of the next one (`params` and its size), as the A1111 family writes it
+   * into a file: pasted into the prompt of A1111, Forge or reForge, its arrow button reads it back. */
+  metadata: (of: { id: string } | { params: Picture['params']; width: number; height: number }) => post<{ text: string }>('/picture/metadata', of),
   versions: (id: string) => get<{ draft: string; versions: Version[] }>(`/picture/versions?id=${encodeURIComponent(id)}`),
   /** What the QR code in a picture says; null where none can be read.
    * `drawn` false: its QR guide was a shape, not a code. */

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import { api } from '@/api'
+import { LORA_TAG } from '@/lib/loras'
 import { spotMask } from '@/lib/spotMask'
 import type { Options, Place, Stroke } from '@/types'
 
@@ -14,7 +15,7 @@ export const PLACE_WORDS: Record<Place['what'], string> = {
  * look and light (alone, the words of the place came out right half as often). A caption in JSON takes no words before
  * it; the LoRAs go on by their own switch. */
 export function standInOf(place: string, made: string) {
-  const own = made.replace(/<lora:[^>]*>/gi, '').replace(/\s*,(?:\s*,)+/g, ',').replace(/^[\s,]+|[\s,]+$/g, '')
+  const own = made.replace(LORA_TAG, '').replace(/\s*,(?:\s*,)+/g, ',').replace(/^[\s,]+|[\s,]+$/g, '')
   return place && own.startsWith('{') ? place : [place, own].filter(Boolean).join(', ')
 }
 

@@ -9,6 +9,7 @@ the other reads without reading a header again.
 import io
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -29,7 +30,7 @@ from PIL import Image  # noqa: E402
 from test_host_facts import Engine, Host  # noqa: E402
 from test_library_rust import BINARY, REPO, free_port, setUpModule, without_an_engine  # noqa: E402,F401
 
-from nyxdiffusion import web  # noqa: E402
+from nyxdiffusion import model_index, web  # noqa: E402
 from nyxdiffusion.library import Library  # noqa: E402
 
 KEY = "the-key"
@@ -81,6 +82,8 @@ FILES = {
     "checkpoints/a.ckpt": b"x",
     "checkpoints/.safetensors": safetensors(tensors("cond_stage_model.model.x")),
     "checkpoints/readme.txt": "not a model",
+    # [MODEL-263] ACE-Step 1.5 in one file, a model of sound.
+    "checkpoints/ace_step_all.safetensors": safetensors(tensors("model.diffusion_model.decoder.condition_embedder.weight")),
     # A folder named as a preview: the next ending is the picture.
     "checkpoints/framed.safetensors": safetensors(tensors()),
     "checkpoints/framed.jpg": "picture",
@@ -293,6 +296,7 @@ class ModelsTest(ModelFolders):
         checkpoints = self.same({"kind": "checkpoints"})
         one = next(entry for entry in checkpoints["models"] if entry["name"] == "One")
         self.assertEqual((one["mine"], one["use"]["used"], one["use"]["picked"]), ({"favourite": True, "note": "moved"}, 2, 1))
+        self.assertEqual(next(entry for entry in checkpoints["models"] if entry["name"] == "ace_step_all")["base"], "Audio")
         # Both caches are the same file to the byte.
         self.assertEqual(self.cache(self.server_folder), self.cache(self.engine_folder))
         for kind in ("wrong", "Loras", "../x"):
@@ -416,6 +420,15 @@ class ModelsTest(ModelFolders):
             self.assertEqual(kinds, {"checkpoints", "loras", "embeddings"})
         finally:
             engine.library.close()
+
+    def test_the_engine_and_the_server_know_the_same_names(self):
+        """[MODEL-263] They keep one cache: what only one of them knows is said wrongly by both, the other first."""
+        with open(os.path.join(REPO, "app", "server", "src", "models.rs"), encoding="utf-8") as source:
+            text = source.read()
+        table = text[text.index("fn base_by_tensors("):]
+        table = table[:table.index("\n}")]
+        self.assertEqual(re.findall(r'^\s*\(r"(.*)", "([^"]+)"\),$', table, re.M), [tuple(one) for one in model_index.BY_TENSORS])
+        self.assertIn("const CACHE_VERSION: f64 = %d.0;" % model_index.CACHE_VERSION, text)
 
     def test_folders_follow_the_hosts_facts(self):
         self.same({"kind": "loras"})

@@ -65,6 +65,35 @@ test('the full prompt: the next one, the last picture, and all parameters copied
   expect(text).toMatch(/^Steps: \d+, Sampler: .+, CFG scale: .+, Seed: \d+, Size: \d+x\d+/m)
 })
 
+test('[LIB-054] all metadata of a picture after Hires fix: the size of the first pass and the Hires fix, from each of the three places', async ({ page, request, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await makeSheet(request, 'a tall mill', 1)
+  const [{ pictures: [made] }] = await sheets(request)
+  expect((await request.post('/nyxdiffusion/finish', { data: { ids: [made.id], how: { scale: 2, denoise: 0.35, enlarge_only: false, detail: false } } })).ok()).toBe(true)
+  await settled(request)
+  const { width, height } = ((await sheets(request))[0].pictures[0] as unknown as { params: { width: number; height: number } }).params
+  const whole = new RegExp(`Size: ${width}x${height}, .*Denoising strength: 0.35, Hires upscale: 2, Hires steps: \\d+, Hires upscaler: `)
+  const copied = async (press: () => Promise<void>) => {
+    await page.evaluate("navigator.clipboard.writeText('')")
+    await press()
+    await expect.poll(() => clipboard(page)).toMatch(whole)
+  }
+  await open(page)
+  await goTo(page, 'Generate')
+  await results(page)
+  await copied(async () => {
+    await main(page).locator('section[data-sheet]').first().getByRole('button', { name: /^Batch: / }).click()
+    await page.getByRole('menuitem', { name: 'Copy all metadata' }).click()
+  })
+  await copied(async () => {
+    await main(page).locator('section[data-sheet] img').first().click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Copy all metadata' }).click()
+  })
+  await unfold(page, 'Full prompt')
+  await panel(page).getByRole('radio', { name: /^(Last picture|Picture)/ }).click()
+  await copied(() => panel(page).getByRole('button', { name: 'Copy all metadata' }).click())
+})
+
 test('[GEN-003] another prompt and another batch leave the picture made before as it was', async ({ page, request, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await makeSheet(request, 'an old lighthouse', 1)

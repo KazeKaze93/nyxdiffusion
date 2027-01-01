@@ -395,6 +395,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/saved/find"), get(saved_maybe).post(saved_find).layer(axum::extract::DefaultBodyLimit::disable()))
         .route(&format!("{PREFIX}/saved/keep"), axum::routing::post(saved_keep))
         .route(&format!("{PREFIX}/picture/versions"), get(library_versions))
+        .route(&format!("{PREFIX}/picture/metadata"), axum::routing::post(picture_metadata))
         .route(&format!("{PREFIX}/picture/qr"), get(picture_qr))
         .route(&format!("{PREFIX}/library/search"), axum::routing::post(library_search))
         .route(&format!("{PREFIX}/library/delete"), axum::routing::post(library_delete))
@@ -6517,6 +6518,23 @@ async fn library_current(State(shared): State<Shared>, body: axum::body::Bytes) 
 async fn library_mark(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
     match ask_library(&shared, move |library, _| library.answer_mark(&given)).await {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
+async fn picture_metadata(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, _| {
+        let id = importing::text_or_empty(given.get("id"));
+        let record = if id.is_empty() { Some(Value::Object(given)) } else { library.record(&id)?.map(|record| json!(record)) };
+        let Some(record) = record else { return Ok((404, json!({"error": "That picture is not in the library."}))) };
+        let side = |key: &str| record[key].as_u64().and_then(|side| u32::try_from(side).ok()).unwrap_or(0);
+        let params = record["params"].as_object().cloned().unwrap_or_default();
+        Ok((200, json!({"text": library::describe(&params, (side("width"), side("height")))})))
+    })
+    .await;
+    match answer {
         Ok((status, answer)) => answered(status, answer),
         Err(response) => response,
     }
