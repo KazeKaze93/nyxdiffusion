@@ -1,5 +1,6 @@
 """Editing with words (Fix's Change tool): /fix/instruct in nyxdiffusion/web.py with the fake host,
 and ComfyHost.edit() with ComfyUI's parts stubbed: the picture read as the edit model's reference."""
+import io
 import os
 import shutil
 import sys
@@ -115,6 +116,54 @@ class InstructRouteTest(unittest.TestCase):
         self.assertEqual(status, 200)
         entry = chosen["tray"][0]
         self.assertEqual((entry["final"], entry["last"], entry["reached"]), (variants[0]["id"], "fixed", "fixed"))
+
+    def cut(self, host):
+        """A picture taken in with its left half clear, picked."""
+        works = Works(host, self.folder)
+        image = Image.new("RGBA", (64, 80), (200, 90, 40, 255))
+        image.paste((0, 0, 0, 0), (0, 0, 32, 80))
+        data = io.BytesIO()
+        image.save(data, "PNG")
+        picture = works.answer_import(data.getvalue())[1]["picture"]
+        works.answer_mark({"id": picture["id"], "picked": True})
+        return works, picture["id"], image.getchannel("A")
+
+    def clear_as(self, works, id, alpha):
+        with Image.open(works.library.path(id)) as made:
+            self.assertEqual(made.mode, "RGBA")
+            self.assertEqual(made.getchannel("A").tobytes(), alpha.tobytes())
+
+    def test_change_keeps_what_is_cut_out(self):
+        """[COLOUR-002] Change gave an opaque picture of one cut out; new light too, unless a background is put behind."""
+        fbc = "iclight_sd15_fbc.safetensors"
+        host = Asked(relights=["iclight_sd15_fc.safetensors", fbc], backgrounds=[fbc])
+        works, id, alpha = self.cut(host)
+        job = self.done(works, works.answer_instruct({"id": id, "words": "a red coat", "count": 1, "seed": 3}))
+        self.clear_as(works, job["pictures"][0], alpha)
+        job = self.done(works, works.answer_instruct({"id": id, "words": "sun", "model": "iclight_sd15_fc.safetensors", "count": 1, "seed": 3}))
+        self.assertEqual(len(host.lit), 1)
+        self.clear_as(works, job["pictures"][0], alpha)
+        sheet = works.library.get(id)["sheet"]
+        room = works.library.add(Image.new("RGB", (64, 80), (10, 80, 160)), {"prompt": "a room"}, sheet, "")["id"]
+        job = self.done(works, works.answer_instruct({"id": id, "words": "sun", "model": fbc, "count": 1, "seed": 3, "references": [room]}))
+        with Image.open(works.library.path(job["pictures"][0])) as made:  # the background is the one put behind it
+            self.assertEqual(made.mode, "RGB")
+
+    def test_text_fix_and_anatomy_keep_what_is_cut_out(self):
+        """[COLOUR-002] Both work on colours alone, and their result was kept with no alpha at all."""
+        works, id, alpha = self.cut(Asked())
+        for tool in ("text-fix", "anatomy"):
+            status, body = works.answer_keep({"id": id, "session": "s", "tool": tool, "from": id}, lambda _: Image.new("RGB", (64, 80), (9, 80, 20)))
+            self.assertEqual(status, 200)
+            self.clear_as(works, body["picture"]["id"], alpha)
+        # A tool that answers with an alpha of its own (Letter: words outside the shape) has the last word.
+        status, body = works.answer_keep({"id": id, "session": "s", "tool": "lettered", "from": id}, lambda _: Image.new("RGBA", (64, 80), (9, 80, 20, 200)))
+        self.clear_as(works, body["picture"]["id"], Image.new("L", (64, 80), 200))
+        # An opaque picture stays plain.
+        whole, picture = self.works(Asked())
+        status, body = whole.answer_keep({"id": picture["id"], "session": "s", "tool": "anatomy", "from": picture["id"]}, lambda _: Image.new("RGB", (256, 320)))
+        with Image.open(whole.library.path(body["picture"]["id"])) as made:
+            self.assertEqual(made.mode, "RGB")
 
     def test_the_newest_version_is_edited_and_the_answer_fitted_to_it(self):
         host = Asked(odd=True)

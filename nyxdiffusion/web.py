@@ -4815,8 +4815,12 @@ class Works(object):
         other = self._asked_checkpoint(body)[0]
         if other and other != self._checkpoint_of(record["params"]).name:
             made["repair"] = {"model": other}  # what it was drawn with; the picture's own settings stay as they were
+        source = str(body.get("from") or "")
+        if image.mode == "RGB":  # Letter keeps the alpha itself; the other tools work on the colours alone
+            own = source if source in [one["id"] for one in (self.library.versions(record["id"]) or ("", []))[1]] else record["id"]
+            image = self._as_clear(image, own)
         final = self.library.add(image, made, record["sheet"], text,
-                                 parent=record["id"], kind="final", made_from=str(body.get("from") or ""))
+                                 parent=record["id"], kind="final", made_from=source)
         self.library.mark(record["id"], {"station": "done" if tool == LETTERED else "letter"})
         return 200, {"picture": final, "tray": self.library.tray()}
 
@@ -5336,6 +5340,8 @@ class Works(object):
                 return  # given up half-way: not kept
             if out.size != image.size:
                 out = out.resize(image.size, Image.LANCZOS)
+            if not (request.get("relight") and others):  # with a background put behind it nothing is clear any more
+                out = self._as_clear(out, request["source"])
             self._keep_variant(job, out, dict(carried(record["params"]), instruct=how), record["sheet"], infotext)
 
     def _painted_map(self, light, size):
