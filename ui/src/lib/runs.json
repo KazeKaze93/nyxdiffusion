@@ -55,6 +55,7 @@
   {"name": "MiniMax Music 3", "family": "minimax_music3", "civitai": [], "hub": "minimax-?music-?3", "needs": {"text_encoders": ["minimax_music3_text_encoder"], "vae": ["minimax_music3_dav"]}},
   {"name": "YuE2", "family": "yue2", "civitai": [], "hub": "(^|[/-])yue-?2(-|$)", "needs": {}},
   {"name": "Stable Audio Open", "family": "stable_audio", "civitai": [], "hub": "stable-audio-open", "needs": {"text_encoders": ["t5-base"]}},
+  {"name": "ACE-Step 1.5 Base and SFT", "family": "ace_step15_base", "civitai": [], "hub": "ace-?step-?v?1-?5(?!.*turbo).*-(base|sft)(-|$)", "needs": {"text_encoders": ["qwen_0.6b_ace15", "qwen_1.7b_ace15"], "vae": ["ace_1.5_vae"]}},
   {"name": "ACE-Step 1.5", "family": "ace_step15", "civitai": [], "hub": "ace-?step-?v?1-?5", "needs": {"text_encoders": ["qwen_0.6b_ace15", "qwen_1.7b_ace15"], "vae": ["ace_1.5_vae"]}},
   {"name": "ACE-Step 1", "civitai": [], "hub": "ace-?step-?v1(?!-?5)"},
   {"name": "ACE Music Flash", "family": "ace_music_flash", "civitai": [], "hub": "ace-?music.*flash", "needs": {}},
