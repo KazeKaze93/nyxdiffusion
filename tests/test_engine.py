@@ -4,6 +4,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -70,6 +71,28 @@ class EngineTest(unittest.TestCase):
         if "No module named 'ultralytics'" in done.stderr:
             self.skipTest("no ultralytics in this Python")
         self.assertEqual(done.stdout.split()[-3:], ["False", "False", "False"], done.stderr[-800:])
+
+    def test_no_library_reports_on_this_computer(self):
+        """[PRIVACY-006] ONNX Runtime and Hugging Face's libraries were not told to keep quiet. They read it once,
+        as they are loaded: it has to be set before the core, which loads some of them."""
+        names = ("ORT_DISABLE_TELEMETRY", "HF_HUB_DISABLE_TELEMETRY", "HF_HUB_OFFLINE", "DO_NOT_TRACK", "YOLO_OFFLINE")
+        given = dict((name, value) for name, value in os.environ.items() if name not in names)
+        repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory() as core:
+            os.makedirs(os.path.join(core, "comfy"))
+            with open(os.path.join(core, "comfy", "__init__.py"), "w", encoding="utf-8") as opened:
+                opened.write("import os\nprint([os.environ.get(name) for name in %r], flush=True)\nos._exit(0)\n" % (names,))
+            code = "import sys, types; sys.path.insert(0, %r); import engine; engine.setup_core(types.SimpleNamespace(core=%r), [])" % (os.path.join(repo, "nyxdiffusion"), core)
+            done = subprocess.run([sys.executable, "-c", code], env=given, capture_output=True, text=True, timeout=300)
+        self.assertEqual(done.stdout.strip(), str(["1", "1", "1", "1", "true"]), done.stderr[-800:])
+
+    def test_onnx_runtime_is_told_to_keep_quiet(self):
+        """[PRIVACY-006] And where it cannot be told, or is not there, the engine starts all the same."""
+        asked = []
+        for library in (types.SimpleNamespace(disable_telemetry_events=lambda: asked.append(1)), types.SimpleNamespace(), None):
+            with mock.patch.dict(sys.modules, {"onnxruntime": library}):
+                engine.quiet_onnx()
+        self.assertEqual(asked, [1])
 
     def test_a_detector_file_runs_nothing(self):
         """[SAFE-033] Code in a detector file was run as the file was loaded."""

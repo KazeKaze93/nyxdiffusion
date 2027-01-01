@@ -190,10 +190,22 @@ def prepare_memory():
             logging.info("DynamicVRAM support detected and enabled")
 
 
+def quiet_onnx():
+    """ONNX Runtime's official builds tell Windows' telemetry of their work unless told not to."""
+    try:
+        import onnxruntime
+
+        onnxruntime.disable_telemetry_events()
+    except Exception as error:  # noqa: BLE001 - the engine goes without it, as its tools do
+        print("NyxDiffusion: ONNX Runtime was not asked to be quiet (%s)" % error)
+
+
 def setup_core(args, more):
     # type: (argparse.Namespace, List[str]) -> None
     """Import ComfyUI's core with its arguments, and tell it where models and files are."""
     sys.path[:] = search_path(sys.path, args.core)
+    import nyxdiffusion  # noqa: F401  before the core: what the libraries it loads may not do is read by them once
+
     sys.argv = [sys.argv[0]] + list(more)
     import comfy.options
 
@@ -261,6 +273,7 @@ def setup_core(args, more):
 
     ckpts = os.path.join(args.engine_dir, "preprocessors")
     os.makedirs(ckpts, exist_ok=True)
+    quiet_onnx()
     added = preprocess.register(nodes.NODE_CLASS_MAPPINGS, ckpts)
     print("NyxDiffusion: preprocessors %s (models in %s)" % (", ".join(added), ckpts or "no folder"))
     # reForge's samplers and schedules the core does not have (nyxdiffusion/reforge_samplers).
