@@ -135,18 +135,12 @@ class ModelNotes(object):
         # whenever the file changed, so a sheet starts from a checkpoint's defaults as they are
         # now, and both write under one lock file.
         self._lock = Guard(path, self._reload)
-        self._notes = None  # type: Optional[Dict[str, Dict[str, Any]]]
+        self._notes = {}  # type: Dict[str, Dict[str, Any]]
 
     def _reload(self):
-        self._notes = None
-
-    def _load(self):
-        if self._notes is None:
-            self._notes = {}
-            found = read_kept(self.path)
-            if isinstance(found, dict) and isinstance(found.get("notes"), dict):
-                self._notes = dict((key, value) for key, value in found["notes"].items() if isinstance(value, dict))
-        return self._notes
+        found = read_kept(self.path)
+        notes = found.get("notes") if isinstance(found, dict) else None
+        self._notes = dict((key, value) for key, value in (notes if isinstance(notes, dict) else {}).items() if isinstance(value, dict))
 
     def _save(self):
         self._lock.sure()
@@ -161,7 +155,7 @@ class ModelNotes(object):
     def all(self):
         # type: () -> Dict[str, Dict[str, Any]]
         with self._lock:
-            return dict((key, dict(value)) for key, value in self._load().items())
+            return dict((key, dict(value)) for key, value in self._notes.items())
 
     def find(self, kind, file, sha256="", size=0):
         # type: (str, str, str, int) -> Dict[str, Any]
@@ -179,7 +173,7 @@ class ModelNotes(object):
             raise ValueError("A note is for a model of a kind: checkpoints, loras or embeddings.")
         change = clean_change(given)
         with self._lock:
-            notes = self._load()
+            notes = self._notes
             key = key_of(kind, file)
             old = _place(notes, kind, file, sha256, size)
             if old != key:

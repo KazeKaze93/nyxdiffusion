@@ -295,31 +295,50 @@ pub fn not_deleted() -> (u16, Value) {
 }
 
 /// A JSON file of the data folder that is written anew whole: what it holds, None where it is not
-/// there. One another program holds for a moment is asked for again, for up to a second. One that is
-/// damaged is kept beside as `<name>.damaged` (shared.read_kept does the same) before it is taken
-/// as empty: the next write would else take away what a person could still save from it.
-pub fn read_kept(path: &std::path::Path) -> Option<Value> {
-    let mut tries = 0;
+/// there. One another program holds for a moment is asked for again, for up to 2 s, and is then an
+/// error: who changes the file writes nothing then, or all that was in it would be gone. One that is
+/// damaged is kept beside as `<name>.damaged` (shared.read_kept does the same) before it is taken as empty: the next write would else take away what a person could still save from it.
+/// Without that copy it is an error as well.
+pub fn read_kept(path: &std::path::Path) -> std::io::Result<Option<Value>> {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let raw = loop {
         match std::fs::read(path) {
             Ok(raw) => break raw,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound || tries >= 50 => return None,
-            Err(_) => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(20));
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if std::time::Instant::now() >= end => {
+                eprintln!("{} cannot be read now: {error}", path.display());
+                return Err(error);
             }
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
         }
     };
     let read = serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw)).ok();
     if read.is_none() && !raw.is_empty() {
+        put_aside(path, &raw)?;
+    }
+    Ok(read)
+}
+
+/// `shared.put_aside`: a copy of a file that cannot be used beside it, as `<name>.damaged`, `.damaged-2`
+/// and so on: those of earlier damages stay, and the same bytes are kept once. The name of the copy.
+pub fn put_aside(path: &std::path::Path, raw: &[u8]) -> std::io::Result<String> {
+    for number in 1..100 {
         let mut beside = path.as_os_str().to_owned();
-        beside.push(".damaged");
-        if std::fs::metadata(&beside).map_or(true, |there| there.len() != raw.len() as u64) {
-            eprintln!("{} is damaged; it is kept beside as .damaged", path.display());
-            let _ = std::fs::write(&beside, &raw);
+        beside.push(if number == 1 { ".damaged".to_string() } else { format!(".damaged-{number}") });
+        let beside = std::path::PathBuf::from(beside);
+        let name = beside.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if beside.is_file() {
+            if std::fs::read(&beside)? == raw {
+                return Ok(name);
+            }
+        } else if !beside.exists() {
+            eprintln!("{} is damaged; it is kept beside as {}", path.display(), beside.display());
+            return std::fs::write(&beside, raw).map(|_| name).inspect_err(|_| {
+                let _ = std::fs::remove_file(&beside); // half of a copy is none
+            });
         }
     }
-    read
+    Err(std::io::Error::other("there is no room for a copy of the damaged file"))
 }
 
 /// Writes a text file whole or not at all: a temporary file beside it, then a rename. Its lines

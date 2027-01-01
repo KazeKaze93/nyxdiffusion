@@ -267,8 +267,9 @@ function Gated({ kit }: { kit: Kit }) {
 /** The installer of one set. `bare`: without its heading, inside a section that has one. `starter`:
  * offered to one who has no model yet: the one button, without the folders and the files by hand.
  * `row`: one of a list, its button at the right and never the main one. `under`: below another set,
- * which has the main button and the folder. */
-export function KitInstall({ id, bare = false, starter = false, row = false, under = false, className }: { id: KitId; bare?: boolean; starter?: boolean; row?: boolean; under?: boolean; className?: string }) {
+ * which has the main button and the folder. `title` and `choice`: of a card that offers several models,
+ * what the card is for and the list to choose from, which names the model in place of the line under it. */
+export function KitInstall({ id, bare = false, starter = false, row = false, under = false, title, choice, className }: { id: KitId; bare?: boolean; starter?: boolean; row?: boolean; under?: boolean; title?: string; choice?: ReactNode; className?: string }) {
   const kit = useKit(id)
   const failed = useStore((state) => state.kitsError)
   const downloads = useStore((state) => state.downloads)
@@ -277,6 +278,13 @@ export function KitInstall({ id, bare = false, starter = false, row = false, und
   const [problem, setProblem] = useState('')
   const [asking, setAsking] = useState(false)
   const [byHand, setByHand] = useState(false)
+  // Another model chosen in the same card: what was said of the one before goes, the list keeps the focus.
+  const [of, setOf] = useState(id)
+  if (of !== id) {
+    setOf(id)
+    setProblem('')
+    setAsking(false)
+  }
   const picked = useStore((state) => state.kitsPicked)
   if (!kit) {
     return failed ? (
@@ -384,14 +392,15 @@ export function KitInstall({ id, bare = false, starter = false, row = false, und
           {starter && now.state !== 'ready' && !busy ? (
             <label className="flex cursor-pointer items-center gap-2">
               <Checkbox checked={picked.includes(id)} onCheckedChange={(on) => useStore.getState().pickKits(on === true ? [...picked, id] : picked.filter((one) => one !== id))} />
-              <h3 className="text-sm font-semibold">{words.title}</h3>
+              <h3 className="text-sm font-semibold">{title ?? words.title}</h3>
             </label>
-          ) : <h3 className="text-sm font-semibold">{words.title}</h3>}
+          ) : <h3 className="text-sm font-semibold">{title ?? words.title}</h3>}
           <p className="text-xs leading-relaxed text-muted-foreground">{words.about}</p>
         </div>
       )}
+      {choice}
       <p className="text-xs text-muted-foreground">
-        <span className="text-foreground">{kit.name}</span> · {t('{0} {0|file|files}', kit.files.length)} · <span className="tabular-nums">{kitSizes(kit)}</span> · {licence}
+        {!choice && <><span className="text-foreground">{kit.name}</span> · </>}{t('{0} {0|file|files}', kit.files.length)} · <span className="tabular-nums">{kitSizes(kit)}</span> · {licence}
       </p>
       {needs && <div className="text-xs text-muted-foreground">{needs}</div>}
       <KitFacts kit={kit} />
@@ -411,7 +420,7 @@ export function KitInstall({ id, bare = false, starter = false, row = false, und
       ) : (
         <div className="flex flex-wrap gap-2">
           {/* While several are ticked the one button of them all is the main one. */}
-          <Button variant={under || (starter && picked.length) ? 'outline' : undefined} disabled={asking} onClick={() => void install()}>
+          <Button variant={under || (starter && picked.length) ? 'outline' : undefined} className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left" disabled={asking} onClick={() => void install()}>
             <Download aria-hidden /> {wrong ? t('Try again') : t('Download and install · {0}', kitMissing(kit))}
           </Button>
           {!starter && !under && (

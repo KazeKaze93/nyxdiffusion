@@ -147,6 +147,107 @@ test('Settings keeps them apart from the models of the tools', async ({ page }) 
   await expect(page.getByRole('region', { name: 'Where to start' }).locator('[data-starter]')).toHaveCount(5)
 })
 
+// The sets a card offers a choice of, beside the ones above.
+const popular = (state: Start) => {
+  state.sets.push(
+    { id: 'anima', name: 'Anima Turbo 1.2b', license: 'CircleStone', files: [file('anima.safetensors', 4 * GB)] },
+    { id: 'noobai', name: 'NoobAI XL 1.1', license: 'Fair AI', files: [file('noobai.safetensors', 7 * GB)] },
+    { id: 'illustrious', name: 'Illustrious XL 2.0', license: 'OpenRAIL-M', files: [file('illustrious.safetensors', 7 * GB)] },
+    { id: 'pony', name: 'Pony Diffusion V6 XL', license: 'Fair AI', files: [file('pony.safetensors', 7 * GB)] },
+    { id: 'realvis', name: 'RealVisXL 5.0', license: 'OpenRAIL++', files: [file('realvis.safetensors', 7 * GB)] },
+  )
+  return state
+}
+const model = (page: Page, id: string) => card(page, id).getByRole('combobox', { name: 'Model' })
+
+test('[KITS-022] the card offers the popular models, the recommended first; the chosen one is fetched and kept over a reload', async ({ page }) => {
+  const state = popular(new Start())
+  await start(page, state)
+  await expect(offer(page).locator('[data-starter]')).toHaveCount(5)
+  await expect(model(page, 'anime')).toHaveText('Anima Turbo 1.2b')
+  await expect(model(page, 'photo')).toHaveText('Z-Image Turbo')
+  await expect(card(page, 'krea').getByRole('combobox')).toHaveCount(0)
+  await expect(card(page, 'anime').locator('img')).toHaveCount(1)
+  await card(page, 'anime').getByRole('checkbox').check()
+  await model(page, 'anime').click()
+  const options = page.getByRole('option')
+  await expect(options).toHaveText([/^Anima Turbo 1\.2bRecommended · 4\.0 GB\. /, /^NoobAI XL 1\.17\.0 GB\. /, /^Illustrious XL 2\.0/, /^Pony Diffusion V6 XL/, /^Animagine XL 4\.0/])
+  for (const one of await options.all()) await expect(one).toContainText('LoRAs made for')
+  await options.filter({ hasText: 'NoobAI XL' }).click()
+  await expect(model(page, 'anime')).toBeFocused()
+  // The heading, the words, the size and the tick go along; the picture of another model does not.
+  await expect(card(page, 'anime').getByRole('heading')).toHaveText('Anime')
+  await expect(card(page, 'anime')).toContainText('Not for commercial use, its pictures included.')
+  await expect(card(page, 'anime').getByText('No example picture')).toBeVisible()
+  await expect(card(page, 'anime').locator('img')).toHaveCount(0)
+  await expect(card(page, 'anime').getByRole('checkbox')).toBeChecked()
+  await card(page, 'anime').getByRole('checkbox').uncheck()
+  await card(page, 'anime').getByRole('button', { name: 'Download and install · 7.0 GB' }).click()
+  await expect(card(page, 'anime').getByRole('progressbar')).toBeVisible()
+  expect(state.asked).toEqual(['noobai'])
+  await page.reload()
+  await expect(model(page, 'anime')).toHaveText('NoobAI XL 1.1')
+  await expect(card(page, 'anime').getByRole('progressbar')).toBeVisible()
+  state.come('noobai.safetensors', 'noobai.safetensors')
+  await expect(offer(page)).toHaveCount(0)
+})
+
+test('[KITS-023] the choice by the keyboard, in the smallest window', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 520 })
+  await start(page, popular(new Start()))
+  await model(page, 'photo').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('option')).toHaveCount(2)
+  // The list takes the focus a moment after it is drawn, and moves it a moment after the arrow.
+  await expect(page.getByRole('option', { name: /^Z-Image Turbo/ })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('option', { name: /^RealVisXL/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(model(page, 'photo')).toHaveText('RealVisXL 5.0')
+  await expect(model(page, 'photo')).toBeFocused()
+  await model(page, 'anime').click()
+  const list = (await page.getByRole('listbox').boundingBox())!
+  expect(list.y).toBeGreaterThanOrEqual(0)
+  expect(list.y + list.height).toBeLessThanOrEqual(520)
+  expect(list.x + list.width).toBeLessThanOrEqual(960)
+  await page.getByRole('option').last().scrollIntoViewIfNeeded()
+  await page.getByRole('option').last().click()
+  await expect(model(page, 'anime')).toHaveText('Animagine XL 4.0')
+  expect(await card(page, 'anime').evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true)
+  // In a wider font too, as Linux has: the button ran out of its card.
+  await page.addStyleTag({ content: '[data-starter] { letter-spacing: 0.08em }' })
+  expect(await card(page, 'anime').evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true)
+})
+
+test('[KITS-024] Animagine half fetched or installed before the choice came is still the one the card shows', async ({ page }) => {
+  const state = popular(new Start())
+  state.jobs = [{ id: 'anime-0', state: 'failed', error: 'The disk is full.', version: null, model: 'a/b', name: 'Animagine XL 4.0', file: 'anime.safetensors', kind: 'kit', kit: 'anime', folder: 'D:\\models', size: 6 * GB, done: GB, path: '', source: 'huggingface', remote: '' }]
+  await start(page, state)
+  await expect(model(page, 'anime')).toHaveText('Animagine XL 4.0')
+  await card(page, 'anime').getByRole('button', { name: 'Try again' }).click()
+  expect(state.asked).toEqual(['anime'])
+  state.come('anime.safetensors', 'anime.safetensors')
+  state.jobs = []
+  await page.reload()
+  await goTo(page, 'Catalog')
+  await page.getByRole('tab', { name: 'Where to start' }).click()
+  const there = page.getByRole('region', { name: 'Where to start' }).locator('[data-starter="anime"]')
+  await expect(there.getByRole('combobox', { name: 'Model' })).toHaveText('Animagine XL 4.0')
+  await there.getByRole('combobox', { name: 'Model' }).click()
+  await expect(page.getByRole('option', { name: /^Animagine/ })).toContainText('Installed')
+})
+
+test('[KITS-025] Settings offer the popular models under Generation', async ({ page }) => {
+  const state = popular(new Start())
+  state.models = ['mine.safetensors']
+  await state.play(page)
+  await open(page)
+  await goTo(page, 'Settings')
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Optional models' }).click()
+  for (const id of ['anima', 'noobai', 'illustrious', 'pony', 'realvis']) await expect(page.locator('main').locator(`[data-kit="${id}"]`)).toHaveCount(1)
+  await expect(page.locator('main').locator('[data-kit="anime"]')).toHaveCount(0)
+})
+
 test('[FIRST-002] Results without a model lead to a model, not to a prompt', async ({ page }) => {
   const state = new Start()
   await state.play(page)

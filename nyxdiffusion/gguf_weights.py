@@ -108,6 +108,9 @@ def load(path, pack, again, said=None):
     import torch
 
     loading, unpacking, ops = (importlib.import_module("%s.%s" % (pack, part)) for part in ("loader", "dequant", "ops"))
+    from . import read_files
+
+    read_files.note(path)
     kinds = gguf.GGMLQuantizationType
     tensors, metadata = read(path, gguf.GGUFReader, loading.gguf_sd_loader, ops.GGMLTensor,
                              {kinds.F32: torch.float32, kinds.F16: torch.float16, kinds.BF16: torch.bfloat16})

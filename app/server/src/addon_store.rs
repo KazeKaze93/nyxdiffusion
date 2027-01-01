@@ -51,7 +51,11 @@ const MAX_FILES: usize = 5000;
 /// A description of sampling/, adjust/, fix/ or stations/, a file of looks/.
 pub const MAX_JSON: u64 = 1024 * 1024;
 const INCOMING: &str = ".incoming";
-const TRUST: &str = "runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Switch it on only if you trust whoever made it.";
+/// The engine's mark of the add-on whose code it is loading (`Addons.loading` in addons.py): there
+/// for the moment that takes, and for as long as the code hangs or once it has ended the engine.
+const LOADING: &str = "addons-loading.json";
+const NOT_LOADED: &str = "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.";
+const TRUST: &str = "runs its own code in the engine, with the same rights as you: it can read and change your files, read the saved keys of Civitai and Hugging Face, and use the network. Switch it on only if you trust whoever made it.";
 const PICTURES: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
 const TEMPLATE_FILE: u64 = 64 * 1024;
 const TEMPLATE_SIDE: u32 = 4096;
@@ -889,7 +893,8 @@ impl Store {
             seen: Mutex::new(HashMap::new()),
         };
         let _ = std::fs::remove_dir_all(store.folder.join(INCOMING));
-        let mut state = store.state();
+        // Not to be read now: what waits to be deleted waits for the next start.
+        let mut state = store.to_change().unwrap_or_else(|_| store.state_of(Map::new()));
         let removed = list_of(&state, "remove");
         for id in &removed {
             if py::matches(&ID, id) {
@@ -904,11 +909,20 @@ impl Store {
         store
     }
 
-    /// `_state`.
+    /// `_state`, to show and to ask: with none switched on while it cannot be read.
     fn state(&self) -> Map<String, Value> {
-        let given = py::read_kept(&self.state_path)
-            .and_then(|given| given.as_object().cloned())
-            .unwrap_or_default();
+        self.to_change().unwrap_or_else(|_| self.state_of(Map::new()))
+    }
+
+    /// The same for who writes it again: refused while the file cannot be read.
+    fn to_change(&self) -> Result<Map<String, Value>, Said> {
+        match py::read_kept(&self.state_path) {
+            Ok(given) => Ok(self.state_of(given.and_then(|given| given.as_object().cloned()).unwrap_or_default())),
+            Err(_) => refused("The choice could not be saved."),
+        }
+    }
+
+    fn state_of(&self, given: Map<String, Value>) -> Map<String, Value> {
         let strings = |key: &str| -> Value {
             match given.get(key) {
                 Some(Value::Array(items)) => Value::Array(items.iter().filter(|item| item.is_string()).cloned().collect()),
@@ -979,6 +993,7 @@ impl Store {
     /// read says why. `failed`: why an add-on that is on could not be loaded, as the engine says.
     pub fn list(&self, failed: &Map<String, Value>) -> Vec<Value> {
         let on = self.on();
+        let loading = self.loading();
         let mut listing = Vec::new();
         for id in self.folders() {
             let folder = self.folder.join(&id);
@@ -1015,11 +1030,21 @@ impl Store {
             shown.insert("cover".into(), json!(cover));
             shown.insert("code".into(), json!(code));
             shown.insert("trusted".into(), json!(code && self.trusted(&id)));
-            let why = failed.get(&id).cloned().unwrap_or(json!(""));
+            let why = match failed.get(&id) {
+                Some(why) => why.clone(),
+                None if is_on && loading.as_deref() == Some(id.as_str()) => json!(NOT_LOADED),
+                None => json!(""),
+            };
             shown.insert("failed".into(), why);
             listing.push(Value::Object(shown));
         }
         listing
+    }
+
+    /// The add-on whose code the engine began to load and has not got through.
+    fn loading(&self) -> Option<String> {
+        let kept = py::read_kept(&self.state_path.with_file_name(LOADING)).ok()??;
+        kept.get("loading").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string)
     }
 
     /// `cover`: the cover picture of an add-on, or None.
@@ -1051,7 +1076,7 @@ impl Store {
             return refused("There is no such add-on.");
         }
         let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut state = self.state();
+        let mut state = self.to_change()?;
         if on {
             let folder = self.folder.join(id);
             let about = check(&folder)?;
@@ -1092,15 +1117,18 @@ impl Store {
             }
         };
         let id = about.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-        let replaces = if self.folders().contains(&id) {
+        // `former`: whose place it takes, for the page to say when that is another's or a newer one.
+        let (mut replaces, mut former) = (Value::Null, Value::Null);
+        if self.folders().contains(&id) {
             let here = self.list(failed).into_iter().find(|item| item.get("id") == Some(&json!(id)));
             let version = here.as_ref().and_then(|here| here.get("version")).filter(|version| crate::library::truthy(Some(version)));
-            version.cloned().unwrap_or(json!("?"))
-        } else {
-            Value::Null
-        };
+            replaces = version.cloned().unwrap_or(json!("?"));
+            if let Some(here) = here.filter(|here| here.get("problem") == Some(&json!(""))) {
+                former = json!({"name": here["name"], "version": here["version"], "author": here["author"]});
+            }
+        }
         self.staged.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(token.clone(), (root, about.clone()));
-        Ok(json!({"token": token, "addon": about, "replaces": replaces}))
+        Ok(json!({"token": token, "addon": about, "replaces": replaces, "former": former}))
     }
 
     /// `confirm`: a staged add-on moved in, in place of the one of its id, and switched on.
@@ -1120,6 +1148,7 @@ impl Store {
         let place = root.parent().map(Path::to_path_buf).unwrap_or_default();
         let moved = (|| {
             let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = self.to_change()?;
             if target.is_dir() && std::fs::rename(&target, place.join("old")).is_err() {
                 return refused("The existing add-on is in use: switch it off, restart the app and add it again.");
             }
@@ -1128,7 +1157,6 @@ impl Store {
                 let _ = std::fs::rename(place.join("old"), &target);
                 return refused("The add-on could not be installed.");
             }
-            let mut state = self.state();
             let mut on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| *other != id).map(Value::String).collect();
             on.push(json!(id));
             let remove: Vec<Value> = list_of(&state, "remove").into_iter().filter(|other| *other != id).map(Value::String).collect();
@@ -1162,7 +1190,7 @@ impl Store {
     /// `put_off`: an add-on whose code ended the engine as it was loaded, switched off; its trust is kept.
     pub fn put_off(&self, id: &str) {
         let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut state = self.state();
+        let Ok(mut state) = self.to_change() else { return };
         let on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| other != id).map(Value::String).collect();
         state.insert("on".into(), Value::Array(on));
         self.save(&state);
@@ -1176,7 +1204,7 @@ impl Store {
         }
         {
             let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut state = self.state();
+            let mut state = self.to_change()?;
             let on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| other != id).map(Value::String).collect();
             state.insert("on".into(), Value::Array(on));
             if let Some(Value::Object(trusted)) = state.get_mut("trusted") {
@@ -1195,7 +1223,7 @@ impl Store {
         let gone = !folder.exists();
         if !gone {
             let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut state = self.state();
+            let Ok(mut state) = self.to_change() else { return gone };
             let mut remove: Vec<Value> = list_of(&state, "remove").into_iter().filter(|other| other != id).map(Value::String).collect();
             remove.push(json!(id));
             state.insert("remove".into(), Value::Array(remove));
@@ -1281,6 +1309,26 @@ mod tests {
         assert!(store.confirm(&next, false).is_err());
         let kept = std::fs::read_to_string(data.join("addons").join("my-pack").join(MANIFEST)).expect("the first is still there");
         assert!(kept.contains("1.0"));
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn addon_017_an_add_on_whose_code_the_engine_did_not_get_through_says_so() {
+        let data = std::env::temp_dir().join(format!("nyxd-addon-hung-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let store = Store::new(&data);
+        for id in ["hung", "fine"] {
+            crate::addons::tests::make(&data, id, id, true);
+        }
+        let failed = |id: &str| store.list(&Map::new()).into_iter().find(|one| one["id"] == id).unwrap()["failed"].clone();
+        assert_eq!(failed("hung"), "");
+        std::fs::write(data.join(LOADING), r#"{"loading": "hung", "stopped": []}"#).unwrap();
+        assert_eq!((failed("hung"), failed("fine")), (json!(NOT_LOADED), json!("")));
+        // Switched off, it is no longer said to be at it; what the engine says itself goes first.
+        let said = json!({"hung": "Its code is broken."}).as_object().cloned().unwrap();
+        assert_eq!(store.list(&said).into_iter().find(|one| one["id"] == "hung").unwrap()["failed"], "Its code is broken.");
+        store.put_off("hung");
+        assert_eq!(failed("hung"), "");
         let _ = std::fs::remove_dir_all(data);
     }
 

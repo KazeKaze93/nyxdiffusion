@@ -27,6 +27,7 @@ import {
   typeWord,
   type Filters,
 } from '@/lib/civitai'
+import { useAdultAtFirst } from '@/lib/adult'
 import { holding } from '@/lib/found'
 import { t } from '@/lib/i18n'
 import { entryOfCheckpoint, madeFor, shortName } from '@/lib/loras'
@@ -87,11 +88,13 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
     const said = madeFor(options, loaded, checkpoints ?? [])
     return { base: said.base, line: said.line || entryOfCheckpoint(loaded, checkpoints ?? [])?.line || '' }
   }, [options, loaded, checkpoints])
+  const adultAtFirst = useAdultAtFirst()
   const fromLine = useMemo(() => {
     // The note's line first, else what the checkpoint's own files say.
-    return defaultFilters(own.line, own.base)
-  }, [own])
-  const [filters, setFiltersNow] = useState<Filters>(() => storedFilters() ?? fromLine)
+    return defaultFilters(own.line, own.base, adultAtFirst)
+  }, [own, adultAtFirst])
+  const [chosen, setFiltersNow] = useState(storedFilters)
+  const filters = chosen ?? fromLine
   // Bases from the line, until the user or a kept choice says otherwise (the index comes a moment later).
   const [ownBases, setOwnBases] = useState(() => storedFilters() !== null && basesChosen())
   const shownFilters = ownBases ? filters : { ...filters, bases: fromLine.bases }
@@ -220,7 +223,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
   const basesNamed = shownFilters.bases.join(', ')
   const basesSaid = shownFilters.bases.length > 1 ? `${shownFilters.bases[0]} +${shownFilters.bases.length - 1}` : basesNamed
   // What of the folded filters is in force is named on their button.
-  const moreSaid = [FORMATS.find((one) => one.value === shownFilters.format)?.label, shownFilters.hideInstalled && t('hide installed'), !shownFilters.adult && t('nothing adult')].filter(Boolean).join(', ')
+  const moreSaid = [FORMATS.find((one) => one.value === shownFilters.format)?.label, shownFilters.hideInstalled && t('hide installed'), shownFilters.adult !== adultAtFirst && (adultAtFirst ? t('nothing adult') : t('adult models too'))].filter(Boolean).join(', ')
   const lineDefault = !ownBases || JSON.stringify(shownFilters.bases) === JSON.stringify(fromLine.bases)
 
   return (
@@ -251,7 +254,7 @@ export function CivitaiSearch({ index, pick, onPick }: { index: ModelEntry[]; pi
           <Select label={t('Period')} className="w-auto" value={shownFilters.period} onValueChange={(period) => setFilters({ period })} items={PERIODS} />
           <WordsFilter label={t('Author')} value={shownFilters.author} onChange={(author) => setFilters({ author })} />
           <WordsFilter label={t('Tag')} value={shownFilters.tag} onChange={(tag) => setFilters({ tag })} />
-          <FilterMenu name={t('More')} said={moreSaid} onClear={() => setFilters({ format: '', hideInstalled: false, adult: true })} className="max-w-72">
+          <FilterMenu name={t('More')} said={moreSaid} onClear={() => setFilters({ format: '', hideInstalled: false, adult: adultAtFirst })} className="max-w-72">
             <div className="flex flex-col gap-3 text-xs">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">{t('File format')}</span>

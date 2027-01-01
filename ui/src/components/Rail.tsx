@@ -77,8 +77,8 @@ export function Rail() {
 
   const item = (id: StationId | 'settings') => {
     const { label, hint, icon: Icon } = STATIONS[id]
-    // Fix and Letter work on a picked picture: with none picked there is nothing to open.
-    const open = (id !== 'fix' && id !== 'letter') || picked > 0
+    // Fix works on a picked picture: with none picked there is nothing to open. Letter has its comic pages.
+    const open = id !== 'fix' || picked > 0
     const here = id === station
     const side = id === 'settings' || STATION_GROUP[id] === 'side'
     return (

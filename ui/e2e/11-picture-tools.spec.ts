@@ -268,3 +268,47 @@ test('Tokens: Random style per image puts {sg:light} in, the line, Undo, an unkn
   await expect(offered).toHaveCount(0)
   await words(page).fill('')
 })
+
+test('[FIX-106] Hires fix of a folder takes every picture of it, in batches, and one that stopped goes on with the rest', async ({ page, request }) => {
+  const folder = resolve('e2e', process.env.NYXD_E2E_PORT && process.env.NYXD_E2E_PORT !== '7871' ? `.run-${process.env.NYXD_E2E_PORT}` : '.run', 'large-folder')
+  mkdirSync(folder, { recursive: true })
+  // A plain square of 16 px.
+  const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAI0lEQVR4nGPUiJrGQApgIkk1w6gG4gATkergYFQDMYDkUAIAix8BODKfyS8AAAAASUVORK5CYII=', 'base64')
+  for (let n = 0; n < 67; n++) writeFileSync(join(folder, `p${String(n).padStart(3, '0')}.png`), bytes)
+  const asked: string[] = []
+  let refuse = true
+  await page.route('**/finish/folder', async (route) => {
+    const { after } = route.request().postDataJSON() as { after: string }
+    asked.push(after)
+    if (after && refuse) await route.fulfill({ status: 500, json: { error: 'The disk is full.' } })
+    else await route.continue()
+  })
+  await open(page)
+  await results(page)
+  await sentence(page).click()
+  await inApp(page)
+  await page.getByRole('button', { name: 'Hires fix for a folder…' }).click()
+  const popover = page.getByRole('dialog', { name: 'Hires fix for a folder' })
+  await chooseFolder(page, popover.getByRole('group', { name: 'Folder', exact: true }), folder)
+  const go = popover.getByRole('button', { name: 'Hires fix the folder' })
+  await go.click()
+  // Each picture is read, kept with a small one of it and its prompt: longer than a click on a busy computer.
+  const taken = { timeout: 120_000 }
+  await expect(popover).toContainText('64 pictures were taken, 3 are left. The disk is full. Press again to go on with the rest.', taken)
+  refuse = false
+  await go.click()
+  await expect(notice(page)).toContainText('3 pictures added to Results as one batch.', taken)
+  expect(asked).toEqual(['', 'p063.png', 'p063.png'])
+  // Closed while it is taken: no more is asked for, and it is said how far it came.
+  await page.getByRole('button', { name: 'Hires fix for a folder…' }).click()
+  await go.click()
+  await expect(popover.getByRole('button', { name: 'Reading…' })).toBeDisabled()
+  await popover.getByRole('button', { name: 'Cancel' }).click()
+  await expect(notice(page)).toContainText('64 pictures were taken, 3 are left. Press again to go on with the rest.', taken)
+  expect(asked).toEqual(['', 'p063.png', 'p063.png', ''])
+  // What they are made into is not looked at here.
+  const { jobs } = (await (await request.get('/nyxdiffusion/jobs')).json()) as { jobs: { id: string; state: string }[] }
+  for (const job of jobs.filter(({ state }) => state === 'waiting' || state === 'running').reverse()) await request.post('/nyxdiffusion/jobs/cancel', { data: { job: job.id } })
+  await settled(request)
+  await onePicture(page, 'a quay') // the newest batch is an ordinary one again
+})

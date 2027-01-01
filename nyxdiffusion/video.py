@@ -90,7 +90,8 @@ FAMILIES = {
     # HunyuanVideo 1.5 (8.3B): from words, from a picture, and from a picture in 8 steps (step
     # distilled). The three have the same tensors; hunyuan_kind tells them, and file_sampling the
     # guidance and the shift of each file. As ComfyUI's templates video_hunyuan_video_1.5_720p_t2v
-    # and _i2v: euler/simple, 20 steps, CFG 6, 24 frames a second.
+    # and _i2v: euler/simple, 20 steps, CFG 6, 24 frames a second. A file distilled of its guidance has
+    # the 50 steps its authors say it "must use ... to generate correct results".
     "hunyuan15_t2v": {"graph": "hunyuan15", "tell": [], "kind": "t2v", "side": 16,
                       "encoder": ("qwen_2.5_vl_7b",), "encoder2": ("byt5_small_glyphxl",), "clip_type": "hunyuan_video_15", "vae": ("hunyuanvideo15_vae",),
                       # lightx2v's LoRA was made at 480p for 4 steps, with a shift of 9.
@@ -103,13 +104,19 @@ FAMILIES = {
                           "encoder": ("qwen_2.5_vl_7b",), "encoder2": ("byt5_small_glyphxl",), "clip_type": "hunyuan_video_15", "vae": ("hunyuanvideo15_vae",),
                           "fast": None, "fps": 24, "grid": (4, 1), "first_frame": False, "last_frame": False,
                           "sampler": "euler", "scheduler": "simple", "cfg": 1.0, "shift": 7.0, "negative": "",
-                          "defaults": {"steps": 20, "fast_steps": 20, "seconds": 5.0, "width": 864, "height": 480}},
+                          "defaults": {"steps": 50, "fast_steps": 50, "seconds": 5.0, "width": 864, "height": 480}},
     "hunyuan15_i2v": {"graph": "hunyuan15", "tell": [], "kind": "i2v", "side": 16,
                       "encoder": ("qwen_2.5_vl_7b",), "encoder2": ("byt5_small_glyphxl",), "clip_type": "hunyuan_video_15", "vae": ("hunyuanvideo15_vae",),
                       "clip_vision": ("sigclip_vision_patch14_384",), "fast": None, "fps": 24, "grid": (4, 1),
                       "first_frame": True, "last_frame": False, "picture_needed": True,
                       "sampler": "euler", "scheduler": "simple", "cfg": 6.0, "shift": 7.0, "negative": "",
                       "defaults": {"steps": 20, "fast_steps": 20, "seconds": 5.0, "width": 864, "height": 480}},
+    "hunyuan15_i2v_cfg": {"graph": "hunyuan15", "tell": [], "kind": "i2v_cfg", "side": 16,
+                          "encoder": ("qwen_2.5_vl_7b",), "encoder2": ("byt5_small_glyphxl",), "clip_type": "hunyuan_video_15", "vae": ("hunyuanvideo15_vae",),
+                          "clip_vision": ("sigclip_vision_patch14_384",), "fast": None, "fps": 24, "grid": (4, 1),
+                          "first_frame": True, "last_frame": False, "picture_needed": True,
+                          "sampler": "euler", "scheduler": "simple", "cfg": 1.0, "shift": 7.0, "negative": "",
+                          "defaults": {"steps": 50, "fast_steps": 50, "seconds": 5.0, "width": 864, "height": 480}},
     "hunyuan15_i2v_step": {"graph": "hunyuan15", "tell": [], "kind": "i2v_step", "side": 16,
                            "encoder": ("qwen_2.5_vl_7b",), "encoder2": ("byt5_small_glyphxl",), "clip_type": "hunyuan_video_15", "vae": ("hunyuanvideo15_vae",),
                            "clip_vision": ("sigclip_vision_patch14_384",), "fast": None, "fps": 24, "grid": (4, 1),
@@ -170,14 +177,14 @@ FAMILIES = {
     # Wan 2.2 S2V (14B): a picture moved by a voice, its lips, face and body, the film as long as
     # the voice; its own audio encoder in the file, a wav2vec2 one beside it. As ComfyUI's
     # template "video_wan2_2_14B_s2v": pieces of 77 frames, each going on from the film so far,
-    # uni_pc/simple, 20 steps, CFG 6, shift 8, 16 frames a second; with lightx2v's Wan 2.2 t2v
-    # LoRA (high noise) 4 steps at CFG 1.
+    # uni_pc/simple, 20 steps, 16 frames a second; CFG 4.5 and shift 3 are its authors' (wan_s2v_14B.py),
+    # the template has 6 and 8. With lightx2v's Wan 2.2 t2v LoRA (high noise) 4 steps at CFG 1 and the template's shift.
     "wan_s2v": {"graph": "wan_s2v", "tell": [("patch_embedding.weight", "head.modulation", "casual_audio_encoder.encoder.final_linear.weight")],
                 "encoder": ("umt5_xxl", "umt5"), "clip_type": "wan", "vae": ("wan_2.1_vae", "wan2.1_vae", "wan2_1_vae"),
                 "sound_driven": True, "audio_encoder": ("wav2vec2_large", "large_english"),
-                "fast": ("lightx2v", "t2v", "high_noise"), "fast_sampling": {"cfg": 1.0},
+                "fast": ("lightx2v", "t2v", "high_noise"), "fast_sampling": {"cfg": 1.0, "shift": 8.0},
                 "fps": 16, "talk_fps": 16, "grid": (4, 1), "first_frame": True, "last_frame": False,
-                "sampler": "uni_pc", "scheduler": "simple", "cfg": 6.0, "shift": 8.0, "negative": WAN_NEGATIVE,
+                "sampler": "uni_pc", "scheduler": "simple", "cfg": 4.5, "shift": 3.0, "negative": WAN_NEGATIVE,
                 "defaults": {"steps": 20, "fast_steps": 4, "seconds": 5.0, "width": 640, "height": 640}},
     # Wan 2.2 14B: two files, the high noise one for the first half of the steps and the low noise
     # one for the rest. As ComfyUI's templates video_wan2_2_14B_t2v, _i2v and _flf2v: euler/simple,
@@ -202,6 +209,13 @@ FAMILIES = {
              "sampler": "euler", "cfg": 3.0,
              "negative": "low quality, worst quality, deformed, distorted, disfigured, motion smear, motion artifacts, fused fingers, bad anatomy, weird hand, ugly",
              "defaults": {"steps": 30, "fast_steps": 30, "seconds": 4.0, "width": 864, "height": 480}},
+    # Its distilled files (0.9.6 to 0.9.8), told by their names alone: no guidance, and the 8 steps they were
+    # distilled for, as the authors' configs/ltxv-*-distilled.yaml; the second pass at twice the size is not made here.
+    "ltxv_distilled": {"graph": "ltxv", "tell": [], "checkpoint": True, "encoder": ("t5xxl", "t5_xxl"), "clip_type": "ltxv",
+                       "fast": None, "fps": 24, "condition_fps": 25.0, "grid": (8, 1), "first_frame": True, "last_frame": False,
+                       "sampler": "euler", "cfg": 1.0, "negative": "",
+                       "sigmas": (1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0),
+                       "defaults": {"steps": 8, "fast_steps": 8, "seconds": 4.0, "width": 864, "height": 480}},
     # LTX-2.5 (22B, distilled): the film with its sound, made at half the size, enlarged as a latent
     # and gone over once more. As ComfyUI's template video_ltx2_5_i2v: euler_ancestral at CFG 1 on
     # these very sigmas. With a picture to end on, as the blueprint "First & Last Frame to Video
@@ -255,8 +269,8 @@ MAX_WHO = 200  # letters of who in the film is meant (SCAIL-2)
 FOLLOWED = ("pose", "depth", "lines", "film")
 MOST_WEIGHT = 10         # of a LoRA, either way
 # What the LoRAs of each family are made for, as the index of the models says it.
-LORA_LINES = {"minimax_h3": "MiniMax H3", "wan22_5b": "Wan 2.2 5B", "ltxv": "LTX-Video", "ltx25": "LTX-2", "ltx23": "LTX-2", "ltx23_full": "LTX-2",
-              "hunyuan15_t2v": "HunyuanVideo 1.5", "hunyuan15_t2v_cfg": "HunyuanVideo 1.5", "hunyuan15_i2v": "HunyuanVideo 1.5", "hunyuan15_i2v_step": "HunyuanVideo 1.5",
+LORA_LINES = {"minimax_h3": "MiniMax H3", "wan22_5b": "Wan 2.2 5B", "ltxv": "LTX-Video", "ltxv_distilled": "LTX-Video", "ltx25": "LTX-2", "ltx23": "LTX-2", "ltx23_full": "LTX-2",
+              "hunyuan15_t2v": "HunyuanVideo 1.5", "hunyuan15_t2v_cfg": "HunyuanVideo 1.5", "hunyuan15_i2v": "HunyuanVideo 1.5", "hunyuan15_i2v_cfg": "HunyuanVideo 1.5", "hunyuan15_i2v_step": "HunyuanVideo 1.5",
               "wan_vace": "Wan 14B", "wan_vace_small": "Wan 1.3B", "wan_animate2": "Wan 14B", "scail2": "Wan 14B", "wan_i2v": "Wan 14B", "wan_flf2v": "Wan 14B", "wan_s2v": "Wan 14B", "wan22_t2v": "Wan 14B", "wan22_i2v": "Wan 14B"}
 # The sizes offered, as ComfyUI's templates name them: (label, width, height). Each is a
 # multiple of 32 on both sides, which every family here takes.
@@ -541,14 +555,14 @@ def _hunyuan_said(name, header):
 def hunyuan_kind(name, header):
     # type: (str, Any) -> str
     """What a model of HunyuanVideo 1.5 makes a film from: "t2v", "t2v_cfg" (distilled of its
-    guidance), "i2v" or "i2v_step" (from a picture, in few steps); "" for any other file and for one that does not say it."""
+    guidance), "i2v", "i2v_cfg" or "i2v_step" (from a picture, in few steps); "" for any other file and for one that does not say it."""
     shape, _patches = _wan_shape(header)
     patches = shape("img_in.proj.weight")
     if not patches or len(patches) != 5 or patches[1] != 65 or shape("vision_in.proj.0.weight") is None:
         return ""
     said = _hunyuan_said(name, header)
     if "i2v" in said:
-        return "i2v_step" if re.search(r"step[ _.-]*distil", said) else "i2v"
+        return "i2v_step" if re.search(r"step[ _.-]*distil", said) else "i2v_cfg" if "distil" in said else "i2v"
     return "" if "t2v" not in said else "t2v_cfg" if "distil" in said else "t2v"
 
 
@@ -556,18 +570,19 @@ def family_of(name, header, checkpoint=False):
     # type: (str, Any, bool) -> Optional[str]
     """family_of_names(), and the families a file's name or metadata alone tells."""
     kind = "" if checkpoint else hunyuan_kind(name, header)
-    return "hunyuan15_%s" % kind if kind else family_of_names(header, checkpoint)
+    family = "hunyuan15_%s" % kind if kind else family_of_names(header, checkpoint)
+    return "ltxv_distilled" if family == "ltxv" and "distil" in re.split(r"[\\/]", name)[-1].lower() else family
 
 
 def file_sampling(name, header):
     # type: (str, Any) -> Dict[str, float]
     """What a file is sampled with in place of its family's values: HunyuanVideo 1.5 without guidance
-    where it is distilled of it, and with the shift its authors give for its size."""
+    where it is distilled of it, and with the shift its authors give for its size (the one of few steps has 7 at 480p too)."""
     kind = hunyuan_kind(name, header)
     if not kind:
         return {}
     said = _hunyuan_said(name, header)
-    made = {"shift": 5.0 if "480p" in said else 9.0 if kind.startswith("t2v") and "720p" in said else 7.0}
+    made = {"shift": 7.0 if kind == "i2v_step" else 5.0 if "480p" in said else 9.0 if kind.startswith("t2v") and "720p" in said else 7.0}
     if "distil" in said:
         made["cfg"] = 1.0
     return made
@@ -788,7 +803,7 @@ def clean(body, family, seed=None):
     if cached:
         request["sampling"] = cached
     if parts.get("sigmas"):  # the steps are those of its schedule, whatever is asked
-        request["steps"] = len(parts["sigmas"]) - 1 + (0 if request["last"] else len(parts["sigmas_large"]) - 1)
+        request["steps"] = len(parts["sigmas"]) - 1 + (len(parts["sigmas_large"]) - 1 if parts.get("sigmas_large") and not request["last"] else 0)
     if request["after"]:
         request["first"] = ""
     # Keyframes: pictures the film passes through, in order, between its first and its last; it
@@ -1100,17 +1115,37 @@ def frame_at(path, seconds):
     raise RuntimeError("The video has no frames.")
 
 
+# BT.709, as FFmpeg numbers it: the colours of every film, said in it as ComfyUI's core says them. Left
+# to itself PyAV writes BT.601 and says nothing, and a player takes a film of 720 lines or more for BT.709.
+BT709, SRGB_CURVE, LIMITED = 1, 13, 1
+
+
+def film_stream(film, fps, size):
+    # type: (Any, Any, Tuple[int, int]) -> Any
+    """The H.264 pictures of a film being written with PyAV; each goes through film_frame first."""
+    stream = film.add_stream("libx264", rate=fps)
+    stream.width, stream.height = size
+    stream.pix_fmt = "yuv420p"
+    stream.codec_context.colorspace = stream.codec_context.color_primaries = BT709
+    stream.codec_context.color_trc, stream.codec_context.color_range = SRGB_CURVE, LIMITED
+    return stream
+
+
+def film_frame(frame):
+    # type: (Any) -> Any
+    """An RGB frame of PyAV as film_stream takes it."""
+    return frame.reformat(format="yuv420p", dst_colorspace=BT709, dst_color_range=LIMITED)
+
+
 def write_film(pictures, fps, path):
     # type: (List[Any], int, str) -> None
     """Pictures (PIL, all of one size) written as an H.264 .mp4 without sound: the fake host's films."""
     import av
 
     with av.open(path, "w") as film:
-        stream = film.add_stream("libx264", rate=int(fps))
-        stream.width, stream.height = pictures[0].size
-        stream.pix_fmt = "yuv420p"
+        stream = film_stream(film, int(fps), pictures[0].size)
         for picture in pictures:
-            for packet in stream.encode(av.VideoFrame.from_image(picture.convert("RGB"))):
+            for packet in stream.encode(film_frame(av.VideoFrame.from_image(picture.convert("RGB")))):
                 film.mux(packet)
         for packet in stream.encode():
             film.mux(packet)
@@ -1184,10 +1219,14 @@ def with_sound(film, sound, path):
                 continue
             packet.stream = copied
             out.mux(packet)
+        # The samples counted: a frame without its time lets the encoder's run-in of 1024 samples
+        # into the film, and the sound comes 21 to 43 ms late.
+        written = 0
         for frame in heard.decode(heard_stream):
             if length and frame.time is not None and frame.time >= length:
                 break
-            frame.pts = None
+            frame.pts, frame.time_base = written, Fraction(1, frame.sample_rate)
+            written += frame.samples
             for packet in voice.encode(frame):
                 out.mux(packet)
         for packet in voice.encode():

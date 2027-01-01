@@ -1,3 +1,4 @@
+import type { FolderPart } from '@/lib/folderParts'
 import type { LiveWork } from '@/lib/liveFrames'
 import { translateAnswer, type Language } from '@/lib/i18n'
 import { inTurn } from '@/lib/inTurn'
@@ -5,7 +6,7 @@ import { keptPost } from '@/lib/keptSoon'
 import { readJson, writeJson, type Seed } from '@/lib/seeds'
 import type { SaidLine } from '@/lib/subtitles'
 import type { Theme } from '@/lib/theme'
-import type { SavedFrom } from '@/types'
+import type { SavedFrom, UnusableLook } from '@/types'
 import type { Box, Outfit } from '@/types'
 import type {
   EngineAbout,
@@ -243,6 +244,8 @@ export interface Deleted {
 
 export const api = {
   options: () => get<Options>('/options'),
+  /** `begun`: the version the library was begun with, '' for one older than the mark. */
+  pageSettings: () => get<{ begun: string }>('/page-settings'),
   library: () => get<{ sheets: Sheet[]; tray: Picture[]; keep?: number; pinned?: string }>('/library'),
   /** The batch that stays in sight in Results, and is never thrown away by the limit; '' for none. */
   pinSheet: (sheet: string) => inTurn('pin', () => post<{ pinned: string; sheets: Sheet[] }>('/library/pin', { sheet })),
@@ -274,13 +277,13 @@ export const api = {
   finish: (ids: string[], how: FinishHow, turbo = false, again = false) => post<{ job: Job }>('/finish', { ids, how, turbo, ...(again && { again }) }),
   /** Keep how pictures are finished with no finish: a reload and a new start bring it back. */
   finishSettings: (how: FinishHow) => postKept<{ finish: FinishHow }>('/finish/settings', { how }),
-  /** Every picture of a folder on the host's machine, taken in as one sheet and finished. A
+  /** The pictures of a folder on the host's machine after the file `after`, taken in as one sheet and finished (wholeFolder). A
    * refusal throws an error whose `skipped` holds the files it named. */
-  finishFolder: async (folder: string, how: FinishHow, prompt: string) => {
+  finishFolder: async (folder: string, how: FinishHow, prompt: string, after = '') => {
     const response = await fetch(`${BASE}/finish/folder`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ folder, how, prompt }),
+      body: JSON.stringify({ folder, how, prompt, after }),
     })
     let body: { error?: string; skipped?: string[]; job?: Job; sheet?: string; pictures?: number } = {}
     try {
@@ -289,7 +292,7 @@ export const api = {
       // not JSON: the status text has to do
     }
     if (!response.ok) throw Object.assign(new Error(body.error || `${response.status} ${response.statusText}`), { skipped: body.skipped ?? [] })
-    return body as { job: Job; sheet: string; pictures: number; skipped: string[] }
+    return body as FolderPart
   },
   /** Booru tags read off a dropped file, or off a picture of the library. */
   tagsOf: (from: Blob | { id: string }) =>
@@ -384,6 +387,9 @@ export const api = {
   /** `from`: the version the tool was opened on. `model`: another checkpoint than the picture's own it was made with. */
   keep: (session: string, id: string, tool: FixTool, from: string, model = '') =>
     post<{ picture: Picture; tray: Picture[] }>('/fix/keep', { session, id, tool, from, ...(model ? { model } : {}) }),
+  /** All the data of a picture (`id`), or of the next one (`params` and its size), as the A1111 family writes it
+   * into a file: pasted into the prompt of A1111, Forge or reForge, its arrow button reads it back. */
+  metadata: (of: { id: string } | { params: Picture['params']; width: number; height: number }) => post<{ text: string }>('/picture/metadata', of),
   versions: (id: string) => get<{ draft: string; versions: Version[] }>(`/picture/versions?id=${encodeURIComponent(id)}`),
   /** What the QR code in a picture says; null where none can be read.
    * `drawn` false: its QR guide was a shape, not a code. */
@@ -584,18 +590,18 @@ export const api = {
   adjustFocus: (source: string) => post<{ focus: [number, number]; by: string }>('/adjust/focus', { source }),
   adjustAutoLevels: (source: string) => post<{ channels: Record<string, Record<string, number>> }>('/adjust/auto-levels', { source }),
   adjustNeutral: (source: string, stack: unknown, x: number, y: number) => post<{ temperature: number; tint: number }>('/adjust/neutral', { source, stack, x, y }),
-  looks: () => get<{ looks: Look[] }>('/adjust/looks'),
-  lookSave: (name: string, stack: unknown) => post<{ looks: Look[] }>('/adjust/looks/save', { name, stack }),
-  lookRename: (name: string, to: string) => post<{ looks: Look[] }>('/adjust/looks/rename', { name, to }),
-  lookDelete: (name: string) => post<{ looks: Look[]; deleted: Look }>('/adjust/looks/delete', { name }),
-  lookRestore: (look: Look) => post<{ looks: Look[] }>('/adjust/looks/restore', { look }),
+  looks: () => get<{ looks: Look[]; unusable: UnusableLook[]; damaged: string }>('/adjust/looks'),
+  lookSave: (name: string, stack: unknown) => post<{ looks: Look[]; unusable: UnusableLook[]; damaged: string }>('/adjust/looks/save', { name, stack }),
+  lookRename: (name: string, to: string) => post<{ looks: Look[]; unusable: UnusableLook[]; damaged: string }>('/adjust/looks/rename', { name, to }),
+  lookDelete: (name: string) => post<{ looks: Look[]; unusable: UnusableLook[]; damaged: string; deleted: Look }>('/adjust/looks/delete', { name }),
+  lookRestore: (look: Look) => post<{ looks: Look[]; unusable: UnusableLook[]; damaged: string }>('/adjust/looks/restore', { look }),
   adjustEvery: (look: { name: string; stack: unknown }) => post<{ job: Job }>('/adjust/every', { look }),
-  /** A look on every picture of a folder on the host's machine: one new sheet. */
-  adjustFolder: async (folder: string, look: { name: string; stack: unknown }) => {
+  /** A look on the pictures of a folder on the host's machine after the file `after`: one new sheet (wholeFolder). */
+  adjustFolder: async (folder: string, look: { name: string; stack: unknown }, after = '') => {
     const response = await fetch(`${BASE}/adjust/folder`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ folder, look }),
+      body: JSON.stringify({ folder, look, after }),
     })
     let body: { error?: string; skipped?: string[]; job?: Job; sheet?: string; pictures?: number } = {}
     try {
@@ -604,7 +610,7 @@ export const api = {
       // not JSON: the status text has to do
     }
     if (!response.ok) throw Object.assign(new Error(body.error || `${response.status} ${response.statusText}`), { skipped: body.skipped ?? [] })
-    return body as { job: Job; sheet: string; pictures: number; skipped: string[] }
+    return body as FolderPart
   },
   adjustTakeBack: (job: string) => post<{ taken: number; left: number; tray: Picture[] }>('/adjust/take-back', { job }),
   /** The LUTs taken in; one taken in from a .cube file; deleted, and put back. */
@@ -730,7 +736,7 @@ export const api = {
   /** A .zip of an add-on, unpacked and checked; nothing is in until confirmAddon(token). */
   stageAddon: (file: Blob) =>
     fetch(`${BASE}/addons/stage`, { method: 'POST', body: file }).then((response) =>
-      unwrap<{ token: string; addon: Addon; replaces: string | null }>(response),
+      unwrap<{ token: string; addon: Addon; replaces: string | null; former: { name: string; version: string; author: string } | null }>(response),
     ),
   confirmAddon: (token: string, trust = false) => post<{ addon: Addon; addons: Addon[] }>('/addons/confirm', { token, trust }),
   cancelAddon: (token: string) => post<{ addons: Addon[] }>('/addons/cancel', { token }),
@@ -817,6 +823,8 @@ export const api = {
     if (!response.ok) return unwrap<string>(response) // throws with the server's reason
     return URL.createObjectURL(await response.blob())
   },
+  /** The size and the frames a second the edit's film will have. */
+  editSize: (edit: FilmEdit) => post<{ width: number; height: number; fps: number }>('/video/edit/size', { edit }),
   /** The edit's music over the time of its film: how loud it is and what its effect does, in equal steps. */
   editMusic: (edit: FilmEdit) => post<MusicSeen>('/video/edit/music', { edit }),
   /** The film written as a GIF or a WebM, to be fetched at `madeFilmUrl`; `take`: a token, as with `addFilm`. */
@@ -833,10 +841,11 @@ export const api = {
   /** Fix's Face: what it still needs here ("" when it can run), a film of a face from outside, a run. */
   portraitState: () => get<{ missing: string }>('/portrait'),
   /** A video of one's own kept as a film of the library, its first `seconds` when given; `take`: a token
-   *  to ask how far it is and to stop it by. `short`: the seconds that could be read of a damaged one. */
+   *  to ask how far it is and to stop it by. `short`: the seconds that could be read of a damaged one;
+   *  `smaller`: it was too large to be written, and was made smaller. */
   addFilm: (file: Blob, name: string, { take = '', seconds, signal }: { take?: string; seconds?: number; signal?: AbortSignal } = {}) =>
     fetch(`${BASE}/videos/import?name=${encodeURIComponent(name)}&take=${take}${seconds ? `&seconds=${seconds}` : ''}`, { method: 'POST', body: file, signal })
-      .then((response) => unwrap<{ film: Picture; short: number | null }>(response)),
+      .then((response) => unwrap<{ film: Picture; short: number | null; smaller?: boolean }>(response)),
   filmComing: (take: string) => get<{ copied: number; written: number }>(`/videos/import?take=${take}`),
   /** `late`: it is among the videos already. */
   stopFilm: (take: string) => post<{ late?: boolean }>('/videos/import/stop', { take }),
@@ -911,6 +920,9 @@ export const api = {
   /** What the engine runs on. */
   about: () => get<EngineAbout>('/about'),
   storage: () => get<StorageState>('/storage'),
+  /** Whether clearing old drafts is offered, and how much they take. */
+  room: () => get<{ ask: boolean; drafts?: number; bytes?: number }>('/storage/room'),
+  roomSeen: () => post<{ ask: boolean }>('/storage/room/seen', {}),
   keepBatches: (batches: number) => post<{ keep: number }>('/storage/keep', { batches }),
   /** `files`: how many were shown before the user said yes. */
   /** `kept`: small copies left, for the picture they are of is damaged. */

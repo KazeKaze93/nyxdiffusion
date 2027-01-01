@@ -23,10 +23,15 @@ fn ours() -> &'static Regex {
 }
 
 /// The cards, each once (of two with one id the later), in the order of the index: those with
-/// an id of the engine's making and their picture on disk. An index that cannot be read has none.
+/// an id of the engine's making and their picture on disk. An index that cannot be read shows none.
 pub fn kept(data: &Path) -> Vec<Map<String, Value>> {
+    to_change(data).unwrap_or_default()
+}
+
+/// The same for who writes the index again: an error while it cannot be read.
+fn to_change(data: &Path) -> std::io::Result<Vec<Map<String, Value>>> {
     let folder = folder(data);
-    let Some(Value::Object(saved)) = py::read_kept(&folder.join("index.json")) else { return Vec::new() };
+    let Some(Value::Object(saved)) = py::read_kept(&folder.join("index.json"))? else { return Ok(Vec::new()) };
     let mut cards: Vec<Map<String, Value>> = Vec::new();
     for card in saved.get("cards").and_then(Value::as_array).into_iter().flatten() {
         let Value::Object(card) = card else { continue };
@@ -39,7 +44,7 @@ pub fn kept(data: &Path) -> Vec<Map<String, Value>> {
             None => cards.push(card.clone()),
         }
     }
-    cards
+    Ok(cards)
 }
 
 /// `References.list`: newest first, a card with no time it was made last.
@@ -72,7 +77,7 @@ pub fn delete(data: &Path, id: &str) -> std::io::Result<bool> {
     let mut lock = index.clone().into_os_string();
     lock.push(".lock");
     let held = crate::lockfile::Held::take(PathBuf::from(lock));
-    let mut cards = kept(data);
+    let mut cards = to_change(data)?;
     let Some(at) = cards.iter().position(|card| card.get("id").and_then(Value::as_str) == Some(id)) else { return Ok(false) };
     cards.remove(at);
     let listed: Vec<Value> = cards.into_iter().map(Value::Object).collect();
@@ -92,7 +97,8 @@ pub fn forget_gone(data: &Path) {
     let mut lock = index.clone().into_os_string();
     lock.push(".lock");
     let held = crate::lockfile::Held::take(PathBuf::from(lock));
-    let _ = held.write(&index, &py::dumps_line(&serde_json::json!({"version": 1, "cards": kept(data)})));
+    let Ok(cards) = to_change(data) else { return };
+    let _ = held.write(&index, &py::dumps_line(&serde_json::json!({"version": 1, "cards": cards})));
 }
 
 /// `References.MAX_SIDE`, `THUMB_SIDE`, `MAX_NAME`, `MAX_BYTES`.
@@ -129,10 +135,10 @@ pub fn add_with(data: &Path, picture: &crate::pictures::Pixels, name: &str, more
     let mut lock = index.clone().into_os_string();
     lock.push(".lock");
     let held = crate::lockfile::Held::take(PathBuf::from(lock));
+    let mut cards = to_change(data)?;
     std::fs::write(folder(data).join(format!("{id}.png")), pictures::png(&picture, &[]))?;
     let thumb = pictures::thumbnail(&picture, THUMB_SIDE);
     std::fs::write(folder(data).join(format!("{id}-thumb.jpg")), pictures::jpeg(&thumb, 88))?;
-    let mut cards = kept(data);
     cards.push(card.clone());
     let listed: Vec<Value> = cards.into_iter().map(Value::Object).collect();
     held.write(&index, &py::dumps_line(&serde_json::json!({"version": 1, "cards": listed})))?;

@@ -12,6 +12,7 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::clear;
 use crate::cv::{self, Mat};
 use crate::motion;
 use crate::pictures::Pixels;
@@ -213,6 +214,11 @@ fn source(low: &Mat, high: &Mat, filled: &Mat, spot: &Laid, left: usize, top: us
         }
     }
     best.map(|(_, shift)| shift)
+}
+
+/// A picture cut out (`alpha`) retouched: nothing of what lies under its clear parts comes into what is seen.
+pub fn cut_out(picture: &Pixels, alpha: Option<&[u8]>, asked: &Retouch) -> Pixels {
+    clear::put_back(apply(&clear::filled(picture, alpha), asked), picture, alpha)
 }
 
 /// The picture retouched; no strokes: as it was.

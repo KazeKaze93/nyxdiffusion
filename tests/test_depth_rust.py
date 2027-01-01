@@ -139,7 +139,7 @@ class DepthTest(unittest.TestCase):
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.worker.server_address[1]),
                                          "--data", self.folder, "--code", REPO, "--styles", BASE["styles"]],
                                         env=dict(os.environ, NYXD_WORKER_KEY=KEY), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):

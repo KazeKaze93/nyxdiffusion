@@ -36,6 +36,7 @@ from test_host_facts import Engine  # noqa: E402
 
 from nyxdiffusion import jobs, library as library_module, web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
+from keeping import keeps_the_newest  # noqa: E402
 
 KEY = "k" * 32
 PACK = u"﻿name,prompt,negative_prompt\r\nHAIR_Red,red hair,blue hair\r\nSCENE_Park,park,indoors\r\n"
@@ -63,8 +64,10 @@ class Both(unittest.TestCase):
         os.makedirs(self.styles)
         with io.open(os.path.join(self.styles, "one.csv"), "w", encoding="utf-8", newline="") as handle:
             handle.write(PACK)
+        keeps_the_newest(os.path.join(self.root, "a"))
         self.alone = web.Works(FakeHost(), os.path.join(self.root, "a"), self.styles)
         self.folder = os.path.join(self.root, "b")
+        keeps_the_newest(self.folder)
         self.works = web.Works(FakeHost(), self.folder, self.styles)
         self.engine = Engine(self.works, KEY)
         threading.Thread(target=self.engine.serve_forever, daemon=True).start()
@@ -72,7 +75,7 @@ class Both(unittest.TestCase):
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]),
                                          "--data", self.folder, "--code", REPO, "--styles", self.styles],
                                         env=dict(os.environ, NYXD_WORKER_KEY=KEY), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
@@ -203,6 +206,18 @@ class KeepTest(Both):
         gone = [record for record in self.works.library.records() if record.get("gone")]
         self.assertEqual(len(gone), 2)    # the oldest three less the one picked
 
+    def test_a_picture_taken_off_the_tray_is_not_cleared_with_the_old_drafts(self):
+        """[SAFE-053] Picked and then taken off the tray, a picture was deleted with its old batch. It stays until it is rejected."""
+        kept = [self.add(noisy((8, 8), seed=n), {"prompt": "one %d" % n}, "%032x" % n) for n in range(3)]
+        for at, marks in ((0, ({"picked": True}, {"picked": False})), (1, ({"picked": True}, {"picked": False}, {"rejected": True}))):
+            for mark in marks:
+                self.both(lambda library, ids: library.mark(ids(kept[at]["id"]), mark))
+        for n in range(3, 20):
+            self.add(noisy((8, 8), seed=n), {"prompt": "one %d" % n}, "%032x" % n)
+        self.same_records("taken off the tray")
+        gone = [at for at in range(3) if not os.path.isfile(os.path.join(self.alone.library.images, kept[at]["id"] + ".png"))]
+        self.assertEqual(gone, [1, 2])
+
     def test_the_seconds_a_picture_took_are_kept_and_added_up(self):
         seconds = [2.5, None, 4.0]
         for library in (self.alone.library, self.works.library):
@@ -220,7 +235,7 @@ class KeepTest(Both):
         _draft, there = self.alone.library.versions(first["id"])
         self.assertEqual([one.get("took") for one in there], [6.5, 1.25])
         back = dict((a, b) for b, a in self.ids.items())
-        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/picture/versions?id=%s" % (self.port, back[first["id"]]), timeout=20) as answer:
+        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/picture/versions?id=%s" % (self.port, back[first["id"]]), timeout=60) as answer:
             told = json.loads(answer.read().decode("utf-8"))["versions"]
         self.assertEqual([one.get("took") for one in told], [6.5, 1.25])
 
@@ -263,7 +278,7 @@ class KeepTest(Both):
         self.assertEqual(self.raw("/storage/keep", b'{"batches": 5}', key="")[0], 400)
         self.assertEqual(self.raw("/storage/keep", json.dumps({"batches": usual + 2}).encode(), key=""), (200, {"keep": usual + 2}))
         shutil.copyfile(os.path.join(self.folder, "storage.json"), os.path.join(self.alone.library.folder, "storage.json"))
-        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/storage" % self.port, timeout=20) as answer:
+        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/storage" % self.port, timeout=60) as answer:
             told = json.loads(answer.read().decode("utf-8"))
         self.assertEqual(told["keep"], usual + 2)
         self.assertEqual([(one["batches"], one["drafts"]) for one in told["choices"]], [(usual, 3), (50, 0), (200, 0), (0, 0)])
@@ -271,7 +286,9 @@ class KeepTest(Both):
         self.assertEqual(sheets(1), 2)
         os.remove(os.path.join(self.folder, "storage.json"))
         os.remove(os.path.join(self.alone.library.folder, "storage.json"))
-        self.assertEqual(sheets(1), 5)
+        self.assertEqual(sheets(3), 2)               # nor does one that is lost
+        rule('{"batches": %d}' % usual)
+        self.assertEqual(sheets(1), 8)
 
     def test_films_sounds_and_meshes_are_kept_with_their_files(self):
         def making(library, ending, data):
@@ -329,7 +346,7 @@ class KeepTest(Both):
     def test_a_sheet_made_under_the_server_is_kept_by_it(self):
         status, answer = self.works.answer_sheet({"request": {"prompt": "a cat, {red|blue}", "seed": 5, "count": 3, "width": 64, "height": 64}})
         self.assertEqual(status, 200, answer)
-        end = time.time() + 30
+        end = time.time() + 60
         while time.time() < end:
             sheets = self.works.answer_library()[1]["sheets"]
             if sheets and len(sheets[0]["pictures"]) == 3:
@@ -371,6 +388,7 @@ class KeepTest(Both):
                 works.queue.close()
                 works.library.close()
         # [PLOT-011] An engine that starts clears nothing under the app: a job of the server's line may wait with it.
+        keeps_the_newest(os.path.join(self.root, "e"))
         old = library_module.Library(os.path.join(self.root, "e"))
         old.needed = lambda: set(["oldest"])
         oldest = [old.add(Image.new("RGB", (8, 8)), {"prompt": "x"}, "oldest" if not number else "s%d" % number)["id"] for number in range(library_module.KEEP_SHEETS + 1)][0]

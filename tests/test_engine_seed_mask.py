@@ -7,6 +7,10 @@ import subprocess
 import sys
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from core_script import skip_without_a_package  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = os.path.join(REPO, "app", "core")
 
@@ -58,6 +62,23 @@ with torch.inference_mode():
     told["batch"] = [far(batch[:1], one), far(batch[1:], two)]
     told["batch apart"] = far(batch[:1], batch[1:])
 
+    # A schedule set by a model's authors: what reaches the sampler, whole and for a pass over a picture.
+    seen = []
+    custom = comfy.sample.sample_custom
+    def sigmas_of(*given, **more):
+        seen.append([round(float(one), 6) for one in given[4]])
+        return custom(*given, **more)
+    turbo = dict(request, steps=8, cfg=1.0, scheduler="qwen_image_2.1_turbo")
+    with mock.patch.object(comfy.sample, "sample_custom", sigmas_of):
+        try:
+            me._sample(model, words, none, empty, turbo, 11)
+        except RuntimeError as error:
+            told["another model"] = str(error)
+        me._drawing_family = lambda: "qwenimage21"
+        finite = [bool(torch.isfinite(me._sample(model, words, none, empty, turbo, 11, denoise=much)).all()) for much in (1.0, 0.5)]
+    me._drawing_family = lambda: None
+    told["set"] = [seen, finite]
+
     # A masked pass over a grey picture: a VAE that is a plain change of size, so what is not redrawn stays grey.
     class Vae(object):
         def encode(self, pixels):
@@ -104,8 +125,8 @@ class SeedMaskRateTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         done = subprocess.run([sys.executable, "-c", SCRIPT % (CORE, REPO)], cwd=CORE, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
-        if done.returncode and "No module named" in done.stderr:
-            raise unittest.SkipTest(done.stderr.strip().splitlines()[-1])
+        if done.returncode:
+            skip_without_a_package(done.stderr)
         if done.returncode:
             raise AssertionError(done.stderr[-3000:])
         cls.told = json.loads([line for line in done.stdout.splitlines() if line.startswith("TOLD ")][0][5:])
@@ -117,6 +138,12 @@ class SeedMaskRateTest(unittest.TestCase):
     def test_each_picture_of_a_batch_is_the_one_of_its_own_seed(self):
         self.assertLess(max(self.told["batch"]), 1e-4)
         self.assertGreater(self.told["batch apart"], 0.05)
+
+    def test_a_schedule_set_by_the_authors_reaches_the_sampler_as_it_stands(self):
+        """[GEN-258] Qwen-Image 2.1 Turbo's own 8 steps, no shift over them; half a pass runs the last ones; another model is refused in words."""
+        own = [1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0.0]
+        self.assertEqual(self.told["set"], [[own, own[4:]], [True, True]])
+        self.assertIn("made for Qwen-Image 2.1 Turbo", self.told["another model"])
 
     def test_a_masked_pass_draws_in_the_spot_and_leaves_the_rest(self):
         self.assertGreater(self.told["inside"], 10)

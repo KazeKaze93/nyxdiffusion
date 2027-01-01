@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -17,17 +18,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from nyxdiffusion import lora_names, turbo  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
+from waiting import wait_for  # noqa: E402
 
 SHEET = {"prompt": "a cat", "count": 2, "seed": 40, "width": 256, "height": 320}
-
-
-def wait_for(condition, seconds=10.0):
-    end = time.time() + seconds
-    while time.time() < end:
-        if condition():
-            return True
-        time.sleep(0.02)
-    return False
 
 
 class Fast(FakeHost):
@@ -73,7 +66,7 @@ class WhatMayUseItTest(unittest.TestCase):
             self.assertTrue(turbo.why_not(request), request)
 
     def test_packages_for_the_torch_of_the_lock(self):
-        self.assertEqual(turbo.packages("2.14.1+cu130", "13.0")["packages"][0], "torch_tensorrt==2.14.0+cu130")
+        self.assertEqual(turbo.packages("2.14.1+cu130", "13.0")["packages"].keys() & {"torch_tensorrt==2.14.0+cu130"}, {"torch_tensorrt==2.14.0+cu130"})
         self.assertIsNone(turbo.packages("2.13.0+cu128", "12.8"))
 
 
@@ -211,6 +204,30 @@ class KeyTest(unittest.TestCase):
         with open(self.file, "wb") as file:
             file.write(b"0" * 11)
         self.assertNotEqual(one, turbo.key(self.file, [("ink", 0.8)], 896, 1152))
+
+    def test_a_lora_whose_file_was_replaced_is_another_set(self):
+        """[MODEL-264] A LoRA trained anew under its old name: the engine had the old one in it and went on drawing with it."""
+        from nyxdiffusion import comfy
+
+        lora = os.path.join(self.folder, "Ink.safetensors")
+        with open(lora, "wb") as file:
+            file.write(b"0" * 10)
+        paths = types.SimpleNamespace(get_full_path=lambda kind, name: lora if kind == "loras" else self.file, get_filename_list=lambda kind: ["Ink.safetensors"])
+        host = comfy.ComfyHost()
+        host.can_turbo, host._checkpoint_for, host.family = (lambda: True), (lambda name=None: "a.safetensors"), (lambda name: "")
+        asked = {"prompt": "a pier <lora:ink:0.8>", "width": 896, "height": 1152, "steps": 20}
+        with mock.patch.dict(sys.modules, {"folder_paths": paths}):
+            one, without = host._turbo_key(asked)[0], host._turbo_key(dict(asked, prompt="a pier"))[0]
+            self.assertEqual(host._turbo_key(asked)[0], one)
+            with open(lora, "wb") as file:
+                file.write(b"1" * 11)
+            self.assertNotEqual(host._turbo_key(asked)[0], one)
+            os.utime(lora, (1, 1))
+            dated = host._turbo_key(asked)[0]
+            os.utime(lora, (9, 9))
+            self.assertNotEqual(host._turbo_key(asked)[0], dated)  # of the same size
+            self.assertEqual(host._turbo_key(dict(asked, prompt="a pier"))[0], without)
+        self.assertEqual(without, turbo.key(self.file, [], 896, 1152))  # an engine without a LoRA is found as before
 
     def test_a_tool_finds_the_built_engine_of_its_checkpoint_and_loras_that_takes_its_square(self):
         made = turbo.Turbo(os.path.join(self.folder, "turbo"))

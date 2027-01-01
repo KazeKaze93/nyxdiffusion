@@ -1,5 +1,5 @@
 import * as Popover from '@radix-ui/react-popover'
-import { Code, Ellipsis, FolderOpen, Plus, Puzzle, RefreshCw } from 'lucide-react'
+import { Code, Ellipsis, FolderOpen, Plus, Puzzle, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { Answered, api } from '@/api'
@@ -13,8 +13,11 @@ import { cn } from '@/lib/utils'
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const asksTrust = (error: unknown) => error instanceof Answered && error.body.trust === true
-const CODE_WORDS =
-  t('It runs its own code in the engine, with the same rights as NyxDiffusion: it can read and change your files. Go on only if you trust whoever made it.')
+/** What is asked before the code of an add-on runs. A station's page is held in its frame; any other code is not. */
+const codeWords = ({ sampling, adjust, fix, stations }: Addon['contents']) =>
+  stations && !sampling && !adjust && !fix
+    ? t('It brings pages of its own, shown in a closed frame: they get only what each one’s menu lists, such as the pictures you picked and their prompts. Go on only if you trust whoever made it.')
+    : t('It runs its own code in the engine, with the same rights as you: it can read and change your files, read the saved keys of Civitai and Hugging Face, and use the network. Go on only if you trust whoever made it.')
 /** Where making one is described. */
 const GUIDE = 'https://github.com/KazeKaze93/nyxdiffusion/blob/main/docs/ADDONS.md'
 /** Options came or went with an add-on: the sampling panel reads them anew. */
@@ -51,6 +54,34 @@ function tools({ sampling, adjust, fix, stations }: Addon['contents']) {
 }
 const holds = (contents: Addon['contents']) => [resources(contents), tools(contents)].filter(Boolean).join(' · ')
 
+/** Whether a version is lower than another, by their numbers; not said of versions without any. */
+function lower(one: string, other: string) {
+  const numbers = (version: string) => /^v?(\d+(?:\.\d+)*)/i.exec(version.trim())?.[1].split('.').map(Number)
+  const [a, b] = [numbers(one), numbers(other)]
+  if (!a || !b) return false
+  for (let at = 0; at < Math.max(a.length, b.length); at += 1) if ((a[at] ?? 0) !== (b[at] ?? 0)) return (a[at] ?? 0) < (b[at] ?? 0)
+  return false
+}
+/** What to know before an add-on takes the place of the one with its ID. */
+function replacing(addon: Addon, former: { name: string; version: string; author: string } | null) {
+  if (!former) return []
+  const plain = (text: string) => text.trim().toLowerCase()
+  return [
+    plain(addon.author) !== plain(former.author)
+      ? t('It takes the place of “{0}”, which has the same ID and another author: {1} there, {2} here. Go on only if you expected that.', former.name, former.author || t('not named'), addon.author || t('not named'))
+      : plain(addon.name) !== plain(former.name)
+        ? t('It takes the place of “{0}”, which has the same ID.', former.name)
+        : '',
+    lower(addon.version, former.version) ? t('It is older than the one installed: {0} here, {1} there.', addon.version, former.version) : '',
+  ].filter(Boolean)
+}
+/** Said after an add-on was switched on: that it is, or that it does not work. */
+const tellOn = (addons: Addon[], id: string, name: string, added = false) => {
+  const failed = addons.find((one) => one.id === id)?.failed
+  if (failed) useStore.setState({ error: t('“{0}” is not working. The reason is in its row.', name), ...(added && { notice: '' }) })
+  else useStore.setState({ error: '', ...(added && { notice: t('Added “{0}”: it is on.', name) }) })
+}
+
 const MENU_ROW = 'flex h-8 w-full items-center rounded-sm px-2 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent'
 
 function AddonRow({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[]) => void }) {
@@ -62,8 +93,9 @@ function AddonRow({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[
   const act = async (work: () => Promise<Addon[]>) => {
     setBusy(true)
     try {
-      onChange(await work())
-      useStore.setState({ error: '' })
+      const addons = await work()
+      onChange(addons)
+      tellOn(addons.filter((one) => one.on), addon.id, addon.name)
       setAsking(false)
       reread()
     } catch (error) {
@@ -97,7 +129,7 @@ function AddonRow({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[
         {addon.code && (
           <p className="flex min-w-0 items-center gap-1.5 text-warning">
             <Code className="size-3.5 shrink-0" aria-hidden />
-            {t('Runs its own code in the engine')}</p>
+            {addon.contents.stations && !addon.contents.sampling && !addon.contents.adjust && !addon.contents.fix ? t('Brings pages of its own') : t('Runs its own code in the engine')}</p>
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1">
@@ -135,10 +167,10 @@ function AddonRow({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[
       </div>
       {(addon.failed || asking || sure) && (
       <div className="col-span-2 col-start-2 flex flex-col gap-2 pt-2">
-        {addon.failed && <p className="text-xs leading-snug text-destructive">{addon.failed}</p>}
+        {addon.failed && <p className="text-xs leading-snug text-destructive">{addon.on && <strong className="font-semibold">{t('Not working.')} </strong>}{addon.failed}</p>}
         {asking && (
           <div role="note" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-warning/60 bg-background p-2.5 text-xs leading-snug">
-            <p className="min-w-0 flex-1 basis-80">{CODE_WORDS}</p>
+            <p className="min-w-0 flex-1 basis-80">{codeWords(addon.contents)}</p>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" disabled={busy} onClick={() => void act(async () => (await api.switchAddon(addon.id, true, true)).addons)}>
                 {t('Trust and switch on')}</Button>
@@ -181,7 +213,7 @@ function AddonRow({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[
  * steps of Adjust, whose code runs only once it is trusted). */
 export function AddonsView() {
   const [addons, setAddons] = useState<Addon[] | null>(null)
-  const [waiting, setWaiting] = useState<{ token: string; addon: Addon; replaces: string | null } | null>(null)
+  const [waiting, setWaiting] = useState<Awaited<ReturnType<typeof api.stageAddon>> | null>(null)
   const [busy, setBusy] = useState(false)
   const file = useRef<HTMLInputElement>(null)
 
@@ -212,7 +244,7 @@ export function AddonsView() {
       const answer = await api.confirmAddon(waiting.token, waiting.addon.code)
       setAddons(answer.addons)
       reread()
-      useStore.setState({ error: '', notice: t('Added “{0}”: it is on.', answer.addon.name) })
+      tellOn(answer.addons, answer.addon.id, answer.addon.name, true)
       setWaiting(null)
     } catch (error) {
       useStore.setState({ error: said(error) })
@@ -298,10 +330,16 @@ export function AddonsView() {
                 </>
               )}
             </dl>
+            {replacing(waiting.addon, waiting.former).map((why) => (
+              <p key={why} role="alert" className="flex items-start gap-2 rounded-md border border-warning/60 p-2.5 text-xs leading-snug">
+                <TriangleAlert className="mt-px size-4 shrink-0 text-warning" aria-hidden />
+                {why}
+              </p>
+            ))}
             {waiting.addon.code && (
               <p role="note" className="flex items-start gap-2 rounded-md border border-warning/60 p-2.5 text-xs leading-snug">
                 <Code className="mt-px size-4 shrink-0 text-warning" aria-hidden />
-                {CODE_WORDS}
+                {codeWords(waiting.addon.contents)}
               </p>
             )}
             </div>

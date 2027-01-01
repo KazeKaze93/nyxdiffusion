@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from nyxdiffusion import comfy, others, what_model  # noqa: E402
 
-CORE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Engine", "comfyui")
+CORE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "core")
 LUMINA = {"cap_embedder.1.weight": [2304, 2304], "noise_refiner.0.attention.k_norm.weight": [96], "layers.0.feed_forward.w1.weight": [9216, 2304]}
 SD3 = {"model.diffusion_model.joint_blocks.0.context_block.attn.qkv.weight": [4608, 1536], "model.diffusion_model.context_embedder.weight": [1536, 4096],
        "text_encoders.clip_l.x": [1], "first_stage_model.x": [1]}

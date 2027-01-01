@@ -73,7 +73,7 @@ export function ZoomBar({ view, size }: { view: CanvasView; size?: { width: numb
   // A scale of the wheel's own stands in the list too, so that the field shows it.
   const options = named.includes(String(percent)) || off ? named : [...named, String(percent)].sort((a, b) => Number(a) - Number(b))
   return (
-    <div role="group" aria-label={t('Zoom')} className="ml-auto flex shrink-0 items-center gap-0.5">
+    <div role="group" aria-label={t('Zoom')} data-zoom className="ml-auto flex shrink-0 items-center gap-0.5">
       {size && size.width > 0 && (
         <span data-picture-size title={t('The size of the picture, in pixels')} className="mr-1.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
           {t('{0} × {1}', size.width, size.height)}

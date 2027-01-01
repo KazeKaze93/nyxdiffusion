@@ -227,6 +227,25 @@ function TitleRow({ title, index, onChange, onOpen, onRemove }: { title: EditTit
   )
 }
 
+/** What the film of an edit will be, asked of the server that makes it a moment after a change; null until it says. */
+function useFilmToBe(edit: FilmEdit) {
+  const [known, setKnown] = useState<{ asked: string; width: number; height: number; fps: number } | null>(null)
+  // Only what changes it: which videos, each once, the first first, and the shape.
+  const asked = edit.clips.length ? JSON.stringify({ clips: [...new Set(edit.clips.map((clip) => clip.id))].map((id) => ({ id, from: 0, to: 1 })), shape: edit.shape }) : ''
+  useEffect(() => {
+    if (!asked) return setKnown(null)
+    let gone = false
+    const timer = window.setTimeout(() => {
+      api.editSize(JSON.parse(asked) as FilmEdit).then((answer) => !gone && setKnown({ ...answer, asked }), () => !gone && setKnown(null))
+    }, 150)
+    return () => {
+      gone = true
+      window.clearTimeout(timer)
+    }
+  }, [asked])
+  return known
+}
+
 /** The film editor, a tool of the Video station: films of the library on a line, trimmed,
  * reordered, sped up or slowed, joined by cuts or crossfades, with music, titles and a shape. */
 export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMade: () => void; onClose: () => void }) {
@@ -391,6 +410,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
   const picker = [...sources.values()]
   const late = pastEnd(edit).length
   const seen = useMusicSeen(fitted(edit))
+  const toBe = useFilmToBe(edit)
   return (
     <main aria-label={t('Video editor')} className="scroll-thin flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
@@ -471,6 +491,11 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
           <ToggleGroup value={edit.fit} onValueChange={(fit) => setEdit((was) => ({ ...was, fit }))}
             items={[{ value: 'crop', label: t('Crop to fill'), hint: t('The picture fills the frame; its edges are cut off') },
               { value: 'bars', label: t('Fit with bars'), hint: t('All the picture shows, with black bars where it does not fill the frame') }]} />
+          {edit.clips.length > 0 && (
+            <p className="min-h-4 text-xs text-muted-foreground" title={t('The largest size and frame rate among the clips, so that none loses quality')}>
+              {toBe && t('The video will be {0} × {1}, {2} fps', toBe.width, toBe.height, toBe.fps)}
+            </p>
+          )}
         </section>
       </div>
 

@@ -1,13 +1,13 @@
 """Run the Python tests (tests/test_*.py) module by module in parallel processes.
 
-    python scripts/run_tests.py [--workers N] [--most-skipped N] [pattern ...]
+    python scripts/run_tests.py [--workers N] [--all-here] [pattern ...]
 
 Each module runs in its own `python -m unittest` process, so modules with their own servers and
 folders never share state. Prints each module that fails with its output, then one summary line
 ("Ran N tests in S s" and OK or FAILED, as unittest prints them); the exit code is 1 when any
 module failed or erred. A module that has not ended after --limit seconds is stopped with all it started and
-fails. How many were skipped is said too: without torch or the core much of the suite
-skips without a word, and --most-skipped makes more than that a failure.
+fails. What was skipped is said too, and why: without torch or the core much of the suite is, and
+--all-here, for a computer that has them, makes each test skipped for want of them a failure.
 """
 import argparse
 import concurrent.futures
@@ -19,6 +19,15 @@ import sys
 import time
 
 TESTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests")
+
+
+# The reasons of a skip on a computer without what the program itself is installed with.
+LACKS = re.compile(r"\btorch\b|\bcore\b|in this Python|PyAV|onnxruntime|node is not here", re.I)
+
+
+def reasons(output):
+    """Why tests of a module were skipped, as `unittest -v` says it: one for each."""
+    return [said[1:-1] for said in re.findall(r"(?:^|\.\.\. )skipped ('.*'|\".*\")$", output, re.M)]
 
 
 def stop(process):
@@ -41,14 +50,13 @@ def run(module, limit):
         stop(process)
         output, code = process.communicate()[0] + "\nNOT ENDED after %d s: stopped in the test named last." % limit, 1
     found = re.search(r"^Ran (\d+) tests?", output, re.M)
-    skipped = re.search(r"^(?:OK|FAILED) \(.*?skipped=(\d+)", output, re.M)
-    return module, code, int(found.group(1)) if found else 0, int(skipped.group(1)) if skipped else 0, time.time() - started, output
+    return module, code, int(found.group(1)) if found else 0, reasons(output), time.time() - started, output
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 2))
-    parser.add_argument("--most-skipped", type=int)
+    parser.add_argument("--all-here", action="store_true")
     parser.add_argument("--limit", type=int, default=900, help="seconds a module may take")
     parser.add_argument("patterns", nargs="*")
     given = parser.parse_args()
@@ -62,12 +70,13 @@ def main():
             total += count
             if skipped:
                 left[module] = skipped
+                lacking = [one for one in skipped if given.all_here and LACKS.search(one)]
+                if lacking:
+                    failed.append("%s skipped: %s" % (module, "; ".join(sorted(set(lacking)))))
             if code != 0:
                 failed.append(module)
                 print("=" * 70 + "\nFAILED %s (%.0f s)\n%s" % (module, seconds, output.rstrip()[-6000:]), flush=True)
-    print("Skipped %d%s" % (sum(left.values()), "".join(", %s %d" % one for one in left.items())))
-    if given.most_skipped is not None and sum(left.values()) > given.most_skipped:
-        failed.append("more than %d skipped" % given.most_skipped)
+    print("Skipped %d%s" % (sum(map(len, left.values())), "".join("\n  %s: %s" % (module, "; ".join(sorted(set(why)))) for module, why in left.items())))
     print("Ran %d tests in %.1fs" % (total, time.time() - started))
     print("FAILED (%s)" % ", ".join(failed) if failed else "OK")
     return 1 if failed else 0

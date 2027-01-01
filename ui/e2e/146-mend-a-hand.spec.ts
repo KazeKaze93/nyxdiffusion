@@ -292,6 +292,14 @@ for (const tool of ['Inpaint', 'Anatomy'])
     await expect(hint.locator('[data-keeps-hand]')).toHaveCount(0)
   })
 
+test('[FIX-105] a LoRA called by <lyco:> is taken out of the words for a hand, as one called by <lora:>', async ({ page, request }) => {
+  await withHand(page, request, 'Inpaint', '', ['hand'], 'red scarf, <lyco:soft_ink:0.6>, <lora:bold_ink:0.5>, full moon')
+  await stroke(page)
+  const hint = page.locator('[data-spot-hint]')
+  await expect(hint).toContainText(`${WORDS}red scarf, full moon`)
+  await expect(hint).not.toContainText('ink')
+})
+
 test('[FIX-080] a prompt in sentences is left whole, and an Anima model is said to keep the fingers', async ({ page, request }) => {
   await withHand(page, request, 'Inpaint', '', ['hand'], 'A woman waves from the far side of a street, full body, solo', 'anima')
   await stroke(page)

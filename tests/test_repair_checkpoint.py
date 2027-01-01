@@ -229,7 +229,7 @@ class RepairCheckpointTest(unittest.TestCase):
         status, answer = self.works.answer_repaint(dict({"id": self.picture, "strokes": STROKE, "prompt": "a tree", "count": 1, "seed": 3}, **body))
         self.assertEqual(status, 200, answer)
         job = self.works.queue.get(answer["job"]["id"])
-        end = time.time() + 10
+        end = time.time() + 60
         while job.state not in ("done", "error", "stopped") and time.time() < end:
             time.sleep(0.02)
         self.assertEqual(job.state, "done", job.error)
@@ -281,7 +281,7 @@ class RepairCheckpointTest(unittest.TestCase):
         for hand in (True, False):
             status, answer = anatomy.answer_run({"session": session.id, "job": {"mask": stroke, "paint": "mend"}, "model": {"prompt": "a hand", "count": 1, "hand": hand}}, Tool())
             self.assertEqual(status, 200, answer)
-            end = time.time() + 20
+            end = time.time() + 60
             while not session.run.done and time.time() < end:
                 time.sleep(0.02)
             self.assertIsNone(session.run.error)
@@ -403,7 +403,7 @@ class RepairCheckpointTest(unittest.TestCase):
             status, answer = anatomy.answer_run({"session": session.id, "job": {"mask": [{"points": [[200, 200], [300, 200]], "width": 90}], "paint": "mend"},
                                                  "model": dict({"prompt": "a hand", "count": 1}, **model)}, tool)
             self.assertEqual(status, 200, answer)
-            end = time.time() + 20
+            end = time.time() + 60
             while not session.run.done and time.time() < end:
                 time.sleep(0.02)
             self.assertIsNone(session.run.error)

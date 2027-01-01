@@ -58,8 +58,10 @@ import io
 import json
 import math
 import os
+import re
 import threading
 import time
+import zlib
 from collections import namedtuple
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -69,7 +71,7 @@ from PIL import Image
 from scipy.interpolate import PchipInterpolator
 
 from . import luts, seeds
-from .shared import Guard, read_kept, settled
+from .shared import Guard, put_aside, read_kept, settled, shown
 
 VERSION = 1
 MAX_STEPS = 32
@@ -1426,10 +1428,35 @@ def empty():
     return {"v": VERSION, "steps": [], "parts": []}
 
 
-def clean_stack(given):
+# The op of an add-on's step, as addons.py takes their ids and names.
+ADDED_OP = re.compile(r"^addon:[a-z0-9][a-z0-9-]{1,62}:[a-z0-9][a-z0-9-]{0,39}\Z")
+
+
+def _could_be_added(step):
+    # type: (Dict[str, Any]) -> bool
+    """Whether a step whose add-on is not here could be one: its op, and at most 16 settings,
+    each a number, a choice or on and off."""
+    def usable(value):
+        if isinstance(value, str):
+            return len(value) <= 60
+        return isinstance(value, (bool, int)) or (isinstance(value, float) and math.isfinite(value))
+    return (ADDED_OP.match(step["op"]) is not None and isinstance(step.get("on", True), bool)
+            and len([key for key in step if key not in ("op", "on")]) <= 16
+            and all(len(key) <= 41 and usable(value) for key, value in step.items() if key != "op"))
+
+
+def keep_stack(given):
     # type: (Any) -> Dict[str, Any]
+    """clean_stack for a stack that is kept in a file (a look, a recipe): a step of an add-on
+    that is not here stays in it as it is, and works again when its add-on is back. Never for
+    drawing: clean_stack takes such steps out."""
+    return clean_stack(given, keep=True)
+
+
+def clean_stack(given, keep=False):
+    # type: (Any, bool) -> Dict[str, Any]
     """The stack checked and filled: every step with all its settings. Refused with the
-    sentence the page shows."""
+    sentence the page shows. keep: as keep_stack says."""
     stack = _dict(given, "The changes")
     version = stack.get("v", VERSION)
     if isinstance(version, bool) or not isinstance(version, int):
@@ -1454,7 +1481,11 @@ def clean_stack(given):
         name = step.get("op")
         op = OPS.get(name) if isinstance(name, str) else None
         if op is None and isinstance(name, str) and name.startswith(ADDED_PREFIX):
-            continue  # its add-on is not here: the rest of the stack still holds
+            # Its add-on is not here: the rest of the stack still holds.
+            if keep and name not in seen and _could_be_added(step):
+                seen.add(name)
+                clean_steps.append(dict(step))
+            continue
         if op is None:
             raise Refused('Adjust has no step called "%s".' % name)
         if name in seen:
@@ -1540,6 +1571,16 @@ def to_image(plane, seed=None):
     out = np.where(on_level, near, np.floor(scaled + noise))
     np.clip(out, 0.0, 255.0, out=out)
     return Image.fromarray(out.astype(np.uint8).reshape(plane.shape), "RGB")
+
+
+def grain_seed(version):
+    # type: (Dict[str, Any]) -> int
+    """The seed of the grain laid on this version of a picture: the picture's own, and on a version made
+    from it one that goes by that version too. With the same seed each time, Adjust, another tool and
+    Adjust again would lay the same grain on itself, and it would grow as it is."""
+    seed = (version.get("params") or {}).get("seed")
+    usable = isinstance(seed, int) and not isinstance(seed, bool) and 0 <= seed <= seeds.MOST
+    return (seed if usable else 0) ^ (zlib.crc32(str(version.get("id") or "").encode("utf-8")) if version.get("kind") == "final" else 0)
 
 
 def context(seed, full_size, size):
@@ -1660,6 +1701,9 @@ class Looks(object):
     are listed and found as well, with "addon", and are not renamed or deleted here. A look
     kept here under the same name is the one shown.
 
+    A look that cannot be used now (of a newer version, with a setting its add-on no longer takes)
+    stays in the file as it is and is in unusable(), until it can be used again or is deleted.
+
     The app's server keeps these looks too (app/server/src/looks.rs): both hold looks.json.lock
     while they read and write the file."""
 
@@ -1668,28 +1712,63 @@ class Looks(object):
         self.path = path
         self._extra = extra or (lambda: [])
         self._lock = Guard(path, lambda: None)  # the file is read again each time anyway
+        self._aside = ""
 
     def _read(self):
-        # type: () -> List[Dict[str, Any]]
+        # type: () -> Tuple[Dict[str, Any], List[Dict[str, Any]]]
+        """What the file holds besides the looks, and each thing in its list: "raw", as it is there,
+        "name" ("" when it has none), "look", or None with "problem" when it cannot be used."""
+        self._aside = ""
         saved = read_kept(self.path)
+        looks = saved.get("looks", []) if isinstance(saved, dict) else None
+        if not isinstance(looks, list) and os.path.isfile(self.path) and os.path.getsize(self.path):
+            self._aside = put_aside(self.path)  # damaged, or of another make: written over it would be gone
         found = []
-        looks = saved.get("looks") if isinstance(saved, dict) else None
-        for look in looks if isinstance(looks, list) else []:
+        for raw in looks if isinstance(looks, list) else []:
+            entry = {"raw": raw, "name": "", "look": None, "problem": ""}
             try:
-                found.append(self._clean(look))
-            except Refused:
-                continue
-        return found
+                entry["look"] = self._clean(raw)
+                entry["name"] = entry["look"]["name"]
+            except Refused as error:
+                entry["problem"] = str(error)
+                if isinstance(raw, dict) and isinstance(raw.get("name"), str):
+                    entry["name"] = raw["name"].strip()
+            found.append(entry)
+        rest = dict((key, value) for key, value in saved.items() if key != "looks") if isinstance(saved, dict) else {}
+        return rest, found
 
-    def _write(self, looks):
-        # type: (List[Dict[str, Any]]) -> None
+    @staticmethod
+    def _made(look):
+        # type: (Dict[str, Any]) -> Dict[str, Any]
+        return {"raw": look, "name": look["name"], "look": look, "problem": ""}
+
+    @staticmethod
+    def _place(entries, name):
+        # type: (List[Dict[str, Any]], Any) -> Optional[Dict[str, Any]]
+        """The one of this name: one that can be used before one that cannot."""
+        same = [one for one in entries if isinstance(name, str) and one["name"] and _same_name(one["name"], name)]
+        return next((one for one in same if one["look"]), same[0] if same else None)
+
+    def _put(self, rest, entries, look):
+        # type: (Dict[str, Any], List[Dict[str, Any]], Dict[str, Any]) -> None
+        """A look written in the place of the one of its name."""
+        taken = next((one for one in entries if not one["look"] and one["name"] and _same_name(one["name"], look["name"])), None)
+        if taken is not None:
+            raise Refused("The preset “%s” is kept, though it cannot be used now: choose another name, or delete it first." % taken["name"])
+        kept = [one for one in entries if not one["look"] or not _same_name(one["name"], look["name"])]
+        if len(kept) >= MAX_LOOKS:
+            raise Refused("There are %d presets: delete one first." % MAX_LOOKS)
+        self._write(rest, kept + [self._made(look)])
+
+    def _write(self, rest, entries):
+        # type: (Dict[str, Any], List[Dict[str, Any]]) -> None
         self._lock.sure()
         folder = os.path.dirname(self.path)
         if folder:
             os.makedirs(folder, exist_ok=True)
         temp = self.path + ".tmp"
         with io.open(temp, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps({"version": 1, "looks": looks}, ensure_ascii=False))
+            handle.write(json.dumps(dict({"version": 1, "looks": [one["raw"] for one in entries]}, **rest), ensure_ascii=False))
             settled(handle)
         os.replace(temp, self.path)
 
@@ -1705,7 +1784,7 @@ class Looks(object):
         look = _dict(given, "The preset")
         created = look.get("created")
         usable = isinstance(created, (int, float)) and not isinstance(created, bool)
-        return {"name": self.name(look.get("name")), "stack": without_brushes(clean_stack(look.get("stack"))),
+        return {"name": self.name(look.get("name")), "stack": without_brushes(keep_stack(look.get("stack"))),
                 "created": float(created) if usable else time.time()}
 
     def _added(self):
@@ -1723,12 +1802,41 @@ class Looks(object):
 
     def list(self):
         # type: () -> List[Dict[str, Any]]
-        with self._lock:
-            looks = self._read()
+        looks = [one["look"] for one in self._entries() if one["look"]]
         for look in self._added():
             if not any(_same_name(other["name"], look["name"]) for other in looks):
                 looks.append(look)
         return sorted(looks, key=lambda look: look["name"].casefold())
+
+    def _entries(self):
+        # type: () -> List[Dict[str, Any]]
+        with self._lock:
+            return (shown(self._read) or ({}, []))[1]
+
+    def damaged(self):
+        # type: () -> str
+        """The name of the copy of a file that cannot be read, until the next look is saved; else ""."""
+        with self._lock:
+            shown(self._read)
+            return self._aside
+
+    def unusable(self):
+        # type: () -> List[Dict[str, Any]]
+        """The looks kept here that cannot be used now, by name, each with the reason."""
+        found = [{"name": one["name"], "problem": one["problem"]} for one in self._entries() if not one["look"] and one["name"]]
+        return sorted(found, key=lambda one: one["name"].casefold())
+
+    def using(self, lut_id):
+        # type: (str) -> Optional[str]
+        """The name of a look that uses this LUT; one that cannot be used now counts as well."""
+        stacks = [(look["name"], look["stack"]) for look in self.list()]
+        stacks += [(one["name"], one["raw"].get("stack")) for one in self._entries() if not one["look"] and one["name"]]
+        for name, stack in stacks:
+            steps = stack.get("steps") if isinstance(stack, dict) else None
+            for step in steps if isinstance(steps, list) else []:
+                if isinstance(step, dict) and step.get("op") == "lut" and step.get("lut") == lut_id:
+                    return name
+        return None
 
     def _refuse_added(self, name):
         # type: (Any) -> None
@@ -1743,50 +1851,56 @@ class Looks(object):
     def save(self, name, stack):
         # type: (Any, Any) -> Dict[str, Any]
         """Keep a look; one of the same name (case aside) is replaced. Returns it."""
-        look = {"name": self.name(name), "stack": without_brushes(clean_stack(stack)), "created": time.time()}
+        look = {"name": self.name(name), "stack": without_brushes(keep_stack(stack)), "created": time.time()}
         with self._lock:
-            looks = self._read()
-            kept = [other for other in looks if not _same_name(other["name"], look["name"])]
-            if len(kept) >= MAX_LOOKS:
-                raise Refused("There are %d presets: delete one first." % MAX_LOOKS)
-            self._write(kept + [look])
+            self._put(*self._read(), look)
         return look
 
     def rename(self, name, to):
         # type: (Any, Any) -> None
         to = self.name(to)
         with self._lock:
-            looks = self._read()
-            look = next((other for other in looks if isinstance(name, str) and _same_name(other["name"], name)), None)
-            if look is None:
+            rest, entries = self._read()
+            found = self._place(entries, name)
+            if found is None:
                 self._refuse_added(name)
                 raise Refused("There is no such preset.")
-            if any(other is not look and _same_name(other["name"], to) for other in looks):
+            if any(other is not found and _same_name(other["name"], to) for other in entries):
                 raise Refused("There is a preset called “%s” already." % to)
-            look["name"] = to
-            self._write(looks)
+            found["raw"] = dict(found["raw"], name=to)
+            self._write(rest, entries)
 
     def delete(self, name):
         # type: (Any) -> Dict[str, Any]
-        """Delete a look; returns it, for restore()."""
+        """Delete a look; returns it, for restore(): one that cannot be used with what stood in the
+        file as "kept"."""
         with self._lock:
-            looks = self._read()
-            look = next((other for other in looks if isinstance(name, str) and _same_name(other["name"], name)), None)
-            if look is None:
+            rest, entries = self._read()
+            found = self._place(entries, name)
+            if found is None:
                 self._refuse_added(name)
                 raise Refused("There is no such preset.")
-            self._write([other for other in looks if other is not look])
-        return look
+            self._write(rest, [other for other in entries if other is not found])
+        return found["look"] or {"name": found["name"], "problem": found["problem"], "kept": found["raw"]}
 
     def restore(self, given):
         # type: (Any) -> None
         """Put a deleted look back as it was, its time of making kept."""
+        raw = given.get("kept") if isinstance(given, dict) else None
+        if isinstance(raw, dict):
+            if not isinstance(raw.get("name"), str) or not raw["name"].strip():
+                raise Refused("The preset could not be read.")
+            with self._lock:
+                rest, entries = self._read()
+                if self._place(entries, raw["name"]) is not None:
+                    raise Refused("There is a preset called “%s” already." % raw["name"].strip())
+                if len(entries) >= MAX_LOOKS:
+                    raise Refused("There are %d presets: delete one first." % MAX_LOOKS)
+                self._write(rest, entries + [{"raw": raw}])
+            return
         look = self._clean(given)
         with self._lock:
-            looks = [other for other in self._read() if not _same_name(other["name"], look["name"])]
-            if len(looks) >= MAX_LOOKS:
-                raise Refused("There are %d presets: delete one first." % MAX_LOOKS)
-            self._write(looks + [look])
+            self._put(*self._read(), look)
 
     def take_in(self, name, stack):
         # type: (str, Dict[str, Any]) -> Optional[str]
@@ -1794,22 +1908,22 @@ class Looks(object):
         there already. A name that is taken gets " 2", " 3" and so on. Returns the name it is
         under, or None for a stack that cannot be read."""
         try:
-            stack = without_brushes(clean_stack(stack))
+            stack = without_brushes(keep_stack(stack))
             base = self.name(name[:MAX_NAME])
         except Refused:
             return None
         with self._lock:
-            looks = self._read()
-            same = next((look for look in looks if look["stack"] == stack), None)
+            rest, entries = self._read()
+            same = next((one["name"] for one in entries if one["look"] and one["look"]["stack"] == stack), None)
             if same is not None:
-                return same["name"]
-            taken = set(look["name"].casefold() for look in looks)
+                return same
+            taken = set(one["name"].casefold() for one in entries)
             chosen, number = base, 1
             while chosen.casefold() in taken:
                 number += 1
                 suffix = " %d" % number
                 chosen = base[:MAX_NAME - len(suffix)].rstrip() + suffix
-            if len(looks) >= MAX_LOOKS:
+            if len(entries) >= MAX_LOOKS:
                 return None
-            self._write(looks + [{"name": chosen, "stack": stack, "created": time.time()}])
+            self._write(rest, entries + [self._made({"name": chosen, "stack": stack, "created": time.time()})])
         return chosen

@@ -70,6 +70,7 @@ import { mergeWords } from '@/lib/merge'
 import { appliedIn, appliedOf, cardsOf, firstOfWindow, keepSession, readSession, restored, storedRestore, toldOfMissing, toldOfStart, windowBegun, withoutExtras, type Applied } from '@/lib/session'
 import { type Seed } from '@/lib/seeds'
 import { basesBlock, canControl } from '@/lib/controls'
+import { stoppedHalfWay, wholeFolder } from '@/lib/folderParts'
 import { fromServer, t } from '@/lib/i18n'
 import { savedFrom } from '@/lib/savedFrom'
 import { placeWords, requestAt, valuesOfAxis } from '@/lib/axes'
@@ -156,6 +157,9 @@ interface State {
   /** The sets ticked to be fetched together: one choice for Generate and the Catalog. */
   kitsPicked: KitId[]
   pickKits: (ids: KitId[]) => void
+  /** The model chosen in a card of those to start with, by the card; kept with the page. */
+  kitsChosen: Record<string, string>
+  chooseKit: (card: string, id: KitId) => void
   /** Bytes of the video card's memory, said with the sets; 0: not known. */
   cardMemory: number
   /** Bytes of the computer's own memory; 0: not known. */
@@ -359,6 +363,9 @@ name`. */
   setMiddle: (middle: State['middle']) => void
   /** Compose with its results in the middle: where every way back from a picture leads. */
   showResults: () => void
+  /** Counted up each time the reference images are asked for from elsewhere: Generate then shows them in its middle. */
+  referencesAsk: number
+  showReferences: () => void
   /** The sheet asked for here a moment ago: the results go to it once. */
   toSheet: string
   /** The picture whose menu is open (the right button), and where. */
@@ -420,7 +427,7 @@ name`. */
   openFinish: (id: string) => void
   /** Finish every picture of a folder on the host's machine with the panel's settings; '' when
    * the job started, else the server's sentence. */
-  finishFolder: (folder: string, prompt: string) => Promise<string>
+  finishFolder: (folder: string, prompt: string, told: (done: number, all: number) => void, wanted: () => boolean) => Promise<string>
   /** The picture files of a drop, read one at a time for what they say of how they were made
    *; a read is the answer, a sentence when it failed, undefined while it is read. */
   reading: { files: File[]; at: number; reads: (FileRead | string | undefined)[]; from: (SavedFrom | null | undefined)[] } | null
@@ -627,6 +634,16 @@ export const resetHidden = () => {
   useStore.setState({ error: '', notice, noticeUndo: { notice, run } })
 }
 
+const KITS_CHOSEN_KEY = 'nyxdiffusion.starters'
+const readKitsChosen = (): Record<string, string> => {
+  try {
+    const kept: unknown = JSON.parse(window.localStorage.getItem(KITS_CHOSEN_KEY) ?? '{}')
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
 const TILE_KEY = 'nyxdiffusion.tiles'
 const storedTiles = (): TileSize => {
   try {
@@ -750,7 +767,7 @@ const opening = (sheets: Sheet[], tray: Picture[], setup: Setup | null, again: b
   const kept = storedStation()
   const { station, fixing } = !again && kept.station === 'settings' ? kept.worked : kept
   if (station === 'fix' || station === 'letter') {
-    if (open(station) && fixing && tray.some((picture) => picture.id === fixing)) return { station, fixing, middle }
+    if (open(station) && (fixing ? tray.some((picture) => picture.id === fixing) : station === 'letter')) return { station, fixing, middle }
   } else if (station && open(station)) return { station, fixing: null, middle }
   return { station: 'compose', fixing: null, middle }
 }
@@ -974,6 +991,7 @@ export function withTags(words: string, tags: string) {
 }
 
 /** At most three names, then how many more. */
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 export const namedFew = (names: string[]) => (names.length > 3 ? t('{0} and {1} more', names.slice(0, 3).join(', '), names.length - 3) : names.join(', '))
 
 const TURBO_KEY = 'nyxdiffusion.turbo'
@@ -1177,6 +1195,8 @@ export const useStore = create<State>((write, get, store) => {
             job.kind !== 'merge_save' && unscaledSaid(job.notes),
             job.notes?.unread?.map(fromServer).join(' '),
             job.notes?.lost && t('A reference picture was deleted before this was made: it was made without it.'),
+            ...(job.notes?.instead ?? []).map(([which, asked, used]) => (which === 'sampler' ? t('The sampler {0} is not here: {1} was used.', asked, used) : t('The schedule type {0} is not here: {1} was used.', asked, used))),
+            job.notes?.opaque && t('Something was drawn outside what was cut out, so the picture has a background again: {0} of {1}. Save without background takes it away.', job.notes.opaque, job.done),
             job.notes?.without?.length && t('Not here any more: {0}. It was made without {1|it|them}.', job.notes.without.join(', '), job.notes.without.length),
           ].filter(Boolean)
           if (otherwise.length && was && was.state !== job.state && job.state === 'done') {
@@ -1373,6 +1393,12 @@ ${one.name}`, one])) } }))
       keepMiddle(middle)
       set({ middle })
     },
+    referencesAsk: 0,
+    showReferences: () => {
+      get().goTo('compose')
+      get().setMiddle('styles')
+      set({ referencesAsk: get().referencesAsk + 1 })
+    },
     showResults: () => {
       get().goTo('compose')
       get().setMiddle('results')
@@ -1401,6 +1427,16 @@ ${one.name}`, one])) } }))
     kitsWanted: [],
     kitsPicked: [],
     pickKits: (kitsPicked) => set({ kitsPicked }),
+    kitsChosen: readKitsChosen(),
+    chooseKit: (card, id) => {
+      const kitsChosen = { ...get().kitsChosen, [card]: id }
+      set({ kitsChosen })
+      try {
+        window.localStorage.setItem(KITS_CHOSEN_KEY, JSON.stringify(kitsChosen))
+      } catch {
+        // Without storage the cards show the recommended models next time.
+      }
+    },
     cardMemory: 0,
     systemMemory: 0,
     readKits: async () => {
@@ -1818,10 +1854,10 @@ ${one.name}`, one])) } }))
 
     goTo: (station) => {
       if (station !== 'fix' && station !== 'letter') return set({ station, error: '', notice: '' })
-      // Fix and Letter need a picture: the one in work, or the first of the tray.
+      // Fix needs a picture: the one in work, or the first of the tray. Letter without one opens on its comic pages.
       const { fixing, tray } = get()
       const id = fixing && tray.some((picture) => picture.id === fixing) ? fixing : tray[0]?.id
-      if (id) set({ station, fixing: id, viewing: null, error: '', notice: '', ...(station === 'fix' ? { fixTool: shownTool(get().fixTool, get().options?.setup, get().options?.fixAddons) } : {}) })
+      if (id || station === 'letter') set({ station, fixing: id ?? null, viewing: null, error: '', notice: '', ...(station === 'fix' ? { fixTool: shownTool(get().fixTool, get().options?.setup, get().options?.fixAddons) } : {}) })
     },
 
     arrange: (place, parts) => get().setSetup(withPlace(get().options?.setup, place, parts)),
@@ -2574,21 +2610,28 @@ ${one.name}`, one])) } }))
       }
     },
 
-    finishFolder: async (folder, prompt) => {
+    finishFolder: async (folder, prompt, told, wanted) => {
       const finish = get().finish
       if (!finish) return ''
       try {
-        const { job, pictures, skipped } = await api.finishFolder(folder, finish, prompt)
-        const left = skipped.length ? t(' · {0} skipped: {1}.', skipped.length, namedFew(skipped)) : ''
-        set({ error: '', notice: t('{0} {0|picture|pictures} added to Results as one batch.{1}', pictures, left), noticeUndo: null })
-        started(job)
-        // The new sheet is on Pick as any sheet is.
-        void loadLibrary().catch(fail)
+        const taken = await wholeFolder('finish', folder, (from) => api.finishFolder(folder, finish, prompt, from), (part, done, all) => {
+          told(done, all)
+          if (part.job) started(part.job)
+          // The new sheet is on Pick as any sheet is.
+          void loadLibrary().catch(fail)
+        }, wanted)
+        const left = taken.skipped.length ? t(' · {0} skipped: {1}.', taken.skipped.length, namedFew(taken.skipped)) : ''
+        if (taken.error) return stoppedHalfWay(taken.pictures, taken.left, errorText(taken.error))
+        if (!taken.pictures) return `${t('None of that folder\'s pictures could be read.')} ${namedFew(taken.skipped)}.`
+        set({
+          error: '',
+          notice: taken.left ? stoppedHalfWay(taken.pictures, taken.left) : taken.batches > 1 ? t('{0} {0|picture|pictures} added to Results in {1} batches.{2}', taken.pictures, taken.batches, left) : t('{0} {0|picture|pictures} added to Results as one batch.{1}', taken.pictures, left),
+          noticeUndo: null,
+        })
         return ''
       } catch (error) {
         const skipped: string[] = (error as { skipped?: string[] }).skipped ?? []
-        const said = error instanceof Error ? error.message : String(error)
-        return skipped.length ? `${said} ${namedFew(skipped)}.` : said
+        return skipped.length ? `${errorText(error)} ${namedFew(skipped)}.` : errorText(error)
       }
     },
 
@@ -3034,11 +3077,17 @@ ${one.name}`, one])) } }))
         values = { steps, cfg, sampler, scheduler, width, height }
         source = t('The usual settings')
       }
-      // A checkpoint made for smaller pictures takes its size, and gives SDXL's back.
-      const small = options.usualSizes?.[next]
-      if (!family && (small || options.usualSizes?.[was])) {
-        const { width, height } = small ?? options.defaults
-        if (width !== options.usualSizes?.[was]?.width || height !== options.usualSizes?.[was]?.height) values = { ...values, width, height }
+      // A checkpoint made for smaller pictures takes its size, and gives SDXL's back; so with the steps
+      // and the sampler an author advises. What both have in common stays as it is in the form.
+      if (!family && (options.usualSizes?.[next] || options.usualSizes?.[was])) {
+        const now = { ...options.defaults, ...options.usualSizes?.[next] }
+        const then = { ...options.defaults, ...options.usualSizes?.[was] }
+        const { steps, cfg, sampler, scheduler, width, height } = now
+        if (width !== then.width || height !== then.height) values = { ...values, width, height }
+        if (steps !== then.steps) values = { ...values, steps }
+        if (cfg !== then.cfg) values = { ...values, cfg }
+        if (sampler !== then.sampler) values = { ...values, sampler }
+        if (scheduler !== then.scheduler) values = { ...values, scheduler }
         source ||= t('The usual settings')
       }
       const own = options.checkpointDefaults?.[next]

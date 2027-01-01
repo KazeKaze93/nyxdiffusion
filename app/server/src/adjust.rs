@@ -751,8 +751,36 @@ fn part(given: &Value) -> Checked<Value> {
 
 // ------------------------------------------------------------------ the stack
 
-/// The stack checked and filled: every step with all its settings.
+/// `_could_be_added`: whether a step whose add-on is not here could be one: its op, and at most
+/// 16 settings, each a number, a choice or on and off.
+fn could_be_added(op: &str, step: &Map<String, Value>) -> bool {
+    static OP: OnceLock<regex::Regex> = OnceLock::new();
+    OP.get_or_init(|| regex::Regex::new(r"^addon:[a-z0-9][a-z0-9-]{1,62}:[a-z0-9][a-z0-9-]{0,39}$").expect("a fixed pattern")).is_match(op)
+        && step.get("on").is_none_or(Value::is_boolean)
+        && step.keys().filter(|key| *key != "op" && *key != "on").count() <= 16
+        && step.iter().filter(|(key, _)| *key != "op").all(|(key, value)| {
+            key.chars().count() <= 41
+                && match value {
+                    Value::String(text) => text.chars().count() <= 60,
+                    Value::Bool(_) | Value::Number(_) => true,
+                    _ => false,
+                }
+        })
+}
+
+/// The stack checked and filled: every step with all its settings. A step of an add-on that is
+/// not here is taken out.
 pub fn clean_stack(given: Option<&Value>) -> Checked<Value> {
+    checked_stack(given, false)
+}
+
+/// `clean_stack` for a stack that is kept in a file (a look, a recipe): a step of an add-on that
+/// is not here stays in it as it is, and works again when its add-on is back. Never for drawing.
+pub fn keep_stack(given: Option<&Value>) -> Checked<Value> {
+    checked_stack(given, true)
+}
+
+fn checked_stack(given: Option<&Value>, keep: bool) -> Checked<Value> {
     let stack = dict(given, "The changes")?;
     match stack.get("v") {
         None => {}
@@ -790,7 +818,14 @@ pub fn clean_stack(given: Option<&Value>) -> Checked<Value> {
         let step = dict(Some(step), "A step")?;
         let name = step.get("op");
         if let Some(Value::String(text)) = name.filter(|name| name.as_str().is_some_and(|text| text.starts_with(ADDED_PREFIX))) {
-            let Some(step_of) = added(text) else { continue }; // its add-on is not here: the rest still holds
+            let Some(step_of) = added(text) else {
+                // Its add-on is not here: the rest still holds.
+                if keep && !seen.contains(text) && could_be_added(text, step) {
+                    seen.push(text.clone());
+                    added_found.push(Value::Object(step.clone()));
+                }
+                continue;
+            };
             if seen.contains(text) {
                 return refuse(format!("{} is there twice.", step_of.label));
             }

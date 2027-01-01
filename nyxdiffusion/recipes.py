@@ -181,7 +181,7 @@ def clean(given):
         from . import adjust
         try:
             # A look without its brush parts: their masks are of one picture.
-            recipe["look"] = adjust.without_brushes(adjust.clean_stack(look))
+            recipe["look"] = adjust.without_brushes(adjust.keep_stack(look))
         except adjust.Refused:
             pass
     finish = given.get("finish")
@@ -236,6 +236,29 @@ def clean(given):
     if any(key in recipe["request"] for key in NEW) or "hires_steps" in recipe.get("finish", {}):
         recipe["version"] = VERSION
     return recipe
+
+
+def with_unread(recipe, raw):
+    # type: (Dict[str, Any], Any) -> Dict[str, Any]
+    """The recipe with what clean() left out of `raw`, the file it was read from."""
+    read = clean(raw) if isinstance(raw, dict) else None
+    if read is None:
+        return recipe
+    made = dict(recipe)
+    for place in (None, "request", "finish"):
+        was, known = (raw, read) if place is None else (raw.get(place), read.get(place))
+        into = made if place is None else made.get(place)
+        if not all(isinstance(one, dict) for one in (was, known, into)):
+            continue
+        more = dict((key, value) for key, value in was.items() if key not in known and key not in into and key not in ("id", "addon"))
+        if place is None:
+            made.update(more)
+        else:
+            made[place] = dict(into, **more)
+    version = raw.get("version")
+    if isinstance(version, (int, float)) and not isinstance(version, bool) and version > made["version"]:
+        made["version"] = version
+    return made
 
 
 class Recipes(object):
@@ -302,10 +325,22 @@ class Recipes(object):
             return dict(recipe, id=recipe_id)
         return next((recipe for recipe in self._added() if path and recipe["id"] == recipe_id), None)
 
-    def save(self, recipe, recipe_id=None):
+    def change(self, recipe, recipe_id):
+        # type: (Dict[str, Any], str) -> Optional[Dict[str, Any]]
+        """A kept recipe written again with a change to it: what its file holds that cannot be read
+        now (a preset that cannot be used, things of a newer version) stays in it."""
+        path = self._path(recipe_id)
+        try:
+            with io.open(path or "", encoding="utf-8") as handle:
+                raw = json.load(handle)
+        except (IOError, OSError, ValueError):
+            raw = None
+        return self.save(recipe, recipe_id, raw)
+
+    def save(self, recipe, recipe_id=None, over=None):
         # type: (Dict[str, Any], Optional[str]) -> Optional[Dict[str, Any]]
         """Keep a recipe; with an id, in place of the one of that id. Returns it with its id,
-        or None for what is no recipe."""
+        or None for what is no recipe. over: what that one's file holds (change())."""
         recipe = clean(recipe)
         recipe_id = recipe_id or uuid.uuid4().hex
         path = self._path(recipe_id)
@@ -315,7 +350,7 @@ class Recipes(object):
             os.makedirs(self.folder, exist_ok=True)
             temp = path + ".tmp"
             with io.open(temp, "w", encoding="utf-8") as handle:
-                handle.write(json.dumps(recipe, ensure_ascii=False, indent=2))
+                handle.write(json.dumps(with_unread(recipe, over), ensure_ascii=False, indent=2))
                 settled(handle)
             os.replace(temp, path)
         return dict(recipe, id=recipe_id)

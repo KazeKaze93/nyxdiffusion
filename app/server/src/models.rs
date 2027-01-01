@@ -42,7 +42,7 @@ const PICTURES: [&str; 8] = [".preview.png", ".preview.jpg", ".preview.jpeg", ".
 const PREVIEW_SIDE: u32 = 1024;
 const MOST_HEADER: u64 = 32 * 1024 * 1024;
 const MOST_TAGS: usize = 30;
-const CACHE_VERSION: f64 = 15.0;
+const CACHE_VERSION: f64 = 16.0;
 
 /// The media type of a preview by its ending (model_index.PICTURE_TYPES).
 pub fn picture_type(path: &Path) -> &'static str {
@@ -898,11 +898,15 @@ fn note_place(notes: &Map<String, Value>, kind: &str, file: &str, sha256: &str, 
 
 /// NyxDiffusion's own notes on the models, as the file has them now (ModelNotes.all).
 pub fn notes(data: &Path) -> Map<String, Value> {
-    let Some(Value::Object(found)) = py::read_kept(&data.join("model-notes.json")) else { return Map::new() };
-    match found.get("notes") {
+    notes_to_change(data).unwrap_or_default()
+}
+
+/// The same for who writes them again: an error while the file cannot be read.
+fn notes_to_change(data: &Path) -> std::io::Result<Map<String, Value>> {
+    Ok(match py::read_kept(&data.join("model-notes.json"))?.as_ref().and_then(|found| found.get("notes")) {
         Some(Value::Object(notes)) => notes.iter().filter(|(_, note)| note.is_object()).map(|(key, note)| (key.clone(), note.clone())).collect(),
         _ => Map::new(),
-    }
+    })
 }
 
 /// The most text encoders a model reads its prompt with (HiDream has four).
@@ -1012,7 +1016,7 @@ impl ModelIndex {
         lock.push(".lock");
         let held = Held::take(PathBuf::from(lock));
         let change = clean_change(given);
-        let mut notes = notes(data);
+        let mut notes = notes_to_change(data).map_err(|_| "The note could not be saved.".to_string())?;
         let key = note_key(kind, file);
         let sha = sha256.to_lowercase();
         let old = note_place(&notes, kind, file, sha256, size);
@@ -1273,7 +1277,8 @@ pub fn main_folder(facts: &Value) -> Option<PathBuf> {
 
 /// A model that takes the place of another keeps what the user noted of that one.
 pub fn move_note(index: &ModelIndex, data: &Path, kind: &str, from: &str, to: &str, sha256: &str) -> Result<(), String> {
-    let mut note = note_of(&notes(data), kind, from, "", 0).as_object().cloned().unwrap_or_default();
+    let notes = notes_to_change(data).map_err(|_| "The note could not be saved.".to_string())?;
+    let mut note = note_of(&notes, kind, from, "", 0).as_object().cloned().unwrap_or_default();
     if note.is_empty() {
         return Ok(());
     }

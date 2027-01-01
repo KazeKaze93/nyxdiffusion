@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from . import seeds
+from . import read_files, seeds
 
 # What is gone over, in this order, each with the first detector file whose name has one of
 # the words of "match". The numbers are those of a chain that has served well with ADetailer
@@ -33,7 +33,7 @@ ENDINGS = (".pt", ".onnx")
 # What of a step can be set by hand, and within what.
 STEP_LIMITS = {"confidence": (0.05, 0.95), "strength": (0.05, 1.0)}
 
-_loaded = {}  # type: Dict[str, Any]  # the detector used last, by its path
+_loaded = {}  # type: Dict[Any, Any]  # the detector used last, by its path and what the file was
 
 
 def clean_steps(given):
@@ -118,11 +118,12 @@ def find(image, path, confidence):
     that outlines what it finds gives the outline; one that only frames it gives the frame."""
     from ultralytics import YOLO
 
-    model = _loaded.get(path)
+    known = (path, read_files.state_of(path))  # another file may have been put in its place
+    model = _loaded.get(known)
     if model is None:
         _loaded.clear()  # one at a time: they are small, but the next picture rarely needs the last one's
         try:
-            model = _loaded[path] = YOLO(path)
+            model = _loaded[known] = YOLO(path)
         except TypeError as error:  # what the strict reading raises
             if "references types outside" not in str(error):
                 raise

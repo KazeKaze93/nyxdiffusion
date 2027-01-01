@@ -193,7 +193,7 @@ class Both(unittest.TestCase):
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]),
                                          "--data", self.server_folder, "--code", REPO],
                                         env=dict(os.environ, **({"NYXD_WORKER_KEY": self.key} if self.key else {})), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 # The port is taken before the add-ons are tidied: an answer comes only after.
@@ -904,9 +904,9 @@ class KeepTest(Both):
         ask = lambda key: urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion/worker/addons/stopped" % self.port,  # noqa: E731
                                                  data=b'{"id": "one-pack"}', headers={"x-nyxd-worker-key": key, "Content-Type": "application/json"})
         with self.assertRaises(urllib.error.HTTPError):
-            urllib.request.urlopen(ask("another"), timeout=20)
+            urllib.request.urlopen(ask("another"), timeout=60)
         self.assertTrue(json.loads(self.ask("GET", "/addons")[2].decode("utf-8"))["addons"][0]["on"])
-        with urllib.request.urlopen(ask(self.key), timeout=20) as answer:
+        with urllib.request.urlopen(ask(self.key), timeout=60) as answer:
             self.assertEqual(answer.status, 200)
         self.assertFalse(json.loads(self.ask("GET", "/addons")[2].decode("utf-8"))["addons"][0]["on"])
         # The whole way: a mark left by an engine that ended, and the next engine under the server.

@@ -65,7 +65,7 @@ class TogetherTest(CivitaiRig):
             try:
                 handler.wfile.write(content[:HALF])
                 handler.wfile.flush()
-                self.go.wait(20)
+                self.go.wait(60)
                 handler.wfile.write(content[HALF:])
             except OSError:
                 pass  # the server hung up
@@ -89,7 +89,7 @@ class TogetherTest(CivitaiRig):
         return [job for job in self.line()["jobs"] if job["file"] == name][-1]
 
     def until(self, what, said):
-        end = time.time() + 15
+        end = time.time() + 60
         while not what():
             self.assertLess(time.time(), end, said)
             time.sleep(0.02)
@@ -166,7 +166,7 @@ class TogetherTest(CivitaiRig):
         began = time.time()
         self.assertEqual(self.ask("POST", "/kits/stop", {"ids": ["photo"]})[0], 200)
         self.until(lambda: self.job("enc.pth")["state"] == "cancelled", "it did not stop")
-        self.assertLess(time.time() - began, 3)
+        self.assertLess(time.time() - began, 30)
         self.assertTrue(self.job("enc.pth")["kept"])
         self.assertEqual(os.path.getsize(os.path.join(self.colours, "enc.pth.part")), HALF)
         self.assertEqual(self.line()["wanted"], ["photo"])

@@ -706,8 +706,9 @@ export interface Options {
   models: string[]
   /** For the models not made for the usual values of a request: what each of them is made for. */
   modelDefaults: Record<string, { family: string; steps: number; cfg: number; sampler: string; scheduler: string; width: number; height: number; guidance?: number; blocks?: number }>
-  /** The size of a picture for the checkpoints made for a smaller one than SDXL's. */
-  usualSizes?: Record<string, { width: number; height: number }>
+  /** What differs from the usual values for a checkpoint of no family: the size of one made for a smaller
+   * picture than SDXL's, the steps, sampler and schedule its author advises. */
+  usualSizes?: Record<string, Partial<Pick<SheetRequest, 'steps' | 'cfg' | 'sampler' | 'scheduler' | 'width' | 'height'>>>
   /** The families whose shift a request can set, with the model's own, those with a guidance of their own, and whether a checkpoint's prediction can be set. */
   sampledAs?: { shifts: Record<string, number>; prediction: boolean; guided?: string[]; captioned?: string[]; /** Families with no use for Schedule type, for a negative prompt, for (word:1.3). */ ownSchedule?: string[]; noNegative?: string[]; noWeights?: string[] }
   /** A checkpoint's own settings from its note, under the host's name for it. */
@@ -1505,7 +1506,7 @@ export interface Job {
   each?: number
   cards?: CardRef[]
   /** What a done job has to say besides its pictures: a finish in tiles, how many went the plain way and why; `gone`: the checkpoint that was asked for and is not here; `lost`: a reference deleted meanwhile; `without`: a VAE or a second checkpoint of the picture that is not here; `skipped`: its pictures left out while they were made. */
-  notes?: { plain?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; without?: string[]; moved?: boolean; loras_gone?: string[]; /** LoRAs of the picture a repair with a checkpoint of another kind went without. */ loras_other?: string[]; /** What of the prompt was left out, in the server's sentences. */ unread?: string[]; /** LoRAs whose file gives a scale that could not be read. */ loras_unscaled?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
+  notes?: { plain?: number; /** Of a picture cut out: how many came with a background, as something was drawn outside its outline. */ opaque?: number; gone?: string; /** [the name asked for, the one used]: several here have it, or the one here is another file. */ alike?: [string, string]; other?: [string, string]; lost?: boolean; without?: string[]; /** A sampler or a schedule type that is not here: which, the name asked for, the one used. */ instead?: ['sampler' | 'scheduler', string, string][]; moved?: boolean; loras_gone?: string[]; /** LoRAs of the picture a repair with a checkpoint of another kind went without. */ loras_other?: string[]; /** What of the prompt was left out, in the server's sentences. */ unread?: string[]; /** LoRAs whose file gives a scale that could not be read. */ loras_unscaled?: string[]; why?: string[]; skipped?: number; failed?: number; file?: string; kind?: 'checkpoints' | 'loras' }
   /** A finish that goes over its pictures in tiles. */
   tiles?: boolean
   /** The words it was asked for with, as written; '' when it has none. */
@@ -1695,7 +1696,7 @@ export interface Outfit {
   pose_ref?: string
 }
 
-export type KitId = 'mesh-pixal' | 'sound-stable' | 'song-minimax' | 'song-yue' | 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'ernie' | 'ideogram' | 'ideogram46' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'control-flux1' | 'control-zimage' | 'control-qwen' | 'control-qwen21' | 'control-anima' | 'control-moss' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-scail' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'photo' | 'light' | 'krea' | 'krea-raw' | 'moss' | 'krea-look' | 'krea-pose'
+export type KitId = 'mesh-pixal' | 'sound-stable' | 'song-minimax' | 'song-yue' | 'video-control' | 'flux1' | 'flux1-schnell' | 'qwen-image' | 'flux3-klein' | 'chroma' | 'ernie' | 'ideogram' | 'ideogram46' | 'h3-image' | 'colour' | 'face' | 'faces' | 'text-light' | 'text-full' | 'edit' | 'control' | 'control-flux1' | 'control-zimage' | 'control-qwen' | 'control-qwen21' | 'control-anima' | 'control-moss' | 'cutout' | 'masks' | 'erase' | 'tags' | 'transparent' | 'speech' | 'speech-supertonic' | 'speech-omnivoice' | 'speech-qwen' | 'speech-qwen-sample' | 'speech-kitten' | 'speech-gigaedge' | 'speech-kokoro' | 'speech-pocket' | 'speech-ming' | 'speech-zonos' | 'speech-cosyvoice' | 'speech-chatterbox' | 'speech-vibevoice' | 'speech-dots' | 'speech-indextts' | 'speech-higgs' | 'speech-fish' | 'speech-kitten-full' | 'speech-voxtral' | 'speech-breeze' | 'speech-moss' | 'speech-words' | 'sound-effects' | 'video-words' | 'video-picture' | 'video-ltx' | 'video-ltx23' | 'video-hunyuan' | 'video-hunyuan-picture' | 'video-scail' | 'video-larger' | 'video-larger-4' | 'mesh-picture' | 'anime' | 'anima' | 'noobai' | 'illustrious' | 'pony' | 'photo' | 'realvis' | 'light' | 'krea' | 'krea-raw' | 'moss' | 'krea-look' | 'krea-pose'
 
 /** A set of models as GET /kits lists it: `missing` the bytes still to fetch. */
 export type TransferPart = 'packs' | 'previews' | 'presets' | 'oldPresets' | 'favourites' | 'models'
@@ -1875,6 +1876,8 @@ export interface HubModel {
   updated?: string
   /** A picture among its files, for one whose page shows none. */
   picture?: string
+  /** The address of a picture its page names on another site: only a link, never loaded by itself. */
+  elsewhere?: string
   /** The model it was made from, '' when it does not say. */
   baseModel?: string
   /** Bytes of the video card's memory; 0: not known. */
@@ -1956,6 +1959,12 @@ export interface Look {
   created: number
   /** The name of the add-on it comes with: then it is not renamed or deleted here. */
   addon?: string
+}
+
+/** A look kept here that cannot be used now, and why: it stays until it can be used again. */
+export interface UnusableLook {
+  name: string
+  problem: string
 }
 
 /** A LUT taken in from a .cube file; a LUT step names it by id. */

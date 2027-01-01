@@ -86,7 +86,7 @@ jobs:
           rustup default 1.100.1
           cargo build --locked --bins
       - name: Tests
-        run: '"$RUNNER_TEMP/venv/bin/python" scripts/run_tests.py --workers 4 --most-skipped 60'
+        run: '"$RUNNER_TEMP/venv/bin/python" scripts/run_tests.py --workers 4 --all-here'
 
   page:
     strategy:

@@ -8,6 +8,7 @@ A Guard is used as `with guard:` around every reading and every change of such a
 lets one thread of one program in at a time, and before that it has the index read again when
 the file has changed since this program last read or wrote it.
 """
+import contextlib
 import json
 import os
 import threading
@@ -29,16 +30,29 @@ PATIENCE = 10.0  # seconds to wait for another program; what is read is then rea
 # be written to. Going on without the lock there lost writes (tests/test_looks_rust.py), and
 # so did adding up refusals that came apart from each other during one long wait.
 DENIED = 1.0
+HELD = 2.0  # seconds to ask again for a file another program lets nobody read
+
+
+def checked(folder, hashes):
+    # type: (str, dict) -> list
+    """What is asked of uv or pip to install these packages and no others: each held to the sha256 given for it,
+    and one that comes as source built with the setuptools that are here, so that nothing else is fetched for it."""
+    path = os.path.join(folder, "packages.txt")
+    with open(path, "w", encoding="utf-8") as file:
+        for name, known in hashes.items():
+            file.write(" ".join([name] + ["--hash=sha256:" + one for one in known]) + "\n")
+    return ["--require-hashes", "--no-build-isolation", "-r", path]
 
 
 def read_kept(path):
     # type: (str) -> Any
     """A JSON file of the data folder that is written anew whole: what it holds, None where it is
-    not there. One another program holds for a moment is asked for again, for up to a second. One
+    not there. One another program holds for a moment is asked for again (HELD), and is then
+    Unread: who changes the file writes nothing then, or all that was in it would be gone. One
     that is damaged is kept beside as <name>.damaged (py::read_kept of the app's server does the
     same) before it is taken as empty: the next write would else take away what a person could
-    still save from it."""
-    end = time.time() + 1.0
+    still save from it. Without that copy it is Unread as well."""
+    end = time.time() + HELD
     while True:
         try:
             with open(path, "rb") as handle:
@@ -48,21 +62,54 @@ def read_kept(path):
             return None
         except OSError:
             if time.time() > end:
-                return None
+                print("%s cannot be read now: another program holds it" % path, flush=True)
+                raise Unread()
             time.sleep(0.02)
     try:
         return json.loads(raw.decode("utf-8-sig"))
     except ValueError:
         pass
-    beside = path + ".damaged"
-    try:
-        if raw and (not os.path.exists(beside) or os.path.getsize(beside) != len(raw)):
-            print("%s is damaged; it is kept beside as .damaged" % path, flush=True)
-            with open(beside, "wb") as handle:
-                handle.write(raw)
-    except OSError:
-        pass
+    if raw:
+        put_aside(path, raw)
     return None
+
+
+def put_aside(path, raw=None):
+    # type: (str, Optional[bytes]) -> str
+    """A copy of a file that cannot be used beside it, as <name>.damaged, .damaged-2 and so on: those
+    of earlier damages stay, and the same bytes are kept once. The name of the copy; Unread when it
+    cannot be made."""
+    try:
+        if raw is None:
+            with open(path, "rb") as handle:
+                raw = handle.read()
+        for number in range(1, 100):
+            beside = path + ".damaged" + ("" if number == 1 else "-%d" % number)
+            if os.path.isfile(beside):
+                with open(beside, "rb") as handle:
+                    if handle.read() == raw:
+                        return os.path.basename(beside)
+            elif not os.path.exists(beside):
+                print("%s is damaged; it is kept beside as %s" % (path, os.path.basename(beside)), flush=True)
+                try:
+                    with open(beside, "xb") as handle:
+                        handle.write(raw)
+                except OSError:
+                    with contextlib.suppress(OSError):
+                        os.remove(beside)  # half of a copy is none
+                    raise
+                return os.path.basename(beside)
+    except OSError as error:
+        print("%s is damaged and could not be kept beside: %s" % (path, error), flush=True)
+    raise Unread()
+
+
+def shown(read, *given):
+    """What `read` gives to show it, None while the file cannot be read. Never to write it again."""
+    try:
+        return read(*given)
+    except Unread:
+        return None
 
 
 def settled(handle):
@@ -78,6 +125,11 @@ class Busy(OSError):
     def __init__(self):
         OSError.__init__(self, "The library is busy: another program is changing it, or its folder cannot be written to. "
                                "Nothing was changed. Try again in a moment.")
+
+
+class Unread(Busy):
+    """A file that is there and that another program lets nobody read now: what is in it is not known, and it
+    is not written over."""
 
 
 def _own(path, handle):
@@ -143,6 +195,7 @@ class Guard(object):
         self._held = None  # type: Any  # the lock file, open, while it is held
         self._nowhere = False  # there was no folder to make it in
         self._stamp = None  # type: Any
+        self._unread = False  # the index is there and could not be read: what is in memory is not written over it
 
     def _now(self):
         try:
@@ -190,9 +243,12 @@ class Guard(object):
             self._held = self._take()
             try:
                 stamp = self._now()
-                if stamp != self._stamp:
-                    self._reload()
-                    self._stamp = stamp
+                if stamp != self._stamp or self._unread:
+                    try:
+                        self._reload()
+                        self._stamp, self._unread = stamp, False
+                    except Unread:  # reading goes on with what was known, a write is refused (sure)
+                        self._unread = True
             except BaseException:
                 # Not held after all: a failed read must not leave the lock to the next caller,
                 # who would wait it out.
@@ -224,7 +280,7 @@ class Guard(object):
         if self._held is None and self._depth and self._nowhere:
             os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)  # the first thing kept there
             self._held = self._take()
-        if self._held is None:
+        if self._held is None or self._unread:
             self.forget()
             raise Busy()
 

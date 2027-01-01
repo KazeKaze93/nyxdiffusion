@@ -348,6 +348,8 @@ fn dumps_ascii_indent_one(value: &Value) -> String {
 
 struct Inner {
     state: Map<String, Value>,
+    /// The file could not be read yet: `state` is empty and is not written over it.
+    unread: bool,
     /// How many edits came back: the page asks, and reads the library again.
     changes: u64,
     /// The newest edit of each picture, by its draft.
@@ -367,17 +369,26 @@ pub type Bring<'a> = &'a dyn Fn(&str, &str, Opened) -> Result<Option<String>, ()
 
 impl Edits {
     pub fn new(folder: PathBuf) -> Edits {
-        let state = read(&folder);
-        Edits { folder, inner: Mutex::new(Inner { state, changes: 0, last: HashMap::new() }), watching: AtomicBool::new(false) }
+        let (state, unread) = read(&folder).map_or_else(|_| (Map::new(), true), |state| (state, false));
+        Edits { folder, inner: Mutex::new(Inner { state, unread, changes: 0, last: HashMap::new() }), watching: AtomicBool::new(false) }
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        let mut held = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if held.unread {
+            if let Ok(state) = read(&self.folder) {
+                (held.state, held.unread) = (state, false);
+            }
+        }
+        held
     }
 
-    fn write(&self, state: &Map<String, Value>) -> std::io::Result<()> {
+    fn write(&self, held: &Inner) -> std::io::Result<()> {
+        if held.unread {
+            return Err(std::io::ErrorKind::ResourceBusy.into());
+        }
         std::fs::create_dir_all(&self.folder)?;
-        py::write_whole(&self.folder.join("edits.json"), &dumps_ascii_indent_one(&Value::Object(state.clone())))
+        py::write_whole(&self.folder.join("edits.json"), &dumps_ascii_indent_one(&Value::Object(held.state.clone())))
     }
 
     /// The editor chosen last, by its id.
@@ -389,7 +400,7 @@ impl Edits {
     pub fn choose(&self, id: &str) -> std::io::Result<()> {
         let mut held = self.held();
         held.state.insert("editor".into(), json!(id));
-        self.write(&held.state)
+        self.write(&held)
     }
 
     /// The version saved into the folder for an editor: its path. A version already there is
@@ -407,7 +418,7 @@ impl Edits {
         // An edit not taken in yet keeps the mark it is told by, so `look` still brings it back.
         let seen = known.filter(|_| edited).and_then(|known| known.get("stamp").cloned()).unwrap_or_else(|| json!(stamp(&path)));
         files_mut(&mut held.state).insert(name, json!({"draft": draft, "from": from, "stamp": seen}));
-        self.write(&held.state)?;
+        self.write(&held)?;
         Ok(path)
     }
 
@@ -421,7 +432,7 @@ impl Edits {
             let path = self.folder.join(&name);
             let Some(now_stamp) = stamp(&path) else {
                 files_mut(&mut held.state).shift_remove(&name);
-                let _ = self.write(&held.state);
+                let _ = self.write(&held);
                 continue;
             };
             let Some(entry) = files(&held.state).get(&name).cloned() else { continue };
@@ -430,7 +441,7 @@ impl Edits {
                 continue;
             }
             // Not a whole picture yet: looked at again later.
-            let Some(opened) = std::fs::read(&path).ok().and_then(|data| pictures::open(&data)) else { continue };
+            let Some(opened) = std::fs::read(&path).ok().and_then(|data| pictures::brought(&data)) else { continue };
             let draft = entry.get("draft").map(py::py_str).unwrap_or_default();
             let from = entry.get("from").map(py::py_str).unwrap_or_default();
             // Not kept (the disk is full, the library is busy): the file stays as not seen, asked again.
@@ -444,7 +455,7 @@ impl Edits {
                 held.last.insert(draft, new_id);
                 held.changes += 1;
             }
-            let _ = self.write(&held.state);
+            let _ = self.write(&held);
         }
         made
     }
@@ -466,9 +477,9 @@ impl Edits {
     }
 }
 
-fn read(folder: &Path) -> Map<String, Value> {
-    let read = py::read_kept(&folder.join("edits.json"));
-    match read {
+fn read(folder: &Path) -> std::io::Result<Map<String, Value>> {
+    let read = py::read_kept(&folder.join("edits.json"))?;
+    Ok(match read {
         Some(Value::Object(state)) if state.get("files").is_some_and(Value::is_object) => state,
         _ => {
             let mut state = Map::new();
@@ -476,7 +487,7 @@ fn read(folder: &Path) -> Map<String, Value> {
             state.insert("files".into(), json!({}));
             state
         }
-    }
+    })
 }
 
 fn files(state: &Map<String, Value>) -> &Map<String, Value> {

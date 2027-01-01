@@ -10,6 +10,7 @@ WebM too."""
 
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -251,6 +252,229 @@ class FilmEditorTest(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as caught:
                 urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/library/%s/webm" % (self.port, picture), timeout=60)
             self.assertEqual(caught.exception.code, 404)
+
+
+RED, GREEN = (230, 20, 20), (20, 200, 40)
+SAYS_709 = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1:range=tv"]
+
+
+def flat(path, colour, size, seconds=1, fps=24, more=(), sound=()):
+    """A film of one colour: BT.601 that says nothing, as ffmpeg writes by itself, or as `more` says."""
+    made = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % size, "-r", str(fps), "-i", "-", *sound,
+                           *more, "-c:v", "libopenh264", "-b:v", "6000000", "-pix_fmt", "yuv420p", path],
+                          input=np.full((size[1], size[0], 3), colour, np.uint8).tobytes() * int(round(seconds * eval(str(fps)))))
+    assert made.returncode == 0
+
+
+def says(path):
+    return next(line for line in streams(path) if line.startswith("Video: "))
+
+
+def shown(path, at=0):
+    """The colour a player shows in the middle of frame `at`: by what the film says; one that says
+    nothing is BT.709 from 720 lines up, else BT.601."""
+    about = says(path)
+    size = [int(side) for side in re.search(r", (\d+)x(\d+)", about).groups()]
+    matrix = "bt709" if "bt709" in about or size[1] >= 720 else "bt601"
+    done = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-vf", "trim=start_frame=%d,scale=in_color_matrix=%s,format=rgb24,crop=2:2" % (at, matrix), "-frames:v", "1", "-f", "rawvideo", "-"],
+                          capture_output=True, check=True)
+    return tuple(done.stdout[:3])
+
+
+def heard(path):
+    """The left channel of a film from the moment its pictures begin."""
+    done = subprocess.run([FFMPEG, "-v", "error", "-i", path, "-vn", "-af", "aresample=48000:async=1:first_pts=0,pan=mono|c0=c0", "-f", "f32le", "-"], capture_output=True, check=True)
+    return np.frombuffer(done.stdout, "<f4")
+
+
+class FilmsTogetherTest(unittest.TestCase):
+    """What an edit, a loop and a film of Motion keep of what they are made from."""
+
+    setUp = motion_base.MotionTest.setUp
+    tearDown = motion_base.MotionTest.tearDown
+    ask = motion_base.MotionTest.ask
+    edit = FilmEditorTest.edit
+    post = FilmEditorTest.post
+    clip = FilmEditorTest.clip
+    film_file = FilmEditorTest.film_file
+
+    def prepare(self):
+        self.films = {}
+        self.library = Library(self.folder)
+        self.addCleanup(self.library.close)
+
+    def film(self, name, size=(W, H), fps=24, seconds=1.0, colour=RED, params=None, sound=(), **made):
+        path = os.path.join(self.library.images, name + ".making.mp4")
+        flat(path, colour, size, seconds, fps, sound=sound, **made)
+        rate = eval(str(fps))
+        about = {"frames": int(round(seconds * rate)), "fps": round(rate, 3), "seconds": seconds, "sound": bool(sound)}
+        self.films[name] = self.library.add_video(path, Image.new("RGB", size), dict({"prompt": name, "seed": 1}, **(params or {})), SHEET, about)["id"]
+        return self.films[name]
+
+    def tone(self, name, samples, rate=48000):
+        path = os.path.join(self.library.images, name + ".making.flac")
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "-", "-c:a", "flac", path], input=samples.astype("<f4").tobytes(), check=True)
+        return self.library.add_sound(path, Image.new("RGB", (8, 8)), {"prompt": name}, "%032x" % 92, {"seconds": len(samples) / rate, "rate": rate, "channels": 1})["id"]
+
+    def made(self, clips, **edit):
+        status, answer = self.edit(dict({"clips": clips}, **edit))
+        self.assertEqual(status, 200, answer)
+        return answer["film"], self.film_file(answer["film"])
+
+    def near(self, seen, meant, most=4):
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(seen, meant)), most, (seen, meant))
+
+    def test_the_colours_of_a_film_from_a_still(self):
+        """[VIDEO-200] A film of Motion was BT.601 and did not say so: red 230 20 20 was shown as 246 38 18."""
+        picture = self.library.add(Image.new("RGB", (1280, 720), RED), {"prompt": "red"}, "%032x" % 93)["id"]
+        status, _, body = self.ask("/motion/keep", {"id": picture, "source": picture, "motion": {"move": "zoom", "seconds": 2, "size": 0}})
+        self.assertEqual(status, 200, body)
+        path = self.film_file(json.loads(body)["picture"])
+        self.assertIn("tv, bt709/bt709/iec61966-2-1", says(path))
+        self.near(shown(path), RED)
+        # Saved from here it is as it was: WebM, GIF.
+        for kind in ("webm", "gif"):
+            saved = os.path.join(self.root, "saved." + kind)
+            address = "http://127.0.0.1:%d/nyxdiffusion/library/%s/%s" % (self.port, json.loads(body)["picture"]["id"], kind)
+            with urllib.request.urlopen(address, timeout=300) as answer, open(saved, "wb") as handle:
+                handle.write(answer.read())
+            if kind == "gif":
+                with Image.open(saved) as gif:
+                    self.near(gif.convert("RGB").getpixel((200, 100)), RED, 8)
+            else:
+                self.near(shown(saved), RED)
+
+    def test_a_gif_of_a_film_that_does_not_say_its_colours(self):
+        """[VIDEO-210] A camera's film in HD was read as BT.601; an old one of Motion's is that and stays so."""
+        size = (1280, 720)
+        as_709 = ("-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=unknown:color_primaries=unknown:color_trc=unknown:range=unknown")
+        self.film("camera", size, more=as_709, params={"imported": "a.mp4"})
+        self.assertNotIn("bt709", says(self.film_file({"id": self.films["camera"]})))
+        self.film("old motion", size, params={"motion": {"move": "zoom"}})
+        for name in ("camera", "old motion"):
+            saved = os.path.join(self.root, "saved.gif")
+            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/library/%s/gif" % (self.port, self.films[name]), timeout=300) as answer, open(saved, "wb") as handle:
+                handle.write(answer.read())
+            with Image.open(saved) as gif:
+                self.near(gif.convert("RGB").getpixel((200, 100)), RED, 8)
+
+    def test_the_colours_of_films_joined_and_looped(self):
+        """[VIDEO-200] What a player shows of each clip is what it shows of the film made of them."""
+        size = (1280, 720)
+        self.film("marked", size, more=SAYS_709)
+        self.film("camera", size, colour=GREEN)
+        self.film("old motion", size, colour=GREEN, params={"motion": {"move": "zoom"}})
+        self.near(shown(self.film_file({"id": self.films["marked"]})), RED)
+        camera = shown(self.film_file({"id": self.films["camera"]}))
+        self.near(camera, (6, 174, 35))
+        for first in ("camera", "old motion", "marked"):
+            order = [first] + [name for name in self.films if name != first]
+            film, path = self.made([self.clip(name, 0, 1) for name in order])
+            self.assertIn("bt709", says(path))
+            meant = {"marked": RED, "camera": camera, "old motion": GREEN}
+            for at, name in enumerate(order):
+                self.near(shown(path, at * 24 + 12), meant[name], 5)
+        for name, meant in (("marked", RED), ("camera", camera)):
+            for how in ("blend", "bounce"):
+                status, _, body = self.ask("/video/loop", {"id": self.films[name], "loop": {"how": how, "blend": 0.2}})
+                self.assertEqual(status, 200, body)
+                path = self.film_file(json.loads(body)["film"])
+                self.assertIn("bt709", says(path))
+                self.near(shown(path), meant)
+
+    def test_fifty_clips_are_one_film(self):
+        """[VIDEO-201] From the 41st clip on Windows refused the command: it was too long."""
+        self.film("short", seconds=1)
+        film, path = self.made([self.clip("short", 0, 0.5)] * 50)
+        self.assertEqual(film["video"]["frames"], 600)
+        self.assertEqual(len(frames_of(path, W, H)), 600)
+
+    def test_music_over_loud_sound_is_not_cut_off(self):
+        """[VIDEO-203] The sum of the two went over the top: a quarter of it was flat."""
+        at = np.arange(48000 * 3) / 48000
+        loud = ["-f", "lavfi", "-i", "sine=frequency=440:duration=3:sample_rate=48000,volume=17dB", "-c:a", "aac", "-b:a", "128k"]
+        self.film("loud", seconds=3, sound=loud)
+        self.film("calm", seconds=3, sound=["-f", "lavfi", "-i", "sine=frequency=440:duration=3:sample_rate=48000", "-c:a", "aac", "-b:a", "128k"])
+        music = self.tone("loud music", 0.9 * np.sin(2 * np.pi * 523 * at))
+        for volume in (1, 2):
+            sound = heard(self.made([self.clip("loud", 0, 3)], music={"id": music, "volume": volume})[1])
+            self.assertLess(np.abs(sound).max(), 0.95, volume)
+            self.assertGreater(np.abs(sound).max(), 0.8, volume)
+        # Louder than it was made, alone: the same.
+        self.assertLess(np.abs(heard(self.made([self.clip("loud", 0, 3)], sound=False, music={"id": music, "volume": 2})[1])).max(), 0.95)
+        # A mix that fits is as loud as it was: 0.125 and a quarter of 0.9, each of one channel spread over two.
+        sound = heard(self.made([self.clip("calm", 0, 3)], music={"id": music, "volume": 0.25})[1])[4800:-4800]
+        self.assertAlmostEqual(float(np.sqrt((sound ** 2).mean())), np.sqrt((0.125 ** 2 + 0.225 ** 2) / 4), delta=0.002)
+
+    def test_the_best_clip_gives_the_size_and_the_rate(self):
+        """[VIDEO-204] The first clip gave both: a small slow one first took a third of the pictures of the rest and their size."""
+        self.film("small", (320, 180), 16)
+        self.film("large", (1280, 720), 24)
+        clips = [self.clip("small", 0, 1), self.clip("large", 0, 1)]
+        film, path = self.made(clips)
+        self.assertEqual((film["width"], film["height"], film["video"]["fps"], film["video"]["frames"]), (1280, 720, 24, 48))
+        self.assertIn("1280x720", says(path))
+        for shape, size in (("film", (1280, 720)), ("9:16", (720, 1280))):
+            status, _, body = self.post("/video/edit/size", {"clips": clips, "shape": shape})
+            self.assertEqual((status, json.loads(body)), (200, {"width": size[0], "height": size[1], "fps": 24}))
+        status, _, body = self.post("/video/edit/size", {"clips": [self.clip("small", 0, 1), {"id": "0" * 32, "from": 0, "to": 1}]})
+        self.assertEqual((status, json.loads(body)), (404, {"error": "Clip 2: that video is not in the library."}))
+
+    def test_a_rate_of_the_cinema_stays(self):
+        """[VIDEO-205] 23.976 pictures a second became 24, in an edit and in a loop."""
+        self.film("cinema", fps="24000/1001", seconds=2.002)
+        film, path = self.made([self.clip("cinema", 0, 2)])
+        self.assertEqual(film["video"]["fps"], 23.976)
+        self.assertIn("23.98 fps", says(path))
+        status, _, body = self.ask("/video/loop", {"id": self.films["cinema"], "loop": {"trim": False}})
+        self.assertEqual((status, json.loads(body)["film"]["video"]["fps"]), (200, 23.976))
+        self.assertIn("23.98 fps", says(self.film_file(json.loads(body)["film"])))
+
+    def test_picture_and_sound_of_a_clip_begin_together(self):
+        """[VIDEO-206] Cut between two frames the picture began up to a frame after the sound."""
+        path = os.path.join(self.library.images, "flash.making.mp4")
+        frames = np.zeros((48, H, W, 3), np.uint8)
+        frames[24] = 255  # white for one picture at 1 s, with a beep
+        sound = os.path.join(self.root, "beep.wav")
+        at = np.arange(96000) / 48000
+        beep = np.where((at >= 1) & (at < 1 + 1 / 24), 0.5 * np.sin(2 * np.pi * 1000 * (at - 1)), 0)
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "f32le", "-ar", "48000", "-ac", "1", "-i", "-", sound], input=beep.astype("<f4").tobytes(), check=True)
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H), "-r", "24", "-i", "-", "-i", sound, "-c:v", "libopenh264", "-b:v", "3000000",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", path], input=frames.tobytes(), check=True)
+        self.films["flash"] = self.library.add_video(path, Image.new("RGB", (W, H)), {"prompt": "flash"}, SHEET, {"frames": 48, "fps": 24, "seconds": 2, "sound": True})["id"]
+        for start in (0.1, 0.3, 0.7):
+            path = self.made([self.clip("flash", start, 1.9)])[1]
+            white = next(i for i, frame in enumerate(frames_of(path, W, H)) if frame.mean() > 120) / 24
+            begun = int(np.argmax(np.abs(heard(path)) > 0.1)) / 48000
+            self.assertLess(abs(begun - white), 0.004, start)
+
+    def test_a_cut_does_not_click(self):
+        """[VIDEO-206] A tone cut near its top and begun again at zero jumped in one sample."""
+        tone = ["-f", "lavfi", "-i", "sine=frequency=100:duration=2:sample_rate=48000,volume=12dB", "-c:a", "aac", "-b:a", "128k"]
+        self.film("tone", seconds=2, sound=tone)
+        step = np.abs(np.diff(heard(self.film_file({"id": self.films["tone"]}))[4800:-4800])).max()
+        cut = np.abs(np.diff(heard(self.made([self.clip("tone", 0, 13 / 24), self.clip("tone", 15 / 24, 1.5)])[1])[4800:-4800])).max()
+        self.assertLess(cut, 3 * step)
+        # One film cut in two and played through is not touched.
+        whole = heard(self.made([self.clip("tone", 0, 1), self.clip("tone", 1, 2)])[1])
+        self.assertGreater(np.abs(whole[48000 - 480:48000 + 480]).max(), 0.95 * np.abs(whole[24000:24960]).max())
+
+    def test_a_loop_keeps_the_sound(self):
+        """[VIDEO-207] A loop of a film with sound was silent. Played back and forth it still is."""
+        tone = ["-f", "lavfi", "-i", "sine=frequency=440:duration=3:sample_rate=48000", "-c:a", "aac"]
+        self.film("sings", seconds=3, sound=tone)
+        status, _, body = self.ask("/video/loop", {"id": self.films["sings"], "loop": {"blend": 0.5, "trim": False}})
+        film = json.loads(body)["film"]
+        self.assertEqual((status, film["video"]["frames"], film["video"]["sound"]), (200, 60, True))
+        path = self.film_file(film)
+        sound = heard(path)
+        self.assertAlmostEqual(len(sound) / 48000, 2.5, delta=0.05)
+        self.assertGreater(np.sqrt((sound[2400:-2400].reshape(-1, 2400)[:40] ** 2).mean(axis=1)).min(), 0.02)
+        self.assertEqual(len(frames_of(path, W, H)), 60)
+        status, _, body = self.ask("/video/loop", {"id": self.films["sings"], "loop": {"how": "bounce"}})
+        self.assertEqual((status, json.loads(body)["film"]["video"]["sound"]), (200, None))
+        self.assertEqual(len(streams(self.film_file(json.loads(body)["film"]))), 1)
+        self.assertFalse([name for name in os.listdir(os.path.join(self.folder, "images")) if name.endswith(".sound.mp4")])
 
 
 if __name__ == "__main__":

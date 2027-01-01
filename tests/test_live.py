@@ -8,7 +8,6 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from unittest import mock
 
@@ -25,15 +24,7 @@ except ImportError:
 from nyxdiffusion import detail, live, tiled  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
-
-
-def wait_for(done, timeout=20.0):
-    end = time.time() + timeout
-    while time.time() < end:
-        if done():
-            return True
-        time.sleep(0.01)
-    return False
+from waiting import wait_for  # noqa: E402
 
 
 def flat(*colours):

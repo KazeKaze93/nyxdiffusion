@@ -273,7 +273,7 @@ function LoopMaker({ onLoop }: { onLoop: (settings: LoopSettings) => Promise<voi
         <SectionName>{t('Loop')}</SectionName>
         <ToggleGroup columns={2} value={settings.how} onValueChange={(how) => setSettings({ how })}
           items={[{ value: 'blend', label: t('Blend'), hint: t('The end blends into the start where the video loops best') },
-            { value: 'bounce', label: t('Back and forth'), hint: t('Video played forward, then backward') }]} />
+            { value: 'bounce', label: t('Back and forth'), hint: t('Video played forward, then backward, without sound') }]} />
       </div>
       {settings.how === 'blend' && (
         <>

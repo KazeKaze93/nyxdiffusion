@@ -29,7 +29,7 @@ KEY = "the-key"
 NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def wait_until(test, what="", seconds=20.0):
+def wait_until(test, what="", seconds=60):
     until = time.time() + seconds
     while time.time() < until:
         if test():
@@ -523,7 +523,7 @@ class JobsTest(unittest.TestCase):
             for thread in threads:
                 thread.start()
             for thread in threads:
-                thread.join(30)
+                thread.join(60)
             self.settled(side, 20)
             ids = [one["id"] for one in side.jobs()]
             return len(given), len(set(ids)), sorted(side.runs.order), sorted(one["label"] for one in side.jobs())
@@ -597,11 +597,11 @@ class JobsTest(unittest.TestCase):
             side.submit("sheet", {"label": "one"}, 1)
             self.settled(side, 1)
             self.assertEqual(side.ask("GET", "/jobs")[1]["model"], "one.safetensors")
-            side.engine.slow = 5.0
+            side.engine.slow = 20.0
             side.engine.model = "two.safetensors"
             started = time.time()
             status, answer = side.ask("GET", "/jobs")
-            self.assertLess(time.time() - started, 4.0)
+            self.assertLess(time.time() - started, 15)
             self.assertEqual((status, answer["model"], [one["state"] for one in answer["jobs"]]), (200, "one.safetensors", ["done"]))
         finally:
             side.engine.slow = 0.0

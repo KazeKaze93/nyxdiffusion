@@ -14,9 +14,10 @@ pub(crate) fn made(colour: u8) -> Made {
     Made { rgb: Pixels::new(16, 16, 3, vec![colour; 768]), alpha: None }
 }
 
-/// A new library in a folder of its own.
+/// A library in a folder of its own, which keeps the drafts of the newest batches alone.
 pub(crate) fn begun(name: &str) -> (PathBuf, Library) {
     let folder = crate::tests::scratch(name);
+    std::fs::write(folder.join(crate::storage::FILE), format!("{{\"batches\": {KEEP_SHEETS}}}")).unwrap();
     base(&folder).execute_batch(&format!("{} PRAGMA user_version = 2;", include_str!("../../../../nyxdiffusion/library.sql"))).unwrap();
     (folder.clone(), Library::new(folder))
 }

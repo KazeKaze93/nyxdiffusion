@@ -73,6 +73,8 @@ KEEP_BACKUPS = 7           # daily copies of the database, in backups/
 LEAVING = "leaving"
 SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library.sql")
 SCHEMA_VERSION = 2
+# application_id of a library begun when the rule of keeping was always written down (storage.rs MARK).
+SETTLED = 0x4e797832
 COLUMNS = "id, seq, sheet, created, kind, parent, medium, picked, rejected, station, gone, body, rev"
 # Up to so many changed rows are found by the index of the counter; more of them sooner by going over all in
 # their order. The same rule as in app/server/src/library.rs. `+seq`: the order is no reason to take the index
@@ -118,13 +120,11 @@ def _row(record, seq, rev=0):
 def kept_sheets(folder):
     # type: (str) -> Optional[int]
     """How many of the newest sheets keep all their drafts, by storage.json of the data folder
-    ({"batches": 50}, written by the app's server, app/server/src/storage.rs); None: every one. No
-    file: KEEP_SHEETS. One that cannot be read keeps everything: a broken file loses no draft."""
+    ({"batches": 50}, written by the app's server, app/server/src/storage.rs); None: every one. One
+    that is not there or cannot be read keeps everything: a lost file loses no draft."""
     try:
         with open(os.path.join(folder, "storage.json"), encoding="utf-8") as file:
             batches = json.load(file)["batches"]
-    except FileNotFoundError:
-        return KEEP_SHEETS
     except (OSError, ValueError, KeyError, TypeError):
         return None
     if type(batches) is not int or batches <= 0:
@@ -335,6 +335,8 @@ class Library(object):
                 pass  # another program did it just now
         with io.open(SCHEMA, encoding="utf-8") as handle:
             db.executescript(handle.read())
+        if not columns:
+            db.execute("PRAGMA application_id = %d" % SETTLED)
         if version < SCHEMA_VERSION:
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -1102,6 +1104,9 @@ class Library(object):
             record = self._live(picture_id)
             if record is None:
                 return None
+            # Taken off the tray, not rejected. It counts for the clearing alone: a pick by mistake is no choice for Statistics.
+            if record.get("picked") and changes.get("picked") is False:
+                record["held"] = True
             for key, kind in MARKS.items():
                 if key in changes and isinstance(changes[key], kind):
                     if key == "station" and changes[key] not in STATIONS:
@@ -1112,6 +1117,7 @@ class Library(object):
             if changes.get("rejected") is True:
                 record["picked"] = False
                 record.pop("chosen", None)  # the user's own word stands over what Hires fix kept
+                record.pop("held", None)
             self._touch(picture_id)
             self._save()
             return dict(record)
@@ -1382,10 +1388,10 @@ def made_by(record, before=None):
 
 def survives_pruning(record, parents):
     # type: (Dict[str, Any], Any) -> bool
-    """Whether a draft stays whole when its sheet is pruned: it is picked, or something was
+    """Whether a draft stays whole when its sheet is pruned: it is picked or was until it was taken off the tray, or something was
     finished, fixed, offered or a film or a 3D model made from it (its id is among `parents`,
     Library._parents()). What is lettered on it is Library._survives()'s to look for."""
-    return bool(record.get("picked")) or record["id"] in parents
+    return bool(record.get("picked") or record.get("held")) or record["id"] in parents
 
 
 def taken_by(record):

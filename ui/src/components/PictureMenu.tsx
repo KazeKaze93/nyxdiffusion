@@ -5,7 +5,7 @@ import { DropdownMenu } from 'radix-ui'
 import { openExport } from '@/components/ExportDialog'
 import { t } from '@/lib/i18n'
 import { deletePictures } from '@/lib/deletePictures'
-import { copyText, parametersOf } from '@/lib/parameters'
+import { copyMetadata, copyText } from '@/lib/parameters'
 import { canShow, copyPicture, newestOf, savePictures, showPicture } from '@/lib/saving'
 import { unfinished, useStore } from '@/store'
 import type { Picture } from '@/types'
@@ -89,7 +89,7 @@ export function PictureMenu() {
             {(prompt || negative) && line}
             {prompt && row(<Copy />, t('Copy prompt'), () => void copyText(prompt, t('Prompt copied.')))}
             {negative && row(<Copy />, t('Copy negative prompt'), () => void copyText(negative, t('Negative prompt copied.')))}
-            {prompt && row(<Copy />, t('Copy all metadata'), () => void copyText(parametersOf(picture), t('All metadata copied.')))}
+            {prompt && row(<Copy />, t('Copy all metadata'), () => void copyMetadata({ id: newestOf(picture) }))}
             {!picture.picked && line}
             {!picture.picked && row(picture.rejected ? <Undo2 /> : <X />, picture.rejected ? t('Undo rejection') : t('Reject'), () => void mark(picture.id, { rejected: !picture.rejected }), 'X')}
             {/* The tray takes off, it does not delete. */}

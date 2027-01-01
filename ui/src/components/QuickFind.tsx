@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CircleStop, FileSearch, FolderClock, ImagePlus, Images, LayoutPanelTop, MessageSquareWarning, Moon, Puzzle, Search, Settings, Settings2, Shapes, SlidersHorizontal, Sun, Wand2 } from 'lucide-react'
+import { CircleStop, FileSearch, FolderClock, ImagePlus, Images, LayoutPanelTop, MessageSquareWarning, Moon, Puzzle, ScanFace, Scissors, Search, Settings, Settings2, Shapes, SlidersHorizontal, Sun, Wand2 } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 
 import { StationSign } from '@/components/AddonFolder'
@@ -70,7 +70,7 @@ function entriesNow(): Entry[] {
   const entries: Entry[] = [
     ...stations.map((id): Entry => {
       const { label, hint, icon: Icon } = STATIONS[id]
-      return { id: `station:${id}`, kind: 'station', label, note: hint, icon: <Icon />, off: id === 'fix' || id === 'letter' ? noPicture : undefined, run: () => goTo(id) }
+      return { id: `station:${id}`, kind: 'station', label, note: hint, icon: <Icon />, off: id === 'fix' ? noPicture : undefined, run: () => goTo(id) }
     }),
     ...[...rows.pinned, ...rows.other].map((row): Entry => ({ id: row.key, kind: 'station', label: row.label, note: t('From {0}', row.addonName), icon: <StationSign icon={row.icon} />, run: () => goTo(row.key) })),
     ...(shown('fixTools', setup) as ToolId[]).map((id): Entry => {
@@ -84,6 +84,10 @@ function entriesNow(): Entry[] {
     { id: 'finish', kind: 'action', label: t('Hires fix settings'), note: t('Upscaler, scale, strength and ADetailer for the pictures of the tray'), icon: <Wand2 />, off: noPicture, run: () => (['video', 'audio', 'mesh'].includes(station) && goTo('compose'), state.setOpenPanel('finish', true)) },
     { id: 'read', kind: 'action', label: t('Read a picture file…'), note: t('Its prompt and settings, to take whole or line by line'), icon: <FileSearch />, run: () => choosePictures((files) => void state.readFiles(files)) },
     { id: 'open', kind: 'action', label: t('Open a picture…'), note: t('From the disk into the tray (Ctrl+O)'), icon: <ImagePlus />, run: () => choosePictures() },
+    { id: 'references', kind: 'action', label: t('Reference images'), note: t('The same character, face or style as in a picture of yours'), icon: <ScanFace />, run: state.showReferences },
+    options?.repaint?.mask?.cutout
+      ? { id: 'cutout', kind: 'action', label: t('Remove the background'), note: t('In the large view of a picture, under “…”'), icon: <Scissors />, off: noPicture, run: () => state.view({ ids: tray.map((picture) => picture.final || picture.id), index: 0, beside: null }) }
+      : { id: 'cutout', kind: 'action', label: t('Remove the background'), note: t('Needs an optional model: opens where it is installed'), icon: <Scissors />, run: () => state.showSettings('models', '[data-kit="cutout"]') },
     { id: 'watched', kind: 'action', label: t('Watched folder…'), note: t('Hires fix or a preset for new pictures as they arrive'), icon: <FolderClock />, run: () => openWatching() },
     { id: 'theme', kind: 'action', label: light ? t('Switch to the dark theme') : t('Switch to the light theme'), note: t('Appearance'), icon: light ? <Moon /> : <Sun />, run: () => chooseTheme(light ? 'dark' : 'light') },
     { id: 'comic', kind: 'action', label: t('Make a comic page…'), note: t('From the tray pictures'), icon: <LayoutPanelTop />, off: tray.some(pageable) ? undefined : t('No tray pictures to place on a page'), run: () => state.setComicOpen(true) },

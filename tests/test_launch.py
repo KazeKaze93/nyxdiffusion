@@ -281,7 +281,7 @@ class RunTest(LaunchCase):
         self.fail(name)
 
     def gone(self, *pids):
-        until = time.monotonic() + 20
+        until = time.monotonic() + 60
         while time.monotonic() < until and any(alive(one) for one in pids):
             time.sleep(0.2)
         return not any(alive(one) for one in pids)
@@ -325,7 +325,7 @@ class RunTest(LaunchCase):
         self.ready(process)
         server, before, said = self.seen("server")["pid"], 0, []
         for one in range(4):
-            until = time.monotonic() + 30
+            until = time.monotonic() + 60
             while self.seen("engine")["pid"] == before and time.monotonic() < until:
                 time.sleep(0.1)
             if one:

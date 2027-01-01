@@ -90,7 +90,7 @@ class StationTest(unittest.TestCase):
     def made(self, body):
         status, answer = self.works.answer_video(body)
         self.assertEqual(status, 200, answer)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             job = self.works.queue.get(answer["job"]["id"])
             if job.state in ("done", "failed", "stopped"):

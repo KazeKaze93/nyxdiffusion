@@ -11,9 +11,11 @@ import unittest
 import zipfile
 from unittest import mock
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyxdiffusion import comfy, gguf_models, gguf_weights, shared  # noqa: E402
+from core_script import skip_without_a_package  # noqa: E402
+from nyxdiffusion import comfy, gguf_models, gguf_weights, shared, turbo  # noqa: E402
 
 try:
     import torch
@@ -115,6 +117,63 @@ class LoaderTest(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(folder, "escape.py")))
         finally:
             shutil.rmtree(folder, ignore_errors=True)
+
+
+class CheckedTest(unittest.TestCase):
+    """[KITS-026] What is downloaded is held to its sha256: the loader's code, and the packages asked of uv."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+
+    @staticmethod
+    def packed(files, top="ComfyUI-GGUF-1", how=zipfile.ZIP_STORED):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", how) as archive:
+            for name, words in files:
+                archive.writestr(top + "/" + name, words)
+        return data.getvalue()
+
+    def test_a_loader_that_is_not_the_published_one_is_not_installed(self):
+        gguf = gguf_models.Gguf(self.folder)
+        opener = mock.Mock()
+        opener.open.return_value.read.return_value = self.packed([("__init__.py", "x = 1\n")])
+        with mock.patch.object(gguf, "_install_package"), mock.patch.object(gguf_models.urllib.request, "build_opener", return_value=opener):
+            with self.assertRaisesRegex(RuntimeError, "its sha256 differs"):
+                gguf.install(lambda text: None, lambda: False)
+        self.assertEqual(os.listdir(self.folder), [])
+
+    def test_the_digest_is_of_the_files_and_not_of_their_packing(self):
+        files = [("__init__.py", "x = 1\n"), ("tools/convert.py", "y = 2\n")]
+        known = gguf_models.digest_of(self.packed(files))
+        self.assertEqual(gguf_models.digest_of(self.packed(files[::-1], "another-top", zipfile.ZIP_DEFLATED)), known)
+        for other in (files[:1], files + [("more.py", "")], [files[0], ("tools/convert.py", "y = 3\n")], [files[0], ("tools/other.py", "y = 2\n")]):
+            self.assertNotEqual(gguf_models.digest_of(self.packed(other)), known)
+
+    def test_every_package_is_asked_for_by_its_sha256(self):
+        ways = [(gguf_models, lambda one: one._install_package(os.path.join(self.folder, "new"), self.folder, lambda text: None, lambda: False), gguf_models.Gguf)]
+        for wanted in turbo.PACKAGES.values():
+            ways.append((turbo, lambda one, wanted=wanted: mock.patch.object(one, "wanted", return_value=wanted).__enter__() and one.install(lambda text: None, lambda: False), turbo.Turbo))
+        for module, install, made in ways:
+            for uv in (sys.executable, None):
+                asked = []
+
+                def started(command, **_):
+                    with open(command[command.index("-r") + 1], encoding="utf-8") as file:
+                        asked.append((command, file.read().splitlines()))
+                    raise OSError("far enough")
+
+                one = made(self.folder)
+                one.uv = uv
+                with mock.patch.object(module.subprocess, "Popen", started), self.assertRaisesRegex(OSError, "far enough"):
+                    install(one)
+                command, lines = asked[0]
+                self.assertIn("--require-hashes", command)
+                self.assertIn("--no-build-isolation", command)
+                self.assertFalse([part for part in command if "==" in part], "nothing beside the list")
+                self.assertTrue(lines)
+                for line in lines:
+                    self.assertRegex(line, r"^[\w-]+==[\w.+]+( --hash=sha256:[0-9a-f]{64})+$")
 
 
 class StateTest(unittest.TestCase):
@@ -266,8 +325,8 @@ class WeightsTest(unittest.TestCase):
         ran = subprocess.run([sys.executable, "-c", HEAD % (CORE, REPO) + textwrap.dedent(script)],
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=REPO, timeout=300)
         errors = ran.stderr.decode("utf-8", "replace")
-        if "No module named" in errors:
-            self.skipTest(errors.strip().splitlines()[-1])
+        if ran.returncode:
+            skip_without_a_package(errors)
         self.assertEqual(ran.returncode, 0, errors + ran.stdout.decode("utf-8", "replace"))
         self.assertIn("all right", ran.stdout.decode())
 

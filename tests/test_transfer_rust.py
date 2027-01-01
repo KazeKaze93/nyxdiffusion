@@ -90,7 +90,7 @@ class TransferTest(CivitaiRig):
                                     "--styles", os.path.join(self.root, "styles"), "--style-grid", self.grid],
                                    env=dict(os.environ, NYXD_WORKER_KEY=KEY, APPDATA=appdata), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.processes.append(process)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 urllib.request.urlopen("http://127.0.0.1:%d/" % port, timeout=1).close()

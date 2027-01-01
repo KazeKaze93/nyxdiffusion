@@ -44,12 +44,22 @@ fn text_of(value: Option<&Value>) -> String {
 
 /// `Works._card_favourites`: the favourite cards as (source, name).
 pub fn favourites(data: &Path) -> HashSet<(String, String)> {
-    let Some(Value::Array(kept)) = py::read_kept(&data.join(FAVOURITES)) else { return HashSet::new() };
-    kept.iter()
+    to_change(data).unwrap_or_default()
+}
+
+/// The same for who writes them again: refused while the file cannot be read.
+fn to_change(data: &Path) -> Result<HashSet<(String, String)>, (u16, Value)> {
+    let Some(Value::Array(kept)) = py::read_kept(&data.join(FAVOURITES)).map_err(|_| not_kept())? else { return Ok(HashSet::new()) };
+    Ok(kept
+        .iter()
         .filter_map(Value::as_array)
         .filter(|one| one.len() == 2)
         .map(|one| (py_str(&one[0]), py_str(&one[1])))
-        .collect()
+        .collect())
+}
+
+fn not_kept() -> (u16, Value) {
+    (500, json!({"error": "The favourites could not be saved."}))
 }
 
 /// `Works._pack_paths`: each pack's full path, looked up once for one answer.
@@ -329,6 +339,10 @@ fn card_in_body(cards: &Cards, places: &Places, body: &Map<String, Value>) -> Op
     card_of(cards, places, &text_of(body.get("source")), &text_of(body.get("name")))
 }
 
+fn no_preview() -> (u16, Value) {
+    (500, json!({"error": "The style's preview could not be saved."}))
+}
+
 fn no_card() -> (u16, Value) {
     (404, json!({"error": "There is no such style."}))
 }
@@ -344,7 +358,7 @@ pub fn add_favourites(places: &Places, lock: &std::sync::Mutex<()>, more: Vec<(S
     let mut held = path.clone().into_os_string();
     held.push(".lock");
     let held = crate::lockfile::Held::take(PathBuf::from(held));
-    let mut liked = favourites(&places.data);
+    let mut liked = to_change(&places.data)?;
     let before = liked.len();
     liked.extend(more);
     let added = liked.len() - before;
@@ -358,7 +372,7 @@ fn write_favourites(held: &crate::lockfile::Held, path: &Path, liked: &HashSet<(
     let mut kept: Vec<&(String, String)> = liked.iter().collect();
     kept.sort();
     let listed = Value::Array(kept.iter().map(|(source, name)| json!([source, name])).collect());
-    held.write(path, &py::dumps_line(&listed)).map_err(|_| (500, json!({"error": "The favourites could not be saved."})))
+    held.write(path, &py::dumps_line(&listed)).map_err(|_| not_kept())
 }
 
 /// POST /cards/favourite: body {source, name, favourite}.
@@ -372,7 +386,10 @@ pub fn answer_favourite(cards: &Cards, places: &Places, lock: &std::sync::Mutex<
     let mut held = path.clone().into_os_string();
     held.push(".lock");
     let held = crate::lockfile::Held::take(PathBuf::from(held));
-    let mut liked = favourites(&places.data);
+    let mut liked = match to_change(&places.data) {
+        Ok(liked) => liked,
+        Err(refused) => return refused,
+    };
     if body.get("favourite") == Some(&json!(true)) {
         liked.insert(key.clone());
     } else {
@@ -391,15 +408,19 @@ pub fn answer_hide(cards: &Cards, pictures: &CardPictures, places: &Places, body
     if hidden && !has_style_grid(cards, pictures, places, &source, &name) {
         return (400, json!({"error": "Style Grid has no picture of this style."}));
     }
-    pictures.hide(&source, &name, hidden);
+    if pictures.hide(&source, &name, hidden).is_err() {
+        return no_preview();
+    }
     (200, json!({"card": card_shows(cards, pictures, places, &source, &name)}))
 }
 
 /// POST /cards/picture/remove: body {source, name}.
 pub fn answer_remove(cards: &Cards, pictures: &CardPictures, places: &Places, body: &Map<String, Value>) -> (u16, Value) {
     let Some((source, name)) = card_in_body(cards, places, body) else { return no_card() };
-    let Some(removed) = pictures.remove(&source, &name) else {
-        return (400, json!({"error": "This style has no preview made in NyxDiffusion to remove."}));
+    let removed = match pictures.remove(&source, &name) {
+        Ok(Some(removed)) => removed,
+        Ok(None) => return (400, json!({"error": "This style has no preview made in NyxDiffusion to remove."})),
+        Err(_) => return no_preview(),
     };
     (200, json!({"removed": removed, "card": card_shows(cards, pictures, places, &source, &name)}))
 }
@@ -410,7 +431,7 @@ pub fn answer_use_style_grid(cards: &Cards, pictures: &CardPictures, places: &Pl
     if !has_style_grid(cards, pictures, places, &source, &name) {
         return (400, json!({"error": "Style Grid has no picture of this style."}));
     }
-    let removed = pictures.use_stylegrid(&source, &name);
+    let Ok(removed) = pictures.use_stylegrid(&source, &name) else { return no_preview() };
     (200, json!({"removed": removed, "card": card_shows(cards, pictures, places, &source, &name)}))
 }
 
@@ -452,7 +473,7 @@ pub fn answer_choose(cards: &Cards, pictures: &CardPictures, places: &Places, li
     kept.insert("from".into(), json!(id));
     kept.insert("made".into(), json!(py::local_time_text(created)));
     if pictures.put(&source, &name, "chosen", &picture, kept, true).is_err() {
-        return Ok((500, json!({"error": "The style's preview could not be saved."})));
+        return Ok(no_preview());
     }
     Ok((200, json!({"card": card_shows(cards, pictures, places, &source, &name)})))
 }
@@ -464,17 +485,19 @@ pub fn answer_file(cards: &Cards, pictures: &CardPictures, places: &Places, quer
     if bytes.len() > crate::references::MAX_BYTES {
         return (400, json!({"error": "That file is too large."}));
     }
-    let Some(opened) = crate::pictures::open(bytes) else { return (400, json!({"error": "That file is not a picture."})) };
+    let Some(opened) = crate::pictures::brought(bytes) else { return (400, json!({"error": "That file is not a picture."})) };
     if pictures.put(&source, &name, "chosen", &opened.rgb, Map::new(), true).is_err() {
-        return (500, json!({"error": "The style's preview could not be saved."}));
+        return no_preview();
     }
     (200, json!({"card": card_shows(cards, pictures, places, &source, &name)}))
 }
 
 /// POST /cards/picture/undo.
 pub fn answer_undo(cards: &Cards, pictures: &CardPictures, places: &Places) -> (u16, Value) {
-    let Some((source, name, put)) = pictures.undo() else {
-        return (400, json!({"error": "There is nothing to put back."}));
+    let (source, name, put) = match pictures.undo() {
+        Ok(Some(put)) => put,
+        Ok(None) => return (400, json!({"error": "There is nothing to put back."})),
+        Err(_) => return no_preview(),
     };
     let (source, name) = (py_str(&source), py_str(&name));
     (200, json!({"put": put, "card": card_shows(cards, pictures, places, &source, &name)}))

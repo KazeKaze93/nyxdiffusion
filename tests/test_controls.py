@@ -14,19 +14,10 @@ from PIL import Image  # noqa: E402
 from nyxdiffusion import controls  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.web import Works, switch_conflict  # noqa: E402
+from waiting import wait_for  # noqa: E402
 
 OFFERED = {"depth": {"preprocessors": ["depth_anything"], "models": ["depth-xl", "union-promax"], "modes": ["balanced", "prompt"]},
            "inpaint": {"preprocessors": [], "models": ["union-promax"], "modes": ["balanced"]}}
-
-
-def wait_for(done, seconds=10.0):
-    import time
-    end = time.time() + seconds
-    while time.time() < end:
-        if done():
-            return True
-        time.sleep(0.02)
-    return False
 
 
 class CleanTest(unittest.TestCase):

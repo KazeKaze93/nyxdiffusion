@@ -245,7 +245,7 @@ class CardsWriteTest(Folders):
         self.assertEqual(said, [], "held while the engine holds the index")
         self.assertNotIn(card_pictures.key_of("pack.csv", "light_soft_glow"), self.index(self.server_folder)["cards"])
         let_go()
-        asking.join(15)
+        asking.join(60)
         self.assertEqual(said[0][0], 200)
         self.assertFalse(os.path.exists(lock), "let go after")
 
@@ -260,7 +260,7 @@ class CardsWriteTest(Folders):
         for thread in threads:
             thread.start()
         for thread in threads:
-            thread.join(30)
+            thread.join(60)
         with io.open(os.path.join(self.server_folder, web.CARD_FAVOURITES), encoding="utf-8") as handle:
             kept = json.load(handle)
         for name in names:
@@ -285,7 +285,7 @@ class CardsWriteTest(Folders):
                                          data=json.dumps(card("pack.csv", "light_soft_glow")).encode("utf-8"),
                                          headers={"Content-Type": "application/json", "Origin": "http://evil.example"}, method="POST")
         with self.assertRaises(urllib.error.HTTPError) as caught:
-            urllib.request.urlopen(request, timeout=10)
+            urllib.request.urlopen(request, timeout=60)
         self.assertEqual(caught.exception.code, 403)
         self.assertNotIn(card_pictures.key_of("pack.csv", "light_soft_glow"), self.index(self.server_folder)["cards"])
 

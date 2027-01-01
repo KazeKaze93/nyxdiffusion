@@ -2403,7 +2403,8 @@
     "rev": "69ecadd4932572caf956135d41cbcdbd697aa442",
     "path": "diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
     "folder": "diffusion_models",
-    "size": 21504034224
+    "size": 21504034224,
+    "sha256": "c4279eeff115cbeaca494bd2183e7d768c38fe85a184dc6afbb7159157c44334"
    },
    {
     "repo": "Lightricks/LTX-2.5",
@@ -2411,6 +2412,7 @@
     "path": "text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
     "folder": "text_encoders",
     "size": 15372969374,
+    "sha256": "6ce688a0aa98a5fa36a9f1e6c3f42152a498cc2b53ee8c15674c64244f91487f",
     "also": [
      15372971786
     ]
@@ -2420,21 +2422,24 @@
     "rev": "69ecadd4932572caf956135d41cbcdbd697aa442",
     "path": "vae/ltx-2.5-video-vae-bf16.safetensors",
     "folder": "vae",
-    "size": 1472223346
+    "size": 1472223346,
+    "sha256": "847e14ca7f3355debca0cea4eaa24ac0fbcdf0061da054ac89ca638a869ddba3"
    },
    {
     "repo": "Lightricks/LTX-2.5",
     "rev": "69ecadd4932572caf956135d41cbcdbd697aa442",
     "path": "vae/ltx-2.5-audio-vae-bf16.safetensors",
     "folder": "vae",
-    "size": 364866540
+    "size": 364866540,
+    "sha256": "c52733d37f6a7fb7949c3dc0fb468c6cb2169e4d836983a73babb9f0d54837a5"
    },
    {
     "repo": "Lightricks/LTX-2.5",
     "rev": "69ecadd4932572caf956135d41cbcdbd697aa442",
     "path": "latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors",
     "folder": "latent_upscale_models",
-    "size": 995778752
+    "size": 995778752,
+    "sha256": "eb5a71fe4068ee87ccdb1c3aa635e547ca76bd2d30ae20ae889f2c325c0677e8"
    }
   ]
  },
@@ -2826,6 +2831,170 @@
     "folder": "checkpoints",
     "size": 6938350040,
     "sha256": "6327eca98bfb6538dd7a4edce22484a1bbc57a8cff6b11d075d40da1afb847ac"
+   }
+  ]
+ },
+ {
+  "id": "anima",
+  "name": "Anima Turbo 1.2b",
+  "license": "CircleStone Labs Non-Commercial License",
+  "license_url": "https://huggingface.co/circlestone-labs/Anima/blob/main/LICENSE.md",
+  "memory": 8,
+  "mirror": true,
+  "facts": {
+   "architecture": "Anima, DiT, 2B",
+   "sizes": [
+    "1024 × 1024",
+    "896 × 1152",
+    "1216 × 832"
+   ],
+   "loras": "Anima",
+   "example": "safe, 1girl, solo, red umbrella, yellow raincoat, city street, rain, night. A young woman in a yellow raincoat walks along a wet street at night under a red umbrella, lights of the shops behind her.",
+   "card": "https://huggingface.co/circlestone-labs/Anima"
+  },
+  "files": [
+   {
+    "repo": "circlestone-labs/Anima",
+    "rev": "1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101",
+    "path": "split_files/text_encoders/qwen_3_06b_base.safetensors",
+    "folder": "text_encoders",
+    "size": 1192135096,
+    "sha256": "cd2a512003e2f9f3cd3c32a9c3573f820bb28c940f73c57b1ddaa983d9223eba"
+   },
+   {
+    "repo": "circlestone-labs/Anima",
+    "rev": "1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101",
+    "path": "split_files/vae/qwen_image_vae.safetensors",
+    "folder": "vae",
+    "size": 253806246,
+    "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"
+   },
+   {
+    "repo": "circlestone-labs/Anima",
+    "rev": "1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101",
+    "path": "split_files/diffusion_models/anima-turbo-v1.2b.safetensors",
+    "folder": "diffusion_models",
+    "size": 4182230656,
+    "sha256": "15e47432107d9786008f9f0e0825b84db65f5b1a83f9cb6bdae08bd612abc25e",
+    "middle": "4879c5246934f3ddf8c987d826a2181e837b539cbf759bf53eaf749c640c2722"
+   }
+  ]
+ },
+ {
+  "id": "noobai",
+  "name": "NoobAI XL 1.1",
+  "license": "Fair AI Public License 1.0-SD",
+  "license_url": "https://huggingface.co/Laxhar/noobai-XL-1.1#model-license",
+  "memory": 8,
+  "facts": {
+   "architecture": "SDXL",
+   "sizes": [
+    "832 × 1216",
+    "1024 × 1024",
+    "1216 × 832"
+   ],
+   "loras": "NoobAI, Illustrious",
+   "example": "masterpiece, best quality, newest, absurdres, highres, safe, 1girl, solo, red umbrella, yellow raincoat, city street, rain, night",
+   "card": "https://huggingface.co/Laxhar/noobai-XL-1.1"
+  },
+  "files": [
+   {
+    "repo": "Laxhar/noobai-XL-1.1",
+    "rev": "814a274af2b8097c0828819d561ec74c7d0c6cea",
+    "path": "NoobAI-XL-v1.1.safetensors",
+    "folder": "checkpoints",
+    "size": 7105349958,
+    "sha256": "6681e8e4b134c81f16533acedb0d406d7e5e366e1624b4105178c64d00b05d51",
+    "middle": "5b15ce0c617d3a663c7b1bbb4c5eac8d4eaba5cffc9d0b1b2ba095f5a8781d45"
+   }
+  ]
+ },
+ {
+  "id": "illustrious",
+  "name": "Illustrious XL 2.0",
+  "license": "CreativeML OpenRAIL-M",
+  "license_url": "https://huggingface.co/spaces/CompVis/stable-diffusion-license",
+  "memory": 8,
+  "mirror": true,
+  "facts": {
+   "architecture": "SDXL",
+   "sizes": [
+    "832 × 1216",
+    "1024 × 1024",
+    "1216 × 832"
+   ],
+   "loras": "Illustrious, NoobAI",
+   "example": "masterpiece, best quality, 1girl, solo, red umbrella, yellow raincoat, city street, rain, night",
+   "card": "https://huggingface.co/OnomaAIResearch/Illustrious-XL-v2.0"
+  },
+  "files": [
+   {
+    "repo": "OnomaAIResearch/Illustrious-XL-v2.0",
+    "rev": "69459c1fe6f46db41ab31e6114f05acc0e06bcaa",
+    "path": "Illustrious-XL-v2.0.safetensors",
+    "folder": "checkpoints",
+    "size": 6938040674,
+    "sha256": "c2a1a3eaa13d4c107dc7e00c3fe830cab427aa026362740ea094745b3422a331",
+    "middle": "0b16463f4786e4a68b2f3b2cbe1570168c3029078ad542a80596847b7bbdd95d"
+   }
+  ]
+ },
+ {
+  "id": "pony",
+  "name": "Pony Diffusion V6 XL",
+  "license": "Fair AI Public License 1.0-SD, modified",
+  "license_url": "https://civitai.com/models/257749",
+  "memory": 8,
+  "facts": {
+   "architecture": "SDXL",
+   "sizes": [
+    "832 × 1216",
+    "1024 × 1024",
+    "1216 × 832"
+   ],
+   "loras": "Pony",
+   "example": "score_9, score_8_up, score_7_up, score_6_up, score_5_up, score_4_up, source_anime, rating_safe, a girl in a yellow raincoat with a red umbrella, city street, rain, night",
+   "card": "https://huggingface.co/AstraliteHeart/pony-diffusion-v6"
+  },
+  "files": [
+   {
+    "repo": "AstraliteHeart/pony-diffusion-v6",
+    "rev": "5ec9c05863255568f1b59753e3838107befaa712",
+    "path": "v6.safetensors",
+    "folder": "checkpoints",
+    "size": 6938041050,
+    "sha256": "67ab2fd8ec439a89b3fedb15cc65f54336af163c7eb5e4f2acc98f090a29b0b3",
+    "name": "ponyDiffusionV6XL.safetensors",
+    "middle": "33c982499ea9c63151c2606488bb683130cdc60e9f8d4a1bb7d7cb3ce84ba2c6"
+   }
+  ]
+ },
+ {
+  "id": "realvis",
+  "name": "RealVisXL 5.0",
+  "license": "OpenRAIL++",
+  "license_url": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md",
+  "memory": 8,
+  "facts": {
+   "architecture": "SDXL",
+   "sizes": [
+    "832 × 1216",
+    "1024 × 1024",
+    "1216 × 832"
+   ],
+   "loras": "SDXL",
+   "example": "photo of a woman in a yellow raincoat under a red umbrella, city street at night, rain, shop lights, 35mm",
+   "card": "https://huggingface.co/SG161222/RealVisXL_V5.0"
+  },
+  "files": [
+   {
+    "repo": "SG161222/RealVisXL_V5.0",
+    "rev": "ac93e0dda1f6d448cae19bbfab8c5e720a5e48bc",
+    "path": "RealVisXL_V5.0_fp16.safetensors",
+    "folder": "checkpoints",
+    "size": 6938065488,
+    "sha256": "6a35a7855770ae9820a3c931d4964c3817b6d9e3c6f9c4dabb5b3a94e5643b80",
+    "middle": "01d86c578737d505bdf563fcad8e44c7d86d19fd7def3fea2c8e88ef4179e581"
    }
   ]
  },

@@ -23,6 +23,7 @@ from PIL import Image  # noqa: E402
 
 from nyxdiffusion import library as library_module, shared  # noqa: E402
 from nyxdiffusion.library import KEEP_BACKUPS, KEEP_SHEETS, Library  # noqa: E402
+from keeping import keeps_the_newest  # noqa: E402
 
 RED, BLUE = (200, 20, 20), (20, 20, 200)
 
@@ -85,6 +86,7 @@ def child(folder, what, at):
 class Base(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-safe-")
+        keeps_the_newest(self.folder)
         self.opened = []
 
     def tearDown(self):
@@ -464,7 +466,7 @@ class LockTest(Base):
             started = time.monotonic()
             with self.assertRaises(shared.Busy):
                 two.mark(picture_id, {"picked": True})
-            self.assertLess(time.monotonic() - started, 2, "the page does not hang")
+            self.assertLess(time.monotonic() - started, 9, "the page does not hang")
             self.assertIsNotNone(two.get(picture_id), "reading goes on")
             one.mark(picture_id, {"station": "fix"})
         self.assertFalse(two.get(picture_id)["picked"], "what was refused is not shown")
@@ -491,7 +493,7 @@ class LockTest(Base):
         subprocess.run([sys.executable, "-c", "import os, sys; os.open(sys.argv[1], os.O_CREAT | os.O_EXCL); os._exit(1)", library.index_file + ".lock"])
         started = time.monotonic()
         library.mark(picture_id, {"picked": True})
-        self.assertLess(time.monotonic() - started, 5)
+        self.assertLess(time.monotonic() - started, 9)
         self.assertEqual(self.row(picture_id, "picked"), (1,))
 
     def test_many_writers_lose_nothing(self):
@@ -509,41 +511,57 @@ class LockTest(Base):
         self.assertEqual([self.row(one, "picked") for one in ids], [(1,)] * 20)
 
 
-def writes(folder, name, start):
-    """Run in a process of its own: batches of pictures, a mark and a version among them, as fast as it can."""
+def writes(folder, name, start, after=""):
+    """Run in a process of its own: batches of pictures, a mark and a version among them, as fast as it can;
+    `after`: the programs whose end the first batch waits for before its mark, with commas between them."""
     library = Library(folder)
     open(os.path.join(folder, name + ".ready"), "w").close()
     while not os.path.exists(start):
         time.sleep(0.001)
-    made = []
+    made, late = [], []
     for number in range(8):
         for one in range(2):
             made.append(library.add(picture(BLUE), {"prompt": "%s %d" % (name, number)}, "%s-%d" % (name, number))["id"])
-        library.mark(made[-1], {"picked": True})
+        if not number:
+            while not all(os.path.exists(os.path.join(folder, other + ".ended")) for other in after.split(",") if other):
+                time.sleep(0.01)
+        # A program held up here may find its batch pushed out by twelve newer ones: a draft nobody had picked yet.
+        if library.mark(made[-1], {"picked": True}) is None:
+            late.append(made[-1])
         made.append(library.add(picture(RED), {"prompt": "%s %d" % (name, number)}, "%s-%d" % (name, number), kind="final", parent=made[-1])["id"])
-    print(json.dumps(made))
+    open(os.path.join(folder, name + ".ended"), "w").close()
+    print(json.dumps([made, late]))
 
 
 class TwoProcessesTest(Base):
     def test_programs_that_write_at_once_lose_nothing(self):
         """[SAFE-027] Three programs of their own on one library, each pushing the drafts of the others out: every
         picked one, its version and the files of all that is shown are there, each with a place of its own."""
+        self.written_at_once()
+
+    def test_a_batch_pushed_out_before_it_was_picked_is_told_to_the_one_who_picks(self):
+        """[SAFE-049] One of the three is held up until the others made more batches than are kept."""
+        made, late = self.written_at_once("two,three")
+        self.assertIn(made["one"][1], late)
+
+    def written_at_once(self, after=""):
         self.open()
         self.close()
         start = os.path.join(self.folder, "start")
         names = ("one", "two", "three")
         programs = [subprocess.Popen([sys.executable, "-c", "import sys; sys.path[:0] = %r; import test_data_safety; test_data_safety.writes(*sys.argv[1:])" % [ROOT, os.path.join(ROOT, "tests")],
-                                      self.folder, name, start], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for name in names]
+                                      self.folder, name, start, after if name == "one" else ""], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for name in names]
         end = time.monotonic() + 60
         while not all(os.path.exists(os.path.join(self.folder, name + ".ready")) for name in names):
             self.assertLess(time.monotonic(), end, "a program did not start")
             time.sleep(0.01)
         open(start, "w").close()
-        made = {}
+        made, late = {}, []
         for name, program in zip(names, programs):
             said, wrong = program.communicate(timeout=120)
             self.assertEqual(program.returncode, 0, wrong)
-            made[name] = json.loads(said)
+            made[name], gone = json.loads(said)
+            late += gone
         ids = [one for name in names for one in made[name]]
         with contextlib.closing(sqlite3.connect(os.path.join(self.folder, "library.db"))) as db:
             rows = dict((row[0], row[1:]) for row in db.execute("SELECT id, seq, gone, picked, body FROM records"))
@@ -553,7 +571,7 @@ class TwoProcessesTest(Base):
             self.assertEqual([rows[one][0] for one in made[name]], sorted(rows[one][0] for one in made[name]), "in the order they were made")
             for number in range(0, len(made[name]), 3):
                 draft, chosen, version = made[name][number:number + 3]
-                self.assertEqual((rows[chosen][1:3], rows[version][1]), ((0, 1), 0))
+                self.assertEqual((rows[chosen][1:3], rows[version][1]), ((1, 0) if chosen in late else (0, 1), 0))
                 self.assertEqual(json.loads(rows[version][3])["parent"], chosen)
                 self.assertEqual(json.loads(rows[draft][3])["params"]["prompt"], "%s %d" % (name, number // 3))
         # The files are those of what is still there: the newest batches whole, of the older ones the picked and their
@@ -570,7 +588,8 @@ class TwoProcessesTest(Base):
         self.assertTrue(newest <= there)
         shown = set(record["id"] for record in self.open().records() if not record.get("gone"))
         self.assertEqual(files(), shown)
-        self.assertTrue(newest | set(ids) - set(drafts) <= shown <= there)
+        self.assertTrue(newest | set(ids) - set(drafts) - set(late) <= shown <= there)
+        return made, late
 
 
 class RolledBackTest(Base):

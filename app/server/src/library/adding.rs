@@ -180,6 +180,37 @@ fn finish_words(params: &Map<String, Value>) -> Vec<(&'static str, Value)> {
     vec![("Denoising strength", number(denoise)), ("Hires upscale", number(scale)), ("Hires steps", json!(steps)), ("Hires upscaler", json!(upscaler))]
 }
 
+/// `merging.short(recipe)`: a merge that was not saved, in a few words.
+fn merge_words(recipe: &Value) -> Option<String> {
+    let name = |key: &str| {
+        let file = recipe.get(key).and_then(Value::as_str).unwrap_or_default().replace('\\', "/");
+        Regex::new(r"(?i)\.(safetensors|ckpt|sft)$").expect("a fixed pattern").replace(file.rsplit('/').next().unwrap_or_default(), "").into_owned()
+    };
+    let percent = |key: &str| py::round_whole(recipe.get(key).and_then(Value::as_f64).unwrap_or(0.0) * 100.0);
+    let (a, b, share) = (name("a"), name("b"), percent("ratio"));
+    if a.is_empty() {
+        return None;
+    }
+    let second = !b.is_empty();
+    let mut said = vec![match (second, recipe.get("method").and_then(Value::as_str)) {
+        (false, _) => a,
+        (true, Some("sum")) => format!("{a} {}% + {b} {share}%", 100 - share),
+        (true, _) => format!("{a} + {share}% ({b} - {})", name("c")),
+    }];
+    if second && truthy(recipe.get("blocks")) {
+        said.push("By blocks".into());
+    }
+    if second && truthy(recipe.get("clip")) {
+        said.push(format!("Text encoder: {}%", percent("clip")));
+    }
+    let loras: Vec<String> = recipe.get("loras").and_then(Value::as_array).into_iter().flatten()
+        .map(|one| format!("{} {}", one["name"].as_str().unwrap_or_default(), one["weight"].as_f64().unwrap_or(0.0))).collect();
+    if !loras.is_empty() {
+        said.push(format!("LoRAs baked in: {}", loras.join(", ")));
+    }
+    Some(said.join("; "))
+}
+
 /// `describe(params, size)`: the parameters as the A1111 family writes them into a PNG: after Hires fix the
 /// size is that of the first pass, and the enlarging is told beside it.
 pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
@@ -200,6 +231,8 @@ pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
         ("Seed", get("seed")),
         ("Size", json!(format!("{}x{}", size.0, size.1))),
         ("Model", get("model")),
+        // Made on a merge that was not saved: the model is its first checkpoint alone.
+        ("Merge", params.get("merge").and_then(merge_words).map_or(Value::Null, |said| json!(json!(said).to_string()))),
         ("Clip skip", or_none("clipSkip")),
         ("VAE", or_none("vae")),
     ];
@@ -210,6 +243,10 @@ pub fn describe(params: &Map<String, Value>, size: (u32, u32)) -> String {
         ("Anatomy checkpoint", params.get("repair").and_then(|made| made.get("model")).cloned().unwrap_or(Value::Null)),
         ("Variation seed", if truthy(params.get("variation")) { get("subseed") } else { Value::Null }),
         ("Variation seed strength", or_none("variation")),
+        // "More like" a picture with variations: those come first. That family has no field for them.
+        ("Variations before", params.get("starts").and_then(Value::as_array).map_or(Value::Null, |starts| {
+            json!(starts.iter().map(|one| format!("{} at {}", py::py_str(&one[1]), py::py_str(&one[0]))).collect::<Vec<_>>().join("; "))
+        })),
         ("ENSD", drawn("ensd")),
         ("RNG", drawn("source")),
     ]);
@@ -1112,6 +1149,20 @@ mod tests {
         assert_eq!(describe(params.as_object().unwrap(), (8, 9)), "p\nSteps: 20, CFG scale: 5.0, Seed: 1, Size: 8x9");
         let params = json!({"prompt": "p", "steps": 20, "cfg": 1.0, "guidance": 3.5, "seed": 1});
         assert_eq!(describe(params.as_object().unwrap(), (8, 9)), "p\nSteps: 20, CFG scale: 1.0, Distilled CFG Scale: 3.5, Seed: 1, Size: 8x9");
+    }
+
+    /// [GEN-255] What was made on a merge not saved, and from a variation of a variation, as library.py `describe` has it.
+    #[test]
+    fn a_merge_and_the_variations_before_are_written() {
+        let params = |more: Value| {
+            let mut params = json!({"prompt": "p", "steps": 20, "seed": 1}).as_object().cloned().unwrap();
+            params.extend(more.as_object().unwrap().clone());
+            describe(&params, (8, 9))
+        };
+        let recipe = json!({"a": "x/one.safetensors", "b": "two.ckpt", "c": "", "method": "sum", "ratio": 0.3, "blocks": {"IN00": 0.1}, "clip": 0.5, "loras": [{"name": "soft", "weight": 0.8}]});
+        assert_eq!(params(json!({"model": "one", "merge": recipe})),
+                   "p\nSteps: 20, Seed: 1, Size: 8x9, Model: one, Merge: \"one 70% + two 30%; By blocks; Text encoder: 50%; LoRAs baked in: soft 0.8\"");
+        assert_eq!(params(json!({"starts": [[0.2, 7], [0.1, 8]]})), "p\nSteps: 20, Seed: 1, Size: 8x9, Variations before: 7 at 0.2; 8 at 0.1");
     }
 
     /// [GEN-231] The noise of the A1111 family and a variation are written in its keys, as the engine writes them.

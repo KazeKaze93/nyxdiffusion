@@ -204,7 +204,7 @@ class ServerSideTest(unittest.TestCase):
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]),
                                          "--data", os.path.join(self.folder, "server"), "--code", REPO],
                                         env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 urllib.request.urlopen("http://127.0.0.1:%d/" % self.port, timeout=1).close()
@@ -222,7 +222,7 @@ class ServerSideTest(unittest.TestCase):
 
     def facts(self):
         try:
-            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/host/facts" % self.port, timeout=30) as answer:
+            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/host/facts" % self.port, timeout=60) as answer:
                 return answer.status, answer.headers.get("Cache-Control"), json.loads(answer.read())
         except urllib.error.HTTPError as error:
             return error.code, error.headers.get("Cache-Control"), json.loads(error.read())

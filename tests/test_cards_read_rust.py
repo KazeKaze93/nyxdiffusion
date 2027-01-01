@@ -62,7 +62,7 @@ def md5(text):
 
 def get(port, path):
     try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion%s" % (port, path), timeout=30) as answer:
+        with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion%s" % (port, path), timeout=60) as answer:
             return answer.status, answer.headers, answer.read()
     except urllib.error.HTTPError as error:
         return error.code, error.headers, error.read()
@@ -72,7 +72,7 @@ def post(port, path, body):
     request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion%s" % (port, path), data=body,
                                      headers={"Content-Type": "application/json", "Origin": "http://127.0.0.1:%d" % port}, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=30) as answer:
+        with urllib.request.urlopen(request, timeout=60) as answer:
             return answer.status, json.loads(answer.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
         return error.code, json.loads(error.read().decode("utf-8"))
@@ -118,7 +118,7 @@ class Folders(unittest.TestCase):
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
                                          "--code", REPO, "--styles", self.styles, "--style-grid", self.grid],
                                         env=dict(os.environ, NYXD_WORKER_KEY="k"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 urllib.request.urlopen("http://127.0.0.1:%d/" % self.port, timeout=1).close()
@@ -406,7 +406,7 @@ class CardsReadTest(Folders):
         request = urllib.request.Request("http://127.0.0.1:%d/nyxdiffusion/cards/compose" % self.port, data=b"{}",
                                          headers={"Origin": "http://evil.example", "Content-Type": "application/json"}, method="POST")
         with self.assertRaises(urllib.error.HTTPError) as caught:
-            urllib.request.urlopen(request, timeout=30)
+            urllib.request.urlopen(request, timeout=60)
         self.assertEqual(caught.exception.code, 403)
 
     def test_the_engine_no_longer_answers_them(self):

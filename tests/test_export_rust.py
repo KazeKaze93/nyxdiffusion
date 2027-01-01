@@ -20,11 +20,12 @@ import tempfile
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 
 import numpy as np
-from PIL import Image
+from PIL import Image, JpegImagePlugin
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -63,6 +64,10 @@ def setUpModule():
     ids["alpha"] = library.add(Image.fromarray(rgba, "RGBA"), {"prompt": "cut out", "seed": 3}, "%032x" % 20, infotext=WORDS)["id"]
     arrays["alpha"] = rgba
     ids["bare"] = library.add(Image.fromarray(gradient(64, 64)), {"prompt": "no seed"}, "%032x" % 21)["id"]
+    opened = {"prompt": "", "imported": u"Порт v1.2.JPG", "width": 64, "height": 64}
+    ids["opened"] = library.add(Image.fromarray(gradient(64, 64)), opened, "%032x" % 22)["id"]
+    version = dict((key, value) for key, value in opened.items() if key != "imported")
+    ids["version"] = library.add(Image.fromarray(gradient(64, 64)), dict(version, fixed="adjust"), "%032x" % 22, parent=ids["opened"], kind="final", made_from=ids["opened"])["id"]
     library.close()
     BASE.update(root=root, folder=folder, styles=styles, ids=ids, arrays=arrays)
 
@@ -90,7 +95,7 @@ class ExportTest(unittest.TestCase):
         self.port = free_port()
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", "1", "--data", self.data, "--code", REPO, "--styles", BASE["styles"]],
                                         env=dict(os.environ, NYXD_OPENED_LOG=self.opened), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
@@ -152,7 +157,9 @@ class ExportTest(unittest.TestCase):
         status, (content, headers) = self.call("/export/run/%s/file" % run["id"], raw=True)
         self.assertEqual(status, 200)
         if len(names) == 1:
-            self.assertEqual(headers["content-disposition"], 'attachment; filename="%s"' % run["names"][0])
+            # The name whole: letters past ASCII and spaces came to the browser as underscores.
+            self.assertTrue(headers["content-disposition"].startswith('attachment; filename="'))
+            self.assertEqual(urllib.parse.unquote(headers["content-disposition"].split("filename*=UTF-8''")[1]), run["names"][0])
             return {run["names"][0]: content}, run
         self.assertEqual(headers["content-type"], "application/zip")
         with zipfile.ZipFile(io.BytesIO(content)) as packed:
@@ -203,6 +210,13 @@ class ExportTest(unittest.TestCase):
         data, _ = self.one("alpha", {"words": False, "format": "jpeg", "quality": 100})
         clear = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"))[:, 100:]
         self.assertGreater(clear.min(), 245)
+
+    def test_a_jpeg_of_high_quality_keeps_its_colours_whole(self):
+        """[COLOUR-008] Thin coloured lines went grey at quality 100 too: colours were kept at half the size."""
+        for quality, whole in ((100, True), (95, True), (94, False), (92, False), (60, False)):
+            with self.subTest(quality):
+                data, _ = self.one("odd", {"words": False, "format": "jpeg", "quality": quality})
+                self.assertEqual(JpegImagePlugin.get_sampling(Image.open(io.BytesIO(data))), 0 if whole else 2)
 
     def test_webp_lossless_and_lossy(self):
         data, run = self.one("alpha", {"words": True, "format": "webp", "lossless": True})
@@ -317,6 +331,14 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(run["names"], ["_con.png", "_con-2.png"])
         _, run = self.exported(["odd", "grey"], {"words": False, "names": "{date}"})
         self.assertRegex(run["names"][0], r"^\d{4}-\d\d-\d\d\.png$")
+
+    def test_a_picture_opened_from_a_file_keeps_its_name(self):
+        """[EXPORT-027] The name was lost at an export: {name} gives it, of the picture and of each of its versions. With no
+        seed known of it the usual pattern says the name too, not the id."""
+        files, run = self.exported(["opened", "version", "odd"], {"words": False, "names": "{name}"})
+        self.assertEqual(run["names"], [u"Порт v1.2.png", u"Порт v1.2-2.png", "7.png"])
+        _, run = self.exported(["opened"], {"words": False})
+        self.assertEqual(run["names"], [u"Порт v1.2.png"])
 
     def test_a_folder_written_and_shown(self):
         target = os.path.join(self.root, "out")

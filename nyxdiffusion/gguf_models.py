@@ -13,6 +13,7 @@
 Nothing here is imported by the A1111 family at import time; header() is plain Python.
 """
 
+import hashlib
 import importlib.util
 import io
 import os
@@ -25,16 +26,18 @@ import time
 import urllib.request
 import zipfile
 
-from . import civitai
+from . import civitai, shared
 
 try:
     from typing import Any, Callable, Dict, List, Optional  # noqa: F401
 except ImportError:  # pragma: no cover
     pass
 
-PACKAGE = "gguf==0.19.0"
+PACKAGE = {"gguf==0.19.0": ["70bcd10edfe697fb2dad6e40af2234b9d8ece9a41a99761405121ebda1c3c1cd"]}
 COMMIT = "6ea2651e7df66d7585f6ffee804b20e92fb38b8a"  # city96/ComfyUI-GGUF, 2026-01-12
 PACK_URL = "https://codeload.github.com/city96/ComfyUI-GGUF/zip/" + COMMIT
+# The sha256 of its files, by digest_of: GitHub packs the zip anew when asked, and may pack it another way.
+PACK_SHA256 = "253524784d571b44f93cfa4401fc29b132399172f4b83f32aaba03bc04ab094b"
 DOWNLOAD = "1 MB"
 LOADER = "UnetLoaderGGUF"
 MODULE = "nyxdiffusion_gguf"  # the name the engine's own copy of the node pack is imported as
@@ -300,7 +303,10 @@ class Gguf(object):
             if stopped():
                 return
             say("Downloading ComfyUI-GGUF %s" % COMMIT[:7])
-            self._unpack(urllib.request.build_opener(civitai.KeepsEncryption).open(PACK_URL, timeout=60).read(), fresh_pack)
+            data = urllib.request.build_opener(civitai.KeepsEncryption).open(PACK_URL, timeout=60).read()
+            if digest_of(data) != PACK_SHA256:
+                raise RuntimeError("The downloaded file differs from the one GitHub lists (its sha256 differs); it was not saved.")
+            self._unpack(data, fresh_pack)
             if stopped():
                 return
             for fresh, final in ((fresh_site, self.site()), (fresh_pack, self.pack())):
@@ -314,12 +320,13 @@ class Gguf(object):
             raise RuntimeError("The GGUF loader was installed but does not load: see the engine's log for details.")
 
     def _install_package(self, target, scratch, say, stopped):
+        asked = shared.checked(scratch, PACKAGE)
         if self.uv and os.path.isfile(self.uv):
-            command = [self.uv, "pip", "install", "--no-config", "--python", sys.executable, "--target", target, "--no-deps", PACKAGE]
+            command = [self.uv, "pip", "install", "--no-config", "--python", sys.executable, "--target", target, "--no-deps"] + asked
             environment = dict(os.environ, UV_CACHE_DIR=os.path.join(self.folder, "cache"), UV_NO_PROGRESS="1")
         else:
             command = [sys.executable, "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--target", target,
-                       "--no-deps", "--progress-bar", "off", PACKAGE]
+                       "--no-deps", "--progress-bar", "off"] + asked
             environment = dict(os.environ)
         environment.pop("VIRTUAL_ENV", None)
         environment.update(TMP=scratch, TEMP=scratch, TMPDIR=scratch, PIP_NO_CACHE_DIR="1")
@@ -342,16 +349,30 @@ class Gguf(object):
         # type: (bytes, str) -> None
         """The files of GitHub's zip of the node pack (all under one top folder) into target."""
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            for entry in archive.infolist():
-                parts = entry.filename.replace("\\", "/").split("/")[1:]
-                if not parts or not parts[-1] or ".." in parts:
-                    continue
-                path = os.path.join(target, *parts)
+            for name, entry in _entries(archive):
+                path = os.path.join(target, *name.split("/"))
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with archive.open(entry) as source, open(path, "wb") as copy:
                     shutil.copyfileobj(source, copy)
         if not os.path.isfile(os.path.join(target, "__init__.py")):
             raise RuntimeError("The ComfyUI-GGUF download has no __init__.py.")
+
+
+def _entries(archive):
+    # type: (zipfile.ZipFile) -> List[Tuple[str, zipfile.ZipInfo]]
+    """The files under the one top folder of GitHub's zip, by their names in it."""
+    named = [("/".join(entry.filename.replace("\\", "/").split("/")[1:]), entry) for entry in archive.infolist()]
+    return [(name, entry) for name, entry in named if name and not name.endswith("/") and ".." not in name.split("/")]
+
+
+def digest_of(data):
+    # type: (bytes) -> str
+    """One sha256 for what is in GitHub's zip: of a line for each file, its name and its own sha256."""
+    whole = hashlib.sha256()
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        for name, entry in sorted(_entries(archive), key=lambda one: one[0]):
+            whole.update(("%s\0%s\n" % (name, hashlib.sha256(archive.read(entry)).hexdigest())).encode("utf-8"))
+    return whole.hexdigest()
 
 
 def _teach(pack):

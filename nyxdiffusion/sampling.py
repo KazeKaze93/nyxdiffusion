@@ -215,6 +215,14 @@ def set_added(options):
     ADDED.update(options)
 
 
+def added_facts():
+    # type: () -> Dict[str, Dict[str, Any]]
+    """ADDED as it is told to the app's server: without the functions of the add-ons' code,
+    which no JSON holds."""
+    return dict((name, dict((key, value) for key, value in entry.items() if key not in ("patch", "run")))
+                for name, entry in ADDED.items())
+
+
 def order():
     # type: () -> List[str]
     """ORDER with the added options in their places, each place's in the order of their names."""

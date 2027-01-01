@@ -20,6 +20,7 @@ from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.jobs import Queue  # noqa: E402
 from nyxdiffusion import web as card_pictures_web  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
+from waiting import wait_for  # noqa: E402
 
 DEMO = ('"name","prompt","negative_prompt","description","category"\r\n'
         '"Lighting_Neon_Night","neon lights, night city","daylight","",""\r\n'
@@ -28,15 +29,6 @@ DEMO = ('"name","prompt","negative_prompt","description","category"\r\n'
         '"Lighting_Overcast","overcast sky, soft light","","",""\r\n')
 OTHER = ('"name","prompt","negative_prompt","description","category"\r\n'
          '"Lighting_Neon_Night","pink neon, rain","","",""\r\n')
-
-
-def wait_for(condition, seconds=10.0):
-    end = time.time() + seconds
-    while time.time() < end:
-        if condition():
-            return True
-        time.sleep(0.02)
-    return False
 
 
 def thumbnail(path, color):
@@ -362,7 +354,7 @@ class YieldingRunTest(unittest.TestCase):
         def run_one(job):
             if job.kind == "sheet":
                 paused.set()
-                go_on.wait(5)
+                go_on.wait(60)
                 self.log.append("sheet")
                 job.done = job.total
                 return
@@ -371,7 +363,7 @@ class YieldingRunTest(unittest.TestCase):
         self.queue = Queue(run_one)
         self.at = {1: ["sheet"]}
         run_id.append(self.queue.submit("card_pictures", {}, 5)["id"])
-        self.assertTrue(paused.wait(5))
+        self.assertTrue(paused.wait(60))
         self.assertEqual(self.queue.get(run_id[0]).state, "paused")
         self.queue.cancel(run_id[0])
         go_on.set()

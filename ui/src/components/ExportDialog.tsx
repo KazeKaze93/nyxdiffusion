@@ -117,6 +117,7 @@ function storedPresets(): Preset[] {
 /** What may stand in the name of a file, with what it becomes. */
 const VARIABLES: [string, string][] = [
   ['{seed}', t('the seed')],
+  ['{name}', t('the name of the file it was opened from; the seed of one made here')],
   ['{model}', t('the checkpoint')],
   ['{index}', '001, 002, 003…'],
   ['{n}', '1, 2, 3…'],

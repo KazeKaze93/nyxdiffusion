@@ -4,7 +4,8 @@ import { DropdownMenu } from 'radix-ui'
 
 import { api } from '@/api'
 import { t } from '@/lib/i18n'
-import { copyText, parametersOf } from '@/lib/parameters'
+import { copyMetadata } from '@/lib/parameters'
+import { newestOf } from '@/lib/saving'
 import { cn } from '@/lib/utils'
 import { fromPicked, useStore } from '@/store'
 import type { RefWay, Sheet } from '@/types'
@@ -81,7 +82,7 @@ export function BatchMenu({ sheet, name }: { sheet: Sheet; name: string }) {
             <Check aria-hidden />
             {t('Pick all pictures')}
           </DropdownMenu.Item>
-          <DropdownMenu.Item className={ROW} onSelect={() => void copyText(parametersOf(sheet.pictures[0]), t('All metadata copied.'))}>
+          <DropdownMenu.Item className={ROW} onSelect={() => void copyMetadata({ id: newestOf(sheet.pictures[0]) })}>
             <Copy aria-hidden />
             {t('Copy all metadata')}
           </DropdownMenu.Item>

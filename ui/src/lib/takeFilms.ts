@@ -61,12 +61,12 @@ async function take(token: string, file: File, then?: (film: Picture) => void, a
   }
   const asking = window.setInterval(() => void api.filmComing(token).then((now) => change(token, now), () => undefined), 500)
   try {
-    const { film, short } = await api.addFilm(file, file.name, { take: token, signal: abort.signal })
+    const { film, short, smaller } = await api.addFilm(file, file.name, { take: token, signal: abort.signal })
     useTakeFilms.setState({ added: film })
     useMade.setState((state) => ({ changed: state.changed + 1, back: false, gone: [] }))
     useStore.setState({
       error: '', noticeUndo: null,
-      notice: cancelled ? t('It was among the videos before it could be cancelled: {0}.', file.name) : short ? t('Added to the videos: {0}. The file is damaged, only its first {1} s could be read.', file.name, short.toFixed(1)) : t('Added to the videos: {0}.', file.name),
+      notice: [cancelled ? t('It was among the videos before it could be cancelled: {0}.', file.name) : short ? t('Added to the videos: {0}. The file is damaged, only its first {1} s could be read.', file.name, short.toFixed(1)) : t('Added to the videos: {0}.', file.name), madeSmaller({ film, smaller })].filter(Boolean).join(' '),
     })
     if (!cancelled) then?.(film)
   } catch (error) {
@@ -76,6 +76,10 @@ async function take(token: string, file: File, then?: (film: Picture) => void, a
     leave(token)
   }
 }
+
+/** What is said of a video that was too large to be written; '' of any other. */
+export const madeSmaller = ({ film, smaller }: { film: Picture; smaller?: boolean }) =>
+  smaller ? t('It was too large and was reduced to {0} × {1}.', film.width, film.height) : ''
 
 /** `anyway`: also a file saved from a video that is here. */
 export function takeFilms(files: File[], then?: (film: Picture) => void, anyway = false) {

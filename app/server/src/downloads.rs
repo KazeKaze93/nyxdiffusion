@@ -347,20 +347,21 @@ fn origin(source: &Source, url: &str, sha: &str, size: Option<u64>) -> String {
 
 static BEGINNING: Mutex<()> = Mutex::new(());
 
-fn begun(data: &Path) -> Map<String, Value> {
-    std::fs::read_to_string(data.join(BEGUN)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+/// An error while it cannot be read: then it is not written either.
+fn begun(data: &Path) -> std::io::Result<Map<String, Value>> {
+    Ok(py::read_kept(&data.join(BEGUN))?.and_then(|kept| kept.as_object().cloned()).unwrap_or_default())
 }
 
 /// What the part of this file was begun for, and the sha256 the site named for it.
 fn begun_for(data: &Path, target: &str) -> Option<(String, String)> {
-    let said = begun(data).into_iter().find(|(one, _)| same_place(one, target))?.1;
+    let said = begun(data).ok()?.into_iter().find(|(one, _)| same_place(one, target))?.1;
     Some((text_or(said.get("of")), text_or(said.get("sha256"))))
 }
 
 /// Keep what a part is begun for, or with None forget it; with it all whose part is gone.
-fn begin(data: &Path, target: &str, what: Option<(&str, &str)>) {
+pub(crate) fn begin(data: &Path, target: &str, what: Option<(&str, &str)>) {
     let _one = BEGINNING.lock().unwrap_or_else(PoisonError::into_inner);
-    let was = begun(data);
+    let Ok(was) = begun(data) else { return };
     let mut now = was.clone();
     // One on a disk that is not there now is not gone.
     now.retain(|one, _| !same_place(one, target) && (part_of(one).is_file() || !Path::new(one).parent().is_some_and(Path::is_dir)));

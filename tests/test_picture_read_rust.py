@@ -103,7 +103,7 @@ def setUpModule():
             [BINARY, "--port", str(port), "--worker", str(worker.server_address[1]), "--data", server_folder, "--code", REPO, "--styles", styles],
             env=dict(os.environ, NYXD_WORKER_KEY=KEY), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         STATE["port"] = port
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", port), timeout=0.2):

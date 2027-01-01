@@ -23,6 +23,7 @@ from test_import_rust import BINARY, KEY, REPO, Engine, free_port, setUpModule  
 
 from nyxdiffusion import web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
+from nyxdiffusion.library import KEEP_SHEETS  # noqa: E402
 
 KEPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "from_0_1_1", "data.zip")
 # Of the moment and the place, not of the user: a session, a path, when a file was unpacked, whether a model is here, the room on the disk.
@@ -62,7 +63,7 @@ class FromTheReleasedVersionTest(unittest.TestCase):
             works.library.close()
 
         self.stop = stop
-        end = time.monotonic() + 20
+        end = time.monotonic() + 60
         while True:
             try:
                 socket.create_connection(("127.0.0.1", self.port), timeout=0.2).close()
@@ -137,6 +138,35 @@ class FromTheReleasedVersionTest(unittest.TestCase):
         self.stop()
         with contextlib.closing(sqlite3.connect(os.path.join(self.data, "library.db"))) as db:
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_what_is_kept_goes_on_as_it_was_and_a_new_library_keeps_all(self):
+        """[SAFE-051] Every draft is kept by a new library alone: who used the program before and never chose goes on with the newest
+        batches, and who chose, with that. A rule that is lost later deletes nothing."""
+        rule = os.path.join(self.data, "storage.json")
+        self.assertFalse(os.path.exists(rule), "0.1.1 wrote one only when it was chosen")
+
+        def kept():
+            works = self.start()
+            said = self.ask("/library")["keep"]
+            for number in range(KEEP_SHEETS + 1):
+                works.library.add(Image.new("RGB", (8, 8)), {"prompt": "x"}, "%s %d" % (said, number))
+            left = len([one for one in works.library.records() if one["sheet"] == "%s 0" % said and not one.get("gone")])
+            self.stop()
+            return said, left
+
+        whole = self.data
+        self.assertEqual(kept(), (KEEP_SHEETS, 0))
+        self.assertEqual(kept()[0], KEEP_SHEETS, "the second start")
+        os.remove(rule)
+        self.assertEqual(kept(), (0, 1), "lost later")
+        os.remove(rule) if os.path.exists(rule) else None
+        with io.open(rule, "w", encoding="utf-8") as handle:
+            handle.write('{"batches": 50}')
+        self.assertEqual(kept()[0], 50)
+        self.data = os.path.join(self.root, "new")
+        self.assertEqual(kept(), (0, 1), "a new library")
+        self.assertEqual(kept()[0], 0, "its second start")
+        self.data = whole
 
 
 def works_load(works, project, number):

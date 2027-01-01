@@ -5,12 +5,13 @@ import os
 import sys
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image  # noqa: E402
 
-from nyxdiffusion import comfy, model_index  # noqa: E402
+from nyxdiffusion import comfy, describe, model_index  # noqa: E402
 
 NAME = "qwen_image_2.1_int8_convrot.safetensors"
 
@@ -38,10 +39,32 @@ class FamilyTest(unittest.TestCase):
         self.assertEqual((parts["encoder"], parts["clip_type"], parts["vae"]), (("qwen3vl_8b",), "qwen_image", ("qwen_image_2.1_vae",)))
         self.assertEqual(comfy.made_for(NAME, "qwenimage21"),
                          {"steps": 25, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024})
-        self.assertEqual(comfy.made_for("qwen_image_2.1_turbo_int8_convrot.safetensors", "qwenimage21")["steps"], 8)
+        turbo = comfy.made_for("qwen_image_2.1_turbo_int8_convrot.safetensors", "qwenimage21")
+        self.assertEqual((turbo["steps"], turbo["cfg"]), (8, 1.0))
         self.assertIn("qwenimage21", comfy.EDIT_FAMILIES)
         # Its schedule is the model's own: a request's shift does not go to it.
         self.assertNotIn("qwenimage21", comfy.SHIFTS)
+
+    def test_turbo_runs_the_schedule_its_authors_set(self):
+        """[GEN-258] Its 8 steps are no even ones: the sigmas of its model_index.json, run as they stand, no shift over them."""
+        authors = [1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0.0]
+        name = comfy.made_for("sub/Qwen_Image_2.1_Turbo_bf16.safetensors", "qwenimage21")["scheduler"]
+        self.assertEqual(comfy.set_sigmas(name, 8, 8), authors)
+        self.assertEqual(comfy.set_sigmas(name, 8, 3), authors[-4:])  # a pass over a picture: the last steps
+        for steps in (1, 2, 5, 12, 40):
+            made = comfy.set_sigmas(name, steps, steps)
+            self.assertEqual((len(made), made[0], made[-1], sorted(made, reverse=True)), (steps + 1, 1.0, 0.0, made), steps)
+            if steps > 1:
+                self.assertAlmostEqual(made[-2], authors[-2])
+        # It is a schedule of its own name: a picture made with "simple" before is repeated with it.
+        host = object.__new__(comfy.ComfyHost)
+        ksampler = type("KSampler", (), {"SCHEDULERS": ["simple"], "SAMPLERS": ["euler"]})
+        core = types.ModuleType("comfy")
+        core.samplers = types.ModuleType("comfy.samplers")
+        core.samplers.KSampler = ksampler
+        with mock.patch.dict(sys.modules, {"comfy": core, "comfy.samplers": core.samplers}):
+            self.assertTrue({"simple", name} <= set(host.schedulers()))
+        self.assertEqual(describe.scheduler(name)["source"], "named")
 
     def test_the_model_index_names_it(self):
         self.assertEqual(model_index.base_by_tensors(list(QWEN21)), "Qwen-Image 2.1")

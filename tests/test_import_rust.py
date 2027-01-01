@@ -40,6 +40,7 @@ import foreign_files  # noqa: E402
 from nyxdiffusion import card_pictures, web  # noqa: E402
 from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
 from nyxdiffusion.references import References  # noqa: E402
+from keeping import keeps_the_newest  # noqa: E402
 
 KEY = "k" * 32
 TOO_LARGE = 64 * 1024 * 1024 + 1  # web.MAX_IMPORT and references.MAX_BYTES, one byte over
@@ -51,7 +52,6 @@ INK = {"source": "pack.csv", "name": "STYLE_Ink_Wash"}
 PLAIN = {"source": "pack.csv", "name": "Plain"}
 OTHER_PLAIN = {"source": "other.csv", "name": "Plain"}
 UNICODE = {"source": "other.csv", "name": u"\u0422\u0443\u0448\u044c \u58a8"}
-TRNS_NOTE = "known: the engine carries a source's tRNS through convert('RGB'), the server writes none"
 
 
 def enc(image, kind, **options):
@@ -113,6 +113,7 @@ class Both(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="nyxdiffusion-import-")
         self.engine_folder = os.path.join(self.root, "engine")
+        keeps_the_newest(self.engine_folder)
         self.server_folder = os.path.join(self.root, "server")
         self.styles = os.path.join(self.root, "styles")
         os.makedirs(self.styles)
@@ -149,7 +150,7 @@ class Both(unittest.TestCase):
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]), "--data", self.server_folder,
                                          "--code", REPO, "--styles", self.styles], env=dict(os.environ, NYXD_WORKER_KEY=KEY),
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
@@ -175,18 +176,12 @@ class Both(unittest.TestCase):
         """Equal as JSON text: every key, in the same order."""
         self.assertEqual(json.dumps(list(server), ensure_ascii=False), json.dumps(list(engine), ensure_ascii=False), where)
 
-    def same_picture(self, engine_path, server_path, where, trns=False):
-        """The same mode, size and pixels, and the same info of the file. trns: the known
-        tRNS difference applies (the engine's file has a transparent colour, the server's none)."""
+    def same_picture(self, engine_path, server_path, where):
+        """The same mode, size and pixels, and the same info of the file."""
         with Image.open(engine_path) as engine, Image.open(server_path) as server:
             self.assertEqual((server.mode, server.size), (engine.mode, engine.size), where)
             self.assertEqual(np.asarray(server).tobytes(), np.asarray(engine).tobytes(), where)
             engine_info, server_info = dict(engine.info), dict(server.info)
-        if trns:
-            # Known (troubles log, "The engine carries a source's tRNS into a library PNG").
-            self.assertIn("transparency", engine_info, TRNS_NOTE + ": " + where)
-            self.assertNotIn("transparency", server_info, TRNS_NOTE + ": " + where)
-            engine_info.pop("transparency")
         self.assertEqual(server_info, engine_info, where)
 
     def leftovers(self, folder):
@@ -241,51 +236,51 @@ class ImportTest(Both):
         gif_frames[0].save(animated, "GIF", save_all=True, append_images=gif_frames[1:])
         cmyk = Image.fromarray(noise(40, 30, 4), "CMYK")
         return [
-            # (label, bytes, query, trns): trns, the known tRNS difference of the troubles log applies.
-            ("a1111", enc(Image.fromarray(noise(64, 80)), "PNG", pnginfo=text_info(parameters=A1111)), {"name": "fox.png"}, False),
+            # (label, bytes, query)
+            ("a1111", enc(Image.fromarray(noise(64, 80)), "PNG", pnginfo=text_info(parameters=A1111)), {"name": "fox.png"}),
             ("utf words, name of 300", enc(Image.fromarray(noise(30, 20)), "PNG",
                                            pnginfo=text_info(parameters=u"\u043b\u0438\u0441\u0430 \u0432 \u043b\u0435\u0441\u0443\nSteps: 12, Seed: 9, Size: 3x4")),
-             {"name": "x" * 300}, False),
-            ("itxt words", enc(Image.fromarray(noise(12, 9)), "PNG", pnginfo=itxt), {}, False),
-            ("ztxt words", enc(Image.fromarray(noise(12, 9)), "PNG", pnginfo=zipped("words\nSteps: 11, Seed: 5")), {}, False),
-            ("only a prompt", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(parameters="just words")), {}, False),
-            ("only a negative", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(parameters="Negative prompt: ugly")), {}, False),
-            ("blank words", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(parameters="  \n\t ")), {}, False),
-            ("another text key", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(Comment="Steps: 3, Seed: 2")), {}, False),
-            ("no text", enc(Image.fromarray(noise(9, 7)), "PNG"), {"name": "C:\\photos\\holiday.png"}, False),
-            ("words after the picture data", after, {}, False),
-            ("1x1", enc(Image.new("RGB", (1, 1), (200, 10, 30)), "PNG"), {}, False),
-            ("1x1 rgba", enc(Image.new("RGBA", (1, 1), (200, 10, 30, 0)), "PNG"), {}, False),
-            ("rgba", enc(Image.fromarray(noise(700, 500, 4), "RGBA"), "PNG"), {}, False),
-            ("palette with trns", enc(palette, "PNG"), {}, True),
-            ("palette", enc(Image.fromarray(noise(50, 30)).convert("P"), "PNG"), {}, False),
-            ("rgb with trns", enc(rgb_trns, "PNG"), {}, True),
-            ("grey with trns", enc(grey_trns, "PNG"), {}, True),
-            ("la", enc(la, "PNG"), {}, False),
-            ("16 bit", enc(Image.fromarray(noise(40, 30, 1).astype(np.uint16) * 257), "PNG"), {}, False),
-            ("grey long", enc(Image.fromarray(noise(500, 2, 1), "L"), "PNG"), {}, False),
-            ("jpeg into a sheet", enc(Image.fromarray(noise(1200, 900)), "JPEG", quality=90), {"sheet": "%032x" % 99}, False),
-            ("grey jpeg", enc(Image.fromarray(noise(31, 17, 1), "L"), "JPEG"), {}, False),
-            ("progressive jpeg", enc(Image.fromarray(noise(45, 33)), "JPEG", progressive=True, quality=70), {}, False),
-            ("cmyk jpeg", enc(cmyk, "JPEG", quality=95), {}, False),
-            ("webp lossless rgba", enc(Image.fromarray(noise(90, 60, 4), "RGBA"), "WEBP", lossless=True), {}, False),
-            ("webp lossy", enc(Image.fromarray(noise(40, 30)), "WEBP", quality=80), {}, False),
-            ("gif", enc(Image.fromarray(noise(40, 40)).convert("P"), "GIF"), {}, False),
-            ("animated gif", animated.getvalue(), {}, False),
-            ("bmp, a sheet not hex", enc(Image.fromarray(noise(37, 19)), "BMP"), {"sheet": "NOTHEX"}, False),
-            ("tiff", enc(Image.fromarray(noise(21, 13)), "TIFF"), {}, False),
-            ("sheet in capitals", enc(Image.fromarray(noise(5, 5)), "PNG"), {"sheet": "%032X" % 0xABCDEF}, False),
-            ("sheet of 33", enc(Image.fromarray(noise(5, 5)), "PNG"), {"sheet": "a" * 33}, False),
-            ("name with a path", enc(Image.fromarray(noise(5, 5)), "PNG"), {"name": "../../etc/passwd"}, False),
-            ("unicode name", enc(Image.fromarray(noise(5, 5)), "PNG"), {"name": u"\u0444\u043e\u0442\u043e \u5199\u771f \U0001f98a.png"}, False),
-            ("junk", b"not a picture at all", {}, False),
-            ("empty", b"", {}, False),
-            ("png signature alone", b"\x89PNG\r\n\x1a\n", {}, False),
-            ("jpeg start alone", b"\xff\xd8\xff", {}, False),
-            ("png cut short", whole[:len(whole) // 2], {}, False),
-            ("png with a broken checksum", bytes(broken_crc), {}, False),
-            ("more pixels than Pillow opens", bomb(), {}, False),
-            ("too large", b"\x89PNG\r\n\x1a\n" + b"\x00" * (TOO_LARGE - 8), {}, False),
+             {"name": "x" * 300}),
+            ("itxt words", enc(Image.fromarray(noise(12, 9)), "PNG", pnginfo=itxt), {}),
+            ("ztxt words", enc(Image.fromarray(noise(12, 9)), "PNG", pnginfo=zipped("words\nSteps: 11, Seed: 5")), {}),
+            ("only a prompt", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(parameters="just words")), {}),
+            ("only a negative", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(parameters="Negative prompt: ugly")), {}),
+            ("blank words", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(parameters="  \n\t ")), {}),
+            ("another text key", enc(Image.fromarray(noise(8, 8)), "PNG", pnginfo=text_info(Comment="Steps: 3, Seed: 2")), {}),
+            ("no text", enc(Image.fromarray(noise(9, 7)), "PNG"), {"name": "C:\\photos\\holiday.png"}),
+            ("words after the picture data", after, {}),
+            ("1x1", enc(Image.new("RGB", (1, 1), (200, 10, 30)), "PNG"), {}),
+            ("1x1 rgba", enc(Image.new("RGBA", (1, 1), (200, 10, 30, 0)), "PNG"), {}),
+            ("rgba", enc(Image.fromarray(noise(700, 500, 4), "RGBA"), "PNG"), {}),
+            ("palette with trns", enc(palette, "PNG"), {}),
+            ("palette", enc(Image.fromarray(noise(50, 30)).convert("P"), "PNG"), {}),
+            ("rgb with trns", enc(rgb_trns, "PNG"), {}),
+            ("grey with trns", enc(grey_trns, "PNG"), {}),
+            ("la", enc(la, "PNG"), {}),
+            ("16 bit", enc(Image.fromarray(noise(40, 30, 1).astype(np.uint16) * 257), "PNG"), {}),
+            ("grey long", enc(Image.fromarray(noise(500, 2, 1), "L"), "PNG"), {}),
+            ("jpeg into a sheet", enc(Image.fromarray(noise(1200, 900)), "JPEG", quality=90), {"sheet": "%032x" % 99}),
+            ("grey jpeg", enc(Image.fromarray(noise(31, 17, 1), "L"), "JPEG"), {}),
+            ("progressive jpeg", enc(Image.fromarray(noise(45, 33)), "JPEG", progressive=True, quality=70), {}),
+            ("cmyk jpeg", enc(cmyk, "JPEG", quality=95), {}),
+            ("webp lossless rgba", enc(Image.fromarray(noise(90, 60, 4), "RGBA"), "WEBP", lossless=True), {}),
+            ("webp lossy", enc(Image.fromarray(noise(40, 30)), "WEBP", quality=80), {}),
+            ("gif", enc(Image.fromarray(noise(40, 40)).convert("P"), "GIF"), {}),
+            ("animated gif", animated.getvalue(), {}),
+            ("bmp, a sheet not hex", enc(Image.fromarray(noise(37, 19)), "BMP"), {"sheet": "NOTHEX"}),
+            ("tiff", enc(Image.fromarray(noise(21, 13)), "TIFF"), {}),
+            ("sheet in capitals", enc(Image.fromarray(noise(5, 5)), "PNG"), {"sheet": "%032X" % 0xABCDEF}),
+            ("sheet of 33", enc(Image.fromarray(noise(5, 5)), "PNG"), {"sheet": "a" * 33}),
+            ("name with a path", enc(Image.fromarray(noise(5, 5)), "PNG"), {"name": "../../etc/passwd"}),
+            ("unicode name", enc(Image.fromarray(noise(5, 5)), "PNG"), {"name": u"\u0444\u043e\u0442\u043e \u5199\u771f \U0001f98a.png"}),
+            ("junk", b"not a picture at all", {}),
+            ("empty", b"", {}),
+            ("png signature alone", b"\x89PNG\r\n\x1a\n", {}),
+            ("jpeg start alone", b"\xff\xd8\xff", {}),
+            ("png cut short", whole[:len(whole) // 2], {}),
+            ("png with a broken checksum", bytes(broken_crc), {}),
+            ("more pixels than Pillow opens", bomb(), {}),
+            ("too large", b"\x89PNG\r\n\x1a\n" + b"\x00" * (TOO_LARGE - 8), {}),
         ]
 
     def import_both(self, data, query):
@@ -311,7 +306,7 @@ class ImportTest(Both):
     def test_pictures_taken_in(self):
         self.build()
         self.start()
-        for label, data, query, trns in self.import_cases():
+        for label, data, query in self.import_cases():
             with self.subTest(label):
                 engine, server, given = self.import_both(data, query)
                 self.same_json([server[0], self.plain(server[1], given)], [engine[0], self.plain(engine[1], given)], label)
@@ -322,8 +317,7 @@ class ImportTest(Both):
                     self.assertNotEqual(server[1]["picture"]["sheet"], engine[1]["picture"]["sheet"])
                 for end in (".png", "-thumb.jpg"):
                     self.same_picture(os.path.join(self.engine_folder, "images", engine[1]["picture"]["id"] + end),
-                                      os.path.join(self.server_folder, "images", server[1]["picture"]["id"] + end), label + end,
-                                      trns=trns and end == ".png")
+                                      os.path.join(self.server_folder, "images", server[1]["picture"]["id"] + end), label + end)
         # The sheets thrown away are the same, their files gone, the records the same.
         engine_records, server_records = records_of(self.engine_folder), records_of(self.server_folder)
         self.assertEqual(len(server_records), len(engine_records))
@@ -693,7 +687,7 @@ class ReferencesTest(Both):
         self.assertTrue(records_of(self.engine_folder)[ids["pruned"]].get("gone"))
         return ids
 
-    def card_both(self, engine, server, where, trns=False):
+    def card_both(self, engine, server, where):
         """Answers of a card kept: the same but for the card's id and time; the cards listed in
         the same order; its picture and thumbnail the same to the pixel."""
         self.assertEqual(server[0], engine[0], where)
@@ -708,8 +702,7 @@ class ReferencesTest(Both):
         self.assertEqual(server[1]["cards"][0]["id"], server[1]["card"]["id"], "the newest first: " + where)
         for end in (".png", "-thumb.jpg"):
             self.same_picture(os.path.join(self.engine_folder, "references", engine[1]["card"]["id"] + end),
-                              os.path.join(self.server_folder, "references", server[1]["card"]["id"] + end), where + end,
-                              trns=trns and end == ".png")
+                              os.path.join(self.server_folder, "references", server[1]["card"]["id"] + end), where + end)
 
     def same_index(self):
         """references/index.json alike but for ids and times, and the engine reads the
@@ -732,39 +725,39 @@ class ReferencesTest(Both):
         palette = Image.fromarray(noise(25, 25)).convert("P")
         palette.info["transparency"] = 3
         cases = [
-            # (label, bytes, name, trns): trns, the known tRNS difference applies to the card's PNG too.
-            ("jpeg wider than the most", enc(Image.fromarray(noise(3000, 900)), "JPEG", quality=92), "C:\\photos\\holiday.jpeg", False),
-            ("png rgba, path and long name", enc(Image.fromarray(noise(30, 40, 4), "RGBA"), "PNG"), "dir/" + "n" * 120 + ".png", False),
-            ("no name", enc(Image.fromarray(noise(10, 10)), "PNG"), "", False),
-            ("posix path", enc(Image.fromarray(noise(3, 4)), "PNG"), "/home/me/pics/cat.final.webp", False),
-            ("only an ending", enc(Image.fromarray(noise(3, 4)), "PNG"), ".png", False),
-            ("folder alone", enc(Image.fromarray(noise(3, 4)), "PNG"), "some/dir/", False),
-            ("trailing dot", enc(Image.fromarray(noise(3, 4)), "PNG"), "name.", False),
-            ("unicode name", enc(Image.fromarray(noise(3, 4)), "PNG"), u"\u0444\u043e\u0442\u043e \u5199\u771f \U0001f98a.png", False),
-            ("name of 80", enc(Image.fromarray(noise(3, 4)), "PNG"), "b" * 80 + ".png", False),
-            ("name of 81", enc(Image.fromarray(noise(3, 4)), "PNG"), "c" * 81, False),
-            ("1x1", enc(Image.new("RGB", (1, 1), (3, 4, 5)), "PNG"), "dot", False),
-            ("2048 square", enc(Image.fromarray(noise(2048, 2048)), "PNG"), "edge", False),
-            ("2049 by 1", enc(Image.fromarray(noise(2049, 1)), "PNG"), "line", False),
-            ("1 by 3000", enc(Image.fromarray(noise(1, 3000, 1), "L"), "PNG"), "column", False),
-            ("la", enc(Image.fromarray(np.dstack([noise(9, 7, 1), noise(9, 7, 1)]), "LA"), "PNG"), "la", False),
-            ("palette with trns", enc(palette, "PNG"), "palette", True),
-            ("16 bit", enc(Image.fromarray(noise(12, 9, 1).astype(np.uint16) * 257), "PNG"), "deep", False),
-            ("cmyk jpeg", enc(Image.fromarray(noise(20, 14, 4), "CMYK"), "JPEG", quality=95), "cmyk", False),
-            ("webp", enc(Image.fromarray(noise(40, 30, 4), "RGBA"), "WEBP", lossless=True), "webp", False),
-            ("gif", enc(Image.fromarray(noise(20, 20)).convert("P"), "GIF"), "gif", False),
-            ("bmp", enc(Image.fromarray(noise(13, 7)), "BMP"), "bmp", False),
-            ("junk", b"xx", "a", False),
-            ("empty", b"", "a", False),
-            ("png cut short", enc(Image.fromarray(noise(64, 64)), "PNG")[:300], "cut", False),
-            ("more pixels than Pillow opens", bomb(), "bomb", False),
-            ("too large", b"\xff\xd8" + b"\x00" * (TOO_LARGE - 2), "big", False),
+            # (label, bytes, name)
+            ("jpeg wider than the most", enc(Image.fromarray(noise(3000, 900)), "JPEG", quality=92), "C:\\photos\\holiday.jpeg"),
+            ("png rgba, path and long name", enc(Image.fromarray(noise(30, 40, 4), "RGBA"), "PNG"), "dir/" + "n" * 120 + ".png"),
+            ("no name", enc(Image.fromarray(noise(10, 10)), "PNG"), ""),
+            ("posix path", enc(Image.fromarray(noise(3, 4)), "PNG"), "/home/me/pics/cat.final.webp"),
+            ("only an ending", enc(Image.fromarray(noise(3, 4)), "PNG"), ".png"),
+            ("folder alone", enc(Image.fromarray(noise(3, 4)), "PNG"), "some/dir/"),
+            ("trailing dot", enc(Image.fromarray(noise(3, 4)), "PNG"), "name."),
+            ("unicode name", enc(Image.fromarray(noise(3, 4)), "PNG"), u"\u0444\u043e\u0442\u043e \u5199\u771f \U0001f98a.png"),
+            ("name of 80", enc(Image.fromarray(noise(3, 4)), "PNG"), "b" * 80 + ".png"),
+            ("name of 81", enc(Image.fromarray(noise(3, 4)), "PNG"), "c" * 81),
+            ("1x1", enc(Image.new("RGB", (1, 1), (3, 4, 5)), "PNG"), "dot"),
+            ("2048 square", enc(Image.fromarray(noise(2048, 2048)), "PNG"), "edge"),
+            ("2049 by 1", enc(Image.fromarray(noise(2049, 1)), "PNG"), "line"),
+            ("1 by 3000", enc(Image.fromarray(noise(1, 3000, 1), "L"), "PNG"), "column"),
+            ("la", enc(Image.fromarray(np.dstack([noise(9, 7, 1), noise(9, 7, 1)]), "LA"), "PNG"), "la"),
+            ("palette with trns", enc(palette, "PNG"), "palette"),
+            ("16 bit", enc(Image.fromarray(noise(12, 9, 1).astype(np.uint16) * 257), "PNG"), "deep"),
+            ("cmyk jpeg", enc(Image.fromarray(noise(20, 14, 4), "CMYK"), "JPEG", quality=95), "cmyk"),
+            ("webp", enc(Image.fromarray(noise(40, 30, 4), "RGBA"), "WEBP", lossless=True), "webp"),
+            ("gif", enc(Image.fromarray(noise(20, 20)).convert("P"), "GIF"), "gif"),
+            ("bmp", enc(Image.fromarray(noise(13, 7)), "BMP"), "bmp"),
+            ("junk", b"xx", "a"),
+            ("empty", b"", "a"),
+            ("png cut short", enc(Image.fromarray(noise(64, 64)), "PNG")[:300], "cut"),
+            ("more pixels than Pillow opens", bomb(), "bomb"),
+            ("too large", b"\xff\xd8" + b"\x00" * (TOO_LARGE - 2), "big"),
         ]
-        for label, data, name, trns in cases:
+        for label, data, name in cases:
             with self.subTest(label):
                 engine = self.works.answer_reference_add(data, name)
                 server = self.ask("/references/add?" + urllib.parse.urlencode({"name": name}), data, "application/octet-stream")
-                self.card_both(engine, server, label, trns)
+                self.card_both(engine, server, label)
         self.same_index()
 
     def test_adding_from_the_library(self):

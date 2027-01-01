@@ -221,7 +221,9 @@ test('[GEN-090] a pinned batch stays in sight and whole while new ones come, ove
   await pinned(page).getByRole('button', { name: 'Unpin' }).click()
   await expect(pinned(page)).toHaveCount(0)
   await makeSheet(request, 'one more', 1)
-  expect((await request.get(`/nyxdiffusion/image/${first.pictures[0].id}/full`)).status()).toBe(404)
+  // The one picked above and taken off again stays (SAFE-053), the other goes.
+  const still = await Promise.all(first.pictures.map(async ({ id }) => (await request.get(`/nyxdiffusion/image/${id}/full`)).status()))
+  expect(still.sort()).toEqual([200, 404])
 })
 
 test('[GEN-091] another batch pinned takes the place of the first; one taken off the screen is unpinned, and Undo brings both back', async ({ page, request }) => {

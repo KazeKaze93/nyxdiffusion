@@ -93,7 +93,7 @@ class FontsTest(CivitaiRig):
         return os.path.join(self.server_folder, "fonts", name)
 
     def ended(self):
-        end = time.time() + 30
+        end = time.time() + 60
         while any(job["state"] in ("waiting", "running") for job in self.ask("GET", "/civitai/downloads")[1]["jobs"]):
             self.assertLess(time.time(), end, "the downloads did not end")
             time.sleep(0.02)
@@ -160,7 +160,7 @@ class FontsTest(CivitaiRig):
 
         def sample(more=""):
             try:
-                with urllib.request.urlopen(base + more, timeout=30) as answer:
+                with urllib.request.urlopen(base + more, timeout=60) as answer:
                     return answer.status, answer.read()
             except urllib.error.HTTPError as error:
                 return error.code, None
@@ -193,7 +193,7 @@ class FontsTest(CivitaiRig):
         port = self.serve({})
         def sample(query):
             try:
-                with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/fonts/sample?%s" % (port, query), timeout=20) as answer:
+                with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/fonts/sample?%s" % (port, query), timeout=60) as answer:
                     return answer.status, answer.headers["Content-Type"], answer.read()
             except urllib.error.HTTPError as error:
                 return error.code, "", b""
@@ -403,7 +403,7 @@ class FontsTest(CivitaiRig):
         import urllib.error
         import urllib.request
         try:
-            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), timeout=30) as answer:
+            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion%s" % (self.port, path), timeout=60) as answer:
                 return answer.status, answer.read()
         except urllib.error.HTTPError as error:
             return error.code, error.read()

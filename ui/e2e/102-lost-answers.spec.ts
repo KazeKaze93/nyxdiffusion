@@ -310,7 +310,8 @@ test('[LIB-014] pictures added take no place among the kept batches, and the one
   const { keep } = await (await request.get('/nyxdiffusion/library')).json()
   // Plots and comparisons are counted apart, and another file may have left some.
   const here = async () => (await sheets(request)).filter((sheet) => !sheet.taken && !sheet.trial)
-  while ((await here()).length < keep) await makeSheet(request, 'a kept batch')
+  // New ones all: what a test before picked and took off again is kept, and the oldest batch would have nothing to delete.
+  for (let made = 0; made < keep; made += 1) await makeSheet(request, 'a kept batch')
   const before = await here()
   await open(page)
   await results(page)

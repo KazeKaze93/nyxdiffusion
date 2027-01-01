@@ -7,7 +7,8 @@ import { Select, SwitchField } from '@/components/ui/controls'
 import { FilterChip } from '@/components/ui/filter'
 import { MoreOnScroll } from '@/components/ui/more'
 import { SearchField } from '@/components/ui/search'
-import { FOLDER_WORDS, shortCount, shortSize, storedFilters } from '@/lib/civitai'
+import { FOLDER_WORDS, shortCount, shortSize } from '@/lib/civitai'
+import { useAdult } from '@/lib/adult'
 import { advised, baseName, forgetAbout, forgetRefusals, heavy, held, needed, precision, readAbout, sorted, type FileGroup, type Held } from '@/lib/hub'
 import { UNFIT_WORDS, familyBy, partWords, unfit, unfitWhy } from '@/lib/runs'
 import { storedLanguage, t } from '@/lib/i18n'
@@ -122,7 +123,7 @@ export function HubStation({ asked: from }: { asked?: { value: string; at: numbe
   const [madeFrom, setMadeFrom] = useWork('hub:madeFrom', '', '') // the model it was made from
   const [license, setLicense] = useWork('hub:license', '', '')
   const filters = useHubFilters()
-  const [adult] = useState(() => storedFilters()?.adult !== false)
+  const adult = useAdult()
   const [items, setItems] = useWork<HubItem[]>('hub:items', '', [])
   const [next, setNext] = useWork<string | null>('hub:next', '', null)
   const [searching, setSearching] = useState(false)
@@ -461,6 +462,12 @@ function HubPage({ id, reads, askToken }: { id: string; reads: number; askToken:
         </p>
       ) : (
         DOES[model.pipeline] && <p className="text-sm">{DOES[model.pipeline]}</p>
+      )}
+      {model.elsewhere && (
+        <a href={model.elsewhere} title={model.elsewhere} target="_blank" rel="noreferrer" className={cn(QUIET_LINK, 'flex max-w-full items-center gap-1 self-start')}>
+          <span className="truncate">{t('A picture of it on {0}', new URL(model.elsewhere).hostname)}</span>
+          <ExternalLink className="size-3 shrink-0" aria-hidden />
+        </a>
       )}
       {stranger?.family && stranger.how && <p role="note" className="text-xs leading-snug text-warning">{unfitWhy(stranger.family, stranger.how)}</p>}
       {model.gated && (

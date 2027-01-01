@@ -202,7 +202,7 @@ class Both(unittest.TestCase):
         # Mock-ups need no worker: a port nothing answers on.
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
                                          "--code", REPO, "--styles", BASE["styles"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):

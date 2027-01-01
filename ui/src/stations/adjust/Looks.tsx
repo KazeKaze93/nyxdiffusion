@@ -1,14 +1,15 @@
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, Trash2 } from 'lucide-react'
 import { Dialog, Popover } from 'radix-ui'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api } from '@/api'
 import { DISABLED } from '@/components/Shell'
 import { Button } from '@/components/ui/button'
 import { FolderField } from '@/components/ui/folder'
+import { stoppedHalfWay, wholeFolder } from '@/lib/folderParts'
 import { openWatching } from '@/lib/watching'
 import { cn } from '@/lib/utils'
-import { namedFew, useStore } from '@/store'
+import { fail, namedFew, useStore } from '@/store'
 import type { Look } from '@/types'
 
 import { LINK } from './controls'
@@ -21,6 +22,7 @@ import { t } from '@/lib/i18n'
 
 const MENU_ITEM =
   'flex h-7 w-full items-center gap-2 rounded px-2.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:text-disabled-foreground'
+const ICON = 'flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent'
 const FIELD = 'h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring'
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -87,9 +89,10 @@ function SaveDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     if (taken && !asking) return setAsking(true)
     setBusy(true)
     try {
-      const { looks: kept } = await api.lookSave(clean, wire(stack))
+      const answer = await api.lookSave(clean, wire(stack))
+      const kept = answer.looks
       const state = useAdjust.getState()
-      state.setLooks(kept)
+      state.setLooks(answer)
       state.setLook({ name: kept.find((entry) => entry.name.toLowerCase() === clean.toLowerCase())?.name ?? clean, stack: state.stack })
       useStore.setState({ error: '', notice: t('Saved the preset “{0}”.', clean), noticeUndo: null })
       onClose()
@@ -151,9 +154,9 @@ function RenameDialog({ name, onClose }: { name: string | null; onClose: () => v
   const rename = async () => {
     if (!name || !to.trim() || to.trim() === name) return onClose()
     try {
-      const { looks } = await api.lookRename(name, to.trim())
+      const answer = await api.lookRename(name, to.trim())
       const state = useAdjust.getState()
-      state.setLooks(looks)
+      state.setLooks(answer)
       if (state.look?.name === name) state.setLook({ ...state.look, name: to.trim() })
       onClose()
     } catch (error) {
@@ -245,6 +248,14 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
   const [folder, setFolder] = useState('')
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState('')
+  const [taken, setTaken] = useState<[number, number] | null>(null)
+  const there = useRef(false)
+  useEffect(() => {
+    there.current = !!look
+    return () => {
+      there.current = false
+    }
+  }, [look])
   useEffect(() => {
     if (!look) return
     setRefused('')
@@ -259,32 +270,51 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
     if (!look || !path || busy) return
     setBusy(true)
     setRefused('')
+    // Closed meanwhile: it is said on the page.
+    const refuse = (why: string) => (there.current ? setRefused(why) : fail(why))
     try {
-      const { job, pictures: count, skipped } = await api.adjustFolder(path, { name: look.name, stack: look.stack })
+      const taken = await wholeFolder(`look ${look.name}`, path, (from) => api.adjustFolder(path, { name: look.name, stack: look.stack }, from), (part, done, all) => {
+        setTaken([done, all])
+        // The new sheet is on Pick at once, before its first picture is graded.
+        void api
+          .library()
+          .then(({ sheets, tray }) => useStore.setState({ sheets, tray }))
+          .catch((error) => useStore.setState({ error: said(error) }))
+        if (!part.job) return
+        useStore.getState().track(part.job)
+        const left = part.skipped.length ? t(' · {0} skipped: {1}.', part.skipped.length, namedFew(part.skipped)) : ''
+        watchEvery(
+          part.job.id,
+          (count) => t('The preset {0} is on {1} of the folder: a new batch in Results. A picture picked from it goes into the tray with the preset.{2}', look.name, countOf(count), left),
+          t(' The batch stays in Results.'),
+        )
+      }, () => there.current)
       try {
         window.localStorage.setItem(LAST_FOLDER, path)
       } catch {
         // no storage: the folder is chosen again next time
       }
-      useStore.getState().track(job)
-      // The new sheet is on Pick at once, before its first picture is graded.
-      void api
-        .library()
-        .then(({ sheets, tray }) => useStore.setState({ sheets, tray }))
-        .catch((error) => useStore.setState({ error: said(error) }))
-      const left = skipped.length ? t(' · {0} skipped: {1}.', skipped.length, namedFew(skipped)) : ''
-      useStore.setState({ error: '', notice: t('{0} went into Results as one batch; the preset goes on each.{1}', countOf(count), left), noticeUndo: null })
-      watchEvery(
-        job.id,
-        (done) => t('The preset {0} is on {1} of the folder: a new batch in Results. A picture picked from it goes into the tray with the preset.{2}', look.name, countOf(done), left),
-        t(' The batch stays in Results.'),
-      )
+      if (taken.error) {
+        refuse(stoppedHalfWay(taken.pictures, taken.left, said(taken.error)))
+        return
+      }
+      if (!taken.pictures) {
+        refuse(`${t('None of that folder\'s pictures could be read.')} ${namedFew(taken.skipped)}.`)
+        return
+      }
+      const left = taken.skipped.length ? t(' · {0} skipped: {1}.', taken.skipped.length, namedFew(taken.skipped)) : ''
+      useStore.setState({
+        error: '',
+        notice: taken.left ? stoppedHalfWay(taken.pictures, taken.left) : taken.batches > 1 ? t('{0} went into Results in {1} batches; the preset goes on each.{2}', countOf(taken.pictures), taken.batches, left) : t('{0} went into Results as one batch; the preset goes on each.{1}', countOf(taken.pictures), left),
+        noticeUndo: null,
+      })
       onClose()
     } catch (error) {
       const skipped: string[] = (error as { skipped?: string[] }).skipped ?? []
-      setRefused(skipped.length ? `${said(error)} ${namedFew(skipped)}.` : said(error))
+      refuse(skipped.length ? `${said(error)} ${namedFew(skipped)}.` : said(error))
     } finally {
       setBusy(false)
+      setTaken(null)
     }
   }
   return (
@@ -298,9 +328,8 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
         >
           <Dialog.Title className="text-md font-bold">{t('Put “')}{look?.name}{t('” on a folder')}</Dialog.Title>
           <p className="text-xs leading-snug text-muted-foreground">
-            {t('All pictures in a folder on the engine\'s computer are added to Results as one new batch. Each gets a version with this preset. Original files are only read.')}</p>
+            {t('All pictures in a folder on the engine\'s computer are added to Results, 64 to a batch. Each gets a version with this preset. Original files are only read.')}</p>
           <FolderField label={t('Folder')} value={folder} onChange={setFolder} />
-          <p className="text-2xs leading-snug text-muted-foreground">{t('Up to 64 pictures, in name order.')}</p>
           {refused && <p className="text-xs text-destructive">{refused}</p>}
           <div className="flex items-center justify-end gap-2">
             <button
@@ -317,7 +346,7 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
             <Button variant="ghost" size="sm" onClick={onClose}>
               {t('Cancel')}</Button>
             <Button size="sm" className={DISABLED} disabled={!folder.trim() || busy} onClick={() => void go()}>
-              {t('Put it on the folder')}</Button>
+              {taken ? t('Taking {0} of {1}', ...taken) : busy ? t('Reading…') : t('Put it on the folder')}</Button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
@@ -328,6 +357,8 @@ function FolderDialog({ look, onClose }: { look: Look | null; onClose: () => voi
 /** The Look row at the top of the panel. */
 export function LookRow() {
   const looks = useAdjust((state) => state.looks)
+  const unusable = useAdjust((state) => state.unusable)
+  const damaged = useAdjust((state) => state.damagedLooks)
   const look = useAdjust((state) => state.look)
   const stack = useAdjust((state) => state.stack)
   const [open, setOpen] = useState(false)
@@ -339,7 +370,7 @@ export function LookRow() {
   useEffect(() => {
     api
       .looks()
-      .then(({ looks: found }) => useAdjust.getState().setLooks(found))
+      .then((answer) => useAdjust.getState().setLooks(answer))
       .catch((error) => useStore.setState({ error: said(error) }))
   }, [])
 
@@ -349,15 +380,15 @@ export function LookRow() {
 
   const remove = async (name: string) => {
     try {
-      const { looks: left, deleted } = await api.lookDelete(name)
+      const answer = await api.lookDelete(name)
+      const { deleted } = answer
       const state = useAdjust.getState()
-      state.setLooks(left)
+      state.setLooks(answer)
       if (state.look?.name === name) state.setLook(null)
       const notice = t('The preset {0} is deleted.', name)
       const run = async () => {
         try {
-          const { looks: back } = await api.lookRestore(deleted)
-          useAdjust.getState().setLooks(back)
+          useAdjust.getState().setLooks(await api.lookRestore(deleted))
           useStore.setState({ notice: '', noticeUndo: null })
         } catch (error) {
           useStore.setState({ error: said(error) })
@@ -406,6 +437,27 @@ export function LookRow() {
                 <span className="truncate">{entry.name}</span>
               </button>
             ))}
+            {damaged && (
+              <p className="mt-1 break-words border-t px-2.5 py-1.5 text-xs leading-snug text-destructive">
+                {t('The file with your presets is damaged. It is kept as {0} in the program’s data folder.', damaged)}
+              </p>
+            )}
+            {unusable.length > 0 && (
+              <div role="group" aria-label={t('Cannot be used now')} className="mt-1 flex flex-col border-t pt-1">
+                <p className="px-2.5 py-1 text-xs text-muted-foreground">{t('Cannot be used now')}</p>
+                {unusable.map((entry, at) => (
+                  <div key={at} className="flex items-start gap-2 py-1 pl-2.5 pr-1">
+                    <div className="min-w-0 flex-1 text-xs leading-snug">
+                      <p className="truncate" title={entry.name}>{entry.name}</p>
+                      <p className="break-words text-muted-foreground">{entry.problem}</p>
+                    </div>
+                    <button type="button" aria-label={t('Delete “{0}”', entry.name)} title={t('Delete “{0}”', entry.name)} className={ICON} onClick={act(() => void remove(entry.name))}>
+                      <Trash2 className="size-3.5" aria-hidden />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             {inUse && (
               <>
                 <div className="my-1 h-px bg-border" />

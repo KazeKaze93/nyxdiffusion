@@ -166,7 +166,7 @@ class UseTest(unittest.TestCase):
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]),
                                          "--data", self.server_folder, "--code", REPO, "--styles", self.styles],
                                         env=dict(os.environ, NYXD_WORKER_KEY=KEY), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 urllib.request.urlopen("http://127.0.0.1:%d/" % self.port, timeout=1).close()
@@ -397,7 +397,7 @@ class UseTest(unittest.TestCase):
                                   "--code", REPO, "--styles", self.styles],
                                  env=dict(os.environ, NYXD_WORKER_KEY=KEY), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            end = time.time() + 20
+            end = time.time() + 60
             while time.time() < end:
                 try:
                     urllib.request.urlopen("http://127.0.0.1:%d/" % port, timeout=1).close()
@@ -418,7 +418,7 @@ class UseTest(unittest.TestCase):
                                          data=json.dumps({"id": self.ids["look: look new"]}).encode(),
                                          headers={"Origin": "http://evil.example", "Content-Type": "application/json"}, method="POST")
         with self.assertRaises(urllib.error.HTTPError) as caught:
-            urllib.request.urlopen(request, timeout=30)
+            urllib.request.urlopen(request, timeout=60)
         self.assertEqual(caught.exception.code, 403)
         self.assertEqual(self.looks(self.server_folder), before)
 

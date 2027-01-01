@@ -56,10 +56,12 @@ import { followSounds } from './lib/soundEvents'
 import { choosePictures, windowOpen } from './lib/openPictures'
 import { sayLibraryMoved } from './lib/libraryPlace'
 import { lookRestored } from './lib/restored'
+import { followRoom } from './components/RoomMessage'
 import { followSaves } from './lib/saving'
 import { sayLostKeys } from './lib/lostKeys'
 import { sayWhatIsNew } from './lib/releaseNotes'
 import { followUpdate } from './lib/update'
+import { learnAdultAtFirst } from './lib/adult'
 import { followTour } from './lib/tour'
 import { ExportHost } from './components/ExportDialog'
 import { useStore } from './store'
@@ -97,6 +99,7 @@ export default function App() {
     readWatching()
     sayLibraryMoved()
     sayLostKeys()
+    void learnAdultAtFirst().catch(() => undefined)
     const [saves, tour, news, update] = [followSaves(), followTour(), sayWhatIsNew(), followUpdate()]
     return () => {
       saves()
@@ -107,7 +110,9 @@ export default function App() {
   }, [])
   // Once the engine is there: it is the one that puts a damaged library right.
   useEffect(() => {
-    if (ready) lookRestored()
+    if (!ready) return
+    lookRestored()
+    return followRoom()
   }, [ready])
   useEffect(() => keepOwnMenus('__TAURI__' in window), [])
 

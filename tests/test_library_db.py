@@ -18,6 +18,7 @@ from PIL import Image  # noqa: E402
 
 from nyxdiffusion import library as library_module  # noqa: E402
 from nyxdiffusion.library import KEEP_BACKUPS, KEEP_SHEETS, Library  # noqa: E402
+from keeping import keeps_the_newest  # noqa: E402
 
 
 def picture(colour=(90, 90, 90)):
@@ -27,6 +28,7 @@ def picture(colour=(90, 90, 90)):
 class Base(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-db-")
+        keeps_the_newest(self.folder)
         self.opened = []
 
     def tearDown(self):
@@ -348,7 +350,7 @@ class LockTest(Base):
         self.assertFalse(os.path.exists(one.index_file + ".lock"))
         started = time.time()
         self.open().add(picture(), {"prompt": "a"}, "s1")
-        self.assertLess(time.time() - started, 2.0)
+        self.assertLess(time.time() - started, 9, "a lock left held is waited for ten seconds")
 
     def test_closing_twice_is_harmless(self):
         one = self.open()

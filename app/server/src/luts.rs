@@ -293,11 +293,12 @@ impl Luts {
         self.data.join("luts")
     }
 
-    fn read(&self) -> Vec<Map<String, Value>> {
+    fn read(&self) -> Result<Vec<Map<String, Value>>, Refused> {
         let folder = self.folder();
-        let Some(Value::Object(saved)) = py::read_kept(&folder.join(INDEX)) else { return Vec::new() };
+        let kept = py::read_kept(&folder.join(INDEX)).map_err(|_| Refused("The LUTs could not be saved.".into()))?;
+        let Some(Value::Object(saved)) = kept else { return Ok(Vec::new()) };
         let listed = saved.get("luts").and_then(Value::as_array).cloned().unwrap_or_default();
-        listed.into_iter().filter(|entry| usable(&folder, entry)).filter_map(|entry| entry.as_object().cloned()).collect()
+        Ok(listed.into_iter().filter(|entry| usable(&folder, entry)).filter_map(|entry| entry.as_object().cloned()).collect())
     }
 
     fn write(&self, entries: &[Map<String, Value>]) -> std::io::Result<()> {
@@ -324,7 +325,7 @@ impl Luts {
     }
 
     fn all(&self, state: &mut State) -> Vec<Map<String, Value>> {
-        let mut entries = self.read();
+        let mut entries = self.read().unwrap_or_default();
         let mut ids: HashSet<String> = entries.iter().filter_map(|entry| entry["id"].as_str().map(str::to_string)).collect();
         for entry in self.added(state) {
             if ids.insert(entry["id"].as_str().unwrap_or_default().to_string()) {
@@ -355,7 +356,7 @@ impl Luts {
     pub fn add(&self, data: &[u8], file_name: &str) -> Result<(Value, bool), Refused> {
         let cube = read_cube_said(data, file_name).map_err(Refused)?;
         let _state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let entries = self.read();
+        let entries = self.read()?;
         if let Some(same) = entries.iter().find(|entry| entry["id"] == cube.id.as_str()) {
             return Ok((shown(same), true));
         }
@@ -430,7 +431,7 @@ impl Luts {
     /// `Luts.delete`.
     pub fn delete(&self, id: &str) -> Result<Value, Refused> {
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let entries = self.read();
+        let entries = self.read()?;
         // The first entry of that id only, as the engine's `other is not entry` does with an
         // index edited by hand that names one id twice.
         let Some(at) = entries.iter().position(|entry| is_id(id) && entry["id"] == id) else {
@@ -463,7 +464,7 @@ impl Luts {
         let Some(entry) = state.deleted.get(id).filter(|_| is_id(id) && gone.is_file()).cloned() else {
             return Err(Refused("There is no such LUT.".into()));
         };
-        let mut entries = self.read();
+        let mut entries = self.read()?;
         std::fs::rename(&gone, folder.join(format!("{id}.npy"))).map_err(|_| Refused("There is no such LUT.".into()))?;
         if !entries.iter().any(|other| other["id"] == id) {
             entries.push(entry.clone());
@@ -486,12 +487,8 @@ impl Luts {
         if self.find(&id).is_none() {
             return (404, json!({"error": "There is no such LUT."}));
         }
-        for look in looks.list() {
-            let steps = look.get("stack").and_then(|stack| stack.get("steps")).and_then(Value::as_array).cloned().unwrap_or_default();
-            if steps.iter().any(|step| step.get("op") == Some(&json!("lut")) && step.get("lut") == Some(&json!(id))) {
-                let name = look.get("name").and_then(Value::as_str).unwrap_or_default();
-                return (400, json!({"error": format!("The preset “{name}” uses this LUT: change or delete the preset first.")}));
-            }
+        if let Some(name) = looks.using(&id) {
+            return (400, json!({"error": format!("The preset “{name}” uses this LUT: change or delete the preset first.")}));
         }
         match self.delete(&id) {
             Ok(entry) => (200, json!({"deleted": entry, "luts": self.list()})),

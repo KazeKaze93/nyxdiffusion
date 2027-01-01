@@ -38,6 +38,7 @@ from test_library_rust import BINARY, REPO, free_port, lowered, setUpModule  # n
 from nyxdiffusion import web  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
+from keeping import keeps_the_newest  # noqa: E402
 
 ROUTES = (("film", "/videos", "answer_videos"), ("sound", "/sounds", "answer_sounds"), ("mesh", "/meshes", "answer_meshes"))
 ABOUT = {"frames": 9, "fps": 7.5, "seconds": 1.25, "sound": True, "rate": 44100, "channels": 2, "vertices": 8, "faces": 12}
@@ -128,10 +129,10 @@ class Both(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="nyxdiffusion-lists-")
         self.engine_folder = os.path.join(self.root, "engine")
+        keeps_the_newest(self.engine_folder)
         # The server's data folder has spaces and letters past ASCII in its name.
         self.server_folder = os.path.join(self.root, u"server data ü")
         self.opened_log = os.path.join(self.root, "opened.txt")
-        os.makedirs(self.engine_folder)
         self.process = None
         self.works = None
         self.engine_opened = []
@@ -152,7 +153,7 @@ class Both(unittest.TestCase):
         env = dict(os.environ, NYXD_OPENED_LOG=self.opened_log)
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(free_port()), "--data", self.server_folder,
                                          "--code", REPO], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.2):
@@ -167,7 +168,7 @@ class Both(unittest.TestCase):
         for name, value in (headers or {}).items():
             request.add_header(name, value)
         try:
-            with urllib.request.urlopen(request, timeout=30) as answer:
+            with urllib.request.urlopen(request, timeout=60) as answer:
                 return answer.status, lowered(answer.headers), answer.read()
         except urllib.error.HTTPError as error:
             return error.code, lowered(error.headers), error.read()

@@ -24,6 +24,8 @@ pub mod civitai;
 pub mod comics;
 pub mod downloads;
 pub mod checkpoint_names;
+#[cfg(all(test, windows))]
+mod held_files;
 pub mod hashes;
 pub mod danbooru;
 pub mod fontjoin;
@@ -94,8 +96,10 @@ pub mod ziggurat;
 pub mod cv;
 pub mod grade;
 pub mod lut_tables;
+pub mod clear;
 pub mod pictures;
 pub mod png_read;
+pub mod profiles;
 pub mod py;
 pub mod recipe_files;
 pub mod recipe_handout;
@@ -310,6 +314,8 @@ impl Shared {
 /// Every route of the server, with the worker behind the ones it does not have.
 pub fn router(config: Config, worker: Worker) -> Router {
     let client = Client::builder(TokioExecutor::new()).build_http();
+    page_settings::mark_begun(&config.data);
+    storage::settle(&config.data);
     let library = Arc::new(library::Library::new(config.data.clone()));
     let setups = Arc::new(setups::Setups::new(config.data.clone()));
     let page_settings = Arc::new(page_settings::PageSettings::new(config.data.clone()));
@@ -393,6 +399,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/saved/find"), get(saved_maybe).post(saved_find).layer(axum::extract::DefaultBodyLimit::disable()))
         .route(&format!("{PREFIX}/saved/keep"), axum::routing::post(saved_keep))
         .route(&format!("{PREFIX}/picture/versions"), get(library_versions))
+        .route(&format!("{PREFIX}/picture/metadata"), axum::routing::post(picture_metadata))
         .route(&format!("{PREFIX}/picture/qr"), get(picture_qr))
         .route(&format!("{PREFIX}/library/search"), axum::routing::post(library_search))
         .route(&format!("{PREFIX}/library/delete"), axum::routing::post(library_delete))
@@ -408,6 +415,8 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/stats"), get(library_stats))
         .route(&format!("{PREFIX}/storage"), get(storage_list))
         .route(&format!("{PREFIX}/storage/keep"), axum::routing::post(storage_keep))
+        .route(&format!("{PREFIX}/storage/room"), axum::routing::get(storage_room))
+        .route(&format!("{PREFIX}/storage/room/seen"), axum::routing::post(storage_room_seen))
         .route(&format!("{PREFIX}/library/pin"), axum::routing::post(library_pin))
         .route(&format!("{PREFIX}/storage/delete"), axum::routing::post(storage_delete))
         .route(&format!("{PREFIX}/storage/clear"), axum::routing::post(storage_clear))
@@ -634,6 +643,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/video/loop"), axum::routing::post(video_loop))
         .route(&format!("{PREFIX}/video/edit"), axum::routing::post(video_edit))
         .route(&format!("{PREFIX}/video/edit/preview"), axum::routing::post(video_edit_preview))
+        .route(&format!("{PREFIX}/video/edit/size"), axum::routing::post(video_edit_size))
         .route(&format!("{PREFIX}/video/edit/music"), axum::routing::post(video_edit_music))
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
@@ -1625,7 +1635,10 @@ fn bring_edit(library: &library::Library, packs: &cards::Places, draft: &str, fr
     let mut params = making::carried(record.get("params").and_then(Value::as_object).unwrap_or(&serde_json::Map::new()));
     params.insert("fixed".into(), json!("edit"));
     let sheet = importing::text_or_empty(record.get("sheet"));
-    let keep = library::Keep { sheet: &sheet, infotext: "", kind: "final", parent: draft, made_from: from, took: None };
+    // The words of the version it was made from, as they are: an editor leaves none in its file.
+    let words = rereading::head_of(&library::picture_file(library.folder(), if library.record(from)?.is_some() { from } else { draft }, false));
+    let words = words.and_then(|(texts, _)| texts.parameters).unwrap_or_default();
+    let keep = library::Keep { sheet: &sheet, infotext: &words, kind: "final", parent: draft, made_from: from, took: None };
     let made = library::Made { rgb: opened.rgb, alpha: opened.alpha };
     let added = library.add(&made, params, &keep, &|source, name| library.cards.get(packs, source, name))?;
     Ok(Some(importing::text_or_empty(added.get("id"))))
@@ -1981,7 +1994,7 @@ async fn edits_take(State(shared): State<Shared>, Query(pairs): Query<Vec<(Strin
         if body.is_empty() || body.len() > importing::MAX_IMPORT {
             return Ok((400, json!({"error": "That file is empty or too large."})));
         }
-        let Some(opened) = pictures::open(&body) else { return Ok((400, json!({"error": "That file is not a picture."}))) };
+        let Some(opened) = pictures::brought(&body) else { return Ok((400, json!({"error": "That file is not a picture."}))) };
         let draft_id = importing::text_or_empty(draft.get("id"));
         let Some(new_id) = bring_edit(library, &packs, &draft_id, &importing::text_or_empty(record.get("id")), opened)? else {
             return Ok((404, json!({"error": "That picture is not in the library."})));
@@ -2374,8 +2387,9 @@ async fn fonts_download(State(shared): State<Shared>, body: axum::body::Bytes) -
 async fn outside_picture(Query(pairs): Query<Vec<(String, String)>>) -> Response {
     use catalog_pictures::Picture;
     match catalog_pictures::answer(card_answers::query_of(pairs).get("url").map_or("", String::as_str)).await {
-        // Asked again each time: another proxy may be chosen meanwhile.
-        Ok(Picture::There(url)) => (StatusCode::FOUND, [(header::LOCATION, url), (header::CACHE_CONTROL, "no-store".into())]).into_response(),
+        // Asked again each time: another proxy may be chosen meanwhile. The site is not told of this
+        // page, by a clip neither: a <video> has no say in it of its own.
+        Ok(Picture::There(url)) => (StatusCode::FOUND, [(header::LOCATION, url), (header::CACHE_CONTROL, "no-store".into()), (header::REFERRER_POLICY, "no-referrer".into())]).into_response(),
         Ok(Picture::Here(bytes, kind)) => ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "private, max-age=86400"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response(),
         Err((status, answer)) => answered(status, answer),
     }
@@ -2458,6 +2472,19 @@ async fn storage_list(State(shared): State<Shared>) -> Response {
         Ok(answer) => answered(200, answer),
         Err(response) => response,
     }
+}
+
+async fn storage_room(State(shared): State<Shared>) -> Response {
+    let data = shared.config.data.clone();
+    match ask_library(&shared, move |library, _| storage::answer_room(library, &data)).await {
+        Ok(answer) => answered(200, answer),
+        Err(response) => response,
+    }
+}
+
+async fn storage_room_seen(State(shared): State<Shared>) -> Response {
+    let (status, answer) = on_files(move || storage::answer_room_seen(&shared.config.data)).await;
+    answered(status, answer)
 }
 
 async fn storage_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
@@ -2739,7 +2766,7 @@ async fn models_preview(
         if body.len() > references::MAX_BYTES {
             return (400, json!({"error": "That file is too large."}));
         }
-        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let Some(opened) = pictures::brought(&body) else { return (400, json!({"error": "That file is not a picture."})) };
         shared.model_index.set_picture(&kind, &models::folders_of(&facts, &kind), &file, &opened.rgb)
     })
     .await;
@@ -3259,6 +3286,12 @@ async fn addon_cover(State(shared): State<Shared>, axum::extract::Path(id): axum
 /// blobs, styles and scripts inline; nothing from anywhere else, no requests of its own, no forms.
 const PAGE_POLICY: &str = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline' data: blob:; \
      connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
+/// The connections a station's page may open, whatever in it opens them (Connection Allowlists, in
+/// Chromium and WebView2 from 152): to this server alone. The policy above does not speak of every
+/// kind of connection. The frames and workers a page makes itself inherit it, and a file of its own
+/// is served with it. An older browser does not know it, and the station's menu says so
+/// (AddonStationView.tsx).
+const PAGE_CONNECTIONS: (&str, &str) = ("connection-allowlist", "(response-origin)");
 
 async fn addon_page(
     State(shared): State<Shared>,
@@ -3288,6 +3321,7 @@ async fn addon_page(
             (header::CONTENT_TYPE, kind),
             (header::CACHE_CONTROL, "no-store"),
             (header::CONTENT_SECURITY_POLICY, PAGE_POLICY),
+            (header::HeaderName::from_static(PAGE_CONNECTIONS.0), PAGE_CONNECTIONS.1),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             // The frame is sandboxed, so its origin is "null": its scripts of type module and its
             // fonts are fetched with CORS, and only it is answered.
@@ -3387,7 +3421,7 @@ async fn reference_add(State(shared): State<Shared>, Query(pairs): Query<Vec<(St
         if body.len() > references::MAX_BYTES {
             return (400, json!({"error": "That file is too large."}));
         }
-        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let Some(opened) = pictures::brought(&body) else { return (400, json!({"error": "That file is not a picture."})) };
         let named = py::splitext(request::basename(&name)).0.to_string();
         match references::add(&data, &opened.flat(), &named, None) {
             Ok(card) => (200, json!({"card": card, "cards": references::listed(&data)})),
@@ -3709,7 +3743,7 @@ async fn videos_import_stop(State(shared): State<Shared>, body: axum::body::Byte
 /// POST /videos/import?name=&take=&seconds=: a video from outside (the file as the body, of any
 /// size) kept as a film of the library on a sheet of its own, `seconds` of its beginning when
 /// asked. `take` is the page's token for it. {"film"}, with "short": the seconds that could be read
-/// of a damaged one.
+/// of a damaged one, and "smaller": whether it had to be made smaller to be written.
 async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>, headers: axum::http::HeaderMap, body: Body) -> Response {
     let images = shared.config.data.join("images");
     let said = |why: String| answered(400, json!({"error": why}));
@@ -3739,7 +3773,7 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
         done
     })
     .await;
-    let (cover, about, short) = match taken {
+    let (cover, about, film_import::Said { short, smaller }) = match taken {
         Ok(done) => done,
         Err(why) => return said(why),
     };
@@ -3755,7 +3789,7 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
         let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: "", took: None };
         let beside = library::Beside { key: "video", about, file: out.clone() };
         let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name))?;
-        Ok(json!({"film": kept, "short": short}))
+        Ok(json!({"film": kept, "short": short, "smaller": smaller}))
     })
     .await;
     match answer {
@@ -3953,7 +3987,7 @@ fn copy_of(library: &library::Library, copies: &Copies, luts: &luts::Luts, sourc
     }
     let Some(record) = library.record(source)? else { return Ok(None) };
     let Some(opened) = library.opened(source)? else { return Ok(None) };
-    let (mut image, mut alpha) = (opened.rgb, opened.alpha);
+    let (mut image, mut alpha) = (clear::filled(&opened.rgb, opened.alpha.as_deref()).into_owned(), opened.alpha);
     let full = (image.width as usize, image.height as usize);
     if !cleaning.is_empty() {
         image = grade::cleaned(&image, &json!({"v": 1, "steps": cleaning, "parts": []}), luts);
@@ -3963,13 +3997,22 @@ fn copy_of(library: &library::Library, copies: &Copies, luts: &luts::Luts, sourc
         alpha = alpha.and_then(|alpha| export::resized(&image, Some(&alpha), small.width, small.height).1);
         image = small;
     }
-    let copied = Arc::new(Copied { rgb: image, alpha, full, seed: record.get("params").and_then(|params| params.get("seed")).cloned() });
+    let copied = Arc::new(Copied { rgb: image, alpha, full, seed: Some(json!(grain_seed(&record))) });
     let mut held = copies.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     held.push((key, copied.clone()));
     while held.len() > COPIES {
         held.remove(0);
     }
     Ok(Some(copied))
+}
+
+/// `adjust.grain_seed`: the seed of the grain Adjust lays on this version: the picture's own, and on a
+/// version made from it one that goes by that version too. With the same seed each time, Adjust, another
+/// tool and Adjust again would lay the same grain on itself, and it would grow as it is.
+fn grain_seed(version: &serde_json::Map<String, Value>) -> u64 {
+    let seed = version.get("params").and_then(|params| params.get("seed")).and_then(Value::as_u64).unwrap_or(0);
+    let made = version.get("kind").and_then(Value::as_str) == Some("final");
+    seed ^ if made { u64::from(crc32fast::hash(importing::text_or_empty(version.get("id")).as_bytes())) } else { 0 }
 }
 
 /// `adjust_source`: what a version is adjusted from: the version it was graded from, with that
@@ -4034,9 +4077,10 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     let Ok(data) = std::fs::read(library::picture_file(library.folder(), source, false)) else { return Ok(Ok(None)) };
     let Some(opened) = pictures::open(&data) else { return Ok(Ok(None)) };
     let text = opened.texts.get("parameters").unwrap_or("").to_string();
-    let seed = version.get("params").and_then(|params| params.get("seed"));
+    let seed = json!(grain_seed(&version));
+    let source_picture = clear::filled(&opened.rgb, opened.alpha.as_deref());
     let depth = if grade::needs_depth(stack) { depth_map(library.folder(), source) } else { None };
-    let made = match grade::render(&grade::cleaned(&opened.rgb, stack, luts), stack, seed, None, luts, depth, Some(run)) {
+    let made = match grade::render(&grade::cleaned(&source_picture, stack, luts), stack, Some(&seed), None, luts, depth, Some(run)) {
         Ok(made) => made,
         Err(grade::Refused(why)) if !grade::added_on(stack).is_empty() => return Ok(Err(why)),
         Err(_) => return Ok(Ok(None)),
@@ -4055,7 +4099,8 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: source, took: None };
     // A picture cut out stays cut out: grading changes its colours, not its outline.
     let alpha = opened.alpha.filter(|_| (made.width, made.height) == (opened.rgb.width, opened.rgb.height));
-    library.add(&library::Made { rgb: made, alpha }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
+    let rgb = clear::put_back(made, &opened.rgb, alpha.as_deref());
+    library.add(&library::Made { rgb, alpha }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
 }
 
 /// An id that can only name a file in the library's folder.
@@ -4339,6 +4384,10 @@ async fn export_items(shared: &Shared, ids: Vec<String>, all: bool) -> Result<Ve
         let mut items = Vec::new();
         // All at once: the library's file is not looked at anew for each.
         let there: std::collections::HashMap<_, _> = library.records(&ids)?.into_iter().collect();
+        // The name of the file is told by the picture as it was opened: its versions ask that one.
+        let opened = |record: &serde_json::Map<String, Value>| importing::text_or_empty(record.get("params").and_then(|params| params.get("imported")));
+        let first: Vec<String> = there.values().filter(|record| opened(record).is_empty()).map(|record| importing::text_or_empty(record.get("parent"))).filter(|id| !id.is_empty()).collect();
+        let first: std::collections::HashMap<_, _> = library.records(&first)?.into_iter().collect();
         for id in &ids {
             let record = match there.get(id).cloned() {
                 Some(record) => record,
@@ -4351,11 +4400,17 @@ async fn export_items(shared: &Shared, ids: Vec<String>, all: bool) -> Result<Ve
                 Value::Number(number) => number.to_string(),
                 _ => String::new(),
             });
-            let seed = seed.filter(|seed| !seed.is_empty()).unwrap_or_else(|| id.clone());
+            let mut name = opened(&record);
+            if name.is_empty() {
+                name = first.get(&importing::text_or_empty(record.get("parent"))).map(opened).unwrap_or_default();
+            }
+            let name = export::file_stem(&name).to_string();
+            // No seed is known of a picture opened from a file: its name says more than its id.
+            let seed = seed.filter(|seed| !seed.is_empty() && seed != "-1").unwrap_or_else(|| if name.is_empty() { id.clone() } else { name.clone() });
             items.push(export::Item { id: id.clone(), file: library::picture_file(library.folder(), id, false), seed, date: export::day_of(record.get("created")),
                 model: params.and_then(|params| params.get("model")).and_then(Value::as_str).map(library::model_file).map(|name| {
                     name.rsplit_once('.').map_or(name.clone(), |(stem, _)| stem.to_string())
-                }).unwrap_or_default() });
+                }).unwrap_or_default(), name });
         }
         Ok(Some(items))
     })
@@ -4524,8 +4579,10 @@ async fn export_file(State(shared): State<Shared>, axum::extract::Path(id): axum
     };
     let mut answer = send_file(file, kind, "no-store", request).await;
     if answer.status().is_success() {
+        // The name as it is goes percent-encoded (RFC 6266); the plain one is for what cannot read that.
         let name: String = run.file_name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
-        if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        let whole: String = run.file_name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"; filename*=UTF-8''{whole}")) {
             answer.headers_mut().insert(header::CONTENT_DISPOSITION, value);
         }
     }
@@ -4830,7 +4887,7 @@ async fn retouch_preview(State(shared): State<Shared>, body: axum::body::Bytes) 
         Ok(Err((status, answer))) => return answered(status, answer),
         Err(response) => return response,
     };
-    let bytes = on_files(move || pictures::png(&pixel::joined(retouch::apply(&opened.rgb, &wanted), opened.alpha), &[])).await;
+    let bytes = on_files(move || pictures::png(&pixel::joined(retouch::cut_out(&opened.rgb, opened.alpha.as_deref(), &wanted), opened.alpha), &[])).await;
     ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response()
 }
 
@@ -4843,7 +4900,7 @@ async fn retouch_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> 
             Ok(found) => found,
             Err(refused) => return Ok(refused),
         };
-        let rgb = retouch::apply(&opened.rgb, &wanted);
+        let rgb = retouch::cut_out(&opened.rgb, opened.alpha.as_deref(), &wanted);
         kept_version(library, &packs, &record, &source, library::Made { rgb, alpha: opened.alpha }, opened.texts.get("parameters").unwrap_or(""), "retouch", json!({"from": source, "retouch": wanted.wire()}))
     })
     .await;
@@ -5466,7 +5523,7 @@ async fn warp_film_keep(State(shared): State<Shared>, body: axum::body::Bytes) -
 
 /// A film of the library to make something of: its file, its record, its size and its frames a
 /// second; refused when there is none.
-type FilmFound = (std::path::PathBuf, serde_json::Map<String, Value>, (u32, u32), u32);
+type FilmFound = (std::path::PathBuf, serde_json::Map<String, Value>, (u32, u32), film::Rate);
 
 fn film_of(library: &library::Library, id: &str) -> Result<Result<FilmFound, (u16, Value)>, library::Trouble> {
     let missing = (404, json!({"error": "That video is not in the library."}));
@@ -5474,9 +5531,15 @@ fn film_of(library: &library::Library, id: &str) -> Result<Result<FilmFound, (u1
     let Some(record) = library.record(id)? else { return Ok(Err(missing)) };
     let side = |key: &str| record.get(key).and_then(Value::as_u64).unwrap_or(0) as u32;
     // The engine keeps a film's frames a second as a number with a point (24.0).
-    let fps = record.get("video").and_then(|about| about.get("fps")).and_then(Value::as_f64).map(f64::round).filter(|fps| (1.0..=120.0).contains(fps)).unwrap_or(24.0) as u32;
+    let fps = film::Rate::of(record.get("video").and_then(|about| about.get("fps")).and_then(Value::as_f64).filter(|fps| (1.0..=120.0).contains(fps)).unwrap_or(24.0));
     let size = (side("width"), side("height"));
     Ok(Ok((film, record, size, fps)))
+}
+
+/// Whether a film of the library is one of Motion's, Warp's or Loop's: made before they said their
+/// colours, it is BT.601 whatever its size (film::guessed_709).
+fn film_of_ours(record: &serde_json::Map<String, Value>) -> bool {
+    record.get("params").is_some_and(|params| ["motion", "warp_loop", "loop"].iter().any(|made| params.get(made).is_some()))
 }
 
 /// The size of a film's small frames for comparing them: 64 pixels on the long side.
@@ -5491,17 +5554,23 @@ const BACK_BYTES: usize = 1 << 30;
 
 /// The frames of `film` from its last to its first. Nothing is read before the first is asked
 /// for: `count`, how many there are, is known by then.
-fn backward<'a>(ffmpeg: &'a std::path::Path, film: &'a std::path::Path, size: (u32, u32), count: &'a std::cell::Cell<usize>, bytes: usize) -> impl Iterator<Item = pictures::Pixels> + 'a {
+fn backward<'a>(ffmpeg: &'a std::path::Path, film: &'a std::path::Path, read: &'a str, size: (u32, u32), count: &'a std::cell::Cell<usize>, bytes: usize) -> impl Iterator<Item = pictures::Pixels> + 'a {
     std::iter::once(()).flat_map(move |()| looping::parts_back(count.get(), bytes / (size.0 as usize * size.1 as usize * 3))).flat_map(move |(from, to)| {
-        film::Frames::open(ffmpeg, film, &format!("trim=start_frame={from}:end_frame={to},setpts=PTS-STARTPTS,reverse"), size).into_iter().flatten()
+        let read = if read.is_empty() { String::new() } else { format!(",{read}") };
+        film::Frames::open(ffmpeg, film, &format!("trim=start_frame={from}:end_frame={to},setpts=PTS-STARTPTS,reverse{read}"), size).into_iter().flatten()
     })
 }
 
-/// The loop of the film `film` written by the app's ffmpeg into `out`: its cover (first frame)
-/// and how many frames it has.
-fn loop_film(code: &std::path::Path, film: &std::path::Path, size: (u32, u32), fps: u32, settings: looping::Settings, out: &std::path::Path) -> Result<(pictures::Pixels, usize), String> {
+/// The loop of the film `film` written by the app's ffmpeg into `out`: its cover (first frame),
+/// how many frames it has and whether it has sound. A blended loop keeps the film's sound, blended
+/// the same; played backwards a sound is noise, so a bounce has none.
+fn loop_film(code: &std::path::Path, film: &std::path::Path, size: (u32, u32), fps: film::Rate, settings: looping::Settings, out: &std::path::Path) -> Result<(pictures::Pixels, usize, bool), String> {
     let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
+    film::cut_off();
+    let about = cutting::probe(&ffmpeg, film);
+    let read = if about.guessed { "scale=in_color_matrix=bt709" } else { "" };
     let mut cover = None;
+    let mut sound = None;
     let count = {
         let keep_cover = |frame: &pictures::Pixels| {
             if cover.is_none() {
@@ -5513,16 +5582,24 @@ fn loop_film(code: &std::path::Path, film: &std::path::Path, size: (u32, u32), f
                 let little = small_size(size);
                 let small: Vec<Vec<u8>> = film::Frames::open(&ffmpeg, film, &format!("scale={}:{}:flags=area", little.0, little.1), little)?.map(|frame| frame.data).collect();
                 let cut = looping::cut(&small, fps, &settings)?;
-                film::write(&ffmpeg, looping::blended(film::Frames::open(&ffmpeg, film, "", size)?, cut).inspect(keep_cover), size, fps, film::Format::Mp4, out)?
+                sound = about.sound.then_some(cut);
+                film::write(&ffmpeg, looping::blended(film::Frames::open(&ffmpeg, film, read, size)?, cut).inspect(keep_cover), size, fps, film::Format::Mp4, out)?
             }
             looping::How::Bounce => {
                 let seen = std::cell::Cell::new(0usize);
-                let forward = film::Frames::open(&ffmpeg, film, "", size)?.inspect(|_| seen.set(seen.get() + 1));
-                film::write(&ffmpeg, looping::bounced(forward, backward(&ffmpeg, film, size, &seen, BACK_BYTES)).inspect(keep_cover), size, fps, film::Format::Mp4, out)?
+                let forward = film::Frames::open(&ffmpeg, film, read, size)?.inspect(|_| seen.set(seen.get() + 1));
+                film::write(&ffmpeg, looping::bounced(forward, backward(&ffmpeg, film, read, size, &seen, BACK_BYTES)).inspect(keep_cover), size, fps, film::Format::Mp4, out)?
             }
         }
     };
-    Ok((cover.ok_or("The video has no frames.")?, count))
+    if film::cut_off() {
+        let _ = std::fs::remove_file(out);
+        return Err(film::STALLED.into());
+    }
+    if let Some(cut) = sound {
+        looping::sounded(&ffmpeg, film, cut, fps, out)?;
+    }
+    Ok((cover.ok_or("The video has no frames.")?, count, sound.is_some()))
 }
 
 /// POST /video/loop {id, loop: {how, blend, trim}}: a seamless loop of the film `id`, kept as a
@@ -5548,10 +5625,14 @@ async fn video_loop(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
     let written = on_files(move || {
         let out = data.join("images").join(format!("{}.making.mp4", library::token()));
-        loop_film(&code, &film, size, fps, settings, &out).map(|(cover, count)| (cover, count, out))
+        let done = loop_film(&code, &film, size, fps, settings, &out);
+        if done.is_err() {
+            let _ = std::fs::remove_file(&out);
+        }
+        done.map(|(cover, count, sound)| (cover, count, sound, out))
     })
     .await;
-    let (cover, count, made) = match written {
+    let (cover, count, sound, made) = match written {
         Ok(done) => done,
         Err(why) => return answered(400, json!({"error": why})),
     };
@@ -5559,7 +5640,7 @@ async fn video_loop(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     let answer = ask_library(&shared, move |library, packs| {
         let mut params = making::carried(&params);
         params.insert("loop".into(), settings.wire());
-        let about = json!({"frames": count, "fps": fps, "seconds": (count as f64 / fps as f64 * 100.0).round() / 100.0, "sound": null});
+        let about = json!({"frames": count, "fps": fps.wire(), "seconds": (count as f64 / fps.value() * 100.0).round() / 100.0, "sound": sound.then_some(true)});
         let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &id, took: None };
         let beside = library::Beside { key: "video", about, file: made.clone() };
         let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name));
@@ -5579,17 +5660,35 @@ async fn video_loop(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
 struct EditAsked {
     edit: cutting::Edit,
     sources: cutting::Sources,
-    /// The first film's size and frames a second: the edit's own.
-    first: (u32, u32),
-    fps: u32,
+    /// The sizes of the clips' films, the first first, and the most frames a second among them: none
+    /// loses pixels or pictures to the one that happens to stand first.
+    sizes: Vec<(u32, u32)>,
+    fps: film::Rate,
+}
+
+/// The most frames a second among the films of an edit.
+fn most_frames(films: &[FilmFound]) -> film::Rate {
+    films.iter().map(|found| found.3).max_by(|a, b| a.value().total_cmp(&b.value())).unwrap_or(24.into())
+}
+
+/// The films of an edit's clips, in their order; refused when one is not there.
+fn films_of(library: &library::Library, edit: &cutting::Edit) -> Result<Result<Vec<FilmFound>, (u16, String)>, library::Trouble> {
+    let mut films = Vec::new();
+    for (i, clip) in edit.clips.iter().enumerate() {
+        match film_of(library, &clip.id)? {
+            Ok(found) => films.push(found),
+            Err(_) => return Ok(Err((404, format!("Clip {}: that video is not in the library.", i + 1)))),
+        }
+    }
+    Ok(Ok(films))
 }
 
 /// How long a film of the library plays, by its record.
-fn film_seconds(record: &serde_json::Map<String, Value>, fps: u32) -> f64 {
+fn film_seconds(record: &serde_json::Map<String, Value>, fps: film::Rate) -> f64 {
     let about = record.get("video");
     let frames = about.and_then(|about| about.get("frames")).and_then(Value::as_f64).filter(|frames| *frames > 0.0);
     let seconds = about.and_then(|about| about.get("seconds")).and_then(Value::as_f64).filter(|seconds| *seconds > 0.0);
-    frames.map(|frames| frames / f64::from(fps.max(1))).or(seconds).unwrap_or(0.0)
+    frames.map(|frames| frames / fps.value()).or(seconds).unwrap_or(0.0)
 }
 
 /// The body {edit} of the film editor's preview and render, checked against the library: each
@@ -5599,13 +5698,10 @@ async fn edit_asked(shared: &Shared, body: &[u8]) -> Result<EditAsked, Response>
     let mut edit = cutting::clean(given.get("edit")).map_err(|why| answered(400, json!({"error": why})))?;
     let asked = edit.clone();
     let found = ask_library(shared, move |library, _| {
-        let mut films = Vec::new();
-        for (i, clip) in asked.clips.iter().enumerate() {
-            match film_of(library, &clip.id)? {
-                Ok(found) => films.push(found),
-                Err(_) => return Ok(Err((404, format!("Clip {}: that video is not in the library.", i + 1)))),
-            }
-        }
+        let films = match films_of(library, &asked)? {
+            Ok(films) => films,
+            Err(refused) => return Ok(Err(refused)),
+        };
         let music = match &asked.music {
             None => None,
             Some(music) => match library.beside(&music.id, "audio")? {
@@ -5617,27 +5713,46 @@ async fn edit_asked(shared: &Shared, body: &[u8]) -> Result<EditAsked, Response>
     })
     .await?;
     let (films, music) = found.map_err(|(status, why)| answered(status, json!({"error": why})))?;
-    let (first, fps) = (films[0].2, films[0].3);
+    let (sizes, rates, fps) = (films.iter().map(|found| found.2).collect(), films.iter().map(|found| found.3).collect(), most_frames(&films));
     let code = shared.config.code.clone();
-    let asked: Vec<(std::path::PathBuf, f64)> = films.into_iter().map(|(path, record, _, fps)| (path, film_seconds(&record, fps))).collect();
+    let asked: Vec<(std::path::PathBuf, f64, bool)> = films.into_iter().map(|(path, record, _, fps)| (path, film_seconds(&record, fps), film_of_ours(&record))).collect();
     // How long each film is and whether it has sound, as ffmpeg reads the file itself (its
     // record says so too, but a record may round).
     let probed = on_files(move || {
         let ffmpeg = film::find(&code);
         asked
             .into_iter()
-            .map(|(path, recorded)| {
-                let probed = ffmpeg.as_ref().map(|ffmpeg| cutting::probe(ffmpeg, &path)).unwrap_or(cutting::Probed { seconds: None, sound: false });
-                (path, probed.seconds.unwrap_or(recorded), probed.sound)
+            .map(|(path, recorded, ours)| {
+                let probed = ffmpeg.as_ref().map(|ffmpeg| cutting::probe(ffmpeg, &path)).unwrap_or(cutting::Probed { seconds: None, sound: false, guessed: false });
+                (path, probed.seconds.unwrap_or(recorded), probed.sound, probed.guessed && !ours)
             })
             .collect::<Vec<_>>()
     })
     .await;
-    let lengths: Vec<f64> = probed.iter().map(|(_, seconds, _)| *seconds).collect();
+    let lengths: Vec<f64> = probed.iter().map(|(_, seconds, ..)| *seconds).collect();
     cutting::inside(&mut edit, &lengths).map_err(|why| answered(400, json!({"error": why})))?;
-    let sounds = probed.iter().map(|(_, _, sound)| *sound).collect();
+    let sounds = probed.iter().map(|(_, _, sound, _)| *sound).collect();
+    let guessed = probed.iter().map(|(.., guessed)| *guessed).collect();
     let paths = probed.into_iter().map(|(path, ..)| path).collect();
-    Ok(EditAsked { edit, sources: cutting::Sources { films: paths, sounds, music }, first, fps })
+    Ok(EditAsked { edit, sources: cutting::Sources { films: paths, sounds, rates, guessed, music }, sizes, fps })
+}
+
+/// POST /video/edit/size {edit}: the size and the frames a second the edit's film will have, for the
+/// page to say before it is made: {"width", "height", "fps"}.
+async fn video_edit_size(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let edit = match cutting::clean(object_of(&body).get("edit")) {
+        Ok(edit) => edit,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let shape = edit.shape;
+    match ask_library(&shared, move |library, _| films_of(library, &edit)).await {
+        Ok(Ok(films)) => {
+            let (width, height) = cutting::edit_size(&films.iter().map(|found| found.2).collect::<Vec<_>>(), shape, cutting::LARGEST_SIDE);
+            answered(200, json!({"width": width, "height": height, "fps": most_frames(&films).wire()}))
+        }
+        Ok(Err((status, why))) => answered(status, json!({"error": why})),
+        Err(refused) => refused,
+    }
 }
 
 /// POST /video/edit/music {edit}: the edit's music over the time of its film, drawn by the page
@@ -5648,12 +5763,12 @@ async fn video_edit_music(State(shared): State<Shared>, body: axum::body::Bytes)
         Err(why) => return answered(400, json!({"error": why})),
     };
     let Some(music) = edit.music.clone() else { return answered(400, json!({"error": cutting::MUSIC})) };
-    let (first, id) = (edit.clips[0].id.clone(), music.id.clone());
-    let found = ask_library(&shared, move |library, _| Ok((film_of(library, &first)?.ok().map(|found| found.3), library.beside(&id, "audio")?))).await;
+    let (asked, id) = (edit.clone(), music.id.clone());
+    let found = ask_library(&shared, move |library, _| Ok((films_of(library, &asked)?.map(|films| most_frames(&films)), library.beside(&id, "audio")?))).await;
     let (fps, sound) = match found {
-        Ok((None, _)) => return answered(404, json!({"error": format!("Clip {}: that video is not in the library.", 1)})),
+        Ok((Err((status, why)), _)) => return answered(status, json!({"error": why})),
         Ok((_, None)) => return answered(404, json!({"error": cutting::NO_SOUND})),
-        Ok((Some(fps), Some(sound))) => (f64::from(fps), sound),
+        Ok((Ok(fps), Some(sound))) => (fps.value(), sound),
         Err(refused) => return refused,
     };
     let code = shared.config.code.clone();
@@ -5672,10 +5787,10 @@ async fn video_edit_music(State(shared): State<Shared>, body: axum::body::Bytes)
 }
 
 /// The edit rendered by the app's ffmpeg into `out`, `long` pixels at most on its long side
-/// (never more than its first film's) at `fps`: its size and whether it has sound.
-fn render_edit(code: &std::path::Path, asked: &EditAsked, long: u32, fps: u32, out: &std::path::Path) -> Result<((u32, u32), bool), String> {
+/// (never more than its films give, cutting::edit_size) at `fps`: its size and whether it has sound.
+fn render_edit(code: &std::path::Path, asked: &EditAsked, long: u32, fps: film::Rate, out: &std::path::Path) -> Result<((u32, u32), bool), String> {
     let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
-    let size = cutting::frame_size(asked.first, asked.edit.shape, asked.first.0.max(asked.first.1).clamp(64, long));
+    let size = cutting::edit_size(&asked.sizes, asked.edit.shape, long);
     let texts: Vec<&str> = asked.edit.titles.iter().map(|title| title.text.as_str()).collect();
     let font = cutting::font_for(&cutting::fonts(code), &texts);
     let work = std::env::temp_dir().join(format!("nyxd-edit-{}", library::token()));
@@ -5693,7 +5808,8 @@ async fn video_edit_preview(State(shared): State<Shared>, body: axum::body::Byte
     let code = shared.config.code.clone();
     let written = on_files(move || {
         let out = std::env::temp_dir().join(format!("nyxd-edit-{}.mp4", library::token()));
-        let done = render_edit(&code, &asked, cutting::PREVIEW_SIDE, asked.fps.min(if asked.edit.music.as_ref().is_some_and(|music| music.effect.is_some()) { sound_drive::PREVIEW_FPS } else { 12 }), &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
+        let most = film::Rate::from(if asked.edit.music.as_ref().is_some_and(|music| music.effect.is_some()) { sound_drive::PREVIEW_FPS } else { 12 });
+        let done = render_edit(&code, &asked, cutting::PREVIEW_SIDE, if asked.fps.value() < most.value() { asked.fps } else { most }, &out).and_then(|_| std::fs::read(&out).map_err(|error| error.to_string()));
         let _ = std::fs::remove_file(&out);
         done
     })
@@ -5704,8 +5820,7 @@ async fn video_edit_preview(State(shared): State<Shared>, body: axum::body::Byte
     }
 }
 
-/// POST /video/edit {edit}: the edit rendered at its size (its first film's long side, 1920 at
-/// most) and kept as a new film of the library on a sheet of its own, the edit in its params.
+/// POST /video/edit {edit}: the edit rendered at its size (cutting::edit_size) and kept as a new film of the library on a sheet of its own, the edit in its params.
 async fn video_edit(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let asked = match edit_asked(&shared, &body).await {
         Ok(asked) => asked,
@@ -5733,7 +5848,7 @@ async fn video_edit(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
         let mut params = serde_json::Map::new();
         params.insert("edit".into(), asked.edit.wire());
         let seconds = asked.edit.length();
-        let about = json!({"frames": (seconds * f64::from(asked.fps)).round() as u64, "fps": asked.fps, "seconds": (seconds * 100.0).round() / 100.0, "sound": sound});
+        let about = json!({"frames": (seconds * asked.fps.value()).round() as u64, "fps": asked.fps.wire(), "seconds": (seconds * 100.0).round() / 100.0, "sound": sound});
         let sheet = library::token();
         let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &asked.edit.clips[0].id, took: None };
         let beside = library::Beside { key: "video", about, file: made.clone() };
@@ -5763,10 +5878,12 @@ async fn film_written(shared: &Shared, id: String, kind: film_save::Kind, token:
     let (code, data) = (shared.config.code.clone(), shared.config.data.clone());
     let out = data.join("images").join(format!("{}.making.{}", library::token(), kind.ending()));
     let take = shared.takes.begin(&token);
+    let kept = record.clone();
     let _held = film_import::Held { takes: shared.takes.clone(), token, take: take.clone(), files: Vec::new() };
     let made = on_files(move || {
         let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
-        film_save::make(&ffmpeg, &film, kind, long, &out, &take)?;
+        let guessed = !film_of_ours(&kept) && cutting::probe(&ffmpeg, &film).guessed;
+        film_save::make(&ffmpeg, &film, guessed, kind, long, &out, &take)?;
         // From here on it is deleted with what holds it, whoever has left meanwhile.
         let file = film_save::Gone(out);
         if let Some(name) = saving {
@@ -6112,13 +6229,14 @@ async fn adjust_every(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     }
 }
 
-/// Pictures a folder is taken from (`FOLDER_PICTURES`), and at most how many (`MAX_FINISH`).
+/// Pictures a folder is taken from (`FOLDER_PICTURES`), and how many by one request (`MAX_FINISH`): the page asks for
+/// the next ones until it has all.
 const FOLDER_PICTURES: [&str; 4] = watching::PICTURES;
 const MAX_FINISH: usize = 64;
 
 /// POST /adjust/folder (Works.answer_adjust_folder): a look, body["look"], on every picture of
 /// body["folder"] on this machine. They are taken into the library as one batch, as
-/// Works._take_folder does, and each gets a new version with the look in one job of kind
+/// Works._take_folder does (body["after"], "next" and "left" too), and each gets a new version with the look in one job of kind
 /// "adjust". The look is checked first, so a refused one reads nothing.
 async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let given = object_of(&body);
@@ -6141,9 +6259,14 @@ async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) ->
             .map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect())
             .unwrap_or_default();
         names.retain(|file| FOLDER_PICTURES.iter().any(|ending| file.to_lowercase().ends_with(ending)) && folder.join(file).is_file());
-        names.sort_by_cached_key(|file| file.to_lowercase());
+        names.sort_by_cached_key(|file| (file.to_lowercase(), file.clone()));
         if names.is_empty() {
             return Ok((400, json!({"error": "That folder has no pictures."})));
+        }
+        let after = importing::text_or_empty(given.get("after"));
+        if !after.is_empty() {
+            let place = (after.to_lowercase(), after.clone());
+            names.retain(|file| (file.to_lowercase(), file.clone()) > place);
         }
         let sheet = library::token();
         let count = request::clean_here(&Value::Object(settings.saved()), &facts, &library.cards, &packs)["count"].clone();
@@ -6161,8 +6284,9 @@ async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) ->
                 None => skipped.push(file.clone()),
             }
         }
-        skipped.extend(names.iter().skip(MAX_FINISH).cloned());
-        if ids.is_empty() {
+        let left = names.len().saturating_sub(MAX_FINISH);
+        let next = if left > 0 { names[MAX_FINISH - 1].clone() } else { String::new() };
+        if ids.is_empty() && left == 0 && after.is_empty() {
             return Ok((400, json!({"error": "None of that folder's pictures could be read.", "skipped": skipped})));
         }
         let count = ids.len();
@@ -6172,8 +6296,8 @@ async fn adjust_folder(State(shared): State<Shared>, body: axum::body::Bytes) ->
         request.insert("stack".into(), stack);
         request.insert("pictures".into(), Value::Array(ids.iter().map(|id| json!([id, id])).collect()));
         request.insert("label".into(), json!(label));
-        let job = line.submit("adjust", request, count as i64);
-        Ok((200, json!({"job": job, "sheet": sheet, "pictures": count, "skipped": skipped})))
+        let job = if ids.is_empty() { Value::Null } else { json!(line.submit("adjust", request, count as i64)) };
+        Ok((200, json!({"job": job, "sheet": sheet, "pictures": count, "skipped": skipped, "next": next, "left": left})))
     })
     .await;
     match answer {
@@ -6316,7 +6440,7 @@ async fn adjust_colours_file(Query(pairs): Query<Vec<(String, String)>>, body: a
         if body.len() > importing::MAX_IMPORT {
             return (400, json!({"error": "That file is too large."}));
         }
-        let Some(opened) = pictures::open(&body) else { return (400, json!({"error": "That file is not a picture."})) };
+        let Some(opened) = pictures::brought(&body) else { return (400, json!({"error": "That file is not a picture."})) };
         let name = if name.is_empty() { "a picture".to_string() } else { name.chars().take(adjust::MAX_NAME * 2).collect() };
         (200, colours_named(grade::colour_stats(&opened.rgb), name))
     })
@@ -6520,6 +6644,23 @@ async fn library_mark(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     }
 }
 
+async fn picture_metadata(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let given = object_of(&body);
+    let answer = ask_library(&shared, move |library, _| {
+        let id = importing::text_or_empty(given.get("id"));
+        let record = if id.is_empty() { Some(Value::Object(given)) } else { library.record(&id)?.map(|record| json!(record)) };
+        let Some(record) = record else { return Ok((404, json!({"error": "That picture is not in the library."}))) };
+        let side = |key: &str| record[key].as_u64().and_then(|side| u32::try_from(side).ok()).unwrap_or(0);
+        let params = record["params"].as_object().cloned().unwrap_or_default();
+        Ok((200, json!({"text": library::describe(&params, (side("width"), side("height")))})))
+    })
+    .await;
+    match answer {
+        Ok((status, answer)) => answered(status, answer),
+        Err(response) => response,
+    }
+}
+
 async fn library_versions(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>) -> Response {
     let id = query.get("id").cloned().unwrap_or_default();
     match ask_library(&shared, move |library, _| library.answer_versions(&id)).await {
@@ -6708,11 +6849,12 @@ async fn library_beside(shared: State<Shared>, axum::extract::Path(id): axum::ex
 async fn library_wallpaper(State(shared): State<Shared>, axum::extract::Path(id): axum::extract::Path<String>) -> Response {
     let found = ask_library(&shared, move |library, _| {
         let Some(film) = library.beside(&id, "video")? else { return Ok(None) };
-        let params = library.record(&id)?.and_then(|version| version.get("params").and_then(Value::as_object).cloned()).unwrap_or_default();
-        Ok(Some((film, params)))
+        let record = library.record(&id)?.unwrap_or_default();
+        let params = record.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+        Ok(Some((film, params, film_of_ours(&record))))
     })
     .await;
-    let (film, params) = match found {
+    let (film, params, ours) = match found {
         Ok(Some(found)) => found,
         Ok(None) => return not_here(),
         Err(response) => return response,
@@ -6724,7 +6866,8 @@ async fn library_wallpaper(State(shared): State<Shared>, axum::extract::Path(id)
     let folder = name.clone();
     let made = on_files(move || {
         let ffmpeg = film::find(&code).ok_or(film::NO_FFMPEG)?;
-        wallpaper::package(&ffmpeg, &film, &title, &folder, &std::env::temp_dir())
+        let guessed = !ours && cutting::probe(&ffmpeg, &film).guessed;
+        wallpaper::package(&ffmpeg, &film, guessed, &title, &folder, &std::env::temp_dir())
     })
     .await;
     match made {
@@ -6932,7 +7075,7 @@ pub mod tests {
         film::write(&ffmpeg, frames, (64, 48), 12, film::Format::Mp4, &path).unwrap();
         let count = std::cell::Cell::new(25);
         let whole: Vec<u8> = film::Frames::open(&ffmpeg, &path, "reverse", (64, 48)).unwrap().map(|frame| frame.data[5000]).collect();
-        let parts: Vec<u8> = backward(&ffmpeg, &path, (64, 48), &count, 64 * 48 * 3 * 7).map(|frame| frame.data[5000]).collect();
+        let parts: Vec<u8> = backward(&ffmpeg, &path, "", (64, 48), &count, 64 * 48 * 3 * 7).map(|frame| frame.data[5000]).collect();
         assert_eq!((whole.len(), &parts), (25, &whole));
         let _ = std::fs::remove_dir_all(root);
     }

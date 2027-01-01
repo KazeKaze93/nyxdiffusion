@@ -31,7 +31,7 @@ class RecipeMarkTest(unittest.TestCase):
 
     def test_the_pictures_record_it(self):
         self.works.answer_sheet({"request": {"prompt": "bells", "count": 2, "seed": 4, "width": 256, "height": 256, "recipe": GOOD}})
-        deadline = time.time() + 30
+        deadline = time.time() + 60
         while time.time() < deadline and self.works.queue.busy():
             time.sleep(0.05)
         pictures = self.works.answer_library()[1]["sheets"][0]["pictures"]

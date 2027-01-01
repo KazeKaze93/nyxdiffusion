@@ -10,7 +10,8 @@
 //! The licence of each is named, with a link to its text (`license_url`) where it is no common one;
 //! a file whose page asks for an account is fetched with the user's own token. A file counts as here by its
 //! name, or, a large one, by its size under another name; so does a file of a size in `also`,
-//! another precision or another published build of the same model. A speech engine with code of its
+//! another precision or another published build of the same model. A model whose size others have too
+//! bears `middle`, by which one under another name is told. A speech engine with code of its
 //! own also has the Python packages it lacks here (nyxdiffusion/speech_apart.py): wheels of PyPI and
 //! the library of audio.cpp from its releases on GitHub, by their `url`, one built for a system with
 //! that system as `os`. NYXD_KITS names another list (tests).
@@ -53,6 +54,8 @@ const FROM_MODELSCOPE: &str = "modelscope";
 const WANTED: &str = "kits-wanted.json";
 /// A file at least this large is known by its size under any name.
 const TELLING: u64 = 1_000_000;
+/// How much of a file `middle` is the sha256 of.
+const MIDDLE: usize = 65_536;
 /// Where the files of releases on GitHub are.
 const RELEASES: &str = "https://github.com/";
 /// How deep under its folder a file is looked for, and how many files at most.
@@ -79,6 +82,10 @@ pub struct KitFile {
     /// The sizes of other files that do as well: the same model in another precision.
     #[serde(default)]
     also: Vec<u64>,
+    /// The sha256 of MIDDLE bytes from its half on, for a model whose size is that of others too (all
+    /// that is trained from one model): a file of the size under another name is it only with these.
+    #[serde(default)]
+    middle: String,
     /// Its name on disk, where it is not the repository's.
     #[serde(default)]
     name: Option<String>,
@@ -117,7 +124,7 @@ pub struct Kit {
     #[serde(default)]
     ram: u64,
     /// Whether the Hub gives its files only to an account that accepted the licence on the model's
-    /// page. It lists no sha256 of such files to a stranger either: one without it here is held to its size.
+    /// page. It lists no sha256 of such files to a stranger: theirs are in kits.json from the publisher's own ModelScope.
     #[serde(default)]
     gated: bool,
     /// Whether every file of it that is on the Hub is on ModelScope too.
@@ -172,7 +179,7 @@ impl KitFile {
             return None;
         }
         let sizes: Vec<u64> = std::iter::once(self.size).chain(self.also.iter().copied()).collect();
-        folders.iter().find_map(|folder| same_size(folder, &sizes))
+        folders.iter().find_map(|folder| same_size(folder, &sizes, &|path| self.middle.is_empty() || middle_of(path).is_some_and(|one| one == self.middle)))
     }
 
     /// Whether a file found for it lies in a folder of another program: one added in Settings, or any
@@ -238,8 +245,19 @@ impl KitFile {
     }
 }
 
-/// A file of just one of these sizes under a folder: the same model, kept under another name.
-fn same_size(folder: &Path, sizes: &[u64]) -> Option<PathBuf> {
+/// The sha256 of MIDDLE bytes from the half of a file on.
+fn middle_of(path: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let half = file.metadata().ok()?.len() / 2;
+    file.seek(SeekFrom::Start(half)).ok()?;
+    let mut part = Vec::with_capacity(MIDDLE);
+    file.take(MIDDLE as u64).read_to_end(&mut part).ok()?;
+    Some(format!("{:x}", sha2::Sha256::digest(&part)))
+}
+
+/// A file of just one of these sizes under a folder that `is_it`: the same model, kept under another name.
+fn same_size(folder: &Path, sizes: &[u64], is_it: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
     let mut left = vec![(folder.to_path_buf(), 0)];
     let mut seen = 0;
     while let Some((here, depth)) = left.pop() {
@@ -255,7 +273,7 @@ fn same_size(folder: &Path, sizes: &[u64]) -> Option<PathBuf> {
                 if depth < DEPTH {
                     left.push((path, depth + 1));
                 }
-            } else if sizes.contains(&about.len()) && path.extension().is_none_or(|ending| ending != "part") && !passed(&path) {
+            } else if sizes.contains(&about.len()) && path.extension().is_none_or(|ending| ending != "part") && !passed(&path) && is_it(&path) {
                 return Some(path);
             }
         }
@@ -338,10 +356,13 @@ fn stamp(path: &Path) -> Option<(String, u64, u64)> {
     Some((path.to_string_lossy().into_owned(), about.len(), at))
 }
 
+fn passed_before(data: &Path) -> std::io::Result<Passed> {
+    Ok(py::read_kept(&data.join(PASSED))?.and_then(|kept| serde_json::from_value(kept).ok()).unwrap_or_default())
+}
+
 /// Read once, when the server begins.
 pub fn begin(data: &Path) {
-    let kept = std::fs::read_to_string(data.join(PASSED)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
-    *PASSED_BY.lock().unwrap_or_else(PoisonError::into_inner) = kept;
+    *PASSED_BY.lock().unwrap_or_else(PoisonError::into_inner) = passed_before(data).unwrap_or_default();
 }
 
 fn passed(path: &Path) -> bool {
@@ -354,7 +375,13 @@ fn pass(paths: &[PathBuf], data: &Path) {
     // One that changed or went since is no longer known.
     all.retain(|one| stamp(Path::new(&one.0)).as_ref() == Some(one));
     all.extend(paths.iter().filter_map(|path| stamp(path)));
-    if let Err(why) = py::write_whole(&data.join(PASSED), &json!(*all).to_string()) {
+    // With what is in the file and could not be read at the start.
+    let kept = passed_before(data).and_then(|before| {
+        let more: Passed = before.into_iter().filter(|one| !all.contains(one) && stamp(Path::new(&one.0)).as_ref() == Some(one)).collect();
+        all.extend(more);
+        py::write_whole(&data.join(PASSED), &json!(*all).to_string())
+    });
+    if let Err(why) = kept {
         eprintln!("The list of broken files was not written: {why}");
     }
 }
@@ -365,13 +392,18 @@ static WANTING: Mutex<()> = Mutex::new(());
 
 /// The sets that were asked for and have not all come yet, in the order asked.
 pub fn wanted(data: &Path) -> Vec<String> {
-    std::fs::read_to_string(data.join(WANTED)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    wanted_to_change(data).unwrap_or_default()
 }
 
-/// The list changed and kept. A list that cannot be written stops no download.
-fn change_wanted(data: &Path, change: impl FnOnce(&mut Vec<String>)) {
+/// The same for who writes it again: an error while the file cannot be read.
+fn wanted_to_change(data: &Path) -> std::io::Result<Vec<String>> {
+    Ok(py::read_kept(&data.join(WANTED))?.and_then(|kept| serde_json::from_value(kept).ok()).unwrap_or_default())
+}
+
+/// The list changed and kept. A list that cannot be read or written stops no download.
+pub(crate) fn change_wanted(data: &Path, change: impl FnOnce(&mut Vec<String>)) {
     let _one = WANTING.lock().unwrap_or_else(PoisonError::into_inner);
-    let was = wanted(data);
+    let Ok(was) = wanted_to_change(data) else { return };
     let mut now = was.clone();
     change(&mut now);
     if now != was {
@@ -771,6 +803,7 @@ pub fn folder_of(facts: &Value, body: &Map<String, Value>) -> Result<std::io::Re
 mod tests {
     use super::*;
 
+    /// [KITS-026] Every file of every set is held to its sha256, those of a gated model too.
     #[test]
     fn the_list_is_whole() {
         let all: Vec<Kit> = serde_json::from_str(LIST).unwrap();
@@ -803,9 +836,6 @@ mod tests {
                 assert!(file.size > 0 && !file.path.split('/').any(|part| part.is_empty() || part.starts_with('.')), "{}", file.path);
                 assert!(file.also.iter().all(|size| *size >= TELLING && *size != file.size), "{}", file.path);
                 assert_eq!(crate::downloads::safe_name(file.name()), file.name(), "a name a disk takes");
-                if kit.gated && file.sha256.is_empty() {
-                    continue;
-                }
                 assert!(file.sha256.len() == 64 && file.sha256.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()), "{}: held to its sha256", file.path);
             }
         }
@@ -826,7 +856,7 @@ mod tests {
         let (first, second) = (root.join("a"), root.join("b"));
         std::fs::create_dir_all(second.join("mine").join("deep")).unwrap();
         let facts = json!({"kitFolders": {"colorization": [first.to_string_lossy(), second.to_string_lossy(), ""]}});
-        let file = |size: u64, folder: &str| KitFile { repo: "a/b".into(), rev: "0".repeat(40), url: String::new(), os: String::new(), path: "x/model.pth".into(), folder: folder.into(),
+        let file = |size: u64, folder: &str| KitFile { repo: "a/b".into(), rev: "0".repeat(40), url: String::new(), middle: String::new(), os: String::new(), path: "x/model.pth".into(), folder: folder.into(),
                                                        size, sha256: String::new(), also: Vec::new(), name: None };
         let large = file(TELLING, "colorization");
         assert_eq!(large.found(&facts), None, "the first folder is not even there");

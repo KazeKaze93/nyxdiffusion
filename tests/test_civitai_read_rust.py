@@ -157,7 +157,7 @@ class CivitaiRig(unittest.TestCase):
                                     "--data", self.server_folder, "--code", REPO],
                                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.processes.append(process)
-        end = time.time() + 20
+        end = time.time() + 60
         while time.time() < end:
             try:
                 urllib.request.urlopen("http://127.0.0.1:%d/" % port, timeout=1).close()
@@ -564,7 +564,7 @@ class CivitaiReadTest(CivitaiRig):
         status, made = self.ask("POST", "/civitai/installed", {"kind": "loras"})
         self.assertEqual((status, made["models"], made["reading"]), (200, [], 2))
         self.assertEqual(sent, [["a" * 64]])
-        end = time.time() + 10
+        end = time.time() + 60
         while "reading" in made:
             self.assertLess(time.time(), end, "the hashes were not worked out")
             time.sleep(0.05)

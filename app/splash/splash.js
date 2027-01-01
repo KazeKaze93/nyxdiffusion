@@ -774,7 +774,7 @@
       var done = $('report-done')
       done.textContent = fits
         ? T('The issue is open in the browser: check it and press Create there.')
-        : T('The issue is open in the browser, with the start of the report; the whole of it is on the clipboard. Paste it there, then press Create.')
+        : T('The issue is open in the browser with a shortened report; the whole of it is on the clipboard. Paste it there, then press Create.')
       done.hidden = false
     })
   }

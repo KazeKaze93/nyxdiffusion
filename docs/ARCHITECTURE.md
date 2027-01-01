@@ -95,6 +95,7 @@ The engine is started as `python nyxdiffusion/engine.py --core <core> --data Lib
 | `gguf_models.py`, `gguf_weights.py` | GGUF models: told by their header, and kept unpacked on the card while they fit |
 | `merging.py`, `turbo.py` | The Merge station; the UNet of a checkpoint built into a TensorRT engine |
 | `stages.py`, `live.py` | What the job at work is doing, for the page to say; the picture of each step |
+| `read_files.py` | What each model file was when it was read, so that another one put under its name is read anew |
 | `what_model.py` | What a model file is, by its header: the folder it belongs in, and whether this engine runs it |
 | `shared.py` | `Guard`: one index file read again when another process has changed it; reading the header of a `.safetensors` file |
 | `web.py` | `Works`, whose `answer_*` functions are everything a route does, and `routes()`, the route table free of any web framework |
@@ -233,7 +234,7 @@ The modules of `app/server/src` not named above, each as its own doc comment has
 | `themes.rs` | Themes of the page made by others: JSON files of `<data>/themes` and of the add-ons that are on, which set colours only and may bring sounds of their own for the page's sounds |
 | `locales.rs` | Translations of the page: the built-in ones of `nyxdiffusion/locales`, `<data>/locales` and the add-ons', each text looked up by its English; the app's own words are read from the same files |
 | `setups.rs` | The page's setups, kept and handed to others: a port of `setups.py` |
-| `page_settings.rs` | `page.json` of the data folder: what the page keeps in its browser (theme, scale, session), kept beside the library too, for a browser profile that is lost |
+| `page_settings.rs` | `page.json` of the data folder: what the page keeps in its browser (theme, scale, session), kept beside the library too, for a browser profile that is lost; `begun.json`, the version the library was begun with |
 | `storage.rs` | What the data folder and the models take on the disk, what of it can be cleared, and how many batches keep their drafts (Settings › Storage) |
 | `restored.rs` | The library put back from a daily copy: the pictures made after that copy found on the disk and taken in again under their own ids |
 | `own_styles.rs` | The user's own styles, in one pack (`my_styles.csv`, the file before a change beside it as `.bak`), and packs taken in from a file. No other pack is written to |
@@ -260,6 +261,8 @@ The modules of `app/server/src` not named above, each as its own doc comment has
 | `pixel.rs` | Fix's pixel art: a picture made of large pixels and few colours. No model |
 | `colour.rs` | Fix's Colour: a black and white photo coloured by the engine's DDColor (`/worker/colour`), then mixed with the photo by the strength chosen; or line art coloured by strokes or by a variant (`lineart.rs`) |
 | `lineart.rs` | Line art coloured by a few strokes: lines found, areas closed over small gaps, colours grown under the lines; a variant's colours under the drawing's own lines. No model |
+| `profiles.rs` | A picture from outside (`pictures::brought`: a file opened or dropped, the watched folder, an edit coming back, a reference) brought to sRGB by its ICC profile, by the crate moxcms; `nyxdiffusion/brought.py` is the same for what the engine opens. Files of the library are read by `pictures::open`, as they are |
+| `clear.rs` | What is seen of a cut out picture carried on under its clear parts for work that mixes neighbours (Adjust, Retouch), and what was hidden there put back after |
 | `retouch.rs` | Fix's Retouch: tones and texture split (frequency separation), the brushes for spots, tones and texture. No model |
 | `strokes.rs` | Strokes sent by the page: checked, and laid on a picture |
 | `slices.rs` | A comic joined into one strip and cut into slices between panels |

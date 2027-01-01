@@ -4,7 +4,6 @@ import os
 import shutil
 import sys
 import tempfile
-import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -14,24 +13,18 @@ from PIL import Image  # noqa: E402
 from nyxdiffusion.host import FakeHost  # noqa: E402
 from nyxdiffusion.library import KEEP_SHEETS, Library  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
+from keeping import keeps_the_newest  # noqa: E402
+from waiting import wait_for  # noqa: E402
 
 
 def picture(colour=(120, 120, 120), size=(32, 40)):
     return Image.new("RGB", size, colour)
 
 
-def wait_for(condition, seconds=10.0):
-    end = time.time() + seconds
-    while time.time() < end:
-        if condition():
-            return True
-        time.sleep(0.02)
-    return False
-
-
 class VersionsTest(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-library-")
+        keeps_the_newest(self.folder)
         self.library = Library(self.folder)
 
     def tearDown(self):
@@ -142,6 +135,7 @@ class VersionsTest(unittest.TestCase):
 class VersionsRouteTest(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-versions-")
+        keeps_the_newest(self.folder)
         self.works = Works(FakeHost(), self.folder)
 
     def tearDown(self):
@@ -181,6 +175,7 @@ class TrialsTest(unittest.TestCase):
         places of those deleted are told."""
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
+        keeps_the_newest(folder)
         library = Library(folder)
         self.addCleanup(library.close)
 

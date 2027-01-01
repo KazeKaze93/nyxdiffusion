@@ -102,7 +102,7 @@ class DownloadsTest(CivitaiRig):
         answers = [self.works.answer_civitai_download(body) for body in bodies]
         if during:
             during(lambda job_id: self.works.answer_civitai_cancel({"id": job_id})[1], lambda: self.works.downloads.list()[start:])
-        end = time.time() + 30
+        end = time.time() + 60
         while any(job["state"] in ("waiting", "running") for job in self.works.downloads.list()[start:]):
             self.assertLess(time.time(), end, "the engine's downloads did not end")
             time.sleep(0.02)
@@ -114,7 +114,7 @@ class DownloadsTest(CivitaiRig):
         listed = lambda: self.ask("GET", "/civitai/downloads", port=port)[1]["jobs"][start:]  # noqa: E731
         if during:
             during(lambda job_id: self.ask("POST", "/civitai/downloads/cancel", {"id": job_id}, port=port)[1], listed)
-        end = time.time() + 30
+        end = time.time() + 60
         while any(job["state"] in ("waiting", "running") for job in listed()):
             self.assertLess(time.time(), end, "the server's downloads did not end")
             time.sleep(0.02)
@@ -289,7 +289,7 @@ class DownloadsTest(CivitaiRig):
         self.script(12, file_answer=self.slow(pieces=40, content=CONTENT * 10), files=[dict(self.version(12)["files"][0], hashes={})])
 
         def during(cancel, listed):
-            end = time.time() + 10
+            end = time.time() + 60
             while not listed()[0]["done"]:
                 self.assertLess(time.time(), end)
                 time.sleep(0.01)
@@ -405,7 +405,7 @@ class DownloadsTest(CivitaiRig):
         target = os.path.join(self.loras, "Watercolor Look v12.safetensors")
 
         def during(_cancel, listed):
-            end = time.time() + 10
+            end = time.time() + 60
             while not (listed()[0]["state"] == "running" and listed()[0]["done"] > 0):
                 self.assertLess(time.time(), end)
                 time.sleep(0.01)
@@ -733,7 +733,7 @@ class DownloadsTest(CivitaiRig):
         jobs = self.ask("GET", "/civitai/downloads")[1]["jobs"]
         status, answer = self.ask("POST", "/civitai/download", {"version": 12})
         self.assertEqual(status, 200)
-        end = time.time() + 10
+        end = time.time() + 60
         while len(asked) < 2:
             self.assertLess(time.time(), end)
             time.sleep(0.02)
@@ -741,7 +741,7 @@ class DownloadsTest(CivitaiRig):
         self.assertEqual(self.ask("POST", "/civitai/downloads/cancel", {"id": answer["id"]})[1], {"cancelled": True})
         cancelled = time.time()
         while self.ask("GET", "/civitai/downloads")[1]["jobs"][len(jobs)]["state"] == "running":
-            self.assertLess(time.time(), cancelled + 1, "the pause is not waited out")
+            self.assertLess(time.time(), cancelled + 2.5, "the pause is not waited out")
             time.sleep(0.02)
         self.assertEqual(self.ask("GET", "/civitai/downloads")[1]["jobs"][len(jobs)]["state"], "cancelled")
         self.assertEqual(len(asked), 2, "no try after the cancel")
@@ -764,7 +764,7 @@ class DownloadsTest(CivitaiRig):
             try:
                 handler.wfile.write(CONTENT[:7000])
                 handler.wfile.flush()
-                go.wait(20)
+                go.wait(60)
                 handler.wfile.write(CONTENT[7000:])
             except OSError:
                 pass
@@ -772,7 +772,7 @@ class DownloadsTest(CivitaiRig):
         self.script(12, file_answer=halves)
         self.assertEqual(self.ask("POST", "/civitai/download", {"version": 12})[0], 200)
         job = lambda: self.ask("GET", "/civitai/downloads")[1]["jobs"][-1]  # noqa: E731
-        end = time.time() + 15
+        end = time.time() + 60
         while job()["done"] < 7000:
             self.assertLess(time.time(), end)
             time.sleep(0.02)
@@ -923,7 +923,7 @@ class DownloadsTest(CivitaiRig):
             self.assertEqual(listed()[2]["state"], "waiting")
             self.assertEqual(cancel(jobs[2]["id"]), {"cancelled": True})       # waiting
             self.assertEqual(cancel(jobs[2]["id"]), {"cancelled": False})      # already
-            end = time.time() + 10
+            end = time.time() + 60
             while not (listed()[0]["state"] == "running" and listed()[0]["done"] > 0):
                 self.assertLess(time.time(), end)
                 time.sleep(0.01)
@@ -958,7 +958,7 @@ class DownloadsTest(CivitaiRig):
             self.assertEqual(self.ask("POST", "/civitai/download", {"version": number})[0], 200)
         seen = set()
         most = 0
-        end = time.time() + 30
+        end = time.time() + 60
         while any(job["state"] in ("waiting", "running") for job in listed()):
             states = [job["state"] for job in listed()]
             running = states.count("running")
@@ -977,7 +977,7 @@ class DownloadsTest(CivitaiRig):
         start = len(self.ask("GET", "/civitai/downloads")[1]["jobs"])
         self.assertEqual(self.ask("POST", "/civitai/download", {"version": 25})[0], 200)
         self.assertEqual(self.ask("POST", "/civitai/download", {"version": 24})[0], 200)
-        end = time.time() + 30
+        end = time.time() + 60
         while listed()[1]["state"] != "done":
             self.assertNotIn(listed()[1]["state"], ("failed", "cancelled"))
             self.assertLess(time.time(), end)

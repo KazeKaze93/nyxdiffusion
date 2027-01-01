@@ -15,6 +15,8 @@ import threading
 import time
 import unittest
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -76,6 +78,23 @@ class FilmImportTest(motion_base.Served):
         self.assertEqual((status, answer["film"]["video"]["frames"]), (200, 10), answer)
         self.assertEqual(self.left(), [])
 
+    def test_a_beep_in_silence_comes_in(self):
+        """[VIDEO-208] One channel at 192 kbit/s: ffmpeg's AAC never ended on it, and the video never came in."""
+        beep = "aevalsrc='if(between(t,1,1.0416667),0.5*sin(2*PI*1000*(t-1)),0)':s=48000:d=2"
+        given = self.made("beep.mkv", "-f", "lavfi", "-i", "testsrc=s=64x48:r=10:d=2", "-f", "lavfi", "-i", beep, *(H264 + ("-c:a", "pcm_s16le")))
+        status, answer = self.take(given, "name=beep.mkv")
+        self.assertEqual((status, answer["film"]["video"]["sound"], answer["film"]["video"]["seconds"]), (200, True, 2), answer)
+        path = os.path.join(self.folder, "images", answer["film"]["id"] + ".mp4")
+        heard = np.frombuffer(subprocess.run([FFMPEG, "-v", "error", "-i", path, "-f", "f32le", "-ac", "1", "-"], capture_output=True, check=True).stdout, "<f4")
+        self.assertAlmostEqual(float(np.abs(heard).max()), 0.5, delta=0.1)
+        self.assertAlmostEqual(int(np.argmax(np.abs(heard) > 0.1)) / 48000, 1, delta=0.005)
+
+    def test_a_video_too_large_to_be_written_is_made_smaller(self):
+        """[VIDEO-209] OpenH264 takes no more than 3840 x 2160 pixels: a video of 3840 x 2880 was called unreadable."""
+        given = self.made("large.mkv", "-f", "lavfi", "-i", "testsrc=s=3840x2880:r=2:d=1", "-pix_fmt", "yuv420p", "-c:v", "ffv1")
+        status, answer = self.take(given, "name=large.mkv")
+        self.assertEqual((status, answer.get("film", {}).get("width"), answer.get("film", {}).get("height"), answer.get("smaller")), (200, 3542, 2656, True), answer)
+
     def test_a_phone_s_film_is_taken_in_as_it_was_held(self):
         """[VIDEO-061] A phone held upright writes a lying film and how far to turn it."""
         film = self.made("lying.mp4", "-f", "lavfi", "-i", "color=red:s=32x64:r=12:d=0.5[a];color=blue:s=64x64:r=12:d=0.5[b];[a][b]hstack", *H264)
@@ -106,7 +125,7 @@ class FilmImportTest(motion_base.Served):
 
     def begun(self, token, size=10 ** 9, headers=()):
         """A request that has sent only a part of its video."""
-        asked = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        asked = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
         asked.putrequest("POST", "/nyxdiffusion/videos/import?name=big.mp4&take=" + token)
         asked.putheader("Content-Length", str(size))
         asked.endheaders()
@@ -114,7 +133,7 @@ class FilmImportTest(motion_base.Served):
         return asked
 
     def until(self, what):
-        for _ in range(200):
+        for _ in range(2000):
             if what():
                 return
             time.sleep(0.03)
@@ -144,13 +163,13 @@ class FilmImportTest(motion_base.Served):
         worker.start()
         self.until(lambda: self.call("GET", "/videos/import?take=three")[1]["written"] > 0)
         self.call("POST", "/videos/import/stop", json.dumps({"take": "three"}))
-        worker.join(20)
+        worker.join(60)
         self.assertEqual(told["answer"], (400, {"error": "The video was not added: it was stopped."}))
         self.assertEqual(self.left(), [])
 
     def test_one_there_is_no_room_for_is_not_begun(self):
         """[VIDEO-077] [VIDEO-191] Asked before a byte of it is written, for the file and for the copy made of it."""
-        asked = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        asked = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
         asked.putrequest("POST", "/nyxdiffusion/videos/import?name=big.mp4")
         asked.putheader("Content-Length", str(1 << 60))
         asked.endheaders()

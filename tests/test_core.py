@@ -27,6 +27,8 @@ from nyxdiffusion.library import Library, clean_strokes, describe, read_paramete
 from nyxdiffusion import web  # noqa: E402
 from nyxdiffusion.web import Works  # noqa: E402
 from nyxdiffusion import detail as _detail
+from keeping import keeps_the_newest  # noqa: E402
+from waiting import wait_for  # noqa: E402
 
 # The steps of detailing as they are when nothing was set by hand.
 STEPS = _detail.clean_steps(None)
@@ -35,18 +37,10 @@ STEPS = _detail.clean_steps(None)
 BY_HAND = {"hires_steps": 0, "own": ["upscaler", "scale", "denoise"], "pose": False, "tiles": False, "enlarge_only": False}
 
 
-def wait_for(condition, seconds=10.0):
-    end = time.time() + seconds
-    while time.time() < end:
-        if condition():
-            return True
-        time.sleep(0.02)
-    return False
-
-
 class Temp(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="nyxdiffusion-test-")
+        keeps_the_newest(self.folder)
 
     def tearDown(self):
         shutil.rmtree(self.folder, ignore_errors=True)
@@ -191,6 +185,7 @@ class LibraryTest(Temp):
         old, new = self.small(library, "old"), self.small(library, "new")
         kept = library_module.KEEP_SHEETS
         library_module.KEEP_SHEETS = 1
+        keeps_the_newest(self.folder, 1)
         try:
             again = Library(self.folder)
         finally:
@@ -267,7 +262,7 @@ class QueueTest(unittest.TestCase):
 
         def run(job):
             ran.append(job.request["n"])
-            gate.wait(5)
+            gate.wait(60)
             job.done = job.total
 
         queue = Queue(run)
@@ -311,7 +306,36 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(worded(RuntimeError("No such model.")), "No such model.")
         self.assertEqual(worded(RuntimeError()), "RuntimeError: ")
         self.assertEqual(worded(KeyError("model")), "KeyError: 'model'")
-        self.assertEqual(worded(OutOfMemoryError("full")), "OutOfMemoryError: full")
+        self.assertEqual(worded(OverflowError("full")), "OverflowError: full")
+
+    def test_a_full_graphics_card_is_said_with_what_to_do(self):
+        """[GEN-257] "OutOfMemoryError: CUDA out of memory. Tried to allocate…" was all that a batch of pictures said."""
+        from nyxdiffusion.jobs import Queue, worded
+
+        class OutOfMemoryError(RuntimeError):
+            pass
+
+        size = "The graphics card ran out of memory. Try a smaller size, a smaller batch size or a lighter model."
+        tiles = "The graphics card ran out of memory. Turn on Tiled Hires fix, or choose a smaller Upscale by."
+        rest = "The graphics card ran out of memory. Close other programs that use it, or choose a lighter model."
+        raw = "CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0 has a total capacity of 15.92 GiB"
+        for error in (OutOfMemoryError(raw), OutOfMemoryError("Allocation on device 0 would exceed allowed memory."), RuntimeError(raw), RuntimeError("CUDA error: out of memory")):
+            self.assertEqual([worded(error, kind) for kind in ("sheet", "go_on", "finish", "repaint", "")], [size, size, tiles, rest, rest], str(error))
+        # The sentences said elsewhere stay as they are, and so does the computer's own memory.
+        for other in ("The graphics card ran out of memory. Try a smaller resolution or a shorter video.",
+                      "The speech engine stopped unexpectedly, perhaps out of memory. See the engine's log for details."):
+            self.assertEqual(worded(RuntimeError(other), "sheet"), other)
+        self.assertEqual(worded(MemoryError("Unable to allocate 2 GiB"), "sheet"), "MemoryError: Unable to allocate 2 GiB")
+
+        def run(job):
+            raise OutOfMemoryError(raw)
+
+        queue = Queue(run)
+        queue.submit("finish", {}, 1)
+        deadline = time.time() + 60
+        while queue.state()[0]["state"] != "failed" and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(queue.state()[0]["error"], tiles)
 
     def test_a_damaged_model_file_is_named_and_what_to_do_is_said(self):
         """[GEN-011] The engine's own words were shown: a header too large, a whole path, a ckpt or pt."""
@@ -608,6 +632,49 @@ class SecondStepTest(Temp):
         self.assertEqual((job["state"], job["notes"]["lost"], job["notes"]["without"]), ("done", True, ["gone.safetensors", "other.safetensors"]))
         self.assertNotIn("without", get(job["pictures"][0])["params"])
 
+    def made(self, works, body, answer="answer_sheet"):
+        status, said = getattr(works, answer)(body)
+        self.assertEqual(status, 200, said)
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+        job = [one for one in works.answer_jobs()[1]["jobs"] if one["id"] == said["job"]["id"]][0]
+        self.assertEqual(job["state"], "done", job)
+        return job, works.library.get(job["pictures"][0])["params"]
+
+    def test_a_batch_says_what_it_goes_without(self):
+        """[GEN-256] A VAE, a second checkpoint, a reference, a style and a sampler that are not here any more: the batch,
+        the plot and the row of models are made without them, and say so; what was applied is what the picture tells."""
+        works = Works(FakeHost(), self.folder)
+        sampler, scheduler = works.host.samplers()[0], works.host.schedulers()[0]
+        asked = {"prompt": "a cat", "seed": 3, "width": 64, "height": 64, "sampler": "No such", "scheduler": "Nor this", "vae": "vae/gone.safetensors",
+                 "switch": {"model": "sub/other.safetensors", "at": 0.5}, "refs": [{"id": "0" * 32, "kind": "pose", "weight": 1}],
+                 "cards": [{"source": "no-pack.csv", "name": "Old_Style"}]}
+        told = {"lost": True, "without": ["gone.safetensors", "other.safetensors", "Old_Style"]}
+        used = works.clean(asked)
+        instead = [["sampler", "No such", used["sampler"]], ["scheduler", "Nor this", used["scheduler"]]]
+        job, params = self.made(works, {"request": asked})
+        self.assertEqual(job["notes"], dict(told, instead=instead))
+        self.assertEqual(params["sampler"], used["sampler"])
+        self.assertFalse({"lost", "without", "instead"} & set(params))
+        job, _ = self.made(works, {"request": asked, "x": {"kind": "sampler", "values": [sampler]}}, "answer_matrix")
+        self.assertEqual(job["notes"], dict(told, instead=instead[1:]))
+        models = works.host.models()
+        job, _ = self.made(works, {"request": asked, "of": [{"label": str(at), "model": (models * 2)[at]} for at in range(2)]}, "answer_beside")
+        self.assertEqual(job["notes"], dict(told, instead=instead))
+        # With everything here, and with nothing chosen, there is nothing to say.
+        for plain in ({"sampler": sampler, "scheduler": scheduler, "vae": "", "refs": [], "cards": []}, {"sampler": "", "vae": None, "switch": None}):
+            job, _ = self.made(works, {"request": dict({"prompt": "a cat", "seed": 3, "width": 64, "height": 64}, **plain)})
+            self.assertEqual(job.get("notes") or {}, {})
+
+    def test_a_prompt_too_long_is_refused_and_not_cut(self):
+        """[GEN-256]"""
+        works = Works(FakeHost(), self.folder)
+        for key, name in (("prompt", "The prompt"), ("negative", "The negative prompt")):
+            request = {"prompt": "a cat", "width": 64, "height": 64, key: "x" * 20001}
+            for answer, more in (("answer_sheet", {}), ("answer_matrix", {"x": {"kind": "seed", "values": [1]}})):
+                status, said = getattr(works, answer)(dict(more, request=request))
+                self.assertEqual((status, said["error"]), (400, name + " is too long: 20001 characters with its styles, 20000 at most."), answer)
+        self.assertEqual(works._request_of({"prompt": "x" * 20000})[1], "")
+
     def test_more_like_this_is_refused_for_what_cannot_be_varied(self):
         works = Works(FakeHost(), self.folder)
         self.assertEqual(works.answer_sheet({"like": {"id": "nope"}})[0], 404)
@@ -731,7 +798,7 @@ class SecondStepTest(Temp):
         works = Works(host, self.folder)
         first, second = self.sheet(works)
         real, held = host.finish, threading.Event()
-        host.finish = lambda image, given, how: (held.wait(20), real(image, given, how))[1]
+        host.finish = lambda image, given, how: (held.wait(60), real(image, given, how))[1]
         how = {"scale": 1.5, "denoise": 0.4, "upscaler": "Nearest"}
         works.answer_finish({"ids": [first["id"]], "how": how})
         works.answer_finish({"ids": [second["id"], first["id"]], "how": how})
@@ -1280,6 +1347,40 @@ class FixTest(Temp):
         finals = [works.library.get(found) for found in job["pictures"]]
         self.assertEqual(sorted(works.library.open(final["id"]).size for final in finals), [(80, 80), (128, 96)])
 
+    def test_a_large_folder_is_taken_whole_in_parts_and_nothing_twice(self):
+        """[FIX-106] A folder was taken up to 64 pictures, and a second go took the same 64 again: each answer says after
+        which file the next part begins, and the parts together are the whole folder, each picture once."""
+        from nyxdiffusion import web
+
+        folder = os.path.join(self.folder, "outside")
+        os.makedirs(folder)
+        names = ["B1.png", "a1.png", "a2.png", "b2.png", "c.png", "z.png"]
+        for name in names:
+            Image.new("RGB", (16, 16), (200, 80, 20)).save(os.path.join(folder, name))
+        for name in ("a2.png", "z.png"):
+            with open(os.path.join(folder, name), "wb") as handle:
+                handle.write(b"not a picture")
+        most, web.MAX_FINISH = web.MAX_FINISH, 2
+        self.addCleanup(setattr, web, "MAX_FINISH", most)
+        works = Works(FakeHost(), self.folder)
+        ask = lambda after: works.answer_finish_folder({"folder": folder, "how": {"scale": 2.0}, "after": after, web.CLIENT: "127.0.0.1"})  # noqa: E731
+        taken, skipped, after, left = [], [], "", []
+        for _ in range(len(names)):
+            status, body = ask(after)
+            self.assertEqual(status, 200)
+            skipped += body["skipped"]
+            left.append(body["left"])
+            if after == "a2.png":  # the file it goes on after may be gone by then
+                os.remove(os.path.join(folder, "b2.png"))
+            taken += [p["params"]["imported"] for sheet in works.answer_library()[1]["sheets"] if sheet["id"] == body["sheet"] for p in sheet["pictures"]]
+            after = body["next"]
+            if not after:
+                break
+        self.assertEqual((sorted(taken), skipped, left), (["B1.png", "a1.png", "b2.png", "c.png"], ["a2.png", "z.png"], [4, 2, 0]))
+        # A last part with nothing to read in it is no refusal of the whole folder.
+        self.assertEqual([ask("c.png")[1][key] for key in ("job", "pictures", "skipped", "next")], [None, 0, ["z.png"], ""])
+        self.assertTrue(wait_for(lambda: not works.queue.busy()))
+
     def test_enlarging_only_asks_the_host_for_no_model_pass(self):
         called = []
 
@@ -1431,7 +1532,7 @@ class FixTest(Temp):
             def _step(self):
                 if state["hold"]:
                     held.set()
-                    wait.wait(20)
+                    wait.wait(60)
                 if state["fail"]:
                     raise RuntimeError("no memory")
 
@@ -1479,7 +1580,7 @@ class FixTest(Temp):
                 # One waits behind another tool's work and is taken out; then one is stopped before its first.
                 state["hold"] = True
                 other = press("redraw" if kind != "redraw" else "extend")
-                self.assertTrue(held.wait(20))
+                self.assertTrue(held.wait(60))
                 works.queue.cancel(press(kind))
                 self.assertEqual(there(old), [True, True])
                 works.queue.cancel(other)
@@ -1487,7 +1588,7 @@ class FixTest(Temp):
                 ended(other)
                 held.clear(), wait.clear()
                 stopped = press(kind)
-                self.assertTrue(held.wait(20))
+                self.assertTrue(held.wait(60))
                 works.queue.cancel(stopped)
                 state["hold"] = False
                 wait.set()
@@ -1504,7 +1605,7 @@ class FixTest(Temp):
         works.answer_mark({"id": first, "picked": True})
         gate = threading.Event()
         run = works._run
-        works.queue._run = lambda job: (gate.wait(20), run(job))
+        works.queue._run = lambda job: (gate.wait(60), run(job))
         old = works.library.add(Image.new("RGB", (64, 64)), {"prompt": "x"}, "s1", parent=first, kind="variant")["id"]
         jobs = [works.answer_redraw({"id": first, "count": 1, "prompt": words})[1]["job"]["id"] for words in ("a dog", "a bird")]
         self.assertIsNotNone(works.library.get(old))
@@ -2871,7 +2972,7 @@ class TwoHostsTest(Temp):
         os.utime(library.index_file + ".lock", (old, old))
         started = time.time()
         library.add(self.picture(), {"prompt": "a"}, "s1")
-        self.assertLess(time.time() - started, 2.0)
+        self.assertLess(time.time() - started, shared.PATIENCE, "not waited for")
         self.assertEqual(len(Library(self.folder).records()), 1)
 
     @unittest.skipIf(os.name == "nt", "there the open file itself says that its program lives")
@@ -2891,7 +2992,7 @@ class TwoHostsTest(Temp):
         started = time.time()
         with guard:
             guard.sure()
-            self.assertLess(time.time() - started, 1.0)
+            self.assertLess(time.time() - started, shared.PATIENCE, "not waited for")
             os.utime(path + ".lock", (1, 1))
             with mock.patch.object(shared, "PATIENCE", 0.3), other:
                 self.assertRaises(shared.Busy, other.sure)

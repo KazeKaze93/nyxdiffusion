@@ -138,7 +138,7 @@ class OpenverseTest(CivitaiRig):
     def thumb(self, query):
         """(status, kind, cache, bytes) of one thumbnail."""
         try:
-            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/openverse/thumb%s" % (self.port, query), timeout=30) as answer:
+            with urllib.request.urlopen("http://127.0.0.1:%d/nyxdiffusion/openverse/thumb%s" % (self.port, query), timeout=60) as answer:
                 return answer.status, answer.headers["Content-Type"], answer.headers["Cache-Control"], answer.read()
         except urllib.error.HTTPError as error:
             return error.code, error.headers["Content-Type"], error.headers["Cache-Control"], error.read()

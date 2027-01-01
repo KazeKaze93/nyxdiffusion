@@ -29,7 +29,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from .shared import read_kept
+from .shared import read_kept, shown
 
 MAX_FILE = 64 * 1024 * 1024     # bytes of a .cube file
 MAX_3D = 129                    # LUT_3D_SIZE 2..129 (129^3 x 3 float32 = 26 MB)
@@ -319,7 +319,7 @@ class Luts(object):
     def _all(self):
         # type: () -> List[Dict[str, Any]]
         """The entries here, then those of the add-ons that are not here already."""
-        entries = self._read()
+        entries = shown(self._read) or []
         ids = set(entry["id"] for entry in entries)
         for entry in self._added():
             if entry["id"] not in ids:

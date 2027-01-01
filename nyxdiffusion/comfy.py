@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, films_in, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, lora_scale, merging, mesh, mixing, model_index, others, sampling, speech_cpp, stages, tiled, video
+from . import a1111_noise, anima_blocks, around, audio, batching, commit, controls, films_in, flux1, flux3, ideogram, live, lora_blocks, lora_halves, lora_names, lora_scale, merging, mesh, mixing, model_index, others, read_files, sampling, speech_cpp, stages, tiled, video
 from .host import PART_KINDS, Host
 from .lora_names import split_loras
 from .seeds import after as seed_after
@@ -126,11 +126,11 @@ FAMILIES = {
                        "defaults": {"steps": 50, "cfg": 4.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024}},
     # Qwen-Image 2.1: its text goes in through a norm of its own (txt_in.text_norm), its latent
     # has 64 channels; read by the whole Qwen3-VL 8B, which also sees the reference pictures of
-    # an edit (TextEncodeQwenImage21). Turbo by name, as its template.
+    # an edit (TextEncodeQwenImage21). Turbo by name, on the schedule its authors set for it (SET_SCHEDULES).
     "qwenimage21": {"tell": [("txt_in.text_norm.weight", None), ("img_in.weight", (1, 64))],
                     "encoder": ("qwen3vl_8b",), "clip_type": "qwen_image", "vae": ("qwen_image_2.1_vae",),
                     "defaults": {"steps": 25, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 1024, "height": 1024},
-                    "named": [("turbo", {"steps": 8, "cfg": 1.0})]},
+                    "named": [("turbo", {"steps": 8, "cfg": 1.0, "scheduler": "qwen_image_2.1_turbo"})]},
     # Qwen-Image, the first one and 2512 alike: 60 double blocks reading Qwen2.5-VL 7B, whose words go in
     # through one norm (txt_norm). The two, and what is distilled from them, have the same tensors to the
     # last one, so only the name tells them. Numbers of the templates: 20 steps for the first, 50 for 2512
@@ -786,6 +786,11 @@ SIGMA_SCHEDULES = {
     "align_your_steps": ("nodes_align_your_steps", "AlignYourStepsScheduler"),
     "gits": ("nodes_gits", "GITSScheduler"),
 }
+# Schedules a model's authors set as they are: name: (family, its sigmas). Qwen-Image 2.1 Turbo's stand in its
+# model_index.json ("sample_sigmas") and in the core's template; its scheduler shifts nothing, so they are run as they stand.
+SET_SCHEDULES = {
+    "qwen_image_2.1_turbo": ("qwenimage21", (1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0.0)),
+}
 
 
 _UPSCALER = {}  # type: Dict[str, Any]  # the upscale model used last: {"name", "model"}
@@ -1283,6 +1288,26 @@ def flux2_sigmas(asked, run, width, height, discard):
     if discard and len(sigmas) > 2:
         sigmas = torch.cat([sigmas[:-2], sigmas[-1:]])
     return sigmas
+
+
+def set_sigmas(name, asked, run):
+    # type: (str, int, int) -> List[float]
+    """The sigmas of a schedule of SET_SCHEDULES for `asked` steps, the last `run` of them where a pass over an
+    existing picture runs fewer. Another number of steps than its own is drawn between its sigmas on a log scale, as the
+    Align Your Steps node does it."""
+    own = SET_SCHEDULES[name][1]
+    asked = max(1, int(asked))
+    if asked == len(own) - 1:
+        made = list(own)
+    else:
+        known = [math.log(one) for one in own[:-1]]
+        made = []
+        for at in range(asked):
+            place = at * (len(known) - 1) / float(max(1, asked - 1))
+            low = min(int(place), len(known) - 2)
+            made.append(math.exp(known[low] + (known[low + 1] - known[low]) * (place - low)))
+        made.append(0.0)
+    return made[-(max(1, int(run)) + 1):]
 
 
 def ays_model_type(config_name):
@@ -2148,7 +2173,7 @@ class ComfyHost(Host):
         except Exception:
             return []
         # The schedules ComfyUI has only as nodes (the A1111 family lists them as schedules).
-        return found + [name for name in SIGMA_SCHEDULES if name not in found and _schedule_node(name) is not None]
+        return found + [name for name in SIGMA_SCHEDULES if name not in found and _schedule_node(name) is not None] + list(SET_SCHEDULES)
 
     def defaults(self):
         """ComfyUI calls its samplers and schedules by other names than the A1111 family."""
@@ -2549,6 +2574,7 @@ class ComfyHost(Host):
             comfy.model_management.cleanup_models_gc()
             stages.watch_loaders()
             self._part = 0.0  # what the pass before got to is not this one's
+            self._let_go_of_changed()
             try:
                 with commit.watched(comfy.system_memory, comfy.model_management.free_pins), torch.inference_mode():
                     try:
@@ -2576,6 +2602,26 @@ class ComfyHost(Host):
                 if isinstance(error, Exception):
                     raise
                 raise RuntimeError("%s: %s" % (type(error).__name__, error))
+
+    def _let_go_of_changed(self):
+        """Models are kept by their names: when the file of one is another by now, all that is kept goes and is
+        read anew. Not for a LoRA, which is read each time."""
+        if not read_files.changed():
+            return
+        import folder_paths
+
+        loras = tuple(os.path.join(os.path.abspath(folder), "") for folder in folder_paths.get_folder_paths("loras"))
+        others_now = read_files.changed(lambda path: not path.startswith(loras))
+        if not others_now:
+            return
+        logging.info("[NyxDiffusion] Another file under the name of one in use, the models are read anew: %s", ", ".join(others_now))
+        with self._lock:
+            self._loaded = self._video = self._sound = self._mesh = None
+        self._vae_loaded = self._net = self._patch = self._adapter = None
+        self._let_go_of_seconds()
+        _UPSCALER.clear()
+        _PREPARED.clear()  # taken in by the VAE there was
+        read_files.forget()
 
     # ------------------------------------------------------------ the parts of a pass
     # Everything below this line runs on ComfyUI's own thread, inside _on_queue.
@@ -3581,7 +3627,9 @@ class ComfyHost(Host):
                     guider.set_conds(positive, negative)
                     guider.set_cfg(parts.get("cfg", 1.0))
                 if sigmas is None:
-                    if graph == "ltxv":
+                    if graph == "ltxv" and parts.get("sigmas"):
+                        sigmas = torch.tensor(parts["sigmas"], dtype=torch.float32)
+                    elif graph == "ltxv":
                         from comfy_extras import nodes_lt
 
                         sigmas = out(nodes_lt.LTXVScheduler.execute(request["steps"], 2.05, 0.95, True, 0.1, latent=latent))[0].cpu()
@@ -3965,8 +4013,7 @@ class ComfyHost(Host):
         made = {"cover": None}
         try:
             with av.open(quiet, "w") as out, films_in.opened(film) as opened:
-                stream = out.add_stream("libx264", rate=video.rate_of(fps))
-                stream.width, stream.height, stream.pix_fmt = width, height, "yuv420p"
+                stream = video.film_stream(out, video.rate_of(fps), (width, height))
 
                 def frames():
                     for index, frame in enumerate(opened.decode(video=0)):
@@ -3978,7 +4025,7 @@ class ComfyHost(Host):
                     rgb = rgb[:height, :width]
                     if made["cover"] is None:
                         made["cover"] = Image.fromarray(rgb)
-                    for packet in stream.encode(av.VideoFrame.from_ndarray(rgb.copy(order="C"), format="rgb24")):
+                    for packet in stream.encode(video.film_frame(av.VideoFrame.from_ndarray(rgb.copy(order="C"), format="rgb24"))):
                         out.mux(packet)
 
                 count = portrait.animate(networks, source, box, frames(), face_of, request["strength"], write, stopped,
@@ -5866,7 +5913,7 @@ class ComfyHost(Host):
         def dropped(sigmas):
             return torch.cat([sigmas[:-2], sigmas[-1:]]) if discard and len(sigmas) > 2 else sigmas
 
-        if switch is not None and (family or request["scheduler"] in SIGMA_SCHEDULES):
+        if switch is not None and (family or request["scheduler"] in SIGMA_SCHEDULES or request["scheduler"] in SET_SCHEDULES):
             raise RuntimeError("Continuing with a second checkpoint works with A1111-family checkpoints and the usual schedules.")
         if own_schedule(family):
             # FLUX.2 and Ideogram 4 have a schedule of their own, set by the size of the picture: what the
@@ -5875,6 +5922,15 @@ class ComfyHost(Host):
 
             ratio = getattr(model.get_model_object("latent_format"), "spacial_downscale_ratio", 8)
             sigmas = {"flux2": flux2_sigmas, "ideogram4": ideogram.sigmas, "ideogram46": ideogram.sigmas_46}[own_schedule(family)](full, steps, latent_image.shape[-1] * ratio, latent_image.shape[-2] * ratio, discard)
+            return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
+                                                   sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
+                                                   callback=callback, disable_pbar=quiet, seed=int(seed)))
+        if request["scheduler"] in SET_SCHEDULES:
+            if family != SET_SCHEDULES[request["scheduler"]][0]:
+                raise RuntimeError("This schedule is made for Qwen-Image 2.1 Turbo; with this model choose another schedule.")
+            import comfy.samplers
+
+            sigmas = dropped(torch.tensor(set_sigmas(request["scheduler"], full + more, steps + more), dtype=torch.float32))
             return kept(comfy.sample.sample_custom(model, noise, float(request["cfg"]), chosen(sigmas),
                                                    sigmas, positive, negative, latent_image, noise_mask=latent.get("noise_mask"),
                                                    callback=callback, disable_pbar=quiet, seed=int(seed)))
@@ -7111,7 +7167,20 @@ class ComfyHost(Host):
         prompt, over = lora_steps.split(str(request.get("prompt") or ""), int(request.get("steps") or 25))
         if over:
             return None, "Not with a LoRA whose weight changes over the steps."
-        return turbo.key(path, split_loras(prompt)[1], request["width"], request["height"]), None
+        return turbo.key(path, self._with_files(split_loras(prompt)[1]), request["width"], request["height"]), None
+
+    @staticmethod
+    def _with_files(loras):
+        # type: (List[Tuple[str, Any]]) -> List[Tuple[str, Any, Optional[str]]]
+        """The LoRAs of a prompt, each with the file it is read from: an engine holds what was in it."""
+        import folder_paths
+
+        files = _files("loras") if loras else []
+        found = []
+        for name, weight in loras:
+            file = lora_names.file_of(name, files, _lora_aliases)
+            found.append((name, weight, folder_paths.get_full_path("loras", file) if file else None))
+        return found
 
     def want_turbo(self, on):
         self._turbo_wanted = bool(on)
@@ -7133,7 +7202,7 @@ class ComfyHost(Host):
         import folder_paths
 
         path = folder_paths.get_full_path("checkpoints", name) or name
-        found = self._turbo.covering(path, split_loras(words)[1], (int(side) // 8, int(side) // 8))
+        found = self._turbo.covering(path, self._with_files(split_loras(words)[1]), (int(side) // 8, int(side) // 8))
         if found is None:
             return None
         return {"model": None, "prompt": str(prompt or ""), "steps": int(steps or 25), "width": found["width"],

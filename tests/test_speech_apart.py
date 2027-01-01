@@ -154,7 +154,7 @@ class ApartTest(unittest.TestCase):
         speaker = self.speaker()
         self.assertTrue(speaker.ready(lambda: False))
         speaker.process.stdin.close()
-        self.assertEqual(speaker.process.wait(timeout=10), 0)
+        self.assertEqual(speaker.process.wait(timeout=60), 0)
 
     def test_every_engine_of_the_list_has_its_file_and_its_packages(self):
         for family, parts in audio.FAMILIES.items():

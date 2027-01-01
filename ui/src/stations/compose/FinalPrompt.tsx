@@ -5,7 +5,8 @@ import { active } from '@/components/Shell'
 import { ICON_GHOST } from '@/components/ui/button'
 import { t } from '@/lib/i18n'
 import { isSet } from '@/lib/seeds'
-import { copyText, parametersOf } from '@/lib/parameters'
+import { copyMetadata, copyText } from '@/lib/parameters'
+import { newestOf } from '@/lib/saving'
 import { cn } from '@/lib/utils'
 import { useShownSheets } from '@/components/Sheet'
 import { useStore } from '@/store'
@@ -70,16 +71,16 @@ export function FinalPrompt({ composed, requestKey, named }: { composed: Compose
   const negative = shown ? String(shown.params.negative ?? '') : (composed?.negative ?? '')
   const regions = (shown ? shown.params.regions : request?.regions)?.prompts.filter((words) => words.trim()) ?? []
   const everything = () => {
-    if (shown) return parametersOf(shown)
-    if (!request) return ''
+    if (shown) return void copyMetadata({ id: newestOf(shown) })
+    if (!request) return
     const { seed, ...rest } = request
-    return parametersOf({ params: { ...rest, prompt, negative, model: request.model || model, ...(isSet(seed) ? { seed } : {}) }, width: request.width, height: request.height })
+    void copyMetadata({ params: { ...rest, prompt, negative, model: request.model || model, ...(isSet(seed) ? { seed } : {}) }, width: request.width, height: request.height })
   }
   const copyAll = prompt && (
     <CopyButton
       all
       label={t('Copy all metadata')}
-      onClick={() => void copyText(everything(), t('All metadata copied.'))}
+      onClick={everything}
     />
   )
   return (

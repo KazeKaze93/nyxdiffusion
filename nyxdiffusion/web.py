@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops, ImageOps
 
-from . import adjust, axes, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, speech_apart, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
+from . import adjust, axes, brought, canvas, captioner, collage, comic_pages, edits, fill, segment, luts, mockups, civitai, civitai_post, controls, portrait, describe, model_index, model_notes, pose_edit, pose_regions, recipes, setups, speech_apart, region_check, regions, sampling, tag_list, tagger, tiled, tipo, wildcards
 from .words import join as join_words
 from .model_index import ModelIndex
 from .model_notes import ModelNotes
@@ -39,7 +39,7 @@ from .live import Live
 from .lora_steps import problem as lora_steps_problem
 from .references import MAX_BYTES as MAX_REFERENCE, References, dealt
 from . import audio, batching, checkpoint_names, detail, file_read, foreign, lora_blocks, lora_names, merging, mesh, outfit, seeds, stages, subtitles, video
-from .shared import Guard, read_kept, settled
+from .shared import Guard, Unread, read_kept, settled, shown
 from .library import ADJUSTED, FIX_MARKS, LETTERED, WATCHED, Library, clean_strokes, kept_sheets, medium_of, pinned_sheet, read_parameters
 from .library import describe as a1111_text
 
@@ -64,6 +64,10 @@ DEFAULTS = {
 # How many pictures a row of the Merge station has at most.
 BESIDE = 8
 SMALL_SIZES = {"SD 1.5": {"width": 512, "height": 768}, "SD 2": {"width": 768, "height": 768}}
+# What the author of a checkpoint advises where that is not DEFAULTS, by the file's published name: a
+# Lightning or a merge of the same name wants other values. A sampler and a schedule by each host's name.
+_REALVIS = {"steps": 30, "sampler": ("DPM++ SDE", "dpmpp_sde"), "scheduler": ("Karras", "karras")}  # type: Dict[str, Any]
+ADVISED = {"realvisxl_v5.0_fp16.safetensors": _REALVIS, "realvisxl_v5.0_fp32.safetensors": _REALVIS}
 LIMITS = {
     "width": (256, 2048), "height": (256, 2048), "steps": (1, 150), "cfg": (1.0, 30.0), "seed": (-1, seeds.MOST),
     "count": (1, 64), "clipSkip": (0, 12),
@@ -233,6 +237,17 @@ def regions_as_written(given):
     return made
 
 
+def too_long(words):
+    # type: (Any) -> str
+    """Why words (a form, or what was put together of it) cannot be used: they are never cut short unsaid."""
+    for key, said in (("prompt", "The prompt is too long: %d characters with its styles, %d at most."),
+                      ("negative", "The negative prompt is too long: %d characters with its styles, %d at most.")):
+        text = words.get(key) if isinstance(words, dict) else None
+        if isinstance(text, str) and len(text) > MAX_TEXT:
+            return said % (len(text), MAX_TEXT)
+    return ""
+
+
 def switch_conflict(request):
     # type: (Dict[str, Any]) -> Optional[str]
     """Why a request cannot go on with a second checkpoint part-way, or None. What NyxDiffusion
@@ -312,7 +327,7 @@ VARIATION_DEFAULT = 0.25
 MAX_TEXT = 20000
 COPIES = 8               # the smaller copies Adjust's preview keeps
 COMIC_PAGE = "A comic page is adjusted panel by panel: adjust its pictures, then open the page again."
-MAX_FINISH = 64           # pictures taken from a folder by one job
+MAX_FINISH = 64           # pictures taken from a folder by one request: the page asks for the next ones until it has all
 MAX_IMPORT = 64 * 1024 * 1024
 FOLDER_PICTURES = (".png", ".jpg", ".jpeg", ".webp")  # what a folder to finish is taken from
 # Why a film cannot follow another one in a way of video.FOLLOWED here: the preprocessor's files.
@@ -842,8 +857,7 @@ class Works(object):
             if len(data) > MAX_IMPORT:
                 return 400, {"error": "That file is too large."}
             try:
-                image = Image.open(io.BytesIO(data))
-                image.load()
+                image = brought.brought(data)
             except Exception:
                 return 400, {"error": "That file is not a picture."}
         elif query.get("id"):
@@ -895,8 +909,7 @@ class Works(object):
             if len(data) > MAX_IMPORT:
                 return 400, {"error": "That file is too large."}
             try:
-                image = Image.open(io.BytesIO(data))
-                image.load()
+                image = brought.brought(data)
             except Exception:
                 return 400, {"error": "That file is not a picture."}
         elif query.get("id"):
@@ -1495,7 +1508,7 @@ class Works(object):
         hash of all of it that changes whenever any of it does.
 
         "references" has the ways of following a reference picture for each model, and under ""
-        for the one loaded; "sampling" the add-ons' sampling options (sampling.ADDED);
+        for the one loaded; "sampling" the add-ons' sampling options (sampling.added_facts);
         "samplingOptions" every sampling option in the order they go on, built in or added, each
         {"name", "settings": [[setting, default, lowest, highest], ...]} (sampling.clean)."""
         models = list(self.host.models())
@@ -1514,7 +1527,7 @@ class Works(object):
                  "samplers": list(self.host.samplers()), "schedulers": list(self.host.schedulers()), "upscalers": list(self.host.upscalers()),
                  "upscaler": self.host.usual_upscaler(), "defaults": dict(self.host.defaults()), "batches": bool(self.host.batches()), "transparent": bool(self.host.transparent()),
                  "merges": bool(self.host.merges()), "detail": can_detail, "detectors": list(self.host.detectors()) if can_detail else [],
-                 "controls": self._control_types(), "references": references, "sampling": dict(sampling.ADDED),
+                 "controls": self._control_types(), "references": references, "sampling": sampling.added_facts(),
                  # The ways for a model the host does not list (asked by name all the same): the
                  # host takes such a name for a checkpoint.
                  "unlistedReferences": list(self.host.references("\x00")),
@@ -1542,18 +1555,27 @@ class Works(object):
     def settings(self):
         """The request of the last sheet, cleaned: what the form starts with. Before the first
         sheet, the values the model the host starts with is made for."""
-        saved = self._saved()
+        saved = shown(self._saved) or {}
         saved.pop("merge", None)  # settings.json written before a trial was left out of it
         if "steps" not in saved:
             saved = dict(self.usual_values(self.host.model()), **saved)
         return self.clean(saved)
 
     def usual_sizes(self):
-        # type: () -> Dict[str, Dict[str, int]]
-        """The size of a picture for the checkpoints made for one smaller than SDXL's, under the
-        name the host gives each."""
-        return dict((name, dict(SMALL_SIZES[entry["base"]])) for name, (entry, _) in self._checkpoints_by_name().items()
-                    if entry.get("base") in SMALL_SIZES)
+        # type: () -> Dict[str, Dict[str, Any]]
+        """What differs from DEFAULTS for a checkpoint of no family of its own, under the name the host
+        gives each: the size of those made for a smaller picture than SDXL's, and what an author advises."""
+        offered = {"sampler": self.host.samplers(), "scheduler": self.host.schedulers()}
+        made = {}
+        for name, (entry, _) in self._checkpoints_by_name().items():
+            values = dict(SMALL_SIZES.get(entry.get("base") or "", {}))  # type: Dict[str, Any]
+            for key, value in ADVISED.get(os.path.basename(str(entry.get("file") or "").replace("\\", "/")).lower(), {}).items():
+                found = [one for one in value if one in offered[key]][:1] if key in offered else [value]
+                if found:
+                    values[key] = found[0]
+            if values:
+                made[name] = values
+        return made
 
     def usual_values(self, model):
         # type: (str) -> Dict[str, Any]
@@ -1565,12 +1587,15 @@ class Works(object):
 
     def finish_settings(self):
         """How the last pictures were finished, cleaned."""
-        return self.clean_finish(self._saved().get("finish"))
+        return self.clean_finish((shown(self._saved) or {}).get("finish"))
 
     def _remember(self, request=None, finish=None):
         """Keep the last request or the last way of finishing; the other one stays as it was."""
         with self._settings_guard:
-            saved = self._saved()
+            try:
+                saved = self._saved()
+            except Unread:
+                return  # what is in it stays
             kept = saved.get("finish")
             if request is not None:
                 saved = dict(request)
@@ -1773,7 +1798,7 @@ class Works(object):
     def _make_sheet(self, job, request, on_image):
         # type: (Job, Dict[str, Any], Callable[..., None]) -> None
         """The pictures of a sheet, a sheet like a picture or a sheet with axes."""
-        told = dict((key, request[key]) for key in ("gone", "alike", "other", "lost", "without") if request.get(key))
+        told = dict((key, request[key]) for key in ("gone", "alike", "other", "lost", "without", "instead") if request.get(key))
         if told:
             job.notes.update(told)
             request = dict((key, value) for key, value in request.items() if key not in told)
@@ -2304,6 +2329,9 @@ class Works(object):
             if (poses or guides) and not given.get("_references") and not given.get("_controls"):
                 how["pose"] = False  # their cards are gone: the record does not say it was kept
         if how.get("enlarge_only"):
+            alpha = self.library.alpha(source)
+            if alpha is not None:
+                image = brought.filled(image, alpha)
             out, infotext = self.host.enlarge(image, how["scale"], how.get("upscaler") or ""), ""
         else:
             if how.get("tiles"):
@@ -2352,6 +2380,8 @@ class Works(object):
                 self.library.add(self._as_clear(out, source), dict(params, finish=dict(how, detail=False)), record["sheet"], infotext,
                                  parent=picture_id, kind="final", made_from=source)
                 self.library.mark(picture_id, {"station": "fix"})
+                if jobs_module.out_of_memory(error):
+                    raise RuntimeError("The picture is finished, but the graphics card ran out of memory while going over its details. Close other programs that use it, then try again.") from error
                 raise RuntimeError("The picture is finished, but going over its details failed: %s" % (str(error) or type(error).__name__))
         if job.stop or self.live.end():
             return
@@ -2572,6 +2602,7 @@ class Works(object):
             request, why = self._request_of(body.get("request"))
             if why:
                 return 400, {"error": why}
+            request.update(self._goes_without(body["request"], request))
         why = lora_steps_problem(request) or self.blocks_problem(request.get("prompt", "")) or switch_conflict(request)
         if why:
             return 400, {"error": why}
@@ -2591,17 +2622,25 @@ class Works(object):
 
     def _goes_without(self, params, request):
         # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
-        """What a picture was made with and the request like it goes without, for the job's notes: "lost",
-        a reference or a ControlNet picture deleted since; "without", its VAE and its second checkpoint by name."""
+        """What was asked for, or a picture was made with, and the request goes without, for the job's notes: "lost",
+        a reference or a ControlNet picture deleted since; "without", its VAE, its second checkpoint and its
+        styles by name; "instead", a sampler and a schedule type that are not here, each with the one taken for it."""
         told = {}  # type: Dict[str, Any]
         cards = [pick.get(name) for key, name in (("refs", "id"), ("controls", "ref")) for pick in params.get(key) or [] if isinstance(pick, dict)]
         if any(card and self.references.path(card) is None for card in cards):
             told["lost"] = True
         gone = [str(params["vae"])] if params.get("vae") and not request.get("vae") else []
         gone += [str(params[key]["model"]) for key in ("mix", "switch")
-                 if isinstance(params.get(key), dict) and params[key].get("model") and not request.get(key)]
+                 if isinstance(params.get(key), dict) and params[key].get("model") and params[key]["model"] not in self.host.models()]
+        gone = [recipes.model_file(name) for name in gone]
+        gone += [str(pick["name"]) for pick in params.get("cards") or [] if isinstance(pick, dict) and pick.get("name")
+                 and self.cards.get(str(pick.get("source") or ""), str(pick["name"])) is None]
         if gone:
-            told["without"] = [recipes.model_file(name) for name in gone]
+            told["without"] = gone
+        instead = [[key, params[key], str(request.get(key) or "")] for key in ("sampler", "scheduler")
+                   if isinstance(params.get(key), str) and params[key] and params[key] != request.get(key)]
+        if instead:
+            told["instead"] = instead
         return told
 
     def _request_of(self, given, remember=True):
@@ -2615,6 +2654,9 @@ class Works(object):
             return {}, why
         request = self.clean(given)
         composed = self.cards.compose(request["prompt"], request["negative"], request["cards"])
+        why = too_long(given) or too_long(composed)
+        if why:
+            return {}, why
         if not composed["prompt"].strip():
             return {}, "Write a prompt or choose styles."
         # What is remembered for the form is the text as written and the cards beside it;
@@ -2623,7 +2665,7 @@ class Works(object):
         if remember and "merge" not in request:  # a trial of the Merge station never becomes the form
             self._remember(request=request)
         request["own"] = {"prompt": request["prompt"], "negative": request["negative"]}
-        request["prompt"], request["negative"] = composed["prompt"][:MAX_TEXT], composed["negative"][:MAX_TEXT]
+        request["prompt"], request["negative"] = composed["prompt"], composed["negative"]
         self._composed_regions(request)
         if request["seed"] < 0:
             request["seed"] = random.randrange(0, 2 ** 31)
@@ -2654,7 +2696,7 @@ class Works(object):
             seed = cell["seed"]
             cell.pop("count")
             cells.append(dict(cell, sheet=sheet, compare={"at": at, "labels": labels}))
-        return 200, {"job": self.queue.submit("matrix", {"sheet": sheet, "cells": cells}, len(cells)), "sheet": sheet, "seed": seed}
+        return 200, {"job": self.queue.submit("matrix", dict(self._goes_without(given, cells[0]), sheet=sheet, cells=cells), len(cells)), "sheet": sheet, "seed": seed}
 
     def blocks_problem(self, prompt):
         # type: (str) -> str
@@ -2673,7 +2715,7 @@ class Works(object):
         why = regions.problem((body.get("request") or {}).get("regions") if isinstance(body.get("request"), dict) else None)
         if why:
             return 400, {"error": why}
-        why = self.model_problem(body.get("request"))
+        why = self.model_problem(body.get("request")) or too_long(body.get("request"))
         if why:
             return 400, {"error": why}
         request = self.clean(body.get("request"))
@@ -2747,7 +2789,10 @@ class Works(object):
             why = lora_steps_problem(cell) or self.blocks_problem(cell.get("prompt", "")) or switch_conflict(cell) or sampling.conflict(cell)
             if why:
                 return 400, {"error": why}
-        return 200, {"job": self.queue.submit("matrix", {"sheet": request["sheet"], "cells": cells}, len(cells)),
+        told = self._goes_without(given_request, request)
+        # What an axis gives is not asked of the form.
+        told["instead"] = [one for one in told.get("instead", []) if one[0] not in [axis["kind"] for axis in used]]
+        return 200, {"job": self.queue.submit("matrix", dict(told, sheet=request["sheet"], cells=cells), len(cells)),
                      "sheet": request["sheet"], "seed": request["seed"]}
 
     # ------------------------------------------------------------ reference cards
@@ -2765,8 +2810,7 @@ class Works(object):
         if len(data) > MAX_REFERENCE:
             return 400, {"error": "That file is too large."}
         try:
-            image = Image.open(io.BytesIO(data))
-            image.load()
+            image = brought.brought(data)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         card = self.references.add(image, os.path.splitext(ntpath.basename(str(name or "")))[0])
@@ -3250,7 +3294,7 @@ class Works(object):
         for key in ("name", "note"):
             if isinstance(body.get(key), str):
                 recipe[key] = body[key]
-        self.recipes.save(recipe, recipe["id"])
+        self.recipes.change(recipe, recipe["id"])
         return 200, {"recipes": self.recipes.list()}
 
     def answer_recipe_delete(self, body):
@@ -3345,7 +3389,12 @@ class Works(object):
         record = self.library.get(draft_id)
         if record is None or record.get("kind", "draft") != "draft":
             return None
-        final = self.library.add(image, dict(carried(record["params"]), fixed="edit"), record["sheet"], "",
+        # The words of the version it was made from, as they are: an editor leaves none in its file.
+        path, words = self.library.path(from_id) or self.library.path(draft_id), ""
+        if path and os.path.isfile(path):
+            with Image.open(path) as source:
+                words = source.info.get("parameters") if isinstance(source.info.get("parameters"), str) else ""
+        final = self.library.add(image, dict(carried(record["params"]), fixed="edit"), record["sheet"], words,
                                  parent=draft_id, kind="final", made_from=from_id)
         return final["id"]
 
@@ -3408,8 +3457,7 @@ class Works(object):
         if not data or len(data) > MAX_IMPORT:
             return 400, {"error": "That file is empty or too large."}
         try:
-            image = Image.open(io.BytesIO(data))
-            image.load()
+            image = brought.brought(data)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         new_id = self._bring_edit(draft["id"], record["id"], image)
@@ -3441,7 +3489,7 @@ class Works(object):
             offset = int(query.get("offset") or 0)
         except (TypeError, ValueError):
             offset = 0
-        liked = self._card_favourites()
+        liked = shown(self._card_favourites) or set()
         if str(query.get("favourites") or "") in ("1", "true"):
             # The favourites alone: every one that matches, on one page.
             found = self.cards.find(str(query.get("source") or ""), str(query.get("category") or ""),
@@ -3814,19 +3862,23 @@ class Works(object):
         return 200, {"finish": how}
 
     def _take_folder(self, body, refused_here, words=""):
-        # type: (Dict[str, Any], str, str) -> Tuple[Optional[Tuple[int, Dict[str, Any]]], str, List[str], List[str]]
-        """Take the pictures of body["folder"] on the host's machine into the library as one
-        sheet: (a refusal or None, the sheet, the new pictures' ids, the files skipped).
+        # type: (Dict[str, Any], str, str) -> Tuple[Optional[Tuple[int, Dict[str, Any]]], str, List[str], Dict[str, Any]]
+        """Take the next MAX_FINISH pictures of body["folder"] on the host's machine, those after the file body["after"],
+        into the library as one sheet: (a refusal or None, the sheet, the new pictures' ids, what the answer says: "skipped",
+        the files not taken, "next", the file to go on after, "" at the end, and "left", how many come after it).
         refused_here is the sentence for a request from another machine."""
         if not is_loopback(str(body.get(CLIENT) or "")):
-            return (403, {"error": refused_here}), "", [], []
+            return (403, {"error": refused_here}), "", [], {}
         folder = str(body.get("folder") or "").strip().strip('"')
         if not folder or not os.path.isdir(folder):
-            return (400, {"error": "There is no such folder."}), "", [], []
+            return (400, {"error": "There is no such folder."}), "", [], {}
         names = sorted((name for name in os.listdir(folder) if name.lower().endswith(FOLDER_PICTURES)
-                        and os.path.isfile(os.path.join(folder, name))), key=str.lower)
+                        and os.path.isfile(os.path.join(folder, name))), key=lambda name: (name.lower(), name))
         if not names:
-            return (400, {"error": "That folder has no pictures."}), "", [], []
+            return (400, {"error": "That folder has no pictures."}), "", [], {}
+        after = str(body.get("after") or "")
+        if after:  # by its place in the order: the file itself may be gone by now
+            names = [name for name in names if (name.lower(), name) > (after.lower(), after)]
         sheet, ids, skipped = uuid.uuid4().hex, [], []  # type: str, List[str], List[str]
         for name in names[:MAX_FINISH]:
             path = os.path.join(folder, name)
@@ -3842,25 +3894,25 @@ class Works(object):
                 ids.append(made["picture"]["id"])
             else:
                 skipped.append(name)
-        skipped.extend(names[MAX_FINISH:])
-        if not ids:
-            return (400, {"error": "None of that folder's pictures could be read.", "skipped": skipped}), "", [], []
-        return None, sheet, ids, skipped
+        left = max(0, len(names) - MAX_FINISH)
+        if not ids and not left and not after:
+            return (400, {"error": "None of that folder's pictures could be read.", "skipped": skipped}), "", [], {}
+        return None, sheet, ids, {"skipped": skipped, "left": left, "next": names[MAX_FINISH - 1] if left else ""}
 
     def answer_finish_folder(self, body):
         """Finish every picture of a folder on the host's machine: body["folder"], body["how"] as
         for answer_finish, body["prompt"] the words for a picture that says none of its own.
         They are taken into the library as one batch, each with what its file says of how it was
-        made, and finished in one job. Only from the machine itself: the request names a path."""
+        made, and finished in one job; a large folder by several requests (_take_folder). Only from the machine itself: the request names a path."""
         body = body or {}
         words = body.get("prompt") if isinstance(body.get("prompt"), str) else ""
-        refused, sheet, ids, skipped = self._take_folder(body, "A folder can be put through Hires fix only on the computer running the engine.", words)
+        refused, sheet, ids, rest = self._take_folder(body, "A folder can be put through Hires fix only on the computer running the engine.", words)
         if refused:
             return refused
         how = self.clean_finish(body.get("how"))
         self._remember(finish=how)
-        return 200, {"job": self.queue.submit("finish", {"ids": ids, "how": how}, len(ids)), "sheet": sheet,
-                     "pictures": len(ids), "skipped": skipped}
+        job = self.queue.submit("finish", {"ids": ids, "how": how}, len(ids)) if ids else None
+        return 200, dict(rest, job=job, sheet=sheet, pictures=len(ids))
 
     def answer_import(self, data, name="", sheet=None, words=""):
         """Take a picture from outside into the library as a sheet of one (or into `sheet`), and
@@ -3875,7 +3927,7 @@ class Works(object):
             image.load()
             text, _, info, other_program = file_read.texts_of(image)
             prompt = info.get("prompt")
-            image = ImageOps.exif_transpose(image)  # a photo of a phone held upright
+            image = brought.put_right(image)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         found, tags, graph = {}, [], False  # type: Dict[str, Any], List[str], bool
@@ -4816,8 +4868,20 @@ class Works(object):
         other = self._asked_checkpoint(body)[0]
         if other and other != self._checkpoint_of(record["params"]).name:
             made["repair"] = {"model": other}  # what it was drawn with; the picture's own settings stay as they were
+        source = str(body.get("from") or "")
+        if image.mode == "RGB":  # Letter keeps the alpha itself; the other tools work on the colours alone
+            own = source if source in [one["id"] for one in (self.library.versions(record["id"]) or ("", []))[1]] else record["id"]
+            alpha, given = self.library.alpha(own), self.library.open(own)
+            if alpha is not None and given is not None and given.size == image.size:
+                # A longer finger or a bubble may stand where the picture was clear: it is seen too.
+                info = image.info
+                image = image.copy()
+                image.putalpha(brought.with_drawn(image, given, alpha))
+                image.info.update(info)
+            else:
+                image = self._as_clear(image, own)
         final = self.library.add(image, made, record["sheet"], text,
-                                 parent=record["id"], kind="final", made_from=str(body.get("from") or ""))
+                                 parent=record["id"], kind="final", made_from=source)
         self.library.mark(record["id"], {"station": "done" if tool == LETTERED else "letter"})
         return 200, {"picture": final, "tray": self.library.tray()}
 
@@ -5337,6 +5401,12 @@ class Works(object):
                 return  # given up half-way: not kept
             if out.size != image.size:
                 out = out.resize(image.size, Image.LANCZOS)
+            alpha = self.library.alpha(request["source"])
+            if alpha is not None and not (request.get("relight") and others):  # with a background put behind it nothing is clear any more
+                if brought.drawn_outside(out, image, alpha):
+                    job.notes["opaque"] = int(job.notes.get("opaque", 0)) + 1  # in the old outline it would not be seen
+                else:
+                    out = self._as_clear(out, request["source"])
             self._keep_variant(job, out, dict(carried(record["params"]), instruct=how), record["sheet"], infotext)
 
     def _painted_map(self, light, size):
@@ -5483,7 +5553,7 @@ class Works(object):
             image = adjust.cleaned(image, {"v": 1, "steps": cleaning, "parts": []})
         if max(full) > long_side:
             image.thumbnail((long_side, long_side), Image.LANCZOS)
-        found = (image, full, record["params"].get("seed"))
+        found = (image, full, adjust.grain_seed(record))
         with self._copies_lock:
             self._copies[key] = found
             while len(self._copies) > COPIES:
@@ -5557,7 +5627,7 @@ class Works(object):
         with Image.open(path) as found:
             text = found.info.get("parameters") if isinstance(found.info.get("parameters"), str) else ""
             image = found.convert("RGB")
-        made = adjust.render(adjust.cleaned(image, stack), stack, version["params"].get("seed"))
+        made = adjust.render(adjust.cleaned(image, stack), stack, adjust.grain_seed(version))
         graded = {"from": source, "stack": stack}
         if look:
             graded["look"] = look  # the look's name, for the list of versions
@@ -5623,7 +5693,7 @@ class Works(object):
             got = change()
         except adjust.Refused as error:
             return 400, {"error": str(error)}
-        answer = {"looks": self.looks.list()}
+        answer = self.answer_looks()[1]
         if extra:
             answer[extra] = got
         return 200, answer
@@ -5981,7 +6051,7 @@ class Works(object):
             return os.path.basename(path), handle.read(), kind
 
     def answer_looks(self, _body=None):
-        return 200, {"looks": self.looks.list()}
+        return 200, {"looks": self.looks.list(), "unusable": self.looks.unusable(), "damaged": self.looks.damaged()}
 
     def answer_look_save(self, body):
         body = body or {}
@@ -6035,8 +6105,7 @@ class Works(object):
         if len(data) > MAX_IMPORT:
             return 400, {"error": "That file is too large."}
         try:
-            image = Image.open(io.BytesIO(data))
-            image.load()
+            image = brought.brought(data)
         except Exception:
             return 400, {"error": "That file is not a picture."}
         return 200, dict(adjust.colour_stats(image), name=str(name or "a picture")[:adjust.MAX_NAME * 2])
@@ -6053,9 +6122,9 @@ class Works(object):
         lut_id = str((body or {}).get("id") or "")
         if self.luts.find(lut_id) is None:
             return 404, {"error": "There is no such LUT."}
-        for look in self.looks.list():
-            if any(step["op"] == "lut" and step["lut"] == lut_id for step in look["stack"]["steps"]):
-                return 400, {"error": "The preset “%s” uses this LUT: change or delete the preset first." % look["name"]}
+        user = self.looks.using(lut_id)
+        if user is not None:
+            return 400, {"error": "The preset “%s” uses this LUT: change or delete the preset first." % user}
         try:
             entry = self.luts.delete(lut_id)
         except luts.Refused as error:
@@ -6098,13 +6167,13 @@ class Works(object):
         refused, name, stack = self._look_to_put(body.get("look"))
         if refused:
             return refused
-        refused, sheet, ids, skipped = self._take_folder(body, "A preset can be applied to a folder only on the computer running the engine.")
+        refused, sheet, ids, rest = self._take_folder(body, "A preset can be applied to a folder only on the computer running the engine.")
         if refused:
             return refused
         label = "Putting the preset %s on %d picture%s of a folder" % (name, len(ids), "" if len(ids) == 1 else "s")
         job = self.queue.submit("adjust", {"look": name, "stack": stack, "pictures": [[picture, picture] for picture in ids],
-                                           "label": label}, len(ids))
-        return 200, {"job": job, "sheet": sheet, "pictures": len(ids), "skipped": skipped}
+                                           "label": label}, len(ids)) if ids else None
+        return 200, dict(rest, job=job, sheet=sheet, pictures=len(ids))
 
     def answer_adjust_every(self, body):
         """Put a look, body["look"] {"name", "stack"}, on every picture in work but kept comic

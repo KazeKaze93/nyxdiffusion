@@ -1,3 +1,4 @@
+import animaSecond from '@/assets/starters/anima-2.webp'
 import animeSecond from '@/assets/starters/anime-2.webp'
 import editSecond from '@/assets/starters/edit-2.webp'
 import lightSecond from '@/assets/starters/light-2.webp'
@@ -9,6 +10,7 @@ import type { KitId } from '@/types'
 
 /** Made by the model of the set, beside the picture its card has. A set without one shows none. */
 export const KIT_PICTURES: Partial<Record<KitId, string>> = {
+  anima: animaSecond,
   anime: animeSecond,
   photo: photoSecond,
   edit: editSecond,

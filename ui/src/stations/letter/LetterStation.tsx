@@ -137,6 +137,7 @@ function keepHeld() {
 function TopBar({ seed, size }: { seed: string; size: string }) {
   const slot = useStore((state) => state.slots[state.source])
   const asked = useWorks((state) => state.fixing)
+  const some = useWorks((state) => state.tray.length > 0)
   const onPage = useStore((state) => state.source === 'page')
   const pageSize = useStore((state) => state.page.size)
   const showOriginal = useStore((state) => state.showOriginal)
@@ -184,7 +185,16 @@ function TopBar({ seed, size }: { seed: string; size: string }) {
   })
   return (
     <header className="flex h-10 shrink-0 items-center gap-2 border-b border-cl-border bg-cl-surface px-3">
-      <Button variant="quiet" active={!onPage} onClick={() => onPage && setSource('own')} title={t('Letter the picture from the tray')}>
+      <Button
+        variant="quiet"
+        active={!onPage}
+        disabled={!asked && !some}
+        onClick={() => {
+          if (!asked) useWorks.getState().goTo('letter') // the first of the tray
+          if (onPage) setSource('own')
+        }}
+        title={asked || some ? t('Letter the picture from the tray') : t('Pick a picture first')}
+      >
         {t('Picture')}</Button>
       <Button
         variant="quiet"
@@ -376,6 +386,11 @@ export function LetterStation() {
     // Only a change of the picture sent, or its being sent again, opens anew, not every change of the tray.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fixing, clean, lettering])
+
+  // No picture to letter: the comic pages, which are there without one.
+  useEffect(() => {
+    if (ready && !fixing && useStore.getState().source !== 'page') useStore.getState().setSource('page')
+  }, [ready, fixing])
 
   // A page asked for from the tray: the dialog's pictures, or a kept page opened
   // again. It runs after the picture above, which puts the editor on that picture first; the
