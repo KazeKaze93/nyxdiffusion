@@ -119,16 +119,22 @@ const key = (value: string) =>
     .replace(/\\([\\()])/g, '$1')
     .replace(/[\s_]+/g, '_')
 
+const ARTIST = 1
+
 /** Up to `most` tags the typed piece may start: itself first, then those that start with it, then those
- * with a word or an alias that does, the most used first in each. */
-export function matching(tags: ListedTag[], typed: string, { most, least, spaces, counts }: TagSettings = TAGS_USUAL): Suggestion[] {
-  const wanted = key(typed)
-  if (wanted.length < least) return []
+ * with a word or an alias that does, the most used first in each. `marked`: the model reads an artist only
+ * as `@name`, so artists are found with the @ typed too, and go in with it. */
+export function matching(tags: ListedTag[], typed: string, { most, least, spaces, counts }: TagSettings = TAGS_USUAL, marked = false): Suggestion[] {
+  const whole = key(typed)
+  const named = marked ? whole.replace(/^@_?/, '') : whole
+  if (whole.length < least) return []
   const exact: ListedTag[] = []
   const first: ListedTag[] = []
   const then: ListedTag[] = []
   for (const tag of tags) {
     const name = tag[0].toLowerCase()
+    const wanted = tag[1] === ARTIST ? named : whole
+    if (wanted.length < least) continue
     if (name === wanted) {
       exact.push(tag)
     } else if (name.startsWith(wanted)) {
@@ -146,10 +152,26 @@ export function matching(tags: ListedTag[], typed: string, { most, least, spaces
     }
   }
   return [...exact, ...first, ...then].slice(0, most).map(([name, category, count]) => ({
-    text: spoken(name, spaces),
+    text: (marked && category === ARTIST ? '@' : '') + spoken(name, spaces),
     note: [CATEGORY[category], counts && count > 0 ? shortCount(count) : ''].filter(Boolean).join(' · '),
     kind: 'tag' as const,
   }))
+}
+
+/** The artists of a list, as `key` writes them. */
+export const artistsOf = (tags: ListedTag[]) => new Set(tags.filter((tag) => tag[1] === ARTIST).map((tag) => key(tag[0])))
+
+/** The artists the words name without the @ before them, as they are written there, each once. Only whole tags:
+ * weights, brackets and `[a:b:0.5]` are taken apart, LoRA tags and {…} tokens passed over. */
+export function bareArtists(text: string, artists: Set<string>): string[] {
+  const found = new Map<string, string>()
+  // Escaped brackets are letters of a name: put aside while the others are taken apart.
+  const pieces = text.replace(/<[^>]*>|\{[^}]*\}/g, ',').replace(/\\\(/g, '\u0001').replace(/\\\)/g, '\u0002').split(/[,\n()[\]|:]/)
+  for (const piece of pieces) {
+    const name = piece.replace(/\u0001/g, '\\(').replace(/\u0002/g, '\\)').trim().replace(/^by\s+/i, '')
+    if (artists.has(key(name)) && !found.has(key(name))) found.set(key(name), name)
+  }
+  return [...found.values()]
 }
 
 /** A count as the list shows it: 5.1M, 23k, 870. */

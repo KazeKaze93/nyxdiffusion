@@ -1,6 +1,7 @@
 """The library's database (nyxdiffusion/library.py, library.sql): what is kept across a restart,
 what a change writes, the move from index.json, a damaged database, the daily copies, two
 programs on one library. The corners: odd text, records broken or doubled, files gone."""
+import contextlib
 import datetime
 import io
 import json
@@ -413,6 +414,20 @@ class ChangesTest(Base):
         os.remove(os.path.join(self.folder, "backups"))
         self.assertEqual(self.ids(self.open()), ["aa", "bb"])
 
+    def test_a_library_from_before_the_index_of_the_bin_gets_it(self):
+        """[SPEED-010] One of 0.2.0, of the same schema version: no copy is made for it, and nothing else of it changes."""
+        library = self.open()
+        library.add(picture(), {"prompt": "fog"}, "s")
+        said = lambda: [db.execute(one).fetchall() for one in ("SELECT * FROM records", "SELECT * FROM counter", "PRAGMA user_version", "SELECT words FROM records_text")]
+        has = lambda: db.execute("SELECT name FROM sqlite_master WHERE name = 'records_binned'").fetchall()
+        library.close()
+        with contextlib.closing(sqlite3.connect(os.path.join(self.folder, "library.db"), isolation_level=None)) as db:
+            db.execute("DROP INDEX records_binned")
+            was = said()
+            self.open().close()
+            self.assertEqual((said(), has(), db.execute("PRAGMA integrity_check").fetchall()), (was, [("records_binned",)], [("ok",)]))
+        self.assertEqual([name for name in os.listdir(os.path.join(self.folder, "backups")) if "before" in name], [])
+
     def test_a_new_library_makes_no_copy_from_before(self):
         self.open().close()
         self.assertEqual([name for name in os.listdir(os.path.join(self.folder, "backups")) if "before" in name], [])
@@ -538,7 +553,7 @@ class SchemaTest(unittest.TestCase):
         db.executescript(script)
         db.executescript(script)
         names = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'records_%'")]
-        self.assertEqual(sorted(names), ["records_parent", "records_rev", "records_seq", "records_sheet"])
+        self.assertEqual(sorted(names), ["records_binned", "records_parent", "records_rev", "records_seq", "records_sheet"])
         db.close()
 
 

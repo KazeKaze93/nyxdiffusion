@@ -255,7 +255,7 @@ export function AddonToolStation() {
         )}
         {tool.words && (
           <Labeled label={t('Prompt')} hint={t('What the tool is told to draw or do')}>
-            {(id) => <WordsField id={id} rows={3} className={AREA} value={words} spellCheck={false} onChange={(text) => setWords(text)} />}
+            {(id) => <WordsField id={id} model={null} rows={3} className={AREA} value={words} spellCheck={false} onChange={(text) => setWords(text)} />}
           </Labeled>
         )}
         {tool.fields.map((field) => (

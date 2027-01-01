@@ -7,6 +7,7 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -506,6 +507,32 @@ class ReleaseScriptsTest(unittest.TestCase):
                 time.sleep(8)
                 log("page: blank")
         """))
+
+    def test_rel_008_nothing_is_signed_without_the_tests_on_linux_and_the_update(self):
+        """[REL-008] A release went out while nobody had to look at the tests on Linux, nor at an update over the version before."""
+        def text(name):
+            with open(os.path.join(ROOT, ".github", "workflows", name), encoding="utf-8") as file:
+                return file.read()
+
+        jobs = dict(re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", text("release.yml").split("\njobs:\n")[1], re.M))
+        self.assertIn("uses: ./.github/workflows/linux-check.yml", jobs["linux-check"])
+        self.assertIn("app/scripts/over.mjs", jobs["smoke-update"])
+        needs = dict((name, set(re.findall(r"[\w-]+", (re.findall(r"^    needs: (.+)$", body, re.M) or [""])[0]))) for name, body in jobs.items())
+        # All but what only a rehearsal does, and what comes after.
+        self.assertEqual(needs["sign"], set(jobs) - {"sign", "draft", "sign-test"})
+        self.assertIn("sign", needs["draft"])
+        for name in needs["sign"] | {"sign"}:
+            self.assertNotIn("continue-on-error", jobs[name])
+            self.assertNotIn("always()", jobs[name])
+            self.assertEqual(bool(re.search(r"(?m)^    if: ", jobs[name])), name == "sign", name)
+        # Each of its tests, whatever the branch is called.
+        linux = text("linux-check.yml")
+        self.assertIn("  workflow_call:\n", linux)
+        checks = dict(re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", linux.split("\njobs:\n")[1] + "\n", re.M))
+        self.assertEqual(set(checks), {"rust", "python", "page"})
+        for name, body in checks.items():
+            self.assertNotRegex(body, r"(?m)^    if: ", name)
+            self.assertNotIn("continue-on-error", body)
 
     def test_an_app_that_does_not(self):
         self.stops("the app ended by itself (3)", "smoke", *self.app("log('oh no'); sys.exit(3)"))

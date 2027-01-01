@@ -896,6 +896,7 @@
   "Anima": "",
   "Anima can no longer follow a pose. It needs the Anima control patch (anima-lllite-any...) in ComfyUI's model_patches folder.": "",
   "Anima follows a person in one reference image. Keep one of the {0} references.": "",
+  "Anima follows an artist only with @ before the name, such as @{0}. Without it here: {1}.": "",
   "Anima follows one character, and this batch has its own already.": "",
   "Anima IP-Adapter Apply (SigLIP2)": "",
   "Anima IP-Adapter Loader (SigLIP2)": "",

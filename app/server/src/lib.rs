@@ -1407,6 +1407,43 @@ async fn comic_export(State(shared): State<Shared>, Query(pairs): Query<Vec<(Str
     answer
 }
 
+/// A file of one answer alone: gone when the answer was sent or broken off, or when it was never made whole.
+struct Passing(PathBuf);
+
+impl Drop for Passing {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// What `write` writes, in a file beside those of an export (emptied at a start), and what it says of it.
+async fn passing<T: Send + 'static>(shared: &Shared, write: impl FnOnce(std::io::BufWriter<std::fs::File>) -> Result<T, comics::Refused> + Send + 'static) -> Result<(T, Passing), comics::Refused> {
+    let folder = shared.config.data.join("tmp").join("exports");
+    on_files(move || {
+        let file = Passing(folder.join(format!("{}.part", new_id())));
+        let out = std::fs::create_dir_all(&folder).and_then(|()| std::fs::File::create(&file.0)).map_err(|_| comics::NOT_WRITTEN)?;
+        write(std::io::BufWriter::new(out)).map(|said| (said, file))
+    })
+    .await
+}
+
+/// Such a file to the browser, to be saved as `name`.
+async fn send_passing(file: Passing, kind: &'static str, name: &str) -> Response {
+    use http_body_util::BodyExt;
+    // All of it, whatever part was asked for: nobody can come for the rest.
+    let mut answer = send_file(file.0.clone(), kind, "no-store", Request::new(Body::empty())).await;
+    if let Ok(named) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        answer.headers_mut().insert(header::CONTENT_DISPOSITION, named);
+    }
+    answer.headers_mut().remove(header::ACCEPT_RANGES);
+    answer.map(|body| {
+        Body::new(body.map_frame(move |frame| {
+            let _kept = &file;
+            frame
+        }))
+    })
+}
+
 async fn comic_exported(shared: &Shared, mut asked: std::collections::HashMap<String, String>) -> Response {
     let (project, format) = (asked.remove("project").unwrap_or_default(), asked.remove("as").unwrap_or_default());
     let comic = comics::Comic::new(&shared.config.data.join("letter"), &project);
@@ -1416,18 +1453,13 @@ async fn comic_exported(shared: &Shared, mut asked: std::collections::HashMap<St
             Ok(settings) => settings,
             Err(why) => return answered(400, json!({"error": why})),
         };
-        return match on_files(move || comic.slices(&settings)).await {
-            Ok(made) => (
-                [
-                    (header::CONTENT_TYPE, "application/zip".to_string()),
-                    (header::CACHE_CONTROL, "no-store".to_string()),
-                    (header::CONTENT_DISPOSITION, "attachment; filename=\"slices.zip\"".to_string()),
-                    (header::HeaderName::from_static("x-nyxd-slices"), made.count.to_string()),
-                    (header::HeaderName::from_static("x-nyxd-through"), made.through.to_string()),
-                ],
-                made.zip,
-            )
-                .into_response(),
+        return match passing(shared, move |out| comic.slices(&settings, out)).await {
+            Ok((made, file)) => {
+                let mut answer = send_passing(file, "application/zip", "slices.zip").await;
+                answer.headers_mut().insert("x-nyxd-slices", made.count.into());
+                answer.headers_mut().insert("x-nyxd-through", made.through.into());
+                answer
+            }
             Err((status, why)) => answered(status, json!({"error": why})),
         };
     }
@@ -1446,16 +1478,15 @@ async fn comic_exported(shared: &Shared, mut asked: std::collections::HashMap<St
             Err((status, why)) => answered(status, json!({"error": why})),
         };
     }
-    match on_files(move || comic.export(&wanted)).await {
-        Ok(bytes) => {
+    match passing(shared, move |out| comic.export(&wanted, out)).await {
+        Ok(((), file)) => {
             let kind = match format.as_str() {
                 "pdf" => "application/pdf",
                 "cbz" => "application/vnd.comicbook+zip",
                 _ => "application/zip",
             };
             // The page names the file as it saves it; a header holds plain letters only.
-            let named = format!("attachment; filename=\"comic.{format}\"");
-            ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-store"), (header::CONTENT_DISPOSITION, named.as_str())], bytes).into_response()
+            send_passing(file, kind, &format!("comic.{format}")).await
         }
         Err((status, why)) => answered(status, json!({"error": why})),
     }

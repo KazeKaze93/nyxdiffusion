@@ -23,6 +23,8 @@ const THUMB_QUALITY: u8 = 88;
 pub const CHUNK: &str = "nyxdiffusion";
 const CHUNK_VERSION: i64 = 1;
 const KINDS: [&str; 3] = ["draft", "final", "variant"];
+/// What is in the bin, by the index records_binned: it answers only these very words.
+pub(super) const BINNED: &str = "SELECT id, seq, body FROM records WHERE gone = 1 AND body LIKE '%\"binned\"%'";
 const UPSERT: &str = "INSERT INTO records (id, seq, sheet, created, kind, parent, medium, picked, rejected, station, gone, body, rev) \
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(id) DO UPDATE SET \
      seq=excluded.seq, sheet=excluded.sheet, created=excluded.created, kind=excluded.kind, parent=excluded.parent, \
@@ -995,7 +997,7 @@ impl Library {
     /// picked as it was. Drafts deleted by themselves are not in the bin and stay gone.
     pub fn come_back(&self) -> Result<(), Trouble> {
         let found = |state: &State| -> Result<Vec<Row>, Trouble> {
-            let mut asked = state.db().prepare("SELECT id, seq, body FROM records WHERE gone = 1 AND body LIKE '%\"binned\"%'")?;
+            let mut asked = state.db().prepare(BINNED)?;
             let rows = asked.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?)))?.collect::<Result<Vec<_>, _>>()?;
             Ok(rows.into_iter().filter_map(|(id, seq, body)| {
                 let Ok(Value::Object(mut record)) = serde_json::from_str::<Value>(&body) else { return None };

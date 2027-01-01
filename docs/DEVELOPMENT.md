@@ -77,9 +77,21 @@ The files run in the order of their names on one library: `01-smoke` goes once t
 
 Not covered there: the shell's window and tray, the work of the real models, and `Open folder` (it would open a window on the machine).
 
+### Speed
+By hand before a release, on a computer with nothing else at work; the limits in the script are our own numbers with room. Part of the ordinary tests it is not: a busy moment would fail it.
+
+```
+python scripts/speed_make.py FOLDER 100000
+(cd app/server && cargo build --release --locked --bins)
+python scripts/speed_check.py FOLDER
+python scripts/speed_check.py FOLDER --server OLD/nyxd-serve --code OLD
+```
+
+The last line measures another version on the same library: its `..._server_...` package, unpacked. On another computer compare two versions and leave the limits aside.
+
 ## A release
 
-`.github/workflows/release.yml` makes one from a tag `v*` on `main`: it builds the packages (Windows Server 2025; Ubuntu 22.04, the oldest system the Linux ones are for), installs and starts each of them on machines without a graphics card, signs them and leaves a **draft** of a release. A person looks at the draft and publishes it. The same run on a branch `ci/**`, or started by hand, is a rehearsal: it signs with a key made for the run, checks that wrong signatures are refused, and makes no draft.
+`.github/workflows/release.yml` makes one from a tag `v*` on `main`: it builds the packages (Windows Server 2025; Ubuntu 22.04, the oldest system the Linux ones are for), installs and starts each of them on machines without a graphics card, puts the Windows one over the last published version with a library in it, runs every test on Linux on that commit (`linux-check.yml`), and only when all of it is green signs them and leaves a **draft** of a release. A person looks at the draft and publishes it. The same run on a branch `ci/**`, or started by hand, is a rehearsal: it signs with a key made for the run, checks that wrong signatures are refused, and makes no draft.
 
 1. Raise the version in every place `node app/scripts/versions.mjs` names, and merge.
 2. Set the tag `v<version>` on that commit with the notes as its message, `git tag -a v<version> --cleanup=whitespace -F <file>` (without `--cleanup` git drops the headings), and push it. The notes are in English first, then in Russian after a line `<!-- ru -->` and in Chinese after a line `<!-- zh-CN -->`; `node app/scripts/notes.mjs <file>` says whether the file can be set (30,000 characters at most, since Windows gives the build the text in a variable). GitHub and `notes` of `latest.json`, which the versions before 0.2.1 show as it is, get the English alone; the others go into `notes_in`, and a program shows the one of its language, or English. The message is the only place the notes are written: the release, `latest.json` and the program itself, which has them compiled in to show them without a net, take them from there.
@@ -88,9 +100,11 @@ Not covered there: the shell's window and tray, the work of the real models, and
 
 A published release is never changed: a fault in it needs a higher version. The first try of an update over GitHub: publish as a prerelease, which no app is offered, and start the installed older version with `NYXD_UPDATE_URL` set to `https://github.com/KazeKaze93/nyxdiffusion/releases/download/v<version>/latest.json`.
 
-The scripts of it are in `app/scripts`, each with a test in `tests/test_release_scripts.py`: `versions.mjs` (one version everywhere), `packages.mjs` (what is in a package), `smoke.mjs` (a package comes up, its page draws itself in the window, and no engine is left behind), `sign.sh`, `verify.mjs` (the app would take the signature), `notes.mjs` (the notes by language), `latest.mjs`, `gather.sh`, `released.mjs`, `smoke-server.mjs` (the server's archive started by `launch.py`, its page looked at by `drawn.mjs` in a browser without a window). `app/appimage-tools.json` pins what Tauri packs an AppImage with, which it would download unchecked; when `linuxdeploy-plugin-appimage` changes, the build stops until the new file is looked at and its sha256 written there. After an update of the Tauri CLI look whether it still asks for the same files.
+The scripts of it are in `app/scripts`, each with a test in `tests/test_release_scripts.py`: `versions.mjs` (one version everywhere), `packages.mjs` (what is in a package), `smoke.mjs` (a package comes up, its page draws itself in the window, and no engine is left behind), `sign.sh`, `verify.mjs` (the app would take the signature), `notes.mjs` (the notes by language), `latest.mjs`, `gather.sh`, `released.mjs`, `over.mjs` (a new version over an older one: the library, the settings, and what the uninstaller leaves), `smoke-server.mjs` (the server's archive started by `launch.py`, its page looked at by `drawn.mjs` in a browser without a window). `app/appimage-tools.json` pins what Tauri packs an AppImage with, which it would download unchecked; `linuxdeploy-plugin-appimage` is built anew on the first of each month, and then the build stops until the new file is looked at and its sha256 written there: after the first of a month run a rehearsal before the tag. After an update of the Tauri CLI look whether it still asks for the same files.
 
-`.github/workflows/linux-check.yml` runs the Rust and Python tests on Linux on branches `ci/**` or by hand, and by hand the page's tests too.
+`.github/workflows/linux-check.yml` runs the Rust, Python and page tests on Linux: as a part of `release.yml`, tag and rehearsal alike, or alone by hand. A test that failed for a reason outside the program: `Re-run failed jobs`; nothing goes on to `sign` past a red one.
+
+The update an installed program makes itself is tried by hand, between `sign` and publishing: a program takes only packages signed with the real key, and a rehearsal is signed with one that is thrown away.
 
 ## Conventions
 
@@ -99,7 +113,7 @@ The scripts of it are in `app/scripts`, each with a test in `tests/test_release_
 - A route is a plain function that returns `(status, body)`, added to the table in `routes()`.
 - Nothing is downloaded without the user's press (Catalog, the kits of models, the first models, updates). A model that is not on disk means the feature is not offered, and the page or the job says what is missing.
 - Errors are sentences for the user, not codes.
-- The page: colors only through the tokens of `ui/src/index.css`, both themes; controls from `ui/src/components/ui/` before new ones; no new runtime dependency without a reason written down. A button is one of seven kinds: main action, button, icon button (`button.tsx`), row (`row.tsx`), chip or filter (`chip.tsx`, `filter.tsx`), mode switch (`controls.tsx`), tile (`tile.tsx`). Orange is for the main action alone, blue for what is picked or switched on. `npx vite build -c vite.sample.config.ts` in `ui/` makes a page of all of them in every state and both themes, `node_modules/.sample/index.html`.
+- The page: colors only through the tokens of `ui/src/index.css`, both themes; controls from `ui/src/components/ui/` before new ones; no new runtime dependency without a reason written down. A button is one of seven kinds: main action, button, icon button (`button.tsx`), row (`row.tsx`), chip or filter (`chip.tsx`, `filter.tsx`), mode switch (`controls.tsx`), tile (`tile.tsx`). A list that grows to thousands of tiles keeps only those near the view in the page (`near.tsx`): what is asked of the whole list goes by its data, never by the elements in the page. Orange is for the main action alone, blue for what is picked or switched on. `npx vite build -c vite.sample.config.ts` in `ui/` makes a page of all of them in every state and both themes, `node_modules/.sample/index.html`.
 - A style is known by its pack and its name together, never by its name alone.
 - Every text the page shows goes through `t()` of `ui/src/lib/i18n.ts`, written whole in English: values as `{0}`, a word that goes by a number as `{0|picture|pictures}`, never English words glued on in code. After changing texts, `node scripts/strings.mjs` in `ui/` writes the template and says what each built-in translation lacks; `--missing ru` prints those texts to fill in.
 - What the server says to the page is written as whole sentences, values through `%s` or `{}`, not glued from pieces: the page finds and translates them that way. After changing them, run `python scripts/server_strings.py`, then `node scripts/strings.mjs`. The desktop app's tray and dialog texts go through `words.tr("…")`, its setup page's through `data-t` and `T('…')`; `strings.mjs` reads those too.

@@ -632,6 +632,7 @@ export function RepaintStation() {
           {(id) => (
             <WordsField
               id={id}
+              model={chosen || own}
               rows={take || faceMode ? 2 : 4}
               className={AREA}
               value={prompt}

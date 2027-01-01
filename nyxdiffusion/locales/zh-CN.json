@@ -2,6 +2,7 @@
  "code": "zh-CN",
  "name": "简体中文",
  "strings": {
+  "Anima follows an artist only with @ before the name, such as @{0}. Without it here: {1}.": "Anima 只有在画师名前加 @ 时才会参考该画师，例如 @{0}。此处未加 @：{1}。",
   "A separate engine that makes each step faster, for SDXL checkpoints only. It is not a Turbo LoRA, and no LoRA or recipe needs it. Each combination of checkpoint, LoRAs and size is built once and saved. A step then takes about 45% less time. The same build handles Hires fix at up to twice the size.": "独立的引擎，让每一步更快，仅适用于 SDXL 大模型。它不是 Turbo LoRA，任何 LoRA 或配方都不需要它。每种大模型、LoRA 和尺寸的组合只构建一次并保留；之后每一步约省 45% 的时间。同一次构建也用于这些图片的高清修复，最大到原尺寸的两倍。",
   "A window was closed by an error in the program: {0}. Everything else goes on working.": "程序出错，一个窗口已关闭：{0}。其他功能照常工作。",
   "Each start has the model, its LoRAs and the generation settings as you left them, without the prompt and results. After a recipe its own words and Hires fix come back too. The pictures stay in the library.": "每次启动时恢复上次的模型、LoRA 和生成设置，不含提示词和结果。使用过配方时，配方自带的提示词和高清修复设置也会恢复。图片仍保存在图库中。",

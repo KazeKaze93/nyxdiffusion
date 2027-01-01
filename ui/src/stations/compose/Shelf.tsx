@@ -5,6 +5,7 @@ import { Button, ICON_GHOST, SMALL_GHOST, SMALL_OUTLINE } from '@/components/ui/
 import { api } from '@/api'
 import { FilterMany } from '@/components/ui/filter'
 import { FoldAll, FoldButton } from '@/components/ui/fold'
+import { NearTiles, useNear } from '@/components/ui/near'
 import { useFolds } from '@/lib/folds'
 import { Described } from '@/components/Described'
 import { Select, SliderField } from '@/components/ui/controls'
@@ -666,6 +667,11 @@ function Detail({
   )
 }
 
+const fileOf = (entry: ModelEntry) => entry.file
+/** A tile before it is drawn: its picture, a line of its name and two under it; a row of words: two lines. */
+const tileTall = (_: ModelEntry, width: number) => (width * 32) / 25 + 66
+const rowTall = () => 62
+
 /** The shelf of one kind of model. `onSelectCheckpoint` is how the hint about a line goes to the checkpoint's own settings. */
 export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; select?: string; onShowCheckpoint?: (file: string) => void }) {
   const options = useStore((state) => state.options)
@@ -689,12 +695,13 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   const seen = useStore((state) => state.modelsSeen)
   const asked = useRef(0)
   const list = useRef<HTMLDivElement>(null)
+  const near = useNear(list)
   useEffect(() => setSelected(select ?? ''), [select, kind])
   // The details take a part of the width: the tile chosen stays in sight as the others move up.
   const ready = found !== null
   useEffect(() => {
-    if (selected && ready) list.current?.querySelector(`[data-model-file="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [selected, ready])
+    if (selected && ready) near.reveal(selected)
+  }, [selected, ready, near])
   // A weight or a word kept elsewhere (the LoRA's own popover) is the same one here.
   const kept = useStore((state) => state.models[kind])
   useEffect(() => {
@@ -873,6 +880,8 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
   })
   // Delete on one of those ticked is for all of them, on another one for it alone.
   const remove = (entry: ModelEntry) => deleting.remove(ticked.some((one) => one.file === entry.file) ? [entry, ...ticked.filter((one) => one.file !== entry.file)] : [entry])
+  /** In the page wherever one is: the ends, for Tab from outside, and the one that takes the keys after a deletion. */
+  const also = [inPlace[0]?.file, inPlace.at(-1)?.file, deleting.next.current].filter((file) => !!file) as string[]
   const now = useRef({ main, star, settings, mark, remove })
   now.current = { main, star, settings, mark, remove }
   const [tileDo] = useState(() => ({
@@ -909,10 +918,9 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
             </FoldButton>
           </h3>
         )}
-        {open && <div className={cn('grid', group.rows ? 'grid-cols-[repeat(auto-fill,minmax(min(300px,100%),1fr))] gap-2' : kind === 'checkpoints' ? 'grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3' : 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3')}>
-          {group.entries.map((entry) => (
+        {open && <NearTiles near={near} items={group.entries} idOf={fileOf} min={group.rows ? 300 : kind === 'checkpoints' ? 180 : 150} gap={group.rows ? 8 : 12} tall={group.rows ? rowTall : tileTall} also={also}>
+          {(entry) => (
             <Tile
-              key={entry.file}
               entry={entry}
               other={otherOf(entry)}
               tag={inRequest(entry)}
@@ -929,8 +937,8 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               loaded={kind === 'checkpoints' && !!options.model && hosts.get(entry.file) === options.model}
               settings={settingsOf(entry)}
             />
-          ))}
-        </div>}
+          )}
+        </NearTiles>}
       </section>
       )
     })
@@ -988,7 +996,7 @@ export function Shelf({ kind, select, onShowCheckpoint }: { kind: ModelKind; sel
               {t('Set it')}</button>{' '}
             {t('to hide LoRAs for other families.')}</p>
         )}
-        <div ref={list} className={cn('scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3', ticked.length > 0 ? 'pb-20' : 'pb-3')}>
+        <div ref={list} className={cn('scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-3 [overflow-anchor:none]', ticked.length > 0 ? 'pb-20' : 'pb-3')}>
           {found === null ? (
             <p className="text-xs text-muted-foreground">{t('Reading the model folders…')}</p>
           ) : entries.length === 0 && filtering && all.length > 0 ? (
