@@ -681,8 +681,8 @@ class Library(object):
 
     # ------------------------------------------------------------ pictures
 
-    def add(self, image, params, sheet, infotext="", parent=None, kind="draft", made_from=None):
-        # type: (Image.Image, Dict[str, Any], str, str, Optional[str], str, Optional[str]) -> Dict[str, Any]
+    def add(self, image, params, sheet, infotext="", parent=None, kind="draft", made_from=None, step=""):
+        # type: (Image.Image, Dict[str, Any], str, str, Optional[str], str, Optional[str], str) -> Dict[str, Any]
         """Keep a picture just made. `params` is what it was asked for; `infotext` is the host's
         own description of how it was made, written into the PNG when there is one.
 
@@ -692,11 +692,12 @@ class Library(object):
         one of several a tool offers for its parent, shown nowhere until it is chosen (promote).
         made_from: for a final or a variant, the version it was made from: the parent itself or
         a live final of the same parent; anything else is kept as "" (versions() then falls
-        back)."""
+        back).
+        step: the mark of the pipeline's step that asked for it (app/server/src/runs.rs)."""
         took = self.clock()
         if self.keeper is not None:
             return self._kept("/worker/pictures/keep", image, {"params": dict(params), "sheet": sheet, "infotext": infotext or "",
-                                                                "kind": kind, "parent": parent or "", "made_from": made_from or "", "took": took})
+                                                                "kind": kind, "parent": parent or "", "made_from": made_from or "", "took": took, "step": step or ""})
         picture_id = uuid.uuid4().hex
         image = self._write(picture_id, image, params, infotext)
         record = {"id": picture_id, "sheet": sheet, "created": time.time(), "width": image.width, "height": image.height,
@@ -704,6 +705,8 @@ class Library(object):
                   "kind": kind if kind in KINDS else "draft", "parent": parent or ""}
         if took:
             record["took"] = took
+        if step:
+            record["step"] = step
         with self._lock:
             if record["kind"] != "draft":
                 record["from"] = self._checked_from(made_from, record["parent"])

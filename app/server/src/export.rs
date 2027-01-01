@@ -923,14 +923,18 @@ impl Exports {
 /// A file written whole or not at all, and never over another: beside its place first, under a name no
 /// other program has, then given its own; what was begun of it is taken away when that fails (a full
 /// disk). `name` is asked for a name until there is one that is free at that very moment.
-fn whole_file(folder: &Path, mut name: impl FnMut() -> String, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<String> {
-    let part = folder.join(format!("{}.part", crate::new_id()));
-    let mut file = std::fs::File::options().write(true).create_new(true).open(&part)?;
+fn whole_file(folder: &Path, name: impl FnMut() -> String, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<String> {
+    whole_file_by(folder, &folder.join(format!("{}.part", crate::new_id())), name, write)
+}
+
+/// `whole_file` with the file it is written to first known beforehand (runs.rs writes both down).
+pub fn whole_file_by(folder: &Path, part: &Path, mut name: impl FnMut() -> String, write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<String> {
+    let mut file = std::fs::File::options().write(true).create_new(true).open(part)?;
     let done = write(&mut file).and_then(|()| {
         drop(file);
         loop {
             let name = name();
-            match named(&part, &folder.join(&name)) {
+            match named(part, &folder.join(&name)) {
                 Ok(()) => return Ok(name),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
@@ -938,7 +942,7 @@ fn whole_file(folder: &Path, mut name: impl FnMut() -> String, write: impl FnOnc
         }
     });
     if done.is_err() {
-        let _ = std::fs::remove_file(&part);
+        let _ = std::fs::remove_file(part);
     }
     done
 }

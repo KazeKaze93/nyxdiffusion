@@ -2351,7 +2351,9 @@ class Works(object):
                 raise RuntimeError("The picture is finished, but going over its details failed: %s" % (str(error) or type(error).__name__))
         if job.stop or self.live.end():
             return
-        final = self.library.add(self._as_clear(out, source), params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=source)
+        # Of a pipeline: with the mark of its step, by which the app's server knows it again. Only a whole one has it.
+        final = self.library.add(self._as_clear(out, source), params, record["sheet"], infotext, parent=picture_id, kind="final", made_from=source,
+                                 step=str(job.request.get("step") or ""))
         # A finished picture goes on to the next station. Made again it is being tried: it stays where it is.
         if not job.request.get("sources"):
             self.library.finished(picture_id)

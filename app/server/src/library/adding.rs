@@ -682,13 +682,29 @@ pub fn beside_ending(key: &str) -> Option<&'static str> {
 impl Library {
     /// `Library.add`: keeps a picture and answers with its record.
     pub fn add(&self, made: &Made, params: Map<String, Value>, keep: &Keep, card_of: CardOf) -> Result<Map<String, Value>, Trouble> {
-        self.add_with(made, params, keep, card_of, None)
+        self.add_with(made, params, keep, card_of, None, "")
+    }
+
+    /// `add` for a step of a pipeline: the record carries its mark (runs.rs), not the picture's params,
+    /// which go on to what is made from it.
+    pub fn add_step(&self, made: &Made, params: Map<String, Value>, keep: &Keep, step: &str, card_of: CardOf) -> Result<Map<String, Value>, Trouble> {
+        self.add_with(made, params, keep, card_of, None, step)
+    }
+
+    /// The version of a picture that a step of a pipeline made, by the step's mark.
+    pub fn marked(&self, parent: &str, step: &str) -> Result<Option<String>, Trouble> {
+        self.with(|state| {
+            Ok(state
+                .in_order()
+                .find(|(_, rec)| rec.kind == "final" && rec.parent == parent && !rec.gone && rec.body.as_ref().and_then(|body| body.get("step")).and_then(Value::as_str) == Some(step))
+                .map(|(id, _)| id.clone()))
+        })
     }
 
     /// `Library.add_video`, `add_sound`, `add_mesh` (`_add_beside`): the picture is the cover,
     /// the file is moved in beside it. `keep.made_from` is the parent, as the engine checks it.
     pub fn add_beside(&self, made: &Made, params: Map<String, Value>, keep: &Keep, beside: Beside, card_of: CardOf) -> Result<Map<String, Value>, Trouble> {
-        self.add_with(made, params, keep, card_of, Some(beside))
+        self.add_with(made, params, keep, card_of, Some(beside), "")
     }
 
     /// `Library.carried_on` with a picture: a picture shown half-way made whole. Its files are
@@ -729,7 +745,7 @@ impl Library {
         Ok(done)
     }
 
-    fn add_with(&self, made: &Made, params: Map<String, Value>, keep: &Keep, card_of: CardOf, beside: Option<Beside>) -> Result<Map<String, Value>, Trouble> {
+    fn add_with(&self, made: &Made, params: Map<String, Value>, keep: &Keep, card_of: CardOf, beside: Option<Beside>, step: &str) -> Result<Map<String, Value>, Trouble> {
         let id = token();
         let (width, height) = (made.rgb.width, made.rgb.height);
         let (text, mine) = words_of(&params, keep.infotext, (width, height), card_of);
@@ -760,6 +776,9 @@ impl Library {
         }
         if let Some(took) = keep.took {
             record.insert("took".into(), json!(took));
+        }
+        if !step.is_empty() {
+            record.insert("step".into(), json!(step));
         }
         let held = self.hold(LONG);
         let added = if let Err(busy) = held { Err(busy) } else { self.with(|state| {

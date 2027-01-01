@@ -60,6 +60,9 @@ pub mod models;
 pub mod motion;
 pub mod moving;
 pub mod watching;
+pub mod runs;
+mod runs_web;
+pub mod pipelines;
 pub mod warp;
 pub mod relight;
 pub mod looping;
@@ -290,6 +293,8 @@ struct Shared {
     copies: Arc<Copies>,
     edits: Arc<edits::Edits>,
     watching: Arc<watching::Watching>,
+    runs: Arc<runs::Runs>,
+    pipelines: Arc<pipelines::Pipelines>,
     exports: Arc<export::Exports>,
     rereading: Arc<rereading::Rereading>,
     returning: Arc<restored::Returning>,
@@ -327,9 +332,9 @@ pub fn router(config: Config, worker: Worker) -> Router {
         hashes: hashes::Hashes::new(&data_folder),
         line: Arc::new(jobs::Line::default()), tags: Arc::new(tags::TagList::default()), refresh: Arc::new(danbooru::Refresh::default()), downloads,
         luts: Arc::new(luts::Luts::new(data_folder.clone())), addons: Arc::new(addon_store::Store::new(&data_folder)),
-        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), exports, rereading: Default::default(), returning: Default::default(), shelf: Default::default(), takes: Default::default(), made_films: Default::default() };
-    let line = shared.line.clone();
-    shared.library.ask_in_use(Box::new(move || line.in_use()));
+        copies: Arc::new(std::sync::Mutex::new(Vec::new())), edits: Arc::new(edits::Edits::new(data_folder.join("edits"))), watching: Arc::new(watching::Watching::new(&data_folder)), runs: Arc::new(runs::Runs::new(&data_folder)), pipelines: Arc::new(pipelines::Pipelines::new(data_folder.clone())), exports, rereading: Default::default(), returning: Default::default(), shelf: Default::default(), takes: Default::default(), made_films: Default::default() };
+    let (line, runs) = (shared.line.clone(), shared.runs.clone());
+    shared.library.ask_in_use(Box::new(move || &line.in_use() | &runs.needed()));
     library::clear_aside(&data_folder);
     comics::clear_aside(&data_folder);
     if comics::unsettled(&data_folder.join("letter")) {
@@ -349,6 +354,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         watch_edits(&shared);
     }
     watch_folder(&shared);
+    runs_web::work(&shared);
     adjust::set_added(shared.addons.adjust_steps());
     Router::new()
         .route("/", get(page))
@@ -467,6 +473,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/watching/retry"), axum::routing::post(|state| watching_do(state, WatchDo::Retry)))
         .route(&format!("{PREFIX}/watching/end"), axum::routing::post(|state| watching_do(state, WatchDo::End)))
         .route(&format!("{PREFIX}/adjust/folder"), axum::routing::post(adjust_folder))
+        .merge(runs_web::routes())
         .route(&format!("{PREFIX}/letter/page/recent"), get(letter_page_recent))
         .route(&format!("{PREFIX}/letter/page/saved"), get(letter_page_saved))
         .route(&format!("{PREFIX}/letter/page/thumb"), get(letter_page_thumb))
@@ -3998,7 +4005,7 @@ fn graded_from(library: &library::Library, record: &serde_json::Map<String, Valu
 /// at full size. Ok(None) when the version is gone; Err with the sentence when the stack could
 /// not be put on (a step of an add-on that failed). `run`: the engine's steps of add-ons.
 #[allow(clippy::too_many_arguments)]
-fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, record: &serde_json::Map<String, Value>, source: &str, stack: &Value, look: &str, run: grade::AddonRun) -> Result<Result<Option<serde_json::Map<String, Value>>, String>, library::Trouble> {
+fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, record: &serde_json::Map<String, Value>, source: &str, stack: &Value, look: &str, step: &str, run: grade::AddonRun) -> Result<Result<Option<serde_json::Map<String, Value>>, String>, library::Trouble> {
     let Some(version) = library.record(source)? else { return Ok(Ok(None)) };
     let Ok(data) = std::fs::read(library::picture_file(library.folder(), source, false)) else { return Ok(Ok(None)) };
     let Some(opened) = pictures::open(&data) else { return Ok(Ok(None)) };
@@ -4024,7 +4031,7 @@ fn graded(library: &library::Library, packs: &cards::Places, luts: &luts::Luts, 
     let keep = library::Keep { sheet: &sheet, infotext: &text, kind: "final", parent: &parent, made_from: source, took: None };
     // A picture cut out stays cut out: grading changes its colours, not its outline.
     let alpha = opened.alpha.filter(|_| (made.width, made.height) == (opened.rgb.width, opened.rgb.height));
-    library.add(&library::Made { rgb: made, alpha }, params, &keep, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
+    library.add_step(&library::Made { rgb: made, alpha }, params, &keep, step, &|source, name| library.cards.get(packs, source, name)).map(|made| Ok(Some(made)))
 }
 
 /// An id that can only name a file in the library's folder.
@@ -4222,7 +4229,7 @@ async fn adjust_keep(State(shared): State<Shared>, body: axum::body::Bytes) -> R
             return Ok((400, json!({"error": missing})));
         }
         let look: String = given.get("look").and_then(Value::as_str).map(|look| look.chars().take(40).collect()).unwrap_or_default();
-        let made = match graded(library, &packs, &luts, &record, &source, &stack, &look, &run)? {
+        let made = match graded(library, &packs, &luts, &record, &source, &stack, &look, "", &run)? {
             Ok(Some(made)) => made,
             Ok(None) => return Ok((404, json!({"error": "That picture is not in the library."}))),
             Err(why) => return Ok((400, json!({"error": why}))),
@@ -4300,6 +4307,21 @@ async fn export_mark_delete(State(shared): State<Shared>, body: axum::body::Byte
     }
 }
 
+/// A picture's file and what the name of its export may tell of it.
+fn export_item(library: &library::Library, id: &str, record: &serde_json::Map<String, Value>) -> export::Item {
+    let params = record.get("params").and_then(Value::as_object);
+    let seed = params.and_then(|params| params.get("seed")).map(|seed| match seed {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        _ => String::new(),
+    });
+    let seed = seed.filter(|seed| !seed.is_empty()).unwrap_or_else(|| id.to_string());
+    export::Item { id: id.to_string(), file: library::picture_file(library.folder(), id, false), seed, date: export::day_of(record.get("created")),
+        model: params.and_then(|params| params.get("model")).and_then(Value::as_str).map(library::model_file).map(|name| {
+            name.rsplit_once('.').map_or(name.clone(), |(stem, _)| stem.to_string())
+        }).unwrap_or_default() }
+}
+
 /// The library's files and facts of the pictures asked for, in order, or why not. With `all`
 /// false one that is gone from the library is only an item whose file is not there: the export
 /// counts it and goes on.
@@ -4314,17 +4336,7 @@ async fn export_items(shared: &Shared, ids: Vec<String>, all: bool) -> Result<Ve
                 None if all || ids.len() == 1 => return Ok(None),
                 None => serde_json::Map::new(),
             };
-            let params = record.get("params").and_then(Value::as_object);
-            let seed = params.and_then(|params| params.get("seed")).map(|seed| match seed {
-                Value::String(text) => text.clone(),
-                Value::Number(number) => number.to_string(),
-                _ => String::new(),
-            });
-            let seed = seed.filter(|seed| !seed.is_empty()).unwrap_or_else(|| id.clone());
-            items.push(export::Item { id: id.clone(), file: library::picture_file(library.folder(), id, false), seed, date: export::day_of(record.get("created")),
-                model: params.and_then(|params| params.get("model")).and_then(Value::as_str).map(library::model_file).map(|name| {
-                    name.rsplit_once('.').map_or(name.clone(), |(stem, _)| stem.to_string())
-                }).unwrap_or_default() });
+            items.push(export_item(library, id, &record));
         }
         Ok(Some(items))
     })
@@ -5953,7 +5965,7 @@ async fn worker_keep(State(shared): State<Shared>, headers: axum::http::HeaderMa
         let card_of = |source: &str, name: &str| library.cards.get(&packs, source, name);
         let record = match beside {
             Some(beside) => library.add_beside(&made, params, &keep, beside, &card_of)?,
-            None => library.add(&made, params, &keep, &card_of)?,
+            None => library.add_step(&made, params, &keep, &text("step"), &card_of)?,
         };
         Ok(json!({"record": record}))
     })
@@ -6010,7 +6022,7 @@ async fn worker_adjust_grade(State(shared): State<Shared>, headers: axum::http::
         // Checked again, as adjust.render does: a stack that cannot be read grades nothing.
         let Ok(stack) = adjust::clean_stack(given.get("stack")) else { return Ok(json!({"picture": null})) };
         let look = given.get("look").and_then(Value::as_str).unwrap_or_default();
-        let made = match graded(library, &packs, &luts, &record, &importing::text_or_empty(given.get("source")), &stack, look, &run)? {
+        let made = match graded(library, &packs, &luts, &record, &importing::text_or_empty(given.get("source")), &stack, look, "", &run)? {
             Ok(made) => made,
             Err(why) => return Ok(json!({"picture": null, "error": why})),
         };
@@ -6922,7 +6934,7 @@ pub mod tests {
         let packs = cards::Places { styles: None, style_grid: None, data: root.clone() };
         let record = library.record("one").unwrap().unwrap();
         let stack = json!({"v": 1, "steps": [{"op": "levels", "on": true, "channels": {"all": {"black": 30, "gamma": 1.0, "white": 220, "out_black": 0, "out_white": 255}}}], "parts": []});
-        let made = graded(&library, &packs, &luts::Luts::new(root.clone()), &record, "one", &stack, "", &|_, _, _| Err("no add-on".into())).unwrap().unwrap().unwrap();
+        let made = graded(&library, &packs, &luts::Luts::new(root.clone()), &record, "one", &stack, "", "", &|_, _, _| Err("no add-on".into())).unwrap().unwrap().unwrap();
         let kept = library.opened(made["id"].as_str().unwrap()).unwrap().unwrap();
         assert_ne!(kept.rgb.data[24..27], [200, 90, 40], "graded");
         assert_eq!(kept.alpha.expect("still cut out")[6..10], [0, 0, 255, 255]);

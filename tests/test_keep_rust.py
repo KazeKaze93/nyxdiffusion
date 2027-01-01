@@ -148,9 +148,9 @@ class Both(unittest.TestCase):
                 with io.open(path_a, "rb") as a, io.open(path_b, "rb") as b:
                     self.assertEqual(a.read(), b.read(), (where, ending))
 
-    def add(self, image, params, sheet, infotext="", parent=None, kind="draft", made_from=None):
+    def add(self, image, params, sheet, infotext="", parent=None, kind="draft", made_from=None, step=""):
         made_a, made_b = self.both(lambda library, ids: library.add(image, params, sheet, infotext, parent=ids(parent) if parent else parent,
-                                                                    kind=kind, made_from=ids(made_from) if made_from else made_from))
+                                                                    kind=kind, made_from=ids(made_from) if made_from else made_from, step=step))
         self.assertEqual(json.dumps(self.plain(made_b), sort_keys=True),
                          json.dumps(dict((k, v) for k, v in made_a.items() if k != "created"), sort_keys=True), (params, kind))
         return made_a
@@ -191,6 +191,9 @@ class KeepTest(Both):
         self.add(noisy((64, 48), seed=12), dict(params, repaint={}), sheet, parent=first["id"], kind="variant", made_from="nothing")
         self.add(noisy((64, 48), seed=13), params, sheet, parent=first["id"], kind="final", made_from=None)
         self.add(noisy((64, 48), seed=14), params, sheet, kind="no such kind")
+        # [PIPE-026] a version made for a pipeline says for which step of it, by which it is known again after a crash.
+        marked = self.add(noisy((64, 48), seed=15), params, sheet, parent=first["id"], kind="final", made_from=first["id"], step="run/one/hires/1")
+        self.assertEqual((marked["step"], "step" in final), ("run/one/hires/1", False))
         self.same_records("every kind")
 
     def test_old_sheets_are_thrown_away_alike(self):
