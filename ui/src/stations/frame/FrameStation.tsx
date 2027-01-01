@@ -580,7 +580,7 @@ function Framing({ picture }: { picture: Picture }) {
             <button type="button" className={SMALL_OUTLINE} disabled={fitting || !base} onClick={() => void fit()}>
               <ScanSearch className="size-3.5" aria-hidden />
               {fitting ? t('Finding the subject…') : t('Fit the subject')}</button>
-            {!changesNothing({ ...NEUTRAL, crop: frame.crop }) && (
+            {(frame.subject || !changesNothing({ ...NEUTRAL, crop: frame.crop })) && (
               <button type="button" className="text-2xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => change({ ...wayOf(frame), crop: WHOLE })}>
                 {t('Whole picture')}</button>
             )}

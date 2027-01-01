@@ -27,7 +27,8 @@ async function cropping(page: Page, request: APIRequestContext, box: number[] | 
       return route.fulfill({ json: { box, by } })
     })
   await page.addInitScript(`sessionStorage.setItem('nyxdiffusion.begun', '1'); window.localStorage.setItem('nyxdiffusion.station', JSON.stringify({ station: 'fix', fixing: '${id}' }))`)
-  await open(page)
+  if (words.Crop) await page.goto('/nyxdiffusion/ui')
+  else await open(page)
   await page.getByRole('group', { name: words['Tool of the Fix station'] ?? 'Tool of the Fix station' }).getByRole('button', { name: words.Crop ?? 'Crop', exact: true }).click()
   await expect(sized(page)).toHaveAttribute('data-frame-size', '800 × 600')
   return { id, asked }
@@ -112,7 +113,7 @@ test('[FIX-097] at the edge of the picture: stopped there, or a colour past it t
   const final = (await (await request.get('/nyxdiffusion/library')).json()).tray.find((one: { id: string }) => one.id === id).final
   const seen = await page.evaluate(async (made) => {
     const image = new Image()
-    image.src = `/nyxdiffusion/image/${made}?size=full`
+    image.src = `/nyxdiffusion/image/${made}/full`
     await image.decode()
     const canvas = document.createElement('canvas')
     canvas.width = image.naturalWidth

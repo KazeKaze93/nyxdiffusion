@@ -471,11 +471,12 @@ pub fn focus_point(size: (u32, u32), subject: Option<[f64; 4]>, map: &Mat) -> [f
 
 /// The box round what stands out on a saliency map, in shares of it: every row and column that
 /// holds something at least half as salient as the map's peak (smoothed, so that a lone speck
-/// does not count). The whole picture for a flat map.
+/// does not count). The whole picture where nothing differs by more than the eye just sees, one
+/// step of Lab: the rounding of a plain colour is no subject.
 pub fn salient_box(map: &Mat) -> [f64; 4] {
     let smooth = cv::gaussian(map, (map.w.max(map.h) as f64 / 64.0).max(1.0));
     let (low, peak) = smooth.data.iter().fold((f32::INFINITY, 0f32), |(low, peak), value| (low.min(*value), peak.max(*value)));
-    if peak - low < 1e-3 {
+    if peak - low < 1.0 {
         return [0.0, 0.0, 1.0, 1.0];
     }
     let (mut x0, mut y0, mut x1, mut y1) = (smooth.w, smooth.h, 0, 0);
@@ -674,12 +675,15 @@ mod tests {
     fn what_stands_out_has_a_box() {
         assert_eq!(salient_box(&Mat::new(64, 32, 1)), [0.0, 0.0, 1.0, 1.0]);
         let mut map = Mat::new(64, 64, 1);
+        map.data[32 * 64 + 32] = 0.9; // the rounding of a plain colour
+        assert_eq!(salient_box(&map), [0.0, 0.0, 1.0, 1.0]);
+        map.data[32 * 64 + 32] = 0.0;
         for y in 16..32 {
             for x in 32..48 {
-                map.data[y * 64 + x] = 1.0;
+                map.data[y * 64 + x] = 40.0;
             }
         }
-        map.data[60 * 64 + 2] = 1.0; // a lone speck
+        map.data[60 * 64 + 2] = 40.0; // a lone speck
         let found = salient_box(&map);
         for (one, wanted) in found.iter().zip([0.5, 0.25, 0.75, 0.5]) {
             assert!((one - wanted).abs() <= 1.0 / 64.0 + 1e-9, "{found:?}");
