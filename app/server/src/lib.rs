@@ -3710,7 +3710,7 @@ async fn videos_import_stop(State(shared): State<Shared>, body: axum::body::Byte
 /// POST /videos/import?name=&take=&seconds=: a video from outside (the file as the body, of any
 /// size) kept as a film of the library on a sheet of its own, `seconds` of its beginning when
 /// asked. `take` is the page's token for it. {"film"}, with "short": the seconds that could be read
-/// of a damaged one.
+/// of a damaged one, and "smaller": whether it had to be made smaller to be written.
 async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::collections::HashMap<String, String>>, headers: axum::http::HeaderMap, body: Body) -> Response {
     let images = shared.config.data.join("images");
     let said = |why: String| answered(400, json!({"error": why}));
@@ -3740,7 +3740,7 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
         done
     })
     .await;
-    let (cover, about, short) = match taken {
+    let (cover, about, film_import::Said { short, smaller }) = match taken {
         Ok(done) => done,
         Err(why) => return said(why),
     };
@@ -3756,7 +3756,7 @@ async fn videos_import(State(shared): State<Shared>, Query(query): Query<std::co
         let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: "", took: None };
         let beside = library::Beside { key: "video", about, file: out.clone() };
         let kept = library.add_beside(&library::Made { rgb: cover, alpha: None }, params, &keep, beside, &|source, name| library.cards.get(&packs, source, name))?;
-        Ok(json!({"film": kept, "short": short}))
+        Ok(json!({"film": kept, "short": short, "smaller": smaller}))
     })
     .await;
     match answer {

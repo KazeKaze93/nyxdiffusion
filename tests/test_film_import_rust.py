@@ -89,6 +89,12 @@ class FilmImportTest(motion_base.Served):
         self.assertAlmostEqual(float(np.abs(heard).max()), 0.5, delta=0.1)
         self.assertAlmostEqual(int(np.argmax(np.abs(heard) > 0.1)) / 48000, 1, delta=0.005)
 
+    def test_a_video_too_large_to_be_written_is_made_smaller(self):
+        """[VIDEO-209] OpenH264 takes no more than 3840 x 2160 pixels: a video of 3840 x 2880 was called unreadable."""
+        given = self.made("large.mkv", "-f", "lavfi", "-i", "testsrc=s=3840x2880:r=2:d=1", "-pix_fmt", "yuv420p", "-c:v", "ffv1")
+        status, answer = self.take(given, "name=large.mkv")
+        self.assertEqual((status, answer.get("film", {}).get("width"), answer.get("film", {}).get("height"), answer.get("smaller")), (200, 3542, 2656, True), answer)
+
     def test_a_phone_s_film_is_taken_in_as_it_was_held(self):
         """[VIDEO-061] A phone held upright writes a lying film and how far to turn it."""
         film = self.made("lying.mp4", "-f", "lavfi", "-i", "color=red:s=32x64:r=12:d=0.5[a];color=blue:s=64x64:r=12:d=0.5[b];[a][b]hstack", *H264)

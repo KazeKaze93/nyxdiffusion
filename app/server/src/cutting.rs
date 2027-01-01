@@ -28,7 +28,11 @@ pub const SHORTEST: f64 = 0.2;
 pub const PREVIEW_SIDE: u32 = 480;
 /// The long side of an edit kept, at most, and its pixels: OpenH264 writes no more.
 pub const LARGEST_SIDE: u32 = 3840;
-const MOST_PIXELS: f64 = 9_437_184.0;
+const MOST_PIXELS: u32 = 9_437_184;
+/// Whether a film of `size` can be written: OpenH264 counts whole blocks of 16 pixels.
+pub(crate) fn writable(size: (u32, u32)) -> bool {
+    size.0.max(size.1) <= LARGEST_SIDE && size.0.next_multiple_of(16).saturating_mul(size.1.next_multiple_of(16)) <= MOST_PIXELS
+}
 /// The long side clips are enlarged to for another shape, at most.
 const ENLARGED_SIDE: f64 = 1920.0;
 /// The music and the clips' own sound together stay under this (-1 dB): a mix below it is not changed
@@ -332,8 +336,8 @@ pub fn edit_size(films: &[(u32, u32)], shape: Shape, most: u32) -> (u32, u32) {
     let whole = frame_size(first, shape, 10_000);
     let (wide, tall) = (f64::from(whole.0) / 10_000.0, f64::from(whole.1) / 10_000.0);
     let long = films.iter().map(|(w, h)| (f64::from(*w), f64::from(*h))).map(|(w, h)| w.max(h).min(ENLARGED_SIDE).max((w / wide).min(h / tall))).fold(64.0, f64::max);
-    let long = long.min((MOST_PIXELS / (wide * tall)).sqrt().floor()).min(f64::from(most));
-    frame_size(first, shape, long.round() as u32)
+    let long = long.min(f64::from(most)).min(f64::from(LARGEST_SIDE)).round() as u32;
+    (1..=long).rev().map(|long| frame_size(first, shape, long)).find(|size| writable(*size)).unwrap_or((64, 64))
 }
 
 /// A title's letters in pixels high, by the frame's short side.
@@ -1075,7 +1079,7 @@ mod tests {
         // OpenH264 takes no more than 3840 x 2160 and its like, and no film is wider than that.
         for (films, shape) in [([(3840, 2880), (64, 64)], Shape::Film), ([(64, 64), (3840, 3840)], Shape::Film), ([(3072, 3840), (3840, 3072)], Shape::Square), ([(7680, 4320), (64, 64)], Shape::Film)] {
             let (w, h) = size(&films, shape);
-            assert!(f64::from(w) * f64::from(h) <= MOST_PIXELS * 1.001 && w.max(h) <= LARGEST_SIDE && w.max(h) > 2800, "{films:?}: {w} x {h}");
+            assert!(writable((w, h)) && w.max(h) > 2800, "{films:?}: {w} x {h}");
         }
         assert_eq!(edit_size(&[(320, 180), (3840, 2160)], Shape::Film, PREVIEW_SIDE), (480, 270));
         assert_eq!(size(&[(0, 0)], Shape::Film), (64, 64));

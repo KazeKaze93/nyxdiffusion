@@ -2589,6 +2589,7 @@
   "The second's look, the first's composition": "第二个的外观，第一个的构图",
   "The side of the square the model works on around the mask.": "模型在蒙版周围处理的正方形边长。",
   "ffmpeg got stuck on this file: nothing moved for 2 minutes, so it was ended.": "ffmpeg 在处理此文件时卡住：2 分钟内没有任何进展，因此已终止。",
+  "It was too large and was reduced to {0} × {1}.": "视频过大，已缩小到 {0} × {1}。",
   "The size and the seed are whole numbers.": "尺寸和种子都是整数。",
   "The size the spot is enlarged to: 1024 for SDXL, 512 to 768 for SD 1.5": "该处放大到的尺寸：SDXL 用 1024，SD 1.5 用 512 到 768",
   "The starting noise: the same seed with the same settings gives the same picture.": "初始噪声：同一种子配同样的设置会得到同一张图片。",
