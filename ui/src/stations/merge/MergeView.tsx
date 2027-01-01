@@ -13,12 +13,12 @@ import { SearchField } from '@/components/ui/search'
 import { shortSize } from '@/lib/civitai'
 import { holding } from '@/lib/found'
 import { t } from '@/lib/i18n'
-import { ANIMA_KINDS, animaNote, entryOfCheckpoint, loraNameOf, shortName } from '@/lib/loras'
+import { ANIMA_KINDS, animaNote, entryOfCheckpoint, isAnima, loraNameOf, shortName } from '@/lib/loras'
 import { predictionWords } from '@/lib/sampling'
 import { cn } from '@/lib/utils'
 import { placeIn } from '@/lib/toolJob'
 import { useStore } from '@/store'
-import type { BakedLora, MergeAbout, MergeRecipe, ModelEntry, Options } from '@/types'
+import type { BakedLora, MergeAbout, MergeRecipe, ModelEntry } from '@/types'
 
 /* The Merge station (nyxdiffusion/merging.py): checkpoints mixed into one by a share for the whole
  * model or for each block, LoRAs baked into one, a LoRA taken out of the difference of two. First
@@ -117,7 +117,6 @@ const asked = ({ recipe, anima, animaLoras, off }: Pick<MergeState, 'recipe' | '
   loras: (baking && anima ? animaLoras : recipe.loras).filter((one) => !off.includes(one.name)),
 })
 
-const isAnima = (options: Options | null, model: string) => options?.modelDefaults?.[model]?.family === 'anima'
 /** A file of packed numbers alone: nothing is baked into it. */
 const isGguf = (model: string) => /\.gguf$/i.test(model)
 /** The precisions a file can be baked into, as its header names them. */

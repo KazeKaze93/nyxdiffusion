@@ -357,6 +357,8 @@ function AnatomyLoras() {
 
 function RunSection() {
   const options = useStore((s) => s.options)
+  const picture = usePage((state) => state.tray.find((entry) => entry.id === state.fixing))
+  const drawsWith = useAnatomyCheckpoint(picture) || String(picture?.params.model ?? '')
   const model = useStore((s) => s.model)
   const prompts = useStore((s) => s.prompts)
   const draft = useStore((s) => s.draft)
@@ -393,7 +395,7 @@ function RunSection() {
     <Section title={t('Model pass')} defaultOpen={started}>
       <AnatomyCheckpoint />
       <Field label={t('Prompt')} hint={t('What should be in the marked place, not in the whole picture')}>
-        <WordsField className={TEXTAREA} value={prompts.prompt} placeholder={t('e.g. {0}', t('an open hand, five fingers'))} onChange={(text) => setPrompts({ prompt: text })} rows={3} />
+        <WordsField model={drawsWith} className={TEXTAREA} value={prompts.prompt} placeholder={t('e.g. {0}', t('an open hand, five fingers'))} onChange={(text) => setPrompts({ prompt: text })} rows={3} />
       </Field>
       {started && !erases && !told && !prompts.prompt.trim() && !!instead && <StandIn words={instead} left={left} />}
       <AnatomyLoras />
@@ -401,7 +403,7 @@ function RunSection() {
         <Input value={prompts.background} placeholder={hasBackground ? t('e.g. sky, clouds') : t('used when an area is painted over')} onChange={(e) => setPrompts({ background: e.target.value })} />
       </Field>
       <Field label={t('Negative prompt')}>
-        <WordsField className={TEXTAREA} value={prompts.negative} onChange={(text) => setPrompts({ negative: text })} rows={2} />
+        <WordsField model={drawsWith} className={TEXTAREA} value={prompts.negative} onChange={(text) => setPrompts({ negative: text })} rows={2} />
       </Field>
       <div className="grid grid-cols-1 gap-3">
         <Field label={t('Seed')} hint={t('-1: a random one; the variants take the seeds after it.')}>

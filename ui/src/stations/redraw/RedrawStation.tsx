@@ -182,7 +182,7 @@ export function RedrawStation() {
         <Labeled label={t('What the picture should show')} hint={t('The prompt of the whole picture: change the light, the colours, or the scene')}>
           {(id) => (
             <div className="flex flex-col gap-1">
-              <WordsField id={id} rows={4} className={AREA} value={prompt} spellCheck={false} onChange={(text) => setPrompt(text)} />
+              <WordsField id={id} model={String(picture?.params.model ?? '')} rows={4} className={AREA} value={prompt} spellCheck={false} onChange={(text) => setPrompt(text)} />
               {token && <p className="text-xs leading-snug text-destructive">{t('img2img does not draw random styles: write the style’s text in place of')}{' '}{token}.</p>}
               <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-2xs text-muted-foreground">
                 <span className="break-words">{fromDrawn && picture?.params.drawn?.length ? drawnLine(picture) : t('Starts as the picture’s own prompt.')}</span>

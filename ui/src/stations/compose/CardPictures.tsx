@@ -611,7 +611,7 @@ export function MakeDialog({ ask, onClose }: { ask: MakeAsk | null; onClose: () 
                 </div>
               )}
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                {t('Base prompt · each style is added to this alone')}<WordsField rows={2} className={AREA} value={base} maxLength={2000} onChange={(text) => setBase(text)} />
+                {t('Base prompt · each style is added to this alone')}<WordsField model={onHost} rows={2} className={AREA} value={base} maxLength={2000} onChange={(text) => setBase(text)} />
               </label>
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 {t('Full negative prompt')}<input className={FIELD} value={negative} maxLength={2000} onChange={(event) => setNegative(event.target.value)} />
