@@ -347,7 +347,21 @@ for (const tool of ['Inpaint', 'Anatomy'])
     await expect(fit).not.toBeChecked()
     await run.click()
     await expect.poll(() => asked.at(-1)).toEqual({ fit: false })
-    if (tool === 'Anatomy') return
+    if (tool === 'Anatomy') {
+      // Under a 3D hand it does nothing for the better: not offered there, and not sent.
+      await fit.click()
+      await page.getByRole('navigation', { name: 'Tools of Anatomy' }).getByRole('button', { name: '3D model' }).click()
+      const box = (await page.locator('[data-canvas] img').first().boundingBox())!
+      await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.65)
+      await page.mouse.down()
+      await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.4, { steps: 4 })
+      await page.mouse.up()
+      await expect(fit).toHaveCount(0)
+      const before = asked.length
+      await run.click()
+      await expect.poll(() => asked.slice(before)).toEqual([{ fit: false }])
+      return
+    }
     // Another family that can fit keeps the switch as it was left.
     await page.unrouteAll({ behavior: 'ignoreErrors' })
     await withHand(page, request, tool, 'turns', ['hand'], 'a woman waving in a street', 'krea2')

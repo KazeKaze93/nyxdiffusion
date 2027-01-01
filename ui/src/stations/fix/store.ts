@@ -122,7 +122,7 @@ interface State {
   tagsBack: boolean
   /** More of the picture is shown around a hand. */
   handRoom: boolean
-  /** The spot of a hand is made to fit what is around it (Anima alone: the engine passes it over elsewhere). */
+  /** The spot of a painted hand is made to fit what is around it (Anima alone: the engine passes it over elsewhere). */
   handFit: boolean
   /** Fix was pressed while it is still being looked for. */
   looking: boolean
@@ -434,8 +434,8 @@ export function setHandRoom(handRoom: boolean) {
   set({ handRoom })
 }
 
-/** Whether what will be painted is a hand, not only taken away. */
-export const mendsHand = (state: State) => onHand(state) && !(alone(state) && state.paint === 'erase')
+/** Whether a painted hand alone is mended. Under a 3D hand or bones the fit was tried too: it changed nothing for the better. */
+export const mendsHand = (state: State) => alone(state) && state.under?.what === 'hand' && state.paint !== 'erase'
 
 export function setHandFit(handFit: boolean) {
   set({ handFit })
