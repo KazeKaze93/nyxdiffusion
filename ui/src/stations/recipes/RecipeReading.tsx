@@ -53,7 +53,9 @@ function FileRow({ file, found, asked, job, change, onChange, onRead, onStop, on
                 : ''
             : file.state === 'unread'
               ? t('the name and size match, the contents were not compared')
-              : file.state === 'other'
+              : file.kind === 'addon'
+                ? t('not installed, or switched off')
+                : file.state === 'other'
                 ? t('you have another file under this name')
                 : file.unread
                   ? t('files of the same size were not compared: {0}', file.unread)
@@ -320,12 +322,12 @@ function Reading({ file }: { file: File }) {
             <section aria-label={t('What it needs')} className="flex flex-col">
               <div className="flex min-h-8 items-center gap-2 pb-1">
                 {gone.length ? (
-                  <h4 className="min-w-0 flex-1 text-sm font-semibold">{t('{0} of {1} files are missing here', gone.length, needed.length)}</h4>
+                  <h4 className="min-w-0 flex-1 text-sm font-semibold">{t('{0} of {1} missing here', gone.length, needed.length)}</h4>
                 ) : (
                   <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left text-sm outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-ring">
                     <Check className="size-4 text-chosen" aria-hidden />
                     <span className="font-semibold">{t('Everything it needs is here')}</span>
-                    <span className="flex-1 text-xs text-muted-foreground">{t('{0} {0|file|files}', needed.length)}</span>
+                    <span className="flex-1 text-xs text-muted-foreground">{t('{0} {0|file|files}', needed.filter((one) => one.kind !== 'addon').length)}</span>
                     <ChevronDown className={cn('size-4 text-muted-foreground', open && 'rotate-180')} aria-hidden />
                   </button>
                 )}

@@ -51,10 +51,14 @@ const MAX_FILES: usize = 5000;
 /// A description of sampling/, adjust/, fix/ or stations/, a file of looks/.
 pub const MAX_JSON: u64 = 1024 * 1024;
 const INCOMING: &str = ".incoming";
+/// Where the version an update took the place of stays when there is no bin for it. No ID has a space.
+const FORMER: &str = "former versions";
 /// The engine's mark of the add-on whose code it is loading (`Addons.loading` in addons.py): there
 /// for the moment that takes, and for as long as the code hangs or once it has ended the engine.
 const LOADING: &str = "addons-loading.json";
-const NOT_LOADED: &str = "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.";
+const NOT_SAVED: &str = "The choice could not be saved.";
+const NOT_DELETED: &str = "The add-on is off, but a file of it is in use, so it is not deleted. Close what uses it and delete it again.";
+pub const NOT_LOADED: &str = "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.";
 const TRUST: &str = "runs its own code in the engine, with the same rights as you: it can read and change your files, read the saved keys of Civitai and Hugging Face, and use the network. Switch it on only if you trust whoever made it.";
 const PICTURES: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
 const TEMPLATE_FILE: u64 = 64 * 1024;
@@ -872,11 +876,25 @@ type Stamp = Vec<(String, u128, u64)>;
 /// What `check` said of an add-on, while its files stay the same.
 type Seen = (Stamp, Map<String, Value>);
 
+/// The version an update took the place of, until it is known whether the new one loads: `settle`
+/// puts it away, `bring_back` in its place again.
+pub struct Former {
+    id: String,
+    pub version: String,
+    /// Where the archive was unpacked; the former folder is `old` in it.
+    place: PathBuf,
+    trusted: Option<Value>,
+    /// It was on and nothing was wrong with it.
+    pub worked: bool,
+}
+
 /// The add-ons of a data folder, as `addons.Addons` keeps them.
 pub struct Store {
     folder: PathBuf,
     state_path: PathBuf,
     lock: Mutex<()>,
+    /// Held through a whole change, the engine's loading included: an update may have to be taken back.
+    pub turn: tokio::sync::Mutex<()>,
     staged: Mutex<HashMap<String, Staged>>,
     seen: Mutex<HashMap<String, Seen>>,
 }
@@ -889,10 +907,14 @@ impl Store {
             folder: data.join("addons"),
             state_path: data.join(STATE),
             lock: Mutex::new(()),
+            turn: tokio::sync::Mutex::new(()),
             staged: Mutex::new(HashMap::new()),
             seen: Mutex::new(HashMap::new()),
         };
-        let _ = std::fs::remove_dir_all(store.folder.join(INCOMING));
+        for entry in std::fs::read_dir(store.folder.join(INCOMING)).into_iter().flatten().flatten() {
+            store.after_a_stop(&entry.path());
+        }
+        let _ = std::fs::remove_dir(store.folder.join(INCOMING));
         // Not to be read now: what waits to be deleted waits for the next start.
         let mut state = store.to_change().unwrap_or_else(|_| store.state_of(Map::new()));
         let removed = list_of(&state, "remove");
@@ -904,9 +926,42 @@ impl Store {
         if !removed.is_empty() {
             let left: Vec<Value> = removed.iter().filter(|id| store.folder.join(id).is_dir()).map(|id| json!(id)).collect();
             state.insert("remove".into(), Value::Array(left));
-            store.save(&state);
+            // What is gone is no longer looked for: asked again at the next start, nothing is lost by it.
+            let _ = store.save(&state);
         }
         store
+    }
+
+    /// The app stopped in the middle of an update: the former version goes back when nothing has its
+    /// place yet, else it is kept.
+    fn after_a_stop(&self, place: &Path) {
+        let old = place.join("old");
+        if let Some(id) = read_manifest(&old).ok().and_then(|about| about.get("id").and_then(Value::as_str).map(str::to_string)) {
+            let target = self.folder.join(&id);
+            if !target.exists() {
+                let _ = std::fs::rename(&old, &target);
+            }
+            self.drop_place(place, &id);
+        } else {
+            self.drop_place(place, "add-on");
+        }
+    }
+
+    /// An unpacked archive deleted; a former version that is still in it is never deleted with it.
+    fn drop_place(&self, place: &Path, id: &str) {
+        let old = place.join("old");
+        if !old.exists() || self.keep(&old, id).is_some() {
+            let _ = std::fs::remove_dir_all(place);
+        }
+    }
+
+    /// A former version moved among the kept ones, under its name and version: where it is now.
+    fn keep(&self, old: &Path, id: &str) -> Option<PathBuf> {
+        let folder = self.folder.join(FORMER);
+        std::fs::create_dir_all(&folder).ok()?;
+        let name = format!("{id} {}", version_of(old)).trim_end().to_string();
+        let target = (1..).map(|at| folder.join(if at == 1 { name.clone() } else { format!("{name} ({at})") })).find(|path| std::fs::symlink_metadata(path).is_err())?;
+        std::fs::rename(old, &target).ok().map(|()| target)
     }
 
     /// `_state`, to show and to ask: with none switched on while it cannot be read.
@@ -918,7 +973,7 @@ impl Store {
     fn to_change(&self) -> Result<Map<String, Value>, Said> {
         match py::read_kept(&self.state_path) {
             Ok(given) => Ok(self.state_of(given.and_then(|given| given.as_object().cloned()).unwrap_or_default())),
-            Err(_) => refused("The choice could not be saved."),
+            Err(_) => refused(NOT_SAVED),
         }
     }
 
@@ -936,8 +991,12 @@ impl Store {
         json!({"version": 1, "on": strings("on"), "remove": strings("remove"), "trusted": trusted}).as_object().cloned().unwrap_or_default()
     }
 
-    fn save(&self, state: &Map<String, Value>) {
-        let _ = py::write_whole(&self.state_path, &py::dumps(&Value::Object(state.clone())));
+    /// Refused when it could not be written: then all is as it was.
+    fn save(&self, state: &Map<String, Value>) -> Result<(), Said> {
+        py::write_whole(&self.state_path, &py::dumps(&Value::Object(state.clone()))).or_else(|error| {
+            eprintln!("{} could not be written: {error}", self.state_path.display());
+            refused(NOT_SAVED)
+        })
     }
 
     /// `_folders`: the ids of the add-on folders here, by name.
@@ -1099,8 +1158,7 @@ impl Store {
             listed.push(json!(id));
         }
         state.insert("on".into(), Value::Array(listed));
-        self.save(&state);
-        Ok(())
+        self.save(&state)
     }
 
     /// `stage`: a .zip unpacked and checked, waiting for `confirm`.
@@ -1131,8 +1189,10 @@ impl Store {
         Ok(json!({"token": token, "addon": about, "replaces": replaces, "former": former}))
     }
 
-    /// `confirm`: a staged add-on moved in, in place of the one of its id, and switched on.
-    pub fn confirm(&self, token: &str, trusting: bool) -> Result<Map<String, Value>, Said> {
+    /// `confirm`: a staged add-on moved in, in place of the one of its id. A new one is switched on, an
+    /// update is as the former was; that one is given back, for `settle` or `bring_back`. `failed`: as
+    /// in `list`.
+    pub fn confirm(&self, token: &str, trusting: bool, failed: &Map<String, Value>) -> Result<(Map<String, Value>, Option<Former>), Said> {
         let staged = {
             let mut staged = self.staged.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if let Some((_, about)) = staged.get(token) {
@@ -1149,18 +1209,30 @@ impl Store {
         let moved = (|| {
             let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let mut state = self.to_change()?;
-            if target.is_dir() && std::fs::rename(&target, place.join("old")).is_err() {
+            let old = place.join("old");
+            // One that was deleted and only waits for its files to be let go is no former version.
+            let former = (target.is_dir() && !list_of(&state, "remove").contains(&id)).then(|| Former {
+                id: id.clone(),
+                version: read_manifest(&target).ok().and_then(|about| about.get("version").and_then(Value::as_str).map(str::to_string)).unwrap_or_default(),
+                place: place.clone(),
+                trusted: state["trusted"].get(&id).cloned(),
+                worked: list_of(&state, "on").contains(&id) && !failed.get(&id).is_some_and(|why| crate::library::truthy(Some(why))),
+            });
+            if target.is_dir() && std::fs::rename(&target, &old).is_err() {
                 return refused("The existing add-on is in use: switch it off, restart the app and add it again.");
             }
             if std::fs::rename(&root, &target).is_err() {
                 // The one that was there goes back: it is not lost for the new one's sake.
-                let _ = std::fs::rename(place.join("old"), &target);
+                let _ = std::fs::rename(&old, &target);
                 return refused("The add-on could not be installed.");
             }
-            let mut on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| *other != id).map(Value::String).collect();
-            on.push(json!(id));
+            let mut on = list_of(&state, "on");
+            if former.is_none() {
+                on.retain(|other| *other != id);
+                on.push(id.clone());
+            }
             let remove: Vec<Value> = list_of(&state, "remove").into_iter().filter(|other| *other != id).map(Value::String).collect();
-            state.insert("on".into(), Value::Array(on));
+            state.insert("on".into(), json!(on));
             state.insert("remove".into(), Value::Array(remove));
             if let Some(Value::Object(trusted)) = state.get_mut("trusted") {
                 trusted.shift_remove(&id);
@@ -1168,13 +1240,66 @@ impl Store {
                     trusted.insert(id.clone(), json!(code_hash(&target)));
                 }
             }
-            self.save(&state);
-            Ok(())
+            if let Err(why) = self.save(&state) {
+                let _ = std::fs::rename(&target, &root);
+                let _ = std::fs::rename(&old, &target);
+                return Err(why);
+            }
+            if former.is_none() {
+                let _ = std::fs::remove_dir_all(&old);
+            }
+            Ok(former)
         })();
-        let _ = std::fs::remove_dir_all(&place);
-        moved?;
-        self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&id);
-        Ok(about)
+        self.forget(&id);
+        match moved {
+            Ok(Some(former)) => Ok((about, Some(former))),
+            moved => {
+                self.drop_place(&place, &id);
+                moved.map(|_| (about, None))
+            }
+        }
+    }
+
+    fn forget(&self, id: &str) {
+        self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id);
+    }
+
+    /// The new version stays: the former one, with whatever the user had put into it, goes into the bin,
+    /// or stays among the add-ons where the bin does not take it. Whether it is in the bin.
+    pub fn settle(&self, former: Former) -> bool {
+        let kept = self.keep(&former.place.join("old"), &former.id);
+        self.drop_place(&former.place, &former.id);
+        let binned = kept.is_some_and(|kept| crate::recycle::takes(std::slice::from_ref(&kept)) && crate::recycle::delete_folder(&kept, true));
+        // Only when nothing else is kept there.
+        let _ = std::fs::remove_dir(self.folder.join(FORMER));
+        binned
+    }
+
+    /// The new version does not load: the former one is put in its place again, trusted as it was; that
+    /// it is on did not change. False when that cannot be done: then the former one is kept.
+    pub fn bring_back(&self, former: &Former) -> bool {
+        let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let target = self.folder.join(&former.id);
+        let (old, new) = (former.place.join("old"), former.place.join("new"));
+        let back = std::fs::rename(&target, &new).is_ok() && (std::fs::rename(&old, &target).is_ok() || {
+            let _ = std::fs::rename(&new, &target);
+            false
+        });
+        // Not written, its code is asked to be trusted again: its row says so.
+        let _ = self.to_change().and_then(|mut state| {
+            let Some(hash) = former.trusted.as_ref().filter(|_| back) else { return Ok(()) };
+            if let Some(Value::Object(trusted)) = state.get_mut("trusted") {
+                trusted.insert(former.id.clone(), hash.clone());
+            }
+            self.save(&state)
+        });
+        // The mark of the code the engine hangs on: the next engine would leave the former one out for it.
+        if back && self.loading().as_ref() == Some(&former.id) {
+            let _ = std::fs::remove_file(self.state_path.with_file_name(LOADING));
+        }
+        self.drop_place(&former.place, &former.id);
+        self.forget(&former.id);
+        back
     }
 
     /// `cancel`: a staged add-on dropped.
@@ -1193,7 +1318,8 @@ impl Store {
         let Ok(mut state) = self.to_change() else { return };
         let on: Vec<Value> = list_of(&state, "on").into_iter().filter(|other| other != id).map(Value::String).collect();
         state.insert("on".into(), Value::Array(on));
-        self.save(&state);
+        // Said in the log: the engine, which asks for it, has left the add-on out by itself.
+        let _ = self.save(&state);
     }
 
     /// `remove`, first half: the add-on switched off and its trust forgotten. The engine is told
@@ -1210,27 +1336,28 @@ impl Store {
             if let Some(Value::Object(trusted)) = state.get_mut("trusted") {
                 trusted.shift_remove(id);
             }
-            self.save(&state);
+            self.save(&state)?;
         }
         Ok(())
     }
 
     /// `remove`, second half: an add-on's folder deleted, or, when a file of it is in use,
-    /// hidden and deleted when the app starts next. Returns whether it is gone now.
-    pub fn delete(&self, id: &str) -> bool {
+    /// hidden and deleted when the app starts next. Returns whether it is gone now; refused when it
+    /// is not and that could not be written down: then it is still listed, switched off.
+    pub fn delete(&self, id: &str) -> Result<bool, Said> {
         let folder = self.folder.join(id);
         let _ = remove_all(&folder);
         let gone = !folder.exists();
         if !gone {
             let _held = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let Ok(mut state) = self.to_change() else { return gone };
+            let mut state = self.to_change().or_else(|_| refused(NOT_DELETED))?;
             let mut remove: Vec<Value> = list_of(&state, "remove").into_iter().filter(|other| other != id).map(Value::String).collect();
             remove.push(json!(id));
             state.insert("remove".into(), Value::Array(remove));
-            self.save(&state);
+            self.save(&state).or_else(|_| refused(NOT_DELETED))?;
         }
-        self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id);
-        gone
+        self.forget(id);
+        Ok(gone)
     }
 }
 
@@ -1247,6 +1374,13 @@ fn remove_all(path: &Path) -> std::io::Result<()> {
         }
     }
     std::fs::remove_dir(path)
+}
+
+/// The version of an add-on's folder as a part of a folder's name; '' when it says none.
+fn version_of(folder: &Path) -> String {
+    let said = read_manifest(folder).ok().and_then(|about| about.get("version").and_then(Value::as_str).map(str::to_string)).unwrap_or_default();
+    let plain: String = said.chars().take(40).map(|one| if one.is_ascii_alphanumeric() || ".+-_".contains(one) { one } else { '-' }).collect();
+    plain.trim_end_matches('.').to_string()
 }
 
 fn list_of(state: &Map<String, Value>, key: &str) -> Vec<String> {
@@ -1301,12 +1435,12 @@ mod tests {
             writer.finish().unwrap().into_inner()
         };
         let staged = |version: &str| store.stage(&zip(version), &Map::new()).map_err(|_| "refused").unwrap()["token"].as_str().unwrap().to_string();
-        assert!(store.confirm(&staged("1.0"), false).is_ok());
+        assert!(store.confirm(&staged("1.0"), false, &Map::new()).is_ok());
         let next = staged("2.0");
         // What was unpacked is gone before it is confirmed: the move in fails.
         let root = store.staged.lock().unwrap()[&next].0.clone();
         std::fs::remove_dir_all(&root).unwrap();
-        assert!(store.confirm(&next, false).is_err());
+        assert!(store.confirm(&next, false, &Map::new()).is_err());
         let kept = std::fs::read_to_string(data.join("addons").join("my-pack").join(MANIFEST)).expect("the first is still there");
         assert!(kept.contains("1.0"));
         let _ = std::fs::remove_dir_all(data);

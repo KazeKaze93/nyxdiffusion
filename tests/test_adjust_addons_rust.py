@@ -45,6 +45,8 @@ CODE = ("import numpy as np\n"
         "def apply(image, settings, ctx):\n"
         "    if settings['mode'] == 'soft' and ctx['scale'] > 2:\n"
         "        raise ValueError('soft is for previews')\n"
+        "    if image.min() < 0 or image.max() > 1:\n"
+        "        raise ValueError('given %s to %s' % (image.min(), image.max()))\n"
         "    if settings['levels'] == 13:\n"
         "        raise ValueError('thirteen on purpose')\n"
         "    if settings['mono']:\n"
@@ -210,6 +212,13 @@ class AddonStepsTest(unittest.TestCase):
         # Every kind of setting, a preview of a large picture on a smaller copy.
         self.preview({"source": self.ids["big"], "stack": stack({"op": OP, "levels": 5, "strength": 0.5, "mono": True, "mode": "soft"}), "long": 800})
         self.keep("main", stack({"op": OP, "levels": 4, "strength": 0.25, "mono": True}))
+
+    def test_a_step_is_given_what_the_guide_promises(self):
+        """[ADDON-027] A step of an add-on was given values below 0 and above 1 after Saturation or Grain."""
+        for before in ({"op": "saturation", "saturation": 100}, {"op": "grain", "amount": 100}, {"op": "white_balance", "temperature": 100}):
+            both = stack(before, {"op": OP, "levels": 3})
+            self.assertIsNotNone(self.preview({"source": self.ids["main"], "stack": both}), before)
+            self.assertIsNotNone(self.keep("main", both), before)
 
     def test_refusals_are_the_same(self):
         for given in (stack({"op": OP, "levels": 17}), stack({"op": OP, "strength": True}), stack({"op": OP, "mono": 1}),

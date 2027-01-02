@@ -75,11 +75,17 @@ function replacing(addon: Addon, former: { name: string; version: string; author
     lower(addon.version, former.version) ? t('It is older than the one installed: {0} here, {1} there.', addon.version, former.version) : '',
   ].filter(Boolean)
 }
-/** Said after an add-on was switched on: that it is, or that it does not work. */
-const tellOn = (addons: Addon[], id: string, name: string, added = false) => {
+/** What is said of an update: that it is in, whether it is on, and where the version before it is. */
+const updated = (addon: Addon, on: boolean, former: 'bin' | 'kept') =>
+  [
+    on ? t('Updated “{0}” to {1}.', addon.name, addon.version) : t('Updated “{0}” to {1}. It is still off.', addon.name, addon.version),
+    former === 'bin' ? t('The version before it is in the Recycle Bin.') : t('The version before it is kept in the add-ons folder, in “former versions”.'),
+  ].join(' ')
+/** Said after an add-on was switched on or added (`added`: the words for it): that it is, or that it does not work. */
+const tellOn = (addons: Addon[], id: string, name: string, added = '') => {
   const failed = addons.find((one) => one.id === id)?.failed
   if (failed) useStore.setState({ error: t('“{0}” is not working. The reason is in its row.', name), ...(added && { notice: '' }) })
-  else useStore.setState({ error: '', ...(added && { notice: t('Added “{0}”: it is on.', name) }) })
+  else useStore.setState({ error: '', ...(added && { notice: added }) })
 }
 
 const MENU_ROW = 'flex h-8 w-full items-center rounded-sm px-2 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent'
@@ -100,7 +106,11 @@ function AddonRow({ addon, onChange }: { addon: Addon; onChange: (addons: Addon[
       reread()
     } catch (error) {
       if (asksTrust(error)) setAsking(true)
-      else useStore.setState({ error: said(error) })
+      else {
+        useStore.setState({ error: said(error) })
+        // What is so now, whatever was asked for.
+        await api.addons().then((answer) => onChange(answer.addons)).catch(() => undefined)
+      }
     } finally {
       setBusy(false)
     }
@@ -244,11 +254,13 @@ export function AddonsView() {
       const answer = await api.confirmAddon(waiting.token, waiting.addon.code)
       setAddons(answer.addons)
       reread()
-      tellOn(answer.addons, answer.addon.id, answer.addon.name, true)
+      const { addon, former } = answer
+      tellOn(answer.addons, addon.id, addon.name, former ? updated(addon, !!answer.addons.find((one) => one.id === addon.id)?.on, former) : t('Added “{0}”: it is on.', addon.name))
       setWaiting(null)
     } catch (error) {
       useStore.setState({ error: said(error) })
       setWaiting(null)
+      await load()
     } finally {
       setBusy(false)
     }

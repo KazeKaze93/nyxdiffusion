@@ -53,7 +53,7 @@ test('[RECIPE-036] several recipe files dropped stand in one window with what ea
   const window = several(page)
   const row = (name: string) => window.locator('li').filter({ hasText: name }).first()
   await expect(row('Harbour')).toContainText('Everything it needs is here')
-  await expect(row('River at dusk')).toContainText('2 of 2 files are missing here')
+  await expect(row('River at dusk')).toContainText('2 of 2 missing here')
   await expect(row('River at dusk')).toContainText('Checkpoint: riverXL')
   await expect(row('River at dusk')).toContainText('LoRA: not_here_at_all')
   await expect(row('Old pier')).toContainText('old-pier.nyxd.json')

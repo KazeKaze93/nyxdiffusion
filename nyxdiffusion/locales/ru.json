@@ -5777,7 +5777,6 @@
   "{0} is selected. You can change the model here at any time.": "Выбрана {0}. Сменить модель можно здесь в любой момент.",
   "{0} more matched, but were deleted with their old batches. Pick drafts to protect them from cleanup.": "Подходило ещё {0}, но они удалены вместе со старыми батчами. Выбранные черновики очистка не трогает.",
   "{0} moved to the Recycle Bin.": "В корзину Windows перемещено {0}.",
-  "{0} of {1} files are missing here": "Не хватает файлов: {0} из {1}",
   "{0} versions: open them": "Версий: {0}, открыть",
   "{0} waiting": "ждёт: {0}",
   "30 days": "30 дней",
@@ -7593,6 +7592,16 @@
   "Not working.": "Не работает.",
   "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.": "Движок не смог загрузить его код до конца: он завис на нём или завершился. Перезапустите движок: он запустится без этого дополнения.",
   "Cannot be used now": "Сейчас не применить",
-  "The preset “{0}” is kept, though it cannot be used now: choose another name, or delete it first.": "Пресет «{0}» сохранён, хотя сейчас его не применить: выберите другое имя или сначала удалите его."
+  "The preset “{0}” is kept, though it cannot be used now: choose another name, or delete it first.": "Пресет «{0}» сохранён, хотя сейчас его не применить: выберите другое имя или сначала удалите его.",
+  "{0} of {1} missing here": "Не хватает: {0} из {1}",
+  "add-on {0}": "дополнение {0}",
+  "not installed, or switched off": "не установлено или выключено",
+  "The add-on is off, but a file of it is in use, so it is not deleted. Close what uses it and delete it again.": "Дополнение выключено, но не удалено: его файл занят. Закройте программу, которая его держит, и удалите ещё раз.",
+  "The version before it is in the Recycle Bin.": "Прежняя версия в корзине.",
+  "The version before it is kept in the add-ons folder, in “former versions”.": "Прежняя версия лежит в папке дополнений, в «former versions».",
+  "Updated “{0}” to {1}.": "«{0}» обновлено до {1}.",
+  "Updated “{0}” to {1}. It is still off.": "«{0}» обновлено до {1}. Оно по-прежнему выключено.",
+  "Version {0} of “{1}” does not work here ({2}), so version {3} is back as it was.": "Версия {0} дополнения «{1}» здесь не работает ({2}), поэтому возвращена версия {3}, как была.",
+  "Version {0} of “{1}” does not work here ({2}), and version {3} could not be put back: it is kept in the add-ons folder, in “former versions”.": "Версия {0} дополнения «{1}» здесь не работает ({2}), а вернуть версию {3} не удалось: она лежит в папке дополнений, в «former versions»."
  }
 }

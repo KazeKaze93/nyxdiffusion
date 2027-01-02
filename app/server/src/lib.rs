@@ -3373,14 +3373,43 @@ async fn addon_confirm(State(shared): State<Shared>, body: axum::body::Bytes) ->
     let given = object_of(&body);
     let token = py::id_text(given.get("token"));
     let trusting = given.get("trust") == Some(&json!(true));
+    let _turn = shared.addons.turn.lock().await;
+    let failed = addons_failed(&shared).await;
     let store = shared.addons.clone();
-    match on_files(move || store.confirm(&token, trusting)).await {
-        Ok(about) => {
-            addons_changed(&shared).await;
-            answered(200, json!({"addon": about, "addons": addons_listed(&shared).await}))
-        }
-        Err(said) => addon_said(said),
+    let (about, former) = match on_files(move || store.confirm(&token, trusting, &failed)).await {
+        Ok(made) => made,
+        Err(said) => return addon_said(said),
+    };
+    addons_changed(&shared).await;
+    let listed = addons_listed(&shared).await;
+    let Some(former) = former else { return answered(200, json!({"addon": about, "addons": listed, "former": null})) };
+    let why = listed.as_array().into_iter().flatten().find(|one| one["id"] == about["id"]).and_then(|one| one["failed"].as_str()).unwrap_or("").to_string();
+    let store = shared.addons.clone();
+    // One that did not work before either is not worth bringing back: the new one says in its row what is wrong.
+    if why.is_empty() || !former.worked {
+        let binned = on_files(move || store.settle(former)).await;
+        return answered(200, json!({"addon": about, "addons": listed, "former": if binned { "bin" } else { "kept" }}));
     }
+    let (name, new, old) = (py_text(&about["name"]), py_text(&about["version"]), former.version.clone());
+    let back = on_files(move || store.bring_back(&former)).await;
+    if why != addon_store::NOT_LOADED {
+        addons_changed(&shared).await;
+    } else {
+        // The engine hangs on the new code and hears nothing more until it is started again.
+        let store = shared.addons.clone();
+        adjust::set_added(on_files(move || store.adjust_steps()).await);
+    }
+    let why = why.trim_end_matches('.');
+    let error = if back {
+        format!("Version {new} of “{name}” does not work here ({why}), so version {old} is back as it was.")
+    } else {
+        format!("Version {new} of “{name}” does not work here ({why}), and version {old} could not be put back: it is kept in the add-ons folder, in “former versions”.")
+    };
+    answered(400, json!({"error": error, "addons": addons_listed(&shared).await}))
+}
+
+fn py_text(value: &Value) -> String {
+    value.as_str().unwrap_or("").to_string()
 }
 
 async fn addon_cancel(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
@@ -3394,6 +3423,7 @@ async fn addon_switch(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     let given = object_of(&body);
     let id = py::id_text(given.get("id"));
     let (on, trusting) = (given.get("on") == Some(&json!(true)), given.get("trust") == Some(&json!(true)));
+    let _turn = shared.addons.turn.lock().await;
     let store = shared.addons.clone();
     match on_files(move || store.switch(&id, on, trusting)).await {
         Ok(()) => {
@@ -3406,6 +3436,7 @@ async fn addon_switch(State(shared): State<Shared>, body: axum::body::Bytes) -> 
 
 async fn addon_remove(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
     let id = py::id_text(object_of(&body).get("id"));
+    let _turn = shared.addons.turn.lock().await;
     let store = shared.addons.clone();
     let taken = {
         let id = id.clone();
@@ -3416,8 +3447,10 @@ async fn addon_remove(State(shared): State<Shared>, body: axum::body::Bytes) -> 
     }
     addons_changed(&shared).await;
     let store = shared.addons.clone();
-    let gone = on_files(move || store.delete(&id)).await;
-    answered(200, json!({"gone": gone, "addons": addons_listed(&shared).await}))
+    match on_files(move || store.delete(&id)).await {
+        Ok(gone) => answered(200, json!({"gone": gone, "addons": addons_listed(&shared).await})),
+        Err(said) => addon_said(said),
+    }
 }
 
 async fn reference_file(

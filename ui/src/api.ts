@@ -741,7 +741,7 @@ export const api = {
     fetch(`${BASE}/addons/stage`, { method: 'POST', body: file }).then((response) =>
       unwrap<{ token: string; addon: Addon; replaces: string | null; former: { name: string; version: string; author: string } | null }>(response),
     ),
-  confirmAddon: (token: string, trust = false) => post<{ addon: Addon; addons: Addon[] }>('/addons/confirm', { token, trust }),
+  confirmAddon: (token: string, trust = false) => post<{ addon: Addon; addons: Addon[]; former: 'bin' | 'kept' | null }>('/addons/confirm', { token, trust }),
   cancelAddon: (token: string) => post<{ addons: Addon[] }>('/addons/cancel', { token }),
   switchAddon: (id: string, on: boolean, trust = false) => post<{ addons: Addon[] }>('/addons/switch', { id, on, trust }),
   removeAddon: (id: string) => post<{ gone: boolean; addons: Addon[] }>('/addons/remove', { id }),

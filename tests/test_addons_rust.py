@@ -159,6 +159,7 @@ class Both(unittest.TestCase):
         os.makedirs(self.engine_folder)
         self.process = None
         self.key = ""
+        self.bin = {"NYXD_NO_BIN": "1"}  # a former version stays beside the add-ons, as the engine's own half does it
         self.works = None
         self.engine = None
         self.tokens = {}
@@ -192,7 +193,7 @@ class Both(unittest.TestCase):
         self.port = free_port()
         self.process = subprocess.Popen([BINARY, "--port", str(self.port), "--worker", str(self.engine.server_address[1]),
                                          "--data", self.server_folder, "--code", REPO],
-                                        env=dict(os.environ, **({"NYXD_WORKER_KEY": self.key} if self.key else {})), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                        env=dict(os.environ, **self.bin, **({"NYXD_WORKER_KEY": self.key} if self.key else {})), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         end = time.time() + 60
         while time.time() < end:
             try:
@@ -959,6 +960,133 @@ class KeepTest(Both):
         self.remove({"id": "warm-pack"})
         self.confirm(waiting)  # comes in anew
         self.listed()
+
+
+class ChangeTest(Both):
+    """What a change of the add-ons leaves behind, in the server's own folder. The engine's words on what
+    could not be loaded are read from the code that lies there."""
+
+    def setUp(self):
+        Both.setUp(self)
+        self.bin = {"NYXD_BIN": os.path.join(self.root, "bin")}
+
+    def start(self, copy_folder=True):
+        Both.start(self, copy_folder)
+        test = self
+
+        class Failed(object):
+            @property
+            def failed(self):
+                found = {}
+                for addon_id in test.kept().get("on", []):
+                    path = os.path.join(test.server_folder, "addons", addon_id, "adjust", "step.py")
+                    if os.path.exists(path) and "def apply" not in io.open(path, encoding="utf-8").read():
+                        found[addon_id] = "Its code adjust/step.py could not be loaded: no apply."
+                return found
+
+        works = self.works
+        self.addCleanup(works.library.close)
+        self.works = type("Stand", (object,), {"addons": Failed(), "library": works.library})()
+
+    def kept(self):
+        with io.open(os.path.join(self.server_folder, "addons.json"), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def post(self, path, **body):
+        status, _headers, data = self.ask("POST", "/addons/" + path, body)
+        return status, json.loads(data.decode("utf-8"))
+
+    def give(self, version="1.0", code="def apply(image, settings, ctx):\n    return image\n", addon_id="light-kit"):
+        """An archive with a step of Adjust staged and confirmed."""
+        data = zipped({MANIFEST: manifest(addon_id, name="Light kit", version=version, permissions=["code"]), "adjust/step.py": code,
+                       "adjust/step.json": json.dumps({"name": "step", "code": "step.py", "settings": {"s": {"default": 0, "min": 0, "max": 2}}})})
+        status, _headers, raw = self.ask("POST", "/addons/stage", raw=data)
+        self.assertEqual(status, 200, raw)
+        return self.post("confirm", token=json.loads(raw.decode("utf-8"))["token"], trust=True)
+
+    def row(self, addon_id="light-kit"):
+        rows = json.loads(self.ask("GET", "/addons")[2].decode("utf-8"))["addons"]
+        found = next((one for one in rows if one["id"] == addon_id), None)
+        return found and (found["version"], found["on"], found["trusted"], found["failed"])
+
+    def put_in(self, name, text):
+        with io.open(os.path.join(self.server_folder, "addons", "light-kit", name), "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def places(self, *parts):
+        place = os.path.join(self.root, *parts)
+        return sorted(os.listdir(place)) if os.path.isdir(place) else []
+
+    def test_a_choice_that_was_not_written_is_not_said_to_be_made(self):
+        """[ADDON-023] Switching, adding and deleting answered success when addons.json could not be written."""
+        self.start()
+        self.assertEqual(self.give()[0], 200)
+        before = self.kept()
+        blocked = os.path.join(self.server_folder, "addons.json.tmp")
+        os.mkdir(blocked)
+        for status, answer in (self.post("switch", id="light-kit", on=False), self.post("remove", id="light-kit"), self.give("2.0"), self.give(addon_id="new-kit")):
+            self.assertEqual((status, answer.get("error")), (400, "The choice could not be saved."))
+        self.assertEqual((self.kept(), self.row()), (before, ("1.0", True, True, "")))
+        self.assertIsNone(self.row("new-kit"))
+        self.assertEqual(self.places("server", "addons"), [".incoming", "light-kit"])
+        self.assertEqual(self.places("server", "addons", ".incoming"), [])
+        os.rmdir(blocked)
+        self.assertEqual(self.post("switch", id="light-kit", on=False)[0], 200)
+        self.assertEqual(self.row(), ("1.0", False, True, ""))
+
+    def test_an_update_keeps_what_was_off_off(self):
+        """[ADDON-024] An update switched on an add-on that the user had switched off."""
+        self.start()
+        self.give()
+        self.assertEqual(self.row(), ("1.0", True, True, ""))  # a first installation is switched on
+        self.post("switch", id="light-kit", on=False)
+        status, answer = self.give("2.0")
+        self.assertEqual((status, self.row(), answer.get("former")), (200, ("2.0", False, True, ""), "bin"))
+        self.post("switch", id="light-kit", on=True)
+        self.assertEqual((self.give("3.0")[0], self.row()), (200, ("3.0", True, True, "")))
+
+    def test_a_version_that_does_not_load_gives_its_place_back(self):
+        """[ADDON-025] An update whose code could not be loaded left the user with neither version."""
+        self.start()
+        self.give()
+        before = self.kept()
+        status, answer = self.give("2.0", "def other():\n    pass\n")
+        self.assertEqual(status, 400)
+        self.assertEqual(answer["error"], "Version 2.0 of “Light kit” does not work here (Its code adjust/step.py could not be loaded: no apply), so version 1.0 is back as it was.")
+        self.assertEqual((self.kept(), self.row()), (before, ("1.0", True, True, "")))
+        self.assertEqual((self.places("server", "addons"), self.places("server", "addons", ".incoming")), ([".incoming", "light-kit"], []))
+        # One that did not work before the update either does not come back: the new one says what is wrong.
+        self.give(code="x = 1\n", addon_id="bad-kit")
+        self.assertEqual(self.give("2.0", "y = 1\n", "bad-kit")[0], 200)
+        self.assertEqual(self.row("bad-kit")[0], "2.0")
+
+    def test_what_the_user_had_put_into_it_is_not_lost(self):
+        """[ADDON-026] An update deleted the former folder for good, the user's own files in it too."""
+        self.start()
+        self.give()
+        self.put_in("my notes.txt", "mine")
+        former = self.give("2.0")[1].get("former")
+        with io.open(os.path.join(self.root, "bin", "light-kit 1.0", "my notes.txt"), encoding="utf-8") as handle:
+            self.assertEqual((handle.read(), former), ("mine", "bin"))
+        self.assertEqual(self.places("server", "addons"), [".incoming", "light-kit"])
+        # A disk without a bin: kept beside the add-ons, each under a name of its own.
+        self.stop()
+        self.bin = {"NYXD_NO_BIN": "1"}
+        self.start(copy_folder=False)
+        self.put_in("my notes.txt", "more")
+        self.assertEqual(self.give("3.0")[1]["former"], "kept")
+        self.give("2.0")
+        self.give("3.0")
+        self.assertEqual(self.places("server", "addons", "former versions"), ["light-kit 2.0", "light-kit 2.0 (2)", "light-kit 3.0"])
+        self.assertEqual(self.places("server", "addons", "former versions", "light-kit 2.0"), ["adjust", "my notes.txt", MANIFEST])
+        self.assertEqual(self.row(), ("3.0", True, True, ""))
+        # The app stopped with the former one moved out and the new one not in yet: it goes back.
+        self.stop()
+        place = os.path.join(self.server_folder, "addons", ".incoming", "a" * 32)
+        os.makedirs(place)
+        os.rename(os.path.join(self.server_folder, "addons", "light-kit"), os.path.join(place, "old"))
+        self.start(copy_folder=False)
+        self.assertEqual(self.row(), ("3.0", True, True, ""))
 
 
 class ListTest(Both):

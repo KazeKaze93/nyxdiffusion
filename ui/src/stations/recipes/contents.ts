@@ -55,7 +55,7 @@ export function contents(recipe: Pick<Recipe, 'request' | 'finish' | 'axes'> & {
   return found
 }
 
-export const FILE_WORDS: Record<RecipeFile['kind'], string> = { checkpoint: t('Checkpoint'), lora: 'LoRA', vae: 'VAE', controlnet: 'ControlNet', upscaler: t('Upscaler') }
+export const FILE_WORDS: Record<RecipeFile['kind'], string> = { checkpoint: t('Checkpoint'), lora: 'LoRA', vae: 'VAE', controlnet: 'ControlNet', upscaler: t('Upscaler'), addon: t('Add-on') }
 
 /** A file of a recipe that is here, or may be: only the others are left out when it is used. */
 export const isHere = (file: RecipeFile) => file.state === 'here' || (file.state === 'unread' && file.local)

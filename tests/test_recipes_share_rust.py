@@ -519,6 +519,21 @@ class ShareTest(CivitaiRig):
         self.assertEqual(side.ask("/recipes")[1]["recipes"][0]["request"]["prompt"], words)
         self.assertFalse([note for note in side.ask("/recipes/use", {"id": kept, "parts": ["settings"]})[1]["notes"] if "gone" in note])
 
+    def test_a_missing_add_on_is_named(self):
+        """[ADDON-028] A sampling option of an add-on that is not here was left out, and nothing on the recipe said so."""
+        side = self.side("b")
+        side.put("checkpoints", "mill.safetensors", tensors(1))
+        side.start()
+        request = {"prompt": "a mill", "model": "mill.safetensors", "sampling": {"far-kit:glow": {"s": 1}, "far-kit:dim": True, "pag": {}}}
+        look = {"steps": [{"op": "addon:print-kit:posterise", "levels": 3}, {"op": "grain", "amount": 10}]}
+        kept = side.keep(request=request)
+        for rows in (side.ask("/recipes")[1]["recipes"][0]["needs"], side.ask("/recipes/files", {"id": kept})[1]["files"]):
+            self.assertEqual([(row["kind"], row["name"], row["state"]) for row in rows], [("checkpoint", "mill.safetensors", "here"), ("addon", "far-kit", "missing")])
+        status, answer = side.ask("/recipes/files", {"recipe": {"kind": recipes.MARK, "version": 2, "name": "x", "request": dict(request, cards=[]), "look": look}})
+        self.assertEqual(status, 200, answer)
+        rows = answer["files"]
+        self.assertEqual([row["name"] for row in rows if row["kind"] == "addon"], ["far-kit", "print-kit"])
+
     def test_a_file_goes_without_hashes_that_are_not_known(self):
         """[RECIPE-022] "Go without the hashes", then Save: the file was never made."""
         side = self.side("a")
