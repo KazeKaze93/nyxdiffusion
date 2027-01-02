@@ -173,7 +173,7 @@ test('[VIDEO-100] what does not work is said: another model, a weight over the s
 for (const [code, back, says] of [
   ['en', 'Back to videos', 'On the high noise half alone.'],
   ['ru', 'Назад к видео', 'Только на половину high noise.'],
-  ['zh-CN', '返回视频', '仅应用于 high noise 半边。'],
+  ['zh-CN', '返回视频', '应用于 high noise 模型。'],
 ] as const)
   test(`[VIDEO-101] in the smallest window nothing is cut off: ${code}`, async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 700 })

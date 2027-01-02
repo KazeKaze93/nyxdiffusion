@@ -61,7 +61,7 @@ test('[MODEL-170] a LoRA of Qwen-Image-Edit stands under what may work, one of a
 const PLACES = {
   en: { settings: 'Settings', models: 'Optional models', says: ['Qwen-Image 2512: pictures from words', '50 steps', 'Apache-2.0', '19.0 GB', '16 GB', '32 GB'] },
   ru: { settings: 'Настройки', models: 'Дополнительные модели', says: ['Qwen-Image 2512: картинки по описанию', '50 шагов'] },
-  'zh-CN': { settings: '设置', models: '可选模型', says: ['Qwen-Image 2512：文字生成图片', '50 步'] },
+  'zh-CN': { settings: '设置', models: '可选模型', says: ['Qwen-Image 2512：文生图', '50 步'] },
 }
 for (const colorScheme of ['dark', 'light'] as const)
   for (const [locale, place] of Object.entries(PLACES))

@@ -41,7 +41,7 @@ test('[MODEL-208] a LoRA of ERNIE-Image stands for it, one of FLUX.1 does not', 
 const PLACES = {
   en: { settings: 'Settings', models: 'Optional models', says: ['ERNIE-Image Turbo: pictures from words', 'long lettering in English and Chinese', '14.8 GB', '12 GB', 'Apache-2.0'] },
   ru: { settings: 'Настройки', models: 'Дополнительные модели', says: ['ERNIE-Image Turbo: картинки по описанию', 'за 8 шагов'] },
-  'zh-CN': { settings: '设置', models: '可选模型', says: ['ERNIE-Image Turbo：文字生成图片', '8 步'] },
+  'zh-CN': { settings: '设置', models: '可选模型', says: ['ERNIE-Image Turbo：文生图', '8 步'] },
 }
 for (const colorScheme of ['dark', 'light'] as const)
   for (const [locale, place] of Object.entries(PLACES))

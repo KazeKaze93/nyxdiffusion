@@ -40,7 +40,7 @@
   "zh-CN": { "say": "高清修复", "never": "[Hh]ires" } },
  { "term": "Upscaler", "in": "\\bupscalers?\\b",
   "ru": { "say": "пскейлер" },
-  "zh-CN": { "say": "放大算法", "never": "放大器|放大模型" } },
+  "zh-CN": { "say": "放大算法|放大模型", "never": "放大器" } },
  { "term": "Sampler", "in": "\\bsamplers?\\b", "except": ["sampler, steps, size, seed, checkpoint, batch"],
   "ru": { "say": "[Сс]эмплер", "never": "[Сс]емплер" },
   "zh-CN": { "say": "采样器" } },

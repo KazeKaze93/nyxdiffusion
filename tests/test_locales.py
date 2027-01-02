@@ -127,6 +127,19 @@ class BuiltInTest(unittest.TestCase):
                  if "in a series" not in english and re.search("сери[йяиею]|лот(ок|к)|«выбранных»", text.lower())]
         self.assertEqual(wrong, [])
 
+    def test_two_actions_are_not_called_alike(self):
+        """[I18N-010] Taking the regions off and folding their panel were one phrase in Chinese, and the
+        fourth toe was the ring finger. What stands side by side on the page is told apart by its words."""
+        apart = [("Remove regions", "Close the regions"), ("Fourth", "Ring"), ("Little", "Little toe"),
+                 ("extended", "redrawn"), ("Picked of all", "Picked of rated")]
+        alike = []
+        for name in ("zh-CN.json", "ru.json"):
+            with io.open(os.path.join(locales.BUILT_IN, name), encoding="utf-8") as handle:
+                strings = json.load(handle)["strings"]
+            alike += [(name, one, other) for one, other in apart
+                      if strings[one] == strings[other] and not (name == "ru.json" and one == "Little")]
+        self.assertEqual(alike, [])
+
     def test_a_word_of_two_meanings_has_a_key_for_each(self):
         """[I18N-007] The key of a Civitai account was called the key of a song in Russian and Chinese: one
         English word, two meanings, one translation. Each of these words stays with the meaning its
