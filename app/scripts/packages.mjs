@@ -39,7 +39,8 @@ const KINDS = {
     needs: [...always, 'nyxdiffusion.exe', 'uv/uv.exe', 'ffmpeg/bin/ffmpeg.exe', 'python.lock', 'python-cpu.lock'].map((one) => `/${one}`),
     // `Path = nyxdiffusion\engine.py` of each file.
     list: (file) => run('7z', ['l', '-slt', '-ba', file]).split(/\r?\n/).filter((one) => one.startsWith('Path = ')).map((one) => `/${one.slice(7).replaceAll('\\', '/')}`),
-    program: (file) => taken('7z', ['x', '-so', file, 'nyxdiffusion.exe']),
+    // -r: 7z reads the script without its branches, so a SetOutPath before the files can put them under another folder.
+    program: (file) => taken('7z', ['x', '-so', '-r', file, 'nyxdiffusion.exe']),
   },
   deb: {
     ending: '_amd64.deb',
