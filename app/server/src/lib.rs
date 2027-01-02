@@ -647,6 +647,7 @@ pub fn router(config: Config, worker: Worker) -> Router {
         .route(&format!("{PREFIX}/video/edit/preview"), axum::routing::post(video_edit_preview))
         .route(&format!("{PREFIX}/video/edit/size"), axum::routing::post(video_edit_size))
         .route(&format!("{PREFIX}/video/edit/music"), axum::routing::post(video_edit_music))
+        .route(&format!("{PREFIX}/video/edit/srt"), axum::routing::post(video_edit_srt))
         .route(&format!("{PREFIX}/adjust/keep"), axum::routing::post(adjust_keep).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/neutral"), axum::routing::post(adjust_neutral).layer(axum::extract::DefaultBodyLimit::max(MAX_UPLOAD)))
         .route(&format!("{PREFIX}/adjust/auto-levels"), axum::routing::post(adjust_auto_levels))
@@ -5756,7 +5757,7 @@ fn film_seconds(record: &serde_json::Map<String, Value>, fps: film::Rate) -> f64
 /// clip a film of it and trimmed inside it, the music a sound of it.
 async fn edit_asked(shared: &Shared, body: &[u8]) -> Result<EditAsked, Response> {
     let given = object_of(body);
-    let mut edit = cutting::clean(given.get("edit")).map_err(|why| answered(400, json!({"error": why})))?;
+    let edit = cutting::clean(given.get("edit")).map_err(|why| answered(400, json!({"error": why})))?;
     let asked = edit.clone();
     let found = ask_library(shared, move |library, _| {
         let films = match films_of(library, &asked)? {
@@ -5791,7 +5792,7 @@ async fn edit_asked(shared: &Shared, body: &[u8]) -> Result<EditAsked, Response>
     })
     .await;
     let lengths: Vec<f64> = probed.iter().map(|(_, seconds, ..)| *seconds).collect();
-    cutting::inside(&mut edit, &lengths).map_err(|why| answered(400, json!({"error": why})))?;
+    cutting::inside(&edit, &lengths).map_err(|why| answered(400, json!({"error": why})))?;
     let sounds = probed.iter().map(|(_, _, sound, _)| *sound).collect();
     let guessed = probed.iter().map(|(.., guessed)| *guessed).collect();
     let paths = probed.into_iter().map(|(path, ..)| path).collect();
@@ -5829,13 +5830,13 @@ async fn video_edit_music(State(shared): State<Shared>, body: axum::body::Bytes)
     let (fps, sound) = match found {
         Ok((Err((status, why)), _)) => return answered(status, json!({"error": why})),
         Ok((_, None)) => return answered(404, json!({"error": cutting::NO_SOUND})),
-        Ok((Ok(fps), Some(sound))) => (fps.value(), sound),
+        Ok((Ok(fps), Some(sound))) => (fps, sound),
         Err(refused) => return refused,
     };
     let code = shared.config.code.clone();
     let seen = on_files(move || {
         let samples = sound_drive::samples(&film::find(&code).ok_or(film::NO_FFMPEG)?, &sound)?;
-        Ok::<_, String>(sound_drive::seen(music.effect.as_ref(), &samples, (edit.length() * fps).round() as usize, fps, music.fade, 1000))
+        Ok::<_, String>(sound_drive::seen(music.effect.as_ref(), &samples, cutting::Timeline::of(&edit, fps).frames() as usize, fps.value(), music.fade, 1000))
     })
     .await;
     match seen {
@@ -5847,15 +5848,29 @@ async fn video_edit_music(State(shared): State<Shared>, body: axum::body::Bytes)
     }
 }
 
+/// POST /video/edit/srt {edit}: its titles as a .srt file, by the frames of the film it will be.
+async fn video_edit_srt(State(shared): State<Shared>, body: axum::body::Bytes) -> Response {
+    let edit = match cutting::clean(object_of(&body).get("edit")) {
+        Ok(edit) => edit,
+        Err(why) => return answered(400, json!({"error": why})),
+    };
+    let asked = edit.clone();
+    match ask_library(&shared, move |library, _| films_of(library, &asked)).await {
+        Ok(Ok(films)) => ([(header::CONTENT_TYPE, "application/x-subrip"), (header::CACHE_CONTROL, "no-store")], cutting::Timeline::of(&edit, most_frames(&films)).srt(&edit)).into_response(),
+        Ok(Err((status, why))) => answered(status, json!({"error": why})),
+        Err(refused) => refused,
+    }
+}
+
 /// The edit rendered by the app's ffmpeg into `out`, `long` pixels at most on its long side
-/// (never more than its films give, cutting::edit_size) at `fps`: its size and whether it has sound.
+/// (never more than its films give, cutting::edit_size), `fps` pictures a second of its film: its size and whether it has sound.
 fn render_edit(code: &std::path::Path, asked: &EditAsked, long: u32, fps: film::Rate, out: &std::path::Path) -> Result<((u32, u32), bool), String> {
     let ffmpeg = film::find(code).ok_or(film::NO_FFMPEG)?;
     let size = cutting::edit_size(&asked.sizes, asked.edit.shape, long);
     let texts: Vec<&str> = asked.edit.titles.iter().map(|title| title.text.as_str()).collect();
     let font = cutting::font_for(&cutting::fonts(code), &texts);
     let work = std::env::temp_dir().join(format!("nyxd-edit-{}", library::token()));
-    let sound = cutting::render(&ffmpeg, &work, font.as_deref(), &asked.edit, &asked.sources, size, fps, out)?;
+    let sound = cutting::render(&ffmpeg, &work, font.as_deref(), &asked.edit, &asked.sources, size, &cutting::Timeline::of(&asked.edit, asked.fps), fps, out)?;
     Ok((size, sound))
 }
 
@@ -5908,8 +5923,9 @@ async fn video_edit(State(shared): State<Shared>, body: axum::body::Bytes) -> Re
     let answer = ask_library(&shared, move |library, packs| {
         let mut params = serde_json::Map::new();
         params.insert("edit".into(), asked.edit.wire());
-        let seconds = asked.edit.length();
-        let about = json!({"frames": (seconds * asked.fps.value()).round() as u64, "fps": asked.fps.wire(), "seconds": (seconds * 100.0).round() / 100.0, "sound": sound});
+        let line = cutting::Timeline::of(&asked.edit, asked.fps);
+        let seconds = line.seconds(line.frames());
+        let about = json!({"frames": line.frames(), "fps": asked.fps.wire(), "seconds": (seconds * 100.0).round() / 100.0, "sound": sound});
         let sheet = library::token();
         let keep = library::Keep { sheet: &sheet, infotext: "", kind: "draft", parent: "", made_from: &asked.edit.clips[0].id, took: None };
         let beside = library::Beside { key: "video", about, file: made.clone() };

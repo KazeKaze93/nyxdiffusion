@@ -275,14 +275,14 @@ pub fn clean(given: Option<&Value>) -> Result<Edit, String> {
 }
 
 /// Each clip's trim checked against its film's length in seconds (`lengths`, in the clips'
-/// order); a trim that ends a hair past the film's end is pulled back to it.
-pub fn inside(edit: &mut Edit, lengths: &[f64]) -> Result<(), String> {
-    for (i, (clip, film)) in edit.clips.iter_mut().zip(lengths).enumerate() {
+/// order). One that ends a hair past it, for a length said in hundredths, holds the last picture so long:
+/// shortened, every such clip would take the titles after it off their places.
+pub fn inside(edit: &Edit, lengths: &[f64]) -> Result<(), String> {
+    for (i, (clip, film)) in edit.clips.iter().zip(lengths).enumerate() {
         if clip.to > film + 0.05 {
             return Err(format!("Clip {}: the trim must stay inside the video, 0 to {} seconds.", i + 1, seconds(*film)));
         }
-        clip.to = clip.to.min(*film);
-        if clip.length() < SHORTEST - 1e-9 || clip.to <= clip.from {
+        if (clip.to.min(*film) - clip.from) / clip.speed < SHORTEST - 1e-9 {
             return Err(format!("Clip {} is too short: it must play at least 0.2 seconds.", i + 1));
         }
     }
@@ -418,6 +418,65 @@ pub fn trimmed(value: f64) -> String {
     if text.is_empty() || text == "-0" { "0".into() } else { text.to_string() }
 }
 
+/// The one timeline of an edit, in whole frames of the finished film. The places are added up in
+/// seconds and only then put on the frames: each clip rounded by itself, twenty short ones ended a
+/// second away from their titles. The film, its preview, its sound, its titles and the .srt take their
+/// times from here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Timeline {
+    pub fps: Rate,
+    /// Each clip's first frame and the one after its last. A crossfade is where two of them lie over one another.
+    pub clips: Vec<(u32, u32)>,
+    /// The same of each title.
+    pub titles: Vec<(u32, u32)>,
+}
+
+impl Timeline {
+    pub fn of(edit: &Edit, fps: impl Into<Rate>) -> Timeline {
+        let fps = fps.into();
+        // A place said to a hundred thousandth of a second falls on the same side of a half frame as the sum itself.
+        let frame = |seconds: f64| (seconds * fps.value() + 0.5 + 0.001).floor().max(0.0) as u32;
+        let (mut clips, mut end): (Vec<(u32, u32)>, f64) = (Vec::new(), 0.0);
+        for clip in &edit.clips {
+            let start = end - clip.fade;
+            end = start + clip.length();
+            let from = match clips.last() {
+                None => 0,
+                Some(before) if clip.fade == 0.0 => before.1,
+                Some(before) => frame(start).clamp(before.0, before.1),
+            };
+            // A clip shorter than a frame of a slow film still has one.
+            let least = clips.last().map_or(0, |before| before.1).max(from) + 1;
+            clips.push((from, if clip.fade > 0.0 { frame(end).max(least) } else { frame(end).max(from + 1) }));
+        }
+        let titles = edit.titles.iter().map(|title| (frame(title.from), frame(title.to).max(frame(title.from) + 1))).collect();
+        Timeline { fps, clips, titles }
+    }
+
+    /// How many frames the film has.
+    pub fn frames(&self) -> u32 {
+        self.clips.last().map_or(0, |clip| clip.1)
+    }
+
+    /// When frame `at` is shown.
+    pub fn seconds(&self, at: u32) -> f64 {
+        f64::from(at) / self.fps.value()
+    }
+
+    /// The titles as a .srt file. A moment is never said later than its frame, or a player would show the
+    /// words a frame late.
+    pub fn srt(&self, edit: &Edit) -> String {
+        let clock = |at: u32| {
+            let all = (self.seconds(at) * 1000.0 + 0.001).floor() as u64;
+            format!("{:02}:{:02}:{:02},{:03}", all / 3_600_000, all / 60_000 % 60, all / 1000 % 60, all % 1000)
+        };
+        let mut lines: Vec<(&(u32, u32), &Title)> = self.titles.iter().zip(&edit.titles).collect();
+        lines.sort_by_key(|(at, _)| **at);
+        let said: Vec<String> = lines.iter().enumerate().map(|(i, (at, title))| format!("{}\n{} --> {}\n{}\n", i + 1, clock(at.0), clock(at.1), title.text)).collect();
+        said.join("\n")
+    }
+}
+
 /// The filter graph of an edit and whether it has sound.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Graph {
@@ -431,47 +490,59 @@ fn goes_on(clips: &[Clip], i: usize) -> bool {
     before.id == clip.id && before.speed == clip.speed && (before.to - clip.from).abs() < 0.001
 }
 
-/// The filter graph of `edit` at `size` and `fps`: input i is clip i's film already cut to its
+/// The filter graph of `edit` at `size` and `shown` frames a second, its times those of `line`, the
+/// film's: a preview of fewer frames shows at each moment what the film has there. Input i is clip i's
+/// film already cut to its
 /// trim (seeked with -ss and -t), `sounds[i]` whether it has sound, `guessed[i]` whether its colours
 /// are BT.709 without its saying so (film::guessed_709); the music, when there is
 /// one, is the input after the clips. Title k is drawn from the file `title{k}.txt` in the font
 /// file `font` beside the graph (ffmpeg runs in their folder: no path is written in the graph).
-pub fn graph(edit: &Edit, sounds: &[bool], guessed: &[bool], size: (u32, u32), fps: impl Into<Rate>, font: &str) -> Graph {
-    let fps = fps.into();
+pub fn graph(edit: &Edit, sounds: &[bool], guessed: &[bool], size: (u32, u32), line: &Timeline, shown: impl Into<Rate>, font: &str) -> Graph {
+    let shown = shown.into();
     let (w, h) = size;
     let mut parts: Vec<String> = Vec::new();
-    // Picture and sound of a clip end together: a picture ends on a whole frame, so the sound is
-    // cut there too. Cut by the clip's own length it ran ahead by up to a frame at every join.
-    let framed = |seconds: f64| (seconds * fps.value()).round() / fps.value();
-    let lengths: Vec<f64> = edit.clips.iter().map(|clip| framed(clip.length()).max(1.0 / fps.value())).collect();
-    let fades: Vec<f64> = edit.clips.iter().map(|clip| framed(clip.fade)).collect();
+    // The sound of a clip begins and ends with its frames in the film.
+    let lengths: Vec<f64> = line.clips.iter().map(|clip| line.seconds(clip.1 - clip.0)).collect();
+    let fades: Vec<f64> = (0..line.clips.len()).map(|i| if i == 0 { 0.0 } else { line.seconds(line.clips[i - 1].1 - line.clips[i].0) }).collect();
+    let at = line.seconds(line.frames());
+    // The pictures shown of it: the first at or after a frame of the film.
+    let pictures = |frame: u32| (line.seconds(frame) * shown.value() - 0.001).ceil().max(0.0);
+    let places: Vec<(f64, f64)> = line.clips.iter().map(|clip| (pictures(clip.0), pictures(clip.1))).collect();
     let fit = match edit.fit {
         Fit::Crop => ("increase", format!("crop={w}:{h}")),
         Fit::Bars => ("decrease", format!("pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black")),
     };
+    // Time is counted in pictures up to the titles: in millionths of a second a crossfade came out a picture
+    // longer here and there, and some lost the clips before them.
+    let ticks = format!("1/({})", shown.told());
     for (i, clip) in edit.clips.iter().enumerate() {
         let read = if guessed.get(i).copied().unwrap_or(false) { "in_color_matrix=bt709:" } else { "" };
+        // A picture of a slower preview may come a little after the clip began: so far into it it starts.
+        let late = places[i].0 / shown.value() - line.seconds(line.clips[i].0);
+        let late = if late > 0.0001 { (format!("-{late:.6}/TB"), ":start_time=0") } else { (String::new(), "") };
         // The last frame held a moment, then cut to the clip's length: each clip lasts exactly
         // what the crossfades after it were placed by.
         parts.push(format!(
-            "[{i}:v]setpts=(PTS-STARTPTS)/{},fps={},scale={w}:{h}:force_original_aspect_ratio={}:{read}{TO_709},{},setsar=1,{SAYS_709},tpad=stop_mode=clone:stop_duration=1,trim=duration={},settb=AVTB[v{i}]",
+            "[{i}:v]setpts=(PTS-STARTPTS)/{}{},fps={}{},scale={w}:{h}:force_original_aspect_ratio={}:{read}{TO_709},{},setsar=1,{SAYS_709},tpad=stop_mode=clone:stop_duration=1,trim=duration={},settb={ticks}[v{i}]",
             trimmed(clip.speed),
-            fps.told(),
+            late.0,
+            shown.told(),
+            late.1,
             fit.0,
             fit.1,
-            trimmed(lengths[i])
+            trimmed((places[i].1 - places[i].0) / shown.value())
         ));
     }
-    let mut at = lengths[0];
+    let moment = |picture: f64| format!("{:.6}", picture / shown.value());
     let mut last = "v0".to_string();
     for i in 1..edit.clips.len() {
         let made = format!("j{i}");
-        if fades[i] > 0.0 {
-            parts.push(format!("[{last}][v{i}]xfade=transition=fade:duration={}:offset={}[{made}]", trimmed(fades[i]), trimmed(at - fades[i])));
+        let over = places[i - 1].1 - places[i].0;
+        if over > 0.0 {
+            parts.push(format!("[{last}][v{i}]xfade=transition=fade:duration={}:offset={}[{made}]", moment(over), moment(places[i].0)));
         } else {
-            parts.push(format!("[{last}][v{i}]concat=n=2:v=1:a=0[{made}]"));
+            parts.push(format!("[{last}][v{i}]concat=n=2:v=1:a=0,settb={ticks}[{made}]"));
         }
-        at += lengths[i] - fades[i];
         last = made;
     }
     // The clips move to the music, the titles over them stand still.
@@ -490,8 +561,9 @@ pub fn graph(edit: &Edit, sounds: &[bool], guessed: &[bool], size: (u32, u32), f
             "[{last}]drawtext=fontfile={font}:textfile=title{k}.txt:expansion=none:fontsize={letters}:fontcolor=white:borderw={}:bordercolor=black@0.85:line_spacing={}:text_align=C:x=(w-text_w)/2:y={y}:enable='between(t,{},{})'[t{k}]",
             (letters / 14).max(1),
             letters / 5,
-            trimmed(title.from),
-            trimmed(title.to)
+            // Half a frame before its first and its last end: the frame it ends with is the next one's.
+            trimmed((line.seconds(line.titles[k].0) - 0.5 / line.fps.value()).max(0.0)),
+            trimmed(line.seconds(line.titles[k].1) - 0.5 / line.fps.value())
         ));
         last = format!("t{k}");
     }
@@ -660,11 +732,12 @@ pub struct Sources {
     pub music: Option<PathBuf>,
 }
 
-/// The edit rendered by `ffmpeg` into `out` as an MP4 of `size` at `fps`, its titles drawn in
+/// The edit rendered by `ffmpeg` into `out` as an MP4 of `size` by the times of `line`, `fps` pictures a
+/// second of it (fewer in a preview), its titles drawn in
 /// the font file `font`. The graph, the titles' texts and a copy of the font are written into
 /// the folder `work`, removed after. Answers whether the film has sound.
 #[allow(clippy::too_many_arguments)]
-pub fn render(ffmpeg: &Path, work: &Path, font: Option<&Path>, edit: &Edit, sources: &Sources, size: (u32, u32), fps: impl Into<Rate>, out: &Path) -> Result<bool, String> {
+pub fn render(ffmpeg: &Path, work: &Path, font: Option<&Path>, edit: &Edit, sources: &Sources, size: (u32, u32), line: &Timeline, fps: impl Into<Rate>, out: &Path) -> Result<bool, String> {
     let fps = fps.into();
     if !ffmpeg.is_file() {
         return Err(crate::film::NO_FFMPEG.into());
@@ -684,10 +757,10 @@ pub fn render(ffmpeg: &Path, work: &Path, font: Option<&Path>, edit: &Edit, sour
             let text = wrap(&title.text, size.0, font_size(size, title.size));
             std::fs::write(work.join(format!("title{k}.txt")), text).map_err(|error| error.to_string())?;
         }
-        let graph = graph(edit, &sources.sounds, &sources.guessed, size, fps, &font_name);
+        let graph = graph(edit, &sources.sounds, &sources.guessed, size, line, fps, &font_name);
         std::fs::write(work.join("graph.txt"), &graph.text).map_err(|error| error.to_string())?;
         if let (Some(Music { effect: Some(effect), fade, .. }), Some(music)) = (&edit.music, &sources.music) {
-            let frames = (edit.length() * fps.value()).round() as usize + 1;
+            let frames = (line.seconds(line.frames()) * fps.value()).ceil() as usize + 1;
             let row = sound_drive::drive(effect, &sound_drive::samples(ffmpeg, music)?, frames, fps.value(), *fade).ok_or(NO_BEAT)?;
             std::fs::write(work.join(EFFECT_FILE), sound_drive::commands(effect.kind, size, &row, fps.value())).map_err(|error| error.to_string())?;
         }
@@ -726,6 +799,16 @@ pub fn webm_arguments(film: &Path, out: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As a film is made: every frame of its timeline is shown.
+    fn graph(edit: &Edit, sounds: &[bool], guessed: &[bool], size: (u32, u32), fps: u32, font: &str) -> Graph {
+        super::graph(edit, sounds, guessed, size, &Timeline::of(edit, fps), fps, font)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render(ffmpeg: &Path, work: &Path, font: Option<&Path>, edit: &Edit, sources: &Sources, size: (u32, u32), fps: u32, out: &Path) -> Result<bool, String> {
+        super::render(ffmpeg, work, font, edit, sources, size, &Timeline::of(edit, fps), fps, out)
+    }
 
     fn clip(id: &str, from: f64, to: f64, speed: f64, fade: f64) -> Value {
         json!({"id": id, "from": from, "to": to, "speed": speed, "fade": fade})
@@ -878,15 +961,14 @@ mod tests {
 
     #[test]
     fn trims_must_stay_inside_their_films() {
-        let mut made = clean(Some(&edit(json!({})))).unwrap();
-        assert_eq!(inside(&mut made.clone(), &[3.9, 5.0]), Err("Clip 1: the trim must stay inside the video, 0 to 3.9 seconds.".into()));
-        assert_eq!(inside(&mut made.clone(), &[4.0, 2.5]), Err("Clip 2: the trim must stay inside the video, 0 to 2.5 seconds.".into()));
-        // A hair past the end is pulled back to it.
-        assert_eq!(inside(&mut made, &[3.96, 3.0]), Ok(()));
-        assert_eq!((made.clips[0].to, made.clips[1].to), (3.96, 3.0));
+        let made = clean(Some(&edit(json!({})))).unwrap();
+        assert_eq!(inside(&made, &[3.9, 5.0]), Err("Clip 1: the trim must stay inside the video, 0 to 3.9 seconds.".into()));
+        assert_eq!(inside(&made, &[4.0, 2.5]), Err("Clip 2: the trim must stay inside the video, 0 to 2.5 seconds.".into()));
+        // A hair past the end is taken, and the clip stays as long as it was asked for.
+        assert_eq!(inside(&made, &[3.96, 3.0]), Ok(()));
         // A clip whose film is shorter than its start.
-        let mut late = clean(Some(&json!({"clips": [clip("a", 1.95, 2.0, 0.25, 0.0)]}))).unwrap();
-        assert_eq!(inside(&mut late, &[1.96]), Err("Clip 1 is too short: it must play at least 0.2 seconds.".into()));
+        let late = clean(Some(&json!({"clips": [clip("a", 1.95, 2.0, 0.25, 0.0)]}))).unwrap();
+        assert_eq!(inside(&late, &[1.96]), Err("Clip 1 is too short: it must play at least 0.2 seconds.".into()));
     }
 
     #[test]
@@ -962,13 +1044,13 @@ mod tests {
         let graph = graph(&made, &[true, false, false], &[], (360, 640), 24u32, "");
         let lines: Vec<&str> = graph.text.split(";\n").collect();
         assert!(graph.audio);
-        assert_eq!(lines[0], "[0:v]setpts=(PTS-STARTPTS)/1,fps=24,scale=360:640:force_original_aspect_ratio=decrease:out_color_matrix=bt709:out_range=tv,pad=360:640:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1:range=tv,tpad=stop_mode=clone:stop_duration=1,trim=duration=4,settb=AVTB[v0]");
+        assert_eq!(lines[0], "[0:v]setpts=(PTS-STARTPTS)/1,fps=24,scale=360:640:force_original_aspect_ratio=decrease:out_color_matrix=bt709:out_range=tv,pad=360:640:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1:range=tv,tpad=stop_mode=clone:stop_duration=1,trim=duration=4,settb=1/(24)[v0]");
         assert!(lines[1].starts_with("[1:v]setpts=(PTS-STARTPTS)/0.5,fps=24,"), "{}", lines[1]);
-        assert!(lines[1].ends_with("trim=duration=4,settb=AVTB[v1]"));
-        assert!(lines[2].ends_with("trim=duration=1,settb=AVTB[v2]"));
+        assert!(lines[1].ends_with("trim=duration=4,settb=1/(24)[v1]"));
+        assert!(lines[2].ends_with("trim=duration=1,settb=1/(24)[v2]"));
         // Clip 2 fades in from 3 s (4 s less its 1 s fade); clip 3 is cut on at 7 s.
-        assert_eq!(lines[3], "[v0][v1]xfade=transition=fade:duration=1:offset=3[j1]");
-        assert_eq!(lines[4], "[j1][v2]concat=n=2:v=1:a=0[j2]");
+        assert_eq!(lines[3], "[v0][v1]xfade=transition=fade:duration=1.000000:offset=3.000000[j1]");
+        assert_eq!(lines[4], "[j1][v2]concat=n=2:v=1:a=0,settb=1/(24)[j2]");
         assert_eq!(lines[5], "[j2]format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1:range=tv[vout]");
         // The first film's sound, silence for the others, joined the same way.
         assert_eq!(lines[6], "[0:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=4[a0]");
@@ -980,7 +1062,7 @@ mod tests {
         assert_eq!(lines[12], "[own]anull[aout]");
         assert_eq!(lines.len(), 13);
         // A clip with sound at another speed is sped up the same.
-        let graph_b = super::graph(&made, &[false, true, true], &[], (360, 640), 24u32, "");
+        let graph_b = self::graph(&made, &[false, true, true], &[], (360, 640), 24u32, "");
         assert!(graph_b.text.contains("[1:a]asetpts=PTS-STARTPTS,atempo=0.5,aresample"));
         assert!(graph_b.text.contains("[2:a]asetpts=PTS-STARTPTS,atempo=2,aresample"));
         assert!(!graph_b.text.contains("crop"));
@@ -988,11 +1070,48 @@ mod tests {
 
     #[test]
     fn video_022_the_sound_of_a_clip_ends_with_its_last_frame() {
-        // 1.03 seconds at 24 frames a second are 24.72 frames: 25 of them, 1.0417 seconds.
+        // 1.03 seconds at 24 frames a second are 24.72 frames: the clips end at 24.72 and 49.44, the third
+        // begins at 42.24 and ends at 66.96. So 25, 24 and 25 frames, 7 of them in the crossfade.
         let clips: Vec<Value> = (0..3).map(|at| clip("a", 0.0, 1.03, 1.0, if at == 2 { 0.3 } else { 0.0 })).collect();
         let made = graph(&clean(Some(&json!({"clips": clips}))).unwrap(), &[true, false, true], &[], (64, 64), 24u32, "f.ttf").text;
-        assert_eq!((made.matches("trim=duration=1.0417").count(), made.matches("duration=1.03").count()), (6, 0), "{made}");
-        assert!(made.contains("xfade=transition=fade:duration=0.2917:offset=1.7917") && made.contains("acrossfade=d=0.2917"), "{made}");
+        assert_eq!((made.matches("trim=duration=1.0417").count(), made.matches("trim=duration=1,").count() + made.matches("trim=duration=1[").count(), made.matches("duration=1.03").count()), (4, 2, 0), "{made}");
+        assert!(made.contains("xfade=transition=fade:duration=0.291667:offset=1.750000") && made.contains("acrossfade=d=0.2917"), "{made}");
+    }
+
+    #[test]
+    fn video_219_one_timeline_in_frames_of_the_film() {
+        // 20 clips of 0.3 seconds are 7.2 frames each: rounded one by one the last began at frame 140.
+        let many = |count: usize, to: f64, speed: f64, fade: f64| (0..count).map(|at| clip("a", 0.0, to, speed, if at > 0 { fade } else { 0.0 })).collect::<Vec<_>>();
+        let of = |clips: Vec<Value>, titles: Value, fps: Rate| Timeline::of(&clean(Some(&json!({"clips": clips, "titles": titles}))).unwrap(), fps);
+        let mut clips = many(20, 0.3, 1.0, 0.0);
+        clips.push(clip("b", 0.0, 1.0, 1.0, 0.0));
+        let line = of(clips.clone(), json!([{"text": "x", "from": 6, "to": 6.5}, {"text": "y", "from": 6.5, "to": 6.51}]), 24.into());
+        assert_eq!((line.clips[1], line.clips[2], line.clips[20], line.frames()), ((7, 14), (14, 22), (144, 168), 168));
+        // A title has a frame at least, and ends where the next one begins.
+        assert_eq!(line.titles, [(144, 156), (156, 157)]);
+        // The .srt in the order of time, its moments cut off and never rounded up.
+        let edit = clean(Some(&json!({"clips": [clip("a", 0.0, 400.0, 1.0, 0.0)], "titles": [{"text": " late ", "from": 61.5, "to": 62}, {"text": "a\r\nb", "from": 0.3, "to": 1}]}))).unwrap();
+        assert_eq!(Timeline::of(&edit, 24).srt(&edit), "1\n00:00:00,291 --> 00:00:01,000\na\nb\n\n2\n00:01:01,500 --> 00:01:02,000\nlate\n");
+        // Speeds, crossfades and rates that do not divide: never half a frame from the sum, two crossfades never over one another.
+        for (fps, to, speed, fade) in [(24.0, 0.31, 1.0, 0.0), (23.976, 0.77, 1.75, 0.2), (29.97, 0.45, 0.75, 0.3), (60.0, 1.03, 4.0, 0.1), (16.0, 0.9, 1.5, 0.25)] {
+            let fps = Rate::of(fps);
+            let line = of(many(50, to, speed, fade), json!([]), fps);
+            let mut at = 0.0;
+            for (i, seen) in line.clips.iter().enumerate() {
+                let start = if i > 0 { at - fade } else { 0.0 };
+                at = start + to / speed;
+                assert!((f64::from(seen.0) - start * fps.value()).abs() <= 0.502 && (f64::from(seen.1) - at * fps.value()).abs() <= 0.502, "{fps:?} {i} {seen:?}");
+                assert!(i < 2 || line.clips[i - 2].1 <= seen.0, "{fps:?} {i}");
+                assert!(i == 0 || fade > 0.0 || line.clips[i - 1].1 == seen.0);
+            }
+        }
+        // A film of two frames a second: a clip has one at least.
+        let slow = of(many(4, 0.2, 1.0, 0.0), json!([]), 2.into());
+        assert!(slow.clips.iter().all(|clip| clip.1 > clip.0) && slow.clips.windows(2).all(|pair| pair[0].1 == pair[1].0), "{slow:?}");
+        // A preview of half the frames: clip 2 begins with frame 7 of the film, shown first at frame 8, a frame into it.
+        let edit = clean(Some(&json!({"clips": clips}))).unwrap();
+        let text = super::graph(&edit, &[], &[], (64, 64), &Timeline::of(&edit, 24), 12, "").text;
+        assert!(text.contains("[1:v]setpts=(PTS-STARTPTS)/1-0.041667/TB,fps=12:start_time=0,") && text.contains("[2:v]setpts=(PTS-STARTPTS)/1,fps=12,"), "{text}");
     }
 
     #[test]
@@ -1004,8 +1123,8 @@ mod tests {
         let made = clean(Some(&given)).unwrap();
         let text = graph(&made, &[false, false], &[], (720, 1280), 30u32, "font.ttf").text;
         assert!(text.contains("scale=720:1280:force_original_aspect_ratio=increase:out_color_matrix=bt709:out_range=tv,crop=720:1280,setsar=1"), "{text}");
-        assert!(text.contains("[j1]drawtext=fontfile=font.ttf:textfile=title0.txt:expansion=none:fontsize=40:fontcolor=white:borderw=2:bordercolor=black@0.85:line_spacing=8:text_align=C:x=(w-text_w)/2:y=h*0.06:enable='between(t,0.5,3)'[t0]"), "{text}");
-        assert!(text.contains("[t0]drawtext=fontfile=font.ttf:textfile=title1.txt:expansion=none:fontsize=90:fontcolor=white:borderw=6:bordercolor=black@0.85:line_spacing=18:text_align=C:x=(w-text_w)/2:y=(h-text_h)/2:enable='between(t,5,7)'[t1]"), "{text}");
+        assert!(text.contains("[j1]drawtext=fontfile=font.ttf:textfile=title0.txt:expansion=none:fontsize=40:fontcolor=white:borderw=2:bordercolor=black@0.85:line_spacing=8:text_align=C:x=(w-text_w)/2:y=h*0.06:enable='between(t,0.4833,2.9833)'[t0]"), "{text}");
+        assert!(text.contains("[t0]drawtext=fontfile=font.ttf:textfile=title1.txt:expansion=none:fontsize=90:fontcolor=white:borderw=6:bordercolor=black@0.85:line_spacing=18:text_align=C:x=(w-text_w)/2:y=(h-text_h)/2:enable='between(t,4.9833,6.9833)'[t1]"), "{text}");
         assert!(text.contains("[t1]format=yuv420p,setparams="));
         // No film has sound: the music alone, 7 s long, fading out over its last 2.
         assert!(!text.contains("[own]"));
@@ -1293,8 +1412,8 @@ mod tests {
             "titles": [{"text": "Hello 100%", "from": 0.2, "to": 2.0}],
             "shape": "9:16",
         });
-        let mut made = clean(Some(&given)).unwrap();
-        inside(&mut made, &[3.0, 2.0]).unwrap();
+        let made = clean(Some(&given)).unwrap();
+        inside(&made, &[3.0, 2.0]).unwrap();
         let sources = Sources { films: vec![a.clone(), b.clone()], sounds: vec![true, false], music: None, ..Default::default() };
         let out = scratch("edit.mp4");
         let font = fonts(&repo())[0].clone();

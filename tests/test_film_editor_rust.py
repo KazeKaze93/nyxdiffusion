@@ -477,5 +477,87 @@ class FilmsTogetherTest(unittest.TestCase):
         self.assertFalse([name for name in os.listdir(os.path.join(self.folder, "images")) if name.endswith(".sound.mp4")])
 
 
+class TimelineTest(unittest.TestCase):
+    """One timeline in whole frames of the finished film: the preview, the film, its titles, its sound
+    and the .srt all take their times from it."""
+
+    setUp = motion_base.MotionTest.setUp
+    tearDown = motion_base.MotionTest.tearDown
+    ask = motion_base.MotionTest.ask
+    edit = FilmEditorTest.edit
+    post = FilmEditorTest.post
+    film_file = FilmEditorTest.film_file
+    prepare = FilmsTogetherTest.prepare
+    film = FilmsTogetherTest.film
+    made = FilmsTogetherTest.made
+
+    def line(self, rate=24, count=20, seconds=0.3, speed=1, fade=0, other=None):
+        """`count` short clips of a silent black film, then a second of a grey one that sounds, a title over its first half."""
+        black = self.film("black", fps=other or rate, seconds=3, colour=(0, 0, 0))
+        grey = self.film("grey", fps=rate, seconds=1, colour=(110, 110, 110), sound=("-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "aac"))
+        clips = [{"id": black, "from": 0, "to": seconds * speed, "speed": speed, "fade": fade if i else 0} for i in range(count)] + [{"id": grey, "from": 0, "to": 1}]
+        starts = count * seconds - (count - 1) * fade
+        return {"clips": clips, "titles": [{"text": "HHHH", "from": starts, "to": starts + 0.5, "place": "top", "size": "large"}]}, starts
+
+    def measured(self, path, rate):
+        """How many pictures a film has and, in seconds, where the grey clip begins, where the title is and where the sound begins."""
+        frames = frames_of(path, W, H)
+        grey = [at for at, frame in enumerate(frames) if frame[H - 4, 4, 0] > 55]
+        titled = [at for at, frame in enumerate(frames) if frame[: H // 2].max() > 190]
+        loud = np.flatnonzero(np.abs(heard(path)) > 0.03)
+        return {"frames": len(frames), "cut": grey[0] / rate, "title": titled[0] / rate, "off": (titled[-1] + 1) / rate, "sound": loud[0] / 48000}
+
+    def both(self, edit, rate, small):
+        record, path = self.made(edit["clips"], titles=edit["titles"])
+        status, _, body = self.post("/video/edit/preview", edit)
+        self.assertEqual(status, 200, body[:200])
+        look = os.path.join(self.root, "look.mp4")
+        with open(look, "wb") as handle:
+            handle.write(body)
+        film, preview = self.measured(path, rate), self.measured(look, small)
+        if os.environ.get("NYXD_SAY"):
+            print("\n", self._testMethodName, "record", record["video"], "\n film", film, "\n preview", preview)
+        return record["video"], film, preview
+
+    def same(self, edit, starts, rate, small):
+        about, film, preview = self.both(edit, rate, small)
+        self.assertEqual(about["frames"], film["frames"])
+        self.assertLessEqual(abs(film["frames"] / rate - starts - 1), 0.5 / rate + 1e-6)
+        self.assertLessEqual(abs(film["cut"] - starts), 0.5 / rate + 1e-6)
+        # In the film the title comes with the clip it is laid over, to the frame.
+        self.assertEqual(film["title"], film["cut"])
+        self.assertAlmostEqual(film["off"] - film["title"], 0.5, delta=1.01 / rate)
+        for name in ("cut", "title", "off"):
+            self.assertLessEqual(abs(preview[name] - film[name]), 1 / small + 1e-6, (name, film, preview))
+        self.assertLessEqual(abs(preview["frames"] / small - film["frames"] / rate), 1 / small + 1e-6)
+        for seen in (film, preview):
+            self.assertLessEqual(abs(seen["sound"] - film["cut"]), 0.03, seen)
+        return film
+
+    def test_twenty_short_clips(self):
+        """[VIDEO-216] 20 clips of 0.3 seconds and one of a second: promised 7 seconds, the preview's cut stood at
+        6.667, the film's at 5.833, the title at 6."""
+        edit, starts = self.line()
+        film = self.same(edit, starts, 24, 12)
+        self.assertEqual((film["frames"], film["cut"]), (168, 6.0))
+
+    def test_speeds_crossfades_and_unlike_rates(self):
+        """[VIDEO-217] The same with speeds, crossfades and films of unlike frame rates. Crossfades of a picture or two
+        lost the clips before them: the preview had 18 pictures of 72."""
+        edit, starts = self.line(rate=30, count=14, seconds=0.45, speed=1.5, fade=0.1, other=16)
+        self.same(edit, starts, 30, 12)
+
+    def test_the_srt_is_of_the_film(self):
+        """[VIDEO-218] The .srt says the times of the finished film's pictures."""
+        edit, starts = self.line(count=5, seconds=0.31)
+        edit["titles"][0]["text"] = " one\ntwo "
+        status, kind, body = self.post("/video/edit/srt", edit)
+        self.assertEqual((status, kind), (200, "application/x-subrip"), body[:200])
+        # 1.55 seconds are 37.2 pictures of 24 a second: 37; half a second on, 49.2: 49. Never after the picture itself.
+        self.assertEqual(body.decode("utf-8"), "1\n00:00:01,541 --> 00:00:02,041\none\ntwo\n")
+        status, _, body = self.post("/video/edit/srt", {"clips": [{"id": "0" * 32, "from": 0, "to": 1}]})
+        self.assertEqual((status, json.loads(body)), (404, {"error": "Clip 1: that video is not in the library."}))
+
+
 if __name__ == "__main__":
     unittest.main()

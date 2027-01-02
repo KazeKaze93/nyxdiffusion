@@ -12,7 +12,7 @@ import { reordered } from '@/lib/order'
 import { InsertLine, useOrdering, type Ordering } from '@/lib/ordering'
 import { t } from '@/lib/i18n'
 import { askLibrary } from '@/lib/made'
-import { clipStarts, srtOf, titlesOf, withClips, withKeys, type SaidLine } from '@/lib/subtitles'
+import { clipStarts, titlesOf, withClips, withKeys, type SaidLine } from '@/lib/subtitles'
 import { useStore } from '@/store'
 import { MusicEffectFields, MusicLane, useMusicSeen } from './MusicEffect'
 import type { EditClip, EditTitle, FilmEdit, Picture } from '@/types'
@@ -38,7 +38,7 @@ export const fadeMost = (clips: EditClip[], i: number) =>
 
 /** The titles that begin when the film is over: its clips were shortened or taken out since. */
 export const pastEnd = (edit: FilmEdit) => {
-  const total = Math.floor(editLength(edit.clips) * 100) / 100
+  const total = Math.floor(editLength(edit.clips) * 1e6) / 1e6
   return edit.titles.filter((title) => !title.out && title.from >= total)
 }
 
@@ -51,7 +51,7 @@ const reclipped = (was: FilmEdit, clips: EditClip[]): FilmEdit => (clips === was
 /** The edit as it is sent: crossfades and titles kept inside what the clips allow now, those past the end left out. */
 export function fitted(edit: FilmEdit): FilmEdit {
   const clips = joined(edit.clips)
-  const total = Math.floor(editLength(clips) * 100) / 100
+  const total = Math.floor(editLength(clips) * 1e6) / 1e6
   const titles = edit.titles.filter((title) => !title.out && title.from < total).map((title) => {
     const to = Math.min(title.to, total)
     return { ...title, to, from: Math.max(0, Math.min(title.from, to - 0.1)) }
@@ -391,9 +391,17 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
       return { ...was, titles: [...own, ...fresh.slice(0, MOST_TITLES - own.length).map((title) => ({ ...title, said: true }))] }
     })
   }
-  const saveSrt = () => {
+  const saveSrt = async () => {
+    setError('')
+    const asked = fitted(edit)
+    let file: Blob
+    try {
+      file = await api.editSrt({ ...asked, titles: asked.titles.filter((title) => title.text.trim()) })
+    } catch (failed) {
+      return setError((failed as Error).message)
+    }
     const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([srtOf(fitted(edit).titles)], { type: 'application/x-subrip' }))
+    link.href = URL.createObjectURL(file)
     link.download = 'subtitles.srt'
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
@@ -534,7 +542,7 @@ export function FilmEditor({ films, onMade, onClose }: { films: Picture[]; onMad
             <Captions />
             {busy === 'listen' ? t('Listening…') : t('Subtitles from speech')}
           </Button>
-          {fitted(edit).titles.some((title) => title.text.trim()) && <Button size="sm" variant="ghost" onClick={saveSrt}>{t('Save as .srt')}</Button>}
+          {fitted(edit).titles.some((title) => title.text.trim()) && <Button size="sm" variant="ghost" onClick={() => void saveSrt()}>{t('Save as .srt')}</Button>}
         </div>
         {wanted && !hearing && <KitInstall id="speech-words" className="max-w-md rounded-md border bg-card p-3" />}
         {edit.clips.length > 0 && late > 0 && (

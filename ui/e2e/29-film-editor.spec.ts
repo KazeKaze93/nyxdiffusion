@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { srtOf, titlesOf } from '../src/lib/subtitles'
+import { titlesOf } from '../src/lib/subtitles'
 import { goTo, notice, open, settled } from './helpers'
 
 // The film editor of the Video station (server cutting.rs): films of the library on a line,
@@ -108,7 +108,7 @@ test('films are edited into one, previewed, kept and saved', async ({ page, requ
   const { sheets } = await (await request.get('/nyxdiffusion/videos')).json()
   const edited = sheets[0].pictures[0]
   expect(edited.params.edit.shape).toBe('9:16')
-  expect(edited.video.seconds).toBe(1.2)
+  expect(edited.video.seconds).toBe(1.21)
   expect(edited.height).toBeGreaterThan(edited.width)
 
   // Saved as a WebM.
@@ -181,7 +181,7 @@ test('[VIDEO-020] subtitles are written from what is said, laid by the clips; ow
   const saved = await saving
   expect(saved.suggestedFilename()).toBe('subtitles.srt')
   const srt = Buffer.concat(await (await saved.createReadStream()).toArray()).toString()
-  expect(srt).toContain('00:00:00,160 --> 00:00:00,320\nLine two, mended\n')
+  expect(srt).toContain('00:00:00,166 --> 00:00:00,333\nLine two, mended\n')
   await titles.getByRole('listitem', { name: 'Title 2', exact: true }).getByRole('button').first().click()
   await expect(titles.getByRole('listitem', { name: 'Title 2', exact: true }).getByRole('radio', { name: 'Small' })).toBeChecked()
 
@@ -199,8 +199,31 @@ test('[VIDEO-021] lines move and speed up with their clip; one mostly cut off go
   expect(placed([clip({ from: 2.5, to: 8, speed: 2 })])).toEqual([[0.75, 2.75, 'two']])
   expect(placed([clip({ to: 3 }), clip({ from: 1, to: 8, fade: 1 })])).toEqual([[1, 2, 'one'], [2, 4, 'one'], [5, 9, 'two']])
   expect(titlesOf([clip({ id: 'b' })], said)).toEqual([])
-  expect(srtOf([{ text: ' late ', from: 3661.5, to: 3662, place: 'bottom', size: 'small' }, { text: '', from: 0, to: 1, place: 'bottom', size: 'small' }]))
-    .toBe('1\n01:01:01,500 --> 01:01:02,000\nlate\n')
+})
+
+test('[VIDEO-220] a line said as its clip begins stands at that very moment, and the last one goes to the end of the film', async ({ page, request }) => {
+  const [id] = await filmIds(request)
+  const clips = ['a', 'b'].map((key) => ({ id, key, from: 0, to: 0.4, speed: 1.75, fade: 0 }))
+  const said = titlesOf(clips.map((clip) => ({ ...clip, id: clip.key })), new Map([['b', [{ from: 0, to: 0.4, text: 'now' }]]]))
+  expect(Math.abs(said[0].from - 0.4 / 1.75)).toBeLessThan(0.00001)
+  const edit = { clips, music: null, sound: true, titles: [...said, { ...said[0], text: '' }], shape: 'film', fit: 'crop' }
+  await page.addInitScript((kept) => localStorage.setItem('nyxdiffusion.video.edit', kept), JSON.stringify(edit))
+  await open(page)
+  await goTo(page, 'Video')
+  await page.getByRole('button', { name: 'Edit video' }).click()
+  const editor = page.getByRole('main', { name: 'Video editor' })
+  const save = editor.getByRole('button', { name: 'Save as .srt' })
+  const asking = page.waitForRequest('**/nyxdiffusion/video/edit/srt')
+  const saving = page.waitForEvent('download')
+  await save.click()
+  const { titles } = (await asking).postDataJSON().edit
+  expect(titles).toHaveLength(1)
+  expect(Math.abs(titles[0].to - 0.8 / 1.75)).toBeLessThan(0.00001)
+  await saving
+  // Refused: why is said, and nothing is saved.
+  await page.route('**/nyxdiffusion/video/edit/srt', (route) => route.fulfill({ status: 404, json: { error: 'Clip 1: that video is not in the library.' } }))
+  await save.click()
+  await expect(editor.getByRole('alert')).toHaveText('Clip 1: that video is not in the library.')
 })
 
 test('[VIDEO-039] what is taken off the line comes back by Undo; a line put right by hand is not written over', async ({ page, request }) => {

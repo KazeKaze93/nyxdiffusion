@@ -7,7 +7,8 @@ export interface SaidLine {
   text: string
 }
 
-const hundredths = (value: number) => Math.round(value * 100) / 100
+/** Finer than any frame: to a hundredth of a second a line may fall on the last picture of the clip before its own. */
+const fine = (value: number) => Math.round(value * 1e6) / 1e6
 
 /** Where each clip begins on the line: a crossfade lays it over the end of the one before. */
 export const clipStarts = (clips: EditClip[]) => {
@@ -26,7 +27,7 @@ export function titlesOf(clips: EditClip[], said: Map<string, SaidLine[]>): Edit
   const made = clips.flatMap((clip, i) => (said.get(clip.id) ?? []).flatMap((line) => {
     const [from, to] = [Math.max(line.from, clip.from), Math.min(line.to, clip.to)]
     if (to - from < (line.to - line.from) / 2) return []
-    const at = (seconds: number) => hundredths(starts[i] + (seconds - clip.from) / clip.speed)
+    const at = (seconds: number) => fine(starts[i] + (seconds - clip.from) / clip.speed)
     const on = clip.key ? { on: { clip: clip.key, at: line.from, lasts: line.to - line.from } } : {}
     return [{ text: line.text, from: at(from), to: at(to), place: 'bottom', size: 'small', ...on } satisfies EditTitle]
   })).sort((a, b) => a.from - b.from)
@@ -59,7 +60,7 @@ export function withClips(was: FilmEdit, before: EditClip[], clips: EditClip[]):
     const long = speech ? on.lasts : on.lasts * speed
     const [first, last] = [Math.max(on.at, from), speech ? Math.min(on.at + long, to) : on.at + long]
     if (first >= to || last - first < long / 2) return { ...title, on, out: true }
-    return { ...title, on, out: undefined, from: hundredths(now[i] + (first - from) / speed), to: hundredths(now[i] + (last - from) / speed) }
+    return { ...title, on, out: undefined, from: fine(now[i] + (first - from) / speed), to: fine(now[i] + (last - from) / speed) }
   })
   // Lines of speech do not lie over one another where two clips meet.
   const said = titles.filter((title) => title.said && !title.out).map((title) => title.from).sort((a, b) => a - b)
@@ -67,15 +68,4 @@ export function withClips(was: FilmEdit, before: EditClip[], clips: EditClip[]):
     const next = title.said && !title.out ? said.find((from) => from > title.from) : undefined
     return next !== undefined && next < title.to ? { ...title, to: next } : title
   })
-}
-
-/** The titles as a .srt file. */
-export function srtOf(titles: EditTitle[]): string {
-  const clock = (seconds: number) => {
-    const all = Math.round(seconds * 1000)
-    const two = (value: number) => String(Math.floor(value)).padStart(2, '0')
-    return `${two(all / 3600000)}:${two((all / 60000) % 60)}:${two((all / 1000) % 60)},${String(all % 1000).padStart(3, '0')}`
-  }
-  return [...titles].filter((title) => title.text.trim()).sort((a, b) => a.from - b.from)
-    .map((title, i) => `${i + 1}\n${clock(title.from)} --> ${clock(title.to)}\n${title.text.trim()}\n`).join('\n')
 }
