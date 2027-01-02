@@ -1334,7 +1334,7 @@ struct Query {
     /// "", "draft", "finished" (hires fix) or "fixed" (a later version by another tool).
     stage: String,
     seed: String,
-    /// A setting and its value as Statistics shows it: size, sampler, scheduler, steps, cfg.
+    /// A setting and its value as Statistics shows it: size, sampler, scheduler, steps, cfg, time (of the day).
     settings: Vec<(&'static str, String)>,
     /// newest, oldest, model, resolution, size (of the file) or edited (the newest version).
     sort: String,
@@ -1395,7 +1395,7 @@ fn clean(query: &Map<String, Value>) -> Query {
         source: one_of(query, "source", &[&SOURCES[..], &[HERE]].concat()),
         stage: one_of(query, "stage", &["draft", "finished", "fixed"]),
         seed: text_or_empty(query.get("seed")).trim().to_string(),
-        settings: ["size", "sampler", "scheduler", "steps", "cfg"]
+        settings: ["size", "sampler", "scheduler", "steps", "cfg", "time"]
             .into_iter()
             .filter_map(|key| query.get(key).filter(|value| !value.is_null()).map(|value| (key, py_str(value))))
             .filter(|(_, value)| !value.is_empty())
@@ -1429,11 +1429,23 @@ fn worded(db: &Connection, words: &Words) -> Result<HashSet<String>, Trouble> {
 
 type Names = HashMap<String, HashMap<String, String>>;
 
+/// When a picture was made, by the clock of this computer; None when its record does not say.
+fn made_at(rec: &Rec) -> Option<chrono::DateTime<chrono::Local>> {
+    let made = Some(rec.created).filter(|made| *made > 0.0)?;
+    Some(chrono::DateTime::from_timestamp(made as i64, 0)?.with_timezone(&chrono::Local))
+}
+
+/// The time of day as Statistics and the Library name it, six hours each.
+fn part_of_day(at: &chrono::DateTime<chrono::Local>) -> &'static str {
+    ["night", "morning", "day", "evening"][chrono::Timelike::hour(at) as usize / 6]
+}
+
 /// A setting of a picture as Statistics shows it: the checkpoint by its file, a sampler and a
 /// schedule by the names the host gave them, anything else as it is; None when it has none.
 fn setting_shown(rec: &Rec, key: &str, names: &Names) -> Option<Value> {
     let value = match key {
         "size" => return Some(json!(rec.size)),
+        "time" => return made_at(rec).map(|at| json!(part_of_day(&at))),
         "model" => rec.model.as_ref()?,
         "sampler" => rec.settings[0].as_ref()?,
         "scheduler" => rec.settings[1].as_ref()?,
@@ -1771,7 +1783,9 @@ fn statistics(state: &State, titles: &HashMap<(String, String), std::sync::Arc<K
     let every: Vec<&Rec> = state.in_order().map(|(_, rec)| rec).filter(|rec| rec.is_draft() && !rec.imported && rec.medium == "picture").collect();
     let drafts: Vec<&Rec> = every.iter().copied().filter(|rec| matches(rec, query, None, "", names)).collect();
     let mut cards: Tally<(String, String)> = (Vec::new(), HashMap::new());
-    let keys = ["model", "sampler", "scheduler", "steps", "cfg", "size"];
+    let keys = ["model", "sampler", "scheduler", "steps", "cfg", "size", "time"];
+    let mut loras: Tally<String> = (Vec::new(), HashMap::new());
+    let mut days: std::collections::BTreeMap<chrono::NaiveDate, [u64; 3]> = std::collections::BTreeMap::new();
     let mut settings: Vec<(Vec<Key>, HashMap<Key, Row>)> = keys.iter().map(|_| (Vec::new(), HashMap::new())).collect();
     for rec in &drafts {
         for key in &rec.cards {
@@ -1794,15 +1808,49 @@ fn statistics(state: &State, titles: &HashMap<(String, String), std::sync::Arc<K
             shown.insert("value".into(), value.clone());
             count_into(&mut settings[at], key_of(&value), shown, rec);
         }
+        // By the name alone and any case, as the Library finds them.
+        for name in &rec.loras {
+            count_into(&mut loras, name.to_lowercase(), Map::from_iter([("value".to_string(), json!(name))]), rec);
+        }
+        if let Some(at) = made_at(rec) {
+            let day = days.entry(at.date_naive()).or_default();
+            day[0] += 1;
+            day[1] += u64::from(rec.chosen);
+            day[2] += u64::from(rec.rejected);
+        }
     }
     let mut by_key = Map::new();
     for (at, key) in keys.iter().enumerate() {
         by_key.insert(key.to_string(), Value::Array(ranked(&settings[at])));
     }
+    by_key.insert("lora".to_string(), Value::Array(ranked(&loras)));
+    let days: Vec<Value> = days.iter().map(|(day, [made, picked, rejected])| json!({"day": day.to_string(), "made": made, "picked": picked, "rejected": rejected})).collect();
     json!({"pictures": drafts.len(), "picked": drafts.iter().filter(|rec| rec.chosen).count(),
            "rejected": drafts.iter().filter(|rec| rec.rejected).count(), "cards": ranked(&cards), "settings": by_key,
+           "days": days, "last": last_picked(state, query, names),
            "all": {"pictures": every.len(), "models": values_of(&every, "model", names),
                    "sources": SOURCES.iter().filter(|source| every.iter().any(|rec| rec.source == **source)).collect::<Vec<_>>()}})
+}
+
+/// How many of the last picked pictures Statistics shows.
+const LAST: usize = 8;
+
+/// The newest picked pictures still there, each with its newest version (`final`) and its words.
+fn last_picked(state: &State, query: &Query, names: &Names) -> Vec<Value> {
+    let mut found: Vec<(&String, &Rec)> = state
+        .in_order()
+        .filter(|(_, rec)| rec.chosen && !rec.gone && rec.is_draft() && !rec.imported && rec.medium == "picture" && matches(rec, query, None, "", names))
+        .collect();
+    found.sort_by(|a, b| b.1.created.total_cmp(&a.1.created));
+    found.truncate(LAST);
+    let mut finals: HashMap<&str, &str> = HashMap::new();
+    for (id, rec) in state.in_order() {
+        if rec.kind == "final" && !rec.gone && found.iter().any(|(draft, _)| **draft == rec.parent) {
+            finals.insert(rec.parent.as_str(), id.as_str());
+        }
+    }
+    let said = |rec: &Rec| text_or_empty(rec.params().and_then(|params| params.get("prompt"))).chars().take(200).collect::<String>();
+    found.iter().map(|(id, rec)| json!({"id": id, "final": finals.get(id.as_str()).copied().unwrap_or(""), "prompt": said(rec)})).collect()
 }
 
 fn plain_path(path: &Path) -> PathBuf {

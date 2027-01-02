@@ -1013,6 +1013,8 @@ export interface LibraryQuery {
   scheduler?: string
   steps?: string
   cfg?: string
+  /** The time of day it was made at: 'morning' | 'day' | 'evening' | 'night'. */
+  time?: string
   sort?: string
   offset?: number
   limit?: number
@@ -1078,7 +1080,12 @@ export interface Stats {
   picked: number
   rejected: number
   cards: (Tally & { source: string; name: string; title: string; category: string })[]
+  /** By setting; `lora` and `time` ('morning' | 'day' | 'evening' | 'night') among them. */
   settings: Record<string, (Tally & { value: string | number })[]>
+  /** The days with pictures, 'YYYY-MM-DD', the oldest first. */
+  days?: (Tally & { day: string })[]
+  /** The newest picked pictures still there; `final` the newest version of each, or ''. */
+  last?: { id: string; final: string; prompt: string }[]
   /** What the whole library has, whatever is counted now. */
   all?: { pictures: number; models: { name: string; count: number }[]; sources: string[] }
   disk?: Disk

@@ -331,7 +331,7 @@ test('an imported recipe says what is here and what is missing; a checkpoint is 
   await expect(card(page, 'All here').getByRole('region', { name: 'What it needs' })).toHaveCount(0)
 })
 
-test('Statistics: numbers ascending, two rates, a row opens its pictures in the library', async ({ page, request }) => {
+test('Statistics: numbers ascending, two rates, a bar opens its pictures in the library', async ({ page, request }) => {
   const { settings } = await (await request.get('/nyxdiffusion/options')).json()
   // Values no other test makes: the library is shared with those that ran before.
   for (const cfg of [9.3, 3.3, 12.3])
@@ -345,22 +345,26 @@ test('Statistics: numbers ascending, two rates, a row opens its pictures in the 
   await request.post('/nyxdiffusion/mark', { data: { id: three[1].id, rejected: true } })
   await open(page)
   await goTo(page, 'Statistics')
-  const table = page.locator('section').filter({ has: page.getByRole('heading', { name: 'CFG', exact: true }) })
-  const values = async () => (await table.locator('tbody tr td:first-child').allTextContents()).map(Number)
+  const part = page.getByRole('region', { name: 'CFG', exact: true })
+  // Every value, where the library of the tests before has more of them than there is room for bars.
+  const all = part.getByRole('button', { name: /^Show all/ })
+  await expect(part).toBeVisible()
+  if (await all.count()) await all.click()
+  const bar = (cfg: string) => part.locator(`[data-bar="${cfg}"]`).or(part.locator('tbody tr').filter({ has: page.getByRole('button', { name: `Show in the library: ${cfg}`, exact: true }) }))
+  const values = () => part.locator('[data-bar], tbody tr').evaluateAll((found) => found.map((one) => Number(one.getAttribute('data-bar') ?? one.querySelector('td')!.textContent)))
+  const says = async (cfg: string) => (await bar(cfg).getAttribute('title')) ?? (await bar(cfg).getAttribute('aria-label'))
   await expect.poll(async () => (await values()).length).toBeGreaterThan(1)
   expect(await values()).toEqual([...(await values())].sort((a, b) => a - b))
-  const row = table.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Show in the library: 3.3', exact: true }) })
-  await expect(row.locator('td')).toHaveText(['3.3', '', '1', '1', '2', '4', '25 %'])
+  await expect.poll(() => says('3.3')).toMatch(/4 made, 1 picked, 1 rejected, 2 not rated\. Picked of all: 25 %$/)
   await page.getByRole('radio', { name: 'Picked of rated' }).click()
-  await expect(row.locator('td').last()).toHaveText('50 %')
+  await expect.poll(() => says('3.3')).toMatch(/Picked of rated: 50 %$/)
   // Nothing marked either way is no data, not 0 %.
-  const nine = table.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Show in the library: 9.3', exact: true }) })
-  await expect(nine.locator('td').last()).toHaveText('No data')
+  expect(await says('9.3')).toMatch(/Picked of rated: No data$/)
 
   // Only plots: none so far with these settings, the filters stay on the page.
   await page.getByRole('radio', { name: 'Today' }).click()
-  await expect(row).toHaveCount(1)
-  await row.getByRole('button').click()
+  await expect(bar('3.3')).toHaveCount(1)
+  await bar('3.3').click()
   await expect(current(page)).toHaveText('Library')
   await expect(tiles(page)).toHaveCount(4)
   await expect(search(page).getByRole('textbox', { name: 'CFG' })).toHaveValue(/^3\.3/)

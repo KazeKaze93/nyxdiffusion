@@ -53,8 +53,11 @@ export const SOURCE_WORDS: Record<string, string> = { sheet: t('Generate'), plot
 const SHAPES: Record<string, string> = { portrait: t('Portrait'), landscape: t('Landscape'), square: t('Square') }
 const STAGES: Record<string, string> = { draft: t('Draft only'), finished: t('Hires fix done'), fixed: t('Edited') }
 
+/** The time of day a picture was made at, in the order of the day. */
+export const TIMES: Record<string, string> = { morning: t('Morning'), day: t('Daytime'), evening: t('Evening'), night: t('Night') }
+
 /** The filters beyond the first row, each with its name; the value as it is said. */
-type MoreKey = 'shape' | 'size' | 'stage' | 'source' | 'sampler' | 'scheduler' | 'steps' | 'cfg' | 'seed'
+type MoreKey = 'shape' | 'size' | 'stage' | 'source' | 'sampler' | 'scheduler' | 'steps' | 'cfg' | 'seed' | 'time'
 const MORE: { key: MoreKey; name: string; say: (value: string) => string }[] = [
   { key: 'shape', name: t('Orientation'), say: (value) => SHAPES[value] ?? value },
   { key: 'size', name: t('Size'), say: (value) => value.replace('x', ' × ') },
@@ -65,6 +68,7 @@ const MORE: { key: MoreKey; name: string; say: (value: string) => string }[] = [
   { key: 'steps', name: t('Steps'), say: (value) => value },
   { key: 'cfg', name: 'CFG', say: (value) => value },
   { key: 'seed', name: t('Seed'), say: (value) => value },
+  { key: 'time', name: t('Time of day'), say: (value) => TIMES[value] ?? value },
 ]
 /** The most pictures one export takes (the server's export.rs MOST). */
 const MOST = 2000
@@ -725,6 +729,7 @@ function MoreFilters({ filters, choices, onChange }: { filters: Filters['more'];
       {field('seed')}
       {field('steps')}
       {field('cfg')}
+      {field('time', words(TIMES))}
       {filters.scheduler && field('scheduler', [])}
     </div>
   )

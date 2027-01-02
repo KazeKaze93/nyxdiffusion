@@ -168,7 +168,10 @@ def without_new(answer, path):
         for key in ("sources", "sizes", "samplers"):
             answer.get("choices", {}).pop(key, None)
     elif path == "/stats":
-        answer.pop("all", None)
+        for key in ("all", "days", "last"):
+            answer.pop(key, None)
+        for key in ("lora", "time"):
+            answer.get("settings", {}).pop(key, None)
     return answer
 
 
@@ -464,6 +467,62 @@ class SameAnswersTest(Both):
                 every = self.ask_for("/library/search", asked)
                 more += every["total"] + every["gone"] - row["made"]
         self.assertGreater(more, 0, "no imported picture shares a value: nothing was tried")
+
+    def test_statistics_by_day_by_time_of_day_and_by_lora(self):
+        """[STATS-003] Counted over all pictures, old and deleted ones too, by the clock of this computer;
+        the last picked are only those still there, each by its newest version."""
+        ids = build_rich(self.engine_folder)
+        # Spread over two years, one at a minute to midnight and one a minute after it.
+        edge = time.mktime((2026, 3, 9, 23, 59, 0, 0, 0, -1))
+        db = sqlite3.connect(os.path.join(self.engine_folder, "library.db"))
+        rows = db.execute("SELECT id, body FROM records ORDER BY seq").fetchall()
+        for number, (key, body) in enumerate(rows):
+            record = json.loads(body)
+            record["created"] = edge + 60 * number if number < 2 else edge - 86400 * 7.3 * number
+            db.execute("UPDATE records SET created = ?, body = ? WHERE id = ?", (record["created"], json.dumps(record), key))
+        db.commit()
+        db.close()
+        self.start()
+        counted = [record for record in self.works.library.records()
+                   if record.get("kind", "draft") == "draft" and "imported" not in record["params"]
+                   and not (record.get("video") or record.get("audio") or record.get("mesh"))]
+        answer = self.ask_for("/stats")
+
+        def tally(name_of):
+            found = {}
+            for record in counted:
+                for name in name_of(record):
+                    row = found.setdefault(name, [0, 0, 0])
+                    row[0] += 1
+                    row[1] += 1 if record.get("picked") or record.get("chosen") else 0
+                    row[2] += 1 if record.get("rejected") else 0
+            return found
+
+        def numbers(row):
+            return [row["made"], row["picked"], row["rejected"]]
+
+        days = [row["day"] for row in answer["days"]]
+        self.assertEqual(days, sorted(set(days)))
+        self.assertIn("2026-03-09", days)
+        self.assertIn("2026-03-10", days)
+        self.assertEqual(dict((row["day"], numbers(row)) for row in answer["days"]),
+                         tally(lambda record: [time.strftime("%Y-%m-%d", time.localtime(record["created"]))]))
+        parts = ["night", "morning", "day", "evening"]
+        self.assertEqual(dict((row["value"], numbers(row)) for row in answer["settings"]["time"]),
+                         tally(lambda record: [parts[time.localtime(record["created"]).tm_hour // 6]]))
+        loras = dict((row["value"], numbers(row)) for row in answer["settings"]["lora"])
+        self.assertEqual(loras, tally(lambda record: ["Detail One"] if "Detail One" in record["params"]["prompt"] else []))
+        self.assertTrue(loras)
+        last = answer["last"]
+        kept = [record for record in counted if (record.get("picked") or record.get("chosen")) and not record.get("gone")]
+        kept.sort(key=lambda record: -record["created"])
+        self.assertEqual([one["id"] for one in last], [record["id"] for record in kept][:8])
+        self.assertEqual([one["final"] for one in last if one["id"] == ids["draft"]], [ids["lettered"]])
+        # A part of it: a day alone, and a time of day as the library finds it.
+        whole = answer["days"][-1]
+        since = time.mktime(time.strptime(whole["day"], "%Y-%m-%d"))
+        self.assertEqual(self.ask_for("/stats?since=%d&until=%d" % (since, since + 86400))["days"], [whole])
+        self.assertEqual(self.ask_for("/library/search", {"time": "noon"})["total"], 0)
 
     def test_statistics_of_a_part(self):
         build_rich(self.engine_folder)
