@@ -219,7 +219,7 @@ function DonorCopies() {
 
 const CURL_LABELS: Record<'hand' | 'foot', string[]> = {
   hand: [t('Thumb'), t('Index'), t('Middle finger'), t('Ring'), t('Little')],
-  foot: [t('Big toe'), t('Second'), t('Third'), t('Fourth'), t('Little')],
+  foot: [t('Big toe'), t('Second'), t('Third'), t('Fourth'), t('Little toe')],
 }
 
 function ModelSection() {

@@ -42,7 +42,7 @@ test('[MODEL-194] a LoRA of Chroma stands for it, one of FLUX.1 does not', async
 const PLACES = {
   en: { settings: 'Settings', models: 'Optional models', says: ['Chroma: pictures from words', 'by a model with a free licence', '13.4 GB', '12 GB', 'Apache-2.0'] },
   ru: { settings: 'Настройки', models: 'Дополнительные модели', says: ['Chroma: картинки по описанию', 'лицензия свободная'] },
-  'zh-CN': { settings: '设置', models: '可选模型', says: ['Chroma：文字生成图片', '许可证自由'] },
+  'zh-CN': { settings: '设置', models: '可选模型', says: ['Chroma：文生图', '自由许可'] },
 }
 for (const colorScheme of ['dark', 'light'] as const)
   for (const [locale, place] of Object.entries(PLACES))

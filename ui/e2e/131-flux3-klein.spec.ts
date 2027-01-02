@@ -47,7 +47,7 @@ for (const family of ['flux3klein', 'flux3kleinbase'])
 const PLACES = {
   en: { settings: 'Settings', models: 'Optional models', says: ['FLUX.3 klein: pictures from words, and changes to them', 'The licence limits commercial use', '9.9 GB', '12 GB', 'accepted the licence'] },
   ru: { settings: 'Настройки', models: 'Дополнительные модели', says: ['FLUX.3 klein: картинки по описанию и их правка', 'Лицензия ограничивает'] },
-  'zh-CN': { settings: '设置', models: '可选模型', says: ['FLUX.3 klein：文字生成图片并编辑图片', '许可证限制商业用途'] },
+  'zh-CN': { settings: '设置', models: '可选模型', says: ['FLUX.3 klein：文生图与图像编辑', '许可证限制商业用途'] },
 }
 for (const colorScheme of ['dark', 'light'] as const)
   for (const [locale, place] of Object.entries(PLACES))

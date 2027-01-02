@@ -96,7 +96,7 @@ test('[MODEL-221] another model has no such switch', async ({ page }) => {
 const PLACES = {
   en: { settings: 'Settings', models: 'Optional models', says: ['Ideogram 4: pictures from words', 'refuses some prompts, harmless ones too', '26.6 GB', '16 GB', 'Ideogram Non-Commercial'] },
   ru: { settings: 'Настройки', models: 'Дополнительные модели', says: ['Ideogram 4: картинки по описанию', 'Не для коммерческого использования'] },
-  'zh-CN': { settings: '设置', models: '可选模型', says: ['Ideogram 4：文字生成图片', '不可商用'] },
+  'zh-CN': { settings: '设置', models: '可选模型', says: ['Ideogram 4：文生图', '不可商用'] },
 }
 for (const colorScheme of ['dark', 'light'] as const)
   for (const [locale, place] of Object.entries(PLACES))
@@ -125,7 +125,7 @@ for (const colorScheme of ['dark', 'light'] as const)
 const PLACES_46 = {
   en: { settings: 'Settings', models: 'Optional models', says: ['Ideogram 4.6: pictures from words, and changes to them', 'less than a million US dollars', '17.7 GB', '16 GB', 'accepted the licence'] },
   ru: { settings: 'Настройки', models: 'Дополнительные модели', says: ['Ideogram 4.6: картинки по описанию и их правка', 'меньше миллиона долларов'] },
-  'zh-CN': { settings: '设置', models: '可选模型', says: ['Ideogram 4.6：文字生成图片并编辑图片', '低于一百万美元'] },
+  'zh-CN': { settings: '设置', models: '可选模型', says: ['Ideogram 4.6：文生图与图像编辑', '低于一百万美元'] },
 }
 for (const colorScheme of ['dark', 'light'] as const)
   for (const [locale, place] of Object.entries(PLACES_46))
