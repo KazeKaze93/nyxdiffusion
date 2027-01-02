@@ -32,11 +32,11 @@ function Needs({ recipe, whole }: { recipe: Recipe; whole: boolean }) {
   if (!needs.length || (!whole && !missing.length)) return null
   return (
     <section aria-label={t('What it needs')} className={cn('flex flex-col gap-1.5 rounded-md border px-2.5 py-2 text-xs', missing.length ? 'border-warning/50' : 'border-border')}>
-      <p className="font-semibold">{missing.length ? t('{0} of {1} files are missing here', missing.length, needs.length) : t('Everything it needs is here')}</p>
+      <p className="font-semibold">{missing.length ? t('{0} of {1} missing here', missing.length, needs.length) : t('Everything it needs is here')}</p>
       {(whole ? needs : missing).map((need) => (
-        <div key={`${need.kind}:${need.name}`} className="flex items-center gap-2" data-need={isHere(need) ? 'here' : 'missing'}>
+        <div key={`${need.kind}:${need.name}`} className={cn('flex items-center gap-2', need.kind === 'addon' && 'flex-wrap')} data-need={isHere(need) ? 'here' : 'missing'}>
           {isHere(need) ? <Check className="size-3.5 shrink-0 text-chosen" aria-label={t('here')} /> : <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-label={t('missing')} />}
-          <span className="min-w-0 flex-1 truncate" title={need.name}>
+          <span className={cn('min-w-0', need.kind === 'addon' ? 'grow break-words' : 'flex-1 truncate')} title={need.name}>
             <span className="text-muted-foreground">{FILE_WORDS[need.kind]}</span> {modelFile(need.name)}
             {need.as && <span className="text-muted-foreground"> · {t('yours: {0}', need.as)}</span>}
           </span>
@@ -52,7 +52,7 @@ function Needs({ recipe, whole }: { recipe: Recipe; whole: boolean }) {
                 items={models.map((name) => ({ value: name, label: modelFile(name) }))}
               />
             ) : (
-              <span className="shrink-0 text-muted-foreground">{need.kind === 'checkpoint' ? t('the current one is used') : need.state === 'other' ? t('another file of this name, left out') : t('left out')}</span>
+              <span className="shrink-0 text-muted-foreground">{need.kind === 'checkpoint' ? t('the current one is used') : need.kind === 'addon' ? t('not installed, or switched off') : need.state === 'other' ? t('another file of this name, left out') : t('left out')}</span>
             ))}
         </div>
       ))}
@@ -207,7 +207,7 @@ function RecipeRow({ recipe, fresh, open, onOpen }: { recipe: Recipe; fresh: boo
         <span className="truncate text-sm max-xl:hidden" title={model}>{model || '—'}</span>
         <span className={cn('flex min-w-0 items-center gap-1.5 text-xs', !missing && 'text-muted-foreground')}>
           {missing > 0 && <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-hidden />}
-          <span className="min-w-0">{!needs ? '' : missing ? t('{0} of {1} files are missing here', missing, needs.length) : t('Everything it needs is here')}</span>
+          <span className="min-w-0">{!needs ? '' : missing ? t('{0} of {1} missing here', missing, needs.length) : t('Everything it needs is here')}</span>
         </span>
         <div className="flex items-center justify-end gap-1">
           {/* Not the page's main button: that one is Save as a recipe, in the form. */}

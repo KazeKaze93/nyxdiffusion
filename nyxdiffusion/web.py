@@ -6016,7 +6016,7 @@ class Works(object):
             return 409, {"error": str(error), "trust": True}
         except AddonRefused as error:
             return 400, {"error": str(error)}
-        return 200, {"addon": about, "addons": self.addons.list()}
+        return 200, {"addon": dict((key, value) for key, value in about.items() if key != "former"), "addons": self.addons.list(), "former": about["former"]}
 
     def answer_addon_cancel(self, body):
         self.addons.cancel(str((body or {}).get("token") or ""))

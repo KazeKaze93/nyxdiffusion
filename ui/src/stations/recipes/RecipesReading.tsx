@@ -53,7 +53,7 @@ function Lacks({ recipe }: { recipe: Recipe }) {
     <div className="flex items-start gap-1.5 text-xs">
       <TriangleAlert className="mt-px size-3.5 shrink-0 text-warning" aria-hidden />
       <div className="min-w-0">
-        <p>{t('{0} of {1} files are missing here', gone.length, files.length)}</p>
+        <p>{t('{0} of {1} missing here', gone.length, files.length)}</p>
         <ul className="text-muted-foreground">
           {gone.map((one) => (
             <li key={`${one.kind}:${one.name}`} className="break-words">{FILE_WORDS[one.kind]}: {one.name}</li>

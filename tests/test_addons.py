@@ -169,7 +169,7 @@ class AddonsTest(unittest.TestCase):
         self.assertEqual((status, answer["replaces"], answer["addon"]["version"]), (200, "1.0", "1.1"))
         self.works.answer_addon_confirm({"token": answer["token"]})
         self.assertEqual(self.works.answer_addons()[1]["addons"][0]["version"], "1.1")
-        self.assertEqual(sorted(os.listdir(os.path.join(self.folder, "addons"))), [addons.INCOMING, "calm-things"])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.folder, "addons"))), [addons.INCOMING, "calm-things", addons.FORMER])
 
     def test_a_zip_with_one_folder_around_it_is_taken(self):
         staged = self.add(dict(("calm/" + name, content) for name, content in self.whole.items()))

@@ -411,7 +411,27 @@ pub fn shown_with(recipe: &Map<String, Value>, locals: &mut Locals, hashes: &Has
         }
         row
     });
-    rows.collect()
+    let mut rows: Vec<Value> = rows.collect();
+    rows.extend(add_ons(recipe, locals.facts));
+    Value::Array(rows)
+}
+
+/// The add-ons whose sampling options and steps of Adjust a recipe has, as rows beside its files:
+/// one that is not here, is off or no longer has all of them is missing.
+fn add_ons(recipe: &Map<String, Value>, facts: &Value) -> Vec<Value> {
+    let options = facts.get("samplingOptions").and_then(Value::as_array);
+    let sampling = recipe.get("request").and_then(|request| request.get("sampling")).and_then(Value::as_object).into_iter().flatten().filter(|(_, asked)| asked.is_object() || **asked == json!(true))
+        .filter_map(|(name, _)| name.split_once(':').map(|(id, _)| (id, options.into_iter().flatten().any(|one| one.get("name").and_then(Value::as_str) == Some(name)))));
+    let steps = recipe.get("look").and_then(|look| look.get("steps")).and_then(Value::as_array).into_iter().flatten().filter_map(|step| step.get("op").and_then(Value::as_str))
+        .filter_map(|op| op.strip_prefix("addon:").and_then(|name| name.split_once(':')).map(|(id, _)| (id, crate::adjust::added(op).is_some())));
+    let mut found: Vec<(&str, bool)> = Vec::new();
+    for (id, here) in sampling.chain(steps) {
+        match found.iter_mut().find(|(one, _)| *one == id) {
+            Some((_, all)) => *all &= here,
+            None => found.push((id, here)),
+        }
+    }
+    found.into_iter().map(|(id, here)| json!({"kind": "addon", "name": id, "size": null, "sha256": "", "page": null, "state": if here { "here" } else { "missing" }, "byName": false, "unread": 0})).collect()
 }
 
 /// POST /recipes/files: `recipe` as POST /recipes/read gave it, or the `id` of a kept one.

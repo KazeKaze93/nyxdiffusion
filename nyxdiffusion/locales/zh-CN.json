@@ -5777,7 +5777,6 @@
   "{0} is selected. You can change the model here at any time.": "当前模型为 {0}，可随时在这里更换。",
   "{0} more matched, but were deleted with their old batches. Pick drafts to protect them from cleanup.": "另有 {0} 张匹配，但已随旧批次删除。挑选草稿可避免被自动清理。",
   "{0} moved to the Recycle Bin.": "已将 {0} 移到回收站。",
-  "{0} of {1} files are missing here": "{1} 个文件中缺少 {0} 个",
   "{0} versions: open them": "{0} 个版本：打开",
   "{0} waiting": "{0} 个等待中",
   "30 days": "30 天",
@@ -7593,6 +7592,16 @@
   "Not working.": "无法工作。",
   "The engine has not got through loading its code: it hangs there, or ended the engine. Restart the engine: it starts without this add-on.": "引擎未能加载完它的代码：引擎卡在那里，或已退出。请重启引擎：它会在没有该附加组件的情况下启动。",
   "Cannot be used now": "现在无法使用",
-  "The preset “{0}” is kept, though it cannot be used now: choose another name, or delete it first.": "预设“{0}”仍保留着，但现在无法使用：请换一个名称，或先将其删除。"
+  "The preset “{0}” is kept, though it cannot be used now: choose another name, or delete it first.": "预设“{0}”仍保留着，但现在无法使用：请换一个名称，或先将其删除。",
+  "{0} of {1} missing here": "需要 {1} 项，缺少 {0} 项",
+  "add-on {0}": "附加组件 {0}",
+  "not installed, or switched off": "未安装或已关闭",
+  "The add-on is off, but a file of it is in use, so it is not deleted. Close what uses it and delete it again.": "附加组件已关闭，但它的某个文件正在使用中，所以没有删除。请关闭占用它的程序，然后再删除一次。",
+  "The version before it is in the Recycle Bin.": "旧版本在回收站中。",
+  "The version before it is kept in the add-ons folder, in “former versions”.": "旧版本保存在附加组件文件夹的“former versions”中。",
+  "Updated “{0}” to {1}.": "“{0}”已更新到 {1}。",
+  "Updated “{0}” to {1}. It is still off.": "“{0}”已更新到 {1}，仍为关闭状态。",
+  "Version {0} of “{1}” does not work here ({2}), so version {3} is back as it was.": "“{1}”的版本 {0} 在这里无法运行（{2}），已恢复为原来的版本 {3}。",
+  "Version {0} of “{1}” does not work here ({2}), and version {3} could not be put back: it is kept in the add-ons folder, in “former versions”.": "“{1}”的版本 {0} 在这里无法运行（{2}），版本 {3} 也未能恢复：它保存在附加组件文件夹的“former versions”中。"
  }
 }

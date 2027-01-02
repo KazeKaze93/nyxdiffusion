@@ -128,6 +128,17 @@ const here = {
   hasCard: (card: { name: string }) => card.name !== 'GONE',
 } as unknown as Here
 
+test('[ADDON-030] restored: a sampling option of an add-on that is not here is named and left out', () => {
+  const back = (kept: Record<string, unknown>, sampling?: object[]) => restored(kept, base, { ...here, options: { ...here.options, sampling } } as unknown as Here)
+  const kept = { model: '', sampling: { pag: {}, 'far-kit:glow': { s: 1 }, 'far-kit:dim': {}, 'near-kit:haze': {} } }
+  const made = back(kept, [{ name: 'pag' }, { name: 'near-kit:haze' }])
+  expect(made.missing).toEqual(['add-on far-kit'])
+  expect(made.request.sampling).toEqual({ pag: {}, 'near-kit:haze': {} })
+  // Named with a model that is gone too, and not while the options are not known.
+  expect(back({ ...kept, model: 'z.safetensors' }, []).missing).toEqual(['z.safetensors', 'add-on far-kit', 'add-on near-kit'])
+  expect(back(kept).missing).toEqual([])
+})
+
 test('restored: each field only where it can still be used', () => {
   const back = (kept: Record<string, unknown>) => restored(kept, base, here)
   expect(back({})).toEqual({ request: { ...base, cards: [], loras: [], refs: [], controls: [] }, missing: [] })

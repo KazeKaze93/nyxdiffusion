@@ -1,6 +1,7 @@
 import { loraKey, loraNameOf, tagOf } from '@/lib/loras'
 import { t } from '@/lib/i18n'
 import { piecesIn, settle, unwritten } from '@/lib/pieces'
+import { without } from '@/lib/sampling'
 import { asSeed } from '@/lib/seeds'
 import type { CardRef, FinishHow, LoraChip, Options, RecipePart, SheetRequest } from '@/types'
 
@@ -162,7 +163,7 @@ export function appliedIn(kept: Record<string, unknown> | null, options: Pick<Op
 
 /** What there is on the disk now, for what the form names. */
 export interface Here {
-  options: Pick<Options, 'model' | 'models' | 'loras' | 'loraAliases' | 'loraFiles' | 'samplers' | 'schedulers' | 'controls' | 'limits'> & { vaes?: string[] }
+  options: Pick<Options, 'model' | 'models' | 'loras' | 'loraAliases' | 'loraFiles' | 'samplers' | 'schedulers' | 'controls' | 'limits' | 'sampling'> & { vaes?: string[] }
   /** The ids of the reference pictures. */
   references: Set<string>
   /** Whether a style is in the packs. */
@@ -227,12 +228,16 @@ export function restored(kept: Record<string, unknown>, base: SheetRequest, here
     if (!kept.vae || here.options.vaes?.includes(kept.vae)) request.vae = kept.vae
     else gone(kept.vae)
   }
+  // An option of an add-on that is not here, or is off: named, whatever the model.
+  const options = here.options.sampling
+  const lost = isObject(kept.sampling) && options ? Object.keys(kept.sampling).filter((name) => name.includes(':') && !options.some((one) => one.name === name)) : []
+  for (const name of lost) gone(t('add-on {0}', name.split(':')[0]))
   // What goes with one model only comes back with that model.
   if (sameModel) {
     if (typeof kept.shift === 'number' && Number.isFinite(kept.shift)) request.shift = kept.shift
     if (typeof kept.guidance === 'number' && Number.isFinite(kept.guidance)) request.guidance = kept.guidance
     if (kept.prediction === 'eps' || kept.prediction === 'v' || kept.prediction === 'vz') request.prediction = kept.prediction
-    if (isObject(kept.sampling)) request.sampling = kept.sampling as SheetRequest['sampling']
+    if (isObject(kept.sampling)) request.sampling = (lost.length ? without(kept.sampling as SheetRequest['sampling'], lost) : kept.sampling) as SheetRequest['sampling']
     for (const [key, share] of [['switch', 'at'], ['mix', 'ratio']] as const) {
       const second = kept[key]
       if (!isObject(second) || typeof second[share] !== 'number') continue

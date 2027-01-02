@@ -1391,7 +1391,8 @@ def _apply_added(title, code):
     # type: (str, Callable[..., Any]) -> Callable[..., np.ndarray]
     def apply_it(image, settings, ctx):
         try:
-            made = code(image.copy(), dict(settings), dict(ctx))
+            # Steps before it may leave values below 0 and above 1; what follows it cuts them off anyway.
+            made = code(np.clip(image, 0.0, 1.0), dict(settings), dict(ctx))
         except Exception as error:
             raise Refused("%s (of an add-on) failed: %s" % (title, error))
         made = np.asarray(made) if made is not None else None

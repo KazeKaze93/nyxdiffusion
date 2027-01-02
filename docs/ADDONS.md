@@ -22,7 +22,8 @@ shown before anything is added.
 ```
 
 `id` (2 to 63 lowercase Latin letters, digits and dashes), `name` and `api` are required. An archive with the
-`id` of an installed add-on updates it. `cover.png` (or `.jpg`, `.webp`) beside the manifest is
+`id` of an installed add-on updates it: one that is off stays off, one whose new code does not load is
+put back as it was, and the folder of the version before goes to the Recycle Bin, or into `former versions` beside the add-ons where there is none. `cover.png` (or `.jpg`, `.webp`) beside the manifest is
 its picture; a readme and a licence may stand there too.
 
 Before an add-on takes the place of one by another author, or of a newer version, the user is warned.
@@ -85,7 +86,7 @@ starts without that add-on.
 ```
 
 ```python
-def apply(image, settings, ctx):   # float32 RGB, 0..1, H x W x 3; the same size back
+def apply(image, settings, ctx):   # float32 RGB, cut to 0..1, H x W x 3; the same size back
     ...
     return image
 ```
@@ -157,7 +158,9 @@ A setting is a number (`default`, `min`, `max`), a switch (`default` true or fal
 `"page"` names another `.html` of the folder than `index.html`. Beside it, and in folders up to five deep, may lie
 `.html` `.htm` `.js` `.mjs` `.css` `.json` `.png` `.jpg` `.jpeg` `.webp` `.gif` `.svg` `.woff` `.woff2` `.ttf` `.otf` `.txt` `.md`.
 
-The page runs in a sandboxed frame without network or storage. Scripts, styles, pictures and fonts of its own
+The page runs in a sandboxed frame without storage, and the browser is told to let it reach no network. One
+that cannot hold it to that (Chromium and WebView2 before 152, and others) may still let it out: the station's
+menu says which it is. Scripts, styles, pictures and fonts of its own
 folder load as usual, but `fetch` is closed even to them: put data into a `.js`. Nothing loads from another site.
 
 It asks the app by messages, `{nyxd: 1, id, call, args}`, and is answered `{nyxd: 1, id, ok, value}` or

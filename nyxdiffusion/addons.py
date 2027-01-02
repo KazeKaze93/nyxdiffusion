@@ -92,6 +92,8 @@ MAX_MANIFEST = 64 * 1024
 MAX_JSON = 1024 * 1024  # a description of sampling/, adjust/, fix/ or stations/, a file of looks/
 # The add-on whose code is being loaded, and those switched off for ending the engine there.
 LOADING = "addons-loading.json"
+# Where the version an update took the place of is kept. No ID has a space.
+FORMER = "former versions"
 STOPPED = "The engine stopped, or was closed, while the code of this add-on was being loaded, so it was switched off. Switch it on to try again, or look for a newer version."
 FIELD = 200
 INCOMING = ".incoming"
@@ -1011,8 +1013,10 @@ class Addons(object):
 
     def confirm(self, token, trust=False):
         # type: (str, bool) -> Dict[str, Any]
-        """Move a staged add-on in, in place of the one of its id, and switch it on. One with
-        code comes in only with trust: else NeedsTrust, and it stays waiting."""
+        """Move a staged add-on in, in place of the one of its id. A new one is switched on, an update
+        is as the former was, and the former folder is kept under FORMER (the app's server puts it into
+        the bin where there is one, and takes an update that does not load back). One with code comes
+        in only with trust: else NeedsTrust, and it stays waiting."""
         with self._lock:
             staged = self._staged.get(token or "")
             if staged is not None and staged[1]["code"] and not trust:
@@ -1027,6 +1031,7 @@ class Addons(object):
             with self._lock:
                 state = self._state()
                 old = None
+                former = os.path.isdir(target) and about["id"] not in state["remove"]
                 if os.path.isdir(target):
                     old = os.path.join(place, "old")
                     try:
@@ -1034,7 +1039,10 @@ class Addons(object):
                     except OSError:
                         raise Refused("The existing add-on is in use: switch it off, restart the app and add it again.")
                 os.replace(root, target)
-                state["on"] = [other for other in state["on"] if other != about["id"]] + [about["id"]]
+                if former:
+                    self._keep(old, about["id"])
+                else:
+                    state["on"] = [other for other in state["on"] if other != about["id"]] + [about["id"]]
                 state["remove"] = [other for other in state["remove"] if other != about["id"]]
                 state["trusted"].pop(about["id"], None)
                 if about["code"]:
@@ -1044,7 +1052,20 @@ class Addons(object):
             shutil.rmtree(place, ignore_errors=True)
         self._seen.pop(about["id"], None)
         self._tell()
-        return about
+        return dict(about, former="kept" if former else None)
+
+    def _keep(self, old, addon_id):
+        # type: (str, str) -> None
+        try:
+            version = re.sub(r"[^A-Za-z0-9.+_-]", "-", read_manifest(old)["version"][:40]).rstrip(".")
+        except Refused:
+            version = ""
+        name, at = (addon_id + " " + version).rstrip(), 1
+        folder = os.path.join(self.folder, FORMER)
+        os.makedirs(folder, exist_ok=True)
+        while os.path.lexists(os.path.join(folder, name if at == 1 else "%s (%d)" % (name, at))):
+            at += 1
+        os.replace(old, os.path.join(folder, name if at == 1 else "%s (%d)" % (name, at)))
 
     def cancel(self, token):
         # type: (str) -> None

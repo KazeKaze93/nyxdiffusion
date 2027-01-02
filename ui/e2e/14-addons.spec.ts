@@ -196,3 +196,37 @@ test('[ADDON-018] an add-on that takes the place of another author’s, or of a 
   await expect(page.getByRole('article', { name: 'Soft light' })).toBeVisible()
   await page.request.post('/nyxdiffusion/addons/remove', { data: { id: 'same-id' } })
 })
+
+test('[ADDON-029] an update keeps an add-on off and says so; one that does not load leaves the version before it; a choice not written shows what is so', async ({ page }) => {
+  const fine = 'def apply(image, settings, ctx):\n    return image\n'
+  await open(page)
+  await goTo(page, 'Add-ons')
+  const check = page.getByRole('region', { name: 'Check before installing' })
+  const row = page.getByRole('article', { name: 'Kept light' })
+  const give = async (version: string, code = fine) => {
+    await pick(page, 'kit.zip', broken('kept-light', 'Kept light', { version }, code))
+    await check.getByRole('button', { name: 'Trust and install' }).click()
+    await expect(check).toHaveCount(0)
+  }
+  await give('1.0')
+  await expect(notice(page)).toContainText('Added “Kept light”: it is on.')
+  await give('1.1')
+  await expect(notice(page)).toContainText('Updated “Kept light” to 1.1. The version before it is in the Recycle Bin.')
+  // The new one has no apply: 1.1 is there as it was, on and trusted, and the reason is said.
+  await give('1.2', 'def other():\n    pass\n')
+  await expect(page.getByText(/^Version 1\.2 of “Kept light” does not work here \(.*adjust\/plain\.py.*\), so version 1\.1 is back as it was\./)).toBeVisible()
+  await expect(row).toContainText('1.1')
+  await expect(row.getByRole('switch')).toBeChecked()
+  await row.getByRole('switch').click()
+  await expect(row.getByRole('switch')).not.toBeChecked()
+  await give('1.3')
+  await expect(notice(page)).toContainText('Updated “Kept light” to 1.3. It is still off.')
+  await expect(row.getByRole('switch')).not.toBeChecked()
+  // What is so is read anew where the choice was refused: here it was switched on elsewhere meanwhile.
+  await page.request.post('/nyxdiffusion/addons/switch', { data: { id: 'kept-light', on: true } })
+  await page.route(/nyxdiffusion\/addons\/switch/, (route) => route.fulfill({ status: 400, json: { error: 'The choice could not be saved.' } }))
+  await row.getByRole('switch').click()
+  await expect(page.getByText('The choice could not be saved.')).toBeVisible()
+  await expect(row.getByRole('switch')).toBeChecked()
+  await page.request.post('/nyxdiffusion/addons/remove', { data: { id: 'kept-light' } })
+})

@@ -914,7 +914,8 @@ export interface Recipe {
 
 /** A model file of a recipe, and where it stands on this computer. */
 export interface RecipeFile {
-  kind: 'checkpoint' | 'lora' | 'vae' | 'controlnet' | 'upscaler'
+  /** `addon`: no file, an add-on whose options it uses, by its ID. */
+  kind: 'checkpoint' | 'lora' | 'vae' | 'controlnet' | 'upscaler' | 'addon'
   name: string
   size: number | null
   sha256: string

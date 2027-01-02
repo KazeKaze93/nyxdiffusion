@@ -281,6 +281,24 @@ test('a recipe holds what was chosen, is used in parts, updated and copied', asy
   await expect(page.locator('article')).toHaveCount(1)
 })
 
+test('[ADDON-031] a recipe names the add-on it needs beside its files, in the list and as its file is read', async ({ page }) => {
+  await open(page)
+  await goTo(page, 'Recipes')
+  await page.locator('aside input[type="file"]').setInputFiles({
+    name: 'x.nyxd.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ kind: 'nyxdiffusion-recipe', name: 'With an add-on', request: { prompt: 'a park', steps: 20, cards: [], sampling: { 'far-kit:glow': { s: 1 } } } })),
+  })
+  const window = page.getByRole('dialog', { name: 'Recipe from a file' })
+  await expect(window).toContainText('1 of 1 missing here')
+  await expect(window.locator('[data-file="missing"]')).toContainText(/Add-on\s*far-kit\s*not installed, or switched off/)
+  await window.getByRole('button', { name: 'Save to recipes' }).click()
+  const row = card(page, 'With an add-on')
+  await expect(row).toContainText('1 of 1 missing here')
+  await expect(row.getByRole('region', { name: 'What it needs' }).locator('[data-need="missing"]')).toContainText(/Add-on\s*far-kit\s*not installed, or switched off/)
+  await page.request.post('/nyxdiffusion/recipes/delete', { data: { id: (await (await page.request.get('/nyxdiffusion/recipes')).json()).recipes.find((one: { name: string }) => one.name === 'With an add-on').id } })
+})
+
 test('an imported recipe says what is here and what is missing; a checkpoint is changed to one that is', async ({ page, request }) => {
   const { models, settings } = await (await request.get('/nyxdiffusion/options')).json()
   await request.post('/nyxdiffusion/recipes/save', { data: { name: 'All here', note: '', request: { ...settings, prompt: 'x', cards: [], refs: [] }, finish: null, axes: null } })
@@ -294,18 +312,18 @@ test('an imported recipe says what is here and what is missing; a checkpoint is 
   await page.locator('aside input[type="file"]').setInputFiles(file('From a friend', 'folder/unknownXL.safetensors'))
   await page.getByRole('dialog', { name: 'Recipe from a file' }).getByRole('button', { name: 'Save to recipes' }).click()
   const needs = card(page, 'From a friend').getByRole('region', { name: 'What it needs' })
-  await expect(needs).toContainText('2 of 2 files are missing here')
+  await expect(needs).toContainText('2 of 2 missing here')
   await expect(needs.locator('[data-need="missing"]')).toHaveCount(2)
   await expect(needs).toContainText('not_here_at_all')
   await expect(needs).toContainText('left out')
   await needs.getByRole('combobox', { name: 'Use another instead of unknownXL' }).click()
   await page.getByRole('option').first().click()
-  await expect(needs).toContainText('1 of 2 files are missing here')
+  await expect(needs).toContainText('1 of 2 missing here')
   const kept = (await (await request.get('/nyxdiffusion/recipes')).json()).recipes.find((one: { name: string }) => one.name === 'From a friend')
   expect(models).toContain(kept.request.model)
   // Later only what is missing is said, and nothing on a recipe that has it all.
   await open(page)
-  await expect(card(page, 'From a friend')).toContainText('1 of 2 files are missing here')
+  await expect(card(page, 'From a friend')).toContainText('1 of 2 missing here')
   await card(page, 'From a friend').getByRole('button', { name: 'What it holds' }).click()
   await expect(needs.locator('[data-need]')).toHaveCount(1)
   await card(page, 'All here').getByRole('button', { name: 'What it holds' }).click()
