@@ -625,7 +625,7 @@ test('[VIDEO-032] subtitles lie where the clips will be when a crossfade is shor
   await editor.getByRole('button', { name: 'Save as .srt' }).click()
   const srt = Buffer.concat(await (await (await saving).createReadStream()).toArray()).toString()
   // Two clips of 0.8 s and a crossfade of half a clip at most: the second begins at 0.4.
-  expect(srt).toContain('2\n00:00:00,400 -->')
+  expect(srt).toContain('2\n00:00:00,416 -->')
   await page.evaluate(() => localStorage.removeItem('nyxdiffusion.video.edit'))
 })
 

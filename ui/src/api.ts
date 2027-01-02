@@ -826,6 +826,12 @@ export const api = {
     if (!response.ok) return unwrap<string>(response) // throws with the server's reason
     return URL.createObjectURL(await response.blob())
   },
+  /** The edit's titles as a .srt file, at the times of its film. */
+  editSrt: async (edit: FilmEdit) => {
+    const response = await fetch(BASE + '/video/edit/srt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ edit }) })
+    if (!response.ok) return unwrap<Blob>(response) // throws with the server's reason
+    return response.blob()
+  },
   /** The size and the frames a second the edit's film will have. */
   editSize: (edit: FilmEdit) => post<{ width: number; height: number; fps: number }>('/video/edit/size', { edit }),
   /** The edit's music over the time of its film: how loud it is and what its effect does, in equal steps. */
